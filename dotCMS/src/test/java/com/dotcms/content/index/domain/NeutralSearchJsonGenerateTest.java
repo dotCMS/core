@@ -65,4 +65,27 @@ public class NeutralSearchJsonGenerateTest {
                 Map.of("r", NeutralSearchFixtures.fullResponse()));
         assertEquals("5|3|12.5", out);
     }
+
+    /**
+     * Method to test: the {@link JSONObject} bean constructor behind {@code $json.generate}, over the
+     *          suggestions of a response.
+     * Given Scenario: a term suggestion option that carries the captured {@code highlighted} and
+     *          {@code freq} values next to {@code text} and {@code score}.
+     * ExpectedResult: the option prints only {@code text} and {@code score}, as before the capture;
+     *          a template still reads {@code highlighted} and {@code freq}.
+     */
+    @Test
+    public void testJsonGenerate_WhenSuggestOptionCarriesCapturedValues_ShouldNotPrintThem() throws Exception {
+        final JSONObject option = new JSONObject(NeutralSearchFixtures.fullResponse())
+                .getJSONObject("suggest").getJSONArray("titleSuggest").getJSONObject(0)
+                .getJSONArray("options").getJSONObject(0);
+        assertFalse("highlighted must not be printed: " + option, option.has("highlighted"));
+        assertFalse("freq must not be printed: " + option, option.has("freq"));
+        assertEquals("hello", option.get("text"));
+
+        final String out = NeutralSearchFixtures.render(
+                "#set($o = $r.suggest.titleSuggest.get(0).options.get(0))$o.text|$o.highlighted|$o.freq",
+                Map.of("r", NeutralSearchFixtures.fullResponse()));
+        assertEquals("hello|<em>hello</em>|12", out);
+    }
 }

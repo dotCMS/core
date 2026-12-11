@@ -67,7 +67,7 @@ public final class SuggestMap extends LinkedHashMap<String, Object> {
     }
 
     private static Map<String, Object> optionOf(final Map<String, Object> option) {
-        final Map<String, Object> copy = new LinkedHashMap<>(option);
+        final SuggestOption copy = new SuggestOption(option);
         final Object score = copy.get("score");
         if (score instanceof Double) {
             final double value = (Double) score;
@@ -85,6 +85,42 @@ public final class SuggestMap extends LinkedHashMap<String, Object> {
      * working) and also answers {@code name} and {@code entries}, as Elasticsearch's
      * {@code Suggestion} did.
      */
+    /**
+     * One suggestion option. Its entries are {@code text} and {@code score}, as before #38766, so a
+     * serializer that walks the map ({@code $json.generate}, Jackson) prints the same option. The
+     * captured {@code highlighted} and {@code freq} are kept out of the entries and read through
+     * {@link #getHighlighted()} and {@link #getFreq()}, which Velocity resolves before the map
+     * lookup ({@code $option.highlighted}, {@code $option.freq}).
+     */
+    public static final class SuggestOption extends LinkedHashMap<String, Object> {
+
+        private static final long serialVersionUID = 1L;
+
+        private final transient Object highlighted;
+        private final transient Object freq;
+
+        /**
+         * Copies an option map, moving {@code highlighted} and {@code freq} out of the entries.
+         *
+         * @param option the neutral option map
+         */
+        public SuggestOption(final Map<String, Object> option) {
+            super(option);
+            this.highlighted = remove("highlighted");
+            this.freq = remove("freq");
+        }
+
+        /** @return the highlighted text of a phrase suggestion, or {@code null} */
+        public Object getHighlighted() {
+            return highlighted;
+        }
+
+        /** @return the document frequency of a term suggestion, or {@code null} */
+        public Object getFreq() {
+            return freq;
+        }
+    }
+
     public static final class SuggestionList extends ArrayList<Object> {
 
         private static final long serialVersionUID = 1L;

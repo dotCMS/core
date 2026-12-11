@@ -627,4 +627,34 @@ public class ContentMapTest extends IntegrationTestBase {
             }
         }
     }
+
+    /**
+     * Method to test: {@link ContentMap#get(String)} with the key {@code map}.
+     * Given Scenario: a JavaScript or Velocity caller receives the map {@code $item.map} returns and
+     *          tries to write into it. That map is the contentlet's own map, possibly cached, and
+     *          {@code JsProxyFactory} hands a Java map to scripts as a writable proxy (#38914).
+     * ExpectedResult: the write is refused and the contentlet keeps its value.
+     */
+    @Test
+    public void testGet_map_WhenCallerWritesIntoIt_ShouldRefuseAndKeepTheContentlet() throws Exception {
+        ContentType type = null;
+        try {
+            type = createContentType("testReadOnlyMap" + System.currentTimeMillis());
+            createTextField("title", type.id());
+            final Contentlet content = new ContentletDataGen(type.id())
+                    .host(defaultHost).setProperty("title", "Original").nextPersisted();
+            final Context ctx = new VelocityContext();
+
+            @SuppressWarnings("unchecked")
+            final Map<String, Object> map = (Map<String, Object>)
+                    new ContentMap(content, user, PageMode.LIVE, defaultHost, ctx).get("map");
+
+            Assert.assertThrows(UnsupportedOperationException.class, () -> map.put("title", "Changed"));
+            assertEquals("Original", content.getStringProperty("title"));
+        } finally {
+            if (type != null) {
+                contentTypeAPI.delete(type);
+            }
+        }
+    }
 }

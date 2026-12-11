@@ -238,8 +238,9 @@ public class ContentMap implements Serializable {
 				}else if("map".equals(fieldVariableName) && !content.getMap().containsKey(fieldVariableName)){
 					// $item.map.fieldName, written for $estool.esSearch results (contentlets), keeps
 					// working when the item is a ContentMap. Reached only when the content type has
-					// no field named "map", so such a field still wins (#38914).
-					return content.getMap();
+					// no field named "map", so such a field still wins (#38914). Read-only: the map is the
+					// contentlet's own, possibly cached, and scripts receive a Java map as a writable proxy.
+					return java.util.Collections.unmodifiableMap(content.getMap());
 				}else{
 					return content.getMap().get(fieldVariableName);
 				}
