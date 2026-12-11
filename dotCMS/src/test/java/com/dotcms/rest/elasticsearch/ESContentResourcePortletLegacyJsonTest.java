@@ -114,8 +114,8 @@ public class ESContentResourcePortletLegacyJsonTest {
      * Method to test: {@code ESContentResourcePortlet#toLegacyEsJson}
      * Given Scenario: a numeric histogram whose keys the neutral model keeps in decimal form
      *          ({@code "50.0"}, {@code "50.5"}), as both engines now produce them.
-     * ExpectedResult: an integral key is written as before this change ({@code "50"}, in both
-     *          {@code key} and {@code key_as_string}); a fractional key keeps its decimals.
+     * ExpectedResult: every key is written as before this change, truncated to an integer
+     *          ({@code "50"}, in both {@code key} and {@code key_as_string}), fractional keys included.
      */
     @Test
     public void toLegacyEsJson_numericHistogramKeys_areWrittenAsBefore() throws Exception {
@@ -134,7 +134,7 @@ public class ESContentResourcePortletLegacyJsonTest {
                 .getJSONObject("histogram#by_len").getJSONArray("buckets").getJSONObject(1);
         assertEquals("50", buckets0.get("key"));
         assertEquals("50", buckets0.get("key_as_string"));
-        assertEquals("50.5", buckets1.get("key"));
+        assertEquals("50", buckets1.get("key"));
     }
 
     /**

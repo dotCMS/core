@@ -513,9 +513,10 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 
 	/**
 	 * The key a numeric histogram bucket had on this endpoint before #38914: the neutral model keeps
-	 * it in decimal form ({@code "50.0"}), which this endpoint writes as an integer when the value is
-	 * integral ({@code "50"}). A fractional key ({@code "50.5"}) keeps its decimals; it used to be
-	 * truncated, which merged distinct buckets.
+	 * it in decimal form ({@code "50.0"}), and this endpoint writes it truncated to an integer
+	 * ({@code "50"}), as both engines did. A fractional key ({@code "50.5"}) is truncated too, so the
+	 * JSON stays byte-identical; that truncation can give two buckets the same key, a pre-existing
+	 * behavior kept on purpose here.
 	 *
 	 * @param key the neutral bucket key
 	 * @return the key as this endpoint writes it
@@ -523,7 +524,7 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 	private static String legacyHistogramKey(final String key) {
 		try {
 			final double value = Double.parseDouble(key);
-			if (!Double.isInfinite(value) && value == Math.rint(value) && Math.abs(value) < 1e15) {
+			if (Double.isFinite(value)) {
 				return String.valueOf((long) value);
 			}
 		} catch (final NumberFormatException | NullPointerException notNumeric) {
