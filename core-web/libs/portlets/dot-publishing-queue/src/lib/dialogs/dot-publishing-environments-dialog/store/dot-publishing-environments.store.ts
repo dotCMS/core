@@ -496,6 +496,17 @@ export const DotPublishingEnvironmentsStore = signalStore(
                 endpoints: env.endpoints.map((ep) => (ep.id === id ? change(ep) : ep))
             }));
 
+        /** Forgets why a change did not save, once the user edits it: the old reason may no longer hold. */
+        const clearFailure = (id: string) => {
+            if (!store.failures()[id]) {
+                return;
+            }
+
+            const failures = { ...store.failures() };
+            delete failures[id];
+            patchState(store, { failures });
+        };
+
         /**
          * The server call for one change.
          *
@@ -877,13 +888,14 @@ export const DotPublishingEnvironmentsStore = signalStore(
             },
 
             /**
-             * Changes an environment in the working copy.
+             * Changes an environment in the working copy, and clears the error its last Save left.
              *
              * @param id     the environment id
              * @param values its new values
              */
             updateEnvironment(id: string, values: DotEnvironmentValues): void {
                 updateWorking(id, (env) => ({ ...env, ...values }));
+                clearFailure(id);
             },
 
             /**
@@ -922,8 +934,9 @@ export const DotPublishingEnvironmentsStore = signalStore(
             },
 
             /**
-             * Changes an endpoint in the working copy. A `null` token keeps the token it holds:
-             * one typed earlier and not saved yet, or else the stored one.
+             * Changes an endpoint in the working copy, and clears the error its last Save left. A
+             * `null` token keeps the token it holds: one typed earlier and not saved yet, or else
+             * the stored one.
              *
              * @param environmentId the environment
              * @param id            the endpoint id
@@ -935,6 +948,7 @@ export const DotPublishingEnvironmentsStore = signalStore(
                     ...values,
                     token: values.token ?? ep.token
                 }));
+                clearFailure(id);
             },
 
             /**

@@ -286,4 +286,57 @@ describe('DotPublishingEnvironmentsStore — a Save that partly fails (US6)', ()
         expect(store.environments()[0].endpoints[0].enabled).toBe(true);
         expect(store.hasPendingChanges()).toBe(false);
     });
+
+    describe('editing a change whose last Save failed', () => {
+        const EDITED_A: DotEndpointValues = {
+            name: 'A renamed',
+            protocol: 'http',
+            address: 'a.example.com',
+            port: '80',
+            enabled: true,
+            token: null,
+            properties: null
+        };
+
+        it("clears the endpoint's old error once the endpoint is edited", () => {
+            service.updateEndpoint.mockReturnValueOnce(refused('Name taken'));
+            store.updateEndpoint('env-prod', 'ep-a', { ...EDITED_A, name: 'B' });
+            store.save();
+            expect(store.failures()['ep-a']).toBeDefined();
+
+            store.updateEndpoint('env-prod', 'ep-a', EDITED_A);
+
+            expect(store.failures()['ep-a']).toBeUndefined();
+        });
+
+        it("clears the environment's old error once the environment is edited", () => {
+            service.updateEnvironment.mockReturnValueOnce(refused('Name taken'));
+            threeChanges();
+            store.save();
+            expect(store.failures()['env-prod']).toBeDefined();
+
+            store.updateEnvironment('env-prod', {
+                name: 'Production 2',
+                pushMode: 'PUSH_TO_ONE',
+                whoCanSend: []
+            });
+
+            expect(store.failures()['env-prod']).toBeUndefined();
+        });
+
+        it('keeps the errors of the other changes when one is edited', () => {
+            service.updateEnvironment.mockReturnValueOnce(refused('Name taken'));
+            service.updateEndpoint.mockReturnValueOnce(refused('No'));
+            threeChanges();
+            store.save();
+
+            store.updateEndpoint('env-prod', 'ep-a', EDITED_A);
+
+            expect(store.failures()['ep-a']).toBeUndefined();
+            expect(store.failures()['env-prod']).toEqual({
+                reason: 'error',
+                message: 'Name taken'
+            });
+        });
+    });
 });
