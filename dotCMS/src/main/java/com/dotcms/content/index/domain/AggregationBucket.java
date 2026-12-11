@@ -21,11 +21,17 @@ import javax.annotation.Nullable;
  * @param docCount       number of documents in this bucket
  * @param subAggregations sub-aggregations nested under this bucket (e.g. a {@code top_hits} or a
  *                        nested {@code terms}); empty when the bucket has no sub-aggregations
+ * @param formattedKey    the key as the engine formatted it, when that differs from {@code key}: a
+ *                        {@code date_histogram} key is kept as epoch-millis in {@code key}, while the
+ *                        engine also returns it as a date ({@code 2024-01-15}, the query's
+ *                        {@code format} or the mapping's default). {@code null} when the engine sent
+ *                        none. Read through {@link #getKeyAsString()}; kept out of the neutral JSON.
  */
 public record AggregationBucket(
         String key,
         long docCount,
-        Map<String, Aggregation> subAggregations) {
+        Map<String, Aggregation> subAggregations,
+        @com.fasterxml.jackson.annotation.JsonIgnore @Nullable String formattedKey) {
 
     /**
      * Canonical constructor. {@code subAggregations} defaults to an empty map when {@code null}
@@ -43,8 +49,15 @@ public record AggregationBucket(
         return key();
     }
 
+    /**
+     * The key as text, mirroring {@code Terms.Bucket#getKeyAsString()}: the date the engine formatted
+     * for a {@code date_histogram} bucket, as Elasticsearch returned it to templates, and
+     * {@link #key()} for every other bucket.
+     *
+     * @return the formatted key when the engine sent one, otherwise the key
+     */
     public String getKeyAsString() {
-        return key();
+        return formattedKey() != null ? formattedKey() : key();
     }
 
     /**
@@ -98,12 +111,18 @@ public record AggregationBucket(
      * number, so it is stored as epoch-millis rather than via {@code getKeyAsString()} (which
      * yields a formatted date). A numeric-histogram key is a {@code double} and is stored as
      * Elasticsearch prints it ({@code 1.0}, {@code 0.5}), so templates print the same text and
-     * buckets of a fractional interval stay distinct (#38914).
+     * buckets of a fractional interval stay distinct (#38914). The engine's formatted date is kept
+     * apart for {@link #getKeyAsString()}.
+     *
+     * @param esBucket the Elasticsearch histogram bucket
+     * @return the neutral bucket
      */
     public static AggregationBucket fromHistogram(
             final org.elasticsearch.search.aggregations.bucket.histogram.Histogram.Bucket esBucket) {
+        final Object rawKey = esBucket.getKey();
         return builder()
-                .key(histogramKey(esBucket.getKey()))
+                .key(histogramKey(rawKey))
+                .formattedKey(rawKey instanceof java.time.ZonedDateTime ? esBucket.getKeyAsString() : null)
                 .docCount(esBucket.getDocCount())
                 .subAggregations(Aggregation.from(esBucket.getAggregations()))
                 .build();
@@ -158,12 +177,17 @@ public record AggregationBucket(
      * Creates a bucket from an OpenSearch date-histogram bucket, including its sub-aggregations. The
      * OpenSearch date-histogram key is epoch-milliseconds as a {@code long}; it is stored as a
      * numeric String so {@link #getKeyAsNumber()} returns the epoch-millis, matching the
-     * Elasticsearch date-histogram normalization in {@link #fromHistogram}.
+     * Elasticsearch date-histogram normalization in {@link #fromHistogram}. The {@code key_as_string}
+     * OpenSearch returns (the formatted date) is kept for {@link #getKeyAsString()}.
+     *
+     * @param osBucket the OpenSearch date-histogram bucket
+     * @return the neutral bucket
      */
     public static AggregationBucket fromOS(
             final org.opensearch.client.opensearch._types.aggregations.DateHistogramBucket osBucket) {
         return builder()
                 .key(String.valueOf(osBucket.key()))
+                .formattedKey(osBucket.keyAsString())
                 .docCount(osBucket.docCount())
                 .subAggregations(Aggregation.fromOS(osBucket.aggregations()))
                 .build();
@@ -192,6 +216,7 @@ public record AggregationBucket(
         private String key;
         private long docCount;
         private Map<String, Aggregation> subAggregations = Collections.emptyMap();
+        private String formattedKey;
 
         public Builder key(final String key) {
             this.key = key;
@@ -208,8 +233,19 @@ public record AggregationBucket(
             return this;
         }
 
+        /**
+         * Sets the key as the engine formatted it; see {@link AggregationBucket#formattedKey()}.
+         *
+         * @param formattedKey the formatted key, or {@code null} when the engine sent none
+         * @return this builder
+         */
+        public Builder formattedKey(@Nullable final String formattedKey) {
+            this.formattedKey = formattedKey;
+            return this;
+        }
+
         public AggregationBucket build() {
-            return new AggregationBucket(key, docCount, subAggregations);
+            return new AggregationBucket(key, docCount, subAggregations, formattedKey);
         }
     }
 }

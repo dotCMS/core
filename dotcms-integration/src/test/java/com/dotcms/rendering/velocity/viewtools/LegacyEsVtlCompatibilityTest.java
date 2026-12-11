@@ -117,6 +117,17 @@ public class LegacyEsVtlCompatibilityTest extends IntegrationTestBase {
             + "\"lang_hist\":{\"histogram\":{\"field\":\"languageid\",\"interval\":1}},"
             + "\"tagAgg\":{\"terms\":{\"field\":\"contenttype\",\"size\":3}}}}";
 
+    /**
+     * Date histograms over the modification date, one with an explicit {@code format} and one with
+     * the mapping's default. The format is lower-case on purpose: the old Elasticsearch path
+     * lower-cases the whole query, so {@code yyyy-MM} would turn into minutes.
+     */
+    private static final String Q_DATE_HIST = "{\"size\":0,\"query\":" + FILTER + "}},"
+            + "\"aggs\":{\"by_year\":{\"date_histogram\":{\"field\":\"moddate\","
+            + "\"calendar_interval\":\"year\",\"format\":\"yyyy\"}},"
+            + "\"by_year_default\":{\"date_histogram\":{\"field\":\"moddate\","
+            + "\"calendar_interval\":\"year\"}}}}";
+
     /** A term suggestion forced to always answer, so it has options to print. */
     private static final String Q_SUGGEST = "{\"size\":0,\"query\":" + FILTER + "}},"
             + "\"suggest\":{\"s1\":{\"text\":\"legaci\",\"term\":{\"field\":\"catchall\",\"suggest_mode\":\"always\"}}}}";
@@ -218,6 +229,15 @@ public class LegacyEsVtlCompatibilityTest extends IntegrationTestBase {
             tagAgg exact: #foreach($b in $resp.aggregations.get("tagAgg").buckets)$b.key=$b.docCount #end
             tagAgg lower: #foreach($b in $resp.aggregations.get("tagagg").buckets)$b.key=$b.docCount #end
             tagAgg property: #foreach($b in $resp.aggregations.tagAgg.buckets)$b.key=$b.docCount #end
+            """;
+
+    /** Date-histogram buckets read the Elasticsearch way: the formatted key and the count. */
+    private static final String DATE_HIST_VTL = """
+            #set($resp = $estool.esRaw($q))
+            #foreach($b in $resp.aggregations.get("by_year").buckets)formatted: $b.keyAsString | $b.docCount
+            #end
+            #foreach($b in $resp.aggregations.get("by_year_default").buckets)default: $b.keyAsString | $b.docCount
+            #end
             """;
 
     private static final String SUGGEST_VTL = """
@@ -423,6 +443,22 @@ public class LegacyEsVtlCompatibilityTest extends IntegrationTestBase {
                 "bucket: " + typeKey + " | " + typeKey + " | 5", "cardinality: 5", "asList.size: 9");
         assertTrue("the aggregation must resolve under its lower-cased name, as on Elasticsearch: " + output,
                 output.contains("tagAgg lower: " + typeKey + "=5"));
+    }
+
+    /**
+     * Method to test: {@link ESContentTool#esRaw(String)}, date-histogram buckets.
+     * Given Scenario: a yearly {@code date_histogram} on the modification date, once with
+     *          {@code format: yyyy} and once with the mapping's default format, printing
+     *          {@code $b.keyAsString} as templates did on Elasticsearch.
+     * ExpectedResult: {@code keyAsString} is the date the engine formatted, not the epoch
+     *          milliseconds: {@code 2026} with the explicit format, and a date starting with
+     *          {@code 2026-01-01} with the default one.
+     */
+    @Test
+    public void dateHistogramKeys_printTheFormattedDate() throws Exception {
+        final String year = String.valueOf(java.time.Year.now(java.time.ZoneOffset.UTC).getValue());
+        assertLegacyTemplateHolds("date histogram", DATE_HIST_VTL, query(Q_DATE_HIST), systemUser,
+                "formatted: " + year + " | 5", "default: " + year + "-01-01");
     }
 
     /**

@@ -289,8 +289,52 @@ public class AggregationDomainTest {
         assertEquals("doc count must round-trip", 4L, b.getDocCount());
         assertEquals("a ZonedDateTime key must become epoch-millis, not a formatted date",
                 expectedEpochMillis, b.getKeyAsNumber().longValue());
-        assertEquals("getKeyAsString must expose the same epoch-millis",
+        assertEquals("with no formatted key from the engine, getKeyAsString falls back to the epoch-millis",
                 String.valueOf(expectedEpochMillis), b.getKeyAsString());
+    }
+
+    /**
+     * Method to test: {@link AggregationBucket#fromHistogram}
+     * Given Scenario: an Elasticsearch {@code date_histogram} bucket whose engine-formatted key is
+     *          {@code 2024-01-15} (the query's {@code format}, or the mapping's default).
+     * ExpectedResult: {@code getKeyAsString()} prints the formatted date, as it did on the
+     *          Elasticsearch bucket, while {@code key()} and {@code getKeyAsNumber()} keep the
+     *          epoch-millis (#38914).
+     */
+    @Test
+    public void esFactory_dateHistogram_keepsTheEngineFormattedKey() {
+        final ZonedDateTime day = ZonedDateTime.of(2024, 1, 15, 0, 0, 0, 0, ZoneOffset.UTC);
+        final long epochMillis = day.toInstant().toEpochMilli();
+
+        final Aggregations emptySubAggs = emptyEsAggregations();
+        final Histogram.Bucket bucket = mock(Histogram.Bucket.class);
+        when(bucket.getKey()).thenReturn(day);
+        when(bucket.getKeyAsString()).thenReturn("2024-01-15");
+        when(bucket.getDocCount()).thenReturn(4L);
+        when(bucket.getAggregations()).thenReturn(emptySubAggs);
+
+        final AggregationBucket b = AggregationBucket.fromHistogram(bucket);
+        assertEquals("the formatted date, as on Elasticsearch", "2024-01-15", b.getKeyAsString());
+        assertEquals("key() stays epoch-millis", String.valueOf(epochMillis), b.key());
+        assertEquals("getKeyAsNumber() stays epoch-millis", epochMillis, b.getKeyAsNumber().longValue());
+    }
+
+    /**
+     * Method to test: {@link AggregationBucket#fromOS(DateHistogramBucket)}
+     * Given Scenario: an OpenSearch {@code date_histogram} bucket carrying {@code key_as_string}.
+     * ExpectedResult: {@code getKeyAsString()} prints it, matching the Elasticsearch path; the key
+     *          stays epoch-millis (#38914).
+     */
+    @Test
+    public void osFactory_dateHistogram_keepsTheEngineFormattedKey() {
+        final long epochMillis =
+                ZonedDateTime.of(2024, 1, 15, 0, 0, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli();
+
+        final AggregationBucket b = AggregationBucket.fromOS(DateHistogramBucket.of(
+                bk -> bk.key(epochMillis).keyAsString("2024-01-15").docCount(4L)));
+        assertEquals("the formatted date, as on Elasticsearch", "2024-01-15", b.getKeyAsString());
+        assertEquals("key() stays epoch-millis", String.valueOf(epochMillis), b.key());
+        assertEquals("getKeyAsNumber() stays epoch-millis", epochMillis, b.getKeyAsNumber().longValue());
     }
 
     /**
@@ -343,6 +387,8 @@ public class AggregationDomainTest {
         assertEquals("doc count must round-trip", 4L, b.getDocCount());
         assertEquals("the epoch-millis key must survive as a number",
                 epochMillis, b.getKeyAsNumber().longValue());
+        assertEquals("with no key_as_string from the engine, getKeyAsString falls back to the epoch-millis",
+                String.valueOf(epochMillis), b.getKeyAsString());
     }
 
     /**

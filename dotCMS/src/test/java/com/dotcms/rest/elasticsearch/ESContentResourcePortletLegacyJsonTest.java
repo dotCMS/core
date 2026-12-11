@@ -139,6 +139,32 @@ public class ESContentResourcePortletLegacyJsonTest {
 
     /**
      * Method to test: {@code ESContentResourcePortlet#toLegacyEsJson}
+     * Given Scenario: a {@code date_histogram} bucket that now carries the engine-formatted key
+     *          ({@code 2024-01-15}) for Velocity.
+     * ExpectedResult: this endpoint keeps writing the epoch-millis in both {@code key} and
+     *          {@code key_as_string}, as it did before (#38766: no change to this JSON).
+     */
+    @Test
+    public void toLegacyEsJson_dateHistogramKeys_areWrittenAsBefore() throws Exception {
+        final long epochMillis = 1705276800000L;
+        final Aggregation histogram = Aggregation.builder().name("by_day").type("date_histogram")
+                .buckets(List.of(AggregationBucket.fromOS(
+                        org.opensearch.client.opensearch._types.aggregations.DateHistogramBucket.of(
+                                bk -> bk.key(epochMillis).keyAsString("2024-01-15").docCount(4L)))))
+                .build();
+        final ContentSearchResponse response = ContentSearchResponse.builder()
+                .hits(SearchHits.builder().hits(List.of())
+                        .totalHits(TotalHits.builder().value(0L).build()).build())
+                .tookMillis(1L).aggregationTree(Map.of("by_day", histogram)).build();
+
+        final JSONObject bucket = toLegacyEsJson(response).getJSONObject("aggregations")
+                .getJSONObject("date_histogram#by_day").getJSONArray("buckets").getJSONObject(0);
+        assertEquals(String.valueOf(epochMillis), bucket.get("key"));
+        assertEquals(String.valueOf(epochMillis), bucket.get("key_as_string"));
+    }
+
+    /**
+     * Method to test: {@code ESContentResourcePortlet#toLegacyEsJson}
      * Given Scenario: a query with only metric aggregations, which OpenSearch now captures but
      *          this endpoint hides (they used to be dropped, leaving no aggregations at all).
      * ExpectedResult: no {@code aggregations} key, as before.

@@ -547,13 +547,16 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 		}
 		final JSONArray buckets = new JSONArray();
 		final boolean numericHistogram = "histogram".equals(aggregation.getType());
+		final boolean dateHistogram = "date_histogram".equals(aggregation.getType());
 		for (final AggregationBucket bucket : aggregation.getBuckets()) {
 			final String key = numericHistogram ? legacyHistogramKey(bucket.getKey()) : bucket.getKey();
 			final JSONObject bucketJson = new JSONObject()
 					.put("key", key)
 					.put("doc_count", bucket.getDocCount());
 			if (bucket.getKeyAsString() != null) {
-				bucketJson.put("key_as_string", numericHistogram ? key : bucket.getKeyAsString());
+				// Histogram buckets write their key here as before: a date_histogram's formatted date
+				// is for Velocity only, this JSON keeps the epoch-millis (#38766).
+				bucketJson.put("key_as_string", numericHistogram || dateHistogram ? key : bucket.getKeyAsString());
 			}
 			for (final Map.Entry<String, Aggregation> sub : bucket.getAggregations().entrySet()) {
 				if (sub.getValue().isWireHidden()) {
