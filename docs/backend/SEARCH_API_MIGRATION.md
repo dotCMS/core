@@ -325,6 +325,14 @@ scores and index names come from the engine that answered.
 | `$estool.raw($q).toString()` parsed as an ES response | Keeps working for the envelope; scores and index names are the engine's own |
 | A JS library that parses ES JSON | Keeps working for the envelope, or build the payload the library needs explicitly, as above |
 
+### REST: `/api/es/raw` and `/api/es/search` — numeric histogram keys
+
+These endpoints write a numeric `histogram` bucket key (`key` and `key_as_string`) without
+decimals when it is a whole number (`"50"`), as before. A fractional key now keeps its decimals
+(`"50.5"`); it used to be truncated, so with a fractional `interval` two buckets came back with the
+same key. Only clients that use a fractional interval see a change. `date_histogram` and `terms`
+keys are unchanged.
+
 ---
 
 ## 4. Return type change: `ESSearchResults` → `ContentSearchResults<T>`

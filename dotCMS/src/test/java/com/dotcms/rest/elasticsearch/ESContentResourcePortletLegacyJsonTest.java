@@ -114,11 +114,12 @@ public class ESContentResourcePortletLegacyJsonTest {
      * Method to test: {@code ESContentResourcePortlet#toLegacyEsJson}
      * Given Scenario: a numeric histogram whose keys the neutral model keeps in decimal form
      *          ({@code "50.0"}, {@code "50.5"}), as both engines now produce them.
-     * ExpectedResult: every key is written as before this change, truncated to an integer
-     *          ({@code "50"}, in both {@code key} and {@code key_as_string}), fractional keys included.
+     * ExpectedResult: an integral key is written as before, without decimals ({@code "50"});
+     *          a fractional key keeps its decimals ({@code "50.5"}), so two buckets never share a key.
+     *          Both rules apply to {@code key} and {@code key_as_string}.
      */
     @Test
-    public void toLegacyEsJson_numericHistogramKeys_areWrittenAsBefore() throws Exception {
+    public void toLegacyEsJson_numericHistogramKeys_integralAsBeforeFractionalKept() throws Exception {
         final Aggregation histogram = Aggregation.builder().name("by_len").type("histogram")
                 .buckets(List.of(AggregationBucket.builder().key("50.0").docCount(2).build(),
                         AggregationBucket.builder().key("50.5").docCount(1).build()))
@@ -134,7 +135,8 @@ public class ESContentResourcePortletLegacyJsonTest {
                 .getJSONObject("histogram#by_len").getJSONArray("buckets").getJSONObject(1);
         assertEquals("50", buckets0.get("key"));
         assertEquals("50", buckets0.get("key_as_string"));
-        assertEquals("50", buckets1.get("key"));
+        assertEquals("50.5", buckets1.get("key"));
+        assertEquals("50.5", buckets1.get("key_as_string"));
     }
 
     /**

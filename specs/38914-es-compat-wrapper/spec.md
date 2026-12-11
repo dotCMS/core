@@ -377,7 +377,9 @@ row does not produce one warning per render.
   and in Phase 3 no value it returns is an Elasticsearch object (verifiable by inspecting the
   declared types and a Phase 3 render).
 - **SC-006**: The raw search REST endpoint returns byte-identical JSON for the same query before
-  and after this change, on both engines.
+  and after this change, on both engines. Exception, added by #38980: a fractional numeric
+  histogram key keeps its decimals (`"50.5"`) instead of being truncated, so buckets of a
+  fractional interval no longer share a key; whole-number keys are unchanged.
 - **SC-007**: A page that uses the old calls renders in Phase 3 in comparable time to the same page
   using `$estool.search` / `raw` (no more than 10% slower on the fixture).
 - **SC-008**: For a front-end user with limited permissions, in live mode, the wrapper returns
