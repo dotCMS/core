@@ -195,6 +195,44 @@ describe('DotPublishingEnvironmentsService', () => {
                 { id: 'role-2', name: 'Jane Doe', type: 'USER' }
             ]);
         });
+
+        /** Searches and answers with the given roles; returns what the service emitted. */
+        function searchAnswering(entity: unknown[]): unknown {
+            let result: unknown;
+            spectator.service.searchWhoCanSend('x').subscribe((value) => (result = value));
+            httpMock.expectOne((r) => r.url === '/api/v1/roles/_search').flush({ entity });
+
+            return result;
+        }
+
+        it('names a user as the environments listing does, without the "(User)" the search adds', () => {
+            expect(
+                searchAnswering([
+                    { id: 'role-2', name: 'Config Tester (User)', roleKey: 'userid-1', user: true }
+                ])
+            ).toEqual([{ id: 'role-2', name: 'Config Tester', type: 'USER' }]);
+        });
+
+        it('drops only the suffix the search adds to a user whose name has parentheses', () => {
+            expect(
+                searchAnswering([
+                    {
+                        id: 'role-3',
+                        name: 'Jo (Contractor) (Usuario)',
+                        roleKey: 'userid-2',
+                        user: true
+                    }
+                ])
+            ).toEqual([{ id: 'role-3', name: 'Jo (Contractor)', type: 'USER' }]);
+        });
+
+        it("keeps a role's name whole, parentheses included", () => {
+            expect(
+                searchAnswering([
+                    { id: 'role-4', name: 'Editors (EU)', roleKey: 'editors-eu', user: false }
+                ])
+            ).toEqual([{ id: 'role-4', name: 'Editors (EU)', type: 'ROLE' }]);
+        });
     });
 
     describe('requestRemoteToken', () => {

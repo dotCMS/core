@@ -27,6 +27,12 @@ interface DotSearchedRole {
     user: boolean;
 }
 
+/**
+ * The suffix `GET /api/v1/roles/_search` adds to a user's name, such as " (User)", in the
+ * server's language. Only the last parenthesised part, so a name with parentheses of its own keeps them.
+ */
+const SEARCHED_USER_SUFFIX = /\s\([^()]*\)$/;
+
 const ENVIRONMENTS_URL = '/api/environment';
 const ENDPOINTS_URL = '/api/v1/environments/endpoints';
 const SECONDS_PER_DAY = 24 * 60 * 60;
@@ -184,7 +190,9 @@ export class DotPublishingEnvironmentsService {
                 map((response) =>
                     (response.entity ?? []).map((role) => ({
                         id: role.id,
-                        name: role.name,
+                        // A user is named as GET /api/v1/environments names it, so the form and the
+                        // environment's summary agree.
+                        name: role.user ? role.name.replace(SEARCHED_USER_SUFFIX, '') : role.name,
                         type: role.user ? ('USER' as const) : ('ROLE' as const)
                     }))
                 )
