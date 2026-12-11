@@ -255,6 +255,18 @@ public record ContentSearchResponse(
         return EsShapedJson.write(EsShapedJson.response(this));
     }
 
+    /**
+     * This response as {@code $estool.esRaw} hands it to templates: its aggregation buckets answer
+     * {@code keyAsString} with the engine-formatted key, as Elasticsearch did (#38914). Site Search,
+     * {@code $estool.raw} and {@code /api/es/raw} keep using the response as it is.
+     *
+     * @return a copy of this response with the legacy view of its aggregations
+     */
+    public ContentSearchResponse withLegacyBucketKeys() {
+        return new ContentSearchResponse(hits, scrollId, tookMillis,
+                Aggregation.withLegacyBucketKeys(aggregationTree), suggest, runStatus);
+    }
+
     public static Builder builder() {
         return new Builder();
     }

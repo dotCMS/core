@@ -39,6 +39,20 @@ public class ContentSearchResults<T> implements List<T>, Serializable {
         this.contentlets = new ArrayList<>(contentlets);
     }
 
+    /**
+     * These results as {@code $estool.esSearch} hands them to templates: the same contentlets and
+     * query details over {@link ContentSearchResponse#withLegacyBucketKeys()} (#38914).
+     *
+     * @return a copy of these results with the legacy view of the aggregations
+     */
+    public ContentSearchResults<T> withLegacyBucketKeys() {
+        final ContentSearchResults<T> legacy = new ContentSearchResults<>(response.withLegacyBucketKeys(), contentlets);
+        legacy.query = query;
+        legacy.rewrittenQuery = rewrittenQuery;
+        legacy.populationTook = populationTook;
+        return legacy;
+    }
+
     // -------------------------------------------------------------------------
     // Domain accessors
     // -------------------------------------------------------------------------

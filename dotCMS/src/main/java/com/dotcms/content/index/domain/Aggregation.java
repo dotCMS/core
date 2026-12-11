@@ -176,6 +176,32 @@ public record Aggregation(
         return getBuckets().iterator();
     }
 
+    /**
+     * This aggregation with its buckets, nested ones included, in the legacy view that
+     * {@code $estool.esSearch}/{@code esRaw} hand to templates; see
+     * {@link AggregationBucket#withLegacyKeyAsString()}. This aggregation is not changed.
+     *
+     * @return the legacy view of this aggregation
+     */
+    public Aggregation withLegacyBucketKeys() {
+        return new Aggregation(getName, getType,
+                getBuckets.stream().map(AggregationBucket::withLegacyKeyAsString).toList(),
+                getHits, getMetadata, getMetric, isWireHidden);
+    }
+
+    /**
+     * Applies {@link #withLegacyBucketKeys()} to every aggregation of a tree, keeping the order and
+     * the names. The given map is not changed.
+     *
+     * @param aggregations the aggregation tree
+     * @return a new tree holding the legacy view of each aggregation
+     */
+    public static Map<String, Aggregation> withLegacyBucketKeys(final Map<String, Aggregation> aggregations) {
+        final Map<String, Aggregation> legacy = new java.util.LinkedHashMap<>();
+        aggregations.forEach((name, aggregation) -> legacy.put(name, aggregation.withLegacyBucketKeys()));
+        return legacy;
+    }
+
     public static Builder builder() {
         return new Builder();
     }

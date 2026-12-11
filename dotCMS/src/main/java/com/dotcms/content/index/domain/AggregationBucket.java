@@ -25,13 +25,19 @@ import javax.annotation.Nullable;
  *                        {@code date_histogram} key is kept as epoch-millis in {@code key}, while the
  *                        engine also returns it as a date ({@code 2024-01-15}, the query's
  *                        {@code format} or the mapping's default). {@code null} when the engine sent
- *                        none. Read through {@link #getKeyAsString()}; kept out of the neutral JSON.
+ *                        none. Kept out of the neutral JSON.
+ * @param legacyKeyAsString whether {@link #getKeyAsString()} answers with {@code formattedKey}, as
+ *                        the Elasticsearch bucket did. Only the view that {@code $estool.esSearch} and
+ *                        {@code esRaw} hand to templates sets it ({@link #withLegacyKeyAsString()});
+ *                        everywhere else (Site Search, {@code $estool.raw}) the key text stays
+ *                        {@code key}. Kept out of the neutral JSON.
  */
 public record AggregationBucket(
         String key,
         long docCount,
         Map<String, Aggregation> subAggregations,
-        @com.fasterxml.jackson.annotation.JsonIgnore @Nullable String formattedKey) {
+        @com.fasterxml.jackson.annotation.JsonIgnore @Nullable String formattedKey,
+        @com.fasterxml.jackson.annotation.JsonIgnore boolean legacyKeyAsString) {
 
     /**
      * Canonical constructor. {@code subAggregations} defaults to an empty map when {@code null}
@@ -41,6 +47,30 @@ public record AggregationBucket(
         subAggregations = subAggregations == null ? Collections.emptyMap() : subAggregations;
     }
 
+    /**
+     * The constructor as it was before the formatted key was kept, so code compiled against it keeps
+     * working: no formatted key, and the key text is the key.
+     *
+     * @param key             the bucket key
+     * @param docCount        the number of documents in the bucket
+     * @param subAggregations the nested sub-aggregations
+     */
+    public AggregationBucket(final String key, final long docCount,
+            final Map<String, Aggregation> subAggregations) {
+        this(key, docCount, subAggregations, null, false);
+    }
+
+    /**
+     * This bucket, and every bucket nested under it, as {@code $estool.esSearch}/{@code esRaw}
+     * templates read it: {@link #getKeyAsString()} answers with the engine-formatted key when there
+     * is one, as the Elasticsearch bucket did (#38914). This bucket is not changed.
+     *
+     * @return the legacy view of this bucket
+     */
+    public AggregationBucket withLegacyKeyAsString() {
+        return new AggregationBucket(key, docCount, Aggregation.withLegacyBucketKeys(subAggregations),
+                formattedKey, true);
+    }
     // -------------------------------------------------------------------------
     // Legacy / Velocity-friendly getters (mirror the ES Terms.Bucket API shape)
     // -------------------------------------------------------------------------
@@ -50,14 +80,14 @@ public record AggregationBucket(
     }
 
     /**
-     * The key as text, mirroring {@code Terms.Bucket#getKeyAsString()}: the date the engine formatted
-     * for a {@code date_histogram} bucket, as Elasticsearch returned it to templates, and
-     * {@link #key()} for every other bucket.
+     * The key as text, mirroring {@code Terms.Bucket#getKeyAsString()}. In the legacy view
+     * ({@link #withLegacyKeyAsString()}) a {@code date_histogram} bucket answers with the date the
+     * engine formatted, as Elasticsearch returned it to templates; otherwise it is {@link #key()}.
      *
-     * @return the formatted key when the engine sent one, otherwise the key
+     * @return the formatted key in the legacy view when the engine sent one, otherwise the key
      */
     public String getKeyAsString() {
-        return formattedKey() != null ? formattedKey() : key();
+        return legacyKeyAsString() && formattedKey() != null ? formattedKey() : key();
     }
 
     /**
@@ -112,7 +142,7 @@ public record AggregationBucket(
      * yields a formatted date). A numeric-histogram key is a {@code double} and is stored as
      * Elasticsearch prints it ({@code 1.0}, {@code 0.5}), so templates print the same text and
      * buckets of a fractional interval stay distinct (#38914). The engine's formatted date is kept
-     * apart for {@link #getKeyAsString()}.
+     * apart for the legacy view ({@link #withLegacyKeyAsString()}).
      *
      * @param esBucket the Elasticsearch histogram bucket
      * @return the neutral bucket
@@ -178,7 +208,7 @@ public record AggregationBucket(
      * OpenSearch date-histogram key is epoch-milliseconds as a {@code long}; it is stored as a
      * numeric String so {@link #getKeyAsNumber()} returns the epoch-millis, matching the
      * Elasticsearch date-histogram normalization in {@link #fromHistogram}. The {@code key_as_string}
-     * OpenSearch returns (the formatted date) is kept for {@link #getKeyAsString()}.
+     * OpenSearch returns (the formatted date) is kept for the legacy view ({@link #withLegacyKeyAsString()}).
      *
      * @param osBucket the OpenSearch date-histogram bucket
      * @return the neutral bucket
@@ -235,6 +265,7 @@ public record AggregationBucket(
 
         /**
          * Sets the key as the engine formatted it; see {@link AggregationBucket#formattedKey()}.
+         * It is printed only by the legacy view ({@link AggregationBucket#withLegacyKeyAsString()}).
          *
          * @param formattedKey the formatted key, or {@code null} when the engine sent none
          * @return this builder
@@ -245,7 +276,7 @@ public record AggregationBucket(
         }
 
         public AggregationBucket build() {
-            return new AggregationBucket(key, docCount, subAggregations, formattedKey);
+            return new AggregationBucket(key, docCount, subAggregations, formattedKey, false);
         }
     }
 }

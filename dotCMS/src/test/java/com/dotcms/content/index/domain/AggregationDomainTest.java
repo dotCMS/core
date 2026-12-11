@@ -289,22 +289,24 @@ public class AggregationDomainTest {
         assertEquals("doc count must round-trip", 4L, b.getDocCount());
         assertEquals("a ZonedDateTime key must become epoch-millis, not a formatted date",
                 expectedEpochMillis, b.getKeyAsNumber().longValue());
-        assertEquals("with no formatted key from the engine, getKeyAsString falls back to the epoch-millis",
+        assertEquals("getKeyAsString must expose the same epoch-millis",
                 String.valueOf(expectedEpochMillis), b.getKeyAsString());
     }
 
     /**
-     * Method to test: {@link AggregationBucket#fromHistogram}
+     * Method to test: {@link AggregationBucket#fromHistogram} and
+     *          {@link AggregationBucket#withLegacyKeyAsString()}
      * Given Scenario: an Elasticsearch {@code date_histogram} bucket whose engine-formatted key is
      *          {@code 2024-01-15} (the query's {@code format}, or the mapping's default).
-     * ExpectedResult: {@code getKeyAsString()} prints the formatted date, as it did on the
-     *          Elasticsearch bucket, while {@code key()} and {@code getKeyAsNumber()} keep the
-     *          epoch-millis (#38914).
+     * ExpectedResult: the neutral {@code getKeyAsString()} stays epoch-millis (Site Search and
+     *          {@code $estool.raw} print it, as on main); the legacy view that {@code esSearch}/
+     *          {@code esRaw} hand to templates prints the formatted date, as Elasticsearch did
+     *          (#38914). {@code key()} and {@code getKeyAsNumber()} stay epoch-millis in both.
      */
     @Test
-    public void esFactory_dateHistogram_keepsTheEngineFormattedKey() {
+    public void esFactory_dateHistogram_formattedKeyOnlyInTheLegacyView() {
         final ZonedDateTime day = ZonedDateTime.of(2024, 1, 15, 0, 0, 0, 0, ZoneOffset.UTC);
-        final long epochMillis = day.toInstant().toEpochMilli();
+        final String epochMillis = String.valueOf(day.toInstant().toEpochMilli());
 
         final Aggregations emptySubAggs = emptyEsAggregations();
         final Histogram.Bucket bucket = mock(Histogram.Bucket.class);
@@ -313,53 +315,78 @@ public class AggregationDomainTest {
         when(bucket.getDocCount()).thenReturn(4L);
         when(bucket.getAggregations()).thenReturn(emptySubAggs);
 
-        final AggregationBucket b = AggregationBucket.fromHistogram(bucket);
-        assertEquals("the formatted date, as on Elasticsearch", "2024-01-15", b.getKeyAsString());
-        assertEquals("key() stays epoch-millis", String.valueOf(epochMillis), b.key());
-        assertEquals("getKeyAsNumber() stays epoch-millis", epochMillis, b.getKeyAsNumber().longValue());
+        final AggregationBucket neutral = AggregationBucket.fromHistogram(bucket);
+        assertEquals("the neutral key text stays epoch-millis", epochMillis, neutral.getKeyAsString());
+
+        final AggregationBucket legacy = neutral.withLegacyKeyAsString();
+        assertEquals("the legacy view prints the formatted date", "2024-01-15", legacy.getKeyAsString());
+        assertEquals("key() stays epoch-millis", epochMillis, legacy.key());
+        assertEquals("getKeyAsNumber() stays epoch-millis",
+                Long.parseLong(epochMillis), legacy.getKeyAsNumber().longValue());
     }
 
     /**
-     * Method to test: {@link AggregationBucket#fromOS(DateHistogramBucket)}
+     * Method to test: {@link AggregationBucket#fromOS(DateHistogramBucket)} and
+     *          {@link AggregationBucket#withLegacyKeyAsString()}
      * Given Scenario: an OpenSearch {@code date_histogram} bucket carrying {@code key_as_string}.
-     * ExpectedResult: {@code getKeyAsString()} prints it, matching the Elasticsearch path; the key
-     *          stays epoch-millis (#38914).
+     * ExpectedResult: same split as the Elasticsearch factory: epoch-millis in the neutral
+     *          {@code getKeyAsString()}, the formatted date in the legacy view (#38914).
      */
     @Test
-    public void osFactory_dateHistogram_keepsTheEngineFormattedKey() {
+    public void osFactory_dateHistogram_formattedKeyOnlyInTheLegacyView() {
         final long epochMillis =
                 ZonedDateTime.of(2024, 1, 15, 0, 0, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli();
 
-        final AggregationBucket b = AggregationBucket.fromOS(DateHistogramBucket.of(
+        final AggregationBucket neutral = AggregationBucket.fromOS(DateHistogramBucket.of(
                 bk -> bk.key(epochMillis).keyAsString("2024-01-15").docCount(4L)));
-        assertEquals("the formatted date, as on Elasticsearch", "2024-01-15", b.getKeyAsString());
-        assertEquals("key() stays epoch-millis", String.valueOf(epochMillis), b.key());
-        assertEquals("getKeyAsNumber() stays epoch-millis", epochMillis, b.getKeyAsNumber().longValue());
+        assertEquals("the neutral key text stays epoch-millis",
+                String.valueOf(epochMillis), neutral.getKeyAsString());
+        assertEquals("the legacy view prints the formatted date",
+                "2024-01-15", neutral.withLegacyKeyAsString().getKeyAsString());
     }
 
     /**
-     * A numeric {@code histogram} bucket key is a {@link Number} (a {@code Double} in ES); the key
-     * must print as Elasticsearch prints it ({@code 50.0}), so templates keep their output (#38914).
+     * Method to test: {@link ContentSearchResponse#withLegacyBucketKeys()}
+     * Given Scenario: a terms aggregation whose bucket nests a {@code date_histogram} with an
+     *          engine-formatted key.
+     * ExpectedResult: the returned response prints the formatted date at the nested level; the
+     *          original response is left as it was (epoch-millis), so the neutral callers sharing it
+     *          are unaffected.
      */
     @Test
-    public void esFactory_numericHistogram_keepsDoubleKeyAsElasticsearch() {
-        final Aggregations emptySubAggs = emptyEsAggregations();
-        final Histogram.Bucket bucket = mock(Histogram.Bucket.class);
-        when(bucket.getKey()).thenReturn(Double.valueOf(50.0));   // ES numeric-histogram key type
-        when(bucket.getDocCount()).thenReturn(2L);
-        when(bucket.getAggregations()).thenReturn(emptySubAggs);
+    public void withLegacyBucketKeys_reachesNestedBuckets_andLeavesTheOriginalAlone() {
+        final long epochMillis = 1705276800000L;
+        final Aggregation byDay = Aggregation.builder().name("by_day").type("date_histogram")
+                .buckets(List.of(AggregationBucket.fromOS(DateHistogramBucket.of(
+                        bk -> bk.key(epochMillis).keyAsString("2024-01-15").docCount(4L)))))
+                .build();
+        final Aggregation types = Aggregation.builder().name("types").type("sterms")
+                .buckets(List.of(AggregationBucket.builder().key("Blog").docCount(4)
+                        .subAggregations(Map.of("by_day", byDay)).build()))
+                .build();
+        final ContentSearchResponse original = ContentSearchResponse.builder()
+                .hits(SearchHits.builder().hits(List.of())
+                        .totalHits(TotalHits.builder().value(0L).build()).build())
+                .tookMillis(1L).aggregationTree(Map.of("types", types)).build();
 
-        final Histogram histogram = mock(Histogram.class);
-        when(histogram.getName()).thenReturn("by_len");
-        when(histogram.getType()).thenReturn("histogram");
-        doReturn(List.of(bucket)).when(histogram).getBuckets();
+        final ContentSearchResponse legacy = original.withLegacyBucketKeys();
 
-        final Aggregations esAggs = mock(Aggregations.class);
-        when(esAggs.asList()).thenReturn(List.of(histogram));
+        assertEquals("2024-01-15", legacy.getAggregations().get("types").getBuckets().get(0)
+                .getAggregations().get("by_day").getBuckets().get(0).getKeyAsString());
+        assertEquals(String.valueOf(epochMillis), original.getAggregations().get("types").getBuckets().get(0)
+                .getAggregations().get("by_day").getBuckets().get(0).getKeyAsString());
+    }
 
-        final AggregationBucket b = Aggregation.from(esAggs).get("by_len").getBuckets().get(0);
-        assertEquals("a numeric key must keep its value", 50.0, b.getKeyAsNumber().doubleValue(), 0.0);
-        assertEquals("printed as Elasticsearch prints it", "50.0", b.getKeyAsString());
+    /**
+     * Method to test: the three-argument {@link AggregationBucket} constructor
+     * Given Scenario: code compiled against the constructor as it was before the formatted key.
+     * ExpectedResult: it still exists and builds a bucket whose key text is the key.
+     */
+    @Test
+    public void threeArgumentConstructor_isKept() {
+        final AggregationBucket bucket = new AggregationBucket("Blog", 3L, Map.of());
+        assertEquals("Blog", bucket.getKeyAsString());
+        assertEquals(3L, bucket.getDocCount());
     }
 
     /**
@@ -387,8 +414,8 @@ public class AggregationDomainTest {
         assertEquals("doc count must round-trip", 4L, b.getDocCount());
         assertEquals("the epoch-millis key must survive as a number",
                 epochMillis, b.getKeyAsNumber().longValue());
-        assertEquals("with no key_as_string from the engine, getKeyAsString falls back to the epoch-millis",
-                String.valueOf(epochMillis), b.getKeyAsString());
+        assertEquals("with no key_as_string from the engine, even the legacy view prints the epoch-millis",
+                String.valueOf(epochMillis), b.withLegacyKeyAsString().getKeyAsString());
     }
 
     /**

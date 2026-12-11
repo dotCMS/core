@@ -115,7 +115,7 @@ public class ESContentTool implements ViewTool {
 	@SuppressWarnings("deprecation")
 	public Object esSearch(final String esQuery) throws DotSecurityException, DotDataException {
 		if (LegacyEsSearchRouting.useNeutralSearch()) {
-			return APILocator.getContentletAPI().search(esQuery, mode.showLive, user, true);
+			return APILocator.getContentletAPI().search(esQuery, mode.showLive, user, true).withLegacyBucketKeys();
 		}
 		return APILocator.getContentletAPI().esSearch(esQuery, mode.showLive, user, true);
 	}
@@ -144,7 +144,7 @@ public class ESContentTool implements ViewTool {
 	@SuppressWarnings("deprecation")
 	public Object esRaw(final String esQuery) throws DotSecurityException, DotDataException {
 		if (LegacyEsSearchRouting.useNeutralSearch()) {
-			return APILocator.getContentletAPI().searchRaw(esQuery, mode.showLive, user, true);
+			return APILocator.getContentletAPI().searchRaw(esQuery, mode.showLive, user, true).withLegacyBucketKeys();
 		}
 		return APILocator.getContentletAPI().esSearchRaw(esQuery, mode.showLive, user, true);
 	}
