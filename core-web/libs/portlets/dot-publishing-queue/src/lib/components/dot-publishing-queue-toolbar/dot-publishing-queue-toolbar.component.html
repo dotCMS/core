@@ -31,6 +31,7 @@
             <p-button
                 [text]="true"
                 [label]="'publishing-queue.refresh' | dm"
+                [loading]="store.bundlesRefreshing()"
                 (onClick)="store.refresh()"
                 [pt]="{ root: { 'data-testid': 'pq-refresh-btn' } }">
                 <ng-template #icon>

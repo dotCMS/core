@@ -26,6 +26,8 @@ describe('DotPublishingQueueToolbarComponent', () => {
     const newBundles = signal<{ bundleId: string }[]>([]);
     /** Whether the current user may manage environments (CMS Admin or Configuration tool). */
     const canManageEnvironments = signal<boolean>(true);
+    /** Whether a Refresh is running while the rows stay on screen. */
+    const bundlesRefreshing = signal<boolean>(false);
 
     function makeStoreStub() {
         return {
@@ -36,6 +38,7 @@ describe('DotPublishingQueueToolbarComponent', () => {
             bundlesTotal,
             newBundles,
             canManageEnvironments,
+            bundlesRefreshing,
             retryBundles: vi.fn()
         };
     }
@@ -180,6 +183,16 @@ describe('DotPublishingQueueToolbarComponent', () => {
             expect(refreshBtn).toBeTruthy();
             spectator.click(refreshBtn as HTMLButtonElement);
             expect(store.refresh).toHaveBeenCalled();
+        });
+
+        it('spins while a refresh runs, and stops when it ends', () => {
+            bundlesRefreshing.set(true);
+            spectator.detectChanges();
+            expect(spectator.query(byTestId('pq-refresh-btn'))).toHaveClass('p-button-loading');
+
+            bundlesRefreshing.set(false);
+            spectator.detectChanges();
+            expect(spectator.query(byTestId('pq-refresh-btn'))).not.toHaveClass('p-button-loading');
         });
     });
 

@@ -77,6 +77,8 @@ interface DotPublishingQueueState {
     bundlesPage: number;
     bundlesTotal: number;
     bundlesStatus: LoadStatus;
+    /** A Refresh is running while the current rows stay on screen. */
+    bundlesRefreshing: boolean;
     bundlesSort: PublishingSortField | null;
     bundlesSortDirection: PublishingSortDirection;
     bundlesSelectedIds: string[];
@@ -128,6 +130,7 @@ const initialState: DotPublishingQueueState = {
     bundlesPage: 1,
     bundlesTotal: 0,
     bundlesStatus: 'init',
+    bundlesRefreshing: false,
     bundlesSort: null,
     bundlesSortDirection: 'desc',
     bundlesSelectedIds: [],
@@ -193,24 +196,31 @@ export const DotPublishingQueueStore = signalStore(
         /**
          * Fetches the bundles list.
          *
-         * `silent` controls the visible loading state:
-         * - **false** (default) — user-initiated reload: flips `bundlesStatus`
-         *   to `'loading'` so the table renders skeleton rows. Used for the
-         *   first fetch, search/filter/sort/page changes, and post-action
-         *   refresh — anywhere the user is waiting and needs feedback.
-         * - **true** — background poll: leaves the existing rows on screen
-         *   and only patches in the new data when the response arrives.
-         *   Prevents the every-15s skeleton flash the polling otherwise
-         *   causes.
+         * `mode` controls what the user sees while it loads:
+         * - **'visible'** (default) — flips `bundlesStatus` to `'loading'` so the
+         *   table renders skeleton rows. Used for the first fetch and for search,
+         *   filter, sort and page changes, where the rows on screen no longer
+         *   answer what the user asked for.
+         * - **'refresh'** — Refresh and the reload after an action: the rows stay
+         *   on screen, `bundlesRefreshing` marks the wait, and the new rows swap in
+         *   when they arrive. Errors are still reported. Falls back to 'visible'
+         *   when no rows have loaded yet.
+         * - **'silent'** — background poll: like 'refresh', but without marking
+         *   the wait and swallowing errors, so a tick never flashes or warns.
          */
-        function loadBundles(silent = false) {
+        function loadBundles(mode: 'visible' | 'refresh' | 'silent' = 'visible') {
             if (!store.showAuditRows()) {
                 patchState(store, { bundlesRows: [], bundlesTotal: 0, bundlesStatus: 'loaded' });
                 return;
             }
 
-            if (!silent) {
+            const keepRows = mode !== 'visible' && store.bundlesStatus() === 'loaded';
+            const silent = mode === 'silent';
+
+            if (!keepRows && !silent) {
                 patchState(store, { bundlesStatus: 'loading' });
+            } else if (mode === 'refresh') {
+                patchState(store, { bundlesRefreshing: true });
             }
 
             const filter = store.statusFilter();
@@ -236,7 +246,7 @@ export const DotPublishingQueueStore = signalStore(
                         // worse UX than nothing.
                         if (!silent) {
                             httpErrorManager.handle(error);
-                            patchState(store, { bundlesStatus: 'error' });
+                            patchState(store, { bundlesStatus: 'error', bundlesRefreshing: false });
                         }
 
                         return EMPTY;
@@ -246,7 +256,8 @@ export const DotPublishingQueueStore = signalStore(
                     patchState(store, {
                         bundlesRows: response.entity,
                         bundlesTotal: response.pagination?.totalEntries ?? 0,
-                        bundlesStatus: 'loaded'
+                        bundlesStatus: 'loaded',
+                        bundlesRefreshing: false
                     });
                 });
         }
@@ -399,10 +410,13 @@ export const DotPublishingQueueStore = signalStore(
          * New rows too, since pushing / deleting / purging bundles all move rows
          * in and out of the unsent set.
          *
-         * Deliberately NOT what the 15 s poll calls (it calls `loadBundles(true)`
+         * Keeps the current rows on screen while it reloads (`bundlesRefreshing`)
+         * instead of flashing the skeleton.
+         *
+         * Deliberately NOT what the 15 s poll calls (it calls `loadBundles('silent')`
          * directly) so background ticks don't add a second request. */
         function refresh() {
-            loadBundles();
+            loadBundles('refresh');
             loadNewBundles();
         }
 
@@ -420,14 +434,14 @@ export const DotPublishingQueueStore = signalStore(
                 }
                 // Silent: keep existing rows on screen, only swap when the
                 // response arrives. No skeleton flash every 15 s.
-                loadBundles(true);
+                loadBundles('silent');
             }, POLL_INTERVAL_MS);
 
             // Also picks up bundles the user created in another tab (e.g. via
             // "Add to bundle" on a content) while this one was in the background.
             onVisibilityChange = () => {
                 if (!document.hidden) {
-                    loadBundles(true);
+                    loadBundles('silent');
                     loadNewBundles(true);
                 }
             };

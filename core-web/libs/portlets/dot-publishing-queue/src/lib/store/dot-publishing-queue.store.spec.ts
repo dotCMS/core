@@ -1,5 +1,5 @@
 import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { Mock, Mocked, vi } from 'vitest';
 
 import {
@@ -282,6 +282,34 @@ describe('DotPublishingQueueStore', () => {
             (service.listPublishingJobs as Mock).mockClear();
             store.refresh();
             expect(service.listPublishingJobs).toHaveBeenCalledTimes(1);
+        });
+
+        it('keeps the rows on screen while it reloads, marked as refreshing, and swaps them in when they arrive', () => {
+            const rowsBefore = store.bundlesRows();
+            const response$ = new Subject<typeof BUNDLES_RESPONSE>();
+            (service.listPublishingJobs as Mock).mockReturnValueOnce(response$);
+
+            store.refresh();
+
+            expect(store.bundlesStatus()).toBe('loaded');
+            expect(store.bundlesRows()).toBe(rowsBefore);
+            expect(store.bundlesRefreshing()).toBe(true);
+
+            response$.next({ ...BUNDLES_RESPONSE, entity: [] });
+
+            expect(store.bundlesRows()).toEqual([]);
+            expect(store.bundlesRefreshing()).toBe(false);
+        });
+
+        it('still reports a refresh that fails, and stops refreshing', () => {
+            const error = new Error('down');
+            (service.listPublishingJobs as Mock).mockReturnValueOnce(throwError(() => error));
+
+            store.refresh();
+
+            expect(httpErrorManager.handle).toHaveBeenCalledWith(error);
+            expect(store.bundlesStatus()).toBe('error');
+            expect(store.bundlesRefreshing()).toBe(false);
         });
 
         it('also reloads the New rows — pushing/deleting moves rows in and out of the unsent set', () => {
