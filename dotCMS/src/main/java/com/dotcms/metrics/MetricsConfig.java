@@ -37,8 +37,8 @@ import com.liferay.portal.util.ReleaseInfo;
  * Management Port Integration:
  * Metrics are served exclusively through the management port infrastructure at /dotmgt/metrics.
  * This ensures proper security isolation and high-performance access for monitoring tools.
- * The endpoint is protected by InfrastructureManagementFilter and only accessible on the
- * management port (8090 by default) or through proper proxy headers.
+ * The endpoint is protected by InfrastructureManagementFilter and only served by the
+ * management connector (8090 by default); a proxy reaches it by forwarding to that connector.
  * 
  * No automatic servlet registration occurs - metrics are only available through the 
  * ManagementMetricsServlet mapped to /dotmgt/metrics.
