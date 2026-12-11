@@ -60,7 +60,8 @@ import org.apache.velocity.tools.view.tools.ViewTool;
  */
 public class ContentTool implements ViewTool {
 
-    private static final int MAX_SCROLL_BATCH = 1_000;
+    private static final String MAX_SCROLL_BATCH_PROPERTY = "velocity.content.scroll.max.batch.size";
+    private static final int DEFAULT_MAX_SCROLL_BATCH = 1_000;
     private static final String DEFAULT_SCROLL_SORT = "moddate desc";
 
 	private UserWebAPI userAPI;
@@ -363,14 +364,16 @@ public class ContentTool implements ViewTool {
      * The current render closes the search, including when a loop exits early.
      *
      * @param query Lucene query with the usual Velocity content defaults
-     * @param batchSize number of hits per batch, from 1 to 1,000
+     * @param batchSize number of hits per batch, from 1 to the configured maximum (default 1,000)
      * @param sort search order, or blank for {@code moddate desc}
      * @return content items in search order for use in {@code #foreach}
      * @throws DotToolException if the batch size is invalid, Time Machine is active, or the search fails
      */
     public Iterator<ContentMap> scroll(final String query, final int batchSize, final String sort) {
-        if (batchSize < 1 || batchSize > MAX_SCROLL_BATCH) {
-            throw new DotToolException("Content scroll batch size must be between 1 and " + MAX_SCROLL_BATCH);
+        final int maxBatchSize = Try.of(() -> Config.getIntProperty(MAX_SCROLL_BATCH_PROPERTY, DEFAULT_MAX_SCROLL_BATCH))
+                .filter(max -> max > 0).getOrElse(DEFAULT_MAX_SCROLL_BATCH);
+        if (batchSize < 1 || batchSize > maxBatchSize) {
+            throw new DotToolException("Content scroll batch size must be between 1 and " + maxBatchSize);
         }
         if (tmDate != null || TimeMachineUtil.isRunning()) {
             throw new DotToolException("Content scroll does not support Time Machine renders");
