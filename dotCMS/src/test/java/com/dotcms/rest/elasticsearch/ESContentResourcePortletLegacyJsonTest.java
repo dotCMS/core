@@ -1,6 +1,7 @@
 package com.dotcms.rest.elasticsearch;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 
 import com.dotcms.content.index.domain.Aggregation;
 import com.dotcms.content.index.domain.AggregationBucket;
@@ -107,6 +108,53 @@ public class ESContentResourcePortletLegacyJsonTest {
                 .aggregationTree(tree).suggest(base.suggest()).build();
 
         assertEquals(EXPECTED_FULL_RESPONSE, toLegacyEsJson(withHidden).toString());
+    }
+
+    /**
+     * Method to test: {@code ESContentResourcePortlet#toLegacyEsJson}
+     * Given Scenario: a numeric histogram whose keys the neutral model keeps in decimal form
+     *          ({@code "50.0"}, {@code "50.5"}), as both engines now produce them.
+     * ExpectedResult: an integral key is written as before this change ({@code "50"}, in both
+     *          {@code key} and {@code key_as_string}); a fractional key keeps its decimals.
+     */
+    @Test
+    public void toLegacyEsJson_numericHistogramKeys_areWrittenAsBefore() throws Exception {
+        final Aggregation histogram = Aggregation.builder().name("by_len").type("histogram")
+                .buckets(List.of(AggregationBucket.builder().key("50.0").docCount(2).build(),
+                        AggregationBucket.builder().key("50.5").docCount(1).build()))
+                .build();
+        final ContentSearchResponse response = ContentSearchResponse.builder()
+                .hits(SearchHits.builder().hits(List.of())
+                        .totalHits(TotalHits.builder().value(0L).build()).build())
+                .tookMillis(1L).aggregationTree(Map.of("by_len", histogram)).build();
+
+        final JSONObject buckets0 = toLegacyEsJson(response).getJSONObject("aggregations")
+                .getJSONObject("histogram#by_len").getJSONArray("buckets").getJSONObject(0);
+        final JSONObject buckets1 = toLegacyEsJson(response).getJSONObject("aggregations")
+                .getJSONObject("histogram#by_len").getJSONArray("buckets").getJSONObject(1);
+        assertEquals("50", buckets0.get("key"));
+        assertEquals("50", buckets0.get("key_as_string"));
+        assertEquals("50.5", buckets1.get("key"));
+    }
+
+    /**
+     * Method to test: {@code ESContentResourcePortlet#toLegacyEsJson}
+     * Given Scenario: a query with only metric aggregations, which OpenSearch now captures but
+     *          this endpoint hides (they used to be dropped, leaving no aggregations at all).
+     * ExpectedResult: no {@code aggregations} key, as before.
+     */
+    @Test
+    public void toLegacyEsJson_onlyWireHiddenAggregations_writesNoAggregationsKey() throws Exception {
+        final ContentSearchResponse response = ContentSearchResponse.builder()
+                .hits(SearchHits.builder().hits(List.of())
+                        .totalHits(TotalHits.builder().value(0L).build()).build())
+                .tookMillis(1L)
+                .aggregationTree(Map.of("os_avg",
+                        Aggregation.builder().name("os_avg").type("avg").wireHidden(true).build()))
+                .build();
+
+        final JSONObject json = toLegacyEsJson(response);
+        assertFalse("no aggregations key expected: " + json, json.has("aggregations"));
     }
 
     private static ContentSearchResponse fullResponse(final Map<String, Object> suggestOption) {

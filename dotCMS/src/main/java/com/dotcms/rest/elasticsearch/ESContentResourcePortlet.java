@@ -366,7 +366,11 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 		root.put("timed_out", false);
 		root.put("hits", hitsToLegacyJson(response.hits()));
 		if (response.aggregationTree() != null && !response.aggregationTree().isEmpty()) {
-			root.put("aggregations", aggregationsToLegacyJson(response.aggregationTree()));
+			// Only metric aggregations hidden from this endpoint: write no key, as before (#38914).
+			final JSONObject aggregations = aggregationsToLegacyJson(response.aggregationTree());
+			if (aggregations.length() > 0) {
+				root.put("aggregations", aggregations);
+			}
 		}
 		if (response.suggest() != null && !response.suggest().isEmpty()) {
 			root.put("suggest", new JSONObject(legacySuggest(response.suggest())));
@@ -508,6 +512,27 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 	}
 
 	/**
+	 * The key a numeric histogram bucket had on this endpoint before #38914: the neutral model keeps
+	 * it in decimal form ({@code "50.0"}), which this endpoint writes as an integer when the value is
+	 * integral ({@code "50"}). A fractional key ({@code "50.5"}) keeps its decimals; it used to be
+	 * truncated, which merged distinct buckets.
+	 *
+	 * @param key the neutral bucket key
+	 * @return the key as this endpoint writes it
+	 */
+	private static String legacyHistogramKey(final String key) {
+		try {
+			final double value = Double.parseDouble(key);
+			if (!Double.isInfinite(value) && value == Math.rint(value) && Math.abs(value) < 1e15) {
+				return String.valueOf((long) value);
+			}
+		} catch (final NumberFormatException | NullPointerException notNumeric) {
+			// Not a number: write it as it is.
+		}
+		return key;
+	}
+
+	/**
 	 * Maps a single neutral {@link Aggregation} to its ES-native shape: {@code top_hits} metric
 	 * aggregations become a {@code hits} object; bucket aggregations (terms/histogram) become a
 	 * {@code buckets} array carrying {@code key}/{@code key_as_string}/{@code doc_count} and any
@@ -520,12 +545,14 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 			return obj;
 		}
 		final JSONArray buckets = new JSONArray();
+		final boolean numericHistogram = "histogram".equals(aggregation.getType());
 		for (final AggregationBucket bucket : aggregation.getBuckets()) {
+			final String key = numericHistogram ? legacyHistogramKey(bucket.getKey()) : bucket.getKey();
 			final JSONObject bucketJson = new JSONObject()
-					.put("key", bucket.getKey())
+					.put("key", key)
 					.put("doc_count", bucket.getDocCount());
 			if (bucket.getKeyAsString() != null) {
-				bucketJson.put("key_as_string", bucket.getKeyAsString());
+				bucketJson.put("key_as_string", numericHistogram ? key : bucket.getKeyAsString());
 			}
 			for (final Map.Entry<String, Aggregation> sub : bucket.getAggregations().entrySet()) {
 				if (sub.getValue().isWireHidden()) {

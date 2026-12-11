@@ -101,6 +101,10 @@ final class EsShapedJson {
         return obj;
     }
 
+    /** Aggregation types whose bucket keys Elasticsearch prints as JSON numbers. */
+    private static final java.util.Set<String> NUMERIC_KEY_TYPES =
+            java.util.Set.of("histogram", "date_histogram", "lterms", "dterms");
+
     private static Map<String, Object> aggregations(final Map<String, Aggregation> tree) {
         final Map<String, Object> obj = new LinkedHashMap<>();
         tree.forEach((name, aggregation) -> obj.put(name, aggregation(aggregation)));
@@ -121,9 +125,11 @@ final class EsShapedJson {
             return obj;
         }
         final List<Object> buckets = new ArrayList<>();
+        final boolean numericKeys = NUMERIC_KEY_TYPES.contains(aggregation.getType());
         for (final AggregationBucket bucket : aggregation.getBuckets()) {
             final Map<String, Object> b = new LinkedHashMap<>();
-            b.put("key", bucket.getKey());
+            final Number number = numericKeys ? bucket.getKeyAsNumber() : null;
+            b.put("key", number != null ? number : bucket.getKey());
             b.put("doc_count", bucket.getDocCount());
             bucket.subAggregations().forEach((name, sub) -> b.put(name, aggregation(sub)));
             buckets.add(b);
