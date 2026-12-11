@@ -467,17 +467,51 @@ public class QuartzUtils {
 	}
 
 	/**
+	 * Schedules the given job, or saves an existing job of the same name and group with the new
+	 * settings and schedule. The trigger is checked before anything is written, so a schedule that
+	 * never fires leaves an existing job as it was. A new job and its trigger are stored in one call,
+	 * which fails with {@link org.quartz.ObjectAlreadyExistsException} if another save created the
+	 * job first. An existing job and its trigger are replaced in one transaction, so a trigger that
+	 * cannot be stored leaves the job as it was.
 	 *
-	 * This methods schedules the given job in the quartz system, and depending on the sequentialScheduled property
-	 * it will use the sequential of the standard scheduler
-	 *
-	 * @param job
-	 * @return
-	 * @throws SchedulerException
-	 * @throws ParseException
-	 * @throws ClassNotFoundException
+	 * @param job the job to save
+	 * @throws SchedulerException when the schedule never fires, or Quartz cannot store the job
+	 * @throws ParseException when the cron expression is not valid
+	 * @throws ClassNotFoundException when the job class is not on the classpath
 	 */
 	public static void scheduleTask(final ScheduledTask job) throws SchedulerException, ParseException, ClassNotFoundException {
+		scheduleTask(job, SaveMode.CREATE_OR_UPDATE);
+	}
+
+	/** How {@link #scheduleTask(ScheduledTask, SaveMode)} treats a job of the same name and group. */
+	public enum SaveMode {
+		/** Create the job, or save over an existing one. */
+		CREATE_OR_UPDATE,
+		/** Only create the job: an existing one, even one stored a moment earlier, is left as it was. */
+		CREATE_ONLY,
+		/** Only save over an existing job: the job's row is updated, never inserted, so a missing job is not created. */
+		UPDATE_ONLY
+	}
+
+	/**
+	 * Schedules the given job as {@link #scheduleTask(ScheduledTask)} does, limited by the mode.
+	 * In {@link SaveMode#CREATE_ONLY} the job and its trigger are stored in one insert-only call. In
+	 * {@link SaveMode#UPDATE_ONLY} the job's stored row is updated, never inserted, in the
+	 * transaction that also replaces its trigger. When a delete running at the same time removes
+	 * the row first, nothing is saved; when this save gets in first,
+	 * {@link #removeJobAndTriggers(String, String)} waits for it to commit and then removes the job
+	 * with its new trigger.
+	 *
+	 * @param job the job to save
+	 * @param mode whether the job may be created, updated, or either
+	 * @throws org.quartz.ObjectAlreadyExistsException in {@link SaveMode#CREATE_ONLY} when the job exists
+	 * @throws JobNotFoundException in {@link SaveMode#UPDATE_ONLY} when the job does not exist
+	 * @throws SchedulerException when the schedule never fires, or Quartz cannot store the job
+	 * @throws ParseException when the cron expression is not valid
+	 * @throws ClassNotFoundException when the job class is not on the classpath
+	 */
+	public static void scheduleTask(final ScheduledTask job, final SaveMode mode)
+			throws SchedulerException, ParseException, ClassNotFoundException {
 
 		final Scheduler scheduler = getScheduler();
 
@@ -494,7 +528,12 @@ public class QuartzUtils {
 		final Date startDate = job.getStartDate();
 		final Date endDate = job.getEndDate();
 
-		if ((jobDetail = scheduler.getJobDetail(jobName, jobGroup)) == null) {
+		if (mode == SaveMode.UPDATE_ONLY) {
+			// Not read from the store first: that loads the stored class, which no longer exists for a
+			// broken job, and the new settings replace everything it holds. The store's UPDATE finds
+			// no row when the job is missing.
+			jobDetail = new JobDetail(jobName, jobGroup, Class.forName(job.getJavaClassName()));
+		} else if (mode == SaveMode.CREATE_ONLY || (jobDetail = scheduler.getJobDetail(jobName, jobGroup)) == null) {
 			jobDetail = new JobDetail(jobName, jobGroup, Class.forName(job.getJavaClassName()));
 			isNew = true;
 		} else {
@@ -515,18 +554,20 @@ public class QuartzUtils {
 		}
 		trigger.setMisfireInstruction(job.getMisfireInstruction());
 
-		scheduler.addJob(jobDetail, true);
+		// Quartz refuses a trigger that never fires; check before writing so an existing job is not
+		// left with the new settings and its old schedule
+		if (trigger.computeFirstFireTime(null) == null) {
+			throw new SchedulerException("Based on configured schedule, the given trigger will never fire.");
+		}
 
 		if (isNew) {
-			scheduler.scheduleJob(trigger);
-		} else if (scheduler.getTrigger(triggerName, triggerGroup) != null) {
-			scheduler.rescheduleJob(triggerName, triggerGroup, trigger);
+			// Stores the job and its trigger in one call, which fails if another save created the job first
+			scheduler.scheduleJob(jobDetail, trigger);
 		} else {
-			try {
-				scheduler.scheduleJob(trigger);
-			} catch (Exception e) {
-				scheduler.rescheduleJob(triggerName, triggerGroup, trigger);
-			}
+			// Saves the job and replaces or adds its trigger in one transaction; in update-only mode
+			// the job's row is only updated, so a job deleted meanwhile is not inserted again
+			trigger.validate();
+			DotJobStore.getInstance().replaceJobAndTrigger(jobDetail, trigger, mode == SaveMode.UPDATE_ONLY);
 		}
 
 		QuartzUtils.initializeTaskRuntimeValues(jobName, jobGroup);
@@ -641,6 +682,21 @@ public class QuartzUtils {
 	public static boolean removeSequentialJob(final String jobName, final String jobGroup) throws SchedulerException {
 		final Scheduler scheduler = getScheduler();
 		return removeJob(jobName, jobGroup, scheduler);
+	}
+
+	/**
+	 * Removes a job and its triggers without loading the job's class, so a job whose class no
+	 * longer exists (for example after an upgrade removed it) can be removed too;
+	 * {@link #removeJob(String, String)} cannot remove such a job while it has a trigger. See
+	 * {@link DotJobStore#removeJobAndTriggers(String, String)}.
+	 *
+	 * @param jobName  the job's name
+	 * @param jobGroup the job's group
+	 * @return {@code true} when the job existed and was removed, {@code false} when there was no such job
+	 * @throws SchedulerException when the job cannot be removed; nothing is removed
+	 */
+	public static boolean removeJobAndTriggers(final String jobName, final String jobGroup) throws SchedulerException {
+		return DotJobStore.getInstance().removeJobAndTriggers(jobName, jobGroup);
 	}
 
 	/**

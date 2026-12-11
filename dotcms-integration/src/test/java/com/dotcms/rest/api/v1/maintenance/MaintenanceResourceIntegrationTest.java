@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.fail;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -45,6 +46,7 @@ import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.UserAPI;
 import com.dotmarketing.common.db.DotConnect;
+import com.dotmarketing.db.DbConnectionFactory;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.init.DotInitScheduler;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
@@ -1089,6 +1091,223 @@ public class MaintenanceResourceIntegrationTest extends IntegrationTestBase {
         resource.deleteSystemJob(createAdminRequest(), mockResponse,
                 "no-such-group-" + UUIDGenerator.generateUuid(),
                 "no-such-job-" + UUIDGenerator.generateUuid());
+    }
+
+    /**
+     * Given scenario: a scheduled test job, with its cron trigger, whose stored class no longer
+     *                 exists (as after an upgrade removed the class) is DELETEd by an admin
+     * Expected result: deleted=true, and no row is left for the job or its trigger. Quartz's own
+     *                  delete cannot remove such a job, because it loads the class first
+     */
+    @Test
+    public void test_deleteSystemJob_classNoLongerExists_removesJobAndTrigger() throws Exception {
+        final String jobName = "test-delete-job-" + UUIDGenerator.generateUuid();
+        final String jobGroup = "test-jobs-group";
+        final String triggerName = jobName + "_trigger";
+        scheduleTestJob(jobName, jobGroup);
+        try {
+            try {
+                new DotConnect()
+                        .setSQL("UPDATE qrtz_excl_job_details SET job_class_name = ? WHERE job_name = ? AND job_group = ?")
+                        .addParam("com.dotmarketing.quartz.job.NoLongerExistingJob")
+                        .addParam(jobName).addParam(jobGroup).loadResult();
+            } finally {
+                DbConnectionFactory.closeSilently();
+            }
+
+            final ResponseEntitySystemJobDeleteView result =
+                    resource.deleteSystemJob(createAdminRequest(), mockResponse, jobGroup, jobName);
+
+            assertEquals(Boolean.TRUE, result.getEntity().get("deleted"));
+            try {
+                assertTrue("the job row must be gone", new DotConnect()
+                        .setSQL("SELECT job_name FROM qrtz_excl_job_details WHERE job_name = ? AND job_group = ?")
+                        .addParam(jobName).addParam(jobGroup).loadObjectResults().isEmpty());
+                assertTrue("the trigger rows must be gone", new DotConnect()
+                        .setSQL("SELECT trigger_name FROM qrtz_excl_triggers WHERE job_name = ? AND job_group = ?")
+                        .addParam(jobName).addParam(jobGroup).loadObjectResults().isEmpty());
+                assertTrue("the cron trigger row must be gone", new DotConnect()
+                        .setSQL("SELECT trigger_name FROM qrtz_excl_cron_triggers WHERE trigger_name = ? AND trigger_group = ?")
+                        .addParam(triggerName).addParam(jobGroup).loadObjectResults().isEmpty());
+            } finally {
+                DbConnectionFactory.closeSilently();
+            }
+        } finally {
+            // Whatever the delete left behind, removed without loading the missing class
+            try {
+                new DotConnect().setSQL("DELETE FROM qrtz_excl_cron_triggers WHERE trigger_name = ? AND trigger_group = ?")
+                        .addParam(triggerName).addParam(jobGroup).loadResult();
+                new DotConnect().setSQL("DELETE FROM qrtz_excl_triggers WHERE job_name = ? AND job_group = ?")
+                        .addParam(jobName).addParam(jobGroup).loadResult();
+                new DotConnect().setSQL("DELETE FROM qrtz_excl_job_details WHERE job_name = ? AND job_group = ?")
+                        .addParam(jobName).addParam(jobGroup).loadResult();
+            } finally {
+                DbConnectionFactory.closeSilently();
+            }
+        }
+    }
+
+    // ==================== DELETE /_systemJobs?group=&name= ====================
+
+    /**
+     * Given scenario: a job whose name and group hold a semicolon, a slash, a percent sign and a
+     *                 space (characters NormalizationFilter or Tomcat refuse in a URL path) is
+     *                 deleted by an admin through the query-parameter variant
+     * Expected result: deleted=true with the same name and group, and the job is gone
+     */
+    @Test
+    public void test_deleteSystemJobByQuery_nameAndGroupWithPathUnsafeCharacters_removesJob()
+            throws Exception {
+        final String jobName = "test;delete/job %2E " + UUIDGenerator.generateUuid();
+        final String jobGroup = "test;jobs/group %3B";
+        scheduleTestJob(jobName, jobGroup);
+        try {
+            final ResponseEntitySystemJobDeleteView result = resource.deleteSystemJobByQuery(
+                    createAdminRequest(), mockResponse, jobGroup, jobName);
+
+            assertEquals(Boolean.TRUE, result.getEntity().get("deleted"));
+            assertEquals(jobName, result.getEntity().get("name"));
+            assertEquals(jobGroup, result.getEntity().get("group"));
+            assertNull("Job must be removed from the scheduler",
+                    QuartzUtils.getScheduler().getJobDetail(jobName, jobGroup));
+        } finally {
+            QuartzUtils.removeJob(jobName, jobGroup);
+        }
+    }
+
+    /**
+     * Given scenario: a job in the User Job group is deleted through the query variant
+     * Expected result: deleted, like the path variant, which does not treat that group specially
+     */
+    @Test
+    public void test_deleteSystemJobByQuery_userJobGroup_removesJob() throws Exception {
+        final String jobName = "test-delete-job-" + UUIDGenerator.generateUuid();
+        scheduleTestJob(jobName, "User Job");
+        try {
+            final ResponseEntitySystemJobDeleteView result = resource.deleteSystemJobByQuery(
+                    createAdminRequest(), mockResponse, "User Job", jobName);
+
+            assertEquals(Boolean.TRUE, result.getEntity().get("deleted"));
+            assertNull(QuartzUtils.getScheduler().getJobDetail(jobName, "User Job"));
+        } finally {
+            QuartzUtils.removeJob(jobName, "User Job");
+        }
+    }
+
+    /**
+     * Given scenario: the query variant is called for a job that does not exist
+     * Expected result: NotFoundException, as the path variant
+     */
+    @Test(expected = NotFoundException.class)
+    public void test_deleteSystemJobByQuery_nonExistent_throwsNotFound() {
+        resource.deleteSystemJobByQuery(createAdminRequest(), mockResponse,
+                "no-such-group-" + UUIDGenerator.generateUuid(),
+                "no-such-job-" + UUIDGenerator.generateUuid());
+    }
+
+    /**
+     * Given scenario: a user without the CMS Administrator role calls the query variant
+     * Expected result: SecurityException, and the job is untouched
+     */
+    @Test
+    public void test_deleteSystemJobByQuery_asNonAdmin_throwsSecurityAndKeepsJob() throws Exception {
+        final String jobName = "test-delete-job-" + UUIDGenerator.generateUuid();
+        final String jobGroup = "test-jobs-group";
+        scheduleTestJob(jobName, jobGroup);
+        try {
+            try {
+                resource.deleteSystemJobByQuery(createRequestForUser(nonAdminUser),
+                        mockResponse, jobGroup, jobName);
+                fail("a non-administrator must be refused");
+            } catch (SecurityException expected) {
+                // expected
+            }
+            assertNotNull(QuartzUtils.getScheduler().getJobDetail(jobName, jobGroup));
+        } finally {
+            QuartzUtils.removeJob(jobName, jobGroup);
+        }
+    }
+
+    /**
+     * Given scenario: the group or the name is null or the empty string
+     * Expected result: BadRequestException each time, and an existing job is untouched
+     */
+    @Test
+    public void test_deleteSystemJobByQuery_missingGroupOrName_throwsBadRequest() throws Exception {
+        final String jobName = "test-delete-job-" + UUIDGenerator.generateUuid();
+        final String jobGroup = "test-jobs-group";
+        scheduleTestJob(jobName, jobGroup);
+        try {
+            final String[][] cases = {{null, jobName}, {"", jobName},
+                    {jobGroup, null}, {jobGroup, ""}, {null, null}, {"", ""}};
+            for (final String[] c : cases) {
+                try {
+                    resource.deleteSystemJobByQuery(createAdminRequest(), mockResponse, c[0], c[1]);
+                    fail("expected 400 for group=" + c[0] + " name=" + c[1]);
+                } catch (BadRequestException expected) {
+                    // expected
+                }
+            }
+            assertNotNull(QuartzUtils.getScheduler().getJobDetail(jobName, jobGroup));
+        } finally {
+            QuartzUtils.removeJob(jobName, jobGroup);
+        }
+    }
+
+    /**
+     * Given scenario: a job named and grouped with the text "null" (a legal Quartz name that
+     *                 UtilMethods.isSet treats as unset) is deleted through the query route
+     * Expected result: deleted=true and the job is gone
+     */
+    @Test
+    public void test_deleteSystemJobByQuery_jobNamedNull_removesJob() throws Exception {
+        scheduleTestJob("null", "null");
+        try {
+            final ResponseEntitySystemJobDeleteView result = resource.deleteSystemJobByQuery(
+                    createAdminRequest(), mockResponse, "null", "null");
+
+            assertEquals(Boolean.TRUE, result.getEntity().get("deleted"));
+            assertNull(QuartzUtils.getScheduler().getJobDetail("null", "null"));
+        } finally {
+            QuartzUtils.removeJob("null", "null");
+        }
+    }
+
+    /**
+     * Given scenario: the same job named and grouped "null" is deleted through the path route
+     * Expected result: deleted=true; the path route accepted these names before the query route
+     *                  existed and still does
+     */
+    @Test
+    public void test_deleteSystemJob_jobNamedNull_removesJob() throws Exception {
+        scheduleTestJob("null", "null");
+        try {
+            final ResponseEntitySystemJobDeleteView result = resource.deleteSystemJob(
+                    createAdminRequest(), mockResponse, "null", "null");
+
+            assertEquals(Boolean.TRUE, result.getEntity().get("deleted"));
+            assertNull(QuartzUtils.getScheduler().getJobDetail("null", "null"));
+        } finally {
+            QuartzUtils.removeJob("null", "null");
+        }
+    }
+
+    /**
+     * Given scenario: the query route is called with a blank (spaces only) name or group, which
+     *                 Quartz cannot store, so no such job exists
+     * Expected result: NotFoundException each time (the lookup answers, not the parameter check)
+     */
+    @Test
+    public void test_deleteSystemJobByQuery_blankNameOrGroup_goesToLookup() {
+        final String[][] cases = {{"test-jobs-group", " "}, {" ", "some-job"}, {"  ", "  "}};
+        for (final String[] c : cases) {
+            try {
+                resource.deleteSystemJobByQuery(createAdminRequest(), mockResponse, c[0], c[1]);
+                fail("a blank value must reach the lookup and answer 404: group=" + c[0]);
+            } catch (NotFoundException expected) {
+                // expected
+            }
+        }
     }
 
     // ==================== DELETE /_sessions ====================
