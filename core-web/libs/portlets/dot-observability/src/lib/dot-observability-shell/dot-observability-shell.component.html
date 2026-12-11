@@ -1,0 +1,54 @@
+<div class="sr-only" aria-live="polite" data-testid="observability-live-region">
+    @if (store.healthAnnouncement(); as announcement) {
+        {{ announcement | dm }}
+    }
+</div>
+
+@switch (store.accessStatus()) {
+    @case ('checking') {
+        <div
+            class="flex flex-col gap-2 p-4"
+            role="status"
+            [attr.aria-label]="'observability.access.checking' | dm"
+            data-testid="observability-access-checking">
+            <p-skeleton width="20rem" height="2.5rem" />
+            <p-skeleton height="10rem" />
+        </div>
+    }
+    @case ('denied') {
+        <p-message severity="warn" [closable]="false" data-testid="observability-access-denied">
+            {{ 'observability.access.denied' | dm }}
+        </p-message>
+    }
+    @case ('error') {
+        <p-message severity="error" [closable]="false" data-testid="observability-access-error">
+            {{ 'observability.access.error' | dm }}
+        </p-message>
+    }
+    @case ('allowed') {
+        <p-tabs
+            class="flex min-h-0 flex-1 flex-col"
+            [value]="store.activeSection()"
+            data-testid="observability-tabs">
+            <p-tablist>
+                @for (section of sections; track section.id) {
+                    <p-tab
+                        [value]="section.id"
+                        [routerLink]="['/observability-beta', section.id]"
+                        [attr.data-testid]="'observability-tab-' + section.id">
+                        {{ section.labelKey | dm }}
+                    </p-tab>
+                }
+            </p-tablist>
+            <!-- One panel, always the selected section's: the router fills it, and the selected
+                 tab's aria-controls needs an element with that id to point at. -->
+            <p-tabpanels class="flex min-h-0 flex-1 flex-col p-0!">
+                <p-tabpanel class="flex min-h-0 flex-1 flex-col" [value]="store.activeSection()">
+                    <div class="min-h-0 flex-1 overflow-auto" data-testid="observability-outlet">
+                        <router-outlet />
+                    </div>
+                </p-tabpanel>
+            </p-tabpanels>
+        </p-tabs>
+    }
+}

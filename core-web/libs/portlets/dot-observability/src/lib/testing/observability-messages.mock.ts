@@ -1,0 +1,59 @@
+import { MockDotMessageService } from '@dotcms/utils-testing';
+
+/** English text for the keys the section specs assert on, in the shape of Language.properties. */
+export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
+    'observability.status.UP': 'Up',
+    'observability.status.DEGRADED': 'Degraded',
+    'observability.status.DOWN': 'Down',
+    'observability.status.UNKNOWN': 'Unknown',
+    'observability.status.SWITCHED_OFF': 'Switched off',
+    'observability.refresh': 'Refresh',
+    'observability.time.never': 'Never',
+    'observability.node-line.node': 'Node {0}',
+    'observability.node-line.updated': 'Updated',
+    'observability.node-line.stale':
+        'This data is out of date: the last refresh failed. Last updated',
+    'observability.copy-name.copy': 'Copy {0}',
+    'observability.overview.health.title': 'Health',
+    'observability.overview.health.all-healthy': 'All {0} checks are healthy',
+    'observability.overview.health.attention': '{0} of {1} checks need attention',
+    'observability.overview.health.none-switched-on': 'Every check is switched off.',
+    'observability.overview.health.loading': 'Loading health',
+    'observability.overview.health.empty': 'This node has no health checks to show.',
+    'observability.overview.health.error': 'Health could not be loaded.',
+    'observability.health.rerun': 'Re-run checks',
+    'observability.health.rerun.progress':
+        'Re-running the checks. The results below are from before.',
+    'observability.health.rerun.incomplete':
+        'Some checks were still running when the wait ran out. The results shown are the latest each check has.',
+    'observability.health.rerun.error':
+        'The checks could not be re-run. The results shown are from before.',
+    'observability.health.filter': 'Filter checks by name',
+    'observability.health.attention-only': 'Needs attention only',
+    'observability.health.loading': 'Loading health checks',
+    'observability.health.empty': 'This node has no health checks to show.',
+    'observability.health.no-match': 'No check matches the filter.',
+    'observability.health.error': 'Health checks could not be loaded.',
+    'observability.health.column.check': 'Check',
+    'observability.health.column.status': 'Status',
+    'observability.health.column.message': 'Message',
+    'observability.health.column.error': 'Error',
+    'observability.health.column.last-run': 'Last run',
+    'observability.health.column.duration': 'Duration',
+    'observability.health.column.probes': 'Probes',
+    'observability.health.duration.ms': '{0} ms',
+    'observability.health.readiness': 'Readiness',
+    'observability.health.liveness': 'Liveness',
+    'observability.health.reported-as-degraded': 'Failures are reported as Degraded, never Down.',
+    'observability.health.tolerance':
+        'A failure shows as Degraded at first and as Down after at most {0} seconds of failures or {1} failed runs in a row. Some checks go Down sooner.',
+    'observability.health.tolerance.off': 'A failure shows as Down at once.',
+    'observability.health.check.elasticsearch': 'Search cluster',
+    'observability.health.check.database': 'Database',
+    'observability.health.check.cache': 'Cache',
+    'observability.health.check.threads': 'Threads'
+};
+
+export function createObservabilityMessageService(): MockDotMessageService {
+    return new MockDotMessageService(OBSERVABILITY_TEST_MESSAGES);
+}

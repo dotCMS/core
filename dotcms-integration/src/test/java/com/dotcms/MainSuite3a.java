@@ -98,6 +98,7 @@ import org.junit.runners.Suite;
         SecondaryCategoryPermissionTest.class,
         RequestCostReportTest.class,
     com.dotcms.contenttype.business.NewFieldSearchMappingTest.class,
+    com.dotcms.rest.api.v1.observability.ObservabilityResourceIntegrationTest.class,
         OpenAIVisionAPIImplTest.class,
         com.dotcms.rest.api.v1.container.ContainerResourceCallerPermissionTest.class,
         com.dotcms.rest.api.v1.container.ContainerResourceContentReadAccessTest.class,

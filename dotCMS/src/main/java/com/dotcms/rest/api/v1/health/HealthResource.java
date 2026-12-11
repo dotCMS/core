@@ -3,6 +3,7 @@ package com.dotcms.rest.api.v1.health;
 import com.dotcms.health.api.HealthService;
 import com.dotcms.health.model.HealthCheckResult;
 import com.dotcms.health.model.HealthResponse;
+import com.dotcms.health.service.HealthStateManager;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.WebResource;
@@ -10,6 +11,7 @@ import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.exception.SecurityException;
 import com.dotcms.rest.exception.mapper.ExceptionMapperUtil;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.Role;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
@@ -37,6 +39,7 @@ import javax.ws.rs.core.Response;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * REST API for application health management and dashboard integration.
@@ -548,4 +551,51 @@ public class HealthResource {
             return ExceptionMapperUtil.createResponse("", "Forbidden", Response.Status.FORBIDDEN);
         }
     }
-} 
+
+    /**
+     * Returns the read-only settings of every registered health check: whether it is switched off, which probes
+     * count it, whether its failures are reported as Degraded, and its tolerance. Always requires the CMS
+     * Administrator role; {@code health.detailed.authentication.required} does not apply here.
+     *
+     * @param request  HTTP request
+     * @param response HTTP response
+     * @return one entry per registered health check
+     */
+    @Operation(
+            operationId = "getHealthSettings",
+            summary = "Get the settings of every health check",
+            description = "Returns, for each registered health check, whether it is switched off, which probes count "
+                    + "it, whether its failures are reported as Degraded, and the tolerance that decides when a "
+                    + "failure shows as Down. Requires the CMS Administrator role.",
+            tags = {"Health"},
+            responses = {
+                    @ApiResponse(
+                            responseCode = "200",
+                            description = "The settings of every health check",
+                            content = @Content(
+                                    mediaType = "application/json",
+                                    schema = @Schema(implementation = ResponseEntityHealthCheckSettingsView.class)
+                            )
+                    ),
+                    @ApiResponse(responseCode = "401", description = "Not signed in, or not a CMS Administrator")
+            }
+    )
+    @GET
+    @Path("/settings")
+    @NoCache
+    @Produces(MediaType.APPLICATION_JSON)
+    public ResponseEntityHealthCheckSettingsView getHealthSettings(
+            @Context final HttpServletRequest request,
+            @Context final HttpServletResponse response) {
+        new WebResource.InitBuilder(webResource)
+                .requestAndResponse(request, response)
+                .requiredBackendUser(true)
+                .requiredFrontendUser(false)
+                .rejectWhenNoUser(true)
+                .requiredRoles(Role.CMS_ADMINISTRATOR_ROLE)
+                .init();
+        return new ResponseEntityHealthCheckSettingsView(HealthStateManager.getInstance().settings().stream()
+                .map(HealthCheckSettingsView::of)
+                .collect(Collectors.toList()));
+    }
+}

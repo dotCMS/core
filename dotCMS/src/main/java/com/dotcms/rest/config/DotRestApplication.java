@@ -83,6 +83,7 @@ import org.glassfish.jersey.server.ServerProperties;
 				@Tag(name = "Maintenance", description = "System maintenance and administration operations"),
 				@Tag(name = "Navigation", description = "Site navigation and menu management"),
 				@Tag(name = "Notifications", description = "User notifications and alerts management"),
+				@Tag(name = "Observability", description = "Node health, metrics and logging for the Observability portlet"),
 				@Tag(name = "OSGi Plugins", description = "OSGi plugin management and dynamic deployment"),
 				@Tag(name = "Page",
 						description = "Endpoints that operate on pages",

@@ -129,6 +129,8 @@ tags:
   name: License
 - description: User notifications and alerts management
   name: Notifications
+- description: "Node health, metrics and logging for the Observability portlet"
+  name: Observability
 - description: OSGi plugin management and dynamic deployment
   name: OSGi Plugins
 - description: Permission management and access control
@@ -12348,6 +12350,25 @@ paths:
       summary: Force refresh a specific health check
       tags:
       - Health
+  /v1/health/settings:
+    get:
+      description: "Returns, for each registered health check, whether it is switched\
+        \ off, which probes count it, whether its failures are reported as Degraded,\
+        \ and the tolerance that decides when a failure shows as Down. Requires the\
+        \ CMS Administrator role."
+      operationId: getHealthSettings
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityHealthCheckSettingsView"
+          description: The settings of every health check
+        "401":
+          description: "Not signed in, or not a CMS Administrator"
+      summary: Get the settings of every health check
+      tags:
+      - Health
   /v1/health/status:
     get:
       description: Returns a simple boolean summary of system health status with alive
@@ -14307,6 +14328,48 @@ paths:
           description: default response
       tags:
       - Notifications
+  /v1/observability/health:
+    get:
+      description: "Returns every health check of the node that answers, with its\
+        \ status, last result and settings, sorted most serious first, and the node's\
+        \ overall status. Runs no check. Requires the CMS Administrator role."
+      operationId: getObservabilityHealth
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityObservabilityHealthView"
+          description: The node's health
+        "401":
+          description: "Not signed in, or not a CMS Administrator"
+      summary: Get this node's health
+      tags:
+      - Observability
+  /v1/observability/health/rerun:
+    post:
+      description: "Runs every health check of the node that answers once, joining\
+        \ a run already in flight, and answers with the new results. Waits up to the\
+        \ longest check timeout plus 5 seconds; rerun.completed is false when the\
+        \ wait ran out, the run could not start or a result could not be recorded.\
+        \ A check that reports from its own events keeps its latest event result,\
+        \ with that result's own lastChecked, instead of running. By default that\
+        \ is the database check, which holds an event result from startup (\"Initial\
+        \ health check\") until its status changes. Requires the CMS Administrator\
+        \ role."
+      operationId: rerunObservabilityHealth
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityObservabilityHealthView"
+          description: The node's health after the re-run
+        "401":
+          description: "Not signed in, or not a CMS Administrator"
+      summary: Run every health check of this node once
+      tags:
+      - Observability
   /v1/osgi:
     get:
       operationId: getInstalledBundles_1
@@ -32424,6 +32487,95 @@ components:
           type: string
         working:
           type: boolean
+    HealthCheckSettingsView:
+      type: object
+      description: The read-only settings of one health check
+      properties:
+        failuresReportedAsDegraded:
+          type: boolean
+          description: True when failures are reported as Degraded (monitor mode)
+        liveness:
+          type: boolean
+          description: True when the liveness probe counts the check
+        maxConsecutiveFailures:
+          type: integer
+          format: int32
+          description: Failed runs in a row tolerated before the check shows as Down
+        name:
+          type: string
+          description: Technical name of the check
+          example: elasticsearch
+        readiness:
+          type: boolean
+          description: True when the readiness probe counts the check
+        switchedOff:
+          type: boolean
+          description: True when the check's mode is DISABLED
+        toleranceEnabled:
+          type: boolean
+          description: True when failure tolerance applies
+        toleranceSeconds:
+          type: integer
+          format: int32
+          description: Seconds of failures tolerated before the check shows as Down
+    HealthCheckView:
+      type: object
+      description: "One health check: its status, last result and settings"
+      properties:
+        durationMs:
+          type: integer
+          format: int64
+          description: "How long the last run took in milliseconds, or null"
+          nullable: true
+        error:
+          type: string
+          description: "Error of the last result, or null"
+          nullable: true
+        failuresReportedAsDegraded:
+          type: boolean
+          description: True when failures are reported as Degraded (monitor mode)
+        hasRun:
+          type: boolean
+          description: True when a result is shown
+        lastChecked:
+          type: string
+          format: date-time
+          description: "When the check last ran (ISO-8601), or null"
+          nullable: true
+        liveness:
+          type: boolean
+          description: True when the liveness probe counts the check
+        maxConsecutiveFailures:
+          type: integer
+          format: int32
+          description: Failed runs in a row tolerated before the check shows as Down
+        message:
+          type: string
+          description: "Message of the last result, or null"
+          nullable: true
+        name:
+          type: string
+          description: Technical name of the check
+          example: elasticsearch
+        readiness:
+          type: boolean
+          description: True when the readiness probe counts the check
+        status:
+          type: string
+          description: Status of the check
+          enum:
+          - DOWN
+          - DEGRADED
+          - UNKNOWN
+          - UP
+          - SWITCHED_OFF
+        toleranceEnabled:
+          type: boolean
+          description: True when failure tolerance applies
+        toleranceSeconds:
+          type: integer
+          format: int32
+          description: Seconds of failures tolerated before the check shows as Down
     HiddenField:
       type: object
       allOf:
@@ -34212,6 +34364,18 @@ components:
       required:
       - assetPath
       - data
+    NodeView:
+      type: object
+      description: The node that built this answer
+      properties:
+        name:
+          type: string
+          description: Readable name of the node
+          example: dotcms-node-1
+        serverId:
+          type: string
+          description: Server id of the node
+          example: a1b2c3d4
     OAuthExchangeForm:
       type: object
       properties:
@@ -34237,6 +34401,26 @@ components:
           type: string
         user:
           $ref: "#/components/schemas/UserSummary"
+    ObservabilityHealthView:
+      type: object
+      description: "The node's health: the node, when the answer was built, the overall\
+        \ status and every check"
+      properties:
+        checks:
+          type: array
+          description: "Every check, most serious first, then by name"
+          items:
+            $ref: "#/components/schemas/HealthCheckView"
+        generatedAt:
+          type: string
+          format: date-time
+          description: When this answer was built (ISO-8601)
+        node:
+          $ref: "#/components/schemas/NodeView"
+        overall:
+          $ref: "#/components/schemas/OverallHealthView"
+        rerun:
+          $ref: "#/components/schemas/RerunView"
     OpenFolderForm:
       type: object
       properties:
@@ -34255,6 +34439,32 @@ components:
             format: binary
       required:
       - file
+    OverallHealthView:
+      type: object
+      description: The node's overall health
+      properties:
+        attentionCount:
+          type: integer
+          format: int32
+          description: Switched-on checks that are not UP
+        status:
+          type: string
+          description: Most serious status among switched-on checks; UNKNOWN when
+            none is switched on
+          enum:
+          - DOWN
+          - DEGRADED
+          - UNKNOWN
+          - UP
+          - SWITCHED_OFF
+        switchedOffCount:
+          type: integer
+          format: int32
+          description: Checks that are switched off
+        switchedOnCount:
+          type: integer
+          format: int32
+          description: Checks that are switched on
     PageCheckPermissionForm:
       type: object
       properties:
@@ -35655,6 +35865,20 @@ components:
             \ is treated as this same image. Only one image is accepted."
       required:
       - description
+    RerunView:
+      type: object
+      description: When the re-run was asked for and whether it completed within the
+        wait
+      nullable: true
+      properties:
+        completed:
+          type: boolean
+          description: False when the wait ran out; the checks then show the results
+            they have
+        requestedAt:
+          type: string
+          format: date-time
+          description: When the re-run was asked for (ISO-8601)
     ResetAssetPermissionsView:
       type: object
       properties:
@@ -37086,6 +37310,31 @@ components:
           type: array
           items:
             type: string
+    ResponseEntityHealthCheckSettingsView:
+      type: object
+      properties:
+        entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/HealthCheckSettingsView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
     ResponseEntityHostView:
       type: object
       properties:
@@ -37661,6 +37910,29 @@ components:
       properties:
         entity:
           $ref: "#/components/schemas/OAuthExchangeView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityObservabilityHealthView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/ObservabilityHealthView"
         errors:
           type: array
           items:

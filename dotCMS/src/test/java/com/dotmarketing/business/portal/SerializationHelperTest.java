@@ -3,6 +3,11 @@ package com.dotmarketing.business.portal;
 import static org.junit.Assert.*;
 
 import com.dotmarketing.util.Logger;
+import com.dotmarketing.util.PortletID;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Properties;
 import java.util.List;
 import java.util.Optional;
 import org.junit.Before;
@@ -110,6 +115,35 @@ public class SerializationHelperTest {
                         portlet(portletList, angularId).getPortletClass());
             }
         }
+    }
+
+    /**
+     * Given Scenario: the opt-in Observability (Beta) portlet.
+     * Expected Result: {@code portlet.xml} declares {@code observability-beta} as an Angular portlet at
+     * {@code /observability-beta}, like {@code network-beta}; {@link PortletID} knows the id; and the
+     * portlet's title is "Observability (Beta)" under the same key pattern as {@code network-beta}.
+     */
+    @Test
+    public void testObservabilityBetaIsDeclaredLikeNetworkBeta() throws IOException {
+        try (FileInputStream fis = new FileInputStream("src/main/webapp/WEB-INF/portlet.xml")) {
+            final PortletList portletList = SerializationHelper.fromXml(PortletList.class, fis);
+            final DotPortlet networkBeta = portlet(portletList, "network-beta");
+            final DotPortlet observabilityBeta = portlet(portletList, "observability-beta");
+
+            assertEquals(networkBeta.getPortletClass(), observabilityBeta.getPortletClass());
+            assertEquals("com.dotcms.spring.portlet.PortletController", observabilityBeta.getPortletClass());
+            assertEquals("/observability-beta", observabilityBeta.getPortletUrl());
+        }
+
+        assertTrue("PortletID should know 'observability-beta'",
+                Arrays.stream(PortletID.values()).anyMatch(id -> "observability-beta".equals(id.toString())));
+
+        final Properties messages = new Properties();
+        try (FileInputStream fis = new FileInputStream("src/main/webapp/WEB-INF/messages/Language.properties")) {
+            messages.load(new InputStreamReader(fis, StandardCharsets.UTF_8));
+        }
+        assertEquals("Observability (Beta)",
+                messages.getProperty("com.dotcms.repackage.javax.portlet.title.observability-beta"));
     }
 
     /**

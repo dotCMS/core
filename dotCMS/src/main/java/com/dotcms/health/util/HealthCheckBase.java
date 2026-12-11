@@ -168,6 +168,16 @@ public abstract class HealthCheckBase implements HealthCheck {
     }
     
     /**
+     * Returns the mode this check runs in now, including a mode the check forces whatever its configuration says
+     * (the search check runs in monitor mode unless it is disabled).
+     *
+     * @return the current mode
+     */
+    public final HealthCheckMode currentMode() {
+        return getMode();
+    }
+
+    /**
      * Gets the safety mode for this health check from configuration.
      * Uses the naming convention: health.check.{getName()}.mode
      */
