@@ -5,6 +5,7 @@ import { AutoCompleteCompleteEvent, AutoCompleteModule } from 'primeng/autocompl
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { MessageModule } from 'primeng/message';
+import { RadioButtonModule } from 'primeng/radiobutton';
 
 import { take } from 'rxjs/operators';
 
@@ -24,6 +25,7 @@ import { DotFieldRequiredDirective, DotMessagePipe } from '@dotcms/ui';
         ButtonModule,
         InputTextModule,
         MessageModule,
+        RadioButtonModule,
         DotFieldRequiredDirective,
         DotMessagePipe
     ],

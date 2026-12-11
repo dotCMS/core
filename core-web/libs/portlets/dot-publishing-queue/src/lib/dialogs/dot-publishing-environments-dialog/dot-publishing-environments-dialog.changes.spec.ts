@@ -14,6 +14,7 @@ import { Dialog } from 'primeng/dialog';
 import { DynamicDialogRef } from 'primeng/dynamicdialog';
 import { Menu } from 'primeng/menu';
 import { Message } from 'primeng/message';
+import { RadioButton } from 'primeng/radiobutton';
 import { Tag } from 'primeng/tag';
 
 import { DotMessageService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
@@ -32,6 +33,8 @@ import {
 } from './store/dot-publishing-environments.store';
 
 const MESSAGES = {
+    'publishing-environments.form.name.placeholder': 'e.g. Production',
+    'publishing-environments.form.who-can-send.placeholder': 'Search users and roles',
     'publishing-environments.form.name.required': 'Environment name is required.',
     'publishing-environments.form.name.duplicate': 'Another environment already has this name.',
     'publishing-environments.form.required': 'This field is required.',
@@ -176,17 +179,20 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
     const click = (testId: string) => spectator.click(button(testId));
 
     describe('environment form', () => {
-        it('opens empty, with Push to One preselected, from New', () => {
+        it('opens empty, with Push to One preselected, from New', async () => {
             click('pe-env-new-btn');
+            await spectator.fixture.whenStable();
+            spectator.detectChanges();
 
             expect(spectator.query(byTestId('pe-env-form'))).toBeTruthy();
             expect((spectator.query(byTestId('pe-env-form-name')) as HTMLInputElement).value).toBe(
                 ''
             );
-            expect(spectator.query(byTestId('pe-env-form-mode-PUSH_TO_ONE'))).toHaveAttribute(
-                'aria-checked',
-                'true'
-            );
+            expect(
+                spectator.query<HTMLInputElement>(
+                    '[data-testid="pe-env-form-mode-PUSH_TO_ONE"] input[type="radio"]'
+                )?.checked
+            ).toBe(true);
         });
 
         it('refuses an empty name', () => {
@@ -716,6 +722,70 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             click('pe-cancel-btn');
             expect(dialogOf('pe-discard-confirm')).toBeTruthy();
             expect(spectator.queryAll(Dialog).length).toBeGreaterThan(0);
+        });
+
+        it("rounds each layer's mask like the dialog it dims, so no square corner shows", () => {
+            click('pe-env-new-btn');
+            click('pe-env-form-cancel');
+            click('pe-endpoint-add-btn');
+
+            const dialogs = spectator.queryAll(Dialog);
+
+            expect(dialogs.length).toBeGreaterThan(0);
+            dialogs.forEach((dialog) =>
+                expect(dialog.maskStyleClass).toContain('rounded-[var(--p-dialog-border-radius)]')
+            );
+        });
+
+        it('shows each environment as a clickable card: name and endpoint count, push mode below', () => {
+            const [selected, other] = spectator.queryAll<HTMLElement>(byTestId('pe-env-item'));
+
+            [selected, other].forEach((card) => {
+                expect(card).toHaveClass('cursor-pointer');
+                expect(card).toHaveClass('border');
+            });
+            expect(selected).toHaveClass('border-primary-500');
+            expect(selected).toHaveClass('bg-primary-50');
+            expect(other).toHaveClass('border-gray-200');
+            expect(other).not.toHaveClass('bg-primary-50');
+
+            const header = selected.querySelector(
+                '[data-testid="pe-env-item-count"]'
+            )?.parentElement;
+
+            expect(header).toHaveClass('justify-between');
+            expect(header?.firstElementChild?.textContent?.trim()).toBe('Prod');
+            expect(selected.querySelector('[data-testid="pe-env-item-mode"]')).toBeTruthy();
+        });
+
+        it('hints what to type in the name and in who can send', () => {
+            click('pe-env-new-btn');
+
+            expect(find('pe-env-form-name')).toHaveAttribute('placeholder', 'e.g. Production');
+            expect(spectator.query('#pe-env-form-who')).toHaveAttribute(
+                'placeholder',
+                'Search users and roles'
+            );
+        });
+
+        it('offers the push modes as PrimeNG radio buttons inside clickable cards', () => {
+            click('pe-env-new-btn');
+
+            expect(spectator.queryAll(RadioButton).length).toBe(2);
+
+            const one = find('pe-env-form-mode-PUSH_TO_ONE') as HTMLElement;
+            const all = find('pe-env-form-mode-PUSH_TO_ALL') as HTMLElement;
+
+            expect(one.tagName).toBe('LABEL');
+            expect(one).toHaveClass('cursor-pointer');
+            expect(one).toHaveClass('bg-primary-50');
+            expect(all).not.toHaveClass('bg-primary-50');
+
+            spectator.click(all);
+            spectator.detectChanges();
+
+            expect(all).toHaveClass('bg-primary-50');
+            expect(spectator.query('[role="radiogroup"] button[role="radio"]')).toBeFalsy();
         });
 
         it('lists the environment and endpoint actions in PrimeNG menus', () => {

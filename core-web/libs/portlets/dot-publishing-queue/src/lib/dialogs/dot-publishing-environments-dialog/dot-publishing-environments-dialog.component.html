@@ -71,39 +71,50 @@
                             (onClick)="openEnvironmentForm({ mode: 'create' }, $event.target)"
                             [pt]="{ root: { 'data-testid': 'pe-env-new-btn' } }" />
                     </div>
-                    <ul class="m-0 flex min-h-0 flex-1 list-none flex-col gap-1 overflow-auto p-2">
+                    <ul
+                        class="m-0 flex min-h-0 flex-1 list-none flex-col gap-2 overflow-auto px-3 pb-3">
                         @for (environment of store.environments(); track environment.id) {
                             @let count = endpointCount(environment);
                             @let pending = store.pendingStates()[environment.id];
                             <li>
                                 <button
                                     type="button"
-                                    class="flex w-full flex-col items-start gap-1 rounded-md border px-3 py-2 text-left"
-                                    [class.border-primary-500]="
+                                    class="flex w-full cursor-pointer flex-col items-start gap-1 rounded-md border px-3 py-2.5 text-left transition-colors"
+                                    [class]="
                                         environment.id === store.selectedId()
-                                    "
-                                    [class.border-transparent]="
-                                        environment.id !== store.selectedId()
+                                            ? 'border-primary-500 bg-primary-50'
+                                            : 'border-gray-200 hover:bg-gray-50'
                                     "
                                     [attr.aria-current]="environment.id === store.selectedId()"
                                     (click)="store.select(environment.id)"
                                     (contextmenu)="openEnvironmentContextMenu($event, environment)"
                                     data-testid="pe-env-item">
-                                    <span class="flex w-full items-center gap-2">
-                                        <span class="truncate font-medium">
+                                    <span class="flex w-full items-center justify-between gap-2">
+                                        <span class="truncate font-semibold">
                                             {{ environment.name }}
                                         </span>
-                                        @if (pending) {
-                                            <p-tag
-                                                severity="warn"
-                                                styleClass="shrink-0"
-                                                [value]="
-                                                    'publishing-environments.pending.' + pending
-                                                        | dm
-                                                "
-                                                data-testid="pe-pending-marker" />
-                                        }
+                                        <span
+                                            class="shrink-0 text-sm text-gray-600"
+                                            data-testid="pe-env-item-count">
+                                            {{ count.key | dm: count.args }}
+                                        </span>
                                     </span>
+                                    <span
+                                        class="text-sm text-gray-600"
+                                        data-testid="pe-env-item-mode">
+                                        {{
+                                            'publishing-environments.push-mode.' +
+                                                environment.pushMode | dm
+                                        }}
+                                    </span>
+                                    @if (pending) {
+                                        <p-tag
+                                            severity="warn"
+                                            [value]="
+                                                'publishing-environments.pending.' + pending | dm
+                                            "
+                                            data-testid="pe-pending-marker" />
+                                    }
                                     @if (store.failures()[environment.id]; as failure) {
                                         <span
                                             class="text-sm text-red-700"
@@ -111,13 +122,6 @@
                                             {{ failureText(failure) }}
                                         </span>
                                     }
-                                    <span class="text-sm text-gray-600">
-                                        {{ count.key | dm: count.args }} ·
-                                        {{
-                                            'publishing-environments.push-mode.' +
-                                                environment.pushMode | dm
-                                        }}
-                                    </span>
                                 </button>
                             </li>
                         }
@@ -569,10 +573,12 @@
 <!--
     Layers stacked on the dialog. Each is a PrimeNG dialog that does not close itself on Escape or
     a click on its mask: the component does both, so only the topmost layer closes and focus goes
-    back to what opened it (FR-026). Its header X closes it as Cancel does.
+    back to what opened it (FR-026). Its header X closes it as Cancel does. Its mask covers only
+    the dialog below, so it takes that dialog's rounded corners.
 -->
 @if ($environmentForm(); as form) {
     <p-dialog
+        maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
         [visible]="true"
         [modal]="true"
         [draggable]="false"
@@ -597,6 +603,7 @@
 }
 @if ($endpointForm(); as form) {
     <p-dialog
+        maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
         [visible]="true"
         [modal]="true"
         [draggable]="false"
@@ -634,6 +641,7 @@
 }
 @if (store.conflicts(); as open) {
     <p-dialog
+        maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
         [visible]="true"
         [modal]="true"
         [draggable]="false"
@@ -704,6 +712,7 @@
 }
 @if ($confirm(); as confirm) {
     <p-dialog
+        maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
         [visible]="true"
         [modal]="true"
         [draggable]="false"
@@ -732,6 +741,7 @@
 }
 @if ($discardOpen()) {
     <p-dialog
+        maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
         [visible]="true"
         [modal]="true"
         [draggable]="false"

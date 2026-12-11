@@ -7,6 +7,7 @@
             id="pe-env-form-name"
             pInputText
             name="name"
+            [placeholder]="'publishing-environments.form.name.placeholder' | dm"
             [value]="$name()"
             (input)="$name.set($any($event.target).value); $error.set(null)"
             aria-required="true"
@@ -30,22 +31,31 @@
             role="radiogroup"
             aria-labelledby="pe-env-form-mode-label">
             @for (mode of pushModes; track mode) {
-                <button
-                    type="button"
-                    role="radio"
-                    class="flex flex-col items-start gap-1 rounded-md border p-3 text-left"
-                    [class.border-primary-500]="$pushMode() === mode"
-                    [class.border-gray-200]="$pushMode() !== mode"
-                    [attr.aria-checked]="$pushMode() === mode"
-                    (click)="$pushMode.set(mode)"
+                <label
+                    [for]="'pe-env-form-mode-' + mode + '-input'"
+                    class="flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors"
+                    [class]="
+                        $pushMode() === mode
+                            ? 'border-primary-500 bg-primary-50'
+                            : 'border-gray-200 hover:bg-gray-50'
+                    "
                     [attr.data-testid]="'pe-env-form-mode-' + mode">
-                    <span class="font-medium">
-                        {{ 'publishing-environments.push-mode.' + mode | dm }}
+                    <p-radiobutton
+                        name="pushMode"
+                        [value]="mode"
+                        [ngModel]="$pushMode()"
+                        (ngModelChange)="$pushMode.set($event)"
+                        [inputId]="'pe-env-form-mode-' + mode + '-input'"
+                        styleClass="mt-0.5" />
+                    <span class="flex flex-col gap-1">
+                        <span class="font-medium">
+                            {{ 'publishing-environments.push-mode.' + mode | dm }}
+                        </span>
+                        <span class="text-sm text-gray-600">
+                            {{ 'publishing-environments.push-mode.' + mode + '.hint' | dm }}
+                        </span>
                     </span>
-                    <span class="text-sm text-gray-600">
-                        {{ 'publishing-environments.push-mode.' + mode + '.hint' | dm }}
-                    </span>
-                </button>
+                </label>
             }
         </div>
     </div>
@@ -60,6 +70,7 @@
             [suggestions]="$suggestions()"
             (completeMethod)="search($event)"
             optionLabel="name"
+            [placeholder]="'publishing-environments.form.who-can-send.placeholder' | dm"
             [multiple]="true"
             appendTo="body"
             data-testid="pe-env-form-who" />
