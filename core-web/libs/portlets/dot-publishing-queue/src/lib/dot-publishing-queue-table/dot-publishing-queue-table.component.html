@@ -30,13 +30,13 @@
                 <th data-testid="pq-bundles-col-bundle-name">
                     {{ 'publishing-queue.column.bundle-name' | dm }}
                 </th>
-                <th style="width: 12rem" data-testid="pq-bundles-col-bundle-id">
+                <th style="width: 16rem" data-testid="pq-bundles-col-bundle-id">
                     {{ 'publishing-queue.column.bundle-id' | dm }}
                 </th>
-                <th style="width: 10rem" data-testid="pq-bundles-col-filter">
+                <th style="width: 8rem" data-testid="pq-bundles-col-filter">
                     {{ 'publishing-queue.column.filter' | dm }}
                 </th>
-                <th style="width: 13rem" data-testid="pq-bundles-col-pushed-by">
+                <th style="width: 11rem" data-testid="pq-bundles-col-pushed-by">
                     {{ 'publishing-queue.column.pushed-by' | dm }}
                 </th>
                 <th
@@ -149,17 +149,18 @@
                         </div>
                     </td>
                     <td data-testid="pq-bundles-bundle-id">
-                        <!-- inline-flex so the row collapses to the natural
-                             width of (truncated id + copy icon) — keeps the
-                             copy button right next to the text instead of
-                             floating at the far edge of the column. -->
-                        <div class="flex min-w-0 items-center gap-1">
-                            <span class="truncate" [title]="row.bundleId">
+                        <!-- The id takes the whole column; the copy button sits over its
+                             end and only takes room (pr-7) while the row is hovered. -->
+                        <div class="relative flex min-w-0 items-center">
+                            <span
+                                class="truncate group-focus-within:pr-7 group-hover:pr-7"
+                                [title]="row.bundleId">
                                 {{ truncateBundleId(row.bundleId) }}
                             </span>
                             <p-button
                                 text
                                 size="small"
+                                class="absolute top-1/2 right-0 -translate-y-1/2"
                                 styleClass="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
                                 [pTooltip]="'publishing-queue.copy-bundle-id' | dm"
                                 tooltipPosition="top"

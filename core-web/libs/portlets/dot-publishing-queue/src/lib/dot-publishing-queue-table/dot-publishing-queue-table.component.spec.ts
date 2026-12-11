@@ -729,6 +729,29 @@ describe('DotPublishingQueueTableComponent', () => {
         });
     });
 
+    describe('bundle id cell', () => {
+        it('gives the id 16rem, taken from Filter and Pushed by', () => {
+            const width = (testId: string) =>
+                spectator.query<HTMLElement>(byTestId(testId))?.style.width;
+
+            expect(width('pq-bundles-col-bundle-id')).toBe('16rem');
+            expect(width('pq-bundles-col-filter')).toBe('8rem');
+            expect(width('pq-bundles-col-pushed-by')).toBe('11rem');
+        });
+
+        it('leaves the whole column to the id, and makes room for the copy button only on hover', () => {
+            tableRows.set([row('b1')]);
+            spectator.detectChanges();
+            const cell = spectator.query<HTMLElement>(byTestId('pq-bundles-bundle-id'));
+            const id = cell?.querySelector<HTMLElement>('span.truncate');
+            const copy = spectator.query<HTMLElement>(byTestId('pq-bundles-bundle-id-copy'));
+
+            expect(id).toHaveClass('group-hover:pr-7');
+            expect(copy?.parentElement).toHaveClass('relative');
+            expect(copy).toHaveClass('absolute');
+        });
+    });
+
     describe('$ptConfig', () => {
         // Fixed layout at the container's width, so the column widths hold and the table never
         // grows past the portlet, where the pinned actions column would cover the dates (FR-010).
@@ -739,6 +762,19 @@ describe('DotPublishingQueueTableComponent', () => {
             expect(style['table-layout']).toBe('fixed');
             expect(style['width']).toBe('100%');
             expect(style['height']).toBeUndefined();
+        });
+
+        it('keeps Name at least 6rem wide: below that width the table scrolls sideways instead', () => {
+            tableRows.set([row('b1')]);
+            spectator.detectChanges();
+            const style = spectator.component.$ptConfig().table.style as Record<string, string>;
+            // 77rem of fixed columns, 6rem for Name, and the actions column (just the kebab).
+            expect(style['min-width']).toBe('calc(77rem + 6rem + 3rem)');
+
+            tableRows.set([{ ...row('n1'), isNew: true }]);
+            spectator.detectChanges();
+            const withNew = spectator.component.$ptConfig().table.style as Record<string, string>;
+            expect(withNew['min-width']).toBe('calc(77rem + 6rem + 9.5rem)');
         });
 
         it('fills the container when the rows list is empty', () => {

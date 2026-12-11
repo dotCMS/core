@@ -35,6 +35,14 @@ import { DotPublishingQueueStore, PublishingQueueRow } from '../store/dot-publis
  * the full id stays accessible via the `title` tooltip + the copy button. */
 const BUNDLE_ID_DISPLAY_MAX = 32;
 
+/** Sum of the `<th>` widths in the template other than Name and the actions column: select 3,
+ * Bundle ID 16, Filter 8, Pushed by 11, Items 6, Date Entered 12, Last Update 12, Status 9.
+ * Change it with them. */
+const FIXED_COLUMNS_WIDTH = '77rem';
+
+/** Narrowest the Bundle Name column gets before the table scrolls sideways. */
+const NAME_MIN_WIDTH = '6rem';
+
 const FAILURE_STATUSES = new Set<PublishAuditStatus>([
     PublishAuditStatus.FAILED_TO_SEND_TO_ALL_GROUPS,
     PublishAuditStatus.FAILED_TO_SEND_TO_SOME_GROUPS,
@@ -115,6 +123,8 @@ export class DotPublishingQueueTableComponent {
      *   With `width: auto` the browser treats the widths as preferences and sizes columns by their
      *   content, so long ids and names made the table wider than the portlet and the actions
      *   column pinned to the right covered the dates and the status (FR-010).
+     * - A `min-width` of the fixed columns plus `NAME_MIN_WIDTH` and the actions column: on a
+     *   narrow portlet the table scrolls sideways instead of squeezing Name to nothing.
      * - When empty/loading: also fill the height, so the empty placeholder/skeleton takes the
      *   full area. */
     readonly $ptConfig = computed(() => ({
@@ -122,6 +132,7 @@ export class DotPublishingQueueTableComponent {
             style: {
                 'table-layout': 'fixed' as const,
                 width: '100%',
+                'min-width': `calc(${FIXED_COLUMNS_WIDTH} + ${NAME_MIN_WIDTH} + ${this.$actionsColumnWidth()})`,
                 ...(this.store.tableRows().length === 0 ? { height: '100%' } : {})
             }
         }
