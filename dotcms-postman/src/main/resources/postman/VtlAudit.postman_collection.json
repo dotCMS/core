@@ -1,0 +1,903 @@
+{
+	"info": {
+		"name": "VtlAudit",
+		"description": "GET /api/v1/index/migration/velocity/findings (issue #37520): only a CMS administrator who also holds the migration support role (os_migration_qa) gets the read-only VTL audit report; anonymous callers get 401, everyone else 403.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"item": [
+		{
+			"name": "Setup - create the migration role if missing - 200 or 409",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('created, or already there', () => pm.expect(pm.response.code).to.be.oneOf([200, 409]));",
+							"// only a role this run created is removed at the end",
+							"pm.collectionVariables.set('roleId', pm.response.code === 200 ? pm.response.json().entity.id : '');"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/roles",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"roles"
+					]
+				},
+				"body": {
+					"mode": "raw",
+					"raw": "{\n  \"roleName\": \"VTL audit migration {{runId}}\",\n  \"roleKey\": \"os_migration_qa\",\n  \"canEditUsers\": true,\n  \"canEditPermissions\": false,\n  \"canEditLayouts\": false,\n  \"description\": \"Created by the VtlAudit Postman collection\"\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Setup - create user adminWithRole - 200",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200', () => pm.response.to.have.status(200));",
+							"pm.collectionVariables.set('adminWithRoleId', pm.response.json().entity.userID || pm.response.json().entity.userId);"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/users",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"users"
+					]
+				},
+				"body": {
+					"mode": "raw",
+					"raw": "{\n  \"firstName\": \"VtlAudit\",\n  \"lastName\": \"adminWithRole\",\n  \"email\": \"vtl.audit.adminwithrole.{{runId}}@example.com\",\n  \"password\": \"Zq8!VtlAudit-{{runId}}\",\n  \"active\": true,\n  \"roles\": [\n    \"CMS Administrator\",\n    \"DOTCMS_BACK_END_USER\",\n    \"os_migration_qa\"\n  ]\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Setup - token for adminWithRole - 200",
+			"event": [
+				{
+					"listen": "prerequest",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"// Clear any session cookie left by an earlier request of this run.",
+							"pm.sendRequest({ url: pm.environment.get('serverURL') + '/api/v1/logout', method: 'GET' }, function () {});"
+						]
+					}
+				},
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200', () => pm.response.to.have.status(200));",
+							"pm.collectionVariables.set('adminWithRoleToken', pm.response.json().entity.token);"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/authentication/api-token",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"authentication",
+						"api-token"
+					]
+				},
+				"body": {
+					"mode": "raw",
+					"raw": "{\n  \"user\": \"vtl.audit.adminwithrole.{{runId}}@example.com\",\n  \"password\": \"Zq8!VtlAudit-{{runId}}\",\n  \"expirationDays\": 1\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"auth": {
+					"type": "noauth"
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Setup - create user adminWithoutRole - 200",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200', () => pm.response.to.have.status(200));",
+							"pm.collectionVariables.set('adminWithoutRoleId', pm.response.json().entity.userID || pm.response.json().entity.userId);"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/users",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"users"
+					]
+				},
+				"body": {
+					"mode": "raw",
+					"raw": "{\n  \"firstName\": \"VtlAudit\",\n  \"lastName\": \"adminWithoutRole\",\n  \"email\": \"vtl.audit.adminwithoutrole.{{runId}}@example.com\",\n  \"password\": \"Zq8!VtlAudit-{{runId}}\",\n  \"active\": true,\n  \"roles\": [\n    \"CMS Administrator\",\n    \"DOTCMS_BACK_END_USER\"\n  ]\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Setup - token for adminWithoutRole - 200",
+			"event": [
+				{
+					"listen": "prerequest",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"// Clear any session cookie left by an earlier request of this run.",
+							"pm.sendRequest({ url: pm.environment.get('serverURL') + '/api/v1/logout', method: 'GET' }, function () {});"
+						]
+					}
+				},
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200', () => pm.response.to.have.status(200));",
+							"pm.collectionVariables.set('adminWithoutRoleToken', pm.response.json().entity.token);"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/authentication/api-token",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"authentication",
+						"api-token"
+					]
+				},
+				"body": {
+					"mode": "raw",
+					"raw": "{\n  \"user\": \"vtl.audit.adminwithoutrole.{{runId}}@example.com\",\n  \"password\": \"Zq8!VtlAudit-{{runId}}\",\n  \"expirationDays\": 1\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"auth": {
+					"type": "noauth"
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Setup - create user roleWithoutAdmin - 200",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200', () => pm.response.to.have.status(200));",
+							"pm.collectionVariables.set('roleWithoutAdminId', pm.response.json().entity.userID || pm.response.json().entity.userId);"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/users",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"users"
+					]
+				},
+				"body": {
+					"mode": "raw",
+					"raw": "{\n  \"firstName\": \"VtlAudit\",\n  \"lastName\": \"roleWithoutAdmin\",\n  \"email\": \"vtl.audit.rolewithoutadmin.{{runId}}@example.com\",\n  \"password\": \"Zq8!VtlAudit-{{runId}}\",\n  \"active\": true,\n  \"roles\": [\n    \"DOTCMS_BACK_END_USER\",\n    \"os_migration_qa\"\n  ]\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Setup - token for roleWithoutAdmin - 200",
+			"event": [
+				{
+					"listen": "prerequest",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"// Clear any session cookie left by an earlier request of this run.",
+							"pm.sendRequest({ url: pm.environment.get('serverURL') + '/api/v1/logout', method: 'GET' }, function () {});"
+						]
+					}
+				},
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200', () => pm.response.to.have.status(200));",
+							"pm.collectionVariables.set('roleWithoutAdminToken', pm.response.json().entity.token);"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/authentication/api-token",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"authentication",
+						"api-token"
+					]
+				},
+				"body": {
+					"mode": "raw",
+					"raw": "{\n  \"user\": \"vtl.audit.rolewithoutadmin.{{runId}}@example.com\",\n  \"password\": \"Zq8!VtlAudit-{{runId}}\",\n  \"expirationDays\": 1\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"auth": {
+					"type": "noauth"
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Anonymous - audit - 401",
+			"event": [
+				{
+					"listen": "prerequest",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"// Clear any session cookie left by an earlier request of this run.",
+							"pm.sendRequest({ url: pm.environment.get('serverURL') + '/api/v1/logout', method: 'GET' }, function () {});"
+						]
+					}
+				},
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('401', () => pm.response.to.have.status(401));",
+							"pm.test('no report', () => pm.expect(pm.response.text()).to.not.include('findings'));"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/index/migration/velocity/findings",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"index",
+						"migration",
+						"velocity",
+						"findings"
+					]
+				},
+				"auth": {
+					"type": "noauth"
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Role without admin - audit - 403",
+			"event": [
+				{
+					"listen": "prerequest",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"// Clear any session cookie left by an earlier request of this run.",
+							"pm.sendRequest({ url: pm.environment.get('serverURL') + '/api/v1/logout', method: 'GET' }, function () {});"
+						]
+					}
+				},
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('403', () => pm.response.to.have.status(403));",
+							"pm.test('no report', () => pm.expect(pm.response.text()).to.not.include('findings'));"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/index/migration/velocity/findings",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"index",
+						"migration",
+						"velocity",
+						"findings"
+					]
+				},
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{roleWithoutAdminToken}}",
+							"type": "string"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Admin without role - audit - 403",
+			"event": [
+				{
+					"listen": "prerequest",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"// Clear any session cookie left by an earlier request of this run.",
+							"pm.sendRequest({ url: pm.environment.get('serverURL') + '/api/v1/logout', method: 'GET' }, function () {});"
+						]
+					}
+				},
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('403', () => pm.response.to.have.status(403));",
+							"pm.test('no report', () => pm.expect(pm.response.text()).to.not.include('findings'));"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/index/migration/velocity/findings",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"index",
+						"migration",
+						"velocity",
+						"findings"
+					]
+				},
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{adminWithoutRoleToken}}",
+							"type": "string"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Admin with role - audit - 200 with the contract shape",
+			"event": [
+				{
+					"listen": "prerequest",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"// Clear any session cookie left by an earlier request of this run.",
+							"pm.sendRequest({ url: pm.environment.get('serverURL') + '/api/v1/logout', method: 'GET' }, function () {});"
+						]
+					}
+				},
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200', () => pm.response.to.have.status(200));",
+							"const report = pm.response.json();",
+							"pm.test('contract fields', () => {",
+							"  pm.expect(report.generatedAt).to.be.a('string');",
+							"  pm.expect(report.totals).to.be.an('object');",
+							"  pm.expect(report.totals).to.have.property('unresolvableIncludes');",
+							"  pm.expect(report.noEquivalentUsage).to.be.an('array');",
+							"  pm.expect(report.findings).to.be.an('array');",
+							"});",
+							"pm.test('no code in the report', () => pm.expect(pm.response.text()).to.not.include('estool'));",
+							"pm.test('no informational findings by default', () => pm.expect(report.findings.filter(f => f.classification === 'INFORMATIONAL')).to.be.empty);"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/index/migration/velocity/findings",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"index",
+						"migration",
+						"velocity",
+						"findings"
+					]
+				},
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{adminWithRoleToken}}",
+							"type": "string"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Admin with role - audit filtered by store and lock - 200",
+			"event": [
+				{
+					"listen": "prerequest",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"// Clear any session cookie left by an earlier request of this run.",
+							"pm.sendRequest({ url: pm.environment.get('serverURL') + '/api/v1/logout', method: 'GET' }, function () {});"
+						]
+					}
+				},
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200', () => pm.response.to.have.status(200));",
+							"const findings = pm.response.json().findings;",
+							"pm.test('only database templates', () => pm.expect(findings.filter(f => f.store !== 'DB_TEMPLATE')).to.be.empty);",
+							"pm.test('only locked objects', () => pm.expect(findings.filter(f => !f.lock)).to.be.empty);"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/index/migration/velocity/findings?store=DB_TEMPLATE&lockedOnly=true",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"index",
+						"migration",
+						"velocity",
+						"findings"
+					],
+					"query": [
+						{
+							"key": "store",
+							"value": "DB_TEMPLATE"
+						},
+						{
+							"key": "lockedOnly",
+							"value": "true"
+						}
+					]
+				},
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{adminWithRoleToken}}",
+							"type": "string"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Cleanup - delete user adminWithRole - 200",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200', () => pm.response.to.have.status(200));"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "DELETE",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/users/{{adminWithRoleId}}?replacementUserId=dotcms.org.1",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"users",
+						"{{adminWithRoleId}}"
+					],
+					"query": [
+						{
+							"key": "replacementUserId",
+							"value": "dotcms.org.1"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Cleanup - delete user adminWithoutRole - 200",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200', () => pm.response.to.have.status(200));"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "DELETE",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/users/{{adminWithoutRoleId}}?replacementUserId=dotcms.org.1",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"users",
+						"{{adminWithoutRoleId}}"
+					],
+					"query": [
+						{
+							"key": "replacementUserId",
+							"value": "dotcms.org.1"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Cleanup - delete user roleWithoutAdmin - 200",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"pm.test('200', () => pm.response.to.have.status(200));"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "DELETE",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/users/{{roleWithoutAdminId}}?replacementUserId=dotcms.org.1",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"users",
+						"{{roleWithoutAdminId}}"
+					],
+					"query": [
+						{
+							"key": "replacementUserId",
+							"value": "dotcms.org.1"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Cleanup - delete the migration role if this run created it - 200",
+			"event": [
+				{
+					"listen": "prerequest",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"// the role existed before this run: keep it",
+							"if (!pm.collectionVariables.get('roleId')) { pm.execution.skipRequest(); }"
+						]
+					}
+				},
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"exec": [
+							"if (pm.collectionVariables.get('roleId')) { pm.test('200', () => pm.response.to.have.status(200)); }"
+						]
+					}
+				}
+			],
+			"request": {
+				"method": "DELETE",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/roles/{{roleId}}",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"roles",
+						"{{roleId}}"
+					]
+				}
+			},
+			"response": []
+		}
+	],
+	"auth": {
+		"type": "bearer",
+		"bearer": [
+			{
+				"key": "token",
+				"value": "{{jwt}}",
+				"type": "string"
+			}
+		]
+	},
+	"event": [
+		{
+			"listen": "prerequest",
+			"script": {
+				"type": "text/javascript",
+				"exec": [
+					"if (!pm.collectionVariables.get('runId')) { pm.collectionVariables.set('runId', Date.now().toString(36)); }"
+				]
+			}
+		}
+	],
+	"variable": [
+		{
+			"key": "runId",
+			"value": ""
+		},
+		{
+			"key": "roleId",
+			"value": ""
+		},
+		{
+			"key": "adminWithRoleId",
+			"value": ""
+		},
+		{
+			"key": "adminWithRoleToken",
+			"value": ""
+		},
+		{
+			"key": "adminWithoutRoleId",
+			"value": ""
+		},
+		{
+			"key": "adminWithoutRoleToken",
+			"value": ""
+		},
+		{
+			"key": "roleWithoutAdminId",
+			"value": ""
+		},
+		{
+			"key": "roleWithoutAdminToken",
+			"value": ""
+		}
+	]
+}

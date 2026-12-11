@@ -1,19 +1,13 @@
 package com.dotcms.rest.api.v1.index;
 
-import com.dotcms.content.index.MigrationIndexVisibility;
 import com.dotcms.content.index.migration.MigrationReadinessService;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.annotation.NoCache;
-import com.dotmarketing.business.APILocator;
-import com.dotmarketing.business.Role;
-import com.dotmarketing.util.Config;
-import com.dotmarketing.util.UtilMethods;
 import com.google.common.annotations.VisibleForTesting;
 import com.liferay.portal.model.User;
 import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.Operation;
-import io.vavr.control.Try;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.ForbiddenException;
@@ -112,31 +106,17 @@ public class MigrationReadinessResource {
     /**
      * Whether {@code user} may read the migration-readiness report: a CMS administrator who
      * <strong>also</strong> holds the configured support role
-     * ({@link MigrationIndexVisibility#VISIBILITY_ROLE_KEY}, default
-     * {@link MigrationIndexVisibility#DEFAULT_VISIBILITY_ROLE_KEY}) — both are required. This is an
+     * ({@link com.dotcms.content.index.MigrationIndexVisibility#VISIBILITY_ROLE_KEY}, default
+     * {@link com.dotcms.content.index.MigrationIndexVisibility#DEFAULT_VISIBILITY_ROLE_KEY}) — both are required. This is an
      * internal support tool in every phase; it never opens up to everyone (a plain admin is not
-     * enough), unlike the phase-based index portlet display.
+     * enough), unlike the phase-based index portlet display. The rule itself lives in
+     * {@link MigrationSupportAccess}, shared with the VTL audit endpoint.
+     *
+     * @param user the {@link User} making the request
+     * @return {@code true} only for a CMS administrator holding the migration support role
      */
     @VisibleForTesting
     static boolean isMigrationSupportUser(final User user) {
-        if (user == null) {
-            return false;
-        }
-        return Try.of(() -> {
-            // Must be BOTH a CMS administrator AND a member of the migration support role — a plain
-            // admin without the role is not enough, and the role without admin is not enough, so a
-            // regular user never accesses or learns of the migration (issue #36360).
-            if (!APILocator.getUserAPI().isCMSAdmin(user)) {
-                return false;
-            }
-            final String roleKey = Config.getStringProperty(
-                    MigrationIndexVisibility.VISIBILITY_ROLE_KEY,
-                    MigrationIndexVisibility.DEFAULT_VISIBILITY_ROLE_KEY);
-            if (!UtilMethods.isSet(roleKey)) {
-                return false;
-            }
-            final Role role = APILocator.getRoleAPI().loadRoleByKey(roleKey);
-            return role != null && APILocator.getRoleAPI().doesUserHaveRole(user, role);
-        }).getOrElse(false);
+        return MigrationSupportAccess.isMigrationSupportUser(user);
     }
 }

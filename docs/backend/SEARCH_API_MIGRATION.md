@@ -147,6 +147,32 @@ the elements are still `ContentMap` objects with the same properties.
 Templates that access the result as `ESSearchResults` through a Java helper or cast
 will fail at runtime. Replace with `ContentSearchResults`.
 
+### Moving off `$estool.esSearch(query)`
+
+The deprecated `$estool.esSearch` returns raw `Contentlet` objects, not `ContentMap`, so
+templates written against it read fields as `$item.map.fieldName`. `$estool.search` returns
+`ContentMap` objects, on which `$item.map.fieldName` resolves to nothing and renders the literal
+reference, without an error. Write `$item.contentObject.map.fieldName` instead (and
+`$item.contentObject.getStringProperty('fieldName')` for `$item.getStringProperty('fieldName')`):
+`contentObject` is the same `Contentlet`, so the value printed is the same stored value as before.
+
+```velocity
+## Before
+#foreach($item in $estool.esSearch($query))
+  $item.map.title
+#end
+## After
+#foreach($item in $estool.search($query))
+  $item.contentObject.map.title
+#end
+```
+
+`$item.fieldName` is **not** a drop-in replacement: `ContentMap` may evaluate Velocity inside the
+value, and it returns objects rather than the stored value for categories, files and
+other field types. Switch to it only after checking what each field renders.
+The VTL audit (`GET /api/v1/index/migration/velocity/findings`) reports every `esSearch` call and
+classifies each member it reads accordingly.
+
 ### `$estool.raw(query)`
 
 | | Before | After |
@@ -184,6 +210,13 @@ Accessors on `ContentSearchResponse`, in both dialects:
 
 On each `SearchHit`: `$hit.id`, `$hit.index`, `$hit.score`, `$hit.sourceAsMap`,
 `$hit.sortValues`.
+
+> **`$raw.hits.totalHits.value` changes what it prints.** With the deprecated `$estool.esRaw`
+> the same reference printed literally (`$raw.hits.totalHits.value`): Lucene's `TotalHits.value`
+> is a public field, and Velocity resolves only methods (`UberspectImpl.getPropertyGet`), never
+> fields. On `$estool.raw` it prints the number. A page that worked around the literal text, or
+> that never showed the total because of it, renders differently after the migration, so check
+> it. The VTL audit reports this member as manual for that reason.
 
 > **Use `$raw.aggregations`, not the flattened `aggregations()` view.** The flattened map
 > keeps only first-level terms aggregations and silently discards nested ones and
@@ -226,6 +259,7 @@ For a smaller payload, generate only what the consumer needs:
 
 ```velocity
 #set($raw = $estool.raw($query))
+## totalHits.value is a number here; with the old esRaw it did not resolve at all (see above)
 #set($out = {"total": $raw.hits.totalHits.value, "items": []})
 #foreach($hit in $raw.hits.hits)
   #set($ignore = $out.items.add($hit.sourceAsMap))
