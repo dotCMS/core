@@ -285,9 +285,12 @@ public interface FeatureFlagName {
      * the default action run on the receiver, enable it only when those actionlets are safe there
      * (notifications, external calls, onward push publishing). Publishing a page this way also
      * publishes the unpublished content and template the page uses, including any that are not in
-     * the bundle, exactly as publishing it through the workflow does on the sender. Delivering the same live version again
-     * fires nothing; a new version pushed while the workflow offers the action runs the actionlets
-     * again.
+     * the bundle, exactly as publishing it through the workflow does on the sender. A default action
+     * that saves the content, as the one of the System Workflow does, also leaves the receiver with
+     * a version of its own, so the inode of a published item on the receiver differs from the one on
+     * the sender; items are matched by identifier, language and variant, not by inode. Delivering
+     * the same live version again fires nothing; a new version pushed while the workflow offers the
+     * action runs the actionlets again.
      *
      * @see com.dotcms.enterprise.publishing.remote.handler.ContentHandler
      */
