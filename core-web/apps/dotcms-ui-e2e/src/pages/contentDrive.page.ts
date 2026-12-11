@@ -28,6 +28,9 @@ const OUTCOME_TIMEOUT = 60000;
  * these tests, while the two that matter (`text`, `searchScope`) are named.
  */
 interface DriveSearchPayload {
+    assetPath?: string;
+    contentTypes?: string[];
+    maxResults?: number;
     filters: {
         text?: string;
         searchScope?: string;
@@ -286,6 +289,16 @@ export class ContentDrivePage {
         await this.listTitles.filter({ hasText: title }).first().click();
     }
 
+    /** Picks how many rows a page of the listing shows, and waits for the listing it asks for. */
+    async setRowsPerPage(rows: number) {
+        const listing = this.page.waitForResponse(
+            (r) => r.url().includes('/api/v1/drive/search') && r.ok()
+        );
+        await this.page.getByRole('combobox', { name: 'Rows per page' }).click();
+        await this.page.getByRole('option', { name: String(rows), exact: true }).click();
+        await listing;
+    }
+
     /** Navigates into a folder by clicking its row in the tree. */
     async openFolder(name: string) {
         await this.treeNodeLabels.filter({ hasText: name }).first().click();
@@ -542,6 +555,11 @@ export class ContentDrivePage {
         await this.toolbar.getByTestId('add-new-button').click();
         const items = this.page.getByRole('menuitem');
         await expect(items.first()).toBeVisible({ timeout: 10000 });
+        // The menu asks which kinds of content the user can create each time it opens, and shows
+        // a loading entry until the answer lands (#38089); read it once the answer is in.
+        await expect(this.page.getByRole('menuitem', { name: 'Loading...' })).toHaveCount(0, {
+            timeout: 10000
+        });
 
         return items.allInnerTexts();
     }

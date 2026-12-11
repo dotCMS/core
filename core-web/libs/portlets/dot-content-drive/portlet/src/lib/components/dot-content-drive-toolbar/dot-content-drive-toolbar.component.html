@@ -67,12 +67,13 @@
                         <p-button
                             animate.enter="toolbar-enter"
                             animate.leave="toolbar-leave"
-                            [label]="'content-drive.add-new' | dm"
-                            icon="pi pi-chevron-down"
+                            [label]="$addNewLabel()"
+                            [icon]="$createType()?.status === 'ready' ? '' : 'pi pi-chevron-down'"
                             iconPos="right"
-                            [disabled]="!$canAddChildren()"
+                            [loading]="$createType()?.status === 'loading'"
+                            [disabled]="$addNewDisabled()"
                             data-testid="add-new-button"
-                            (click)="menu.toggle($event)"
+                            (click)="onAddNew($event, menu)"
                             #button />
                     </span>
                 }
@@ -143,7 +144,13 @@
     </div>
 </p-toolbar>
 
-<p-menu [model]="$items()" #menu data-testId="actionsMenu" [popup]="true" appendTo="body">
+<p-menu
+    [model]="$items()"
+    #menu
+    data-testId="actionsMenu"
+    [popup]="true"
+    appendTo="body"
+    (onHide)="onMenuHide()">
     <ng-template #item let-item>
         <span class="p-menu-item-link flex cursor-pointer items-center gap-3 px-3 py-2">
             <i class="material-symbols-outlined text-[1.25rem]! leading-none text-gray-500">

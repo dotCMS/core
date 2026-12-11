@@ -215,7 +215,7 @@ export class DotEditContentOpenerService {
                 () => $request().title || $typeName() || $request().contentType || ''
             ),
             inputs,
-            outputs: this.#outputs(options, url, depth, () =>
+            outputs: this.#outputs(options, url, depth, initial.mode, () =>
                 untracked(() => $contentlet() ?? asContentlet($request()))
             ),
             injector: options.injector
@@ -410,12 +410,15 @@ export class DotEditContentOpenerService {
      *
      * Every save and delete is then announced on {@link DotContentChangeService}, after the caller's
      * handler, with the panel's depth: that is how a listing learns its content changed, whichever
-     * panel changed it (#38303, T174). A delete carries the content as it was last saved, or as the
+     * panel changed it (#38303, T174). The first save of a create is marked as the one that
+     * created the content (#38089). A delete carries the content as it was last saved, or as the
      * panel opened it.
      *
      * @param options The caller's injector and handlers.
      * @param url The panel's name in the URL, when it is written there.
      * @param depth How many panels this one is stacked over.
+     * @param mode Whether the panel creates content or edits it: the first save of a create is
+     * announced as the one that created it.
      * @param opened The content the panel opened, as far as it is known.
      * @returns The handlers, by output name.
      */
@@ -423,9 +426,12 @@ export class DotEditContentOpenerService {
         options: DotEditContentOpenOptions,
         url: DotPanelUrlTracker | null,
         depth: number,
+        mode: DotEditContentRequest['mode'],
         opened: () => DotCMSContentlet
     ): Record<string, (value: never) => void> {
         let lastSaved: DotCMSContentlet | null = null;
+        // Until the first save of a create, which is the save that made the content (#38089).
+        let creating = mode === 'new';
 
         const outputs: Record<string, (value: never) => void> = {
             openContent: (event: DotOpenContentEvent) =>
@@ -463,7 +469,13 @@ export class DotEditContentOpenerService {
             lastSaved = contentlet;
             url?.saved(contentlet);
             options.saved?.(contentlet);
-            this.#changes.notify({ kind: DotContentChangeKind.SAVED, contentlet, depth });
+            this.#changes.notify({
+                kind: DotContentChangeKind.SAVED,
+                contentlet,
+                depth,
+                ...(creating ? { created: true } : {})
+            });
+            creating = false;
         };
         outputs['deleted'] = () => {
             options.deleted?.();

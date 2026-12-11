@@ -479,6 +479,12 @@ export interface DotContentDriveState extends DotContentDriveInit {
      */
     isTreeForceCollapsed: boolean;
     /**
+     * How many times the user has switched site while Content Drive was open. The shell watches it
+     * to close what is open and to write the new address without a history entry (#38089, FR-007,
+     * FR-008a). A counter rather than a flag, so every switch is a change, even two in a row.
+     */
+    siteSwitchCount: number;
+    /**
      * Every language configured in the environment, from `DotLanguagesService.get()`.
      *
      * Held here rather than fetched per consumer so the Locale filter and the default-language seed

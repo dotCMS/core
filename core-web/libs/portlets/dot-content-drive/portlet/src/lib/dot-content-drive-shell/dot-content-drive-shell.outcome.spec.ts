@@ -491,7 +491,9 @@ describe('DotContentDriveShellComponent (outcomes)', () => {
                     addUserSearchableField: vi.fn(),
                     clearUserSearchableFilters: vi.fn(),
                     viewType: viewTypeSignal,
-                    setViewType: vi.fn()
+                    setViewType: vi.fn(),
+                    // Bumped by the store on a site switch; no test here switches site.
+                    siteSwitchCount: signal(0)
                 }),
                 // Keeps the URL the last write left, as the browser does, so a write that keeps
                 // params the shell does not own can be told from one that drops them.

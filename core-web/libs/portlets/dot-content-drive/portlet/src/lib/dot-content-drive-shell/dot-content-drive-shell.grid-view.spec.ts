@@ -364,7 +364,9 @@ describe('DotContentDriveShellComponent — grid view', () => {
                     addUserSearchableField: vi.fn(),
                     clearUserSearchableFilters: vi.fn(),
                     viewType: viewTypeSignal,
-                    setViewType: vi.fn()
+                    setViewType: vi.fn(),
+                    // Bumped by the store on a site switch; no test here switches site.
+                    siteSwitchCount: signal(0)
                 }),
                 mockProvider(Location, {
                     go: vi.fn(),

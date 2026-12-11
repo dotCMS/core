@@ -52,6 +52,7 @@ import {
 } from '../../models';
 import {
     buildPaletteMenuItems,
+    DotUVEPaletteEmptyMessage,
     EMPTY_MESSAGE_CONTENTLETS,
     EMPTY_MESSAGE_SEARCH,
     EMPTY_MESSAGES,
@@ -132,6 +133,13 @@ export class DotUvePaletteListComponent implements OnInit {
      * drilling into contentlets. Used outside UVE (e.g. the Content Drive "New" dialog).
      */
     $selectionMode = input<boolean>(false, { alias: 'selectionMode' });
+    /**
+     * The message for an empty list when nothing is being searched, given by a host that explains
+     * emptiness its own way (Content Drive, #38089). When not set, the palette's own messages show.
+     */
+    $emptyMessage = input<DotUVEPaletteEmptyMessage | undefined>(undefined, {
+        alias: 'emptyMessage'
+    });
     /** Allowed content-type map for favorites filtering, passed down by the consumer (UVE). */
     $allowedContentTypes = input<Record<string, true> | undefined>(undefined, {
         alias: 'allowedContentTypes'
@@ -237,6 +245,11 @@ export class DotUvePaletteListComponent implements OnInit {
     protected readonly $emptyState = computed(() => {
         if (this.$isSearching()) {
             return EMPTY_MESSAGE_SEARCH;
+        }
+
+        const emptyMessage = this.$emptyMessage();
+        if (emptyMessage && !this.$isContentletsView()) {
+            return emptyMessage;
         }
 
         if (this.$isContentletsView()) {

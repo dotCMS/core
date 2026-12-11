@@ -1,3 +1,5 @@
+import { catchError, map, of, startWith, Subscription, switchMap } from 'rxjs';
+
 import { HttpErrorResponse } from '@angular/common/http';
 import {
     ChangeDetectionStrategy,
@@ -8,18 +10,24 @@ import {
     inject,
     output,
     signal,
-    untracked
+    untracked,
+    viewChild
 } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 
 import { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
-import { MenuModule } from 'primeng/menu';
+import { Menu, MenuModule } from 'primeng/menu';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { ToolbarModule } from 'primeng/toolbar';
 import { TooltipModule } from 'primeng/tooltip';
 
-import { DotHttpErrorManagerService, DotMessageService } from '@dotcms/data-access';
+import {
+    DotContentTypeService,
+    DotHttpErrorManagerService,
+    DotMessageService
+} from '@dotcms/data-access';
 import { DotCMSBaseTypesContentTypes, DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import {
     DotFolderTreeNodeContentData,
@@ -46,6 +54,7 @@ import { DotContentDriveWorkflowFilterComponent } from './components/dot-content
 
 import { DIALOG_TYPE } from '../../shared/constants';
 import { DOT_CONTENT_DRIVE_VIEW_TYPE, DotContentDriveViewType } from '../../shared/models';
+import { DotContentDriveNavigationService } from '../../shared/services/dot-content-drive-navigation.service';
 import { DotContentDriveStore } from '../../store/dot-content-drive.store';
 
 /**
@@ -62,46 +71,56 @@ const BASE_TYPE_MENU_OPTIONS: {
     labelKey: string;
     icon: string;
     listType: DotUVEPaletteListTypes;
+    /** The base type's name as `GET /api/v1/contenttype/basetypes/_available` answers it. */
+    baseType: string;
 }[] = [
     {
         labelKey: 'content-drive.base-type.content',
         icon: 'description',
-        listType: DotUVEPaletteListTypes.ALL_CONTENT
+        listType: DotUVEPaletteListTypes.ALL_CONTENT,
+        baseType: 'CONTENT'
     },
     {
         labelKey: 'content-drive.base-type.widget',
         icon: 'widgets',
-        listType: DotUVEPaletteListTypes.ALL_WIDGET
+        listType: DotUVEPaletteListTypes.ALL_WIDGET,
+        baseType: 'WIDGET'
     },
     {
         labelKey: 'content-drive.base-type.fileasset',
         icon: 'draft',
-        listType: DotUVEPaletteListTypes.ALL_FILEASSET
+        listType: DotUVEPaletteListTypes.ALL_FILEASSET,
+        baseType: 'FILEASSET'
     },
     {
         labelKey: 'content-drive.base-type.dotasset',
         icon: 'deployed_code',
-        listType: DotUVEPaletteListTypes.ALL_DOTASSET
+        listType: DotUVEPaletteListTypes.ALL_DOTASSET,
+        baseType: 'DOTASSET'
     },
     {
         labelKey: 'content-drive.base-type.persona',
         icon: 'person',
-        listType: DotUVEPaletteListTypes.ALL_PERSONA
+        listType: DotUVEPaletteListTypes.ALL_PERSONA,
+        baseType: 'PERSONA'
     },
     {
         labelKey: 'content-drive.base-type.vanity_url',
         icon: 'link',
-        listType: DotUVEPaletteListTypes.ALL_VANITY_URL
+        listType: DotUVEPaletteListTypes.ALL_VANITY_URL,
+        baseType: 'VANITY_URL'
     },
     {
         labelKey: 'content-drive.base-type.key_value',
         icon: 'key',
-        listType: DotUVEPaletteListTypes.ALL_KEY_VALUE
+        listType: DotUVEPaletteListTypes.ALL_KEY_VALUE,
+        baseType: 'KEY_VALUE'
     },
     {
         labelKey: 'content-drive.base-type.htmlpage',
         icon: 'article',
-        listType: DotUVEPaletteListTypes.ALL_HTMLPAGE
+        listType: DotUVEPaletteListTypes.ALL_HTMLPAGE,
+        baseType: 'HTMLPAGE'
     }
 ];
 
@@ -112,6 +131,26 @@ interface ToolbarAnimationState {
     addNewButton: boolean;
     workflowActions: boolean;
 }
+
+/**
+ * What the toolbar knows about the one content type the filter names (#38089, FR-009): still
+ * asking, or the type's name and whether the user may create content of it. `null` when the
+ * filter names none or several types, or when the question failed: the button is then the New
+ * button, as today (FR-010).
+ */
+/**
+ * What the New menu knows about the base types the user has content types of (#38089, FR-012):
+ * not asked (every base type, as before), asking, or the answer.
+ */
+type DotAvailableBaseTypes =
+    | { status: 'unknown' }
+    | { status: 'loading' }
+    | { status: 'ready'; baseTypes: string[] };
+
+type DotCreateTypeState =
+    | { status: 'loading' }
+    | { status: 'ready'; variable: string; name: string; canCreate: boolean }
+    | null;
 
 @Component({
     selector: 'dot-content-drive-toolbar',
@@ -198,6 +237,8 @@ export class DotContentDriveToolbarComponent {
     readonly #store = inject(DotContentDriveStore);
     readonly #dotMessageService = inject(DotMessageService);
     readonly #httpErrorManager = inject(DotHttpErrorManagerService);
+    readonly #contentTypeService = inject(DotContentTypeService);
+    readonly #navigationService = inject(DotContentDriveNavigationService);
 
     /**
      * Content Drive's own labels for base types in the content type filter. The server and the
@@ -267,13 +308,136 @@ export class DotContentDriveToolbarComponent {
      */
     protected readonly $addChildrenTooltip = computed(() => {
         if (this.$canAddChildren()) {
-            return '';
+            const createType = this.$createType();
+
+            // The location accepts content, but the user cannot create the selected type. The
+            // location's reason is checked first, so it wins when both apply (FR-009).
+            return createType?.status === 'ready' && !createType.canCreate
+                ? 'content-drive.add-new.no-create-permission'
+                : '';
         }
 
         // One reason left, and it is always a permission one: every scope that reaches here now
         // has a place for content to land.
         return 'content-drive.add-new.no-add-children';
     });
+
+    /**
+     * The one content type the filter names, or `undefined` when it names none or several. A
+     * string, so a filter change that keeps the same single type (a site switch, another filter)
+     * is not a change here and asks nothing again.
+     */
+    readonly #singleContentType = computed(() => {
+        const value = this.#store.filters()['contentType'];
+
+        return Array.isArray(value) && value.length === 1 ? value[0] : undefined;
+    });
+
+    /**
+     * The selected type's name and whether the user may create content of it, from one request
+     * made when the type becomes the single selection (#38089, FR-009). Creating needs `WRITE`, the
+     * rule the server's list of writable content types uses.
+     */
+    protected readonly $createType = toSignal<DotCreateTypeState>(
+        toObservable(this.#singleContentType).pipe(
+            switchMap((variable) =>
+                variable
+                    ? this.#contentTypeService.getContentTypeWithPermissions(variable).pipe(
+                          map(
+                              ({ contentType, permissions }): DotCreateTypeState => ({
+                                  status: 'ready',
+                                  variable,
+                                  name: contentType.name,
+                                  canCreate: permissions.includes('WRITE')
+                              })
+                          ),
+                          // A failed check leaves the New button as it is: the editor, or the
+                          // save, refuses if the user really cannot create (FR-009).
+                          catchError(() => of(null)),
+                          startWith<DotCreateTypeState>({ status: 'loading' })
+                      )
+                    : of(null)
+            )
+        ),
+        { initialValue: null }
+    );
+
+    /** "Create <name>" once the selected type is known, "New" otherwise (FR-009, FR-010). */
+    protected readonly $addNewLabel = computed(() => {
+        const createType = this.$createType();
+
+        return createType?.status === 'ready'
+            ? this.#dotMessageService.get('content-drive.add-new.create-type', createType.name)
+            : this.#dotMessageService.get('content-drive.add-new');
+    });
+
+    /**
+     * The New button's rule, plus the selected type's: not while its check is pending, and not
+     * when the user cannot create content of it.
+     */
+    protected readonly $addNewDisabled = computed(() => {
+        const createType = this.$createType();
+
+        return (
+            !this.$canAddChildren() ||
+            createType?.status === 'loading' ||
+            (createType?.status === 'ready' && !createType.canCreate)
+        );
+    });
+
+    /**
+     * Creates the selected type straight away when there is one; opens the New menu otherwise.
+     *
+     * @param event The click, which positions the menu.
+     * @param menu The New menu.
+     */
+    protected onAddNew(event: Event, menu: Menu): void {
+        const createType = this.$createType();
+
+        if (createType?.status === 'ready') {
+            this.#navigationService.createContent(createType.variable);
+
+            return;
+        }
+
+        if (!menu.visible) {
+            this.#loadAvailableBaseTypes();
+        }
+
+        menu.toggle(event);
+    }
+
+    /** The base types the New menu offers, asked for each time it opens. */
+    readonly #availableBaseTypes = signal<DotAvailableBaseTypes>({ status: 'unknown' });
+
+    /** The question in flight, cancelled when the menu closes or the site changes. */
+    #availableBaseTypesRequest: Subscription | undefined;
+
+    /**
+     * Asks which base types the user has content types of, for the menu about to open. A failed
+     * question leaves every base type offered, as before (FR-012).
+     */
+    #loadAvailableBaseTypes(): void {
+        this.#cancelAvailableBaseTypes();
+        this.#availableBaseTypes.set({ status: 'loading' });
+        this.#availableBaseTypesRequest = this.#contentTypeService
+            .getAvailableBaseTypes()
+            .subscribe({
+                next: (baseTypes) => this.#availableBaseTypes.set({ status: 'ready', baseTypes }),
+                error: () => this.#availableBaseTypes.set({ status: 'unknown' })
+            });
+    }
+
+    /** Drops the question in flight, so a late answer changes nothing. */
+    #cancelAvailableBaseTypes(): void {
+        this.#availableBaseTypesRequest?.unsubscribe();
+        this.#availableBaseTypesRequest = undefined;
+    }
+
+    /** The New menu closed: its question, if still open, no longer matters. */
+    protected onMenuHide(): void {
+        this.#cancelAvailableBaseTypes();
+    }
 
     protected readonly $uploadBaseType = computed(() => {
         const data = this.#store.selectedNode()?.data;
@@ -295,22 +459,11 @@ export class DotContentDriveToolbarComponent {
      * Content types stay. System Host holds content, and adding some is the whole reason the scope
      * accepts new items at all.
      */
-    readonly $items = computed<MenuItem[]>(() => [
-        {
-            label: this.#dotMessageService.get('content-drive.add-new.all-content-types'),
-            icon: 'grid_view',
-            command: () => this.#openContentTypeSelector(DotUVEPaletteListTypes.ALL_CONTENT_TYPES)
-        },
-        { separator: true },
-        ...BASE_TYPE_MENU_OPTIONS.map((option) => ({
-            label: this.#dotMessageService.get(option.labelKey),
-            icon: option.icon,
-            command: () => this.#openContentTypeSelector(option.listType)
-        })),
-        ...(this.#store.$systemHostSelected()
+    readonly $items = computed<MenuItem[]>(() => {
+        const available = this.#availableBaseTypes();
+        const folderSection: MenuItem[] = this.#store.$systemHostSelected()
             ? []
             : [
-                  { separator: true },
                   {
                       label: this.#dotMessageService.get(
                           'content-drive.add-new.context-menu.folder'
@@ -325,8 +478,59 @@ export class DotContentDriveToolbarComponent {
                           });
                       }
                   }
-              ])
-    ]);
+              ];
+
+        if (available.status === 'loading') {
+            return [
+                {
+                    label: this.#dotMessageService.get('content-drive.add-new.loading'),
+                    icon: 'progress_activity',
+                    disabled: true
+                },
+                ...(folderSection.length ? [{ separator: true }, ...folderSection] : [])
+            ];
+        }
+
+        // Only the base types the answer lists; one it lists that the menu does not offer (Form)
+        // is ignored. Not asked yet, or the question failed: all of them, as before.
+        const options =
+            available.status === 'ready'
+                ? BASE_TYPE_MENU_OPTIONS.filter((option) =>
+                      available.baseTypes.includes(option.baseType)
+                  )
+                : BASE_TYPE_MENU_OPTIONS;
+
+        if (!options.length) {
+            // Nothing to create, and on System Host not even a folder: say so rather than open
+            // an empty menu (FR-013).
+            return folderSection.length
+                ? folderSection
+                : [
+                      {
+                          label: this.#dotMessageService.get(
+                              'content-drive.add-new.nothing-to-create'
+                          ),
+                          disabled: true
+                      }
+                  ];
+        }
+
+        return [
+            {
+                label: this.#dotMessageService.get('content-drive.add-new.all-content-types'),
+                icon: 'grid_view',
+                command: () =>
+                    this.#openContentTypeSelector(DotUVEPaletteListTypes.ALL_CONTENT_TYPES)
+            },
+            { separator: true },
+            ...options.map((option) => ({
+                label: this.#dotMessageService.get(option.labelKey),
+                icon: option.icon,
+                command: () => this.#openContentTypeSelector(option.listType)
+            })),
+            ...(folderSection.length ? [{ separator: true }, ...folderSection] : [])
+        ];
+    });
 
     /**
      * Opens the content-type selector dialog for the given palette list type.
@@ -468,6 +672,9 @@ export class DotContentDriveToolbarComponent {
         this.$hasRunInFlight() ? 'content-drive.action-center.busy' : ''
     );
 
+    /** The New menu's popup. */
+    readonly $menu = viewChild<Menu>('menu');
+
     /** Pending animation-sequencing timer; cleared on each transition so rapid toggles don't race. */
     #animationTimeout: ReturnType<typeof setTimeout> | undefined;
 
@@ -478,9 +685,30 @@ export class DotContentDriveToolbarComponent {
             untracked(() => this.#handleAnimationSequence(shouldShowActions));
         });
 
+        // Closes the New menu on a site switch: its entries were worked out for the old site's
+        // location (#38089, FR-007). Skips the first run, which is the toolbar opening, not a switch.
+        let handledSiteSwitch: number | undefined;
+        effect(() => {
+            const switchCount = this.#store.siteSwitchCount();
+            const menu = this.$menu();
+
+            untracked(() => {
+                if (handledSiteSwitch !== undefined && switchCount !== handledSiteSwitch) {
+                    menu?.hide();
+                    // The answer would be about the old site's menu; the next opening asks again.
+                    this.#cancelAvailableBaseTypes();
+                    this.#availableBaseTypes.set({ status: 'unknown' });
+                }
+                handledSiteSwitch = switchCount;
+            });
+        });
+
         // Cancel a pending transition timer if the toolbar is destroyed mid-animation,
         // so the callback can't mutate a signal on a torn-down component.
-        inject(DestroyRef).onDestroy(() => clearTimeout(this.#animationTimeout));
+        inject(DestroyRef).onDestroy(() => {
+            clearTimeout(this.#animationTimeout);
+            this.#cancelAvailableBaseTypes();
+        });
     }
 
     /**

@@ -80,6 +80,7 @@ import org.junit.runners.Suite.SuiteClasses;
         com.dotcms.browser.ReadableRowFilterTest.class,
         com.dotmarketing.common.reindex.ReindexQueueFactoryTest.class,
         com.dotcms.rest.api.v1.relationships.RelationshipsResourceTest.class,
+        com.dotcms.rest.api.v1.contenttype.ContentTypeResourceAvailableBaseTypesIntegrationTest.class,
         com.dotcms.rest.api.v1.contenttype.ContentTypeResourceUpdateMetadataTest.class,
         com.dotcms.rest.api.v1.drive.export.ExportFileBuilderTest.class,
         com.dotcms.rest.api.v1.contenttype.ContentTypeResourceWritableIntegrationTest.class,

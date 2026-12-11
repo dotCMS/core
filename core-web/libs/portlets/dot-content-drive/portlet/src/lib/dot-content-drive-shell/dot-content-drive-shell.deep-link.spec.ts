@@ -342,7 +342,9 @@ describe('DotContentDriveShellComponent — editContent deep link', () => {
                     addUserSearchableField: vi.fn(),
                     clearUserSearchableFilters: vi.fn(),
                     viewType: signal<'list' | 'card'>('list'),
-                    setViewType: vi.fn()
+                    setViewType: vi.fn(),
+                    // Bumped by the store on a site switch; no test here switches site.
+                    siteSwitchCount: signal(0)
                 }),
                 // Keeps the URL the last write left, as the browser does, starting from the link.
                 mockProvider(Location, {

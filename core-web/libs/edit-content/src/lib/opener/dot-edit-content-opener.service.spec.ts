@@ -819,6 +819,37 @@ describe('DotEditContentOpenerService', () => {
             config.outputs?.['saved'](contentlet as never);
 
             expect(component === loaded.legacy).toBe(true);
+            expect(changes).toEqual([
+                { kind: DotContentChangeKind.SAVED, contentlet, depth: 0, created: true }
+            ]);
+        });
+
+        // A surface tells the save that made new content from the saves after it, to say where it
+        // was saved or to open a new page in the page editor (#38089, FR-017, FR-020).
+        it('marks the first save of a create as the one that created the content', async () => {
+            const changes = announced();
+            spectator.service.open({ ...CREATE_REQUEST, contentType: 'Blog' }, { injector });
+            const { config } = await lastOpen();
+            const first = createFakeContentlet({ inode: 'new-1', identifier: 'new-id' });
+            const second = createFakeContentlet({ inode: 'new-2', identifier: 'new-id' });
+
+            config.outputs?.['saved'](first as never);
+            config.outputs?.['saved'](second as never);
+
+            expect(changes).toEqual([
+                { kind: DotContentChangeKind.SAVED, contentlet: first, depth: 0, created: true },
+                { kind: DotContentChangeKind.SAVED, contentlet: second, depth: 0 }
+            ]);
+        });
+
+        it('never marks a save of an edit as creating the content', async () => {
+            const changes = announced();
+            spectator.service.open(EDIT_REQUEST, { injector });
+            const { config } = await lastOpen();
+            const contentlet = createFakeContentlet({ inode: 'abc2', identifier: 'id-1' });
+
+            config.outputs?.['saved'](contentlet as never);
+
             expect(changes).toEqual([{ kind: DotContentChangeKind.SAVED, contentlet, depth: 0 }]);
         });
 

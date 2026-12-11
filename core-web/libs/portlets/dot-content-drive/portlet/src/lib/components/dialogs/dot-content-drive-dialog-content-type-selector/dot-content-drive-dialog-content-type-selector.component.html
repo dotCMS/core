@@ -2,18 +2,6 @@
     <dot-uve-palette-list
         [listType]="$listType()"
         [selectionMode]="true"
+        [emptyMessage]="emptyMessage"
         (selectContentType)="onSelect($event)" />
-</div>
-
-<div class="flex shrink-0 justify-end gap-2 border-t border-gray-200 p-4">
-    <p-button
-        [label]="'dot.common.cancel' | dm"
-        [text]="true"
-        data-testid="content-type-selector-cancel"
-        (click)="onCancel()" />
-    <p-button
-        [label]="'content-drive.dialog.content-type-selector.create' | dm"
-        [disabled]="!$canCreate()"
-        data-testid="content-type-selector-create"
-        (click)="onCreate()" />
 </div>

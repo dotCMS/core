@@ -110,6 +110,12 @@ export const ROOT_PATH = '/';
  */
 export const SYSTEM_HOST_PATH = 'SYSTEM_HOST';
 
+/**
+ * The `folder` a contentlet saved at its site's root carries: the site's root, not a folder that
+ * can be looked up (#38089).
+ */
+export const SYSTEM_FOLDER_ID = 'SYSTEM_FOLDER';
+
 export const DEFAULT_PAGE: DotContentDrivePage = {
     hasMoreContent: true,
     hasMoreFolders: true,
@@ -259,8 +265,7 @@ export const IMPORT_DIALOG_CLASS = 'w-175 max-w-[92vw] max-h-[80vh]! overflow-hi
 /**
  * Root classes for the content type selector: room for about four cards per row, and a height of
  * at most 46rem or 80vh. With {@link ACTION_CENTER_DIALOG_CONTENT_STYLE} on its content box the
- * card list scrolls and the Cancel / Create buttons stay pinned below it, inside the dialog, however
- * short the window is.
+ * card list scrolls inside the dialog, however short the window is.
  */
 export const CONTENT_TYPE_SELECTOR_DIALOG_CLASS =
     'w-152 max-w-[92vw] h-[min(80vh,46rem)] max-h-[80vh]! overflow-hidden';
