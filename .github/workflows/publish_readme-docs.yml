@@ -170,16 +170,34 @@ jobs:
                   raise RuntimeError(f"readmeSource file not found on main: {path}")
               return path
 
-          def call(method, url, payload=None, prod=False):
-              req = urllib.request.Request((prod_base if prod else base) + url, method=method,
-                                           data=json.dumps(payload).encode() if payload is not None else None)
-              req.add_header("Authorization", f"Bearer {prod_token if prod else token}")
-              req.add_header("Content-Type", "application/json")
-              try:
-                  with urllib.request.urlopen(req, timeout=60) as resp:
-                      return resp.status, json.loads(resp.read() or b"{}")
-              except urllib.error.HTTPError as e:
-                  return e.code, {"error": e.read().decode(errors="replace")[:300]}
+          REQUEST_PAUSE = 0.1  # seconds before every request, to spread out the load on both servers
+          READ_RETRY_PAUSES = (2, 5)  # seconds before each new try of a read that failed
+
+          def call(method, url, payload=None, prod=False, read=None):
+              """read: safe to repeat (default: GET requests). A read that gets a server error (5xx) or
+              loses its connection is tried again after each READ_RETRY_PAUSES pause; both servers
+              occasionally fail a single request. Other errors (4xx) return at once, since they repeat.
+              Writes are never retried here: fire() decides that for itself."""
+              if read is None:
+                  read = method == "GET"
+              retry_pauses = list(READ_RETRY_PAUSES) if read else []
+              while True:
+                  time.sleep(REQUEST_PAUSE)
+                  req = urllib.request.Request((prod_base if prod else base) + url, method=method,
+                                               data=json.dumps(payload).encode() if payload is not None else None)
+                  req.add_header("Authorization", f"Bearer {prod_token if prod else token}")
+                  req.add_header("Content-Type", "application/json")
+                  try:
+                      with urllib.request.urlopen(req, timeout=60) as resp:
+                          return resp.status, json.loads(resp.read() or b"{}")
+                  except urllib.error.HTTPError as e:  # before OSError, which it subclasses
+                      with e:
+                          if e.code < 500 or not retry_pauses:
+                              return e.code, {"error": e.read().decode(errors="replace")[:300]}
+                  except OSError:  # dropped connections and timeouts
+                      if not retry_pauses:
+                          raise
+                  time.sleep(retry_pauses.pop(0))
 
           class PushStalled(RuntimeError):
               """A push never finished; most likely a setup problem that affects every page."""
@@ -307,7 +325,8 @@ jobs:
               sys.exit(f"dotCMS token rejected: HTTP {status} {data}")
           me = data.get("userId")
 
-          status, data = call("POST", "/api/es/search", {"query": {"query_string": {"query": PAGE_QUERY}}, "size": 1000})
+          status, data = call("POST", "/api/es/search", {"query": {"query_string": {"query": PAGE_QUERY}}, "size": 1000},
+                              read=True)
           pages = data.get("contentlets") if status == 200 else None
           if not pages:
               # Never a valid state; most likely a token, permission or search index problem.
