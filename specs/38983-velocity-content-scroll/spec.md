@@ -31,9 +31,9 @@ A template author can leave the loop early without keeping a search open.
 ## Requirements
 
 - **FR-001**: The scroll method MUST return a single-pass sequence of content items for one render. It MUST fetch results in bounded batches without advancing by numeric offsets or exposing search-engine cursor IDs to templates.
-- **FR-002**: The method MUST apply the existing content-query defaults and read permissions for the current user and rendering context. A blank sort MUST use the existing default order.
-- **FR-003**: The supported batch-size range MUST be documented and enforced before a cursor is opened.
-- **FR-004**: A cursor MUST be released on completion, early exit, abandonment, or error. Search failures MUST NOT look like an empty successful result.
+- **FR-002**: The method MUST apply the existing content-query defaults and read permissions for the current user and rendering context. A blank sort MUST use `moddate desc`, matching existing Velocity pagination.
+- **FR-003**: Batch sizes MUST be between 1 and 1,000 inclusive. Other sizes MUST be rejected before a cursor is opened.
+- **FR-004**: The render MUST own the cursor and release it no later than render teardown, even if iteration ends early, is abandoned, or fails. Templates MUST NOT be responsible for closing cursors. Search failures MUST NOT look like an empty successful result.
 - **FR-005**: Existing `$dotcontent.pullPagenated` and `$dotcontent.pullPerPage` behavior MUST remain unchanged.
 
 ## Success Criteria
