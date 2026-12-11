@@ -7,6 +7,8 @@ import {
     input
 } from '@angular/core';
 
+import { DotFieldLoadingStatusComponent } from './components/dot-field-loading-status/dot-field-loading-status.component';
+
 /**
  * The shell every field in the new Edit Contentlet renders inside.
  *
@@ -25,17 +27,8 @@ import {
  */
 @Component({
     selector: 'dot-card-field',
-    template: `
-        @if ($hasError()) {
-            <div class="field-error-marker"></div>
-        }
-
-        <div class="field">
-            <ng-content select="label[dotCardFieldLabel]" />
-            <ng-content select="dot-card-field-content" />
-            <ng-content select="dot-card-field-footer" />
-        </div>
-    `,
+    imports: [DotFieldLoadingStatusComponent],
+    templateUrl: './dot-card-field.component.html',
     styles: [
         `
             :host ::ng-deep dot-card-field-footer:empty {
@@ -57,6 +50,18 @@ export class DotCardFieldComponent {
      * states it.
      */
     $isRequired = input<boolean>(false, { alias: 'isRequired' });
+
+    /** Whether the field is still loading; marks it `aria-busy`. */
+    $loading = input<boolean>(false, { alias: 'loading' });
+
+    /** Translated message announced while a skeleton field loads; overlays announce their own. */
+    $loadingMessage = input<string | null>(null, { alias: 'loadingMessage' });
+
+    /**
+     * Translated message shown under the field when its first load failed or hung. The field
+     * stays usable; this only tells the author what happened.
+     */
+    $loadError = input<string | null>(null, { alias: 'loadError' });
 
     readonly #el = inject(ElementRef<HTMLElement>);
 

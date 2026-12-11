@@ -218,7 +218,6 @@
 <script type='text/javascript' src='/dwr/interface/StructureAjax.js'></script>
 <script type='text/javascript' src='/dwr/interface/CategoryAjax.js'></script>
 <script type='text/javascript' src='/dwr/interface/ContentletAjax.js'></script>
-<script type='text/javascript' src='/dwr/interface/TagAjax.js'></script>
 
 
 <jsp:include page="/html/portlet/ext/folders/menu_actions_js.jsp" />

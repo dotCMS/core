@@ -144,7 +144,9 @@ describe('withActionExecution', () => {
                         ? duplicateSocketEvents.asObservable()
                         : type === DotSystemEventType.IMPORT_CONTENTLETS_COMPLETED
                           ? importSocketEvents.asObservable()
-                          : socketEvents.asObservable()
+                          : socketEvents.asObservable(),
+                // Steady: the reconnect recovery is covered in its own spec.
+                status$: () => of('connected' as const)
             })
         ]
     });

@@ -125,8 +125,11 @@ const parseContentletsToUuidMap = (containerContentlets: DotCMSPageContainerCont
         (acc, containerContentlet) => {
             const { uuid, contentlets } = containerContentlet;
 
-            // TODO: This is a temporary solution, we need to find a better way to handle this.
-            acc[uuid] = contentlets.map(({ _map = {}, ...rest }) => {
+            // GraphQL returns null in place of a contentlet it could not resolve (e.g. a required
+            // field came back empty) and reports the cause in `errors`. Skip those entries so one
+            // broken contentlet does not fail the whole page.
+            // `_map` holds the contentlet's fields; flatten it so they sit at the top level.
+            acc[uuid] = (contentlets ?? []).filter(Boolean).map(({ _map = {}, ...rest }) => {
                 return {
                     ...(_map as Record<string, unknown>),
                     ...rest

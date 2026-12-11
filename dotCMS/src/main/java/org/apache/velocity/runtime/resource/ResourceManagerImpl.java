@@ -340,7 +340,7 @@ public class ResourceManagerImpl
             }
             catch (ParseErrorException pee)
             {
-                Logger.error(this,"ResourceManager.getResource() exception", pee);
+                Logger.warnAndDebug(this.getClass(), "ResourceManager.getResource() could not parse resource '" + resourceName + "'", pee);
                 throw pee;
             }
             catch (RuntimeException re)
@@ -374,7 +374,7 @@ public class ResourceManagerImpl
             }
             catch (ParseErrorException pee)
             {
-                Logger.warn(this,"ResourceManager.getResource() parse exception", pee);
+                Logger.warnAndDebug(this.getClass(), "ResourceManager.getResource() could not parse resource '" + resourceName + "'", pee);
                 throw pee;
             }
             catch (RuntimeException re)

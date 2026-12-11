@@ -51,7 +51,7 @@ public class StoryBlockRenderHelper {
             final Renderable renderable = renderableFactory.create(node, NodeTypes.typeKey(node), this.context);
             return renderable.toHtml(this.baseTemplatePath);
         } catch (final JSONException e) {
-            Logger.error(this, e.getMessage(), e);
+            Logger.warnAndDebug(this.getClass(), "Could not render a Story Block node", e);
             throw new DotRuntimeException(e);
         }
     }

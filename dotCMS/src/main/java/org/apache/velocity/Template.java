@@ -21,6 +21,7 @@ package org.apache.velocity;
 
 import com.dotcms.rendering.velocity.events.DotVelocityExceptionHandlerFactory;
 import com.dotcms.rendering.velocity.events.ExceptionHandler;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotmarketing.util.Logger;
 import org.apache.velocity.context.Context;
@@ -226,6 +227,13 @@ public class Template extends Resource
      *  dependant upon context, but we need to let the
      *  init() carry the template name down throught for VM
      *  namespace features
+     *
+     * <p>Macros and {@code #define} blocks in the resource's own text are read-only or keep the caller's scope
+     * according to the resource itself, a stored object's resource or a file, not to the scope it happens to be
+     * loaded in (see {@link TemplateEditableObject#scopeOfDefinition(String)}). The decision covers initialisation
+     * only, so a string the resource evaluates when it renders is decided as any evaluated string is. A template with
+     * no name, built from a string, is left to the string rule.</p>
+     *
      * @throws TemplateInitException When a problem occurs during the document initialization.
      */
     public void initDocument()
@@ -250,7 +258,17 @@ public class Template extends Resource
              *  init the AST
              */
             RuntimeServices rsvc=VelocityUtil.getEngine().getRuntimeServices();
-            ((SimpleNode)data).init( ica, rsvc);
+            if (name == null)
+            {
+                ((SimpleNode)data).init( ica, rsvc);
+            }
+            else
+            {
+                try (TemplateEditableObject.MacroSource ignored = TemplateEditableObject.defineMacrosFrom(name))
+                {
+                    ((SimpleNode)data).init( ica, rsvc);
+                }
+            }
 
             String property = scopeName+'.'+RuntimeConstants.PROVIDE_SCOPE_CONTROL;
             provideScope = rsvc.getBoolean(property, provideScope);

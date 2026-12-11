@@ -254,4 +254,43 @@ public interface FeatureFlagName {
      */
     String FEATURE_FLAG_CUSTOM_FIELD_VIEW_TOOL_PREVIEW_ENABLED =
             "FEATURE_FLAG_CUSTOM_FIELD_VIEW_TOOL_PREVIEW_ENABLED";
+
+    /**
+     * Lets template code change content, site, container, template, folder and identifier objects:
+     * call their setters and other changing methods, assign their properties with {@code #set}, and
+     * write into a content object's field map. Off by default: these objects are read-only in
+     * templates, the changing call is ignored and logged once, and a date, map, list or array a
+     * template reads from one of them (a content object's field map, for instance) is its own
+     * copy. The content a workflow action is processing stays editable from the action's Velocity
+     * either way. Read on each call, so a change made at runtime applies without a restart.
+     *
+     * @see org.apache.velocity.util.introspection.SecureUberspector
+     */
+    String FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS = "FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS";
+
+    /**
+     * Opt-in switch that makes a Push Publishing receiver keep the workflow step of received content
+     * in sync with its state. Off by default.
+     *
+     * <p>Off: the receiver publishes, unpublishes, archives and unarchives received content directly,
+     * with workflow disabled, so the workflow step is left as it was (live content can still show
+     * "Draft"). On: for those four operations the receiver lets the content API fire the content
+     * type's default {@code PUBLISH}, {@code UNPUBLISH}, {@code ARCHIVE} or {@code UNARCHIVE}
+     * workflow action, as the system user, with all its actionlets, when that action is available
+     * from the content's current step. When there is no such action the receiver logs a warning and
+     * does the direct call as before.
+     *
+     * <p>Not affected either way: saving received content (check-in keeps workflow disabled),
+     * removals that destroy the content, the sender, and the bundle format. Because the actionlets of
+     * the default action run on the receiver, enable it only when those actionlets are safe there
+     * (notifications, external calls, onward push publishing). Publishing a page this way also
+     * publishes the unpublished content and template the page uses, including any that are not in
+     * the bundle, exactly as publishing it through the workflow does on the sender. Delivering the same live version again
+     * fires nothing; a new version pushed while the workflow offers the action runs the actionlets
+     * again.
+     *
+     * @see com.dotcms.enterprise.publishing.remote.handler.ContentHandler
+     */
+    String FEATURE_FLAG_PUSH_PUBLISH_USE_DEFAULT_WORKFLOW_ON_RECEIVER =
+            "FEATURE_FLAG_PUSH_PUBLISH_USE_DEFAULT_WORKFLOW_ON_RECEIVER";
 }

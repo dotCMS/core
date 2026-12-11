@@ -17,6 +17,7 @@
 package org.apache.velocity.tools.generic;
 
 import com.dotcms.api.web.HttpServletRequestThreadLocal;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.viewtools.RestrictedViewToolAccess;
 import java.io.StringWriter;
 import javax.servlet.http.HttpServletRequest;
@@ -125,7 +126,11 @@ public class RenderTool
      * an unknown author here and refuse, instead of letting the evaluated string borrow the
      * standing of the page, container or script file that evaluated it. See
      * {@link RestrictedViewToolAccess#announceRenderingAuthor(HttpServletRequest, String)}.</p>
-     * 
+     *
+     * <p>For the same reason it runs with nothing editable: inside a workflow action, code run
+     * through {@code $render.eval} or {@code $render.recurse} can read the content being processed
+     * but can no longer change it; the script's own code still can.</p>
+     *
      * @param ctx the current Context
      * @param vtl the code to be evaluated
      * @return the evaluated code as a String
@@ -139,7 +144,7 @@ public class RenderTool
         final HttpServletRequest request = HttpServletRequestThreadLocal.INSTANCE.getRequest();
         final Object surroundingAuthor =
                 RestrictedViewToolAccess.announceRenderingAuthor(request, null);
-        try
+        try (TemplateEditableObject noneEditable = TemplateEditableObject.open(null))
         {
             StringWriter sw = new StringWriter();
             boolean success;

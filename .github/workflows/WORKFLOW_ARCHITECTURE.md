@@ -73,7 +73,7 @@ graph TB
     subgraph Phases[" "]
         direction LR
         PTitle["⚙️ Reusable Phase Workflows"]
-        PhaseList["10 Phase Workflows:<br/>Initialize • Build • Test • Semgrep • CLI Build<br/>Deploy • Release Prepare • Release • Finalize • PR Notifier"]
+        PhaseList["9 Phase Workflows:<br/>Initialize • Build • Test • Semgrep • CLI Build<br/>Deploy • Release Prepare • Release • Finalize"]
     end
 
     %% Actions Layer
@@ -97,7 +97,6 @@ graph TB
     subgraph Issues[" "]
         direction TB
         ITitle["🎫 Issue Management"]
-        I1[PR Opened → Link Issue]
         I2[PR Merged → Update Issue]
         I3[Stale Issues Cleanup]
     end
@@ -140,7 +139,7 @@ graph TB
     class PhaseList phase
     class A1,A2,A3 action
     class C1,C2 config
-    class I1,I2,I3 issue
+    class I2,I3 issue
     class Report,Note1,WNote note
     class TTitle,WTitle,PTitle,ATitle,CTitle,ITitle title
 ```
@@ -294,7 +293,6 @@ flowchart TD
     Test --> Finalize[Finalize Phase]
     Semgrep --> Finalize
     
-    Finalize --> PRNotif[PR Notifier]
     Finalize -.Workflow Complete.-> Report[Post-Workflow<br/>Reporting]
     
     Report --> Slack[Slack Notification<br/>on Failure]
@@ -474,30 +472,6 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    subgraph "PR Opened"
-        PROpen([PR Opened Event]) --> LinkIssue[issue_comp_link-issue-to-pr.yml]
-        
-        LinkIssue --> CheckExist{Issue<br/>Already<br/>Linked?}
-        
-        CheckExist -->|Yes| UpdateComment[Update PR List Comment]
-        CheckExist -->|No| Extract{Extract<br/>Issue #}
-        
-        Extract -->|From Branch| BranchPattern[issue-123-feature<br/>123-feature]
-        Extract -->|From PR Body| BodyPattern[fixes #123<br/>closes #123]
-        Extract -->|From Dev Section| DevSection[GitHub Development<br/>Section]
-        
-        BranchPattern --> CreateComment[Create PR List Comment]
-        BodyPattern --> CreateComment
-        DevSection --> CreateComment
-        
-        Extract -->|Not Found| FailComment[Add Failure Comment<br/>with Instructions]
-        
-        CreateComment --> AddToPR[Add 'fixes #123'<br/>to PR Body]
-        UpdateComment --> AddToPR
-        
-        FailComment --> Block([❌ Block PR])
-    end
-    
     subgraph "PR Merged"
         PRMerge([PR Merged Event]) --> LinkPR[issue_comp_link-pr-to-issue.yml]
         
@@ -520,10 +494,8 @@ flowchart TD
         FindIssues --> RenameLabel[Rename Labels<br/>Next Release → Release vX.X.X]
     end
     
-    style PROpen fill:#4caf50
     style PRMerge fill:#2196f3
     style Release fill:#ff9800
-    style Block fill:#f44336
 ```
 
 ## Workflow Dependency Matrix

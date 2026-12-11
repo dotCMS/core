@@ -34,6 +34,7 @@ import org.apache.velocity.runtime.parser.ParserTreeConstants;
 import org.apache.velocity.runtime.parser.node.Node;
 import org.apache.velocity.runtime.resource.Resource;
 
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.VelocityUtil;
 
@@ -236,7 +237,9 @@ public class Include extends InputBase
 
         Resource resource = null;
 
-        try
+        // A loader may run Velocity while it builds a stored object's resource, so it loads in the scope that
+        // resource renders in, as #parse and #dotParse load theirs.
+        try (TemplateEditableObject ignored = TemplateEditableObject.openForResource(arg))
         {
             if (!blockinput)
                 resource = rsvc.getContent(arg, getInputEncoding(context));

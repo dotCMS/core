@@ -58,16 +58,16 @@
             placeholder="/dA/..."
             [ngModel]="$path()"
             (ngModelChange)="onPathChange($event)"
-            [invalid]="$showPathError()"
-            [attr.aria-invalid]="$showPathError()"
-            [attr.aria-describedby]="$showPathError() ? 'configuration-logo-path-error' : null"
+            [invalid]="!!$pathErrorKey()"
+            [attr.aria-invalid]="!!$pathErrorKey()"
+            [attr.aria-describedby]="$pathErrorKey() ? 'configuration-logo-path-error' : null"
             data-testid="configuration-logo-path" />
-        @if ($showPathError()) {
+        @if ($pathErrorKey(); as errorKey) {
             <small
                 class="p-field-error"
                 id="configuration-logo-path-error"
                 data-testid="configuration-logo-path-error">
-                {{ 'configuration.validation.asset-path' | dm }}
+                {{ errorKey | dm }}
             </small>
         }
     </div>
@@ -75,8 +75,13 @@
     @if (!$pathInvalid()) {
         <div
             class="flex items-center gap-3 rounded-md border border-surface p-3"
+            [class.hidden]="$previewFailed()"
             data-testid="configuration-logo-selected">
-            <img class="h-10 max-w-40 object-contain" [src]="$path()" [alt]="$fileName()" />
+            <img
+                class="h-10 max-w-40 object-contain"
+                [src]="$path()"
+                [alt]="$fileName()"
+                (error)="onPreviewError()" />
             <span class="truncate text-sm">{{ $fileName() }}</span>
         </div>
     }
@@ -110,7 +115,6 @@
             data-testid="configuration-logo-cancel-btn" />
         <p-button
             [label]="'configuration.dialog.apply' | dm"
-            [disabled]="$pathInvalid() || $uploading()"
             (onClick)="apply()"
             data-testid="configuration-logo-apply-btn" />
     </div>

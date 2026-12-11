@@ -443,6 +443,18 @@ public class UtilMethods {
         return (x != null);
     }
 
+    /**
+     * Returns a copy of a date, for a value that is put in a Velocity context but belongs to a task or a content
+     * item, such as a workflow context's {@code $modDate}. Velocity that runs with nothing editable, such as a field's
+     * value, can call {@code setTime} on a date it is handed, so the context must not hold the object's own date.
+     *
+     * @param date the date, may be {@code null}
+     * @return a copy of the date, or {@code null}
+     */
+    public static Date detached(final Date date) {
+        return date == null ? null : (Date) date.clone();
+    }
+
     public static boolean isSet(Object x) {
         return (x != null);
     }

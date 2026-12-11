@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, MockInstance, vi } from 'v
 
 import { asArrayOf, asNumber, asRecordOf, asString, oneOf } from '@dotcms/utils';
 
-import { dotStorage, setDotStorageContext } from './dot-storage.core';
+import { dotStorage, isDotStorageLoginAs, setDotStorageContext } from './dot-storage.core';
 import {
     cache,
     contract,
@@ -215,6 +215,16 @@ describe('dotStorage: identity', () => {
         vi.restoreAllMocks();
         localStorage.clear();
         sessionStorage.clear();
+    });
+
+    describe('isDotStorageLoginAs', () => {
+        it('should say whether Login As is active, as last set', () => {
+            setDotStorageContext({ userId: USER_A, loginAs: true });
+            expect(isDotStorageLoginAs()).toBe(true);
+
+            setDotStorageContext({ userId: USER_A, loginAs: false });
+            expect(isDotStorageLoginAs()).toBe(false);
+        });
     });
 
     describe('while the user is not known', () => {

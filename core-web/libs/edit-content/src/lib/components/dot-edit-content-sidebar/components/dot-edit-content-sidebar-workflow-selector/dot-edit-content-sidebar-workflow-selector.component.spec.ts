@@ -256,13 +256,15 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
             expect(notice()).toContainText('edit.content.sidebar.workflow.select.message');
         });
 
-        it('should offer the schemes in a single select named without a visible label', () => {
+        it('should offer the schemes in a single select named by its label', () => {
             const select = spectator.query(Select);
 
             expect(spectator.query(byTestId('sidebar-workflow-select'))).toExist();
             expect(select?.options).toEqual(OPTIONS);
-            expect(spectator.query('label')).toBeNull();
-            expect(select?.ariaLabel).toBe('edit.content.sidebar.workflow.select.label');
+            expect(spectator.query('label')).toHaveText(
+                'edit.content.sidebar.workflow.actions.label'
+            );
+            expect(select?.ariaLabelledBy).toBe(spectator.query('label')?.id);
             expect(multiSelect()).toBeNull();
             expect(assignButton()).toBeNull();
         });
@@ -311,7 +313,6 @@ describe('DotEditContentSidebarWorkflowSelectorComponent', () => {
 
         it('should not ask the author to pick one', () => {
             expect(notice()).toBeNull();
-            expect(spectator.query('label')).toBeNull();
         });
 
         it('should emit the other scheme when the author switches', () => {

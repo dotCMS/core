@@ -147,6 +147,12 @@ export interface EditContentState {
     /** Values, saved baseline and edited fields of the form; the source of truth for dirty. */
     form: EditContentFormState;
     /**
+     * Open loading reports per field variable; values those fields take are load-time writes. A
+     * count, so a torn-down form and its rebuild can't clear each other's report; outside `form`
+     * so rebuilding the form state keeps it.
+     */
+    loadingFields: Record<string, number>;
+    /**
      * Whether the author has tried to save or publish at least once.
      *
      * Required-field errors are gated on this rather than on the control's `touched` flag, so
@@ -306,6 +312,7 @@ export const initialRootState: EditContentState = {
 
     // Form state
     form: { values: {}, baseline: {}, editedFields: {}, itemKey: null },
+    loadingFields: {},
     hasAttemptedSubmit: false,
 
     // Locales state

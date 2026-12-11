@@ -51,6 +51,8 @@ export class RelationshipFieldService {
      * @param params - Object containing the field and contentlet data
      * @param params.field - The content type field definition containing relationship configuration
      * @param params.contentlet - The contentlet instance containing the relationship data
+     * @param params.data - The related items already read from the contentlet, when the caller
+     * has them, so they are not read again; read from `contentlet` otherwise
      * @returns Observable that emits the prepared field state with all necessary configuration
      * @throws Error when the field is invalid (missing cardinality, variable, or content type ID)
      *
@@ -64,8 +66,12 @@ export class RelationshipFieldService {
      * });
      * ```
      */
-    prepareField(params: { field: ContentTypeRelationshipField; contentlet: DotCMSContentlet }) {
-        const { field, contentlet } = params;
+    prepareField(params: {
+        field: ContentTypeRelationshipField;
+        contentlet: DotCMSContentlet;
+        data?: DotCMSContentlet[];
+    }) {
+        const { field, contentlet, data: storedData } = params;
 
         return of({ field, contentlet }).pipe(
             switchMap(({ field, contentlet }) => {
@@ -82,10 +88,12 @@ export class RelationshipFieldService {
                     throw new Error('Invalid field: missing contentTypeId');
                 }
 
-                const data = getRelationshipFromContentlet({
-                    contentlet,
-                    variable: field.variable
-                });
+                const data =
+                    storedData ??
+                    getRelationshipFromContentlet({
+                        contentlet,
+                        variable: field.variable
+                    });
                 // Normalized once, here, and carried through the rest of the pipeline. The type
                 // makes `relationships` required on a relationship field, but it arrives as raw
                 // HTTP JSON: the guards above are what actually establish it, so everything

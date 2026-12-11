@@ -7,6 +7,7 @@
             [(ngModel)]="$selectedItem"
             [ngModelOptions]="{ standalone: true }"
             [suggestions]="$filteredSuggestions()"
+            [disabled]="$disabled()"
             [minLength]="1"
             class="w-full"
             debounce="200"
