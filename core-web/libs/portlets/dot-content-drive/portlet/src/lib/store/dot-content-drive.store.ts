@@ -13,7 +13,7 @@ import { computed, DestroyRef, effect, EffectRef, inject, untracked } from '@ang
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 
-import { catchError, take } from 'rxjs/operators';
+import { catchError, shareReplay, take } from 'rxjs/operators';
 
 import {
     DotContentDriveService,
@@ -25,7 +25,9 @@ import {
     DotSessionStorageService,
     DotUploadFileService,
     DotActiveImport,
-    DotContentImportService
+    DotContentImportService,
+    DOT_STORAGE,
+    dotStorage
 } from '@dotcms/data-access';
 import {
     DotBulkUploadActiveRun,
@@ -88,13 +90,7 @@ import {
     toRequestLocation,
     withFilterDefaults
 } from '../utils/functions';
-import {
-    browserStorage,
-    readStoredViewType,
-    resolveViewType,
-    viewTypeStorageKey,
-    writeStoredViewType
-} from '../utils/view-type';
+import { resolveViewType, viewTypeScreen } from '../utils/view-type';
 
 const initialState: DotContentDriveState = {
     currentSite: undefined, // So we have the actual site selected on start
@@ -119,7 +115,7 @@ const initialState: DotContentDriveState = {
     // `DotContentDriveState.currentUserIsAdmin` for why over-warning is the right way to fail here.
     currentUserIsAdmin: false,
     viewType: DEFAULT_VIEW_TYPE,
-    viewTypeStorageKey: viewTypeStorageKey('')
+    viewTypeScreen: viewTypeScreen('')
 };
 
 export const DotContentDriveStore = signalStore(
@@ -281,16 +277,20 @@ export const DotContentDriveStore = signalStore(
             setStatus(status: DotContentDriveStatus) {
                 patchState(store, { status });
             },
+            /**
+             * Sets the search term, or clears it when empty, and returns to the first page of the
+             * whole drive. The search scope is kept either way.
+             */
             setGlobalSearch(searchValue: string) {
                 const filters = { ...store.filters() };
                 if (searchValue) {
                     filters.title = searchValue;
                 } else {
+                    // The scope stays: clearing the box is not choosing another scope, so the
+                    // next term is searched the way the author last picked. With no term it is
+                    // never sent (see the request above) and does not count as a filter
+                    // (`hasNonDefaultFilters`), so it lights no "Clear all" on its own.
                     delete filters.title;
-                    // The scope qualifies the term — with no term it is nonsense (FR-025), and a
-                    // leftover scope would keep "Clear all" lit on a drive with nothing filtered
-                    // (FR-020), the exact affordance setSearchScope deletes the key to avoid.
-                    delete filters[SEARCH_SCOPE_FILTER_KEY];
                 }
 
                 patchState(store, {
@@ -403,7 +403,12 @@ export const DotContentDriveStore = signalStore(
                 patchState(store, { viewType });
 
                 if (options?.remember) {
-                    writeStoredViewType(browserStorage(), store.viewTypeStorageKey(), viewType);
+                    // Through DOT_STORAGE, which keeps it per user and never throws: a browser
+                    // that refuses to store it still switches the view for this visit (FR-024).
+                    dotStorage.set(DOT_STORAGE.contentDrive.viewType, {
+                        ...dotStorage.get(DOT_STORAGE.contentDrive.viewType),
+                        [store.viewTypeScreen()]: viewType
+                    });
                 }
             },
             /**
@@ -729,12 +734,12 @@ export const DotContentDriveStore = signalStore(
                 // effect: that one re-runs when the site changes, and switching site must not undo
                 // a view the user picked since.
                 const openingParams = route.snapshot.queryParams;
-                const storageKey = viewTypeStorageKey(dotRouterService.currentPortlet?.id ?? '');
+                const screen = viewTypeScreen(dotRouterService.currentPortlet?.id);
                 patchState(store, {
-                    viewTypeStorageKey: storageKey,
+                    viewTypeScreen: screen,
                     viewType: resolveViewType({
                         urlViewType: openingParams[CONTENT_DRIVE_VIEW_PARAM.VIEW_TYPE],
-                        storedViewType: readStoredViewType(browserStorage(), storageKey),
+                        storedViewType: dotStorage.get(DOT_STORAGE.contentDrive.viewType)[screen],
                         defaultViewType: openingParams[CONTENT_DRIVE_VIEW_PARAM.DEFAULT_VIEW_TYPE]
                     })
                 });
@@ -1019,16 +1024,21 @@ export const DotContentDriveStore = signalStore(
                 // Delete is applied from its own read, not the join. A folder the delete leaves
                 // while a slower read is still out is announced then, and marking it only after
                 // every read answered would mark it again, busy until reload.
-                folderBulkDeleteService
-                    .readActiveRuns()
-                    .pipe(
-                        catchError(() => of([] as DotFolderDeleteActiveRun[])),
-                        take(1),
-                        takeUntilDestroyed(destroyRef)
-                    )
+                //
+                // Once every read has answered, a run this author started and remembered that no
+                // read returned has finished or lost its event: its status is read once (#38378).
+                const activeDeletes$ = folderBulkDeleteService.readActiveRuns().pipe(
+                    catchError(() => of([] as DotFolderDeleteActiveRun[])),
+                    take(1),
+                    shareReplay(1)
+                );
+
+                activeDeletes$
+                    .pipe(takeUntilDestroyed(destroyRef))
                     .subscribe((deletes) => store.applyInFlightFolders(deletes));
 
                 forkJoin({
+                    deletes: activeDeletes$,
                     duplicates: folderBulkDuplicateService
                         .readActiveRuns()
                         .pipe(catchError(() => of([] as DotFolderDuplicateActiveRun[]))),
@@ -1043,7 +1053,7 @@ export const DotContentDriveStore = signalStore(
                     // `forkJoin` emits once and completes; this only unsubscribes if the store is
                     // destroyed before it answers.
                     .pipe(takeUntilDestroyed(destroyRef))
-                    .subscribe(({ duplicates, uploads, imports, user }) => {
+                    .subscribe(({ deletes, duplicates, uploads, imports, user }) => {
                         // With no author, no run can be told apart as theirs, so none is restored.
                         // The upload restore still runs, with nothing: it is what stops holding
                         // completions for a claim that would otherwise never come.
@@ -1051,10 +1061,17 @@ export const DotContentDriveStore = signalStore(
                         const isAuthors = (run: { userId?: string }) =>
                             !!userId && run.userId === userId;
 
+                        // Deletes are marked for every author already; only the author's own are
+                        // read again after a reconnect.
+                        store.trackRestoredDeletes(deletes.filter(isAuthors).map((run) => run.id));
                         store.restoreDuplicateRuns(duplicates.filter(isAuthors));
                         store.restoreUploadRuns(uploads.filter(isAuthors));
                         // CSV imports (#37896) come back the same way: only the author's.
                         store.restoreImportRuns(imports.filter(isAuthors));
+
+                        store.recoverRuns(
+                            [...deletes, ...duplicates, ...uploads, ...imports].map((run) => run.id)
+                        );
                     });
 
                 /**

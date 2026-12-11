@@ -29,6 +29,7 @@ import com.dotcms.enterprise.publishing.remote.handler.HandlerUtil.HandlerType;
 import com.dotcms.exception.ExceptionUtil;
 import com.dotcms.publisher.bundle.bean.Bundle;
 import com.dotcms.publisher.bundle.business.BundleAPI;
+import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.publisher.pusher.PushPublisherConfig;
 import com.dotcms.publisher.pusher.wrapper.ContentWrapper;
 import com.dotcms.publisher.receiver.handler.IHandler;
@@ -86,6 +87,8 @@ import com.dotmarketing.portlets.structure.model.Structure;
 import com.dotmarketing.tag.business.TagAPI;
 import com.dotmarketing.tag.model.Tag;
 import com.dotmarketing.tag.model.TagInode;
+import com.dotmarketing.portlets.workflows.business.WorkflowAPI.SystemAction;
+import com.dotmarketing.portlets.workflows.model.WorkflowTask;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.InodeUtils;
 import com.dotmarketing.util.Logger;
@@ -115,6 +118,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -192,7 +196,12 @@ public class ContentHandler implements IHandler {
 	    if(LicenseUtil.getLevel() < LicenseLevel.PROFESSIONAL.level) {
 			throw new RuntimeException("need an enterprise pro license to run this");
 		}
-		handle(bundleFolder, false);
+		try {
+			handle(bundleFolder, false);
+		} catch (final Exception e) {
+			clearWorkflowFired(this.config.getId());
+			throw e;
+		}
 	}
 
 	/**
@@ -262,6 +271,205 @@ public class ContentHandler implements IHandler {
 	}
 
 	/**
+	 * Whether this ingest lets the content API fire the content type's default workflow action when
+	 * the receiver publishes, unpublishes, archives or unarchives content. Read once per bundle from
+	 * {@link FeatureFlagName#FEATURE_FLAG_PUSH_PUBLISH_USE_DEFAULT_WORKFLOW_ON_RECEIVER}; off by
+	 * default.
+	 */
+	private boolean useDefaultWorkflow = false;
+
+	/**
+	 * A content API call that changes the state of a received content.
+	 */
+	@FunctionalInterface
+	private interface StateChange {
+		void apply(Contentlet content) throws DotDataException, DotSecurityException;
+	}
+
+	/**
+	 * Runs a state change (publish, unpublish, archive or unarchive) on a received content. When the
+	 * receiver-side workflow flag is on and the content type has a default action for the system
+	 * action that is available from the content's current step, the change runs on the receiver's
+	 * own current version of the content (the same language and variant) with
+	 * {@link Contentlet#DISABLE_WORKFLOW} lifted on a copy of it, so the content API fires that
+	 * action and the workflow step follows the new state. The receiver's version is used because
+	 * the bundle's copy carries the sender's state (live, archived), which would decide whether the
+	 * action is offered. When there is no such action a warning is logged and the change runs
+	 * exactly as it does with the flag off. The received content keeps its
+	 * {@link Contentlet#DISABLE_WORKFLOW} marker, so saving it still runs without workflow. An unpublish
+	 * of content the receiver does not hold live changes nothing, so it neither fires an action nor
+	 * warns.
+	 *
+	 * @param content      the received content, which carries {@link Contentlet#DISABLE_WORKFLOW}
+	 * @param systemAction the system action whose default workflow action should fire
+	 * @param change       the content API call to make
+	 * @throws DotDataException     an error occurred when interacting with the database
+	 * @throws DotSecurityException the user is not allowed to make the change
+	 */
+	private void withDefaultWorkflow(final Contentlet content, final SystemAction systemAction,
+			final StateChange change) throws DotDataException, DotSecurityException {
+		if (!this.useDefaultWorkflow) {
+			change.apply(content);
+			return;
+		}
+		final Contentlet target = this.receiverVersionOf(content);
+		if (SystemAction.UNPUBLISH == systemAction && !this.isLiveOnReceiver(target)) {
+			change.apply(content);
+			return;
+		}
+		if (!this.hasApplicableDefaultAction(target, systemAction)) {
+			Logger.warn(this, () -> "No default workflow action applies to " + systemAction
+					+ " for content " + content.getIdentifier() + " on language "
+					+ content.getLanguageId() + " (none is mapped, it is not available from the"
+					+ " content's current step, or it cannot be fired); changing its state directly");
+			change.apply(content);
+			return;
+		}
+		// a copy, because the lookup may return a cached instance that other threads share and the
+		// workflow marks it with the action and its progress; the received content keeps its marker
+		final Contentlet workflowTarget = new Contentlet(target);
+		workflowTarget.setVariantId(target.getVariantId());
+		workflowTarget.getMap().remove(Contentlet.DISABLE_WORKFLOW);
+		// the receiver's copy lacks the marker that keeps the ingest from validating (for example an
+		// expiry date already in the past), which the received content carries
+		if (null != content.getMap().get(Contentlet.DONT_VALIDATE_ME)) {
+			workflowTarget.setProperty(Contentlet.DONT_VALIDATE_ME, true);
+		}
+		final String taskBefore = this.taskStampOf(target);
+		change.apply(workflowTarget);
+		// the content API only fires the action when it carries the matching actionlet; firing
+		// saves the workflow task and its history, and only then must the bundled
+		// task not overwrite it, even when the action leads back to the same step
+		if (!Objects.equals(taskBefore, this.taskStampOf(target))) {
+			this.markWorkflowFired(content);
+		}
+	}
+
+	private String taskStampOf(final Contentlet content) {
+		try {
+			final WorkflowTask task = APILocator.getWorkflowAPI().findTaskByContentlet(content);
+			if (null == task) {
+				return null;
+			}
+			// firing an action adds a history entry, so the count moves even when the step and the
+			// modification date (to the millisecond) do not
+			return task.getStatus() + "@" + task.getModDate().getTime() + "#"
+					+ APILocator.getWorkflowAPI().findWorkflowHistory(task).size();
+		} catch (final DotDataException e) {
+			Logger.debug(this, () -> "Could not read the workflow task of " + content.getIdentifier()
+					+ ": " + e.getMessage());
+			return null;
+		}
+	}
+
+	/**
+	 * Receiver items whose workflow step was moved by a default action, per bundle, as
+	 * {@code identifier_language}. {@link ContentWorkflowHandler} reads it, after this handler has
+	 * run, to know when the bundled task's step must not overwrite the receiver's.
+	 */
+	private static final Map<String, Set<String>> WORKFLOW_FIRED = new java.util.concurrent.ConcurrentHashMap<>();
+
+	private void markWorkflowFired(final Contentlet content) {
+		WORKFLOW_FIRED.computeIfAbsent(this.config.getId(),
+				k -> java.util.concurrent.ConcurrentHashMap.newKeySet())
+				.add(content.getIdentifier() + "_" + content.getLanguageId());
+	}
+
+	/**
+	 * Tells whether the receiver's step of the content must be kept in the given bundle: a default
+	 * action moved it, or the receiver already held the bundle's live version so nothing changed.
+	 *
+	 * @param bundleId   the id of the bundle being received
+	 * @param identifier the receiver's content identifier
+	 * @param languageId the content's language
+	 * @return {@code true} if the receiver's workflow step must not be overwritten for it
+	 */
+	static boolean wasWorkflowFired(final String bundleId, final String identifier, final long languageId) {
+		final Set<String> fired = WORKFLOW_FIRED.get(bundleId);
+		return null != fired && fired.contains(identifier + "_" + languageId);
+	}
+
+	/**
+	 * Forgets what was recorded for a bundle once its workflow tasks have been imported.
+	 *
+	 * @param bundleId the id of the bundle being received
+	 */
+	public static void clearWorkflowFired(final String bundleId) {
+		WORKFLOW_FIRED.remove(bundleId);
+	}
+
+	private String versionKeyOf(final String identifier, final long languageId, final String variantId) {
+		return identifier + "_" + languageId + "_" + variantId;
+	}
+
+	/**
+	 * The receiver's working and live inodes of an item, joined as {@code working|live}, or
+	 * {@code null} when the receiver has no version info for it.
+	 *
+	 * @param identifier the receiver's content identifier
+	 * @param languageId the content's language
+	 * @param variantId  the content's variant
+	 * @return the two inodes, or {@code null}
+	 */
+	private String receiverVersionsOf(final String identifier, final long languageId, final String variantId) {
+		return this.versionableAPI.getContentletVersionInfo(identifier, languageId, variantId)
+				.map(v -> v.getWorkingInode() + "|" + v.getLiveInode()).orElse(null);
+	}
+
+	/**
+	 * Tells whether the receiver holds a live version of the content (same language and variant),
+	 * read from its version info rather than from the content's own state flags, which a received
+	 * copy takes from the sender.
+	 *
+	 * @param content the receiver's version of the content
+	 * @return {@code true} if a live version exists for the content's identifier and language
+	 */
+	private boolean isLiveOnReceiver(final Contentlet content) {
+		return this.versionableAPI.getContentletVersionInfo(content.getIdentifier(),
+				content.getLanguageId(), content.getVariantId()).map(info -> UtilMethods.isSet(info.getLiveInode()))
+				.orElse(false);
+	}
+
+	/**
+	 * Tells whether the content type of {@code content} has a default workflow action for the system
+	 * action that is available to the system user from the content's current step.
+	 *
+	 * @param content      the receiver's version of the content
+	 * @param systemAction the system action to look the default action up for
+	 * @return {@code true} if the content API would fire a default action for it
+	 */
+	private boolean hasApplicableDefaultAction(final Contentlet content, final SystemAction systemAction) {
+		try {
+			return APILocator.getWorkflowAPI().findActionMappedBySystemActionContentlet(content,
+					systemAction, APILocator.systemUser()).isPresent();
+		} catch (final DotDataException | DotSecurityException e) {
+			Logger.warn(this, "Could not look up the default workflow action for " + systemAction
+					+ " on content " + content.getIdentifier() + ": " + e.getMessage());
+			return false;
+		}
+	}
+
+	/**
+	 * Returns the working version of a received content (same language and variant) as the receiver
+	 * currently holds it, or the received content itself when the receiver has none yet.
+	 *
+	 * @param content the received content
+	 * @return the receiver's working version, or {@code content}
+	 */
+	private Contentlet receiverVersionOf(final Contentlet content) {
+		try {
+			final Contentlet current = this.contentletAPI.findContentletByIdentifier(
+					content.getIdentifier(), false, content.getLanguageId(),
+					content.getVariantId(), APILocator.systemUser(), false);
+			return null != current && UtilMethods.isSet(current.getInode()) ? current : content;
+		} catch (final DotDataException | DotSecurityException | DotStateException e) {
+			Logger.debug(this, e, () -> "The receiver has no version of content "
+					+ content.getIdentifier() + " yet; using the received one");
+			return content;
+		}
+	}
+
+	/**
 	 * Reads the information of the contentlets contained in the bundle and
 	 * saves them in the destination server.
 	 * 
@@ -282,6 +490,8 @@ public class ContentHandler implements IHandler {
 			throw new RuntimeException("need an enterprise pro license to run this");
 		}
 	    final User systemUser = userAPI.getSystemUser();
+	    this.useDefaultWorkflow = Config.getBooleanProperty(
+	            FeatureFlagName.FEATURE_FLAG_PUSH_PUBLISH_USE_DEFAULT_WORKFLOW_ON_RECEIVER, false);
         File workingOn=null;
         Contentlet content;
 		ContentWrapper wrapper = null;
@@ -291,6 +501,9 @@ public class ContentHandler implements IHandler {
     	try{
 	        final XStream xstream = XStreamHandler.newXStreamInstance();
 			final Set<Pair<String,Long>> pushedIdsToIgnore = new HashSet<>();
+			// the receiver's working and live inodes of each item before the first pass saves it, so the
+			// second pass can tell a redelivery from a new version (flag on only)
+			final Map<String, String> receiverVersionsBefore = new HashMap<>();
             for (final File contentFile : contents) {
                 workingOn=contentFile;
 
@@ -370,6 +583,10 @@ public class ContentHandler implements IHandler {
 					final String contentInode = content.getInode();
 					final long languageId = content.getLanguageId();
 					if(wrapper.getOperation().equals(PushPublisherConfig.Operation.PUBLISH) && !isPushedContentArchived) {
+						if (this.useDefaultWorkflow) {
+							receiverVersionsBefore.put(this.versionKeyOf(contentId, languageId, content.getVariantId()),
+									this.receiverVersionsOf(contentId, languageId, content.getVariantId()));
+						}
 						// This operation (PUBLISH) publishes/un-publishes a Content that is NOT archived. The un-publishing
 						// is taken care of at the end of this handleContents() method
 						saveContent(content, folderOut, systemUser, wrapper, isHost,remoteLocalLanguages);
@@ -522,11 +739,22 @@ public class ContentHandler implements IHandler {
                         // publish or not publish the content
                         implicitPublish = wrapper.getInfo().getWorkingInode().equals(wrapper.getInfo().getLiveInode());
                     } else {
-                        final Optional<ContentletVersionInfo> local = APILocator.getVersionableAPI().getContentletVersionInfo(info.getIdentifier(), info.getLang());
+                        // with the flag on the received variant is the one compared; off keeps the previous lookup
+                        final Optional<ContentletVersionInfo> local = this.useDefaultWorkflow
+                                ? APILocator.getVersionableAPI().getContentletVersionInfo(info.getIdentifier(), info.getLang(), info.getVariant())
+                                : APILocator.getVersionableAPI().getContentletVersionInfo(info.getIdentifier(), info.getLang());
                         implicitPublish = local.isPresent() && InodeUtils.isSet(local.get().getIdentifier()) &&
                                 ((!InodeUtils.isSet(local.get().getLiveInode()) && InodeUtils.isSet(info.getLiveInode())) ||
                                         (InodeUtils.isSet(local.get().getLiveInode()) && InodeUtils.isSet(info.getLiveInode())
                                                 && !local.get().getLiveInode().equals(info.getLiveInode())));
+                        // the receiver already holds this very version, working and live, so nothing is
+                        // published and no action fires: the step it holds stays, as after the first delivery
+                        if (this.useDefaultWorkflow && InodeUtils.isSet(info.getLiveInode())
+                                && Objects.equals(receiverVersionsBefore.get(this.versionKeyOf(
+                                        content.getIdentifier(), info.getLang(), info.getVariant())),
+                                        info.getWorkingInode() + "|" + info.getLiveInode())) {
+                            this.markWorkflowFired(content);
+                        }
                     }
 
                     /*
@@ -567,7 +795,7 @@ public class ContentHandler implements IHandler {
                         // receiver must be unpublished as well
                         Logger.debug(this, () -> "*********************** identifier ready to unpublish: " + contentId);
                         try {
-                            contentletAPI.unpublish(content, systemUser, false);
+                            withDefaultWorkflow(content, SystemAction.UNPUBLISH, c -> contentletAPI.unpublish(c, systemUser, false));
                             // Setting live Inode to null equals unpublishing the content
                             info.setLiveInode(null);
                         } catch (final DotStateException e) {
@@ -578,7 +806,7 @@ public class ContentHandler implements IHandler {
 
                         Logger.debug(this, () -> "*********************** identifier ready to unpublish: " + contentId);
                         try{
-                            contentletAPI.unpublish(content, systemUser, false);
+                            withDefaultWorkflow(content, SystemAction.UNPUBLISH, c -> contentletAPI.unpublish(c, systemUser, false));
                         } catch (final DotStateException dpe) {
                             Logger.debug(this, "Content cannot unpublish while remote publishing which is probably because it didn't exist. Moving On", dpe);
                         }
@@ -613,9 +841,12 @@ public class ContentHandler implements IHandler {
 
 	                // pushing live content requires some cleanup we have on contentletAPI.publish
 	                if(implicitPublish) {
-	                    content = contentletAPI.findContentletByIdentifier(content.getIdentifier(), false, content.getLanguageId(), systemUser, false);
+	                    // with the flag on the received variant is the one to publish; off keeps the previous lookup
+	                    content = this.useDefaultWorkflow
+	                            ? contentletAPI.findContentletByIdentifier(content.getIdentifier(), false, content.getLanguageId(), content.getVariantId(), systemUser, false)
+	                            : contentletAPI.findContentletByIdentifier(content.getIdentifier(), false, content.getLanguageId(), systemUser, false);
 						content.setProperty(Contentlet.DISABLE_WORKFLOW, true);
-	                    contentletAPI.publish(content, systemUser, false);
+	                    withDefaultWorkflow(content, SystemAction.PUBLISH, c -> contentletAPI.publish(c, systemUser, false));
 						Logger.debug(this, () -> "Content published: " + contentId
 								+ ", inode: " + contentInode + ", language: " + languageId);
 	                }
@@ -953,7 +1184,7 @@ public class ContentHandler implements IHandler {
 
         //Saving the content
         if (content.isArchived()){
-            this.contentletAPI.unarchive(content, userToUse, !RESPECT_FRONTEND_ROLES);
+            withDefaultWorkflow(content, SystemAction.UNARCHIVE, c -> this.contentletAPI.unarchive(c, userToUse, !RESPECT_FRONTEND_ROLES));
         }
         content = this.contentletAPI.checkin(content, userToUse, !RESPECT_FRONTEND_ROLES);
 
@@ -1715,7 +1946,12 @@ public class ContentHandler implements IHandler {
 
 			if (isExistingContentLive) {
 				try {
-					contentletAPI.unpublish(content, user, !RESPECT_FRONTEND_ROLES);
+					if (isPushedContentArchived) {
+						withDefaultWorkflow(content, SystemAction.UNPUBLISH, c -> contentletAPI.unpublish(c, user, !RESPECT_FRONTEND_ROLES));
+					} else {
+						// a destroy removal has no workflow step to keep in sync
+						contentletAPI.unpublish(content, user, !RESPECT_FRONTEND_ROLES);
+					}
 				} catch (DotStateException dse) {
 					final String contentId = content.getIdentifier();
 					final String contentInode = content.getInode();
@@ -1731,7 +1967,7 @@ public class ContentHandler implements IHandler {
 			}
 
 			if (isPushedContentArchived) {
-				this.contentletAPI.archive(content, user, !RESPECT_FRONTEND_ROLES);
+				withDefaultWorkflow(content, SystemAction.ARCHIVE, c -> this.contentletAPI.archive(c, user, !RESPECT_FRONTEND_ROLES));
 			} else {
 				this.contentletAPI.destroy(content, user, !RESPECT_FRONTEND_ROLES);
 			}

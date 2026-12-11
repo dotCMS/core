@@ -1,11 +1,16 @@
 import { Observable, of } from 'rxjs';
 
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { catchError, map } from 'rxjs/operators';
 
-import { DotActiveJobEntry, isJobInProgress } from '@dotcms/dotcms-models';
+import {
+    DotActiveJobEntry,
+    DotJob,
+    DotJobStatusAnswer,
+    isJobInProgress
+} from '@dotcms/dotcms-models';
 
 /**
  * How many runs one read of a queue's active listing asks for.
@@ -49,6 +54,36 @@ export class DotJobQueueService {
                 ),
                 map((jobs) => jobs.map(toRun)),
                 catchError(() => of([] as R[]))
+            );
+    }
+
+    /**
+     * Reads one job's current state, for a run whose completion event may have been missed.
+     *
+     * Never errors, so one failed read costs only its own run:
+     * - a 404 answers `gone`: the job was purged, or it is not the reader's (the endpoint answers
+     *   404 to anyone but its creator or an admin);
+     * - any other failure, or a body with no job, answers `error`, and the caller tries again on
+     *   its next load or reconnect.
+     *
+     * @param jobId the job's id
+     * @returns the job, `gone` or `error`
+     */
+    readJobStatus<P>(jobId: string): Observable<DotJobStatusAnswer<P>> {
+        return this.#http
+            .get<{ entity?: DotJob<P> }>(`/api/v1/jobs/${encodeURIComponent(jobId)}/status`)
+            .pipe(
+                map(
+                    (response): DotJobStatusAnswer<P> =>
+                        response?.entity ? { kind: 'job', job: response.entity } : { kind: 'error' }
+                ),
+                catchError((error: unknown) =>
+                    of<DotJobStatusAnswer<P>>(
+                        error instanceof HttpErrorResponse && error.status === 404
+                            ? { kind: 'gone' }
+                            : { kind: 'error' }
+                    )
+                )
             );
     }
 }

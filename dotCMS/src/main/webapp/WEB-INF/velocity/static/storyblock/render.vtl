@@ -1,63 +1,63 @@
 #macro(renderContentBlock $data)#*
     *##foreach($element in $data)#*
         *##if( $element.type == "paragraph" )
-#*          *#<p#if(${element.attrs.textAlign}) style="text-align: $element.attrs.textAlign;"#end>#*
+#*          *#<p#if("$!element.attrs.textAlign" != "" && "$!element.attrs.textAlign" != "null") style="text-align: $element.attrs.textAlign;"#end>#*
                 *##renderContentBlock($element.content)#*
             *#</p>#*
         *##elseif( $element.type == "heading" )#*
             *##if($element.attrs.level == "1")
-#*              *#<h1#if($element.attrs.textAlign) style="text-align: $element.attrs.textAlign;"#end>#*
+#*              *#<h1#if("$!element.attrs.textAlign" != "" && "$!element.attrs.textAlign" != "null") style="text-align: $element.attrs.textAlign;"#end>#*
                     *##renderContentBlock($element.content)#*
                 *#</h1>
 #*          *##elseif($element.attrs.level == "2")
-#*              *#<h2#if($element.attrs.textAlign) style="text-align: $element.attrs.textAlign;"#end>#*
+#*              *#<h2#if("$!element.attrs.textAlign" != "" && "$!element.attrs.textAlign" != "null") style="text-align: $element.attrs.textAlign;"#end>#*
                     *##renderContentBlock($element.content)#*
                 *#</h2>
 #*          *##elseif($element.attrs.level == "3")
-#*              *#<h3#if($element.attrs.textAlign) style="text-align: $element.attrs.textAlign;"#end>#*
+#*              *#<h3#if("$!element.attrs.textAlign" != "" && "$!element.attrs.textAlign" != "null") style="text-align: $element.attrs.textAlign;"#end>#*
                     *##renderContentBlock($element.content)#*
                 *#</h3>
 #*          *##elseif($element.attrs.level == "4")
-#*              *#<h4#if($element.attrs.textAlign) style="text-align: $element.attrs.textAlign;"#end>#*
+#*              *#<h4#if("$!element.attrs.textAlign" != "" && "$!element.attrs.textAlign" != "null") style="text-align: $element.attrs.textAlign;"#end>#*
                     *##renderContentBlock($element.content)#*
                 *#</h4>
 #*          *##elseif($element.attrs.level == "5")
-#*              *#<h5#if($element.attrs.textAlign) style="text-align: $element.attrs.textAlign;"#end>#*
+#*              *#<h5#if("$!element.attrs.textAlign" != "" && "$!element.attrs.textAlign" != "null") style="text-align: $element.attrs.textAlign;"#end>#*
                     *##renderContentBlock($element.content)#*
                 *#</h5>
 #*          *##elseif($element.attrs.level == "6")
-#*              *#<h6#if($element.attrs.textAlign) style="text-align: $element.attrs.textAlign;"#end>#*
+#*              *#<h6#if("$!element.attrs.textAlign" != "" && "$!element.attrs.textAlign" != "null") style="text-align: $element.attrs.textAlign;"#end>#*
                     *##renderContentBlock($element.content)#*
                 *#</h6>
 #*          *##end#*
         *##elseif( $element.type == "listItem" )
-#*        *#  <li#{if}(${element.attrs.textAlign}) style="text-align: ${element.attrs.textAlign};"#{end}>#*
+#*        *#  <li#{if}("$!{element.attrs.textAlign}" != "" && "$!{element.attrs.textAlign}" != "null") style="text-align: ${element.attrs.textAlign};"#{end}>#*
                 *##renderContentBlock($element.content)#*
           *#  </li>
 #*      *##elseif( $element.type == "bulletList" )
-#*        *#  <ul#{if}(${element.attrs.textAlign}) style="text-align: ${element.attrs.textAlign};"#{end}>#*
+#*        *#  <ul#{if}("$!{element.attrs.textAlign}" != "" && "$!{element.attrs.textAlign}" != "null") style="text-align: ${element.attrs.textAlign};"#{end}>#*
                 *##renderContentBlock($element.content)#*
           *#  </ul>
 #*      *##elseif( $element.type == "orderedList" )
-#*        *#  <ol#{if}(${element.attrs.textAlign}) style="text-align: ${element.attrs.textAlign};"#{end}>#*
+#*        *#  <ol#{if}("$!{element.attrs.textAlign}" != "" && "$!{element.attrs.textAlign}" != "null") style="text-align: ${element.attrs.textAlign};"#{end}>#*
                 *##renderContentBlock($element.content)#*
           *#  </ol>
 #*      *##elseif( $element.type == "codeBlock" )
 #*          *#<pre><code>#renderContentBlock($element.content)</code></pre>
 #*      *##elseif( $element.type == "blockquote" )
-#*          *#<blockquote#if($element.attrs.textAlign) style="text-align: $element.attrs.textAlign;"#end>#*
+#*          *#<blockquote#if("$!element.attrs.textAlign" != "" && "$!element.attrs.textAlign" != "null") style="text-align: $element.attrs.textAlign;"#end>#*
                 *##renderContentBlock($element.content)#*
             *#</blockquote>#*
         *##elseif( $element.type == "table" )
-#*          *#<table#if($!element.attrs.ariaLabel) aria-label="$esc.html($!element.attrs.ariaLabel)"#end#if($!element.attrs.ariaLabelledby) aria-labelledby="$esc.html($!element.attrs.ariaLabelledby)"#end>#if($!element.attrs.caption)<caption>$esc.html($!element.attrs.caption)</caption>#end#renderContentBlock($element.content)</table>
+#*          *#<table#if("$!element.attrs.ariaLabel" != "" && "$!element.attrs.ariaLabel" != "null") aria-label="$esc.html($element.attrs.ariaLabel)"#end#if("$!element.attrs.ariaLabelledby" != "" && "$!element.attrs.ariaLabelledby" != "null") aria-labelledby="$esc.html($element.attrs.ariaLabelledby)"#end>#if("$!element.attrs.caption" != "" && "$!element.attrs.caption" != "null")<caption>$esc.html($element.attrs.caption)</caption>#end#renderContentBlock($element.content)</table>
 #*      *##elseif( $element.type == "tableRow" )
 #*        *#  <tr>
 #*        *##renderContentBlock($element.content)
 #*        *#  </tr>
 #*      *##elseif( $element.type == "tableHeader" )
-#*      *#    <th colspan="$!element.attrs.colspan" rowspan="$!element.attrs.rowspan" colwidth="$!element.attrs.colwidth"#if($!element.attrs.scope) scope="$!element.attrs.scope"#end>#renderContentBlock($element.content)</th>
+#*      *#    <th colspan="$!element.attrs.colspan" rowspan="$!element.attrs.rowspan"#if("$!element.attrs.colwidth" != "" && "$!element.attrs.colwidth" != "null") colwidth="$element.attrs.colwidth"#end#if("$!element.attrs.scope" != "" && "$!element.attrs.scope" != "null") scope="$esc.html($element.attrs.scope)"#end>#renderContentBlock($element.content)</th>
 #*      *##elseif( $element.type == "tableCell" )
-#*      *#    <td colspan="$!element.attrs.colspan" rowspan="$!element.attrs.rowspan" colwidth="$!element.attrs.colwidth" >#renderContentBlock($element.content)</td>
+#*      *#    <td colspan="$!element.attrs.colspan" rowspan="$!element.attrs.rowspan"#if("$!element.attrs.colwidth" != "" && "$!element.attrs.colwidth" != "null") colwidth="$element.attrs.colwidth"#end>#renderContentBlock($element.content)</td>
 #*      *##elseif( $element.type == "hardBreak" )#*
             *#<br />
 #*      *##elseif( $element.type == "horizontalRule" )

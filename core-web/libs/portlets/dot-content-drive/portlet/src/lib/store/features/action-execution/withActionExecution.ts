@@ -61,7 +61,9 @@ import {
     DotContentDriveState
 } from '../../../shared/models';
 import { toParentFolderRefs } from '../../../utils/action-center';
+import { rememberDriveRun } from '../../../utils/drive-run-records';
 import { browsedFolderRef, normalizeFolderRef, uploadIndicatorKey } from '../../../utils/functions';
+import { withRunRecovery } from '../run-recovery/with-run-recovery';
 
 /**
  * How many completions this page holds for a job it is not tracking yet. A small job can finish,
@@ -237,7 +239,10 @@ export function withActionExecution() {
         },
         withRunExecution(),
         // CSV imports (#37896) in their own feature, on top of the public run methods.
-        withImportRuns()
+        withImportRuns(),
+        // Outcomes the page missed (#38378): last, so it can reuse every restore and report
+        // method above. Here rather than in the store, which is at `signalStore`'s feature limit.
+        withRunRecovery()
     );
 }
 
@@ -816,13 +821,21 @@ function withRunExecution() {
                  * A small job can finish, and its completion be pushed, before this answer arrives.
                  * That completion found nothing tracked and could not end the run, so it ends here.
                  * The restore on load may also have placed the job already; its report stands, and
-                 * replacing that entry would leave one report unending.
+                 * replacing that entry would leave one report unending. Either way an unreported
+                 * job is remembered, so its outcome survives a reload.
                  */
                 const onDuplicateAccepted = (
                     runId: string,
                     affectedFolders: string[],
                     response: DotFolderBulkDuplicateSubmitResponse | null
                 ): void => {
+                    // Remembered so its outcome survives a reload or a lost socket (#38378). Also
+                    // when the load read restored it first: that run is this page's, and only a
+                    // run already reported has nothing left to remember.
+                    if (response?.jobId && !store.settledDuplicateJobs().includes(response.jobId)) {
+                        rememberDriveRun(response.jobId, 'duplicate');
+                    }
+
                     if (!response?.jobId || isKnownDuplicate(response.jobId)) {
                         endRun(runId);
 
@@ -1557,6 +1570,7 @@ function withRunExecution() {
                                           }
                                         : {})
                                 });
+                                rememberDriveRun(handle.jobId, 'delete');
                             });
                     },
 
@@ -1727,9 +1741,23 @@ function withRunExecution() {
                     },
 
                     /**
+                     * Puts back upload batches a status read found still running (#38378), as
+                     * {@link restoreUploadRuns} does, but keeps the completions held for other
+                     * batches: one may belong to a batch whose accepting answer is still on its
+                     * way, and dropping it would leave that batch's status running for good.
+                     *
+                     * @param runs this author's own batches, read one by one
+                     */
+                    putBackUploadRuns: (runs: DotBulkUploadActiveRun[]): void => {
+                        runs.forEach(reportEarlyUploadCompletion);
+                        runs.filter(isRestorableUpload).forEach(restoreUploadRun);
+                    },
+
+                    /**
                      * Remembers a batch this page submitted, so its completion can be told from
                      * another tab's, and reports it right away when that completion has already
-                     * arrived: a small batch can finish before the answer that accepted it.
+                     * arrived: a small batch can finish before the answer that accepted it. A
+                     * batch already reported is left alone, and its run ended.
                      *
                      * @param affectedFolders where the batch landed, as `//hostname/path` refs
                      */
@@ -1739,7 +1767,19 @@ function withRunExecution() {
                         runId?: string,
                         baseType?: string
                     ): void => {
+                        // Already reported: the load read restored it and its completion arrived
+                        // before the answer that accepted it. Tracked again, nothing would end it.
+                        if (store.settledUploadJobs().includes(jobId)) {
+                            if (runId) {
+                                endRun(runId);
+                            }
+
+                            return;
+                        }
+
                         trackUploadJob(jobId, affectedFolders, runId, baseType);
+                        // Remembered so its outcome survives a reload or a lost socket (#38378).
+                        rememberDriveRun(jobId, 'upload');
 
                         const held = store.unclaimedUploadCompletions();
 
@@ -1755,6 +1795,61 @@ function withRunExecution() {
                     },
 
                     reportUploadCompleted,
+
+                    /**
+                     * Ends, with no outcome, the run of an upload, folder delete or duplicate the
+                     * server no longer knows: its status read answered 404, so no completion will
+                     * come to end it (#38378). Marked as reported, so a folder delete's busy marks
+                     * lift and nothing tracks the job again. A job already reported is left alone.
+                     */
+                    dropVanishedRun: (
+                        type: 'upload' | 'delete' | 'duplicate',
+                        jobId: string
+                    ): void => {
+                        if (type === 'duplicate') {
+                            if (!store.settledDuplicateJobs().includes(jobId)) {
+                                settleDuplicateJob(jobId);
+                            }
+
+                            return;
+                        }
+
+                        if (type === 'upload') {
+                            if (store.settledUploadJobs().includes(jobId)) {
+                                return;
+                            }
+
+                            const runId = store.uploadJobs()[jobId]?.runId;
+                            const remaining = { ...store.uploadJobs() };
+                            delete remaining[jobId];
+                            patchState(store, {
+                                uploadJobs: remaining,
+                                settledUploadJobs: [...store.settledUploadJobs(), jobId]
+                            });
+
+                            if (runId) {
+                                endRun(runId);
+                            }
+
+                            return;
+                        }
+
+                        if (store.settledFolderDeleteJobs().includes(jobId)) {
+                            return;
+                        }
+
+                        const runId = store.folderDeleteJobs()[jobId];
+                        const remaining = { ...store.folderDeleteJobs() };
+                        delete remaining[jobId];
+                        patchState(store, {
+                            folderDeleteJobs: remaining,
+                            settledFolderDeleteJobs: [...store.settledFolderDeleteJobs(), jobId]
+                        });
+
+                        if (runId) {
+                            endRun(runId);
+                        }
+                    },
 
                     /**
                      * Publishes an outcome for a run this store did not fire itself.

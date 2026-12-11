@@ -1,9 +1,18 @@
 import { Spectator, createComponentFactory, mockProvider } from '@openng/spectator/vitest';
 import { MockComponent } from 'ng-mocks';
+import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { Clipboard } from '@angular/cdk/clipboard';
+import { signal } from '@angular/core';
+
+import { DotHttpErrorManagerService, DotMessageService } from '@dotcms/data-access';
+import { DotBrowsingService } from '@dotcms/ui';
+import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { AddRelationshipsSiteChipComponent } from './add-relationships-site-chip.component';
 
+import { TREE_SELECT_MOCK, TREE_SELECT_SITES_MOCK } from '../../../../../../utils/mocks';
 import { DotHostFolderFieldComponent } from '../../../../../dot-edit-content-host-folder-field/components/host-folder-field/host-folder-field.component';
 import { AddRelationshipsStore } from '../../store/add-relationships.store';
 
@@ -17,6 +26,9 @@ import { AddRelationshipsStore } from '../../store/add-relationships.store';
  */
 describe('AddRelationshipsSiteChipComponent', () => {
     let spectator: Spectator<AddRelationshipsSiteChipComponent>;
+    const ROOT_ASSET_PATH = '//demo.dotcms.com/';
+    // Writable, so a spec can move the store's scope the way `setScope` and `reset()` do.
+    const assetPath = signal(ROOT_ASSET_PATH);
     const setScope = vi.fn();
 
     const createComponent = createComponentFactory({
@@ -24,7 +36,7 @@ describe('AddRelationshipsSiteChipComponent', () => {
         providers: [
             mockProvider(AddRelationshipsStore, {
                 scopeLabel: () => 'demo.dotcms.com',
-                assetPath: () => '//demo.dotcms.com/',
+                assetPath,
                 setScope
             })
         ],
@@ -42,6 +54,7 @@ describe('AddRelationshipsSiteChipComponent', () => {
     });
 
     beforeEach(() => {
+        assetPath.set(ROOT_ASSET_PATH);
         setScope.mockClear();
         spectator = createComponent();
         spectator.detectChanges();
@@ -109,5 +122,157 @@ describe('AddRelationshipsSiteChipComponent', () => {
                 path: '/blog/'
             });
         });
+    });
+
+    /**
+     * "Reset" calls the store's `reset()`, which returns the scope to the site root. The control
+     * has to follow it, or it keeps the folder the editor had browsed to and choosing that folder
+     * again never re-scopes.
+     */
+    describe('when the store scope moves without the chip', () => {
+        const ES_FOLDER = 'demo.dotcms.com:/es/';
+
+        const chooseEsFolder = () => {
+            spectator.component['scopeControl'].setValue(ES_FOLDER);
+            // What the real store's `setScope` does with that choice.
+            assetPath.set('//demo.dotcms.com/es/');
+            spectator.detectChanges();
+        };
+
+        const resetDialog = () => {
+            assetPath.set(ROOT_ASSET_PATH);
+            spectator.detectChanges();
+        };
+
+        it('puts the browser back on the scope the store reset to', () => {
+            chooseEsFolder();
+
+            resetDialog();
+
+            expect(spectator.component['scopeControl'].value).toBe('demo.dotcms.com:/');
+        });
+
+        it('does not re-scope while following the store', () => {
+            chooseEsFolder();
+            setScope.mockClear();
+
+            resetDialog();
+
+            expect(setScope).not.toHaveBeenCalled();
+        });
+
+        it('re-scopes to the same folder after each reset', () => {
+            for (let round = 0; round < 3; round++) {
+                chooseEsFolder();
+                resetDialog();
+            }
+
+            expect(setScope).toHaveBeenCalledTimes(3);
+            expect(setScope).toHaveBeenLastCalledWith({
+                hostname: 'demo.dotcms.com',
+                path: '/es/'
+            });
+        });
+    });
+});
+
+/**
+ * End to end across the seam: the specs above stub the browser and the browser's own spec
+ * has no chip, so neither alone proves that picking a folder, resetting and picking the same folder
+ * again re-scopes the search. This one mounts the real `dot-host-folder-field` under the chip.
+ */
+describe('AddRelationshipsSiteChipComponent with the real folder browser', () => {
+    let spectator: Spectator<AddRelationshipsSiteChipComponent>;
+    const ROOT_ASSET_PATH = '//demo.dotcms.com/';
+    const assetPath = signal(ROOT_ASSET_PATH);
+    // Behaves like the real store: choosing a scope moves `assetPath`.
+    const setScope = vi.fn((scope: { hostname: string; path?: string }) =>
+        assetPath.set(`//${scope.hostname}${scope.path ?? '/'}`)
+    );
+    const level1Folder = TREE_SELECT_MOCK[0].children![0];
+
+    const createComponent = createComponentFactory({
+        component: AddRelationshipsSiteChipComponent,
+        providers: [
+            mockProvider(AddRelationshipsStore, {
+                scopeLabel: () => 'demo.dotcms.com',
+                assetPath,
+                setScope
+            }),
+            mockProvider(DotBrowsingService, {
+                getSitesPage: vi.fn(() =>
+                    of({
+                        sites: TREE_SELECT_SITES_MOCK,
+                        pagination: {
+                            currentPage: 1,
+                            perPage: 40,
+                            totalEntries: TREE_SELECT_SITES_MOCK.length
+                        }
+                    })
+                ),
+                resolveSiteByHostname: vi.fn((hostname: string) =>
+                    of(TREE_SELECT_SITES_MOCK.find((site) => site.label === hostname) ?? null)
+                ),
+                buildTreeByPaths: vi.fn(() =>
+                    of({ node: null, tree: { path: '', folders: [] }, pagination: undefined })
+                ),
+                getCurrentSiteAsTreeNodeItem: vi.fn()
+            }),
+            mockProvider(DotHttpErrorManagerService),
+            mockProvider(Clipboard),
+            { provide: DotMessageService, useValue: new MockDotMessageService({}) }
+        ]
+    });
+
+    /** The real folder browser the chip renders; fails the test if it is not there. */
+    const queryBrowser = (): DotHostFolderFieldComponent => {
+        const browser = spectator.query(DotHostFolderFieldComponent);
+        if (!browser) {
+            throw new Error('The chip did not render dot-host-folder-field');
+        }
+
+        return browser;
+    };
+
+    /** What the browser's Select button does with a folder the editor highlighted. */
+    const chooseLevel1Folder = () => {
+        const browser = queryBrowser();
+        browser.store.setPendingNode(level1Folder);
+        browser.store.commit();
+        spectator.detectChanges();
+    };
+
+    /** What "Reset" does to the scope, through the store's `reset()`. */
+    const resetDialog = () => {
+        assetPath.set(ROOT_ASSET_PATH);
+        spectator.detectChanges();
+    };
+
+    beforeEach(() => {
+        assetPath.set(ROOT_ASSET_PATH);
+        setScope.mockClear();
+        spectator = createComponent();
+        spectator.detectChanges();
+    });
+
+    it('re-scopes to the same folder after each reset', () => {
+        for (let round = 0; round < 3; round++) {
+            chooseLevel1Folder();
+            resetDialog();
+        }
+
+        expect(setScope).toHaveBeenCalledTimes(3);
+        expect(setScope).toHaveBeenLastCalledWith({
+            hostname: 'demo.dotcms.com',
+            path: '/level1/'
+        });
+    });
+
+    it('moves the browser back to the site root on reset', () => {
+        chooseLevel1Folder();
+
+        resetDialog();
+
+        expect(queryBrowser().store.pathToSave()).toBe('demo.dotcms.com:/');
     });
 });

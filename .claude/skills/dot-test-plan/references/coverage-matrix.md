@@ -39,7 +39,9 @@ surface. If the change is reachable from a screen, a human has to look at that s
 ### UI / UX checklist
 
 When the axis is in scope, cover each sub-aspect that genuinely applies. These are all things a
-person checks by hand:
+person checks by hand. The full list is for Angular surfaces; on a legacy Dojo screen skip Keyboard
+navigation, Focus management, Screen reader and Responsive layout unless the issue names one — see
+SKILL.md §6, *Portlet generation*, and [`portlets.md`](portlets.md) for which is which:
 
 - **Visual rendering** — correct content on the happy path and in each non-default state (empty,
   loading, error, disabled)
@@ -115,6 +117,7 @@ the fixed behavior. Spell out environment, user, site, screen, and click sequenc
 | Touches `com.dotcms.rest.*` | **403 authenticated but unauthorized**. `High`. |
 | Touches `com.dotcms.rest.*` | **Response contract** — response JSON matches the declared `@Schema`. `Medium`. |
 | Adds or changes a startup/upgrade task, or any DDL | **Upgrade on a populated DB** — restore a pre-fix snapshot, deploy, confirm the task runs once cleanly and the schema matches, then restart and confirm it does not re-run. Cross-reference `docs/core/ROLLBACK_UNSAFE_CATEGORIES.md`. `High`. |
+| Fixes a user-visible behavior in a legacy Dojo screen that has an Angular replacement ([`portlets.md`](portlets.md)) | **Parity** — the issue's own reproduction steps against the Angular replacement, asserting the same result as the `Verify` case. One per issue; a failure is a divergence to file, not a regression of this PR (SKILL.md §6, rule 5). `Low`. |
 
 An axis or mandatory case already covered by a test one of the PRs itself added gets **no manual
 case** — CI checks it on every build. Drop it silently; the plan does not enumerate what was skipped.
