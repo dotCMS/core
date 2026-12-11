@@ -632,8 +632,8 @@ export class DotContentDriveShellComponent implements OnDestroy {
     readonly $dialogContentStyle = computed(() => {
         const type = this.$activeDialog()?.type;
 
-        // Import and the content type selector share the layout: one scrolling body with its
-        // buttons pinned below.
+        // Import and the content type selector share the layout: one scrolling body (Import pins
+        // its buttons below it).
         return type === DIALOG_TYPE.ACTION_CENTER ||
             type === DIALOG_TYPE.IMPORT ||
             type === DIALOG_TYPE.CONTENT_TYPE_SELECTOR

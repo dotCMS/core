@@ -1,6 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
-
-import { ButtonModule } from 'primeng/button';
+import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
 
 import { DotESContentService } from '@dotcms/data-access';
 import {
@@ -8,21 +6,21 @@ import {
     DotUvePaletteListComponent,
     DotUVEPaletteListTypes
 } from '@dotcms/portlets/dot-ema/ui';
-import { DotMessagePipe } from '@dotcms/ui';
 
 import { DotContentDriveNavigationService } from '../../../shared/services/dot-content-drive-navigation.service';
 import { DotContentDriveStore } from '../../../store/dot-content-drive.store';
 
 /**
  * Content Drive "New" dialog body: reuses the UVE palette list in selection mode to let
- * the user pick a content type, then a Create button navigates to the content editor.
+ * the user pick a content type. Clicking a card creates content of that type straight away;
+ * there is no confirm step, and the dialog closes from its X or Escape.
  *
  * The base type(s) shown are encoded by the `listType` input (e.g. ALL_CONTENT_TYPES or a
  * single base type), set by the toolbar menu option that opened the dialog.
  */
 @Component({
     selector: 'dot-content-drive-dialog-content-type-selector',
-    imports: [DotUvePaletteListComponent, ButtonModule, DotMessagePipe],
+    imports: [DotUvePaletteListComponent],
     // DotPaletteListStore injects DotESContentService (not providedIn root); provide it here
     // since the store is created in this injector. In UVE it comes from the route providers.
     providers: [DotPaletteListStore, DotESContentService],
@@ -37,29 +35,14 @@ export class DotContentDriveDialogContentTypeSelectorComponent {
     /** Palette list type that encodes which base type(s) to display. */
     $listType = input.required<DotUVEPaletteListTypes>({ alias: 'listType' });
 
-    /** Currently selected content type variable (enables the Create button). */
-    protected readonly $selectedVariable = signal<string | null>(null);
-    protected readonly $canCreate = computed(() => !!this.$selectedVariable());
-
-    protected onSelect(variable: string): void {
-        this.$selectedVariable.set(variable);
-    }
-
     /**
-     * Closes the picker and creates content of the chosen type in the folder Content Drive is
-     * showing, which the navigation service names (shared with `createContent` links, #37759).
+     * Closes the picker and creates content of the clicked type in the folder Content Drive is
+     * showing, which the navigation service names (shared with `createContent` links).
+     *
+     * @param variable The clicked content type's variable.
      */
-    protected onCreate(): void {
-        const variable = this.$selectedVariable();
-        if (!variable) {
-            return;
-        }
-
+    protected onSelect(variable: string): void {
         this.#store.closeDialog();
         this.#navigationService.createContent(variable);
-    }
-
-    protected onCancel(): void {
-        this.#store.closeDialog();
     }
 }

@@ -49,4 +49,21 @@ test.describe('Content Drive create content', () => {
         await expect(basics.drive.row(title).getByTestId('shared-asset-hint')).toHaveCount(0);
         await expect(basics.status(title)).toHaveText(/Draft|Published/);
     });
+
+    // A click on a card creates, so the picker has no confirm footer; closing it creates nothing.
+    test('closes the content type picker with Escape without creating', async ({ adminPage }) => {
+        const basics = new ContentDriveBasics(adminPage);
+        const sidePanel = new SidePanel(adminPage);
+        const picker = adminPage.getByTestId('dialog-content-type-selector');
+
+        await basics.drive.goTo();
+        await basics.chooseNew('All Content Types');
+        await expect(picker).toBeVisible();
+        await expect(adminPage.getByTestId('content-type-selector-create')).toHaveCount(0);
+
+        await adminPage.keyboard.press('Escape');
+
+        await expect(picker).toBeHidden();
+        await sidePanel.expectClosed();
+    });
 });

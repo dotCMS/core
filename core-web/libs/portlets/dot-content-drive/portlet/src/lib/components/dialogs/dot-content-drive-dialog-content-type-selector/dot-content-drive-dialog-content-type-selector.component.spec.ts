@@ -61,10 +61,7 @@ describe('DotContentDriveDialogContentTypeSelectorComponent', () => {
             }),
             {
                 provide: DotMessageService,
-                useValue: new MockDotMessageService({
-                    'dot.common.cancel': 'Cancel',
-                    'content-drive.dialog.content-type-selector.create': 'Create'
-                })
+                useValue: new MockDotMessageService({})
             }
         ],
         detectChanges: false
@@ -112,65 +109,36 @@ describe('DotContentDriveDialogContentTypeSelectorComponent', () => {
         });
     });
 
-    describe('create button state', () => {
-        it('should disable the create button when nothing is selected', () => {
-            const createButton = spectator
-                .query(byTestId('content-type-selector-create'))
-                ?.querySelector('button');
-
-            expect(createButton?.disabled).toBe(true);
-        });
-
-        it('should enable the create button after a content type is selected', () => {
+    describe('create on click', () => {
+        // One click on a card creates: there is no confirm step (spec US1, FR-001). Where the new
+        // content goes is the navigation service's call, shared with `createContent` links; the
+        // picker only names the type.
+        it('should close the dialog and create the clicked type when a card is chosen', () => {
             spectator.triggerEventHandler(
                 DotUvePaletteListComponent,
                 'selectContentType',
                 SELECTED_VARIABLE
             );
-            spectator.detectChanges();
 
-            const createButton = spectator
-                .query(byTestId('content-type-selector-create'))
-                ?.querySelector('button');
-
-            expect(createButton?.disabled).toBe(false);
-        });
-    });
-
-    describe('create action', () => {
-        beforeEach(() => {
-            spectator.triggerEventHandler(
-                DotUvePaletteListComponent,
-                'selectContentType',
-                SELECTED_VARIABLE
-            );
-            spectator.detectChanges();
-        });
-
-        // Where the new content goes is the navigation service's call, shared with `createContent`
-        // links (#37759); the selector only names the type.
-        it('should ask the navigation service to create the chosen type and close the dialog', () => {
-            const createButton = spectator
-                .query(byTestId('content-type-selector-create'))
-                ?.querySelector('button');
-
-            spectator.click(createButton);
-
+            expect(store.closeDialog).toHaveBeenCalledTimes(1);
+            expect(navigationService.createContent).toHaveBeenCalledTimes(1);
             expect(navigationService.createContent).toHaveBeenCalledWith(SELECTED_VARIABLE);
-            expect(store.closeDialog).toHaveBeenCalled();
+        });
+
+        it('should not create anything until a card is chosen', () => {
+            expect(navigationService.createContent).not.toHaveBeenCalled();
+            expect(store.closeDialog).not.toHaveBeenCalled();
         });
     });
 
-    describe('cancel action', () => {
-        it('should close the dialog and not create content when Cancel is clicked', () => {
-            const cancelButton = spectator
-                .query(byTestId('content-type-selector-cancel'))
-                ?.querySelector('button');
+    describe('footer', () => {
+        // The dialog closes from its X or Escape (FR-002, FR-003), so the picker has no footer.
+        it('should not render a Create button', () => {
+            expect(spectator.query(byTestId('content-type-selector-create'))).toBeNull();
+        });
 
-            spectator.click(cancelButton);
-
-            expect(store.closeDialog).toHaveBeenCalled();
-            expect(navigationService.createContent).not.toHaveBeenCalled();
+        it('should not render a Cancel button', () => {
+            expect(spectator.query(byTestId('content-type-selector-cancel'))).toBeNull();
         });
     });
 });
