@@ -413,7 +413,17 @@ function showRelationshipReturn(){
         localStorage.removeItem("dotcms.relationships.relationshipReturnValue")
         return;
     }
-    
+
+    // Only the relationship flows send the parent's edit URL with relend=true as the referer, and they store
+    // the value in the same click. Any other entry point (e.g. the content listing) also has a referer, so a
+    // value left behind by an earlier relationship visit that never used "Return to" must not show up on an
+    // unrelated contentlet. The referer's inode is not compared: it can be the render-time inode while the
+    // stored one is the version created by a later save.
+    if(!backInode.blockEditorBackUrl && referer.indexOf("relend=true") < 0){
+        localStorage.removeItem("dotcms.relationships.relationshipReturnValue")
+        return;
+    }
+
 
     var backButtonTmpl = `
 		<div class="content-edit-actions" style="cursor:pointer;padding:5px;overflow:hidden" id="relationshipReturnValueButton">
