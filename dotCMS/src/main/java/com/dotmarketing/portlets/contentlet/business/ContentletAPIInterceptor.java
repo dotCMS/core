@@ -1199,6 +1199,7 @@ public class ContentletAPIInterceptor implements ContentletAPI, Interceptor {
 		return paginatedContentletsByHost;
 	}
 
+	/** Opens a scroll and transfers ownership only after the post-hooks complete. */
 	@Override
 	public IndexContentletScroll createScrollQuery(
 			final String luceneQuery, final com.liferay.portal.model.User user,
@@ -1215,11 +1216,19 @@ public class ContentletAPIInterceptor implements ContentletAPI, Interceptor {
 
 		final IndexContentletScroll scrollQuery = conAPI.createScrollQuery(luceneQuery, user, respectFrontendRoles, batchSize, sortBy);
 
-		for (ContentletAPIPostHook post : postHooks) {
-			post.createScrollQuery(luceneQuery, user, respectFrontendRoles, batchSize, sortBy, scrollQuery);
+		try {
+			for (ContentletAPIPostHook post : postHooks) {
+				post.createScrollQuery(luceneQuery, user, respectFrontendRoles, batchSize, sortBy, scrollQuery);
+			}
+			return scrollQuery;
+		} catch (RuntimeException | Error e) {
+			try {
+				scrollQuery.close();
+			} catch (RuntimeException closeFailure) {
+				e.addSuppressed(closeFailure);
+			}
+			throw e;
 		}
-
-		return scrollQuery;
 	}
 
 
@@ -3273,7 +3282,7 @@ public class ContentletAPIInterceptor implements ContentletAPI, Interceptor {
          }
     	 	ESSearchResults ret = conAPI.esSearch(esQuery, live, user, respectFrontendRoles);
          for(ContentletAPIPostHook post : postHooks){
-             post.esSearchRaw(esQuery, live, user, respectFrontendRoles);
+             post.esSearch(esQuery, live, user, respectFrontendRoles);
          }
          return ret;
     }

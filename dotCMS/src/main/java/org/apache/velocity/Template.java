@@ -22,6 +22,7 @@ package org.apache.velocity;
 import com.dotcms.rendering.velocity.events.DotVelocityExceptionHandlerFactory;
 import com.dotcms.rendering.velocity.events.ExceptionHandler;
 import com.dotcms.rendering.velocity.util.TemplateEditableObject;
+import com.dotcms.rendering.velocity.util.VelocityRenderScope;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotmarketing.util.Logger;
 import org.apache.velocity.context.Context;
@@ -319,8 +320,14 @@ public class Template extends Resource
      *  @throws MethodInvocationException When a method on a referenced object in the context could not invoked.
      *  @since 1.6
      */
-    public void merge( Context context, Writer writer, List macroLibraries)
+    public void merge(Context context, Writer writer, List<?> macroLibraries)
         throws ResourceNotFoundException, ParseErrorException, MethodInvocationException
+    {
+        VelocityRenderScope.render(() -> mergeScoped(context, writer, macroLibraries));
+    }
+
+    /** Renders a loaded template while its render scope owns resources opened by tools. */
+    private void mergeScoped(Context context, Writer writer, List<?> macroLibraries)
     {
         /*
          *  we shouldn't have to do this, as if there is an error condition,

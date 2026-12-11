@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { withRunTrail } from '@utils/run-trail';
 
 /**
  * How long to wait for anything a folder run's job has to produce.
@@ -183,14 +184,21 @@ export class FolderRunPreview {
         ).toHaveCount(count);
     }
 
-    /** The folder is gone from the listing and from the sidebar tree. */
+    /**
+     * The folder is gone from the listing and from the sidebar tree.
+     *
+     * Both surfaces drop it when the run's completion is pushed to the page, so a failure appends
+     * what the page was told about its runs.
+     */
     async expectGone(folderName: string) {
-        await expect(this.row(folderName)).toHaveCount(0, { timeout: OUTCOME_TIMEOUT });
-        await expect(
-            this.page
-                .getByTestId('sidebar')
-                .getByTestId('tree-node-label')
-                .filter({ hasText: new RegExp(`^\\s*${folderName}\\s*$`) })
-        ).toHaveCount(0, { timeout: OUTCOME_TIMEOUT });
+        await withRunTrail(this.page, async () => {
+            await expect(this.row(folderName)).toHaveCount(0, { timeout: OUTCOME_TIMEOUT });
+            await expect(
+                this.page
+                    .getByTestId('sidebar')
+                    .getByTestId('tree-node-label')
+                    .filter({ hasText: new RegExp(`^\\s*${folderName}\\s*$`) })
+            ).toHaveCount(0, { timeout: OUTCOME_TIMEOUT });
+        });
     }
 }
