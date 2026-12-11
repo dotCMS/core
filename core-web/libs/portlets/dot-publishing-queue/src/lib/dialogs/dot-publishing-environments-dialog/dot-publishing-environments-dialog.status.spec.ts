@@ -10,6 +10,7 @@ import { vi } from 'vitest';
 import { computed, signal } from '@angular/core';
 
 import { DynamicDialogRef } from 'primeng/dynamicdialog';
+import { Tag } from 'primeng/tag';
 import { Tooltip } from 'primeng/tooltip';
 
 import { DotMessageService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
@@ -153,5 +154,22 @@ describe('DotPublishingEnvironmentsDialogComponent — endpoint status (US7)', (
             read: Tooltip
         });
         expect(tooltip?.content).toBe('Status not available for this receiver');
+    });
+
+    // Statuses are read-only state: tags with a severity (Styling Standards → Tags vs Chips).
+    it('shows Success in a success tag', () => {
+        cellFor({ kind: 'success' });
+
+        expect(
+            spectator.query('[data-testid="pe-endpoint-status"] p-tag', { read: Tag })?.severity
+        ).toBe('success');
+    });
+
+    it('shows Failed in a danger tag that carries the reason', () => {
+        cellFor({ kind: 'failed', reason: 'TOKEN_EXPIRED' });
+
+        const tag = spectator.query('[data-testid="pe-endpoint-status-failed"]', { read: Tag });
+        expect(tag?.severity).toBe('danger');
+        expect(tag?.value).toBe('Failed');
     });
 });

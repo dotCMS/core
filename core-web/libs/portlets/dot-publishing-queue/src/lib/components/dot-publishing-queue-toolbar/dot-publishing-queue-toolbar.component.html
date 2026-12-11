@@ -30,12 +30,14 @@
             }
             <p-button
                 [text]="true"
+                [label]="'publishing-queue.refresh' | dm"
                 (onClick)="store.refresh()"
                 [pt]="{ root: { 'data-testid': 'pq-refresh-btn' } }">
-                <span class="material-symbols-rounded -my-1 text-xl!" aria-hidden="true">
-                    refresh
-                </span>
-                <span class="p-button-label">{{ 'publishing-queue.refresh' | dm }}</span>
+                <ng-template #icon>
+                    <span class="material-symbols-rounded text-xl!" aria-hidden="true">
+                        refresh
+                    </span>
+                </ng-template>
             </p-button>
             @if ($hasBulkActions()) {
                 <p-button

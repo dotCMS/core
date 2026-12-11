@@ -9,6 +9,9 @@ import { vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
 
+import { Message } from 'primeng/message';
+import { Select } from 'primeng/select';
+
 import { DotMessageService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
 import { DotEndpointValues } from '@dotcms/dotcms-models';
 import { MockDotMessageService } from '@dotcms/utils-testing';
@@ -75,8 +78,15 @@ describe('DotEndpointFormComponent', () => {
 
     const click = (testId: string) => spectator.click(button(testId));
 
-    /** Picks an endpoint type from the type list. */
-    const pickType = (protocol: string) => click(`pe-endpoint-form-type-${protocol}`);
+    /** Picks an endpoint type from the Type select. */
+    const pickType = (protocol: string) => {
+        spectator.triggerEventHandler(Select, 'onChange', { originalEvent: null, value: protocol });
+        spectator.detectChanges();
+    };
+
+    /** The types the Type select offers. */
+    const offeredTypes = () =>
+        (spectator.query(Select)?.options as { value: string }[] | undefined)?.map((o) => o.value);
 
     /** What the form handed to the dialog on its last save. */
     let saved: DotEndpointValues | undefined;
@@ -94,17 +104,93 @@ describe('DotEndpointFormComponent', () => {
         it('offers only the dotCMS types without a Platform license', () => {
             create({ platform: false });
 
-            expect(spectator.query(byTestId('pe-endpoint-form-type-http'))).toBeTruthy();
-            expect(spectator.query(byTestId('pe-endpoint-form-type-https'))).toBeTruthy();
-            expect(spectator.query(byTestId('pe-endpoint-form-type-awss3'))).toBeFalsy();
-            expect(spectator.query(byTestId('pe-endpoint-form-type-static'))).toBeFalsy();
+            expect(offeredTypes()).toEqual(['http', 'https']);
+        });
+
+        it('offers the types in a select, with Dynamic dotCMS HTTP chosen', async () => {
+            create({});
+            // The select takes its value from ngModel, which writes it asynchronously.
+            await spectator.fixture.whenStable();
+            spectator.detectChanges();
+
+            const select = spectator.query(Select);
+            expect(spectator.query('p-select[data-testid="pe-endpoint-form-type"]')).toBeTruthy();
+            expect(select?.options?.[0]).toEqual({ label: 'Dynamic dotCMS HTTP', value: 'http' });
+            expect(spectator.query('p-select')).toContainText('Dynamic dotCMS HTTP');
         });
 
         it('offers the static types too with a Platform license', () => {
             create({ platform: true });
 
-            expect(spectator.query(byTestId('pe-endpoint-form-type-awss3'))).toBeTruthy();
-            expect(spectator.query(byTestId('pe-endpoint-form-type-static'))).toBeTruthy();
+            expect(offeredTypes()).toEqual(['http', 'https', 'awss3', 'static']);
+        });
+    });
+
+    // Design of the Add Endpoint dialog, in the dotCMS form markup (Styling Standards → Form Fields).
+    describe('form markup', () => {
+        const label = (forId: string) => spectator.query(`label[for="${forId}"]`);
+
+        it('marks name, address and port as required, and the type through its own label', () => {
+            create({});
+
+            expect(label('pe-endpoint-form-name')).toHaveClass('p-label-input-required');
+            expect(label('pe-endpoint-form-address')).toHaveClass('p-label-input-required');
+            expect(label('pe-endpoint-form-port')).toHaveClass('p-label-input-required');
+            expect(spectator.query('#pe-endpoint-form-type-label')).toHaveClass(
+                'p-label-input-required'
+            );
+            expect(label('pe-endpoint-form-token')).not.toHaveClass('p-label-input-required');
+        });
+
+        it('shows an example in the empty name, address and token fields', () => {
+            create({});
+
+            expect(input('pe-endpoint-form-name')).toHaveAttribute(
+                'placeholder',
+                'publishing-environments.endpoint-form.name.placeholder'
+            );
+            expect(input('pe-endpoint-form-address')).toHaveAttribute(
+                'placeholder',
+                'publishing-environments.endpoint-form.address.placeholder'
+            );
+            expect(input('pe-endpoint-form-token')).toHaveAttribute(
+                'placeholder',
+                'publishing-environments.endpoint-form.token.placeholder'
+            );
+        });
+
+        it('takes the token in a multi-line field, with a hint and Get Token below it', () => {
+            create({});
+
+            expect(input('pe-endpoint-form-token').tagName).toBe('TEXTAREA');
+            expect(spectator.query(byTestId('pe-endpoint-form-token-hint'))).toHaveClass(
+                'p-field-hint'
+            );
+            expect(spectator.query(byTestId('pe-endpoint-form-token-hint'))).toContainText(
+                'publishing-environments.endpoint-form.token.hint'
+            );
+            expect(spectator.query(byTestId('pe-get-token-btn'))).toBeTruthy();
+        });
+
+        it('says a value is missing in an error message under the field', () => {
+            create({});
+            click('pe-endpoint-form-save');
+
+            const error = spectator.query(byTestId('pe-endpoint-form-error-name'));
+            expect(error?.tagName).toBe('P-MESSAGE');
+            expect(
+                spectator.query('[data-testid="pe-endpoint-form-error-name"]', { read: Message })
+                    ?.severity
+            ).toBe('error');
+            expect(spectator.query('.p-error')).toBeFalsy();
+        });
+
+        it('keeps its hints in the hint style', () => {
+            create({ initial: SAVED_HTTPS, canRequestToken: false });
+
+            expect(spectator.query(byTestId('pe-get-token-unavailable'))).toHaveClass(
+                'p-field-hint'
+            );
         });
     });
 

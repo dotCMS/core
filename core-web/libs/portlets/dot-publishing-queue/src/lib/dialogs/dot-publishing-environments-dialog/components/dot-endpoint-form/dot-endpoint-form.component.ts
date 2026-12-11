@@ -13,14 +13,16 @@ import { FormsModule } from '@angular/forms';
 
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
+import { MessageModule } from 'primeng/message';
+import { SelectModule } from 'primeng/select';
 import { TextareaModule } from 'primeng/textarea';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 
 import { take } from 'rxjs/operators';
 
-import { DotPublishingEnvironmentsService } from '@dotcms/data-access';
+import { DotMessageService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
 import { DotEndpointProtocol, DotEndpointValues } from '@dotcms/dotcms-models';
-import { DotMessagePipe } from '@dotcms/ui';
+import { DotFieldRequiredDirective, DotMessagePipe } from '@dotcms/ui';
 
 /** Fields the endpoint form can flag as missing. */
 type DotEndpointField = 'name' | 'address' | 'port' | 'token' | 'properties';
@@ -57,20 +59,22 @@ const STATIC_ADDRESS = 'static.dotcms.com';
         FormsModule,
         ButtonModule,
         InputTextModule,
+        MessageModule,
+        SelectModule,
         TextareaModule,
         ToggleSwitchModule,
+        DotFieldRequiredDirective,
         DotMessagePipe
     ],
     templateUrl: './dot-endpoint-form.component.html'
 })
 export class DotEndpointFormComponent implements OnInit {
     readonly #service = inject(DotPublishingEnvironmentsService);
+    readonly #messages = inject(DotMessageService);
     readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
 
     /** The endpoint being edited, or `null` to add one. */
     readonly $initial = input<DotEndpointValues | null>(null, { alias: 'initial' });
-    /** Name of the environment the endpoint belongs to, for the subtitle. */
-    readonly $environmentName = input<string>('', { alias: 'environmentName' });
     /** Whether the license is Platform, which the static types need (FR-019). */
     readonly $platform = input<boolean>(false, { alias: 'platform' });
     /** Whether the user may request a token from the receiving server (FR-021). */
@@ -92,6 +96,14 @@ export class DotEndpointFormComponent implements OnInit {
     /** The types offered: the static ones only with a Platform license. */
     protected readonly $protocols = computed<DotEndpointProtocol[]>(() =>
         this.$platform() ? ['http', 'https', 'awss3', 'static'] : ['http', 'https']
+    );
+
+    /** The types as options of the Type select, with their translated names. */
+    protected readonly $typeOptions = computed(() =>
+        this.$protocols().map((value) => ({
+            label: this.#messages.get(`publishing-environments.type.${value}`),
+            value
+        }))
     );
 
     /** Whether the chosen type is a dotCMS receiver. */

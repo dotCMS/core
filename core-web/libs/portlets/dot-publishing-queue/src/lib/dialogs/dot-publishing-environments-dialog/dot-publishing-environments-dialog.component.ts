@@ -10,8 +10,13 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
+import { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
+import { ContextMenu, ContextMenuModule } from 'primeng/contextmenu';
+import { DialogModule } from 'primeng/dialog';
 import { DynamicDialogRef } from 'primeng/dynamicdialog';
+import { Menu, MenuModule } from 'primeng/menu';
+import { MessageModule } from 'primeng/message';
 import { SkeletonModule } from 'primeng/skeleton';
 import { TagModule } from 'primeng/tag';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
@@ -44,13 +49,8 @@ type DotEndpointFormState =
     | { mode: 'create'; environmentId: string }
     | { mode: 'edit'; environmentId: string; id: string };
 
-/** The context menu of an environment in the list: where it opened, and the item it opened on. */
-interface DotEnvironmentContextMenu {
-    id: string;
-    x: number;
-    y: number;
-    opener: HTMLElement;
-}
+/** Which actions menu is open: the selected environment's, an endpoint's, or the right-click one. */
+type DotOpenMenu = 'environment' | 'endpoint' | 'context';
 
 /** A confirmation waiting for an answer. */
 interface DotConfirmState {
@@ -64,14 +64,19 @@ interface DotConfirmState {
  * The Publishing Environments dialog, opened from the Publishing Queue toolbar: environments on the
  * left, the selected environment's push mode, who can send to it and its endpoints on the right.
  * Every edit is held as a pending change until Save (FR-024). The forms, confirmations and the
- * discard prompt are layers inside the dialog, so Escape always closes the topmost one and focus
- * goes back to what opened it (FR-026).
+ * discard prompt are PrimeNG dialogs stacked on this one; the component, not each dialog, handles
+ * Escape and a click on a mask, so they always close the topmost layer and focus goes back to what
+ * opened it (FR-026).
  */
 @Component({
     selector: 'dot-publishing-environments-dialog',
     imports: [
         FormsModule,
         ButtonModule,
+        ContextMenuModule,
+        DialogModule,
+        MenuModule,
+        MessageModule,
         SkeletonModule,
         TagModule,
         ToggleSwitchModule,
@@ -95,6 +100,9 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
     /** The open endpoint form, which may hold a layer of its own (Get Token). */
     private readonly endpointFormRef = viewChild(DotEndpointFormComponent);
+    private readonly environmentMenu = viewChild<Menu>('environmentMenu');
+    private readonly endpointMenu = viewChild<Menu>('endpointMenu');
+    private readonly contextMenu = viewChild<ContextMenu>('environmentContextMenu');
 
     /** Placeholder rows while the listing loads. */
     protected readonly skeletonRows = [1, 2, 3];
@@ -103,14 +111,76 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     protected readonly $endpointForm = signal<DotEndpointFormState | null>(null);
     protected readonly $confirm = signal<DotConfirmState | null>(null);
     protected readonly $discardOpen = signal(false);
-    protected readonly $environmentMenuOpen = signal(false);
-    /** The endpoint whose row menu is open, if any. */
+    /** The endpoint whose row menu was opened last. */
     protected readonly $endpointMenuId = signal<string | null>(null);
-    /** The environment context menu, when open (FR-017). */
-    protected readonly $environmentContextMenu = signal<DotEnvironmentContextMenu | null>(null);
+    /** The environment the right-click menu was opened on (FR-017). */
+    protected readonly $contextEnvironmentId = signal<string | null>(null);
 
+    /** The actions menu on screen, if any. */
+    #openMenu: DotOpenMenu | null = null;
+    /** The actions menu opened last, which may have closed itself since. */
+    #lastMenu: DotOpenMenu | null = null;
+    /** What opened the menu on screen, to give focus back to and to open its layers from. */
+    #menuOpener: HTMLElement | null = null;
     /** Elements that opened the layers still open, topmost last, to give focus back to. */
     #openers: (HTMLElement | null)[] = [];
+    /**
+     * Bumped each time a menu opens, so its items are worked out again then: whether an action is
+     * allowed can change without the environment or endpoint changing.
+     */
+    readonly #menuOpened = signal(0);
+
+    /** Actions of the selected environment: Edit, Delete Push History where allowed, Delete. */
+    protected readonly $environmentMenuItems = computed<MenuItem[]>(() => {
+        this.#menuOpened();
+
+        return this.#environmentActions(this.store.selectedId(), 'pe-env-menu');
+    });
+
+    /** Actions of the environment right-clicked in the list (FR-017). */
+    protected readonly $contextMenuItems = computed<MenuItem[]>(() => {
+        this.#menuOpened();
+
+        return this.#environmentActions(this.$contextEnvironmentId(), 'pe-env-context');
+    });
+
+    /** Actions of the endpoint whose row menu is open: Check Integrity where allowed, Edit, Delete. */
+    protected readonly $endpointMenuItems = computed<MenuItem[]>(() => {
+        this.#menuOpened();
+        const environmentId = this.store.selectedId();
+        const endpointId = this.$endpointMenuId();
+        const endpoint =
+            environmentId && endpointId ? this.#endpoint(environmentId, endpointId) : undefined;
+        if (!environmentId || !endpoint) {
+            return [];
+        }
+        const items: MenuItem[] = [];
+        if (this.store.canCheckIntegrity(environmentId, endpoint.id)) {
+            items.push({
+                label: this.#messages.get('publishing-environments.menu.check-integrity'),
+                automationId: 'pe-endpoint-menu-integrity',
+                command: () => this.#fromMenu(() => this.checkIntegrity(endpoint))
+            });
+        }
+        items.push(
+            {
+                label: this.#messages.get('publishing-environments.menu.edit'),
+                automationId: 'pe-endpoint-menu-edit',
+                command: () =>
+                    this.#fromMenu(() => this.openEndpointForm(endpoint.id, this.#menuOpener))
+            },
+            { separator: true },
+            {
+                label: this.#messages.get('publishing-environments.menu.delete'),
+                automationId: 'pe-endpoint-menu-delete',
+                styleClass: 'p-menuitem-danger',
+                command: () =>
+                    this.#fromMenu(() => this.confirmDeleteEndpoint(endpoint, this.#menuOpener))
+            }
+        );
+
+        return items;
+    });
 
     /** Values the environment form starts with: the edited environment's, or none. */
     protected readonly $environmentFormInitial = computed<DotEnvironmentValues | null>(() => {
@@ -237,7 +307,6 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
      * @param opener the element that opened it, to give focus back to
      */
     openEnvironmentForm(state: DotEnvironmentFormState, opener: EventTarget | null): void {
-        this.$environmentMenuOpen.set(false);
         this.#pushOpener(opener);
         this.$environmentForm.set(state);
     }
@@ -268,7 +337,6 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
         if (!environmentId) {
             return;
         }
-        this.$endpointMenuId.set(null);
         this.#pushOpener(opener);
         this.$endpointForm.set(
             id ? { mode: 'edit', environmentId, id } : { mode: 'create', environmentId }
@@ -310,7 +378,6 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
         if (!env) {
             return;
         }
-        this.$environmentMenuOpen.set(false);
         this.#askConfirm(
             {
                 messageKey: 'publishing-environments.confirm.delete-environment',
@@ -333,7 +400,6 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
         if (!environmentId) {
             return;
         }
-        this.$endpointMenuId.set(null);
         this.#askConfirm(
             {
                 messageKey: 'publishing-environments.confirm.delete-endpoint',
@@ -356,7 +422,6 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
         if (!env) {
             return;
         }
-        this.$environmentMenuOpen.set(false);
         this.#askConfirm(
             {
                 messageKey: 'publishing-environments.confirm.delete-history',
@@ -375,7 +440,6 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
      */
     checkIntegrity(endpoint: DotWorkingEndpoint): void {
         const environmentId = this.store.selectedId();
-        this.$endpointMenuId.set(null);
         if (environmentId) {
             this.store.checkIntegrity(environmentId, endpoint.id);
         }
@@ -470,6 +534,13 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
      * @param event the key event
      */
     onEscape(event: Event): void {
+        // A PrimeNG overlay (the right-click menu, a select or autocomplete list) already closed
+        // itself on this Escape; nothing else closes with it.
+        if (event.defaultPrevented) {
+            this.#afterOverlayEscape();
+
+            return;
+        }
         event.preventDefault();
         if (!this.#closeTopmostLayer()) {
             this.requestClose();
@@ -477,39 +548,44 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     }
 
     /**
-     * A click outside closes the topmost layer, as Escape does (FR-026): a click on the backdrop
-     * behind the layers, or on the mask around the dialog. With no layer open, a click on the mask
-     * closes the dialog as Cancel does. Any other click closes an open environment context menu.
+     * A click on a mask closes the topmost layer, as Escape does (FR-026): the mask of a layer, or
+     * the one around the dialog. With no layer open, a click on the mask closes the dialog as
+     * Cancel does. A click anywhere else leaves the layers alone; the menus close themselves.
      *
      * @param event the click
      */
     onDocumentClick(event: MouseEvent): void {
         const target = event.target;
-        if (!(target instanceof HTMLElement)) {
-            return;
-        }
-        if (target.classList.contains('p-dialog-mask')) {
+        if (target instanceof HTMLElement && target.classList.contains('p-dialog-mask')) {
             if (!this.#closeTopmostLayer()) {
                 this.requestClose();
             }
-
-            return;
-        }
-        const menu = this.$environmentContextMenu();
-        if (menu && !target.closest('[data-testid="pe-env-context-menu"]')) {
-            this.$environmentContextMenu.set(null);
         }
     }
 
     /**
-     * Closes the topmost layer when the click landed on the backdrop itself, not inside a layer.
+     * Opens the selected environment's actions menu under its button, or closes it.
      *
-     * @param event the click
+     * @param menu  the menu
+     * @param event the click on the button
      */
-    onBackdropClick(event: MouseEvent): void {
-        if (event.target === event.currentTarget) {
-            this.#closeTopmostLayer();
+    toggleEnvironmentMenu(menu: Menu, event: Event): void {
+        this.#toggleMenu(menu, event, 'environment');
+    }
+
+    /**
+     * Opens an endpoint's actions menu under its row button, or closes it.
+     *
+     * @param menu     the menu shared by the rows
+     * @param event    the click on the button
+     * @param endpoint the endpoint of the row
+     */
+    toggleEndpointMenu(menu: Menu, event: Event, endpoint: DotWorkingEndpoint): void {
+        if (this.$endpointMenuId() !== endpoint.id && menu.visible) {
+            menu.hide();
         }
+        this.$endpointMenuId.set(endpoint.id);
+        this.#toggleMenu(menu, event, 'endpoint');
     }
 
     /**
@@ -523,41 +599,24 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
         event.preventDefault();
         event.stopPropagation();
         this.store.select(environment.id);
-        this.$environmentMenuOpen.set(false);
-        this.$endpointMenuId.set(null);
-        const box = this.#host.nativeElement.getBoundingClientRect();
-        this.$environmentContextMenu.set({
-            id: environment.id,
-            x: event.clientX - box.left,
-            y: event.clientY - box.top,
-            opener: event.currentTarget as HTMLElement
-        });
+        this.environmentMenu()?.hide();
+        this.endpointMenu()?.hide();
+        this.$contextEnvironmentId.set(environment.id);
+        this.#menuOpened.update((n) => n + 1);
+        this.#menuOpener = event.currentTarget as HTMLElement;
+        this.#openMenu = 'context';
+        this.#lastMenu = 'context';
+        this.contextMenu()?.show(event);
     }
 
-    /** Edits the environment the context menu was opened on. */
-    editFromContextMenu(): void {
-        const menu = this.$environmentContextMenu();
-        if (menu) {
-            this.$environmentContextMenu.set(null);
-            this.openEnvironmentForm({ mode: 'edit', id: menu.id }, menu.opener);
-        }
-    }
-
-    /** Asks before deleting the push history of the environment the context menu was opened on. */
-    deletePushHistoryFromContextMenu(): void {
-        const menu = this.$environmentContextMenu();
-        if (menu) {
-            this.$environmentContextMenu.set(null);
-            this.confirmDeletePushHistory(menu.opener);
-        }
-    }
-
-    /** Asks before deleting the environment the context menu was opened on. */
-    deleteFromContextMenu(): void {
-        const menu = this.$environmentContextMenu();
-        if (menu) {
-            this.$environmentContextMenu.set(null);
-            this.confirmDeleteEnvironment(menu.opener);
+    /**
+     * Forgets the menu on screen once PrimeNG has hidden it, unless another one opened since.
+     *
+     * @param menu the menu that was hidden
+     */
+    onMenuHide(menu: DotOpenMenu): void {
+        if (this.#openMenu === menu) {
+            this.#openMenu = null;
         }
     }
 
@@ -580,19 +639,8 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
             }
         } else if (this.$environmentForm()) {
             this.cancelEnvironmentForm();
-        } else if (this.$environmentContextMenu()) {
-            const menu = this.$environmentContextMenu();
-            this.$environmentContextMenu.set(null);
-            menu?.opener.focus();
-        } else if (this.$environmentMenuOpen()) {
-            this.$environmentMenuOpen.set(false);
-            this.#focusButton('[data-testid="pe-env-menu-btn"]');
-        } else if (this.$endpointMenuId()) {
-            const endpointId = this.$endpointMenuId();
-            this.$endpointMenuId.set(null);
-            this.#focusButton(
-                `[data-endpoint-id="${endpointId}"] [data-testid="pe-endpoint-menu-btn"]`
-            );
+        } else if (this.#openMenu) {
+            this.#closeMenu();
         } else {
             return false;
         }
@@ -601,12 +649,117 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     }
 
     /**
-     * Opens or closes an endpoint's row menu.
-     *
-     * @param id the endpoint id
+     * Gives focus back to the environment the right-click menu was opened on, when that menu is
+     * what the Escape closed (FR-026). PrimeNG reports the menu hidden as it hides it.
      */
-    toggleEndpointMenu(id: string): void {
-        this.$endpointMenuId.set(this.$endpointMenuId() === id ? null : id);
+    #afterOverlayEscape(): void {
+        if (this.#lastMenu === 'context' && !this.contextMenu()?.visible()) {
+            this.#lastMenu = null;
+            this.#menuOpener?.focus();
+        }
+    }
+
+    /** Hides the menu on screen and gives focus back to what opened it. */
+    #closeMenu(): void {
+        switch (this.#openMenu) {
+            case 'environment':
+                this.environmentMenu()?.hide();
+                break;
+            case 'endpoint':
+                this.endpointMenu()?.hide();
+                break;
+            case 'context':
+                this.contextMenu()?.hide();
+                break;
+        }
+        this.#openMenu = null;
+        const opener = this.#menuOpener;
+        (opener?.matches('button') ? opener : opener?.querySelector('button'))?.focus();
+    }
+
+    /** Opens a popup menu under the button clicked, or closes it, and remembers the button. */
+    #toggleMenu(menu: Menu, event: Event, kind: DotOpenMenu): void {
+        this.contextMenu()?.hide();
+        if (kind !== 'environment') {
+            this.environmentMenu()?.hide();
+        }
+        if (kind !== 'endpoint') {
+            this.endpointMenu()?.hide();
+        }
+        this.#menuOpener = event.currentTarget as HTMLElement;
+        this.#menuOpened.update((n) => n + 1);
+        menu.toggle(event);
+        this.#openMenu = menu.visible ? kind : null;
+        this.#lastMenu = kind;
+    }
+
+    /**
+     * Actions of an environment, for its menu or the right-click one (FR-017, FR-030): Edit,
+     * Delete Push History where allowed, and Delete, set apart and styled as dangerous.
+     *
+     * @param id     the environment
+     * @param prefix the test id prefix of the menu the items are for
+     * @returns the menu items, none without an environment
+     */
+    #environmentActions(id: string | null, prefix: string): MenuItem[] {
+        if (!id) {
+            return [];
+        }
+        const items: MenuItem[] = [
+            {
+                label: this.#messages.get('publishing-environments.menu.edit'),
+                automationId: `${prefix}-edit`,
+                command: () =>
+                    this.#fromMenu(() =>
+                        this.openEnvironmentForm({ mode: 'edit', id }, this.#menuOpener)
+                    )
+            }
+        ];
+        if (this.store.canDeletePushHistory(id)) {
+            items.push({
+                label: this.#messages.get('publishing-environments.menu.delete-history'),
+                automationId: `${prefix}-delete-history`,
+                command: () =>
+                    this.#fromMenu(() =>
+                        this.#onEnvironment(id, () =>
+                            this.confirmDeletePushHistory(this.#menuOpener)
+                        )
+                    )
+            });
+        }
+        items.push(
+            { separator: true },
+            {
+                label: this.#messages.get('publishing-environments.menu.delete'),
+                automationId: `${prefix}-delete`,
+                styleClass: 'p-menuitem-danger',
+                command: () =>
+                    this.#fromMenu(() =>
+                        this.#onEnvironment(id, () =>
+                            this.confirmDeleteEnvironment(this.#menuOpener)
+                        )
+                    )
+            }
+        );
+
+        return items;
+    }
+
+    /** Hides the menu on screen, then runs the action of the item picked in it. */
+    #fromMenu(action: () => void): void {
+        this.environmentMenu()?.hide();
+        this.endpointMenu()?.hide();
+        this.contextMenu()?.hide();
+        this.#openMenu = null;
+        action();
+    }
+
+    /** Runs an action of the selected environment once the environment the menu was for is selected. */
+    #onEnvironment(id: string, action: () => void): void {
+        if (this.store.selectedId() !== id) {
+            this.store.select(id);
+        }
+        action();
     }
 
     /** The working copy of an endpoint. */

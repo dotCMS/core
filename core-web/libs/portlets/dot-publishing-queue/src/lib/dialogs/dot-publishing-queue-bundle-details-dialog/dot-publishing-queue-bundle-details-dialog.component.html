@@ -7,12 +7,12 @@
         <p-table
             [value]="$metaRows()"
             dataKey="key"
-            styleClass="rounded-md border border-surface-200 overflow-hidden text-sm"
+            styleClass="rounded-md border border-gray-200 overflow-hidden text-sm"
             data-testid="pq-detail-meta">
             <ng-template pTemplate="body" let-row>
                 <tr data-testid="pq-detail-meta-row" [attr.data-key]="row.key">
                     <td
-                        class="w-1/3 bg-surface-50 align-top font-semibold whitespace-nowrap text-color">
+                        class="w-1/3 bg-gray-50 align-top font-semibold whitespace-nowrap text-color">
                         {{ row.label }}
                     </td>
                     <td class="text-color">
@@ -93,7 +93,7 @@
                 <p-table
                     [value]="$endpointRows()"
                     dataKey="key"
-                    styleClass="rounded-md border border-surface-200 overflow-hidden"
+                    styleClass="rounded-md border border-gray-200 overflow-hidden"
                     data-testid="pq-detail-endpoint-table">
                     <ng-template pTemplate="header">
                         <tr>

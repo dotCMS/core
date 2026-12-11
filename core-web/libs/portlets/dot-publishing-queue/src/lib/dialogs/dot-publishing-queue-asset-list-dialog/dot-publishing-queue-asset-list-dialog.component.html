@@ -26,7 +26,7 @@
     }
 
     <div
-        class="flex h-96 flex-col overflow-hidden rounded-md border border-surface-200"
+        class="flex h-96 flex-col overflow-hidden rounded-md border border-gray-200"
         data-testid="pq-asset-list-shell">
         <p-table
             [value]="$filteredAssets()"
@@ -82,17 +82,19 @@
                                 [rounded]="true"
                                 size="small"
                                 severity="secondary"
-                                styleClass="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity h-8! w-8! min-w-0! p-0!"
+                                styleClass="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                                 [pTooltip]="'publishing-queue.delete-from-bundle' | dm"
                                 tooltipPosition="left"
                                 (onClick)="onRemoveAsset(asset)"
                                 [ariaLabel]="'publishing-queue.delete-from-bundle' | dm"
                                 data-testid="pq-asset-remove-btn">
-                                <span
-                                    class="material-symbols-rounded text-lg! leading-none!"
-                                    aria-hidden="true">
-                                    delete
-                                </span>
+                                <ng-template #icon>
+                                    <span
+                                        class="material-symbols-rounded text-lg!"
+                                        aria-hidden="true">
+                                        delete
+                                    </span>
+                                </ng-template>
                             </p-button>
                         </td>
                     }

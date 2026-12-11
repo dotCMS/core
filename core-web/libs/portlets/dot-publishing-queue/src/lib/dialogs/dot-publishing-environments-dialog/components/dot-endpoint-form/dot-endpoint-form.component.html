@@ -1,75 +1,73 @@
-<form
-    class="form flex flex-col gap-4"
-    (ngSubmit)="save()"
-    novalidate
-    data-testid="pe-endpoint-form">
-    @if ($environmentName()) {
-        <p class="m-0 text-sm text-gray-600">
-            {{ 'publishing-environments.endpoint-form.environment' | dm: [$environmentName()] }}
-        </p>
-    }
-
-    <div class="field">
-        <label for="pe-endpoint-form-name">{{ 'publishing-environments.column.name' | dm }}</label>
-        <input
-            id="pe-endpoint-form-name"
-            pInputText
-            name="name"
-            [value]="$name()"
-            (input)="$name.set($any($event.target).value)"
-            data-testid="pe-endpoint-form-name" />
-        @if ($missing().includes('name')) {
-            <small class="p-error" data-testid="pe-endpoint-form-error-name">
-                {{ 'publishing-environments.form.required' | dm }}
-            </small>
-        }
-    </div>
-
-    <div class="field">
-        <span id="pe-endpoint-form-type-label">
-            {{ 'publishing-environments.column.type' | dm }}
-        </span>
-        <div
-            class="grid grid-cols-2 gap-2"
-            role="radiogroup"
-            aria-labelledby="pe-endpoint-form-type-label">
-            @for (protocol of $protocols(); track protocol) {
-                <button
-                    type="button"
-                    role="radio"
-                    class="rounded-md border px-3 py-2 text-left"
-                    [class.border-primary-500]="$protocol() === protocol"
-                    [class.border-gray-200]="$protocol() !== protocol"
-                    [attr.aria-checked]="$protocol() === protocol"
-                    (click)="pickProtocol(protocol)"
-                    [attr.data-testid]="'pe-endpoint-form-type-' + protocol">
-                    {{ 'publishing-environments.type.' + protocol | dm }}
-                </button>
+<form class="form" (ngSubmit)="save()" novalidate data-testid="pe-endpoint-form">
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div class="field">
+            <label for="pe-endpoint-form-name" dotFieldRequired>
+                {{ 'publishing-environments.endpoint-form.name' | dm }}
+            </label>
+            <input
+                id="pe-endpoint-form-name"
+                pInputText
+                name="name"
+                aria-required="true"
+                [placeholder]="'publishing-environments.endpoint-form.name.placeholder' | dm"
+                [value]="$name()"
+                (input)="$name.set($any($event.target).value)"
+                data-testid="pe-endpoint-form-name" />
+            @if ($missing().includes('name')) {
+                <p-message
+                    severity="error"
+                    variant="simple"
+                    size="small"
+                    data-testid="pe-endpoint-form-error-name">
+                    {{ 'publishing-environments.form.required' | dm }}
+                </p-message>
             }
+        </div>
+
+        <div class="field">
+            <label id="pe-endpoint-form-type-label" dotFieldRequired>
+                {{ 'publishing-environments.column.type' | dm }}
+            </label>
+            <p-select
+                name="type"
+                [options]="$typeOptions()"
+                optionLabel="label"
+                optionValue="value"
+                [ngModel]="$protocol()"
+                (onChange)="pickProtocol($event.value)"
+                ariaLabelledBy="pe-endpoint-form-type-label"
+                styleClass="w-full"
+                data-testid="pe-endpoint-form-type" />
         </div>
     </div>
 
     @if ($isDynamic()) {
-        <div class="grid grid-cols-[1fr_8rem] gap-3">
+        <div class="grid grid-cols-[minmax(0,1fr)_8rem] gap-4">
             <div class="field">
-                <label for="pe-endpoint-form-address">
+                <label for="pe-endpoint-form-address" dotFieldRequired>
                     {{ 'publishing-environments.endpoint-form.address' | dm }}
                 </label>
                 <input
                     id="pe-endpoint-form-address"
                     pInputText
                     name="address"
+                    aria-required="true"
+                    [placeholder]="'publishing-environments.endpoint-form.address.placeholder' | dm"
                     [value]="$address()"
                     (input)="$address.set($any($event.target).value)"
                     data-testid="pe-endpoint-form-address" />
                 @if ($missing().includes('address')) {
-                    <small class="p-error" data-testid="pe-endpoint-form-error-address">
+                    <p-message
+                        severity="error"
+                        variant="simple"
+                        size="small"
+                        data-testid="pe-endpoint-form-error-address">
                         {{ 'publishing-environments.form.required' | dm }}
-                    </small>
+                    </p-message>
                 }
             </div>
             <div class="field">
-                <label for="pe-endpoint-form-port">
+                <label for="pe-endpoint-form-port" dotFieldRequired>
                     {{ 'publishing-environments.endpoint-form.port' | dm }}
                 </label>
                 <input
@@ -77,13 +75,18 @@
                     pInputText
                     name="port"
                     inputmode="numeric"
+                    aria-required="true"
                     [value]="$port()"
                     (input)="$port.set($any($event.target).value)"
                     data-testid="pe-endpoint-form-port" />
                 @if ($missing().includes('port')) {
-                    <small class="p-error" data-testid="pe-endpoint-form-error-port">
+                    <p-message
+                        severity="error"
+                        variant="simple"
+                        size="small"
+                        data-testid="pe-endpoint-form-error-port">
                         {{ 'publishing-environments.form.required' | dm }}
-                    </small>
+                    </p-message>
                 }
             </div>
         </div>
@@ -92,34 +95,47 @@
             <label for="pe-endpoint-form-token">
                 {{ 'publishing-environments.endpoint-form.token' | dm }}
             </label>
-            <div class="flex gap-2">
-                <input
-                    id="pe-endpoint-form-token"
-                    class="flex-1"
-                    pInputText
-                    name="token"
-                    autocomplete="off"
-                    [value]="$token()"
-                    (input)="$token.set($any($event.target).value)"
-                    data-testid="pe-endpoint-form-token" />
+            <textarea
+                id="pe-endpoint-form-token"
+                pTextarea
+                name="token"
+                rows="3"
+                autocomplete="off"
+                class="font-mono"
+                [placeholder]="'publishing-environments.endpoint-form.token.placeholder' | dm"
+                [value]="$token()"
+                (input)="$token.set($any($event.target).value)"
+                data-testid="pe-endpoint-form-token"></textarea>
+            @if ($missing().includes('token')) {
+                <p-message
+                    severity="error"
+                    variant="simple"
+                    size="small"
+                    data-testid="pe-endpoint-form-error-token">
+                    {{ 'publishing-environments.endpoint-form.token.required' | dm }}
+                </p-message>
+            }
+            <div class="flex items-start justify-between gap-4">
+                <small class="p-field-hint" data-testid="pe-endpoint-form-token-hint">
+                    @if ($initial()) {
+                        {{ 'publishing-environments.endpoint-form.token.keep' | dm }}
+                    } @else {
+                        {{ 'publishing-environments.endpoint-form.token.hint' | dm }}
+                    }
+                </small>
                 @if ($canRequestToken()) {
                     <p-button
                         [label]="'publishing-environments.get-token' | dm"
                         [outlined]="true"
+                        size="small"
+                        styleClass="shrink-0"
                         [disabled]="!$address().trim() || !$port().trim()"
                         (onClick)="openGetToken()"
                         [pt]="{ root: { 'data-testid': 'pe-get-token-btn' } }" />
                 }
             </div>
-            @if ($missing().includes('token')) {
-                <small class="p-error" data-testid="pe-endpoint-form-error-token">
-                    {{ 'publishing-environments.endpoint-form.token.required' | dm }}
-                </small>
-            } @else if ($initial()) {
-                <small>{{ 'publishing-environments.endpoint-form.token.keep' | dm }}</small>
-            }
             @if (!$canRequestToken()) {
-                <small data-testid="pe-get-token-unavailable">
+                <small class="p-field-hint" data-testid="pe-get-token-unavailable">
                     {{ 'publishing-environments.get-token.unavailable' | dm }}
                 </small>
             }
@@ -127,7 +143,7 @@
 
         @if ($getTokenOpen()) {
             <div
-                class="flex flex-col gap-3 rounded-md border border-gray-200 p-4"
+                class="flex flex-col gap-4 rounded-md border border-gray-200 p-4"
                 data-testid="pe-get-token-form">
                 <div class="field">
                     <label for="pe-get-token-login">
@@ -171,16 +187,25 @@
                         data-testid="pe-get-token-days" />
                 </div>
                 @if ($getTokenError(); as error) {
-                    <small class="p-error" data-testid="pe-get-token-error">{{ error }}</small>
+                    <p-message
+                        severity="error"
+                        variant="simple"
+                        size="small"
+                        data-testid="pe-get-token-error">
+                        {{ error }}
+                    </p-message>
                 }
                 <div class="flex justify-end gap-2">
                     <p-button
                         [label]="'publishing-environments.cancel' | dm"
                         [outlined]="true"
+                        severity="secondary"
+                        size="small"
                         (onClick)="closeGetToken()"
                         [pt]="{ root: { 'data-testid': 'pe-get-token-cancel' } }" />
                     <p-button
                         [label]="'publishing-environments.get-token.request' | dm"
+                        size="small"
                         [loading]="$requestingToken()"
                         [disabled]="!$login().trim() || !$password()"
                         (onClick)="requestToken()"
@@ -190,7 +215,7 @@
         }
     } @else {
         <div class="field">
-            <label for="pe-endpoint-form-properties">
+            <label for="pe-endpoint-form-properties" dotFieldRequired>
                 {{ 'publishing-environments.endpoint-form.properties' | dm }}
             </label>
             <textarea
@@ -198,17 +223,22 @@
                 pTextarea
                 name="properties"
                 rows="5"
+                aria-required="true"
                 class="font-mono"
                 [value]="$properties()"
                 (input)="$properties.set($any($event.target).value)"
                 data-testid="pe-endpoint-form-properties"></textarea>
-            <small data-testid="pe-endpoint-form-properties-hint">
+            <small class="p-field-hint" data-testid="pe-endpoint-form-properties-hint">
                 {{ 'publishing-environments.endpoint-form.properties.hint' | dm }}
             </small>
             @if ($missing().includes('properties')) {
-                <small class="p-error" data-testid="pe-endpoint-form-error-properties">
+                <p-message
+                    severity="error"
+                    variant="simple"
+                    size="small"
+                    data-testid="pe-endpoint-form-error-properties">
                     {{ 'publishing-environments.form.required' | dm }}
-                </small>
+                </p-message>
             }
         </div>
     }
@@ -225,10 +255,11 @@
         </label>
     </div>
 
-    <div class="flex justify-end gap-2">
+    <div class="-mx-5 flex justify-end gap-2 border-t border-gray-200 px-5 pt-4">
         <p-button
             [label]="'publishing-environments.cancel' | dm"
             [outlined]="true"
+            severity="secondary"
             (onClick)="$cancelled.emit()"
             [pt]="{ root: { 'data-testid': 'pe-endpoint-form-cancel' } }" />
         <p-button

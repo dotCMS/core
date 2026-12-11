@@ -4,12 +4,13 @@ import { FormsModule } from '@angular/forms';
 import { AutoCompleteCompleteEvent, AutoCompleteModule } from 'primeng/autocomplete';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
+import { MessageModule } from 'primeng/message';
 
 import { take } from 'rxjs/operators';
 
 import { DotPublishingEnvironmentsService } from '@dotcms/data-access';
 import { DotEnvironmentValues, DotPushMode, DotWhoCanSend } from '@dotcms/dotcms-models';
-import { DotMessagePipe } from '@dotcms/ui';
+import { DotFieldRequiredDirective, DotMessagePipe } from '@dotcms/ui';
 
 /**
  * Adds or edits an environment: a required name unique among the dialog's environments, the push
@@ -17,7 +18,15 @@ import { DotMessagePipe } from '@dotcms/ui';
  */
 @Component({
     selector: 'dot-environment-form',
-    imports: [FormsModule, AutoCompleteModule, ButtonModule, InputTextModule, DotMessagePipe],
+    imports: [
+        FormsModule,
+        AutoCompleteModule,
+        ButtonModule,
+        InputTextModule,
+        MessageModule,
+        DotFieldRequiredDirective,
+        DotMessagePipe
+    ],
     templateUrl: './dot-environment-form.component.html'
 })
 export class DotEnvironmentFormComponent implements OnInit {

@@ -9,7 +9,12 @@ import { vi } from 'vitest';
 
 import { computed, signal } from '@angular/core';
 
+import { ContextMenu } from 'primeng/contextmenu';
+import { Dialog } from 'primeng/dialog';
 import { DynamicDialogRef } from 'primeng/dynamicdialog';
+import { Menu } from 'primeng/menu';
+import { Message } from 'primeng/message';
+import { Tag } from 'primeng/tag';
 
 import { DotMessageService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
 import { MockDotMessageService } from '@dotcms/utils-testing';
@@ -30,6 +35,8 @@ const MESSAGES = {
     'publishing-environments.form.name.required': 'Environment name is required.',
     'publishing-environments.form.name.duplicate': 'Another environment already has this name.',
     'publishing-environments.form.required': 'This field is required.',
+    'publishing-environments.endpoint-form.add-title': 'Add Endpoint',
+    'publishing-environments.endpoint-form.environment': 'Environment: {0}',
     'publishing-environments.confirm.delete-endpoint': 'Delete endpoint {0}?',
     'publishing-environments.confirm.delete-environment': 'Delete environment {0}?',
     'publishing-environments.discard.title': 'Discard unsaved changes?',
@@ -152,10 +159,18 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
     const type = (testId: string, value: string) =>
         spectator.typeInElement(value, spectator.query(byTestId(testId)) as HTMLInputElement);
 
+    /**
+     * An element by test id. A PrimeNG menu item carries it as its automation id, in a menu
+     * appended to the body, outside the component.
+     */
+    const find = (testId: string): HTMLElement | null =>
+        spectator.query<HTMLElement>(byTestId(testId)) ??
+        document.querySelector<HTMLElement>(`[data-automationid="${testId}"]`);
+
     /** Clicks a button, whether the test id sits on the PrimeNG host or on the button itself. */
     const button = (testId: string): HTMLElement => {
-        const el = spectator.query(byTestId(testId)) as HTMLElement;
-        return el.matches('button') ? el : (el.querySelector('button') ?? el);
+        const el = find(testId) as HTMLElement;
+        return el.matches('button, a') ? el : (el.querySelector('button') ?? el);
     };
 
     const click = (testId: string) => spectator.click(button(testId));
@@ -485,25 +500,36 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             spectator.detectChanges();
         };
 
+        /** What the right-click menu offers, by test id, while it is on screen. */
+        const contextItems = (): string[] => {
+            const menu = spectator.query(ContextMenu);
+            return menu?.visible()
+                ? (menu.model ?? []).flatMap((item) =>
+                      item.automationId ? [item.automationId] : []
+                  )
+                : [];
+        };
+
         it('opens on right-click with Edit and Delete, and selects the environment', () => {
             rightClick(1);
 
             expect(storeStub.select).toHaveBeenCalledWith('env-staging');
-            const menu = spectator.query(byTestId('pe-env-context-menu'));
-            expect(menu).toBeTruthy();
-            expect(spectator.query(byTestId('pe-env-context-edit'))).toBeTruthy();
-            expect(spectator.query(byTestId('pe-env-context-delete'))).toBeTruthy();
+            expect(
+                spectator.query('p-contextmenu[data-testid="pe-env-context-menu"]')
+            ).toBeTruthy();
+            expect(find('pe-env-context-edit')).toBeTruthy();
+            expect(find('pe-env-context-delete')).toBeTruthy();
         });
 
         it('offers Delete Push History only where it is allowed', () => {
             rightClick(0);
-            expect(spectator.query(byTestId('pe-env-context-delete-history'))).toBeFalsy();
+            expect(contextItems()).not.toContain('pe-env-context-delete-history');
 
             spectator.dispatchKeyboardEvent(document, 'keydown', 'Escape');
             storeStub.canDeletePushHistory.mockReturnValue(true);
             rightClick(0);
 
-            expect(spectator.query(byTestId('pe-env-context-delete-history'))).toBeTruthy();
+            expect(contextItems()).toContain('pe-env-context-delete-history');
             storeStub.canDeletePushHistory.mockReturnValue(false);
         });
 
@@ -512,7 +538,7 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
 
             click('pe-env-context-edit');
 
-            expect(spectator.query(byTestId('pe-env-context-menu'))).toBeFalsy();
+            expect(contextItems()).toEqual([]);
             expect((spectator.query(byTestId('pe-env-form-name')) as HTMLInputElement).value).toBe(
                 'Prod'
             );
@@ -534,7 +560,7 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             spectator.dispatchKeyboardEvent(document, 'keydown', 'Escape');
             spectator.detectChanges();
 
-            expect(spectator.query(byTestId('pe-env-context-menu'))).toBeFalsy();
+            expect(contextItems()).toEqual([]);
             expect(dialogRef.close).not.toHaveBeenCalled();
         });
 
@@ -583,7 +609,7 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             const newButton = button('pe-env-new-btn');
             click('pe-env-new-btn');
 
-            spectator.click(byTestId('pe-layers-backdrop'));
+            spectator.click(find('pe-env-form')?.closest('.p-dialog-mask') as HTMLElement);
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('pe-env-form'))).toBeFalsy();
@@ -644,6 +670,103 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
                 (spectator.query(byTestId('pe-endpoint-form-name')) as HTMLInputElement).value
             ).toBe('Receiver');
             expect(document.activeElement).toBe(button('pe-get-token-btn'));
+        });
+    });
+
+    // The dialog is built from the PrimeNG components the rest of dotCMS uses (Styling Standards).
+    describe('PrimeNG building blocks', () => {
+        /** The PrimeNG dialog around an element. */
+        const dialogOf = (testId: string) => find(testId)?.closest('.p-dialog');
+
+        it('opens the endpoint form in a dialog titled Add Endpoint, with the environment under it', () => {
+            click('pe-endpoint-add-btn');
+
+            const dialog = dialogOf('pe-endpoint-form');
+            expect(dialog).toBeTruthy();
+            expect(dialog?.querySelector('.p-dialog-header')).toContainText('Add Endpoint');
+            expect(dialog?.querySelector('.p-dialog-header')).toContainText('Environment: Prod');
+        });
+
+        it("closes the endpoint form from its header's X without adding anything", () => {
+            click('pe-endpoint-add-btn');
+
+            spectator.click(
+                dialogOf('pe-endpoint-form')?.querySelector(
+                    '.p-dialog-header button'
+                ) as HTMLElement
+            );
+            spectator.detectChanges();
+
+            expect(find('pe-endpoint-form')).toBeFalsy();
+            expect(storeStub.addEndpoint).not.toHaveBeenCalled();
+        });
+
+        it('opens the environment form, the confirmation and the discard prompt as dialogs', () => {
+            click('pe-env-new-btn');
+            expect(dialogOf('pe-env-form')).toBeTruthy();
+            click('pe-env-form-cancel');
+
+            click('pe-endpoint-menu-btn');
+            click('pe-endpoint-menu-delete');
+            expect(dialogOf('pe-confirm')).toBeTruthy();
+            click('pe-confirm-cancel');
+
+            hasPendingChanges.set(true);
+            spectator.detectChanges();
+            click('pe-cancel-btn');
+            expect(dialogOf('pe-discard-confirm')).toBeTruthy();
+            expect(spectator.queryAll(Dialog).length).toBeGreaterThan(0);
+        });
+
+        it('lists the environment and endpoint actions in PrimeNG menus', () => {
+            click('pe-env-menu-btn');
+            expect(spectator.query('p-menu[data-testid="pe-env-menu"]')).toBeTruthy();
+            expect(find('pe-env-menu-edit')?.closest('.p-menu')).toBeTruthy();
+
+            click('pe-endpoint-menu-btn');
+            expect(spectator.query('p-menu[data-testid="pe-endpoint-menu"]')).toBeTruthy();
+            expect(find('pe-endpoint-menu-delete')?.closest('.p-menu')).toBeTruthy();
+            expect(spectator.queryAll(Menu).length).toBe(2);
+            expect(spectator.query(ContextMenu)).toBeTruthy();
+            expect(
+                spectator.query('[role="menu"]:not(.p-menu-list):not(.p-contextmenu-root-list)')
+            ).toBeFalsy();
+        });
+
+        it('marks pending changes with a warning tag', () => {
+            pendingStates.set({ 'ep-a': 'updated' });
+            spectator.detectChanges();
+
+            const marker = spectator.query('[data-testid="pe-pending-marker"]', { read: Tag });
+            expect(marker?.severity).toBe('warn');
+        });
+
+        it('reports a failed Save in an error message', () => {
+            saveResult.set({ saved: 0, failed: 1 });
+            hasPendingChanges.set(true);
+            spectator.detectChanges();
+
+            expect(
+                spectator.query('[data-testid="pe-save-banner"]', { read: Message })?.severity
+            ).toBe('error');
+        });
+
+        it('marks the environment name as required and says why it is refused in an error message', () => {
+            click('pe-env-new-btn');
+            click('pe-env-form-save');
+
+            expect(spectator.query('label[for="pe-env-form-name"]')).toHaveClass(
+                'p-label-input-required'
+            );
+            expect(
+                spectator.query('[data-testid="pe-env-form-error"]', { read: Message })?.severity
+            ).toBe('error');
+        });
+
+        it('paints nothing with a fixed white or black background', () => {
+            click('pe-env-new-btn');
+
+            expect(spectator.query('.bg-white, .bg-black\\/30')).toBeFalsy();
         });
     });
 });

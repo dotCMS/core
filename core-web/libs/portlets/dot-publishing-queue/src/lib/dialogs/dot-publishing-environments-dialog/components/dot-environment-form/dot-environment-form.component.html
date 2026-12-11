@@ -1,16 +1,25 @@
-<form class="form flex flex-col gap-4" (ngSubmit)="save()" novalidate data-testid="pe-env-form">
+<form class="form" (ngSubmit)="save()" novalidate data-testid="pe-env-form">
     <div class="field">
-        <label for="pe-env-form-name">{{ 'publishing-environments.form.name' | dm }}</label>
+        <label for="pe-env-form-name" dotFieldRequired>
+            {{ 'publishing-environments.form.name' | dm }}
+        </label>
         <input
             id="pe-env-form-name"
             pInputText
             name="name"
             [value]="$name()"
             (input)="$name.set($any($event.target).value); $error.set(null)"
+            aria-required="true"
             [attr.aria-invalid]="!!$error()"
             data-testid="pe-env-form-name" />
         @if ($error(); as error) {
-            <small class="p-error" data-testid="pe-env-form-error">{{ error | dm }}</small>
+            <p-message
+                severity="error"
+                variant="simple"
+                size="small"
+                data-testid="pe-env-form-error">
+                {{ error | dm }}
+            </p-message>
         }
     </div>
 
@@ -56,10 +65,11 @@
             data-testid="pe-env-form-who" />
     </div>
 
-    <div class="flex justify-end gap-2">
+    <div class="-mx-5 flex justify-end gap-2 border-t border-gray-200 px-5 pt-4">
         <p-button
             [label]="'publishing-environments.cancel' | dm"
             [outlined]="true"
+            severity="secondary"
             (onClick)="$cancelled.emit()"
             [pt]="{ root: { 'data-testid': 'pe-env-form-cancel' } }" />
         <p-button

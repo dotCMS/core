@@ -132,9 +132,17 @@ describe('DotPublishingEnvironmentsDialogComponent — push history and integrit
         spectator = createComponent();
     });
 
+    /**
+     * An element by test id. A PrimeNG menu item carries it as its automation id, in a menu
+     * appended to the body, outside the component.
+     */
+    const find = (testId: string): HTMLElement | null =>
+        spectator.query<HTMLElement>(byTestId(testId)) ??
+        document.querySelector<HTMLElement>(`[data-automationid="${testId}"]`);
+
     const button = (testId: string): HTMLElement => {
-        const el = spectator.query(byTestId(testId)) as HTMLElement;
-        return el.matches('button') ? el : (el.querySelector('button') ?? el);
+        const el = find(testId) as HTMLElement;
+        return el.matches('button, a') ? el : (el.querySelector('button') ?? el);
     };
 
     const click = (testId: string) => spectator.click(button(testId));
@@ -152,7 +160,7 @@ describe('DotPublishingEnvironmentsDialogComponent — push history and integrit
             spectator.detectChanges();
             click('pe-endpoint-menu-btn');
 
-            expect(spectator.query(byTestId('pe-endpoint-menu-integrity'))).toBeFalsy();
+            expect(find('pe-endpoint-menu-integrity')).toBeFalsy();
         });
 
         it('deletes the push history after confirming', () => {
@@ -172,7 +180,7 @@ describe('DotPublishingEnvironmentsDialogComponent — push history and integrit
             spectator.detectChanges();
             click('pe-env-menu-btn');
 
-            expect(spectator.query(byTestId('pe-env-menu-delete-history'))).toBeFalsy();
+            expect(find('pe-env-menu-delete-history')).toBeFalsy();
         });
     });
 

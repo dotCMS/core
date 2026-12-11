@@ -1,5 +1,7 @@
 import { byTestId, createComponentFactory, Spectator } from '@openng/spectator/vitest';
 
+import { Tag } from 'primeng/tag';
+
 import { DotMessageService } from '@dotcms/data-access';
 import { PublishAuditStatus } from '@dotcms/dotcms-models';
 import { MockDotMessageService } from '@dotcms/utils-testing';
@@ -122,13 +124,14 @@ describe('DotPublishingStatusChipComponent', () => {
         expect(spectator.component.$bucket()).toBe('info');
     });
 
-    it('renders an unsent bundle as "New" with a primary tint instead of a severity', () => {
+    // Styling Standards → Tags vs Chips: "new" is the info severity, with no color override.
+    it('renders an unsent bundle as "New" with the info severity and no color override', () => {
         spectator = createComponent();
         spectator.setInput('status', NEW_BUNDLE_STATUS);
         spectator.detectChanges();
         const chip = spectator.query(byTestId('pq-status-chip'));
         expect(chip).toHaveText('New');
-        expect(chip?.className).toContain('bg-primary-50');
-        expect(spectator.component.$bucket()).toBeNull();
+        expect(spectator.query(Tag)?.severity).toBe('info');
+        expect(chip?.className).not.toContain('bg-primary-50');
     });
 });

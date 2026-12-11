@@ -160,17 +160,19 @@
                             <p-button
                                 text
                                 size="small"
-                                styleClass="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity p-0! w-5! h-5! min-w-0!"
+                                styleClass="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
                                 [pTooltip]="'publishing-queue.copy-bundle-id' | dm"
                                 tooltipPosition="top"
                                 [ariaLabel]="'publishing-queue.copy-bundle-id' | dm"
                                 (onClick)="$event.stopPropagation(); copyToClipboard(row.bundleId)"
                                 data-testid="pq-bundles-bundle-id-copy">
-                                <span
-                                    class="material-symbols-rounded text-base!"
-                                    aria-hidden="true">
-                                    content_copy
-                                </span>
+                                <ng-template #icon>
+                                    <span
+                                        class="material-symbols-rounded text-base!"
+                                        aria-hidden="true">
+                                        content_copy
+                                    </span>
+                                </ng-template>
                             </p-button>
                         </div>
                     </td>
@@ -239,7 +241,22 @@
                             showTransitionOptions="0ms"
                             hideTransitionOptions="0ms"
                             (onHide)="onKebabHide(kebab)"
-                            data-testid="pq-bundles-kebab-menu" />
+                            data-testid="pq-bundles-kebab-menu">
+                            <!-- Own item markup, so Delete can show in red: no theme class does it. -->
+                            <ng-template #item let-item>
+                                <a
+                                    class="p-menu-item-link"
+                                    [attr.data-automationid]="item.automationId">
+                                    <span
+                                        class="p-menu-item-label"
+                                        [class.text-red-500]="
+                                            item.styleClass === 'p-menuitem-danger'
+                                        ">
+                                        {{ item.label }}
+                                    </span>
+                                </a>
+                            </ng-template>
+                        </p-menu>
                         <div
                             class="flex items-center justify-end gap-1"
                             [style.min-width]="$actionsContentMinWidth()"
@@ -257,15 +274,17 @@
                                 [rounded]="true"
                                 size="small"
                                 severity="secondary"
-                                styleClass="w-9 h-9 p-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                                styleClass="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                                 (onClick)="onKebabToggle(kebab, $event)"
                                 [ariaLabel]="'publishing-queue.row.actions' | dm"
                                 data-testid="pq-bundles-kebab-btn">
-                                <span
-                                    class="material-symbols-rounded w-6 text-center text-xl! leading-none!"
-                                    aria-hidden="true">
-                                    more_vert
-                                </span>
+                                <ng-template #icon>
+                                    <span
+                                        class="material-symbols-rounded text-xl!"
+                                        aria-hidden="true">
+                                        more_vert
+                                    </span>
+                                </ng-template>
                             </p-button>
                         </div>
                     </td>
@@ -293,5 +312,16 @@
     #rowContextMenu
     [model]="contextMenuItems()"
     appendTo="body"
-    data-testid="pq-bundles-context-menu" />
+    data-testid="pq-bundles-context-menu">
+    <!-- Own item markup, so Delete can show in red: no theme class does it. -->
+    <ng-template #item let-item>
+        <a class="p-contextmenu-item-link" [attr.data-automationid]="item.automationId">
+            <span
+                class="p-contextmenu-item-label"
+                [class.text-red-500]="item.styleClass === 'p-menuitem-danger'">
+                {{ item.label }}
+            </span>
+        </a>
+    </ng-template>
+</p-contextMenu>
 <p-confirmDialog [draggable]="false" [position]="'center'" [style]="{ width: '500px' }" />
