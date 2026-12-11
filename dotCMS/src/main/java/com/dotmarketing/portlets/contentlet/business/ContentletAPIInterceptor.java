@@ -3282,7 +3282,7 @@ public class ContentletAPIInterceptor implements ContentletAPI, Interceptor {
          }
     	 	ESSearchResults ret = conAPI.esSearch(esQuery, live, user, respectFrontendRoles);
          for(ContentletAPIPostHook post : postHooks){
-             post.esSearchRaw(esQuery, live, user, respectFrontendRoles);
+             post.esSearch(esQuery, live, user, respectFrontendRoles);
          }
          return ret;
     }

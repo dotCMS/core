@@ -116,20 +116,30 @@ public interface FeatureFlagName {
     String FEATURE_FLAG_OPEN_SEARCH_PHASE = "FEATURE_FLAG_OPEN_SEARCH_PHASE";
 
     /**
-     * Escape hatch for Velocity templates that still call the deprecated Elasticsearch-only
-     * {@code $estool.esSearch()} / {@code $estool.esRaw()} once the migration reaches Phase 3.
+     * No longer has any effect (#38914). It used to make {@code $estool.esSearch()} /
+     * {@code $estool.esRaw()} return {@code null} in Phase 3 instead of failing the page. Since
+     * #38914 those calls are served by the vendor-neutral search in Phase 3 and return results, so
+     * there is nothing left to switch: the value is ignored. Kept only so that existing
+     * configuration that still sets it does not refer to an unknown name.
      *
-     * <p>In Phase 3 Elasticsearch no longer receives writes, so those calls could only answer from the
-     * index frozen at cutover. By default (off) they fail with a clear error, which fails the page
-     * render. Turning this on makes them return {@code null} instead — the page renders, the block
-     * that used the call shows nothing (or its unresolved {@code $variable}, depending on how the
-     * template references it) — and logs a rate-limited warning naming the migration to do. Neither
-     * mode ever serves frozen Elasticsearch results. Meant to be switched on temporarily by support
-     * while a customer migrates those calls to {@code $estool.search()} / {@code $estool.raw()}; it
-     * has no effect before Phase 3 and does not change the Java API, which always fails in Phase 3.</p>
+     * @deprecated ignored; see {@link #FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT}
      */
+    @Deprecated(forRemoval = true)
     String FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_RETURNS_NULL =
             "FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_RETURNS_NULL";
+
+    /**
+     * Serves the deprecated {@code $estool.esSearch()} / {@code $estool.esRaw()} with the
+     * vendor-neutral search instead of the old Elasticsearch-only path (#38914). The neutral types
+     * answer the Elasticsearch member names templates use, so the template syntax keeps working.
+     *
+     * <p>Default: not set, which means on in Phase 2 and off in Phases 0 and 1. An explicit value wins
+     * before Phase 3. In Phase 3 the neutral search is always used and this flag is ignored. Read on
+     * every call, so changing it takes effect without a restart. It changes nothing for
+     * {@code $estool.search()} / {@code $estool.raw()} or for the Java API.</p>
+     */
+    String FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT =
+            "FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT";
 
     String FEATURE_FLAG_NEW_BLOCK_EDITOR = "FEATURE_FLAG_NEW_BLOCK_EDITOR";
 

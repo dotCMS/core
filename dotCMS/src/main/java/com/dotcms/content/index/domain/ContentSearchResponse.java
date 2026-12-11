@@ -1,5 +1,7 @@
 package com.dotcms.content.index.domain;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -51,13 +53,16 @@ import javax.annotation.Nullable;
 // {@code suggest} shared the same latent regression). A class-level {@code @JsonIgnoreProperties} is
 // read by Jackson but NOT by the vendored JSONObject, so it keeps the wire shape unchanged while
 // leaving the {@code getX()} aliases visible to Velocity's json tool.
-@com.fasterxml.jackson.annotation.JsonIgnoreProperties({"aggregations", "tookInMillis", "suggest"})
+// "runStatus" (#38766) is captured for the Elasticsearch-era templates and hidden from both outputs:
+// class-level for Jackson, method-level @JsonIgnore for $json.generate (#38914), so neither gains keys.
+@com.fasterxml.jackson.annotation.JsonIgnoreProperties({"aggregations", "tookInMillis", "suggest", "runStatus"})
 public record ContentSearchResponse(
         SearchHits hits,
         @Nullable String scrollId,
         long tookMillis,
         Map<String, Aggregation> aggregationTree,
-        Map<String, Object> suggest) {
+        Map<String, Object> suggest,
+        @Nullable SearchRunStatus runStatus) {
 
     /**
      * Canonical constructor. {@code aggregationTree} and {@code suggest} default to an empty map when
@@ -72,6 +77,34 @@ public record ContentSearchResponse(
      * First-level terms aggregations, keyed by aggregation name.
      * Derived from {@link #aggregationTree()}; only aggregations that have buckets are included.
      */
+    /**
+     * The constructor as it was before the run status was captured, kept so code compiled against
+     * it keeps working; the run status is absent.
+     *
+     * @param hits            the hits
+     * @param scrollId        the scroll id, or {@code null}
+     * @param tookMillis      time the cluster took, in milliseconds
+     * @param aggregationTree aggregations by name
+     * @param suggest         suggestions by suggester name
+     */
+    public ContentSearchResponse(final SearchHits hits, @Nullable final String scrollId,
+            final long tookMillis, final Map<String, Aggregation> aggregationTree,
+            final Map<String, Object> suggest) {
+        this(hits, scrollId, tookMillis, aggregationTree, suggest, null);
+    }
+
+    /**
+     * How the search ran: time-out, early termination, shard counts and failures. Served by the
+     * Velocity compatibility wrapper as {@code $resp.timedOut}, {@code $resp.totalShards}, and so on.
+     *
+     * @return the run status, or {@code null} when it was not captured
+     */
+    @Nullable
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public SearchRunStatus getRunStatus() {
+        return runStatus;
+    }
+
     public Map<String, List<AggregationBucket>> aggregations() {
         return flatten(aggregationTree());
     }
@@ -123,8 +156,8 @@ public record ContentSearchResponse(
      * only as {@code aggregationTree}) by the class-level {@code @JsonIgnoreProperties("aggregations")}
      * instead — Jackson honours it, the vendored JSONObject does not.</p>
      */
-    public Map<String, Aggregation> getAggregations() {
-        return aggregationTree;
+    public AggregationMap getAggregations() {
+        return AggregationMap.of(aggregationTree);
     }
 
     /**
@@ -135,8 +168,103 @@ public record ContentSearchResponse(
      * {@code @JsonIgnoreProperties("suggest")}; the ES-wire {@code suggest} block is emitted only by the
      * {@code /api/es/search} legacy adapter.
      */
-    public Map<String, Object> getSuggest() {
-        return suggest;
+    public SuggestMap getSuggest() {
+        return new SuggestMap(suggest);
+    }
+
+    // -------------------------------------------------------------------------
+    // Elasticsearch member names (#38914)
+    // -------------------------------------------------------------------------
+    // Templates written for $estool.esRaw read the Elasticsearch SearchResponse. When that call is
+    // served by the neutral search, these answer the same names. Each is @JsonIgnore'd at method
+    // level on purpose: it keeps them out of the neutral Jackson JSON AND out of $json.generate
+    // (which honours @JsonIgnore), so neither output gains keys. Values that were not captured
+    // print the default Elasticsearch printed; the captured value itself stays null.
+
+    /**
+     * How long the search took, as Elasticsearch's {@code getTook()}: prints {@code 15ms} and
+     * answers {@code millis}, {@code seconds}, and so on.
+     *
+     * @return the duration
+     */
+    @JsonIgnore
+    public TookTime getTook() {
+        return new TookTime(tookMillis);
+    }
+
+    /** @return whether the search hit its time-out; {@code false} when not captured */
+    @JsonIgnore
+    public boolean isTimedOut() {
+        return runStatus != null && runStatus.isTimedOut();
+    }
+
+    /** @return whether the search stopped early, or {@code null} when not reported */
+    @JsonIgnore
+    @Nullable
+    public Boolean getTerminatedEarly() {
+        return runStatus == null ? null : runStatus.getTerminatedEarly();
+    }
+
+    /** @return the shards the search ran on; {@code 0} when not captured */
+    @JsonIgnore
+    public int getTotalShards() {
+        return runStatus == null ? 0 : runStatus.getTotalShards();
+    }
+
+    /** @return the shards that answered successfully; {@code 0} when not captured */
+    @JsonIgnore
+    public int getSuccessfulShards() {
+        return runStatus == null ? 0 : runStatus.getSuccessfulShards();
+    }
+
+    /** @return the shards the engine skipped; {@code 0} when not reported */
+    @JsonIgnore
+    public int getSkippedShards() {
+        return runStatus == null || runStatus.getSkippedShards() == null ? 0 : runStatus.getSkippedShards();
+    }
+
+    /** @return the shards that failed; {@code 0} when not captured */
+    @JsonIgnore
+    public int getFailedShards() {
+        return runStatus == null ? 0 : runStatus.getFailedShards();
+    }
+
+    /** @return one entry per failed shard; empty, never {@code null} */
+    @JsonIgnore
+    public List<ShardFailureInfo> getShardFailures() {
+        return runStatus == null ? List.of() : runStatus.getShardFailures();
+    }
+
+    /**
+     * The number of reduce phases. Not captured from either engine: {@code 1}, which is what
+     * Elasticsearch reported for any search that was not reduced in batches.
+     *
+     * @return {@code 1}
+     */
+    @JsonIgnore
+    public int getNumReducePhases() {
+        return 1;
+    }
+
+    /**
+     * The response as JSON shaped like Elasticsearch's, which is what {@code $resp} printed when a
+     * template wrote the response whole. Close to Elasticsearch's, not byte-identical.
+     */
+    @Override
+    public String toString() {
+        return EsShapedJson.write(EsShapedJson.response(this));
+    }
+
+    /**
+     * This response as {@code $estool.esRaw} hands it to templates: its aggregation buckets answer
+     * {@code keyAsString} with the engine-formatted key, as Elasticsearch did (#38914). Site Search,
+     * {@code $estool.raw} and {@code /api/es/raw} keep using the response as it is.
+     *
+     * @return a copy of this response with the legacy view of its aggregations
+     */
+    public ContentSearchResponse withLegacyBucketKeys() {
+        return new ContentSearchResponse(hits, scrollId, tookMillis,
+                Aggregation.withLegacyBucketKeys(aggregationTree), suggest, runStatus);
     }
 
     public static Builder builder() {
@@ -182,7 +310,39 @@ public record ContentSearchResponse(
                 .tookMillis(esResponse.getTook() != null ? esResponse.getTook().getMillis() : 0L)
                 .aggregationTree(Aggregation.from(esResponse.getAggregations()))
                 .suggest(suggestFrom(esResponse.getSuggest()))
+                .runStatus(runStatusFrom(esResponse))
                 .build();
+    }
+
+    /**
+     * Captures how an Elasticsearch search ran: time-out, early termination, shard counts and the
+     * failure of each shard (index, shard number, node, status and reason message only).
+     *
+     * @param esResponse the Elasticsearch response
+     * @return the neutral run status
+     */
+    private static SearchRunStatus runStatusFrom(
+            final org.elasticsearch.action.search.SearchResponse esResponse) {
+        final List<ShardFailureInfo> failures = new ArrayList<>();
+        final org.elasticsearch.action.search.ShardSearchFailure[] esFailures = esResponse.getShardFailures();
+        if (esFailures != null) {
+            for (final org.elasticsearch.action.search.ShardSearchFailure failure : esFailures) {
+                failures.add(new ShardFailureInfo(
+                        failure.index(),
+                        failure.shardId(),
+                        failure.shard() != null ? failure.shard().getNodeId() : null,
+                        failure.status() != null ? failure.status().name() : null,
+                        failure.reason()));
+            }
+        }
+        return new SearchRunStatus(
+                esResponse.isTimedOut(),
+                esResponse.isTerminatedEarly(),
+                esResponse.getTotalShards(),
+                esResponse.getSuccessfulShards(),
+                esResponse.getSkippedShards(),
+                esResponse.getFailedShards(),
+                failures);
     }
 
     /**
@@ -210,6 +370,14 @@ public record ContentSearchResponse(
                     final Map<String, Object> opt = new LinkedHashMap<>();
                     opt.put("text", option.getText() != null ? option.getText().string() : null);
                     opt.put("score", finiteScoreOrNull(option.getScore()));
+                    // Captured for the Velocity compatibility wrapper (#38766); the legacy
+                    // /api/es/raw JSON writes only text and score (ESContentResourcePortlet).
+                    if (option.getHighlighted() != null) {
+                        opt.put("highlighted", option.getHighlighted().string());
+                    }
+                    if (option instanceof org.elasticsearch.search.suggest.term.TermSuggestion.Entry.Option) {
+                        opt.put("freq", ((org.elasticsearch.search.suggest.term.TermSuggestion.Entry.Option) option).getFreq());
+                    }
                     options.add(opt);
                 }
                 final Map<String, Object> entryMap = new LinkedHashMap<>();
@@ -239,7 +407,39 @@ public record ContentSearchResponse(
                 .tookMillis(osResponse.took())
                 .aggregationTree(Aggregation.fromOS(osResponse.aggregations()))
                 .suggest(suggestFrom(osResponse.suggest()))
+                .runStatus(runStatusFrom(osResponse))
                 .build();
+    }
+
+    /**
+     * Captures how an OpenSearch search ran: time-out, early termination, shard counts and the
+     * failure of each shard. Values OpenSearch did not return stay {@code null}.
+     *
+     * @param osResponse the OpenSearch response
+     * @return the neutral run status
+     */
+    private static SearchRunStatus runStatusFrom(
+            final org.opensearch.client.opensearch.core.SearchResponse<Object> osResponse) {
+        final org.opensearch.client.opensearch._types.ShardStatistics shards = osResponse.shards();
+        final List<ShardFailureInfo> failures = new ArrayList<>();
+        if (shards != null) {
+            for (final org.opensearch.client.opensearch._types.ShardFailure failure : shards.failures()) {
+                failures.add(new ShardFailureInfo(
+                        failure.index(),
+                        failure.shard(),
+                        failure.node(),
+                        failure.status(),
+                        failure.reason() != null ? failure.reason().reason() : null));
+            }
+        }
+        return new SearchRunStatus(
+                osResponse.timedOut(),
+                osResponse.terminatedEarly(),
+                shards != null ? shards.total() : 0,
+                shards != null ? shards.successful() : 0,
+                shards != null ? shards.skipped() : null,
+                shards != null ? shards.failed() : 0,
+                failures);
     }
 
     /**
@@ -281,10 +481,12 @@ public record ContentSearchResponse(
             final org.opensearch.client.opensearch.core.search.Suggest<?> suggest) {
         if (suggest.isTerm()) {
             final org.opensearch.client.opensearch.core.search.TermSuggest s = suggest.term();
-            return suggestEntry(s, s.options(), o -> suggestOption(o.text(), o.score()));
+            return suggestEntry(s, s.options(),
+                    o -> suggestOption(o.text(), o.score(), o.highlighted(), o.freq()));
         } else if (suggest.isPhrase()) {
             final org.opensearch.client.opensearch.core.search.PhraseSuggest s = suggest.phrase();
-            return suggestEntry(s, s.options(), o -> suggestOption(o.text(), o.score()));
+            return suggestEntry(s, s.options(),
+                    o -> suggestOption(o.text(), o.score(), o.highlighted(), null));
         } else if (suggest.isCompletion()) {
             final org.opensearch.client.opensearch.core.search.CompletionSuggest<?> s = suggest.completion();
             return suggestEntry(s, s.options(), o -> suggestOption(o.text(), o.score()));
@@ -312,10 +514,39 @@ public record ContentSearchResponse(
         return entryMap;
     }
 
+    /**
+     * Builds a neutral suggest option with only its text and score (completion suggestions).
+     *
+     * @param text  the suggested text
+     * @param score the option score
+     * @return the neutral option map
+     */
     private static Map<String, Object> suggestOption(final String text, final double score) {
+        return suggestOption(text, score, null, null);
+    }
+
+    /**
+     * Builds a neutral suggest option. {@code highlighted} and {@code freq} are added only when the
+     * engine returned them; they are captured for the Velocity compatibility wrapper (#38766), and
+     * the legacy {@code /api/es/raw} JSON writes only {@code text} and {@code score}.
+     *
+     * @param text        the suggested text
+     * @param score       the option score
+     * @param highlighted the highlighted text, or {@code null}
+     * @param freq        the term frequency, or {@code null}
+     * @return the neutral option map
+     */
+    private static Map<String, Object> suggestOption(final String text, final double score,
+            @Nullable final String highlighted, @Nullable final Long freq) {
         final Map<String, Object> option = new LinkedHashMap<>();
         option.put("text", text);
         option.put("score", finiteScoreOrNull(score));
+        if (highlighted != null) {
+            option.put("highlighted", highlighted);
+        }
+        if (freq != null) {
+            option.put("freq", freq.intValue());
+        }
         return option;
     }
 
@@ -341,6 +572,7 @@ public record ContentSearchResponse(
         private long tookMillis;
         private Map<String, Aggregation> aggregationTree = Collections.emptyMap();
         private Map<String, Object> suggest = Collections.emptyMap();
+        private SearchRunStatus runStatus;
 
         public Builder hits(final SearchHits hits) {
             this.hits = hits;
@@ -367,8 +599,20 @@ public record ContentSearchResponse(
             return this;
         }
 
+        /**
+         * Sets how the search ran.
+         *
+         * @param runStatus the run status, or {@code null}
+         * @return this builder
+         */
+        public Builder runStatus(final SearchRunStatus runStatus) {
+            this.runStatus = runStatus;
+            return this;
+        }
+
         public ContentSearchResponse build() {
-            return new ContentSearchResponse(hits, scrollId, tookMillis, aggregationTree, suggest);
+            return new ContentSearchResponse(hits, scrollId, tookMillis, aggregationTree, suggest,
+                    runStatus);
         }
     }
 }

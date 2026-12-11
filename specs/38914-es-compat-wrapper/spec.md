@@ -10,6 +10,11 @@
 
 **Input**: GitHub issue dotCMS/core#38914 — "ES→OS: keep $estool.esSearch / esRaw working after Phase 3 through a compatibility wrapper". Also closes #38766 (capture the values the neutral response does not carry yet), delivered in the same PR by decision of 2026-12-08.
 
+**Amended**: 2026-12-10, after the implementation: how the wrapper is built (Context), what the
+neutral types may change (FR-013), the warning's scope (FR-014, FR-015), behaviors decided while
+comparing both engines (FR-011, Edge Cases), members moved out of "Not covered", the deprecation
+note (FR-018), and `$item.map` on the neutral calls' items (FR-020). Needs re-approval.
+
 ## Context
 
 Velocity templates, containers and widgets written by customers call `$estool.esSearch(...)` and
@@ -24,6 +29,14 @@ Velocity looks members up by name, not by type: `$r.hits.totalHits` works on any
 Phase 3 by returning objects with the **same member names**, filled from the vendor-neutral search
 that already runs on both engines. Existing templates keep rendering, with no action from the
 customer or from support.
+
+**How the wrapper is built (amended 2026-12-10).** There is no separate layer of compatibility
+objects. The neutral search types that `$estool.search` / `raw` already return
+(`ContentSearchResults`, `ContentSearchResponse`, the hit list, each hit, aggregations,
+suggestions) gain the Elasticsearch member names, and the old calls return those types. In this
+spec, "the wrapper" and "the compatibility objects" mean those types serving those names. The
+criterion for every difference between engines is **what the template prints**: when an exact
+match is impossible, the least disruptive output for existing templates wins.
 
 Some values Elasticsearch returned are not kept by the neutral response today (for example
 `maxScore`, shard counts, a hit's `version`, metric aggregation values). This feature also captures
@@ -45,7 +58,8 @@ that uses the old calls, and the migration cannot be rolled out as a routine ima
 
 **Independent Test**: render a fixture template that uses every covered member on an instance in
 Phase 0 (Elasticsearch), capture the output, move the instance to Phase 3 and render it again. The
-two outputs are identical.
+two outputs are identical, except for relevance scores (`score`, `maxScore`): each engine computes
+them its own way, so for those the bar is the same documents in the same relative order.
 
 **Acceptance Scenarios**:
 
@@ -55,15 +69,21 @@ two outputs are identical.
 2. **Given** an instance in Phase 3 and a template that reads `$r.hits.totalHits`, `$r.took`,
    `$r.hits.hits`, and `id`, `index`, `score`, `sourceAsMap` on each hit from `$estool.esRaw(query)`,
    **When** the page renders, **Then** each value prints as it printed on Elasticsearch (for
-   example `12 hits`, `15ms`).
+   example `12 hits`, `15ms`); `score` prints in the same format, with the value OpenSearch
+   computed.
 3. **Given** an instance in Phase 3 and a template that walks a terms aggregation
    (`$r.aggregations.byType.buckets`, `key`, `docCount`, nested aggregations), a top-hits
    aggregation, or reads a metric value (`$r.aggregations.avgPrice.value`), **When** the page
    renders, **Then** it shows the same buckets, hits, counts and values.
 4. **Given** an instance in Phase 3 and a template that reads `$r.hits.maxScore`, `$r.timedOut`,
    `$r.totalShards`, or `version` / `explanation` / `innerHits` on a hit (when the query asked for
-   them), **When** the page renders, **Then** each prints as it printed on Elasticsearch.
-5. **Given** an instance in Phase 3, **When** a template calls `$estool.esSearch` or `$estool.esRaw`,
+   them), **When** the page renders, **Then** each prints as it printed on Elasticsearch
+   (`maxScore` with the value OpenSearch computed, or `NaN` when there is no score).
+5. **Given** an instance in Phase 3, a front-end user without permission on some contents, and a
+   template that calls `$estool.esSearch(query)` in live mode, **When** the page renders for that
+   user, **Then** it lists exactly the contents the old call listed for the same user, and none of
+   the contents the old call hid (no unpublished versions, nothing the user cannot read).
+6. **Given** an instance in Phase 3, **When** a template calls `$estool.esSearch` or `$estool.esRaw`,
    **Then** the render never fails because of the call and never receives `null` instead of results.
 
 ---
@@ -135,8 +155,8 @@ row does not produce one warning per render.
 **Acceptance Scenarios**:
 
 1. **Given** a template that reads a member the wrapper does not serve, **When** the page renders,
-   **Then** the render completes and that expression renders empty, as Velocity does for any
-   unknown member.
+   **Then** the render completes and that expression renders as Velocity renders any unresolved
+   reference: the reference text itself, or nothing when written with `$!`.
 2. **Given** the same template rendered repeatedly, **When** the log is read, **Then** the warning
    names the member, and it is rate-limited instead of logged once per render.
 
@@ -144,16 +164,25 @@ row does not produce one warning per render.
 
 ### Edge Cases
 
-- **A template that prints the whole result** (`$r`, `$r.toString()`) expecting Elasticsearch's
-  JSON: the wrapper cannot reproduce Elasticsearch's exact JSON envelope. That use is outside what
-  the wrapper covers (see "Not covered") and is what the read-only audit (#37520) reports.
+- **A content type with a field named `map`**: on a content map, `$item.map` returns that field's
+  value, as before; only types without such a field get the contentlet's map (FR-020).
+- **A template that prints the whole response** (`$r`, `$r.toString()`): it prints JSON shaped like
+  Elasticsearch's (`took`, `timed_out`, `_shards`, `hits`, `aggregations`, `suggest`); values the
+  engines compute differently (scores, shard layout, index names) differ, as anywhere else.
+- **`sourceAsMap` holds only `identifier` and `inode`**: the raw search asks the index for those two
+  fields alone, on both engines and since before this change, so `$hit.sourceAsMap.title` never
+  resolved. Field values come from the contentlets (`esSearch`, `search`).
 - **An aggregation whose shape is not captured** (range, filters, geo and pipeline aggregations):
-  not covered; the expression renders empty and the warning names it.
+  not covered; the expression renders as an unresolved reference and the warning names it.
 - **Values that exist only when the query asks for them** (`explanation` needs `explain`, `version`
   needs `version`, `innerHits` needs a nested or collapse query): when the query did not ask, they
   render as they did on Elasticsearch for the same query (empty or the engine's "not set" value).
 - **`maxScore` with no scored hits**: Elasticsearch printed `NaN`; OpenSearch returns nothing. The
-  wrapper prints `NaN` in that case, as before.
+  neutral response keeps it absent; the wrapper prints `NaN` in that case, as before.
+- **Relevance scores differ between engines**: `score` and `maxScore` are computed by each engine
+  (and depend on how documents are spread across shards), so the same query on the same data can
+  give slightly different numbers on Elasticsearch and OpenSearch. The wrapper serves the value
+  OpenSearch computed; it does not try to reproduce Elasticsearch's number.
 - **Code that depends on the real type** (`$r.class`, passing a hit to a Java method or view tool
   that expects the Elasticsearch class): cannot be covered by design.
 - **A query the neutral search rejects** (syntax OpenSearch does not accept): the old call fails
@@ -206,7 +235,9 @@ row does not produce one warning per render.
   `successfulShards`, `skippedShards`, `failedShards` and `shardFailures`.
 - **FR-008**: `hits` MUST serve `totalHits`, `maxScore`, `hits` (the list), `getAt(n)` and
   iteration. `totalHits` MUST print as it does today (for example `12 hits`) and serve its value.
-  `maxScore` MUST print `NaN` when there is no score, as Elasticsearch did.
+  `maxScore` MUST print `NaN` when there is no score, as Elasticsearch did. The `NaN` is produced by
+  the wrapper when it renders an absent value; the neutral response keeps it absent (FR-012), so the
+  raw search JSON does not change (FR-013).
 - **FR-009**: Each hit MUST serve `id`, `index`, `score`, `sourceAsMap`, `sourceAsString` (the
   source as JSON), `sortValues`, `fields`, `highlightFields` (fragments as text), `version`,
   `seqNo`, `primaryTerm`, `explanation`, `innerHits` (each served as hits, with these same members)
@@ -217,7 +248,16 @@ row does not produce one warning per render.
   `$results.aggregations` compatible (#36026): for terms and histogram aggregations, `buckets` and,
   per bucket, `key`, `keyAsString`, `keyAsNumber`, `docCount` and nested aggregations; for top-hits
   aggregations, `hits` with the members of FR-008 and FR-009; for metric aggregations (avg, sum,
-  min, max, cardinality, value count), `value` and `valueAsString`.
+  min, max, cardinality, value count), `value` and `valueAsString`. Where the engines differ, the
+  wrapper prints what Elasticsearch printed:
+  - `valueAsString` is computed from the value when the engine does not send it (OpenSearch sends
+    it only when the query sets a format; Elasticsearch always computed it);
+  - an aggregation with no `meta` in the query has no metadata (`null`), not an empty map, so
+    `$!agg.metadata` prints nothing and `#if($agg.metadata)` is false;
+  - a numeric histogram key keeps its decimal form (`1.0`, `0.5`), as Elasticsearch prints it, so
+    the buckets of a fractional interval stay distinct; date histogram keys stay epoch-millis.
+  The order in which aggregations are iterated may differ between engines (each server writes them
+  in its own order); access by name is unaffected.
 - **FR-011a**: Suggestions MUST be served with the old navigation: by suggestion name, then its
   entries (`text`, `offset`, `length`), then each entry's options (`text`, `score`, `highlighted`,
   `freq` where the engine returns it).
@@ -229,39 +269,51 @@ row does not produce one warning per render.
   failures; `maxScore` on the hit list; per hit `version`, `seqNo`, `primaryTerm`, `explanation`,
   `innerHits` and `matchedQueries`; metric aggregation values. A value the engine did not return
   (because the query did not ask for it) is captured as absent, not as a default that prints
-  differently.
-- **FR-013**: The capture MUST be additive and invisible outside Velocity:
-  - nothing already on the neutral types is renamed or changes type, and existing ways of building
-    them keep working, so plugins compiled against them keep compiling and running;
+  differently. Defaults Elasticsearch printed for an absent value (such as `NaN` for `maxScore`)
+  belong to the wrapper, never to the captured value.
+- **FR-013**: The capture MUST stay invisible outside Velocity:
   - every new member is readable from Velocity by its plain name (JavaBean getters, including on new
     nested types);
   - the JSON returned by the raw search REST endpoint is byte-identical before and after this
-    change; new members are hidden from it at the type level, so `$json.generate` in Velocity still
-    sees them.
+    change; the Elasticsearch-named members are hidden from JSON serialization, which also keeps
+    them out of `$json.generate`;
+  - Java signatures of the neutral types and of the tool MAY change where serving a template
+    requires it (amended 2026-12-10): `getAggregations()` returns `AggregationMap` and
+    `getSuggest()` / `getSuggestions()` return `SuggestMap` (both still `Map`s), and `esSearch` /
+    `esRaw` return `Object`. Plugins compiled against the previous signatures must be recompiled or
+    migrated; migrating plugins is an expected part of the OpenSearch migration (#37466).
 - **FR-013a**: The member list of FR-005 to FR-011a is the **coverage contract**. The read-only audit
   (#37520), when it resumes, classifies against this list.
 
 **What happens with members the wrapper does not serve**
 
 - **FR-014**: Reading a member the wrapper does not serve MUST NOT fail the render. The expression
-  renders empty and a rate-limited warning names the member read (once per member per interval,
-  not once per render).
-- **FR-015**: The warning MUST NOT include query text, field values, or user data: only the member
-  name and the fact that it came from `$estool.esSearch` / `esRaw`.
+  renders as Velocity renders any unresolved reference (the reference text itself, or nothing when
+  written with `$!`), and a rate-limited warning names the member read (once per member, template and
+  line per interval, not once per render). The warning covers any neutral search result, so it
+  also reports `$estool.search` / `raw` templates reading a member that does not exist.
+- **FR-015**: The warning MUST NOT include query text, query-string parameters, field values, or
+  user data: only the member, the result type, the template and line that read it, and the page
+  path.
 
 **Independence from Elasticsearch**
 
-- **FR-016**: The compatibility objects MUST NOT extend, implement or import any Elasticsearch class,
-  so the Elasticsearch client can be removed later without touching them.
+- **FR-016**: No member a template reads from the wrapper may be declared with an Elasticsearch
+  type, and the neutral types MUST NOT extend or implement one. Two Elasticsearch dependencies
+  remain, and both go away with the client: the factories that build the neutral types from an
+  Elasticsearch response, and the hit `fields` built from an Elasticsearch response, which keep
+  Elasticsearch's own field objects (so they print as before). In Phase 3 every value is neutral.
 
 **Retiring the Phase 3 failure path**
 
 - **FR-017**: The Phase 3 failure of `$estool.esSearch` / `esRaw`, and the opt-in flag that makes
   them return `null` there, MUST be removed or made unreachable for the Velocity tool. Configuring
   the old flag on an upgraded instance MUST NOT break startup or rendering.
-- **FR-018**: The deprecation notes on `esSearch` / `esRaw` MUST stop announcing removal and stop
-  describing Phase 3 failure. They MUST say that existing templates keep working and that
-  `$estool.search` / `$estool.raw` remain the recommended calls for new code.
+- **FR-018**: The deprecation notes on `esSearch` / `esRaw` MUST stop describing Phase 3
+  failure and MUST NOT tie removal to the end of the migration. They MUST say that existing
+  templates keep working in every phase, Phase 3 included, that the calls will be removed in a
+  later, announced release, and that `$estool.search` / `$estool.raw` are the calls for new code.
+  The calls stay `@Deprecated(forRemoval = true)`.
 
 **Documentation**
 
@@ -269,14 +321,22 @@ row does not produce one warning per render.
   existing templates keep working in Phase 3, list what the wrapper does not cover, and point at
   the read-only audit (#37520) for finding those uses.
 
+**Moving to the neutral calls**
+
+- **FR-020** *(amended 2026-12-10)*: A template moved from `$estool.esSearch` to `$estool.search`
+  MUST keep reading `$item.map.<field>`. The old call hands out contentlets, where `$item.map` is the
+  contentlet's map; the new call hands out content maps, where `$item.map` looked up a field named
+  `map` and printed nothing. On a content map, `$item.map` MUST return the contentlet's map unless
+  the content type has a field named `map`, which still wins. This also applies to the content maps
+  `$dotcontent` returns.
+
 ### Not covered (by design)
 
 - Elasticsearch internals no template uses: `writeTo`, `toXContent`, `remoteAddress`, `docId`,
   `getInternalResponse`, `shard`, `nestedIdentity`, `clusterAlias`, `sourceRef`.
-- Response diagnostics: `status`, `clusters`, profile results, `numReducePhases`, `pointInTimeId`.
+- Response diagnostics: `status`, `clusters`, profile results, `pointInTimeId`.
 - `sortFields`, `collapseField`, `collapseValues`: the OpenSearch client (3.3.0) does not return
   them on the hit list, so there is nothing to capture in Phase 3.
-- `toString()` of the response as Elasticsearch's exact JSON.
 - Aggregations whose shape is not captured: range, filters, geo and pipeline aggregations.
 - Anything that depends on the real Elasticsearch type (`$r.class`, `instanceof`, Java methods that
   take the Elasticsearch class).
@@ -285,10 +345,11 @@ row does not produce one warning per render.
 
 ### Key Entities
 
-- **Compatibility result**: what `esSearch` returns through the wrapper. A list of contentlets plus
-  the result-level members (totals, hits, aggregations, timings, query).
+- **Compatibility result**: what `esSearch` returns through the wrapper: the neutral
+  `ContentSearchResults`, a list of contentlets plus the result-level members (totals, hits,
+  aggregations, timings, query).
 - **Compatibility response**: what `esRaw` returns through the wrapper, and what
-  `esSearch(...).response` returns. Hits, timing, aggregations.
+  `esSearch(...).response` returns: the neutral `ContentSearchResponse`. Hits, timing, aggregations.
 - **Compatibility hits / hit**: the hit list and each hit, with the members listed in FR-008 and
   FR-009.
 - **Time value**: `took`, printed and read as Elasticsearch's time value.
@@ -302,19 +363,25 @@ row does not produce one warning per render.
 ### Measurable Outcomes
 
 - **SC-001**: A fixture template exercising every covered member renders byte-identical output on
-  Elasticsearch (Phase 0) and through the wrapper (Phase 3).
+  Elasticsearch (Phase 0) and through the wrapper (Phase 3) for every member that does not depend on
+  the engine's scoring (ids, totals, field values, aggregation buckets and values, the format of
+  `took`). For `score` and `maxScore`, the same documents appear in the same relative order and the
+  values print in the same format.
 - **SC-002**: In Phase 3, zero renders fail and zero calls return `null` because of
   `$estool.esSearch` / `esRaw`.
 - **SC-003**: With the flag off, Phases 0–2 render exactly as before this change (the existing tests
   of the tool keep passing unchanged).
 - **SC-004**: Rendering a template that reads an uncovered member 1,000 times in a row produces at
   most one warning for that member per rate-limit interval, and every render completes.
-- **SC-005**: The compatibility objects compile and run with the Elasticsearch client absent from
-  their imports (verifiable by inspecting their imports).
-- **SC-006a**: The raw search REST endpoint returns byte-identical JSON for the same query before
+- **SC-005**: No member a template reads from the wrapper is declared with an Elasticsearch type,
+  and in Phase 3 no value it returns is an Elasticsearch object (verifiable by inspecting the
+  declared types and a Phase 3 render).
+- **SC-006**: The raw search REST endpoint returns byte-identical JSON for the same query before
   and after this change, on both engines.
-- **SC-006**: A page that uses the old calls renders in Phase 3 in comparable time to the same page
+- **SC-007**: A page that uses the old calls renders in Phase 3 in comparable time to the same page
   using `$estool.search` / `raw` (no more than 10% slower on the fixture).
+- **SC-008**: For a front-end user with limited permissions, in live mode, the wrapper returns
+  exactly the same set of contents the old call returned on Elasticsearch for that user.
 
 ## Legacy Considerations *(dotCMS-specific — mandatory)*
 
@@ -328,8 +395,14 @@ row does not produce one warning per render.
   behavior. The opt-in "return null in Phase 3" flag
   becomes obsolete; leaving it configured must be harmless. No schema change, no index mapping
   change, no REST or GraphQL contract change (FR-013 keeps the raw search JSON identical). Plugins
-  built against the neutral types keep compiling and running. The deprecation stays (new code should use `search` /
-  `raw`), but removal is no longer scheduled.
+  built against the neutral types or calling `esSearch` / `esRaw` from Java may need to be
+  recompiled or migrated (FR-013), as expected for the migration. The deprecation stays (new code should use `search` /
+  `raw`); removal is no longer tied to Phase 3 and comes in a later, announced release.
+  `$item.map` on a content map (`$estool.search`, `$dotcontent`) used to print nothing when the type
+  has no field named `map`; it now returns the contentlet's map (FR-020).
+  On the neutral path the old calls run the `search` / `searchRaw` plugin hooks, not the deprecated
+  `esSearch` / `esSearchRaw` ones (amended 2026-12-10); a plugin that watches template searches must
+  implement the new hooks, as the search API migration guide already asks.
 - **Known related decisions**: #36026 chose full backward compatibility for `$results.aggregations`
   over a documented breaking change; this feature extends the same decision to the rest of the
   result. #37520 is narrowed to a read-only audit that reports the uses this wrapper does not cover.

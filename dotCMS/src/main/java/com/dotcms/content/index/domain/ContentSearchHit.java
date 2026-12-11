@@ -3,6 +3,7 @@ package com.dotcms.content.index.domain;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.Map;
+import javax.annotation.Nullable;
 
 /**
  * The lean {@link SearchHit} shape: everything a content search result needs and nothing else.
@@ -29,13 +30,34 @@ import java.util.Map;
  * @see SearchHit
  * @see SiteSearchHit
  */
+// metadata (#38766) is captured for the Velocity compatibility wrapper and kept out of the neutral
+// Jackson JSON; its accessor is @JsonIgnore'd so $json.generate does not print it either (#38914).
+@com.fasterxml.jackson.annotation.JsonIgnoreProperties({"metadata"})
 public record ContentSearchHit(
         @JsonProperty("id") String getId,
         @JsonProperty("index") String getIndex,
         @JsonProperty("sourceAsMap") Map<String, Object> getSourceAsMap,
         @JsonProperty("score") float getScore,
         @JsonProperty("fields") Map<String, Object> getFields,
-        @JsonProperty("sortValues") List<Object> getSortValues) implements SearchHit {
+        @JsonProperty("sortValues") List<Object> getSortValues,
+        @JsonProperty("metadata") @Nullable HitMetadata getMetadata) implements SearchHit {
+
+    /**
+     * The constructor as it was before per-hit metadata was captured, kept so code compiled against
+     * it keeps working; the metadata is absent.
+     *
+     * @param getId         the document id
+     * @param getIndex      the index the hit came from
+     * @param getSourceAsMap the source document
+     * @param getScore      the relevance score
+     * @param getFields     the requested fields
+     * @param getSortValues the per-hit sort values
+     */
+    public ContentSearchHit(final String getId, final String getIndex,
+            final Map<String, Object> getSourceAsMap, final float getScore,
+            final Map<String, Object> getFields, final List<Object> getSortValues) {
+        this(getId, getIndex, getSourceAsMap, getScore, getFields, getSortValues, null);
+    }
 
     /**
      * Canonical constructor. Collection components default to an empty map/list when {@code null} so
@@ -45,5 +67,18 @@ public record ContentSearchHit(
         getSourceAsMap = getSourceAsMap == null ? Map.of() : getSourceAsMap;
         getFields = getFields == null ? Map.of() : getFields;
         getSortValues = getSortValues == null ? List.of() : getSortValues;
+    }
+
+    /**
+     * Engine metadata of this hit (version, explanation, inner hits, ...), read by templates through
+     * the Elasticsearch-named getters. Hidden from {@code $json.generate} so its output does not
+     * gain keys (#38914).
+     *
+     * @return the metadata, or {@code null} when it was not captured
+     */
+    @Override
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public @Nullable HitMetadata getMetadata() {
+        return getMetadata;
     }
 }
