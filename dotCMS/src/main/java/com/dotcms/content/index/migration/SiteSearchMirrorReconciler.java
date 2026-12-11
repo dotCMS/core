@@ -1,6 +1,7 @@
 package com.dotcms.content.index.migration;
 
 import com.dotcms.cdi.CDIUtils;
+import com.dotcms.content.index.IndexConfigHelper;
 import com.dotcms.content.index.IndexTag;
 import com.dotcms.content.index.migration.MirrorStatus.IndexKind;
 import com.dotcms.content.index.migration.MirrorStatus.Verdict;
@@ -12,9 +13,11 @@ import com.dotmarketing.util.Logger;
 import com.google.common.annotations.VisibleForTesting;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -84,11 +87,13 @@ public class SiteSearchMirrorReconciler {
         // report is unusable without it (issue #36983).
         final Map<String, String> esAliases = esNames == null ? Map.of() : indexToAlias(esImpl);
         final Map<String, String> osAliases = osNames == null ? Map.of() : indexToAlias(osImpl);
+        final Set<String> openSearchAliases = new HashSet<>(osAliases.values());
+        final boolean finalPhase = IndexConfigHelper.isMigrationComplete();
         final List<MirrorStatus> statuses = new ArrayList<>(names.size());
         for (final String name : names) {
             statuses.add(statusFor(name, esAliases.get(name), osAliases.get(name),
                     unreachable.get(MirrorStatus.ELASTICSEARCH),
-                    unreachable.get(MirrorStatus.OPENSEARCH)));
+                    unreachable.get(MirrorStatus.OPENSEARCH), openSearchAliases, finalPhase));
         }
         return new SiteSearchMirrors(statuses, Map.copyOf(unreachable));
     }
@@ -127,9 +132,13 @@ public class SiteSearchMirrorReconciler {
     /**
      * The row for one index. A non-null {@code esUnreachable} / {@code osUnreachable} is the reason that
      * engine could not be read: its side is reported as unavailable and it is not queried.
+     *
+     * @param openSearchAliases every alias an OpenSearch site-search index carries
+     * @param finalPhase        whether the install is in Phase 3 (OpenSearch only)
      */
     private MirrorStatus statusFor(final String name, final String esAlias, final String osAlias,
-            final String esUnreachable, final String osUnreachable) {
+            final String esUnreachable, final String osUnreachable,
+            final Set<String> openSearchAliases, final boolean finalPhase) {
         // Physical names as stored: ES is the cluster-prefixed logical name; OS is that + the .os tag
         // (applied via IndexTag, the sole owner of the marker).
         final String esPhysical = clusterPrefixSupplier.get() + name;
@@ -139,7 +148,10 @@ public class SiteSearchMirrorReconciler {
         final Verdict verdict = MirrorStatus.verdictFor(es, os);
         final String recommendation = verdict == Verdict.UNMEASURED
                 ? MirrorStatus.unmeasuredAdvice("site-search index", name, es, os)
-                : recommend(name, verdict, esAlias, osAlias);
+                : finalPhase
+                        ? recommendInFinalPhase(name, verdict, es.exists(), esAlias, os,
+                                openSearchAliases) + aliasNote(name, esAlias, osAlias)
+                        : recommend(name, verdict, esAlias, osAlias);
         return new MirrorStatus(name, IndexKind.SITE_SEARCH, es, os, verdict, recommendation);
     }
 
@@ -192,16 +204,66 @@ public class SiteSearchMirrorReconciler {
         return null;
     }
 
+    /**
+     * The note added when an alias is really an index name (issue #36983), or an empty string.
+     */
+    private static String aliasNote(final String name, final String esAlias, final String osAlias) {
+        final String corrupted = corruptedAlias(esAlias, osAlias);
+        return corrupted == null ? "" : String.format(
+                " NOTE: the alias '%s' is an index name, not a real alias — a crawl overwrote the "
+                        + "original alias of '%s' (issue #36983). Re-crawl this index with the intended "
+                        + "alias to restore it.", corrupted, name);
+    }
+
+    /**
+     * The Phase 3 advice for one row (issue #38951).
+     *
+     * <p>Phase 3 reads and writes site-search indices on OpenSearch only. An index missing on
+     * Elasticsearch is the expected state, and so is a count that differs from the frozen
+     * Elasticsearch copy. An index only Elasticsearch holds is the copy kept from before the cutover:
+     * retired when its alias is served on OpenSearch by another index, and a search that returns
+     * nothing when it is not, which a re-crawl fixes.</p>
+     *
+     * @param esExists          whether the Elasticsearch copy exists
+     * @param esAlias           the alias Elasticsearch attached to this index, or {@code null}
+     * @param os                the OpenSearch copy; a count of {@code -1} means the count failed
+     * @param openSearchAliases every alias an OpenSearch site-search index carries
+     */
+    private static String recommendInFinalPhase(final String name, final Verdict verdict,
+            final boolean esExists, final String esAlias, final MirrorStatus.EngineCopy os,
+            final Set<String> openSearchAliases) {
+        if (verdict == Verdict.IN_SYNC) {
+            return "In sync — no action needed.";
+        }
+        if (os.exists() && os.docCount() < 0) {
+            // The copy Phase 3 reads could not be counted: an unknown, fixed by access, not a re-crawl.
+            return String.format("The OpenSearch copy of site-search index '%s' could not be counted, "
+                    + "so whether its searches return complete results is unknown. Re-run this check "
+                    + "once OpenSearch answers count requests; do not re-crawl on the strength of this "
+                    + "reading.", name);
+        }
+        if (verdict == Verdict.MISSING_COUNTERPART && esExists) {
+            if (esAlias != null && openSearchAliases.contains(esAlias)) {
+                return String.format("Site-search index '%s' is the copy Elasticsearch kept from "
+                        + "before the cutover to Phase 3; its alias '%s' is served from OpenSearch by "
+                        + "another index. No action needed; it matters only for a rollback.",
+                        name, esAlias);
+            }
+            return String.format("Site-search index '%s' exists only on Elasticsearch, which Phase 3 "
+                    + "no longer reads, so searches against it return nothing. Re-crawl it (Site "
+                    + "Search → Run now) to build it on OpenSearch.", name);
+        }
+        return String.format("Elasticsearch no longer receives site-search indices in Phase 3, so "
+                + "its copy of '%s' is expected to be missing or to differ from OpenSearch; that "
+                + "matters only for a rollback. No action needed.", name);
+    }
+
     private static String recommend(final String name, final Verdict verdict, final String esAlias,
             final String osAlias) {
         // Reported alongside the sync verdict, never as part of it: the verdict measures data
         // integrity (existence + counts), while a damaged alias is an identification problem. Folding
         // it into the verdict would block a phase change over something that costs no data.
-        final String corrupted = corruptedAlias(esAlias, osAlias);
-        final String aliasNote = corrupted == null ? "" : String.format(
-                " NOTE: the alias '%s' is an index name, not a real alias — a crawl overwrote the "
-                        + "original alias of '%s' (issue #36983). Re-crawl this index with the intended "
-                        + "alias to restore it.", corrupted, name);
+        final String aliasNote = aliasNote(name, esAlias, osAlias);
         switch (verdict) {
             case IN_SYNC:
                 return "In sync — no action needed." + aliasNote;
