@@ -34,7 +34,23 @@ describe('LanguagePipe', () => {
         expect(spectator.element.textContent).toBe('');
     });
 
-    it('should format language with languageCode', () => {
+    it('should format language with the full isoCode, the same label the relationship picker shows', () => {
+        const language: DotLanguage = {
+            language: 'English',
+            languageCode: 'en',
+            isoCode: 'en-us',
+            id: 1,
+            countryCode: 'US'
+        };
+        spectator = createPipe({
+            hostProps: {
+                prop: language
+            }
+        });
+        expect(spectator.element.textContent).toBe('English (en-us)');
+    });
+
+    it('should fall back to languageCode when isoCode is missing', () => {
         const language: DotLanguage = {
             language: 'English',
             languageCode: 'en',

@@ -238,6 +238,23 @@ describe('EditContentLayoutComponent', () => {
         expect(spectator.query(ConfirmDialog)).toBeTruthy();
     });
 
+    it("should label untitled content's related-content crumb with its content type's name", () => {
+        // dotCMS titles content whose type has no title field with its identifier (#38965).
+        const relatedNav = spectator.inject(DotRelatedContentNavigationStore, true);
+        const untitled = {
+            ...MOCK_CONTENTLET_1_TAB,
+            title: MOCK_CONTENTLET_1_TAB.identifier
+        };
+
+        patchState(unprotected(store), { contentlet: untitled, contentType: CONTENT_TYPE_MOCK });
+        spectator.detectChanges();
+
+        expect(relatedNav.registerTitle).toHaveBeenLastCalledWith(
+            untitled.inode,
+            CONTENT_TYPE_MOCK.name
+        );
+    });
+
     describe('Initialization', () => {
         it('should initialize the editor from the host identity on creation', () => {
             // initialize() runs in the constructor and asks the host who to open.
@@ -1651,16 +1668,18 @@ describe.each([
             expect(dotEditContentService.getVersions).toHaveBeenCalled();
         }));
 
-        // Before there is any content the editor renders nothing, so a spinner fills it.
-        it('should show a spinner on the first load, until the content is loaded', () => {
+        // Before there is any content the editor renders nothing, so a form-shaped skeleton fills
+        // it: the layout does not jump when the content arrives (#38965).
+        it('should show a form-shaped skeleton on the first load, until the content is loaded', () => {
             const loading = () => spectator.query(byTestId('edit-content-layout__loading'));
             patchState(unprotected(store), { contentType: null, state: ComponentStatus.LOADING });
             spectator.detectChanges();
 
             expect(loading()).not.toBeNull();
-            // The same spinner the side-panel drawer shows while this component's chunk loads,
+            // The same skeleton the side-panel drawer shows while this component's chunk loads,
             // in the same place, so opening the panel reads as one continuous loading.
-            expect(loading()?.querySelector('p-progressspinner')).not.toBeNull();
+            expect(loading()?.tagName.toLowerCase()).toBe('dot-edit-content-skeleton');
+            expect(spectator.query('p-progressspinner')).toBeNull();
 
             loadContentlet();
 
@@ -1669,7 +1688,7 @@ describe.each([
 
         it('should keep the loading screen until the lock permission is known (#38724 R4)', () => {
             // On a slow network the form used to render enabled and flip to disabled when
-            // _canlock answered; the spinner now holds until the answer is in.
+            // _canlock answered; the skeleton now holds until the answer is in.
             const canLock$ = new Subject<DotContentletCanLock>();
             spectator.inject(DotContentletService, true).canLock.mockReturnValue(canLock$);
             patchState(unprotected(store), {
@@ -1694,7 +1713,7 @@ describe.each([
             // The dialog's first save patches the saved contentlet straight to LOADED (no
             // reload, no overlay): the brand-new content had no inode to check, so canLock is
             // still null and only now gets checked. The editor on screen must stay mounted —
-            // dropping to the first-load spinner remounts the sidebar on its first tab.
+            // dropping to the first-load skeleton remounts the sidebar on its first tab.
             const canLock$ = new Subject<DotContentletCanLock>();
             spectator.inject(DotContentletService, true).canLock.mockReturnValue(canLock$);
             patchState(unprotected(store), {
@@ -1722,7 +1741,7 @@ describe.each([
         it('should keep the form mounted under the reload overlay while the permission re-settles (#38724)', () => {
             // After a save in the dialog (or an in-place reload) the content re-initialises and
             // forgets canLock. The previous form must stay under the overlay until the answer is
-            // in — dropping to the first-load spinner unmounts the sidebar and resets its tab.
+            // in — dropping to the first-load skeleton unmounts the sidebar and resets its tab.
             const canLock$ = new Subject<DotContentletCanLock>();
             spectator.inject(DotContentletService, true).canLock.mockReturnValue(canLock$);
             loadContentlet();

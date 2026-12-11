@@ -88,6 +88,11 @@ export interface DotSidePanelConfig {
     /** Handlers for the content's outputs, by public name. */
     outputs?: Record<string, (value: never) => void>;
     /**
+     * What the panel shows while a lazily loaded content arrives, such as a skeleton shaped like
+     * the content, so the panel does not jump when it shows. A spinner when unset.
+     */
+    placeholder?: Type<unknown>;
+    /**
      * The opener's injector. The content resolves its dependencies through it, as if it were in the
      * opener's template, and the panel closes when the opener is destroyed.
      */
@@ -212,8 +217,8 @@ export class DotSidePanelService {
 
     /**
      * Opens a panel showing `component`. Pass a promise, such as a dynamic `import()`, to keep the
-     * content out of the opener's bundle: the panel opens at once and shows a spinner until it
-     * loads. If it fails to load, a toast says so and the panel closes.
+     * content out of the opener's bundle: the panel opens at once and shows a spinner, or the
+     * config's `placeholder`, until it loads. If it fails to load, a toast says so and the panel closes.
      *
      * @param component the content, or a promise of it
      * @param config the heading, the content's inputs and outputs, and the opener's injector

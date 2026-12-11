@@ -43,7 +43,7 @@
         data-testId="table"
         scrollHeight="flex"
         (focusin)="onRowFocus($event)"
-        [currentPageReportTemplate]="`${('Page' | dm)} {currentPage}`"
+        [currentPageReportTemplate]="('Page' | dm) + ' ' + $currentPageToken()"
         [pt]="$ptConfig()">
         <ng-template #header>
             <tr data-testId="header-row">
@@ -242,7 +242,10 @@
                                  rest is unreachable. -->
                                 <span
                                     data-testId="item-title-text"
-                                    class="block cursor-pointer truncate"
+                                    class="block cursor-pointer"
+                                    [class.truncate]="!$wrapLabels()"
+                                    [class.line-clamp-2]="$wrapLabels()"
+                                    [class.wrap-anywhere]="$wrapLabels()"
                                     [title]="isFolder ? item.name : item.title"
                                     (click)="onTitleClick($event, item)">
                                     {{ isFolder ? item.name : item.title }}
@@ -308,7 +311,8 @@
                                     class="whitespace-nowrap"
                                     severity="info"
                                     [value]="
-                                        item.languageId | dotLocaleTag: state.languagesMap()
+                                        item.languageId
+                                            | dotLocaleTag: state.languagesMap() : $localeFormat()
                                     " />
                             }
                         </td>
@@ -396,8 +400,21 @@
                         @let editedBy =
                             (isFolder ? item.owner : item.modUserName) ??
                             ('content-drive.list-view.edited-by.unknown' | dm);
-                        <td class="truncate" [title]="editedBy" data-testId="item-mod-user-name">
-                            {{ editedBy }}
+                        <td
+                            [class.truncate]="!$wrapLabels()"
+                            [title]="editedBy"
+                            data-testId="item-mod-user-name">
+                            <!-- `line-clamp` sets `display: -webkit-box`, which would stop the cell
+                             being a table cell, so the wrapped variant clamps an inner element. -->
+                            @if ($wrapLabels()) {
+                                <span
+                                    class="line-clamp-2 wrap-anywhere"
+                                    data-testId="item-mod-user-name-text">
+                                    {{ editedBy }}
+                                </span>
+                            } @else {
+                                {{ editedBy }}
+                            }
                         </td>
                     }
                     @if ($visibleColumnSet().has('modDate')) {
@@ -558,7 +575,7 @@
                 [showFirstLastIcon]="false"
                 [showPageLinks]="false"
                 [showCurrentPageReport]="true"
-                [currentPageReportTemplate]="('Page' | dm) + ' {currentPage}'"
+                [currentPageReportTemplate]="('Page' | dm) + ' ' + $currentPageToken()"
                 [pt]="$paginatorPt()"
                 dropdownAppendTo="body"
                 data-testid="grid-paginator"

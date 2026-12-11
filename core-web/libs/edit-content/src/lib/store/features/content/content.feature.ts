@@ -27,6 +27,7 @@ import {
 import { EDIT_CONTENT_NAVIGATION_OVERRIDE } from '../../../models/edit-content-navigation-override';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
+import { contentHeading } from '../../../utils/content-heading.util';
 import { resolveSidebarOpen, transformFormDataFn } from '../../../utils/functions.util';
 import {
     getContentletStateFromStatus,
@@ -394,7 +395,12 @@ export function withContent() {
                                         const initialContentletState =
                                             getContentletStateFromStatus(workflowStatus);
 
-                                        const titleString = `${contentlet.title}`;
+                                        // Content with no title of its own is headed by its
+                                        // type's name, not the identifier dotCMS titles it with.
+                                        const titleString = contentHeading(
+                                            contentlet,
+                                            contentType.name
+                                        );
 
                                         // The host decides whether these apply: the full-screen
                                         // host updates the title/breadcrumb, the dialog host

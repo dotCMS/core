@@ -28,6 +28,7 @@ export class AssetPickerDialog {
     readonly rows: Locator;
     readonly cancelButton: Locator;
     readonly confirmButton: Locator;
+    readonly selectionRequired: Locator;
 
     constructor(private page: Page) {
         this.root = page.getByTestId('asset-picker');
@@ -51,6 +52,7 @@ export class AssetPickerDialog {
         this.rows = this.list.getByTestId('item-row');
         this.cancelButton = this.root.getByTestId('asset-picker-cancel');
         this.confirmButton = this.root.getByTestId('asset-picker-confirm');
+        this.selectionRequired = this.root.getByTestId('asset-picker-selection-required');
     }
 
     async waitForVisible(): Promise<void> {
@@ -107,8 +109,20 @@ export class AssetPickerDialog {
         await expect(this.confirmButton.getByRole('button')).toBeEnabled();
     }
 
-    async expectConfirmDisabled(): Promise<void> {
-        await expect(this.confirmButton.getByRole('button')).toBeDisabled();
+    /**
+     * Confirm stays enabled with nothing selected; clicking it keeps the picker open and says a
+     * selection is needed, in the footer.
+     */
+    async expectConfirmRequiresSelection(): Promise<void> {
+        await this.expectConfirmEnabled();
+        await this.confirm();
+        await expect(this.selectionRequired).toBeVisible();
+        await expect(this.root).toBeVisible();
+    }
+
+    /** The "select a file" error clears as soon as a row is selected. */
+    async expectNoSelectionRequired(): Promise<void> {
+        await expect(this.selectionRequired).toBeHidden();
     }
 
     async confirm(): Promise<void> {

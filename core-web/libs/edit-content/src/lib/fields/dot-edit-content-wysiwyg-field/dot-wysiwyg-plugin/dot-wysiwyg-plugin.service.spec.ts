@@ -6,6 +6,7 @@ import { expect, vi } from 'vitest';
 import { signal } from '@angular/core';
 
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { ZIndexUtils } from 'primeng/utils';
 
 import {
     DotMessageService,
@@ -399,7 +400,7 @@ describe('DotWysiwygPluginService', () => {
             expect(options.file_picker_callback).toEqual(expect.any(Function));
         });
 
-        it('should open the picker in image mode from the image dialog, above TinyMCE', () => {
+        it('should open the picker in image mode from the image dialog', () => {
             const spyDialog = vi
                 .spyOn(dialogService, 'open')
                 .mockReturnValue({ onClose: of(undefined) } as DynamicDialogRef);
@@ -409,8 +410,6 @@ describe('DotWysiwygPluginService', () => {
             expect(spyDialog).toHaveBeenCalledWith(
                 DotAssetPickerComponent,
                 expect.objectContaining({
-                    // TinyMCE's dialog layer is at 1300; anything lower opens behind it.
-                    baseZIndex: 1300,
                     data: expect.objectContaining({
                         site: SITE,
                         mimeTypes: ['image/*'],
@@ -429,7 +428,6 @@ describe('DotWysiwygPluginService', () => {
             browse('file');
 
             const config = spyDialog.mock.calls[0][1];
-            expect(config.baseZIndex).toBe(1300);
             expect(config.data).toEqual(
                 expect.objectContaining({ site: SITE, title: 'dot.asset.picker.header.file' })
             );
@@ -437,6 +435,105 @@ describe('DotWysiwygPluginService', () => {
             expect((config.data as { mimeTypes?: string[] }).mimeTypes ?? []).not.toContain(
                 'image/*'
             );
+        });
+
+        /**
+         * TinyMCE's dialog layer (`.tox-tinymce-aux`) sits at z-index 1300, outside PrimeNG's z-index
+         * stack. PrimeNG stacks a modal on top of the last one it opened (`ZIndexUtils`), ignoring
+         * `baseZIndex` whenever another modal is already open — and in the side panel one always
+         * is: the panel's own modal drawer, at 1102. The picker then opened at 1104, behind the
+         * link dialog that asked for it, and nothing in it could be picked.
+         */
+        describe('layering above the TinyMCE dialog', () => {
+            const TINYMCE_DIALOG_Z_INDEX = 1300;
+            const PRIMENG_MODAL_Z_INDEX = 1100;
+
+            /** z-indexes this test pushed onto PrimeNG's shared stack, reverted after each test. */
+            let pushed: number[];
+            let pickerZIndex: number | undefined;
+            let onClose: Subject<DotCMSContentlet | undefined>;
+
+            /** What a modal PrimeNG `Dialog` does on show (`moveOnTop` with `autoZIndex`). */
+            const openModal = (baseZIndex = 0) => {
+                const zIndex = ZIndexUtils.generateZIndex(
+                    'modal',
+                    baseZIndex + PRIMENG_MODAL_Z_INDEX
+                );
+                pushed.push(zIndex);
+
+                return zIndex;
+            };
+
+            beforeEach(() => {
+                pushed = [];
+                pickerZIndex = undefined;
+                onClose = new Subject<DotCMSContentlet | undefined>();
+                vi.spyOn(dialogService, 'open').mockImplementation((_component, config) => {
+                    const zIndex = openModal(config.baseZIndex);
+                    pickerZIndex = zIndex;
+                    // A closing dialog drops its own z-index, as PrimeNG's does on hide.
+                    onClose.subscribe(() => ZIndexUtils.revertZIndex(zIndex));
+
+                    return {
+                        onClose: onClose.asObservable(),
+                        close: vi.fn(() => onClose.next(undefined))
+                    } as unknown as DynamicDialogRef;
+                });
+            });
+
+            afterEach(() => {
+                vi.useRealTimers();
+                pushed.forEach((zIndex) => ZIndexUtils.revertZIndex(zIndex));
+            });
+
+            it.each(['file', 'image'] as const)(
+                'should open the %s picker above the TinyMCE dialog when the editor sits in a modal side panel',
+                (filetype) => {
+                    openModal(); // The side panel's modal drawer.
+
+                    browse(filetype);
+
+                    expect(pickerZIndex).toBeGreaterThan(TINYMCE_DIALOG_Z_INDEX);
+                }
+            );
+
+            it('should open the picker above the TinyMCE dialog on the full-page editor', () => {
+                browse('file');
+
+                expect(pickerZIndex).toBeGreaterThan(TINYMCE_DIALOG_Z_INDEX);
+            });
+
+            it('should give the layer back once the picker closes', () => {
+                const drawer = openModal();
+
+                browse('file');
+                onClose.next(undefined);
+
+                expect(ZIndexUtils.getCurrent()).toBe(drawer);
+            });
+
+            it('should give the layer back when the field is destroyed with the picker open', () => {
+                const drawer = openModal();
+
+                browse('file');
+                spectator.service.ngOnDestroy();
+
+                expect(ZIndexUtils.getCurrent()).toBe(drawer);
+            });
+
+            it('should give the layer back when the picker fails to open', () => {
+                vi.useFakeTimers();
+                const drawer = openModal();
+                vi.spyOn(dialogService, 'open').mockImplementation(() => {
+                    throw new Error('picker failed to open');
+                });
+
+                browse('file');
+
+                expect(ZIndexUtils.getCurrent()).toBe(drawer);
+                // The error is rethrown on purpose; RxJS reports it on a timer.
+                expect(() => vi.runAllTimers()).toThrow('picker failed to open');
+            });
         });
 
         it('should hand the image URL and alt text back to the dialog instead of inserting', () => {

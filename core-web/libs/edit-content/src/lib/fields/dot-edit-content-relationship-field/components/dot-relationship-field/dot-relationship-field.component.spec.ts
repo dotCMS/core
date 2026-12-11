@@ -34,7 +34,7 @@ import { TableColumn } from '../../models/relationship.models';
 import { RelationshipFieldService } from '../../store/relationship-field.service';
 import { RelationshipFieldStore } from '../../store/relationship-field.store';
 
-// Renders as "English (en)" via LanguagePipe, matching the chip-text assertions.
+// Renders as "English (en-us)" via LanguagePipe, the same label the Add Relationships picker shows.
 const ENGLISH_LANGUAGE = createFakeLanguage({
     id: 1,
     language: 'English',
@@ -311,6 +311,11 @@ describe('DotRelationshipFieldComponent', () => {
             const localeTag = spectator.query(byTestId('relationship-locale-tag'));
             expect(localeTag).toBeTruthy();
             expect(localeTag.textContent).toContain('English');
+        });
+
+        it('should label the locale with its name and full ISO code, as the picker does', () => {
+            const localeTag = spectator.query(byTestId('relationship-locale-tag'));
+            expect(localeTag?.textContent?.trim()).toBe('English (en-us)');
         });
     });
 
