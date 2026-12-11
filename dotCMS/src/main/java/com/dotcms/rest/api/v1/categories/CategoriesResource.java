@@ -906,20 +906,11 @@ public class CategoriesResource {
                 output.print("\"name\",\"key\",\"variable\",\"sort\"");
                 output.print("\r\n");
 
-                for (Category category : categories) {
-                    String catName = category.getCategoryName();
-                    String catKey = category.getKey();
-                    String catVar = category.getCategoryVelocityVarName();
-                    String catSort = Integer.toString(category.getSortOrder());
-                    catName = catName == null ? "" : catName;
-                    catKey = catKey == null ? "" : catKey;
-                    catVar = catVar == null ? "" : catVar;
-
-                    catName = "\"" + catName + "\"";
-                    catKey = "\"" + catKey + "\"";
-                    catVar = "\"" + catVar + "\"";
-
-                    output.print(catName + "," + catKey + "," + catVar + "," + catSort);
+                for (final Category category : categories) {
+                    output.print(CategoryCsvCells.toCell(category.getCategoryName()) + ","
+                            + CategoryCsvCells.toCell(category.getKey()) + ","
+                            + CategoryCsvCells.toCell(category.getCategoryVelocityVarName()) + ","
+                            + category.getSortOrder());
                     output.print("\r\n");
                 }
 
