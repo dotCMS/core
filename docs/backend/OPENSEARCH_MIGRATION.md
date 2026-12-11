@@ -167,10 +167,10 @@ Two conditions are required for the fallback to fire, and both took work:
 | Situation | Behaviour | Why |
 |---|---|---|
 | Phase 3 read failure | Propagates | ES is decommissioned; a silent fallback would report data that is genuinely absent |
-| Failure mid-scroll | Propagates | An OS scroll id is meaningless to ES, so a half-drained scroll cannot be resumed on the other engine. `createScrollQuery` is routed for provider selection only |
-| OS answers successfully with stale or incomplete data | No fallback | Indistinguishable from a query that legitimately matches nothing; falling back on every empty result would double the load of most searches |
+| Failure mid-scroll | Propagates | `createScrollQuery` routes the initial search. Later batches stay with that provider because a cursor cannot be resumed on another engine |
+| OS returns stale data without reporting a failure | No fallback | An empty result is not itself a failure; falling back on every empty result would double the load of most searches |
 | A repeated identical query during an outage | Served from the query cache | The cached value is a real earlier result, so serving it is correct — but it makes an outage invisible when reproducing by hand. Vary `offset` per call. The error *sentinel* is never cached on the Phase 2 path, so a poisoned entry cannot outlive the outage |
-| Any phase, read failure reaching the legacy layer | Empty `200` | `ContentUtils`' `catch (Throwable)` and `ContentHelper`'s `resultsSize = 0` overwrite predate the migration and affect pure-ES installs too. Tracked separately; this is why the outage was silent rather than loud |
+| Any phase, read failure reaching legacy content pulls | Empty `200` | The legacy `ContentUtils.pull` and `ContentHelper` paths can swallow errors. `$dotcontent.scroll` instead fails the render if a batch cannot be read |
 - The ERROR log makes the OS failure visible for operators
 - In Phase 3 there is no fallback — ES is decommissioned and OS failures propagate normally
 

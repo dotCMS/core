@@ -4,7 +4,10 @@ import com.dotcms.contenttype.model.field.Field;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.rendering.velocity.services.PageRenderUtil;
 import com.dotcms.rendering.velocity.viewtools.content.util.ContentUtils;
+import com.dotcms.rendering.velocity.viewtools.exception.DotToolException;
+import com.dotcms.util.TimeMachineUtil;
 import com.dotcms.visitor.domain.Visitor;
+import com.google.common.collect.Iterators;
 import com.dotcms.visitor.domain.Visitor.AccruedTag;
 import com.dotcms.featureflag.FeatureFlagName;
 import com.dotmarketing.beans.Host;
@@ -33,6 +36,7 @@ import com.liferay.portal.model.User;
 import com.liferay.util.StringPool;
 import io.vavr.control.Try;
 import java.io.StringWriter;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -55,6 +59,9 @@ import org.apache.velocity.tools.view.tools.ViewTool;
  * @since 1.9.3
  */
 public class ContentTool implements ViewTool {
+
+    private static final int MAX_SCROLL_BATCH = 1_000;
+    private static final String DEFAULT_SCROLL_SORT = "moddate desc";
 
 	private UserWebAPI userAPI;
 
@@ -350,7 +357,33 @@ public class ContentTool implements ViewTool {
 	public PaginatedArrayList<ContentMap> pullPagenated(String query, int limit, int offset, String sort){
 		return pull(query, offset, limit, sort);
 	}
-	
+
+    /**
+     * Iterates matching content once, fetching up to {@code batchSize} hits at a time.
+     * The current render closes the search, including when a loop exits early.
+     *
+     * @param query Lucene query with the usual Velocity content defaults
+     * @param batchSize number of hits per batch, from 1 to 1,000
+     * @param sort search order, or blank for {@code moddate desc}
+     * @return content items in search order for use in {@code #foreach}
+     * @throws DotToolException if the batch size is invalid, Time Machine is active, or the search fails
+     */
+    public Iterator<ContentMap> scroll(final String query, final int batchSize, final String sort) {
+        if (batchSize < 1 || batchSize > MAX_SCROLL_BATCH) {
+            throw new DotToolException("Content scroll batch size must be between 1 and " + MAX_SCROLL_BATCH);
+        }
+        if (tmDate != null || TimeMachineUtil.isRunning()) {
+            throw new DotToolException("Content scroll does not support Time Machine renders");
+        }
+
+        final String searchQuery = ContentUtils.addDefaultsToQuery(query, EDIT_OR_PREVIEW_MODE, req);
+        final String searchSort = sort == null || sort.isBlank() ? DEFAULT_SCROLL_SORT : sort;
+        final Iterator<Contentlet> content = ContentUtils.scroll(searchQuery, batchSize, searchSort,
+                user, PageMode.get().respectAnonPerms);
+        return Iterators.transform(content,
+                item -> new ContentMap(item, user, EDIT_OR_PREVIEW_MODE, currentHost, context));
+    }
+
 	/**
 	 * Works just similar to the pullPagenated. Will return a ContentMap object which can be used on dotCMS front end. 
 	 * This method is better then the old #pullcontent macro because it doesn't have to 
