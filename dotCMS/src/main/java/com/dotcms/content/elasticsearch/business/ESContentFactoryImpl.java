@@ -1763,13 +1763,8 @@ public class ESContentFactoryImpl implements ContentletFactory {
     public IndexContentletScroll createScrollQuery(final String luceneQuery, final User user,
                                                   final boolean respectFrontendRoles, final int batchSize,
                                                   final String sortBy) {
-       // Routed for provider selection only: the fallback here can never fire, and that is
-       // correct rather than an oversight. Both provider implementations just construct a
-       // cursor -- no I/O, nothing to throw -- and the requests happen later, inside that
-       // cursor, outside the router. A mid-scroll fallback is impossible in principle anyway:
-       // an OpenSearch scroll id is meaningless to Elasticsearch, so a half-drained scroll
-       // cannot be resumed on the other engine. Residual gap: a consumer already iterating a
-       // scroll when OpenSearch dies still fails (issue #37413, AC-002 documented exclusion).
+       // Routing covers opening the cursor, which fetches its first batch. Subsequent reads
+       // stay with that provider: a cursor ID cannot be resumed on another engine.
        return indexRouter.read("createScrollQuery", impl -> impl.createScrollQuery(
                luceneQuery, user, respectFrontendRoles, batchSize, sortBy));
     }
