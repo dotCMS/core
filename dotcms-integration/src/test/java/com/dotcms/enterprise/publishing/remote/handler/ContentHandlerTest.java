@@ -23,7 +23,6 @@ import com.dotcms.datagen.FilterDescriptorDataGen;
 import com.dotcms.datagen.LanguageDataGen;
 import com.dotcms.datagen.TestDataUtils;
 import com.dotcms.datagen.VariantDataGen;
-import com.dotcms.variant.VariantAPI;
 import com.dotcms.variant.model.Variant;
 import com.dotcms.datagen.WorkflowActionClassDataGen;
 import com.dotcms.datagen.WorkflowActionDataGen;
@@ -43,6 +42,7 @@ import com.dotmarketing.portlets.workflows.business.SystemWorkflowConstants;
 import com.dotmarketing.portlets.workflows.business.WorkflowAPI;
 import com.dotmarketing.portlets.workflows.business.WorkflowAPIOsgiService;
 import com.dotmarketing.portlets.workflows.model.WorkflowAction;
+import com.dotmarketing.portlets.workflows.model.WorkflowHistory;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClassParameter;
 import com.dotmarketing.portlets.workflows.model.WorkflowComment;
@@ -1231,10 +1231,20 @@ public class ContentHandlerTest {
      */
     private static void ingestWithFlag(final boolean flag, final Contentlet item, final boolean live,
             final boolean archived, final PushPublisherConfig.Operation operation) throws Exception {
+        ingestWithFlag(flag, item, live, archived, operation, null, null);
+    }
+
+    /**
+     * Same as above, but the bundle's version info carries the given working and live inodes when
+     * they are not {@code null}, as the sender sends them when the receiver's own versions differ.
+     */
+    private static void ingestWithFlag(final boolean flag, final Contentlet item, final boolean live,
+            final boolean archived, final PushPublisherConfig.Operation operation,
+            final String workingInode, final String liveInode) throws Exception {
         final File bundleFolder = newBundleFolder();
         final boolean previous = Config.getBooleanProperty(RECEIVER_WORKFLOW_FLAG, false);
         try {
-            writeStateBundle(bundleFolder, item, live, archived, operation);
+            writeStateBundle(bundleFolder, item, live, archived, operation, workingInode, liveInode);
             new File(bundleFolder, "assets").mkdirs();
             Config.setProperty(RECEIVER_WORKFLOW_FLAG, flag);
             handlerFor(bundleFolder).handle(bundleFolder);
@@ -1783,10 +1793,9 @@ public class ContentHandlerTest {
             assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
 
             final Contentlet liveVersion = freshOf(item);
-            final Contentlet draft = ContentletDataGen.createNewVersion(liveVersion,
-                    VariantAPI.DEFAULT_VARIANT, null);
-            // the receiver never saw the draft: put its working version back
-            APILocator.getVersionableAPI().setWorking(liveVersion);
+            // a newer draft the sender has and the receiver has never stored: an inode of its own
+            final Contentlet draft = new Contentlet(liveVersion);
+            draft.setInode(UUIDGenerator.generateUuid());
 
             ingestWithTask(draft, true, senderStep, draft.getInode(), liveVersion.getInode());
 
@@ -1794,6 +1803,81 @@ public class ContentHandlerTest {
         } finally {
             ContentTypeDataGen.remove(contentType);
         }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the content type uses the System Workflow, whose default
+     * Publish action saves a new version of the item on the receiver, and the same live version is
+     * delivered a second time (the bundle still carries the sender's inodes).
+     * Expected Result: The second delivery fires nothing: the receiver gains no version and no
+     * workflow history entry (AC-006).
+     */
+    @Test
+    public void TEST_FLAG_ON_REDELIVERY_ON_THE_SYSTEM_WORKFLOW_FIRES_NOTHING_AGAIN() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String sentInode = item.getInode();
+
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+            final int versionsAfterFirst = versionsOf(item);
+            final int historyAfterFirst = historySizeOf(item);
+            assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH,
+                    sentInode, sentInode);
+
+            assertTrue("The item must stay live", isLive(item));
+            assertEquals("No new version must be saved", versionsAfterFirst, versionsOf(item));
+            assertEquals("No action must fire", historyAfterFirst, historySizeOf(item));
+            assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the receiver holds an archived item that is not live, and the
+     * sender pushes it again no longer archived (still not live).
+     * Expected Result: Only the Unarchive action fires. The Unpublish action must not run: there is
+     * nothing live to unpublish.
+     */
+    @Test
+    public void TEST_FLAG_ON_UNARCHIVE_DOES_NOT_ALSO_RUN_THE_UNPUBLISH_ACTION() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            // a receiver item that has been through workflow, so the Archive action is offered
+            fire(item, SystemWorkflowConstants.WORKFLOW_PUBLISH_ACTION_ID);
+            fire(freshOf(item), SystemWorkflowConstants.WORKFLOW_UNPUBLISH_ACTION_ID);
+            fire(freshOf(item), SystemWorkflowConstants.WORKFLOW_ARCHIVE_ACTION_ID);
+            assertTrue("Precondition: archived", isArchived(item));
+
+            ingestWithFlag(true, freshOf(item), false, false, PushPublisherConfig.Operation.PUBLISH);
+
+            assertFalse("The item must no longer be archived", isArchived(item));
+            final WorkflowTask task = APILocator.getWorkflowAPI().findTaskByContentlet(freshOf(item));
+            final List<String> actions = APILocator.getWorkflowAPI().findWorkflowHistory(task).stream()
+                    .map(WorkflowHistory::getActionId).collect(Collectors.toList());
+            assertTrue("Unarchive must have run. Ran: " + actions,
+                    actions.contains(SystemWorkflowConstants.WORKFLOW_UNARCHIVE_ACTION_ID));
+            assertEquals("Unpublish must have run only before the push, by the setup",
+                    1L, actions.stream().filter(
+                            SystemWorkflowConstants.WORKFLOW_UNPUBLISH_ACTION_ID::equals).count());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * How many versions of the item the receiver holds.
+     */
+    private static int versionsOf(final Contentlet item) throws Exception {
+        return APILocator.getContentletAPI().findAllVersions(
+                APILocator.getIdentifierAPI().find(item.getIdentifier()), APILocator.systemUser(),
+                false).size();
     }
 
     /**
