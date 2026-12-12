@@ -1215,6 +1215,11 @@ public class ContentHandlerTest {
         return freshOf(item).isLive();
     }
 
+    private static String liveInodeOf(final Contentlet item) throws Exception {
+        return APILocator.getVersionableAPI().getContentletVersionInfo(item.getIdentifier(),
+                item.getLanguageId(), item.getVariantId()).orElseThrow().getLiveInode();
+    }
+
     private static boolean isArchived(final Contentlet item) throws Exception {
         return freshOf(item).isArchived();
     }
@@ -1823,6 +1828,7 @@ public class ContentHandlerTest {
             ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH);
             final int versionsAfterFirst = versionsOf(item);
             final int historyAfterFirst = historySizeOf(item);
+            final String liveInodeAfterFirst = liveInodeOf(item);
             assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
 
             ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH,
@@ -1832,6 +1838,49 @@ public class ContentHandlerTest {
             assertEquals("No new version must be saved", versionsAfterFirst, versionsOf(item));
             assertEquals("No action must fire", historyAfterFirst, historySizeOf(item));
             assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+            assertEquals("The live inode must stay the one the first delivery left",
+                    liveInodeAfterFirst, liveInodeOf(item));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, a delivery has already stored the sender's inodes, and the
+     * receiver has since published its own edit of the item. The sender pushes the original version
+     * again.
+     * Expected Result: The receiver's live title and inode stay. A redelivery must not point the
+     * live version back at the sender's inode.
+     */
+    @Test
+    public void TEST_FLAG_ON_REDELIVERY_KEEPS_A_VERSION_PUBLISHED_ON_THE_RECEIVER() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String sentInode = item.getInode();
+            final String originalTitle = item.getStringProperty("title");
+
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+
+            final Contentlet working = freshOf(item);
+            working.setStringProperty("title", "edited on receiver");
+            final Contentlet saved = APILocator.getContentletAPI().checkin(working,
+                    APILocator.systemUser(), false);
+            fire(saved, SystemWorkflowConstants.WORKFLOW_PUBLISH_ACTION_ID);
+            final String liveInodeAfterEdit = liveInodeOf(item);
+            assertEquals("edited on receiver", freshOf(item).getStringProperty("title"));
+            assertNotEquals("The edit must be its own version", sentInode, liveInodeAfterEdit);
+
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH,
+                    sentInode, sentInode);
+
+            final Contentlet after = freshOf(item);
+            assertEquals("The receiver's edit must stay live", "edited on receiver",
+                    after.getStringProperty("title"));
+            assertNotEquals(originalTitle, after.getStringProperty("title"));
+            assertEquals(liveInodeAfterEdit, liveInodeOf(item));
+            assertTrue("The item must stay live", after.isLive());
         } finally {
             ContentTypeDataGen.remove(contentType);
         }

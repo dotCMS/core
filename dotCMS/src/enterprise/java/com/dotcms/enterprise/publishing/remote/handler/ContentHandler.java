@@ -417,7 +417,9 @@ public class ContentHandler implements IHandler {
 	 * @param identifier the receiver's content identifier
 	 * @param languageId the receiver's language of the content
 	 * @param variantId  the content's variant
-	 * @return {@code true} if delivering this version again changes nothing on the receiver
+	 * @return {@code true} if delivering this version again changes nothing on the receiver. The caller
+	 * must then skip the check-in and the version-info save: a check-in sets the working inode, and
+	 * saving the bundle's version info points working and live back at the sender's inodes.
 	 */
 	private boolean isRedelivery(final ContentletVersionInfo info, final String identifier,
 			final long languageId, final String variantId) throws DotDataException {
@@ -600,12 +602,17 @@ public class ContentHandler implements IHandler {
 						if (this.useDefaultWorkflow && this.isRedelivery(wrapper.getInfo(), contentId,
 								languageId, content.getVariantId())) {
 							redeliveries.add(this.versionKeyOf(contentId, languageId, content.getVariantId()));
+							// check-in would set the working inode to the sender's, replacing a version the
+							// receiver has published since. Leave the stored item as it is.
+							Logger.debug(this, () -> "Content redelivery left unchanged: " + contentId
+									+ " , inode: " + contentInode + " , language: " + languageId);
+						} else {
+							// This operation (PUBLISH) publishes/un-publishes a Content that is NOT archived. The un-publishing
+							// is taken care of at the end of this handleContents() method
+							saveContent(content, folderOut, systemUser, wrapper, isHost,remoteLocalLanguages);
+							Logger.debug(this, () -> "Content saved: " + contentId
+									+ " , inode: " + contentInode + " , language: " + languageId);
 						}
-						// This operation (PUBLISH) publishes/un-publishes a Content that is NOT archived. The un-publishing
-						// is taken care of at the end of this handleContents() method
-						saveContent(content, folderOut, systemUser, wrapper, isHost,remoteLocalLanguages);
-						Logger.debug(this, () -> "Content saved: " + contentId
-								+ " , inode: " + contentInode + " , language: " + languageId);
 					} else if (wrapper.getOperation().equals(PushPublisherConfig.Operation.PUBLISH) && isPushedContentArchived) {
 						// This operation (PUBLISH) flags the pushed Content as Archived, WITHOUT deleting it
 						boolean localContentAlreadyExists = APILocator.getContentletAPI().isContentlet(content.getInode());
@@ -767,6 +774,9 @@ public class ContentHandler implements IHandler {
                                 content.getIdentifier(), info.getLang(), info.getVariant()))) {
                             implicitPublish = false;
                             this.markWorkflowFired(content);
+                            // saving the bundle's version info would point working and live at the
+                            // sender's inodes and drop the version the receiver holds live
+                            continue;
                         }
                     }
 
