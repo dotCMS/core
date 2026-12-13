@@ -11149,12 +11149,26 @@ paths:
       - Search Index
   /v1/esindex/cluster:
     get:
+      description: "Returns the cluster name and the stats of the master node (or\
+        \ the first node listed when none is flagged as master): name, master flag,\
+        \ host, transport address, index size and document count. Requires the CMS\
+        \ Administrator role and access to the Maintenance portlet."
       operationId: getClusterStats
       responses:
-        default:
+        "200":
           content:
-            application/json: {}
-          description: default response
+            application/json:
+              schema:
+                type: object
+                description: "ResponseEntityView whose entity holds clusterName, name,\
+                  \ master, host, address, size and count"
+          description: Cluster name and one node's stats
+        "401":
+          description: Unauthorized - not authenticated
+        "403":
+          description: Forbidden - not a CMS Administrator or no access to the Maintenance
+            portlet
+      summary: Get search cluster stats
       tags:
       - Search Index
   /v1/esindex/create/{params}:

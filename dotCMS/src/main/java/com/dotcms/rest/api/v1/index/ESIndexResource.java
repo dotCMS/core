@@ -150,6 +150,38 @@ public class ESIndexResource {
     }
     
     
+    /**
+     * Reports the name of the search cluster and the stats of one of its nodes: the master node,
+     * or the first node listed when none is flagged as master.
+     *
+     * <p>The response is one flat object ({@code clusterName}, {@code name}, {@code master},
+     * {@code host}, {@code address}, {@code size}, {@code count}). It used to write every node
+     * under those same keys, which failed with "Multiple entries with same key" on any cluster of
+     * two or more nodes (#38999); it now reports a single node so the shape stays unchanged.</p>
+     *
+     * @param request  the HTTP request
+     * @param response the HTTP response
+     * @return the cluster name and one node's stats, or only the cluster name when no node
+     *         reported stats
+     */
+    @Operation(
+            operationId = "getClusterStats",
+            summary = "Get search cluster stats",
+            description = "Returns the cluster name and the stats of the master node (or the first"
+                    + " node listed when none is flagged as master): name, master flag, host,"
+                    + " transport address, index size and document count. Requires the CMS"
+                    + " Administrator role and access to the Maintenance portlet."
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Cluster name and one node's stats",
+                    content = @Content(mediaType = "application/json",
+                            schema = @Schema(type = "object",
+                                    description = "ResponseEntityView whose entity holds clusterName,"
+                                            + " name, master, host, address, size and count"))),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - not authenticated"),
+            @ApiResponse(responseCode = "403", description = "Forbidden - not a CMS Administrator"
+                    + " or no access to the Maintenance portlet")
+    })
     @CloseDBIfOpened
     @GET
     @JSONP
@@ -160,21 +192,32 @@ public class ESIndexResource {
 
         auth(request, response);
 
-
         final ClusterStats clusterStats = APILocator.getESIndexAPI().getClusterStats();
 
-        Builder<String, Object> builder =
+        final Builder<String, Object> builder =
                         ImmutableMap.<String, Object>builder().put("clusterName", clusterStats.clusterName());
 
-        for (NodeStats stats : clusterStats.nodeStats()) {
+        reportedNode(clusterStats.nodeStats()).ifPresent(stats ->
             builder.put("name", stats.name())
                 .put("master", stats.master())
                 .put("host", stats.host())
                 .put("address", stats.transportAddress())
                 .put("size", stats.size())
-                .put("count", stats.docCount());
-        }
+                .put("count", stats.docCount()));
+
         return Response.ok(new ResponseEntityView<>(builder.build())).build();
+    }
+
+    /**
+     * Picks the node whose stats {@link #getClusterStats} reports: the master node, or the first
+     * node listed when none is flagged as master.
+     *
+     * @param nodes the stats of every node in the cluster
+     * @return the node to report, or empty when there are no nodes
+     */
+    private static Optional<NodeStats> reportedNode(final List<NodeStats> nodes) {
+        return nodes.stream().filter(NodeStats::master).findFirst()
+                .or(() -> nodes.stream().findFirst());
     }
     
     /**
