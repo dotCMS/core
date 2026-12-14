@@ -51,12 +51,12 @@ public class ObservabilityFeatureTest {
     @Test
     public void testIsEnabled_WhenPropertyIsNotSet_ShouldBeOff() {
         mockConfig();
-        config.when(() -> Config.getBooleanProperty(anyString(), anyBoolean()))
+        config.when(() -> Config.getBooleanPropertyIgnoringSystemTable(anyString(), anyBoolean()))
                 .thenAnswer(invocation -> invocation.getArgument(1));
 
         assertFalse(ObservabilityFeature.isEnabled());
 
-        config.verify(() -> Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false));
+        config.verify(() -> Config.getBooleanPropertyIgnoringSystemTable(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false));
     }
 
     /**
@@ -66,7 +66,7 @@ public class ObservabilityFeatureTest {
     @Test
     public void testIsEnabled_WhenPropertyIsTrue_ShouldBeOn() {
         mockConfig();
-        config.when(() -> Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false))
+        config.when(() -> Config.getBooleanPropertyIgnoringSystemTable(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false))
                 .thenReturn(true);
 
         assertTrue(ObservabilityFeature.isEnabled());
@@ -79,13 +79,13 @@ public class ObservabilityFeatureTest {
     @Test
     public void testIsEnabled_WhenPropertyChangesLater_ShouldKeepTheFirstAnswer() {
         mockConfig();
-        config.when(() -> Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false))
+        config.when(() -> Config.getBooleanPropertyIgnoringSystemTable(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false))
                 .thenReturn(false, true);
 
         assertFalse(ObservabilityFeature.isEnabled());
         assertFalse(ObservabilityFeature.isEnabled());
 
-        config.verify(() -> Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false),
+        config.verify(() -> Config.getBooleanPropertyIgnoringSystemTable(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false),
                 times(1));
     }
 
@@ -96,7 +96,7 @@ public class ObservabilityFeatureTest {
     @Test
     public void testSetEnabledForTesting_ShouldOverrideUntilCleared() {
         mockConfig();
-        config.when(() -> Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false))
+        config.when(() -> Config.getBooleanPropertyIgnoringSystemTable(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false))
                 .thenReturn(false);
 
         ObservabilityFeature.setEnabledForTesting(true);
@@ -105,7 +105,7 @@ public class ObservabilityFeatureTest {
 
         ObservabilityFeature.setEnabledForTesting(null);
         assertFalse(ObservabilityFeature.isEnabled());
-        config.verify(() -> Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false),
+        config.verify(() -> Config.getBooleanPropertyIgnoringSystemTable(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false),
                 Mockito.times(1));
     }
 

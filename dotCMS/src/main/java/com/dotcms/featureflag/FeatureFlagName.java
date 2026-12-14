@@ -36,8 +36,11 @@ public interface FeatureFlagName {
      * {@code FEATURE_FLAG_OBSERVABILITY_PORTLET=false}), so an install that does not opt in is
      * unaffected by the feature.
      *
-     * <p>The value is read once, when first needed, and kept until the node restarts, so every
-     * check in the feature gives the same answer: changing the property needs a restart. Read it
+     * <p>Set it in {@code dotmarketing-config.properties} or with the
+     * {@code DOT_FEATURE_FLAG_OBSERVABILITY_PORTLET} environment variable. The system table is not
+     * consulted, so a value kept there has no effect. The value is read once, when first needed, and
+     * kept until the node restarts, so every check in the feature gives the same answer: changing
+     * the property needs a restart. Read it
      * through {@code com.dotcms.observability.ObservabilityFeature#isEnabled()}, never directly.
      *
      * <p>What stays regardless of this flag: the portlet's registration in {@code portlet.xml}

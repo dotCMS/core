@@ -5,13 +5,17 @@ import com.dotmarketing.util.Config;
 import com.google.common.annotations.VisibleForTesting;
 
 /**
- * Whether the Observability (Beta) portlet's backend is on. It is off by default and turned on by setting
- * {@link FeatureFlagName#FEATURE_FLAG_OBSERVABILITY_PORTLET} to {@code true}.
+ * Whether the Observability (Beta) portlet's backend is on. It is off by default. An operator turns it on by setting
+ * the {@code DOT_FEATURE_FLAG_OBSERVABILITY_PORTLET} environment variable, or
+ * {@link FeatureFlagName#FEATURE_FLAG_OBSERVABILITY_PORTLET}, to {@code true} in
+ * {@code dotmarketing-config.properties}.
  *
- * <p>The property is read once, the first time anything asks, and the answer is kept until the node restarts, so
- * every check (an endpoint answering 404, a background task deciding whether to start) agrees for the life of the
- * JVM. Changing the property therefore takes effect at the next restart. Everything in the feature that needs to
- * know whether it is on must ask here rather than read the property itself.
+ * <p>The system table is not consulted, so a value kept there has no effect. It does not exist yet during the early
+ * part of start-up, and reading it would let callers that ask at different moments get different answers.
+ *
+ * <p>The value is read once, the first time anything asks, and the answer is fixed until the node restarts, so every
+ * check (an endpoint answering 404, a background task deciding whether to start) agrees for the life of the JVM.
+ * Everything in the feature that needs to know whether it is on must ask here rather than read the property itself.
  */
 public final class ObservabilityFeature {
 
@@ -22,17 +26,17 @@ public final class ObservabilityFeature {
     }
 
     /**
-     * Tells whether the Observability backend is on for this node. Reads the property on the first call and returns
-     * that answer from then on.
+     * Tells whether the Observability backend is on for this node. Reads the environment variable and the
+     * properties file, never the system table, on the first call and returns that answer from then on.
      *
-     * @return {@code true} only when {@code FEATURE_FLAG_OBSERVABILITY_PORTLET} was {@code true} when first read;
-     * {@code false} when it is unset
+     * @return {@code true} only when the flag was {@code true} in the environment or properties file when first
+     * read; {@code false} when it is unset
      */
     public static boolean isEnabled() {
         Boolean value = enabled;
         if (value == null) {
             // Racing first calls may each read the property, but they read the same value and store the same answer.
-            value = Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false);
+            value = Config.getBooleanPropertyIgnoringSystemTable(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false);
             enabled = value;
         }
         return value;
