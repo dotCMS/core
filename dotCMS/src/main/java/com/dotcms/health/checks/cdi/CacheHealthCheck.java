@@ -11,6 +11,7 @@ import com.dotmarketing.util.Logger;
 import javax.enterprise.context.ApplicationScoped;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * CDI-based health check for cache availability and performance.
@@ -134,25 +135,32 @@ public class CacheHealthCheck extends HealthCheckBase {
     }
 
     /**
-     * Writes, reads and removes one test entry in the given cache.
+     * Writes, reads and removes one test entry in the given cache. The entry is stored under the
+     * given key plus a suffix unique to this run, so runs that overlap (a scheduled run, a refresh
+     * request, a re-run) never read or remove each other's entry; the run removes its own entry
+     * even when the read fails.
      *
      * @param cache the cache to exercise
-     * @param testKey the key to use for testing
+     * @param testKey the key prefix to use for testing
      * @param testGroup the cache group to use
      * @return descriptive message about the cache status
      * @throws Exception if the value read back is not the one written
      */
     static String roundTrip(DotCacheAdministrator cache, String testKey, String testGroup) throws Exception {
+        String runKey = testKey + "-" + UUID.randomUUID();
         String testValue = "health-check-" + System.currentTimeMillis();
 
-        // Test write
-        cache.put(testKey, testValue, testGroup);
+        String cachedValue;
+        try {
+            // Test write
+            cache.put(runKey, testValue, testGroup);
 
-        // Test read
-        String cachedValue = (String) cache.get(testKey, testGroup);
-
-        // Test delete
-        cache.remove(testKey, testGroup);
+            // Test read
+            cachedValue = (String) cache.get(runKey, testGroup);
+        } finally {
+            // Test delete
+            cache.remove(runKey, testGroup);
+        }
 
         if (testValue.equals(cachedValue)) {
             return "Cache write/read/delete successful";
