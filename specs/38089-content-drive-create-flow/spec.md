@@ -288,7 +288,9 @@ opens on it.
   status, search scope or shared assets value that is not one Content Drive knows, and a field
   filter on a field the content type does not have. A filter left with no value MUST be dropped
   whole. A value that could not be checked (the server failed to answer for another reason) MUST
-  stay.
+  stay. The listing MUST NOT be searched with a value that is still being checked: the first search
+  waits for the checks, and a failed check MUST NOT hold it. Each content type MUST be asked about
+  once, and that one answer MUST serve every part of the toolbar that needs the type.
 
 **Toolbar: Create <type>**
 
