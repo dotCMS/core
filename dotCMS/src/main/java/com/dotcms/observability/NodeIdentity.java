@@ -14,8 +14,8 @@ import java.util.function.LongSupplier;
 /**
  * The identity of this node, as every observability answer names it: the server id and a readable name. Both are
  * read from the server registry the first time they are asked for and then held, so answering a request costs no
- * database call. When reading the registry fails, the server id stands in as the name and the registry is read
- * again on a later request, at most once a minute.
+ * database call. When reading the registry fails or finds no entry for this node, the server id stands in as the
+ * name and the registry is read again on a later request, at most once a minute.
  */
 public class NodeIdentity {
 
@@ -109,18 +109,22 @@ public class NodeIdentity {
     }
 
     /**
-     * Reads this node's registry entry.
+     * Reads this node's registry entry. A missing entry counts as a failed read, because the registry also answers
+     * with no entry when its database query fails.
      *
-     * @return the name, else the host, else the server id; empty when the read failed
+     * @return the name, else the host, else the server id; empty when the read failed or found no entry
      */
     private Optional<String> read() {
         final String id = serverId();
         try {
             final Server server = serverAPI.getServer(id);
-            if (server != null && UtilMethods.isSet(server.getName())) {
+            if (server == null) {
+                return Optional.empty();
+            }
+            if (UtilMethods.isSet(server.getName())) {
                 return Optional.of(server.getName());
             }
-            if (server != null && UtilMethods.isSet(server.getHost())) {
+            if (UtilMethods.isSet(server.getHost())) {
                 return Optional.of(server.getHost());
             }
             return Optional.of(id);
