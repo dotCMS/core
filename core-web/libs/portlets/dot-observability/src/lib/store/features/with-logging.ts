@@ -590,6 +590,40 @@ export function withLogging() {
                         )
                     )
                 ),
+                /**
+                 * Reads the change of the level notice again to see whether more nodes have confirmed
+                 * it. The answer goes to the notice, not to the dialogs' result, and is dropped when a
+                 * newer change has taken the notice's place meanwhile.
+                 */
+                recheckLevelNotice: rxMethod<string>(
+                    pipe(
+                        switchMap((changeId) =>
+                            service.getChange(changeId).pipe(
+                                tapResponse({
+                                    next: (change) => {
+                                        if (store.levelNotice()?.changeId === changeId) {
+                                            patchState(store, {
+                                                levelNotice: change,
+                                                levelNoticeErrorKey: null
+                                            });
+                                        }
+                                    },
+                                    error: (error: HttpErrorResponse) => {
+                                        reportUnauthorized(error);
+                                        if (store.levelNotice()?.changeId === changeId) {
+                                            const code = errorCode(error);
+                                            patchState(store, {
+                                                levelNoticeErrorKey: code
+                                                    ? `observability.error.${code}`
+                                                    : GENERIC_ERROR_KEY
+                                            });
+                                        }
+                                    }
+                                })
+                            )
+                        )
+                    )
+                ),
                 /** Forgets the last result, refusal and offer to extend, as when the dialog opens. */
                 clearLoggingResult(): void {
                     patchState(store, {
