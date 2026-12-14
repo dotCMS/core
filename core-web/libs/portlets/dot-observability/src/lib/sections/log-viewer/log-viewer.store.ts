@@ -165,7 +165,8 @@ export const LogViewerStore = signalStore(
                             entries: answer.entries,
                             hasOlder: answer.skipped > 0,
                             skipped: 0,
-                            missed: 0
+                            missed: 0,
+                            status: ComponentStatus.LOADED
                         });
 
                         return;
@@ -200,7 +201,8 @@ export const LogViewerStore = signalStore(
                         entries: dropped ? entries.slice(dropped) : entries,
                         hasOlder: store.hasOlder() || dropped > 0,
                         skipped: store.skipped() + answer.skipped,
-                        missed: store.missed() + answer.missed
+                        missed: store.missed() + answer.missed,
+                        status: ComponentStatus.LOADED
                     });
                 },
                 error: (error: HttpErrorResponse) => {
