@@ -156,6 +156,7 @@ describe('DotObservabilityLoggerTableComponent', () => {
                     source: 'PERSON',
                     changeId: 'c-lvl9'
                 }),
+                // The service has already turned the server's empty root name into ROOT.
                 createLoggerState({ name: 'ROOT', level: 'WARN', ownLevel: 'WARN' }),
                 createLoggerState({ name: 'com.dotcms.security', protected: true })
             ]);
@@ -224,6 +225,15 @@ describe('DotObservabilityLoggerTableComponent', () => {
                 'This logger writes the security, admin or activity lines and cannot be changed.'
             );
             expect(inRow('com.dotcms.rendering', 'logger-table-set-level')).not.toBeDisabled();
+        });
+
+        it('should open the level dialog for the root logger with ROOT and its confirmation', () => {
+            spectator.click(inRow('ROOT', 'logger-table-set-level') as HTMLElement);
+            spectator.detectChanges();
+
+            expect(spectator.query('[role="dialog"]', { root: true })).toContainText(
+                'Set the level of Root logger'
+            );
         });
 
         it('should give each level action an accessible name with the logger', () => {

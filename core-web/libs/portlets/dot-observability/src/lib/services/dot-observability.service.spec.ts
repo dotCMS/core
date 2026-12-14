@@ -297,6 +297,71 @@ describe('DotObservabilityService', () => {
         });
     });
 
+    describe('the root logger', () => {
+        // The server lists the root logger under the empty name; the portlet calls it ROOT.
+        it('should name the root logger ROOT in the logger list, also where it is inherited from', () => {
+            let received: { items: { name: string; inheritedFrom: string | null }[] } | undefined;
+
+            spectator.service.getLoggers('', 1).subscribe((page) => (received = page));
+            spectator
+                .expectOne(`${LOGGING_URL}/loggers?filter=&page=1&per_page=50`, HttpMethod.GET)
+                .flush({
+                    entity: [
+                        createLoggerState({ name: '', level: 'WARN', ownLevel: 'WARN' }),
+                        createLoggerState({
+                            name: 'com.dotcms.content',
+                            ownLevel: null,
+                            source: 'INHERITED',
+                            inheritedFrom: ''
+                        })
+                    ],
+                    pagination: { currentPage: 1, perPage: 50, totalEntries: 2 }
+                });
+
+            expect(received?.items.map((logger) => logger.name)).toEqual([
+                'ROOT',
+                'com.dotcms.content'
+            ]);
+            expect(received?.items[1].inheritedFrom).toBe('ROOT');
+        });
+
+        it('should name the root logger ROOT in a change the server answers a write with', () => {
+            let received: { names: string[] } | undefined;
+
+            spectator.service
+                .setLevel('ROOT', 'WARN', null)
+                .subscribe((change) => (received = change));
+            const req = spectator.expectOne(`${LOGGING_URL}/changes`, HttpMethod.POST);
+            req.flush({ entity: createLevelChange({ names: [''], level: 'WARN' }) });
+
+            expect(req.request.body.name).toBe('ROOT');
+            expect(received?.names).toEqual(['ROOT']);
+        });
+
+        it('should name the root logger ROOT in the active changes', () => {
+            let received: { changes: { names: string[] }[] } | undefined;
+
+            spectator.service.getActiveChanges().subscribe((active) => (received = active));
+            spectator.expectOne(`${LOGGING_URL}/changes/active`, HttpMethod.GET).flush({
+                entity: [createLevelChange({ names: ['', 'com.dotcms.auth'] })]
+            });
+
+            expect(received?.changes[0].names).toEqual(['ROOT', 'com.dotcms.auth']);
+        });
+
+        it('should name the root logger ROOT in the record of changes', () => {
+            let received: { items: { names: string[] }[] } | undefined;
+
+            spectator.service.getHistory(1).subscribe((page) => (received = page));
+            spectator.expectOne(`${LOGGING_URL}/history?page=1&per_page=50`, HttpMethod.GET).flush({
+                entity: [createChangeRecordEntry({ names: [''] })],
+                pagination: { currentPage: 1, perPage: 50, totalEntries: 1 }
+            });
+
+            expect(received?.items[0].names).toEqual(['ROOT']);
+        });
+    });
+
     describe('getAudit', () => {
         it('should GET /api/v1/observability/audit and unwrap the entity', () => {
             const entity = createAvailableAudit();
