@@ -148,6 +148,12 @@ export interface ObservabilityLoggingChange {
     confirmation: ObservabilityConfirmation | null;
 }
 
+/** What a level change answers: the change, and the notes the server sent with it for the person. */
+export interface ObservabilityLevelChangeResult {
+    change: ObservabilityLoggingChange;
+    messages: string[];
+}
+
 /** The active changes, with the server time the answer was built (null when it has none). */
 export interface ObservabilityActiveChanges {
     changes: ObservabilityLoggingChange[];

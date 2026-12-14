@@ -17,8 +17,8 @@
             data-testid="level-notice">
             <div class="flex min-w-64 flex-1 flex-col gap-1">
                 <p class="m-0">{{ notice.text }}</p>
-                @if (notice.untilRestart) {
-                    <p class="m-0">{{ 'observability.logging.level.until-restart-note' | dm }}</p>
+                @for (message of notice.messages; track $index) {
+                    <p class="m-0" data-testid="level-notice-note">{{ message }}</p>
                 }
                 @if (notice.confirmed) {
                     <p class="m-0">{{ notice.confirmed }}</p>

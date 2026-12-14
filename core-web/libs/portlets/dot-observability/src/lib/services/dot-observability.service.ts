@@ -12,6 +12,7 @@ import {
     ObservabilityAuditStream,
     ObservabilityChangeRecordEntry,
     ObservabilityHealth,
+    ObservabilityLevelChangeResult,
     ObservabilityLoggerState,
     ObservabilityLoggingChange,
     ObservabilityLogProfile,
@@ -155,22 +156,33 @@ export class DotObservabilityService {
     }
 
     /**
-     * Sets a logger's level for every node. A duration is sent only for a timed change; a level
-     * of INFO or less detailed has none and lasts until restart.
+     * Sets a logger's level for every node, and returns the change with the notes the server sent
+     * for the person (a protected logger left unchanged, a profile holding the logger, until
+     * restart). A duration is sent only for a timed change; a level of INFO or less detailed has
+     * none and lasts until restart.
      */
     setLevel(
         name: string,
         level: string,
         durationMinutes: number | null
-    ): Observable<ObservabilityLoggingChange> {
+    ): Observable<ObservabilityLevelChangeResult> {
         const body =
             durationMinutes === null
                 ? { type: 'LEVEL', name, level }
                 : { type: 'LEVEL', name, level, durationMinutes };
 
         return this.#http
-            .post<DotCMSResponse<ObservabilityLoggingChange>>(`${LOGGING_URL}/changes`, body)
-            .pipe(map((response) => namedRoot(response.entity)));
+            .post<
+                Omit<DotCMSResponse<ObservabilityLoggingChange>, 'messages'> & {
+                    messages?: { message: string }[];
+                }
+            >(`${LOGGING_URL}/changes`, body)
+            .pipe(
+                map((response) => ({
+                    change: namedRoot(response.entity),
+                    messages: (response.messages ?? []).map((note) => note.message)
+                }))
+            );
     }
 
     /** Reads one page of the record of changes of the last 30 days, newest first. */

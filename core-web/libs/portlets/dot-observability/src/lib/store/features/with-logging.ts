@@ -6,7 +6,7 @@ import { EMPTY, Observable, of, pipe, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 
-import { catchError, exhaustMap, finalize, mergeMap, switchMap } from 'rxjs/operators';
+import { catchError, exhaustMap, finalize, map, mergeMap, switchMap } from 'rxjs/operators';
 
 import { DotHttpErrorManagerService } from '@dotcms/data-access';
 import { ComponentStatus } from '@dotcms/dotcms-models';
@@ -69,6 +69,8 @@ export interface LoggingState {
     levelNotice: ObservabilityLoggingChange | null;
     /** Message key of a refused Undo from the level notice; other refusals show where they were made. */
     levelNoticeErrorKey: string | null;
+    /** The notes the server sent with the level change the notice shows; they stay through rechecks. */
+    levelNoticeMessages: string[];
     /** The change whose Undo from the level notice waits for an answer; kept apart from the dialogs' saving state. */
     levelUndoing: string | null;
     /** One page of the record of changes; INIT until it is first shown. */
@@ -106,6 +108,7 @@ const initialState: LoggingState = {
     loggersAnswers: 0,
     levelNotice: null,
     levelNoticeErrorKey: null,
+    levelNoticeMessages: [],
     levelUndoing: null,
     history: [],
     historyStatus: ComponentStatus.INIT,
@@ -409,15 +412,26 @@ export function withLogging() {
                 /** Sets a logger's level; the notice shows the change with its confirmations and Undo. */
                 setLevel: rxMethod<{ name: string; level: string; durationMinutes: number | null }>(
                     pipe(
-                        exhaustMap(({ name, level, durationMinutes }) =>
-                            write(service.setLevel(name, level, durationMinutes), (change) =>
-                                patchState(store, {
-                                    loggingActive: [...withoutChange(change.changeId), change],
-                                    levelNotice: change,
-                                    levelNoticeErrorKey: null
-                                })
-                            )
-                        )
+                        exhaustMap(({ name, level, durationMinutes }) => {
+                            let messages: string[] = [];
+
+                            return write(
+                                service.setLevel(name, level, durationMinutes).pipe(
+                                    map((result) => {
+                                        messages = result.messages;
+
+                                        return result.change;
+                                    })
+                                ),
+                                (change) =>
+                                    patchState(store, {
+                                        loggingActive: [...withoutChange(change.changeId), change],
+                                        levelNotice: change,
+                                        levelNoticeErrorKey: null,
+                                        levelNoticeMessages: messages
+                                    })
+                            );
+                        })
                     )
                 ),
                 /**
@@ -468,7 +482,11 @@ export function withLogging() {
                 ),
                 /** Takes the level-change notice away. */
                 dismissLevelNotice(): void {
-                    patchState(store, { levelNotice: null, levelNoticeErrorKey: null });
+                    patchState(store, {
+                        levelNotice: null,
+                        levelNoticeErrorKey: null,
+                        levelNoticeMessages: []
+                    });
                 },
                 /** Reads the profiles. Profiles already on screen stay there while they reload and if that fails. */
                 loadProfiles: rxMethod<void>(
