@@ -148,6 +148,61 @@ public class LoggingChangeFactoryIntegrationTest {
     public void endByTime_advancesTheVersion() throws Exception {
         final LoggingChangeFactory factory = CDIUtils.getBeanThrows(LoggingChangeFactory.class);
         final long version = factory.nextVersion();
+        final String id = expiredTimedChange(version);
+
+        assertTrue(factory.endByTime(id, myServer));
+
+        final LoggingChange ended = factory.find(id).orElseThrow();
+        assertEquals(ChangeStatus.ENDED_BY_TIME, ended.status());
+        assertTrue("version " + ended.version() + " after " + version, ended.version() > version);
+    }
+
+    /**
+     * Given: an ACTIVE change that lasts until restart, its version drawn from the sequence like every write's.
+     * When:  it is ended by restart.
+     * Then:  it is ENDED_BY_RESTART with a higher version, as for a change that ends by time, so a node's confirmation
+     *        of the earlier version no longer counts as having seen the end.
+     */
+    @Test
+    public void endByRestart_advancesTheVersion() throws Exception {
+        final LoggingChangeFactory factory = CDIUtils.getBeanThrows(LoggingChangeFactory.class);
+        final long version = factory.nextVersion();
+        final String id = untimedChange(version);
+
+        factory.endByRestart(id);
+
+        final LoggingChange ended = factory.find(id).orElseThrow();
+        assertEquals(ChangeStatus.ENDED_BY_RESTART, ended.status());
+        assertTrue("version " + ended.version() + " after " + version, ended.version() > version);
+    }
+
+    /**
+     * Given: an ACTIVE timed change whose end time has passed, and a factory with a recording audit sink.
+     * When:  it is ended by time.
+     * Then:  the sink receives the one ENDED_BY_TIME record entry, as it does for a turn-on, an extension and a
+     *        turn-off, and only once the end has committed.
+     */
+    @Test
+    public void endByTime_handsTheRecordEntryToTheAuditSink() throws Exception {
+        final List<LoggingChangeRecord> received = new ArrayList<>();
+        final List<ChangeStatus> statusWhenCalled = new ArrayList<>();
+        final LoggingChangeFactory factory = new LoggingChangeFactoryImpl(entry -> {
+            received.add(entry);
+            statusWhenCalled.add(CDIUtils.getBeanThrows(LoggingChangeFactory.class).find(entry.changeId())
+                    .map(LoggingChange::status).orElse(null));
+        });
+        final String id = expiredTimedChange(factory.nextVersion());
+
+        assertTrue(factory.endByTime(id, myServer));
+
+        assertEquals(1, received.size());
+        assertEquals(RecordAction.ENDED_BY_TIME, received.get(0).action());
+        assertEquals(id, received.get(0).changeId());
+        assertTrue("the entry has the id the table gave it", received.get(0).id() > 0);
+        assertEquals(List.of(ChangeStatus.ENDED_BY_TIME), statusWhenCalled);
+    }
+
+    private String expiredTimedChange(final long version) throws Exception {
         final String id = UUIDGenerator.generateUuid();
         changeIds.add(id);
         new DotConnect().setSQL("INSERT INTO logging_change (id, kind, logger_names, level, status, origin, created_by,"
@@ -157,12 +212,19 @@ public class LoggingChangeFactoryIntegrationTest {
                 .addParam(Timestamp.from(NOW.minus(Duration.ofMinutes(1)))).addParam(version)
                 .addParam(Timestamp.from(NOW.minus(Duration.ofMinutes(31)))).loadResult();
         DbConnectionFactory.commit();
+        return id;
+    }
 
-        assertTrue(factory.endByTime(id, myServer));
-
-        final LoggingChange ended = factory.find(id).orElseThrow();
-        assertEquals(ChangeStatus.ENDED_BY_TIME, ended.status());
-        assertTrue("version " + ended.version() + " after " + version, ended.version() > version);
+    private String untimedChange(final long version) throws Exception {
+        final String id = UUIDGenerator.generateUuid();
+        changeIds.add(id);
+        new DotConnect().setSQL("INSERT INTO logging_change (id, kind, logger_names, level, status, origin, created_by,"
+                        + " created_at, ends_at, sequence, version, modified_at)"
+                        + " VALUES (?, 'LEVEL', '[\"pkg\"]', 'WARN', 'ACTIVE', 'API', 'dotcms.org.1', ?, NULL, 1, ?, ?)")
+                .addParam(id).addParam(Timestamp.from(NOW.minus(Duration.ofMinutes(31)))).addParam(version)
+                .addParam(Timestamp.from(NOW.minus(Duration.ofMinutes(31)))).loadResult();
+        DbConnectionFactory.commit();
+        return id;
     }
 
     private String change(final String status, final Instant at) throws Exception {
