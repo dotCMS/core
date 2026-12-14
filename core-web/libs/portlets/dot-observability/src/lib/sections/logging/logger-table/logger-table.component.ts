@@ -221,7 +221,8 @@ export class DotObservabilityLoggerTableComponent {
             undone,
             untilRestart: !undone && change.endsAt === null,
             confirmed,
-            unconfirmed
+            unconfirmed,
+            canRecheck: !!confirmation && !confirmation.complete
         };
     });
 
