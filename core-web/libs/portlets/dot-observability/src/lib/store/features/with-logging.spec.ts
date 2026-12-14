@@ -1097,6 +1097,49 @@ describe('withLogging', () => {
             });
         }
 
+        it('should leave a newer notice alone when an earlier undo is answered after it', () => {
+            const answer = new Subject<ObservabilityLoggingChange>();
+            const newer = createLevelChange({
+                changeId: 'c-lvl2',
+                names: ['com.dotcms.rendering']
+            });
+            setUp({
+                getActiveChanges: firstReadOnly(),
+                setLevel: vi.fn().mockReturnValueOnce(of(timed)).mockReturnValue(of(newer)),
+                turnOffChange: vi.fn().mockReturnValue(answer)
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+            store.undoLevel('c-lvl1');
+            store.setLevel({ name: 'com.dotcms.rendering', level: 'WARN', durationMinutes: null });
+
+            answer.next(undone);
+
+            expect(store.levelNotice()).toEqual(newer);
+            expect(store.levelNoticeErrorKey()).toBeNull();
+            expect(store.loggingActive()).toEqual([newer]);
+        });
+
+        it('should keep the refusal of an earlier undo out of a newer notice', () => {
+            const answer = new Subject<ObservabilityLoggingChange>();
+            const newer = createLevelChange({
+                changeId: 'c-lvl2',
+                names: ['com.dotcms.rendering']
+            });
+            setUp({
+                getActiveChanges: firstReadOnly(),
+                setLevel: vi.fn().mockReturnValueOnce(of(timed)).mockReturnValue(of(newer)),
+                turnOffChange: vi.fn().mockReturnValue(answer)
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+            store.undoLevel('c-lvl1');
+            store.setLevel({ name: 'com.dotcms.rendering', level: 'WARN', durationMinutes: null });
+
+            answer.error(new HttpErrorResponse({ status: 500 }));
+
+            expect(store.levelNotice()).toEqual(newer);
+            expect(store.levelNoticeErrorKey()).toBeNull();
+        });
+
         it('should keep a refusal from the level dialog out of the notice', () => {
             setUp({
                 setLevel: vi
@@ -1270,6 +1313,48 @@ describe('withLogging', () => {
             recheck.next(partial);
 
             expect(store.levelNotice()).toEqual(undone);
+        });
+
+        it('should drop a recheck answer that arrives after the banner turned the change off', () => {
+            const recheck = new Subject<ObservabilityLoggingChange>();
+            const turnedOff = createLevelChange({
+                state: 'TURNED_OFF',
+                confirmation: createConfirmation({ changeId: 'c-lvl1' })
+            });
+            setUp({
+                getActiveChanges: firstReadOnly(),
+                setLevel: vi.fn().mockReturnValue(of(partial)),
+                getChange: vi.fn().mockReturnValue(recheck),
+                turnOffChange: vi.fn().mockReturnValue(of(turnedOff))
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+            store.recheckLevelNotice('c-lvl1');
+            store.turnOffChange('c-lvl1');
+
+            // The read was served before the turn-off took effect, so it still says ACTIVE.
+            recheck.next(partial);
+
+            expect(store.levelNotice()).toEqual(turnedOff);
+        });
+
+        it('should drop a recheck answer that arrives after a read showed the change had ended', () => {
+            const recheck = new Subject<ObservabilityLoggingChange>();
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValueOnce(of({ changes: [], generatedAt: NOW.toISOString() }))
+                    .mockReturnValueOnce(of({ changes: [partial], generatedAt: NOW.toISOString() }))
+                    .mockReturnValue(of({ changes: [], generatedAt: NOW.toISOString() })),
+                setLevel: vi.fn().mockReturnValue(of(partial)),
+                getChange: vi.fn().mockReturnValue(recheck)
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+            store.recheckLevelNotice('c-lvl1');
+            store.loadActiveChanges();
+
+            recheck.next(partial);
+
+            expect(store.levelNotice()?.state).not.toBe('ACTIVE');
         });
 
         it('should leave a newer notice alone when the answer is for an earlier change', () => {
@@ -1452,6 +1537,26 @@ describe('withLogging', () => {
 
             expect(store.levelNotice()?.changeId).toBe('c-lvl1');
             expect(store.levelNotice()?.state).not.toBe('ACTIVE');
+        });
+
+        it('should drop the confirmations of a notice whose change is no longer active', () => {
+            const level = createLevelChange({
+                confirmation: createConfirmation({ changeId: 'c-lvl1', complete: false })
+            });
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValueOnce(answer([]))
+                    .mockReturnValueOnce(answer([level]))
+                    .mockReturnValue(answer([])),
+                setLevel: vi.fn().mockReturnValue(of(level))
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+            expect(store.levelNotice()?.confirmation).not.toBeNull();
+
+            store.loadActiveChanges();
+
+            expect(store.levelNotice()?.confirmation).toBeNull();
         });
     });
 
