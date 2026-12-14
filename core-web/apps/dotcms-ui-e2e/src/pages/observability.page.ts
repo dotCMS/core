@@ -6,6 +6,8 @@ export type ObservabilitySection = 'overview' | 'health' | 'metrics' | 'logging'
 
 const OBSERVABILITY_API = '**/api/v1/observability/**';
 const HEALTH_API = '**/api/v1/observability/health';
+const CONFIG_API = '**/api/v1/configuration/config*';
+const FEATURE_FLAG = 'FEATURE_FLAG_OBSERVABILITY_PORTLET';
 
 /**
  * Page object for the Observability (Beta) portlet. Responses can be mocked so a spec controls
@@ -23,6 +25,10 @@ export class ObservabilityPage {
 
     tab(section: ObservabilitySection): Locator {
         return this.page.getByTestId(`observability-tab-${section}`);
+    }
+
+    get featureDisabled(): Locator {
+        return this.page.getByTestId('observability-feature-disabled');
     }
 
     get accessDenied(): Locator {
@@ -43,6 +49,26 @@ export class ObservabilityPage {
 
     get healthRows(): Locator {
         return this.page.getByTestId('health-check-row');
+    }
+
+    /**
+     * Makes the configuration endpoint report the Observability feature flag as off. The server
+     * the specs run against has it on, so this is how a spec reaches the turned-off notice. Any
+     * other key in the same request is passed through unchanged.
+     */
+    async mockFeatureOff(): Promise<void> {
+        await this.page.route(CONFIG_API, async (route) => {
+            const keys = new URL(route.request().url()).searchParams.get('keys') ?? '';
+            if (!keys.split(',').includes(FEATURE_FLAG)) {
+                return route.continue();
+            }
+            const response = await route.fetch();
+            const body = await response.json();
+            await route.fulfill({
+                response,
+                json: { ...body, entity: { ...body.entity, [FEATURE_FLAG]: 'false' } }
+            });
+        });
     }
 
     /** Answers `GET /api/v1/observability/health` with the given entity. */

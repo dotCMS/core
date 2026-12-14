@@ -109,6 +109,19 @@ public class ObservabilityResourceTest {
     }
 
     /**
+     * Given Scenario: the resource is built the way the server builds it, with no collaborators passed in, and the
+     * feature flag is off.
+     * Expected Result: the request answers 404; the health service and node identity are not looked up for it.
+     */
+    @Test
+    public void testGetHealth_WhenBuiltByTheServerAndFeatureIsOff_ShouldAnswerNotFound() {
+        ObservabilityFeature.setEnabledForTesting(false);
+
+        assertThrows(NotFoundException.class,
+                () -> new ObservabilityResource().getHealth(request, response));
+    }
+
+    /**
      * Given Scenario: the feature flag is off.
      * Expected Result: a re-run answers 404 and no check is run.
      */
