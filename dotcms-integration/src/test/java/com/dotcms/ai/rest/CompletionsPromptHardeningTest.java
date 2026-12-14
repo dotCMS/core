@@ -26,6 +26,7 @@ import com.dotcms.test.util.ApiTokenTestUtils;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotcms.util.network.IPUtils;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.util.json.JSONArray;
 import com.dotmarketing.util.json.JSONObject;
@@ -382,13 +383,35 @@ public class CompletionsPromptHardeningTest {
 
         try {
             final JSONObject result = complete(fixture.form().responseLengthTokens(MODEL_MAX_TOKENS - 200).build());
-            assertTrue("expected an error, got " + result, result.has("error"));
-        } catch (final Exception expected) {
-            // a failure raised out of the resource is also an error result for the caller
+            fail("expected an error, got " + result);
+        } catch (final DotRuntimeException expected) {
+            assertEquals("the question is too long for the model's token budget", expected.getMessage());
         }
 
         wireMockServer.verify(0, postRequestedFor(urlPathMatching(CHAT_PATH))
                 .withRequestBody(containing(fixture.id)));
+    }
+
+    /**
+     * Given content made of a few words that are each larger than the token budget
+     * When a user asks through REST summarize
+     * Then the words are dropped instead of sent over budget, the block is still closed and the
+     * question is whole (User Story 5, scenario 1)
+     */
+    @Test
+    public void test_summarize_fewHugeWordsOverBudget_areDropped_blockClosed() throws Exception {
+        final Fixture fixture = new Fixture();
+        final String huge = fixture.marker("huge") + "x".repeat(8000);
+        fixture.chunk(huge + " " + huge + " " + huge);
+        fixture.stubChat();
+
+        complete(fixture.form().responseLengthTokens(MODEL_MAX_TOKENS - 600).build());
+
+        final ChatRequest chat = lastChatRequest();
+        assertTrue(chat.user.contains(fixture.query));
+        assertEquals(1, count(chat.user, OPEN_MARKER));
+        assertEquals(1, count(chat.user, CLOSE_MARKER));
+        assertFalse("words over the budget should have been dropped", chat.user.contains(huge));
     }
 
     // ---------------------------------------------------------------------------------------------

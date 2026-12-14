@@ -217,6 +217,9 @@ public class CompletionsAPIImpl implements CompletionsAPI {
         // only the content is shortened to fit; the rendered prompt is never cut
         final int budget = resolvedModel.maxTokens - form.responseLengthTokens - countTokens(systemPrompt);
         final int templateTokens = countTokens(getTextPrompt(form.prompt, RetrievedContentPrompt.wrap("")));
+        if (budget - templateTokens <= 0) {
+            throw new DotRuntimeException("the question is too long for the model's token budget");
+        }
         final String fittedContent = reduceStringToTokenSize(content, budget - templateTokens);
         final String textPrompt = getTextPrompt(form.prompt, RetrievedContentPrompt.wrap(fittedContent));
 
@@ -332,11 +335,13 @@ public class CompletionsAPIImpl implements CompletionsAPI {
                 .orElseGet(() -> Math.max(1, testString.length() / 4));
     }
 
-    /***
-     * Reduce prompt to fit the maxTokenSize of the model
-     * @param incomingString the String to be reduced
-     * @param maxTokenSize the max token size
-     * @return the reduced string
+    /**
+     * Shortens text to fit the model's token limit by dropping words from the end, about a tenth
+     * of the remaining words at a time and always at least one, until it fits or no words are left.
+     *
+     * @param incomingString the text to shorten
+     * @param maxTokenSize   the most tokens the text may use; must be greater than 0
+     * @return the text unchanged when it already fits, otherwise its shortened beginning
      */
     private String reduceStringToTokenSize(final String incomingString, final int maxTokenSize) {
         if (maxTokenSize <= 0) {
@@ -352,12 +357,13 @@ public class CompletionsAPIImpl implements CompletionsAPI {
         String textToKeep = null;
         for (int i = 0; i < 10000; i++) {
             // decrease by 10%
-            int toRemove = Math.round(wordsToKeep.length * .1f);
+            // at least one word, or a text of four words or fewer would never shrink
+            int toRemove = Math.max(1, Math.round(wordsToKeep.length * .1f));
 
             wordsToKeep = ArrayUtils.subarray(wordsToKeep, 0, wordsToKeep.length - toRemove);
             textToKeep = String.join(" ", wordsToKeep);
             tokenCount = countTokens(textToKeep);
-            if (tokenCount < maxTokenSize) {
+            if (tokenCount < maxTokenSize || wordsToKeep.length == 0) {
                 break;
             }
         }
