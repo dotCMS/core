@@ -302,8 +302,9 @@ opens on it.
   offered base type is in the answer, and when only one is, since it would open the same list. Until the answer arrives, the
   menu MUST show that the base types are loading, and its other entries MUST be usable. If the
   answer leaves the menu with nothing to offer (for example while System Host is browsed, where
-  Folder is not offered), the menu MUST show a single disabled entry saying there is nothing the
-  user can create here.
+  Folder is not offered), the New button MUST be disabled, with a tooltip saying there is nothing
+  the user can create here. A menu already open when that answer arrives MUST show it as a single
+  disabled entry instead. When the location also refuses new items, its own reason wins.
 - **FR-013a**: When the answer leaves the New menu with exactly one entry the user can use (Folder
   alone, or on System Host a single base type), the button MUST read "New <that entry's label>"
   and run that entry on click instead of opening the menu. Until the answer arrives, after it
