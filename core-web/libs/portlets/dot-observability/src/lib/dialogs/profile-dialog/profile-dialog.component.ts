@@ -21,6 +21,7 @@ import { InputTextModule } from 'primeng/inputtext';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
+import { ComponentStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { ObservabilityLoggingChange } from '../../models/observability.models';
@@ -81,6 +82,10 @@ export class DotObservabilityProfileDialogComponent {
             }
         });
     }
+
+    protected readonly profilesFailed = computed(
+        () => this.store.loggingProfilesStatus() === ComponentStatus.ERROR
+    );
 
     protected readonly selectedProfile = computed(() =>
         this.store.loggingProfiles().find((profile) => profile.id === this.selectedProfileId())
