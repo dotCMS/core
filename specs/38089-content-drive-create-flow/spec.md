@@ -224,8 +224,9 @@ opens on it.
   once the filter's type data reloads.
 - The selected content type's name has not loaded yet: the button keeps "New" and opens the New
   menu until a name is known.
-- The address names a content type that does not exist: Content Drive drops it from the filter and
-  the address (FR-008c), and the button follows the types left.
+- The address names a filter value that does not exist (a content type, base type, language,
+  workflow scheme or field): Content Drive drops it from the filters and the address (FR-008c),
+  and the toolbar follows the filters left.
 - The address names a folder that does not exist on the site: Content Drive opens all of the site's
   content instead, says the folder was not found, and drops the folder from the address (FR-008b).
 - The single selected content type is a page type: its button creates a page, and saving opens the
@@ -281,9 +282,13 @@ opens on it.
   search error and its "Try again". It MUST show all of the site's content instead, tell the user
   the folder was not found, and take the folder out of the address, replacing the current browser
   history entry. Any other search failure MUST keep showing the search error.
-- **FR-008c**: When Content Drive opens with content types in its filter, any of them the server
-  says does not exist MUST be dropped from the filter and the address, replacing the current
-  browser history entry. A type the server could not check (any other failure) MUST stay.
+- **FR-008c**: When Content Drive opens from an address, every filter value in it that does not
+  exist MUST be dropped from the filters and the address, replacing the current browser history
+  entry: a content type the server says does not exist, a base type, language, workflow scheme,
+  status, search scope or shared assets value that is not one Content Drive knows, and a field
+  filter on a field the content type does not have. A filter left with no value MUST be dropped
+  whole. A value that could not be checked (the server failed to answer for another reason) MUST
+  stay.
 
 **Toolbar: Create <type>**
 
