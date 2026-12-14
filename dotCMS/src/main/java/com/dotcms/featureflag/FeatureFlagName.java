@@ -30,6 +30,23 @@ public interface FeatureFlagName {
     String FEATURE_FLAG_EXPERIMENTS_PORTLET = "FEATURE_FLAG_EXPERIMENTS_PORTLET";
 
     /**
+     * Turns on the backend of the Observability (Beta) portlet: its REST endpoints, which answer
+     * 404 Not Found while this is off, and the background work later parts of the feature start
+     * at boot. Off by default ({@code dotmarketing-config.properties} sets
+     * {@code FEATURE_FLAG_OBSERVABILITY_PORTLET=false}), so an install that does not opt in is
+     * unaffected by the feature.
+     *
+     * <p>The value is read once, when first needed, and kept until the node restarts, so every
+     * check in the feature gives the same answer: changing the property needs a restart. Read it
+     * through {@code com.dotcms.observability.ObservabilityFeature#isEnabled()}, never directly.
+     *
+     * <p>What stays regardless of this flag: the portlet's registration in {@code portlet.xml}
+     * (it is in no layout until an administrator adds it) and, when it is off, the portlet
+     * itself, which shows a notice naming this property instead of loading data.
+     */
+    String FEATURE_FLAG_OBSERVABILITY_PORTLET = "FEATURE_FLAG_OBSERVABILITY_PORTLET";
+
+    /**
      * Lets a template hand {@code $xslttool} a URL as the XML to transform, instead of a document
      * stored in dotCMS. Off by default: the tool is meant to transform content that already lives
      * in the instance, and the remote fetch is deprecated.

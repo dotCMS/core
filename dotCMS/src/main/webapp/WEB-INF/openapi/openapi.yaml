@@ -12411,6 +12411,9 @@ paths:
           description: The settings of every health check
         "401":
           description: "Not signed in, or not a CMS Administrator"
+        "404":
+          description: "The Observability feature is turned off (FEATURE_FLAG_OBSERVABILITY_PORTLET,\
+            \ off by default)"
       summary: Get the settings of every health check
       tags:
       - Health
@@ -14388,6 +14391,9 @@ paths:
           description: The node's health
         "401":
           description: "Not signed in, or not a CMS Administrator"
+        "404":
+          description: "The Observability feature is turned off (FEATURE_FLAG_OBSERVABILITY_PORTLET,\
+            \ off by default)"
       summary: Get this node's health
       tags:
       - Observability
@@ -14412,6 +14418,9 @@ paths:
           description: The node's health after the re-run
         "401":
           description: "Not signed in, or not a CMS Administrator"
+        "404":
+          description: "The Observability feature is turned off (FEATURE_FLAG_OBSERVABILITY_PORTLET,\
+            \ off by default)"
       summary: Run every health check of this node once
       tags:
       - Observability

@@ -104,7 +104,8 @@ public class ConfigurationResource implements Serializable {
             // libvips engine toggle: the new image editor reads it to gate AVIF output.
             FeatureFlagName.IMAGE_API_USE_LIBVIPS,
             FeatureFlagName.FEATURE_FLAG_DOTAI_CONFIG_UI,
-            FeatureFlagName.FEATURE_FLAG_EXPERIMENTS_PORTLET);
+            FeatureFlagName.FEATURE_FLAG_EXPERIMENTS_PORTLET,
+            FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET);
 
 	/**
 	 * Keys readable whatever {@code CONFIGURATION_WHITE_LIST} says, because a part of the UI
@@ -136,7 +137,9 @@ public class ConfigurationResource implements Serializable {
                             // UVE Experiments entry-point switch (#37005). Must be in BOTH
                             // sets: omitted here the key is silently dropped from the
                             // response and the frontend reads the switch as enabled.
-                            FeatureFlagName.FEATURE_FLAG_EXPERIMENTS_PORTLET }));
+                            FeatureFlagName.FEATURE_FLAG_EXPERIMENTS_PORTLET,
+                            // Observability portlet "turned off" notice. Must be in BOTH sets.
+                            FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET }));
 
 	/**
 	 * The keys the configuration endpoint may return: the configured whitelist plus

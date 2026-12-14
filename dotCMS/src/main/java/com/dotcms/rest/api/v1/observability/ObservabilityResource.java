@@ -1,6 +1,7 @@
 package com.dotcms.rest.api.v1.observability;
 
 import com.dotcms.observability.NodeIdentity;
+import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.observability.health.ObservabilityHealth;
 import com.dotcms.observability.health.ObservabilityHealthService;
 import com.dotcms.rest.WebResource;
@@ -23,6 +24,7 @@ import java.util.stream.Collectors;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.GET;
+import javax.ws.rs.NotFoundException;
 import javax.ws.rs.POST;
 import javax.ws.rs.Path;
 import javax.ws.rs.Produces;
@@ -33,7 +35,7 @@ import javax.ws.rs.core.MediaType;
  * Node health for the Observability portlet. Every endpoint requires the CMS Administrator role; an anonymous caller
  * and any other user, including one whose layout holds the portlet, get 401 and no node data (FR-001). Every answer
  * names the node that built it and when (FR-004). Reads use only what the node already holds and never run a check
- * (FR-014).
+ * (FR-014). While {@link ObservabilityFeature} is off, which is the default, every endpoint answers 404.
  */
 @Path("/v1/observability")
 @Tag(name = "Observability")
@@ -85,7 +87,9 @@ public class ObservabilityResource {
                     @ApiResponse(responseCode = "200", description = "The node's health",
                             content = @Content(mediaType = "application/json",
                                     schema = @Schema(implementation = ResponseEntityObservabilityHealthView.class))),
-                    @ApiResponse(responseCode = "401", description = "Not signed in, or not a CMS Administrator")
+                    @ApiResponse(responseCode = "401", description = "Not signed in, or not a CMS Administrator"),
+                    @ApiResponse(responseCode = "404", description = "The Observability feature is turned off "
+                            + "(FEATURE_FLAG_OBSERVABILITY_PORTLET, off by default)")
             }
     )
     @GET
@@ -128,7 +132,9 @@ public class ObservabilityResource {
                     @ApiResponse(responseCode = "200", description = "The node's health after the re-run",
                             content = @Content(mediaType = "application/json",
                                     schema = @Schema(implementation = ResponseEntityObservabilityHealthView.class))),
-                    @ApiResponse(responseCode = "401", description = "Not signed in, or not a CMS Administrator")
+                    @ApiResponse(responseCode = "401", description = "Not signed in, or not a CMS Administrator"),
+                    @ApiResponse(responseCode = "404", description = "The Observability feature is turned off "
+                            + "(FEATURE_FLAG_OBSERVABILITY_PORTLET, off by default)")
             }
     )
     @POST
@@ -166,7 +172,14 @@ public class ObservabilityResource {
         return Duration.ofMillis(longestCheckTimeoutMs).plus(RERUN_GRACE);
     }
 
+    /**
+     * Checks the caller is a CMS Administrator. Every endpoint of this resource starts here, so while the feature is
+     * off they all answer 404, before the caller is looked at, as if the endpoint did not exist.
+     */
     private User administrator(final HttpServletRequest request, final HttpServletResponse response) {
+        if (!ObservabilityFeature.isEnabled()) {
+            throw new NotFoundException();
+        }
         return new WebResource.InitBuilder(webResource)
                 .requestAndResponse(request, response)
                 .requiredBackendUser(true)
