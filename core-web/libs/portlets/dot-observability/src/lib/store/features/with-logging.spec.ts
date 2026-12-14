@@ -925,7 +925,9 @@ describe('withLogging', () => {
             setUp({
                 setLevel: vi
                     .fn()
-                    .mockReturnValue(of(applied(createLevelChange({ level: 'WARN', endsAt: null }))))
+                    .mockReturnValue(
+                        of(applied(createLevelChange({ level: 'WARN', endsAt: null })))
+                    )
             });
 
             store.setLevel({ name: 'com.dotcms.rendering', level: 'WARN', durationMinutes: null });
@@ -975,7 +977,10 @@ describe('withLogging', () => {
             const next = createLevelChange({ changeId: 'c-lvl2', names: ['com.dotcms.rendering'] });
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValueOnce(of(applied(timed))).mockReturnValue(of(applied(next)))
+                setLevel: vi
+                    .fn()
+                    .mockReturnValueOnce(of(applied(timed)))
+                    .mockReturnValue(of(applied(next)))
             });
 
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
@@ -997,12 +1002,16 @@ describe('withLogging', () => {
                 getActiveChanges: firstReadOnly(),
                 setLevel: vi
                     .fn()
-                    .mockReturnValue(of(applied(timed, ['The security loggers were left unchanged.'])))
+                    .mockReturnValue(
+                        of(applied(timed, ['The security loggers were left unchanged.']))
+                    )
             });
 
             store.setLevel({ name: '', level: 'WARN', durationMinutes: 15 });
 
-            expect(store.levelNoticeMessages()).toEqual(['The security loggers were left unchanged.']);
+            expect(store.levelNoticeMessages()).toEqual([
+                'The security loggers were left unchanged.'
+            ]);
 
             store.dismissLevelNotice();
 
@@ -1147,7 +1156,10 @@ describe('withLogging', () => {
             });
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValueOnce(of(applied(timed))).mockReturnValue(of(applied(newer))),
+                setLevel: vi
+                    .fn()
+                    .mockReturnValueOnce(of(applied(timed)))
+                    .mockReturnValue(of(applied(newer))),
                 turnOffChange: vi.fn().mockReturnValue(answer)
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
@@ -1169,7 +1181,10 @@ describe('withLogging', () => {
             });
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValueOnce(of(applied(timed))).mockReturnValue(of(applied(newer))),
+                setLevel: vi
+                    .fn()
+                    .mockReturnValueOnce(of(applied(timed)))
+                    .mockReturnValue(of(applied(newer))),
                 turnOffChange: vi.fn().mockReturnValue(answer)
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
@@ -1442,7 +1457,10 @@ describe('withLogging', () => {
             const newer = createLevelChange({ changeId: 'c-lvl2' });
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValueOnce(of(applied(partial))).mockReturnValue(of(applied(newer))),
+                setLevel: vi
+                    .fn()
+                    .mockReturnValueOnce(of(applied(partial)))
+                    .mockReturnValue(of(applied(newer))),
                 getChange: vi.fn().mockReturnValue(answer)
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
