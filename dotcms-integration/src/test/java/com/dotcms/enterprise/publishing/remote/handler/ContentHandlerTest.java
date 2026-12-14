@@ -86,6 +86,7 @@ import com.dotmarketing.tag.model.Tag;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.ConfigUtils;
+import com.dotmarketing.util.InodeUtils;
 import com.dotmarketing.util.UUIDGenerator;
 import org.apache.commons.lang3.tuple.Pair;
 import com.thoughtworks.xstream.XStream;
@@ -2168,11 +2169,13 @@ public class ContentHandlerTest {
 
             ingestPairWithFlag(item, true, draft, false, draft.getInode(), item.getInode());
 
-            assertTrue("The item must be live", isLive(item));
+            assertTrue("The item must have a live version", InodeUtils.isSet(versionInfoOf(item).getLiveInode()));
             final Contentlet liveVersion = APILocator.getContentletAPI().find(
                     versionInfoOf(item).getLiveInode(), APILocator.systemUser(), false);
             assertEquals("The live version must keep what the actionlet set", generated,
                     liveVersion.getStringProperty("title"));
+            assertEquals("The sender's newer draft must stay the working version", draft.getInode(),
+                    versionInfoOf(item).getWorkingInode());
         } finally {
             ContentTypeDataGen.remove(contentType);
             WorkflowDataGen.remove(scheme);

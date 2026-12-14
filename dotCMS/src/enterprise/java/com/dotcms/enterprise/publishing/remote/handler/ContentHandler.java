@@ -480,9 +480,34 @@ public class ContentHandler implements IHandler {
 		return true;
 	}
 
+	/**
+	 * Points the receiver's working version at the bundle's when the bundle has a draft apart from
+	 * its live version, leaving the live version as it is.
+	 *
+	 * @param info the version info in the bundle
+	 * @throws DotDataException an error occurred when interacting with the database
+	 */
+	private void restoreBundledWorkingInode(final ContentletVersionInfo info) throws DotDataException {
+		if (!InodeUtils.isSet(info.getWorkingInode()) || info.getWorkingInode().equals(info.getLiveInode())) {
+			return;
+		}
+		final Optional<ContentletVersionInfo> received = this.versionableAPI.getContentletVersionInfo(
+				info.getIdentifier(), info.getLang(), info.getVariant());
+		if (received.isPresent() && !info.getWorkingInode().equals(received.get().getWorkingInode())) {
+			received.get().setWorkingInode(info.getWorkingInode());
+			this.versionableAPI.saveContentletVersionInfo(received.get());
+		}
+	}
+
 	private boolean hasSameBinary(final Contentlet a, final Contentlet b, final String var) {
-		final File fileA = Try.of(() -> a.getBinary(var)).getOrNull();
-		final File fileB = Try.of(() -> b.getBinary(var)).getOrNull();
+		final Try<File> readA = Try.of(() -> a.getBinary(var));
+		final Try<File> readB = Try.of(() -> b.getBinary(var));
+		if (readA.isFailure() || readB.isFailure()) {
+			// an unreadable binary is not known to be the same, so the workflow's version is kept
+			return false;
+		}
+		final File fileA = readA.get();
+		final File fileB = readB.get();
 		if (null == fileA || null == fileB) {
 			return fileA == fileB;
 		}
@@ -945,8 +970,12 @@ public class ContentHandler implements IHandler {
 
 
 					info.setIdentifier(localIdentifier);
-                    if (!(this.useDefaultWorkflow && workflowVersionsKept.contains(this.versionKeyOf(
-                            content.getIdentifier(), info.getLang(), info.getVariant())))) {
+                    if (this.useDefaultWorkflow && workflowVersionsKept.contains(this.versionKeyOf(
+                            content.getIdentifier(), info.getLang(), info.getVariant()))) {
+                        // the receiver keeps the live version its workflow saved; only a distinct
+                        // working draft of the bundle is taken from this file
+                        this.restoreBundledWorkingInode(info);
+                    } else {
                         APILocator.getVersionableAPI().saveContentletVersionInfo(info);
                     }
 
