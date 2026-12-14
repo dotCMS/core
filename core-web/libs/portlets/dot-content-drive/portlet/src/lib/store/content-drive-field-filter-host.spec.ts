@@ -93,8 +93,21 @@ describe('provideContentDriveFieldFilterHost', () => {
             expect(next).toHaveBeenCalledWith(BLOG);
         });
 
-        it.each([['missing'], ['failed']])('should error when the type is %s', (status) => {
-            store.checkContentType.mockReturnValue(of({ status }));
+        // A type that does not exist is about to be dropped from the filter, which is not an
+        // error to report: it simply has no fields (FR-008c).
+        it('should give a type that does not exist no fields, without an error', () => {
+            store.checkContentType.mockReturnValue(of({ status: 'missing' }));
+            const next = vi.fn();
+            const error = vi.fn();
+
+            host.getContentType?.('Blog').subscribe({ next, error });
+
+            expect(next).toHaveBeenCalledWith(expect.objectContaining({ fields: [] }));
+            expect(error).not.toHaveBeenCalled();
+        });
+
+        it('should error when the type could not be checked', () => {
+            store.checkContentType.mockReturnValue(of({ status: 'failed' }));
             const error = vi.fn();
 
             host.getContentType?.('Blog').subscribe({ error });

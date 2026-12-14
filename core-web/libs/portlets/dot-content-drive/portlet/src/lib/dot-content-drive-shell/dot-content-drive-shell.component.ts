@@ -42,6 +42,7 @@ import {
     DotWorkflowsActionsService,
     DotMessageService,
     DotRouterService,
+    DotSiteService,
     DotWorkflowActionsFireService,
     DotWorkflowService,
     DotHttpErrorManagerService,
@@ -288,6 +289,7 @@ export class DotContentDriveShellComponent implements OnDestroy {
     readonly #dotRouterService = inject(DotRouterService);
     readonly #dialogService = inject(DialogService);
     readonly #folderService = inject(DotFolderService);
+    readonly #siteService = inject(DotSiteService);
     readonly #destroyRef = inject(DestroyRef);
     readonly #permissionsService = inject(DotPermissionsService);
     readonly #httpErrorManager = inject(DotHttpErrorManagerService);
@@ -2319,8 +2321,9 @@ export class DotContentDriveShellComponent implements OnDestroy {
             createdInNewEditor &&
             change.contentlet.baseType === DotCMSBaseTypesContentTypes.HTMLPAGE
         ) {
-            const { urlMap, url, languageId } = change.contentlet;
-            this.onEditPanelPageEditor({ url: urlMap || url, languageId });
+            // On the site it was saved to, which need not be the one being browsed.
+            const { urlMap, url, languageId, host } = change.contentlet;
+            this.onEditPanelPageEditor({ url: urlMap || url, languageId, hostId: host });
 
             return;
         }
@@ -2359,6 +2362,16 @@ export class DotContentDriveShellComponent implements OnDestroy {
             return;
         }
 
+        // The site's name, from its id: a type may declare its own `hostName` field, and the item's
+        // `hostName` is then that field's value. The item's own value is only the fallback.
+        const siteName$: Observable<string> =
+            host === siteId
+                ? of(this.#store.currentSite()?.hostname ?? hostName)
+                : this.#siteService.getSiteById(host).pipe(
+                      map((site) => site?.hostname || hostName),
+                      catchError(() => of(hostName))
+                  );
+
         const folderPath$: Observable<string | null> =
             folder === SYSTEM_FOLDER_ID
                 ? of(ROOT_PATH)
@@ -2367,26 +2380,28 @@ export class DotContentDriveShellComponent implements OnDestroy {
                       catchError(() => of(null))
                   );
 
-        folderPath$.pipe(take(1), takeUntilDestroyed(this.#destroyRef)).subscribe((folderPath) => {
-            // A folder or the site's root lists what is saved in it, on the browsed site.
-            const inBrowsedFolder =
-                !!path &&
-                path !== SYSTEM_HOST_PATH &&
-                host === siteId &&
-                folderPath !== null &&
-                normalizeFolderRef(folderPath) === normalizeFolderRef(path);
+        forkJoin([folderPath$.pipe(take(1)), siteName$.pipe(take(1))])
+            .pipe(takeUntilDestroyed(this.#destroyRef))
+            .subscribe(([folderPath, siteName]) => {
+                // A folder or the site's root lists what is saved in it, on the browsed site.
+                const inBrowsedFolder =
+                    !!path &&
+                    path !== SYSTEM_HOST_PATH &&
+                    host === siteId &&
+                    folderPath !== null &&
+                    normalizeFolderRef(folderPath) === normalizeFolderRef(path);
 
-            if (inBrowsedFolder) {
-                return;
-            }
+                if (inBrowsedFolder) {
+                    return;
+                }
 
-            this.#messageService.add({
-                severity: 'info',
-                summary: this.#dotMessageService.get('content-drive.saved-location.summary'),
-                detail: this.#savedLocationDetail(hostName, folderPath),
-                life: WARNING_MESSAGE_LIFE
+                this.#messageService.add({
+                    severity: 'info',
+                    summary: this.#dotMessageService.get('content-drive.saved-location.summary'),
+                    detail: this.#savedLocationDetail(siteName, folderPath),
+                    life: WARNING_MESSAGE_LIFE
+                });
             });
-        });
     }
 
     /**
@@ -2423,12 +2438,16 @@ export class DotContentDriveShellComponent implements OnDestroy {
      * page editor in the language the editor named, as Content Search does (#37759, FR-008). The
      * list is not refreshed, here or on the close the editor sends next: the route leaves it.
      *
-     * @param request The page to open and its language.
+     * @param request The page to open, its language, and the site it is on when known.
      */
-    protected onEditPanelPageEditor({ url, languageId }: DotPageEditorRequest) {
+    protected onEditPanelPageEditor({ url, languageId, hostId }: DotPageEditorRequest) {
         this.#leavingForPageEditor = true;
         this.#navigationService.closeEditPanel();
-        this.#dotRouterService.goToEditPage({ url, language_id: languageId });
+        this.#dotRouterService.goToEditPage({
+            url,
+            language_id: languageId,
+            ...(hostId ? { host_id: hostId } : {})
+        });
     }
 
     /**

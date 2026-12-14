@@ -323,7 +323,11 @@ describe('DotContentDriveShellComponent', () => {
         providers: [
             GlobalStore,
             mockProvider(DotSiteService, {
-                getCurrentSite: vi.fn().mockReturnValue(of(MOCK_SITES[0]))
+                getCurrentSite: vi.fn().mockReturnValue(of(MOCK_SITES[0])),
+                // Names the site new content was saved to (#38089, FR-018).
+                getSiteById: vi.fn((siteId: string) =>
+                    of(MOCK_SITES.find((site) => site.identifier === siteId) ?? MOCK_SITES[0])
+                )
             }),
             mockProvider(DotContentSearchService, {
                 get: vi.fn().mockReturnValue(of(MOCK_SEARCH_RESPONSE))
@@ -5152,6 +5156,38 @@ describe('DotContentDriveShellComponent', () => {
                         );
                     });
 
+                    // A type may declare its own `hostName` field, and the item's `hostName` is then
+                    // that field's value, not the site's name.
+                    it("names the site from its id, not from the item's hostName", () => {
+                        store.path.mockReturnValue('/blog/');
+                        openCreate();
+
+                        save({ ...ON_OTHER_SITE, hostName: 'a field value' });
+
+                        expect(spectator.inject(DotSiteService).getSiteById).toHaveBeenCalledWith(
+                            'site-002'
+                        );
+                        expect(messageGet()).toHaveBeenCalledWith(
+                            'content-drive.saved-location.detail',
+                            'marketing.example.com',
+                            '/news/'
+                        );
+                    });
+
+                    it('names the site the user is on without looking it up', () => {
+                        store.path.mockReturnValue('/blog/');
+                        openCreate();
+
+                        save({ ...ON_THIS_SITE_IN_BLOG, hostName: 'a field value' });
+
+                        expect(spectator.inject(DotSiteService).getSiteById).not.toHaveBeenCalled();
+                        expect(messageGet()).toHaveBeenCalledWith(
+                            'content-drive.saved-location.detail',
+                            'demo.com',
+                            '/news/'
+                        );
+                    });
+
                     it("names a site's root as the root, without looking a folder up", () => {
                         store.path.mockReturnValue('/blog/');
                         openCreate();
@@ -5295,6 +5331,25 @@ describe('DotContentDriveShellComponent', () => {
                             language_id: 2
                         });
                         expect(store.reloadContentDrive).not.toHaveBeenCalled();
+                    });
+
+                    // The page editor opens a URL on the site the user is on unless told otherwise,
+                    // and the page may have been saved to another site.
+                    it('opens the page on the site it was saved to', () => {
+                        openCreate();
+
+                        save({
+                            baseType: 'HTMLPAGE',
+                            urlMap: '/news/new-page',
+                            languageId: 1,
+                            host: 'site-002'
+                        });
+
+                        expect(routerService.goToEditPage).toHaveBeenCalledWith({
+                            url: '/news/new-page',
+                            language_id: 1,
+                            host_id: 'site-002'
+                        });
                     });
 
                     it('opens the page by its URL when it has no URL map', () => {

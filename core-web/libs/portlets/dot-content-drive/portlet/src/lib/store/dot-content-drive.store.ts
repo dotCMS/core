@@ -418,7 +418,8 @@ export const DotContentDriveStore = signalStore(
              * The server's answer about one content type, asked once and kept in
              * `contentTypeChecks` (#38089, FR-008c). Every caller, the filter check, the toolbar,
              * Export and the field filters, shares the one request. A failed answer is not kept as
-             * a request, so the next caller asks again.
+             * a request: the next ask, from a change to the content type filter or from the field
+             * filters, asks the server again. Nothing retries it on its own.
              *
              * @param variable The content type's variable.
              * @returns The answer, once it arrives.
@@ -485,12 +486,27 @@ export const DotContentDriveStore = signalStore(
                         knownFilters['contentType'] = keptContentTypes;
                     }
                 }
-                // The workflow filter is checked when its schemes load: right away if the schemes
-                // of these content types are already loaded, else once they are.
+                // The workflow filter is checked against the schemes: right away when the schemes
+                // of these content types are already loaded (as when the address is applied again
+                // once the site loads), otherwise when they load.
+                const schemesLoaded =
+                    store.workflowSchemesStatus() === 'loaded' &&
+                    store.workflowSchemesKey() === keptContentTypes.join(',');
+                const workflowTokens = toFilterList(knownFilters['workflow']);
+                if (schemesLoaded && workflowTokens.length) {
+                    const known = new Set(store.workflowSchemes().map((scheme) => scheme.id));
+                    const keptTokens = workflowTokens.filter((token) =>
+                        known.has(parseWorkflowToken(token).scheme)
+                    );
+                    delete knownFilters['workflow'];
+                    if (keptTokens.length) {
+                        knownFilters['workflow'] = keptTokens;
+                    }
+                }
                 const workflowChecked =
-                    !toFilterList(filters['workflow']).length ||
-                    (store.workflowSchemesStatus() !== 'loading' &&
-                        store.workflowSchemesStatus() !== 'idle' &&
+                    !workflowTokens.length ||
+                    schemesLoaded ||
+                    (store.workflowSchemesStatus() === 'failed' &&
                         store.workflowSchemesKey() === keptContentTypes.join(','));
 
                 patchState(store, {
@@ -929,6 +945,9 @@ export const DotContentDriveStore = signalStore(
                     return;
                 }
 
+                // The folder this search is for, as the user may move on before it answers.
+                const searchedPath = untracked(() => store.path());
+
                 dotContentDriveService
                     .search(request)
                     .pipe(
@@ -940,7 +959,7 @@ export const DotContentDriveStore = signalStore(
                         // ERROR status renders the shell's persistent banner + Retry instead (see
                         // dot-content-drive-shell.component.html).
                         catchError((error: unknown) => {
-                            const path = store.path();
+                            const path = searchedPath;
 
                             // The folder being shown does not exist on the site, as from an address
                             // naming one that is not there: a retry cannot help, so show all of
@@ -951,6 +970,12 @@ export const DotContentDriveStore = signalStore(
                                 error.status === 404 &&
                                 path?.startsWith('/')
                             ) {
+                                // A late answer for a folder the user has already left says
+                                // nothing about the one on screen.
+                                if (path !== store.path()) {
+                                    return EMPTY;
+                                }
+
                                 patchState(store, {
                                     path: DEFAULT_PATH,
                                     missingFolder: {

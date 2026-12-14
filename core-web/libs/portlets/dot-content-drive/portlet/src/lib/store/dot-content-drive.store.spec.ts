@@ -1772,6 +1772,21 @@ describe('DotContentDriveStore - content types in the address that do not exist'
             expect(getSchemesByContentTypes).not.toHaveBeenCalled();
         });
 
+        // The address is applied again once the site loads; the schemes are loaded by then, so
+        // the check has to happen right there.
+        it("should still drop them when the user's site loads after Content Drive opens", () => {
+            siteDetails.set(null);
+            openWith('workflow:scheme-1,no-such-scheme');
+
+            siteDetails.set(MOCK_SITES[0]);
+            spectator.flushEffects();
+
+            expect(store.filters().workflow).toEqual(['scheme-1']);
+            // No search, at any point, asked for the scheme that does not exist.
+            expect(search).toHaveBeenCalled();
+            expect(JSON.stringify(search.mock.calls)).not.toContain('no-such-scheme');
+        });
+
         it('should hold the first search until the schemes are loaded', () => {
             const schemes$ = new Subject<unknown>();
             getAllSchemes.mockReturnValue(schemes$);
@@ -2860,6 +2875,20 @@ describe('DotContentDriveStore - Content Loading Effect', () => {
             browseTo('/does-not-exist/', notFound());
 
             expect(store.missingFolder()).toEqual({ path: '/does-not-exist/', count: 1 });
+        });
+
+        // A slow answer for a folder the user has already left is about that folder, not the one
+        // on screen.
+        it('should leave the folder on screen alone when a folder left behind answers late', () => {
+            const late = new Subject<never>();
+            browseTo('/gone/', late as unknown as ReturnType<typeof notFound>);
+
+            store.setPath('/blog/');
+            spectator.flushEffects();
+            late.error(new HttpErrorResponse({ status: 404 }));
+
+            expect(store.path()).toBe('/blog/');
+            expect(store.missingFolder()).toBeNull();
         });
 
         it("should keep the search error when all of the site's content is not found", () => {
