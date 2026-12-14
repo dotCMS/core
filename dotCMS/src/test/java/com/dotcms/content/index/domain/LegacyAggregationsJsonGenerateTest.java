@@ -125,7 +125,7 @@ public class LegacyAggregationsJsonGenerateTest {
      *          must keep working once they stop being a map.
      * Given Scenario: the legacy view of a response.
      * ExpectedResult: {@code .<name>}, {@code .get("<name>")}, {@code .asMap.<name>},
-     *          {@code .asMap()}, {@code .asList()} and {@code #foreach} over the aggregations all
+     *          {@code .asMap()}, {@code .asList()}, {@code .asList} and {@code #foreach} over the aggregations all
      *          resolve.
      */
     @Test
@@ -136,9 +136,10 @@ public class LegacyAggregationsJsonGenerateTest {
                         + "|$r.aggregations.asMap.avg_price.name"
                         + "|$r.aggregations.asMap().size()"
                         + "|$r.aggregations.asList().size()"
+                        + "|$r.aggregations.asList.size()"
                         + "|#foreach($a in $r.aggregations)$a.name,#end",
                 Map.of("r", NeutralSearchFixtures.fullResponse().withLegacyBucketKeys()));
 
-        assertEquals("content_types|by_len|avg_price|4|4|content_types,by_len,avg_price,authors,", out);
+        assertEquals("content_types|by_len|avg_price|4|4|4|content_types,by_len,avg_price,authors,", out);
     }
 }

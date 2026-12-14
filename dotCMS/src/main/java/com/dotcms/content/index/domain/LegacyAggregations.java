@@ -3,6 +3,7 @@ package com.dotcms.content.index.domain;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.util.Collections;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.jetbrains.annotations.NotNull;
@@ -65,6 +66,19 @@ public final class LegacyAggregations implements SearchAggregations {
     @Override
     public boolean isEmpty() {
         return aggregations.isEmpty();
+    }
+
+    /**
+     * The aggregations in order, for templates that read {@code $aggs.asList} as a property. Kept
+     * from {@link AggregationMap#getAsList()}, which the compatibility path returned before (#38969);
+     * hidden from {@code $json.generate}, which would otherwise print an {@code asList} key that
+     * Elasticsearch's {@code Aggregations} never had.
+     *
+     * @return the aggregations as a list
+     */
+    @JsonIgnore
+    public List<Aggregation> getAsList() {
+        return asList();
     }
 
     /**
