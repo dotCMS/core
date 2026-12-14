@@ -1217,6 +1217,33 @@ public class ContentHandlerTest {
 
     /**
      * Method to test: {@link ContentHandler#hasSameFieldValues(Contentlet, Contentlet)}
+     * Given scenario: Two versions that differ only in the value of a hidden field.
+     * Expected Result: They are reported as different.
+     */
+    @Test
+    public void TEST_FLAG_ON_VERSIONS_WITH_A_DIFFERENT_HIDDEN_FIELD_HAVE_DIFFERENT_FIELD_VALUES() throws Exception {
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .field(new FieldDataGen().type(com.dotcms.contenttype.model.field.HiddenField.class)
+                        .velocityVarName("secret").next())
+                .nextPersisted();
+        try {
+            final Contentlet first = new ContentletDataGen(contentType).setProperty("title", "same")
+                    .setProperty("secret", "one").nextPersisted();
+            final Contentlet second = new ContentletDataGen(contentType).setProperty("title", "same")
+                    .setProperty("secret", "two").nextPersisted();
+            final ContentHandler handler = new ContentHandler(new PublisherConfig());
+
+            assertTrue("A version equals itself", handler.hasSameFieldValues(first, first));
+            assertFalse("A different hidden value must make the versions differ",
+                    handler.hasSameFieldValues(first, second));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#hasSameFieldValues(Contentlet, Contentlet)}
      * Given scenario: One version has no value in a text field and the other holds the text "null".
      * Expected Result: They are reported as different.
      */

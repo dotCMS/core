@@ -441,8 +441,9 @@ public class ContentHandler implements IHandler {
 	 * Tells whether two versions hold the same value in every field of their content type. Binary
 	 * fields are compared by file name, size and bytes, because each version keeps its own copy;
 	 * tag fields by the names of the tags linked to each version; and category fields by the
-	 * categories each version is filed under. These fields report the {@code SYSTEM} data type, as
-	 * do relationships, which are kept in another table and are not compared.
+	 * categories each version is filed under. Any other field, including hidden fields and layout
+	 * fields (which hold no value), is compared by its value. Relationships are kept in another table
+	 * and are not compared.
 	 *
 	 * @param a one version
 	 * @param b the other version
@@ -461,7 +462,7 @@ public class ContentHandler implements IHandler {
 				same = this.tagNamesOf(a, var).equals(this.tagNamesOf(b, var));
 			} else if (field instanceof CategoryField) {
 				same = this.categoryIdsOf(a).equals(this.categoryIdsOf(b));
-			} else if (com.dotcms.contenttype.model.field.DataTypes.SYSTEM == field.dataType()) {
+			} else if (field instanceof com.dotcms.contenttype.model.field.RelationshipField) {
 				continue;
 			} else {
 				final Object valueA = a.getMap().get(var);
