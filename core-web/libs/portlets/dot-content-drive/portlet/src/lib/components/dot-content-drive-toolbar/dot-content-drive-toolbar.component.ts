@@ -696,6 +696,19 @@ export class DotContentDriveToolbarComponent {
     readonly $displayActions = computed(() => this.$animationState().workflowActions);
 
     /**
+     * The Export button's mode, following the buttons beside it: filter mode with Upload and New,
+     * selection mode with the workflow actions, and none between the two, so it leaves and comes
+     * back with them (#38089).
+     */
+    readonly $exportMode = computed<'filter' | 'selection' | null>(() => {
+        if (this.$displayActions()) {
+            return 'selection';
+        }
+
+        return this.$displayButton() ? 'filter' : null;
+    });
+
+    /**
      * The "Action Center" button is offered from the first selected contentlet, *alongside* the flat
      * action buttons rather than instead of them. The flat buttons cover the common per-item
      * actions; the dialog adds what they cannot express — per-action eligibility counts and the

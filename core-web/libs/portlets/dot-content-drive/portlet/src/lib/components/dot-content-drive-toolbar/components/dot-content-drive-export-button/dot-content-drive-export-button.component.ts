@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 
 import { MessageService } from 'primeng/api';
@@ -56,12 +56,20 @@ export class DotContentDriveExportButtonComponent {
     protected readonly $exporting = this.#exportState.$exporting;
 
     /**
+     * The mode the toolbar shows the button in, so the button changes mode together with the
+     * buttons around it rather than ahead of them (#38089). Left out, the selection decides.
+     */
+    readonly $mode = input<'filter' | 'selection' | undefined>(undefined, { alias: 'mode' });
+
+    /**
      * Selection mode applies whenever anything is selected, whatever the listing is filtered to:
      * the Form rule is filter mode's, and the server drops Form contentlets from a selection.
      */
-    protected readonly $selectionMode = computed<boolean>(
-        () => this.#store.selectedItems().length > 0
-    );
+    protected readonly $selectionMode = computed<boolean>(() => {
+        const mode = this.$mode();
+
+        return mode ? mode === 'selection' : this.#store.selectedItems().length > 0;
+    });
 
     /**
      * The selection limit the server enforces, read once in the shared state so a button mounted
@@ -98,7 +106,7 @@ export class DotContentDriveExportButtonComponent {
     protected readonly $filterModeVisible = computed<boolean>(() => {
         const variable = this.#filteredVariable();
 
-        if (this.#store.selectedItems().length > 0 || !variable || !this.#contentType.hasValue()) {
+        if (this.$selectionMode() || !variable || !this.#contentType.hasValue()) {
             return false;
         }
 

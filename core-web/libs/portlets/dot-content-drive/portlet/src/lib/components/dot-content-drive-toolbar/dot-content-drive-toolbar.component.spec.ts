@@ -790,6 +790,23 @@ describe('DotContentDriveToolbarComponent', () => {
         // Selection mode (US2, FR-035): Upload and Add New are hidden while anything is selected,
         // so the button moves to the selection block, and it is first there as it is in the
         // creation block: before the workflow actions and the Workflow Center button.
+        // The button changes mode with the rest of the toolbar, not ahead of it: switching to
+        // "Export selected" while Upload and New were still leaving made the row jump twice.
+        it('should not switch to selection mode before the selection actions show', async () => {
+            await settleToolbarAnimation(spectator);
+
+            selectedItemsSignal.set([MOCK_ITEMS[0]]);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('workflow-actions'))).toBeNull();
+            expect(spectator.query(byTestId('content-drive-export-button'))).toBeNull();
+
+            await settleToolbarAnimation(spectator);
+
+            expect(spectator.query(byTestId('workflow-actions'))).toBeTruthy();
+            expect(spectator.query(byTestId('content-drive-export-button'))).toBeTruthy();
+        });
+
         it('should be the first element of the selection block, before the workflow actions', async () => {
             selectedItemsSignal.set([MOCK_ITEMS[0], MOCK_ITEMS[1]]);
             await settleToolbarAnimation(spectator);
