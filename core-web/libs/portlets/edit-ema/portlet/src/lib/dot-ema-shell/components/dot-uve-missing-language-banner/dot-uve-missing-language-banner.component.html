@@ -1,0 +1,23 @@
+@let language = $language();
+
+<p-message severity="warn" data-testid="missing-language-banner">
+    <div class="flex items-center gap-2">
+        <i class="pi pi-exclamation-triangle"></i>
+        <span class="inline leading-6">
+            <strong data-testid="missing-language-banner-title">
+                {{ 'uve.shell.page.missing.language.title' | dm: [language] }}
+            </strong>
+            <span data-testid="missing-language-banner-description">
+                {{ 'uve.shell.page.missing.language.description' | dm: [language] }}
+            </span>
+            <p-button
+                [link]="true"
+                [label]="'uve.shell.page.missing.language.create' | dm: [language]"
+                size="small"
+                type="button"
+                styleClass="p-0 align-baseline underline"
+                data-testid="missing-language-banner-create"
+                (click)="createVersion.emit()" />
+        </span>
+    </div>
+</p-message>

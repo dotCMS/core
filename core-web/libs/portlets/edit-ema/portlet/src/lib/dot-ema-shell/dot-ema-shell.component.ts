@@ -34,6 +34,7 @@ import {
     DEFAULT_VARIANT_ID,
     DotCMSContentlet,
     DotExperimentStatus,
+    DotLanguage,
     DotPageToolUrlParams,
     FeaturedFlags
 } from '@dotcms/dotcms-models';
@@ -48,6 +49,7 @@ import { GlobalStore } from '@dotcms/store';
 import { DotCMSPage, UVE_MODE } from '@dotcms/types';
 import { DotInfoPageComponent, DotMessagePipe, DotNotLicenseComponent, InfoPage } from '@dotcms/ui';
 
+import { DotUveMissingLanguageBannerComponent } from './components/dot-uve-missing-language-banner/dot-uve-missing-language-banner.component';
 import { EditEmaNavigationBarComponent } from './components/edit-ema-navigation-bar/edit-ema-navigation-bar.component';
 
 import { uveContentEditorEvents } from '../edit-ema-editor/components/dot-uve-content-editor/dot-uve-content-editor.events';
@@ -114,7 +116,8 @@ function crumbQueryParams(cleanedParams: Params, pageParams: Params | null): Par
         DotNotLicenseComponent,
         MessageModule,
         DotMessagePipe,
-        NgComponentOutlet
+        NgComponentOutlet,
+        DotUveMissingLanguageBannerComponent
     ],
     /**
      * `DotExperimentsPanelStore` is **not** here: it is provided by the route, beside `UVEStore`
@@ -309,6 +312,18 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
         this.uveStore.pageExperiment()?.status === DotExperimentStatus.RUNNING
             ? 'uve.shell.experiment.running.edit.warning'
             : 'uve.shell.experiment.scheduled.edit.warning'
+    );
+
+    /**
+     * The language the page shows in without having a version in it, while the banner can offer
+     * to create that version, or `null`.
+     *
+     * Only the content editor creates it, and it is placed only on the content screen (with a page
+     * the user can read). On the layout, rules and experiments screens the banner would offer a
+     * button that does nothing, so it shows only where the content editor is placed.
+     */
+    protected readonly $missingLanguage = computed<DotLanguage | null>(() =>
+        this.uveStore.editorContentEditorPlaced() ? this.uveStore.$pageMissingLanguage() : null
     );
 
     protected readonly $showPageScanner = computed<boolean>(
@@ -720,6 +735,20 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
 
         if (experimentId) {
             this.experimentsPanel.openResults(experimentId);
+        }
+    }
+
+    /**
+     * Asks the content editor to create the page's version in the language the page shows in
+     * without one. Once it is saved the page reloads in it, and the banner goes away on its own.
+     *
+     * @param language the language the page has no version in
+     */
+    onCreateMissingLanguageVersion(language: DotLanguage): void {
+        const page = this.uveStore.pageAsset()?.page;
+
+        if (page) {
+            this.#contentEditor.uveTranslatePageRequested({ page, newLanguage: language.id });
         }
     }
 

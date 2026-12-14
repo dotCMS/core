@@ -56,6 +56,16 @@
     </p-message>
 }
 
+<!--
+    The page shows in a language it has no version in (language fallback). Below the experiment
+    banner: it informs and offers an action, while the two above it bear on editing at all.
+-->
+@if ($canRead() && $missingLanguage(); as missingLanguage) {
+    <dot-uve-missing-language-banner
+        [language]="missingLanguage.language"
+        (createVersion)="onCreateMissingLanguageVersion(missingLanguage)" />
+}
+
 <div class="dot-ema-shell__body">
     @if ($canRead()) {
         <router-outlet />

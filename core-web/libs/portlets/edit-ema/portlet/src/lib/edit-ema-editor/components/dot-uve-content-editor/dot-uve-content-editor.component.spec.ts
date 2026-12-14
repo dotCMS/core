@@ -258,7 +258,7 @@ const ENGLISH = createFakeLanguage({ id: 1, language: 'English', translated: tru
 /** A language the page has no version in yet. */
 const SPANISH = createFakeLanguage({ id: 2, language: 'Spanish', translated: false });
 
-/** What the toolbar asks for once the user agreed to translate the page into Spanish. */
+/** What the shell's missing-language banner asks for, to create the page's Spanish version. */
 const TRANSLATE_TO_SPANISH: DotUveTranslatePageRequest = { page: PAGE, newLanguage: 2 };
 
 /** The contentlet a URL-mapped page shows. */
@@ -382,10 +382,6 @@ describe('DotUveContentEditorComponent', () => {
                     'editpage.content.container.limit.title': 'Container full',
                     'editpage.content.container.limit.message':
                         'This container holds up to {0} contentlets',
-                    'editpage.language-change-missing-lang-populate.confirm.header':
-                        'Create a new language version?',
-                    'editpage.language-change-missing-lang-populate.confirm.message':
-                        'This page has no {0} version yet. Do you want to create it?',
                     'editpage.content.contentlet.menu.reorder.title': 'Reorder Menu',
                     'message.menu.reordered': 'Menu reordered',
                     'error.menu.reorder.user_has_not_permission':
