@@ -317,6 +317,28 @@ describe('DotContentDriveStore', () => {
             expect(store.filters()).toEqual(withSeeded({ languageId: ['1'] }));
         });
 
+        it('should drop languages the environment does not have (FR-008c)', () => {
+            store.initContentDrive({
+                currentSite: SYSTEM_HOST,
+                path: DEFAULT_PATH,
+                filters: { languageId: ['2', '999'] },
+                isTreeExpanded: false
+            });
+
+            expect(store.filters()).toEqual(withSeeded({ languageId: ['2'] }));
+        });
+
+        it('should fall back to the default language when no language in the URL exists', () => {
+            store.initContentDrive({
+                currentSite: SYSTEM_HOST,
+                path: DEFAULT_PATH,
+                filters: { languageId: ['999'] },
+                isTreeExpanded: false
+            });
+
+            expect(store.filters()).toEqual(withSeeded({ languageId: ['1'] }));
+        });
+
         it('should leave a language restored from the URL untouched', () => {
             store.initContentDrive({
                 currentSite: SYSTEM_HOST,
@@ -720,7 +742,7 @@ describe('DotContentDriveStore', () => {
 
             it('should include languageId in request when provided', () => {
                 const filters = {
-                    languageId: ['en']
+                    languageId: ['2']
                 };
 
                 store.initContentDrive({
@@ -732,7 +754,7 @@ describe('DotContentDriveStore', () => {
 
                 const request = store.$request();
 
-                expect(request.language).toEqual(['en']);
+                expect(request.language).toEqual(['2']);
             });
 
             it('should map the workflow filter tokens into request.workflow entries', () => {
@@ -832,7 +854,7 @@ describe('DotContentDriveStore', () => {
                 // — must not tear down the structure being navigated. At the site root for the same
                 // reason as the sibling test above.
                 const filters = {
-                    languageId: ['en']
+                    languageId: ['2']
                 };
 
                 store.initContentDrive({
@@ -948,7 +970,7 @@ describe('DotContentDriveStore', () => {
                     title: 'Test',
                     contentType: ['Blog'],
                     baseType: ['1'],
-                    languageId: ['en']
+                    languageId: ['2']
                 };
 
                 store.initContentDrive({
@@ -966,7 +988,7 @@ describe('DotContentDriveStore', () => {
                 expect(request.filters?.text).toBe('Test');
                 expect(request.contentTypes).toEqual(['Blog']);
                 expect(request.baseTypes).toEqual(['CONTENT']);
-                expect(request.language).toEqual(['en']);
+                expect(request.language).toEqual(['2']);
                 expect(request.maxResults).toBe(30);
                 expect(request.sortBy).toBe('modDate:desc');
                 expect(request.showFolders).toBe(false);
@@ -1591,6 +1613,7 @@ describe('DotContentDriveStore - content types in the address that do not exist'
     };
 
     beforeEach(() => {
+        siteDetails.set(MOCK_SITES[0]);
         getContentType.mockReset();
         getContentType.mockImplementation((variable: string) =>
             variable === 'DoesNotExist'
@@ -1617,6 +1640,16 @@ describe('DotContentDriveStore - content types in the address that do not exist'
         );
 
         openWith('contentType:Blog');
+
+        expect(store.filters().contentType).toEqual(['Blog']);
+    });
+
+    it("should still drop them when the user's site loads after Content Drive opens", () => {
+        siteDetails.set(null);
+        openWith('contentType:Blog,DoesNotExist');
+
+        siteDetails.set(MOCK_SITES[0]);
+        spectator.flushEffects();
 
         expect(store.filters().contentType).toEqual(['Blog']);
     });
@@ -2840,6 +2873,26 @@ describe('DotContentDriveStore - Content Loading Effect', () => {
     });
 
     describe('User-searchable field filters', () => {
+        // A field filter on a field the content type does not have is dropped once its fields are
+        // known (#38089, FR-008c). An empty list may be a fetch that failed, so it drops nothing.
+        it('should drop a field filter on a field the content type does not have', () => {
+            store.patchFilters({ 'us.body': 'summer', 'us.noSuchField': 'x' });
+
+            store.setUserSearchableFields([createFakeTextField({ variable: 'body' })]);
+
+            expect(store.filters()['us.body']).toBe('summer');
+            expect(store.filters()['us.noSuchField']).toBeUndefined();
+            expect(store.userSearchableActive()).not.toContain('noSuchField');
+        });
+
+        it('should keep the field filters when no field is known', () => {
+            store.patchFilters({ 'us.body': 'summer' });
+
+            store.setUserSearchableFields([]);
+
+            expect(store.filters()['us.body']).toBe('summer');
+        });
+
         it('should add a chip to the active list without touching the filter bag', () => {
             store.addUserSearchableField('title');
 

@@ -39,6 +39,7 @@ import {
     DotContentDriveSearchRequest,
     DotFolderDeleteActiveRun,
     DotFolderDuplicateActiveRun,
+    DotLanguage,
     DotSite,
     LOAD_MORE_NODE_TYPE,
     PERMISSIONS_TYPE
@@ -122,6 +123,33 @@ const initialState: DotContentDriveState = {
     viewType: DEFAULT_VIEW_TYPE,
     viewTypeScreen: viewTypeScreen('')
 };
+
+/**
+ * The filters without the languages the environment does not have (#38089, FR-008c). The filter
+ * goes whole when none is left, so the default language seeds back in. With no languages known
+ * yet, nothing can be checked, so nothing is dropped.
+ *
+ * @param filters The filters to check.
+ * @param languages The environment's languages.
+ * @returns The filters with only known languages.
+ */
+function withoutUnknownLanguages(
+    filters: DotContentDriveFilters,
+    languages: DotLanguage[]
+): DotContentDriveFilters {
+    const { languageId, ...rest } = filters;
+
+    if (!languages.length || languageId === undefined) {
+        return filters;
+    }
+
+    const known = new Set(languages.map((language) => String(language.id)));
+    const kept = (Array.isArray(languageId) ? languageId : [languageId]).filter((id) =>
+        known.has(String(id))
+    );
+
+    return kept.length ? { ...rest, languageId: kept } : rest;
+}
 
 /**
  * The content type variables a `contentType` filter value holds: one variable or a list of them.
@@ -322,7 +350,10 @@ export const DotContentDriveStore = signalStore(
                 patchState(store, {
                     currentSite: currentSite ?? SYSTEM_HOST,
                     path,
-                    filters: withFilterDefaults(filters, store.defaultLanguageId()),
+                    filters: withFilterDefaults(
+                        withoutUnknownLanguages(filters, store.languages()),
+                        store.defaultLanguageId()
+                    ),
                     status: DotContentDriveStatus.LOADING,
                     isTreeExpanded,
                     pagination: {
@@ -520,6 +551,34 @@ export const DotContentDriveStore = signalStore(
                     userSearchableFields: fields,
                     userSearchableFieldsLoaded: true
                 });
+
+                // A field filter on a field the type does not have, as from a stale address, is
+                // dropped (#38089, FR-008c). An empty list may be a fetch that failed, which
+                // checks nothing, so it drops nothing.
+                if (!fields.length) {
+                    return;
+                }
+
+                const known = new Set(fields.map((field) => field.variable));
+                const filters = store.filters();
+                const unknownKeys = Object.keys(filters).filter(
+                    (key) =>
+                        key.startsWith(USER_SEARCHABLE_PREFIX) &&
+                        !known.has(key.slice(USER_SEARCHABLE_PREFIX.length))
+                );
+
+                if (!unknownKeys.length) {
+                    return;
+                }
+
+                patchState(store, {
+                    filters: Object.fromEntries(
+                        Object.entries(filters).filter(([key]) => !unknownKeys.includes(key))
+                    ),
+                    userSearchableActive: store
+                        .userSearchableActive()
+                        .filter((variable) => known.has(variable))
+                });
             },
             /**
              * Sets the "Show In List" fields of the active content type (empty when 0 or >1 are
@@ -655,7 +714,10 @@ export const DotContentDriveStore = signalStore(
                             languages,
                             defaultLanguageId,
                             defaultLanguageLoaded: true,
-                            filters: withFilterDefaults(store.filters(), defaultLanguageId)
+                            filters: withFilterDefaults(
+                                withoutUnknownLanguages(store.filters(), languages),
+                                defaultLanguageId
+                            )
                         });
                     });
             },
