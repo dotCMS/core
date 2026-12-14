@@ -17,6 +17,7 @@ import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotToolsSectionDialogComponent } from './dot-tools-section-dialog.component';
 
+import { DOT_TOOLS_SECTION_ICONS } from '../constants/dot-tools.constants';
 import { DotToolsStore } from '../dot-tools-page/store/dot-tools.store';
 import { DotToolsSection } from '../models/dot-tools.models';
 
@@ -114,6 +115,52 @@ describe('DotToolsSectionDialogComponent', () => {
             expect(spectator.query(byTestId('tools-section-submit-error'))?.textContent).toContain(
                 'Section name already exists'
             );
+        });
+
+        it('mounts only a window of the icon catalog when the icon picker opens', () => {
+            // The catalog holds every Material Symbol (~1,700 icons). Mounting all
+            // of them, and re-rendering them on every keystroke in the filter, froze
+            // the page on slower machines (#39012).
+            //
+            // jsdom has no layout: every element measures 0x0 and has no
+            // offsetParent, so a virtual scroller sees itself as hidden and renders
+            // nothing. Lay elements out with the 200px the select's list gets by
+            // default so the window can be sized. jsdom does not implement
+            // offsetParent at all, so it is defined here rather than spied on.
+            Object.defineProperty(HTMLElement.prototype, 'offsetParent', {
+                configurable: true,
+                get: () => document.body
+            });
+            const height = vi
+                .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+                .mockReturnValue(200);
+            const width = vi
+                .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+                .mockReturnValue(600);
+            vi.useFakeTimers();
+
+            let renderedOptions: number;
+            try {
+                const trigger = spectator
+                    .query(byTestId('tools-section-icon-select'))
+                    ?.querySelector<HTMLElement>('[data-pc-section="dropdown"]');
+
+                spectator.click(trigger);
+                // The scroller sizes its window on the next tick after the list opens.
+                vi.advanceTimersByTime(10);
+                spectator.detectChanges();
+
+                renderedOptions = document.querySelectorAll('li[role="option"]').length;
+            } finally {
+                vi.useRealTimers();
+                delete (HTMLElement.prototype as { offsetParent?: Element }).offsetParent;
+                height.mockRestore();
+                width.mockRestore();
+            }
+
+            expect(DOT_TOOLS_SECTION_ICONS.length).toBeGreaterThan(1000);
+            expect(renderedOptions).toBeGreaterThan(0);
+            expect(renderedOptions).toBeLessThan(50);
         });
 
         it('routes 5xx through the global handler and closes', () => {
