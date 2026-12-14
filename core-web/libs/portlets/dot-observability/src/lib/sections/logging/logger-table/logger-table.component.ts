@@ -33,6 +33,9 @@ import { isLoggerName, loggerLabel, profileLabel } from '../../../utils/logging-
 /** How long typing must pause before the search runs. */
 export const LOGGER_SEARCH_DEBOUNCE_MS = 300;
 
+/** The longest logger search text the server accepts; it answers a longer one with an error. */
+export const LOGGER_SEARCH_MAX_LENGTH = 300;
+
 /**
  * The logger search: each logger with its level, where the level comes from, a note when a
  * profile holds it, and an action that opens the level dialog, disabled with the reason for a
@@ -61,6 +64,7 @@ export class DotObservabilityLoggerTableComponent {
 
     /** The text in the search box, ahead of the debounced search. */
     protected readonly typed = signal(this.store.loggersFilter());
+    protected readonly searchMaxLength = LOGGER_SEARCH_MAX_LENGTH;
     protected readonly dialogOpen = signal(false);
     protected readonly dialogName = signal('');
     protected readonly dialogLevel = signal<string | null>(null);
@@ -206,6 +210,7 @@ export class DotObservabilityLoggerTableComponent {
         const confirmation = change.confirmation;
         let confirmed = '';
         let unconfirmed = '';
+        let restarted = '';
         if (confirmation) {
             if (confirmation.requested === 0) {
                 confirmed = this.#messages.get('observability.logging.result.none');
@@ -227,6 +232,10 @@ export class DotObservabilityLoggerTableComponent {
                 .filter((node) => node.state === 'NOT_CONFIRMED' || node.state === 'FAILED')
                 .map((node) => node.name)
                 .join(', ');
+            restarted = confirmation.nodes
+                .filter((node) => node.state === 'RESTARTED')
+                .map((node) => node.name)
+                .join(', ');
         }
 
         return {
@@ -236,6 +245,7 @@ export class DotObservabilityLoggerTableComponent {
             messages: undone ? [] : this.store.levelNoticeMessages(),
             confirmed,
             unconfirmed,
+            restarted,
             canRecheck: !!confirmation && !confirmation.complete
         };
     });
