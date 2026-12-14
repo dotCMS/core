@@ -8,6 +8,8 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import com.dotcms.cdi.CDIUtils;
+import com.dotcms.cluster.bean.Server;
+import com.dotcms.observability.cluster.RunningNodes;
 import com.dotcms.datagen.TestUserUtils;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.db.DbConnectionFactory;
@@ -17,6 +19,8 @@ import com.liferay.portal.model.User;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +36,7 @@ import org.apache.logging.log4j.LogManager;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.mockito.Mockito;
 
 /**
  * Integration tests for {@link LoggingChangeServiceImpl} on the real database: the change and its record entry are
@@ -299,6 +304,53 @@ public class LoggingChangeServiceImplIntegrationTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    /**
+     * Given: a change that lasts until restart, made on the real tables, a node that started before it and applied
+     *        it, and a node that started after it and has read a version past the change's.
+     * When:  the confirmation of the change is read.
+     * Then:  the later node is RESTARTED and left out of both counts, the earlier one is CONFIRMED, so the figure is
+     *        one of one and the later node is not counted as having the level.
+     */
+    @Test
+    public void untimedChange_nodeStartedAfterIt_isRestartedNotConfirmed() throws Exception {
+        final LoggingChangeFactory factory = CDIUtils.getBeanThrows(LoggingChangeFactory.class);
+        final LoggingChange change = service().setLevel(List.of(PKG + ".restarted"), "WARN", Optional.empty(),
+                ChangeOrigin.PORTLET, admin).change();
+        created(change.id());
+        final String earlier = "it-logging-earlier-node";
+        final String later = "it-logging-later-node";
+        final RunningNodes nodes = Mockito.mock(RunningNodes.class);
+        Mockito.when(nodes.list()).thenReturn(List.of(
+                Server.builder().withServerId(earlier).withName(earlier)
+                        .withStartupTime(change.createdAt().minus(Duration.ofHours(1)).toEpochMilli()).build(),
+                Server.builder().withServerId(later).withName(later)
+                        .withStartupTime(change.createdAt().plus(Duration.ofMinutes(1)).toEpochMilli()).build()));
+        Mockito.when(nodes.stale()).thenReturn(List.of());
+        try {
+            factory.upsertNodeState(earlier, change.version(), change.createdAt(), Optional.empty());
+            factory.upsertNodeState(later, change.version() + 5, change.createdAt(), Optional.empty());
+            DbConnectionFactory.commit();
+
+            final Confirmation confirmation = new ConfirmationCollector(factory, nodes, earlier, Clock.systemUTC(),
+                    pause -> { }).current(change);
+
+            assertEquals(NodeConfirmation.State.CONFIRMED, state(confirmation, earlier));
+            assertEquals(NodeConfirmation.State.RESTARTED, state(confirmation, later));
+            assertEquals(1, confirmation.requested());
+            assertEquals(1, confirmation.confirmed());
+            assertTrue(confirmation.complete());
+        } finally {
+            new DotConnect().setSQL("DELETE FROM logging_node_state WHERE server_id IN (?, ?)").addParam(earlier)
+                    .addParam(later).loadResult();
+            DbConnectionFactory.commit();
+        }
+    }
+
+    private static NodeConfirmation.State state(final Confirmation confirmation, final String serverId) {
+        return confirmation.nodes().stream().filter(n -> n.serverId().equals(serverId)).findFirst().orElseThrow()
+                .state();
     }
 
     private static boolean debugEnabled(final String name) {
