@@ -2877,6 +2877,25 @@ describe('DotContentDriveStore - Content Loading Effect', () => {
             expect(store.missingFolder()).toEqual({ path: '/does-not-exist/', count: 1 });
         });
 
+        // Searches are not cancelled: the old site's answer can arrive after the new site's.
+        it("should keep the new site's list when the old site's search answers late", () => {
+            const late = new Subject<typeof MOCK_SEARCH_RESPONSE>();
+            const newSiteItems = { ...MOCK_SEARCH_RESPONSE, list: [MOCK_ITEMS[1]] };
+            contentDriveService.search.mockReturnValue(of(MOCK_SEARCH_RESPONSE));
+            spectator.flushEffects();
+            contentDriveService.search.mockReturnValueOnce(late);
+            store.setPath('/blog/');
+            spectator.flushEffects();
+
+            contentDriveService.search.mockReturnValueOnce(of(newSiteItems));
+            store.switchSite(MOCK_SITES[1]);
+            spectator.flushEffects();
+            late.next(MOCK_SEARCH_RESPONSE);
+
+            expect(store.items()).toEqual([MOCK_ITEMS[1]]);
+            expect(store.status()).toBe(DotContentDriveStatus.LOADED);
+        });
+
         // A slow answer for a folder the user has already left is about that folder, not the one
         // on screen.
         it('should leave the folder on screen alone when a folder left behind answers late', () => {

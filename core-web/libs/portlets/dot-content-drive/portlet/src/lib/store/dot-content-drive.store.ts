@@ -309,6 +309,10 @@ export const DotContentDriveStore = signalStore(
         const dotWorkflowService = inject(DotWorkflowService);
         const httpErrorManager = inject(DotHttpErrorManagerService);
         const destroyRef = inject(DestroyRef);
+        // Counts the listings asked for. Searches are not cancelled, so an answer is applied only
+        // while its search is still the latest one: an older one, such as the previous site's or a
+        // folder already left, would overwrite what is on screen (#38089).
+        let latestListing = 0;
 
         // One request per content type, shared by everyone who asks (see `checkContentType`).
         const contentTypeRequests = new Map<string, Observable<DotContentTypeCheck>>();
@@ -899,6 +903,8 @@ export const DotContentDriveStore = signalStore(
              * new state still matches an active filter.
              */
             loadItems(options?: { quiet?: boolean }) {
+                const listing = ++latestListing;
+                const superseded = () => listing !== latestListing;
                 const request = store.$request();
                 const currentSite = store.currentSite();
                 patchState(store, {
@@ -945,9 +951,6 @@ export const DotContentDriveStore = signalStore(
                     return;
                 }
 
-                // The folder this search is for, as the user may move on before it answers.
-                const searchedPath = untracked(() => store.path());
-
                 dotContentDriveService
                     .search(request)
                     .pipe(
@@ -959,7 +962,11 @@ export const DotContentDriveStore = signalStore(
                         // ERROR status renders the shell's persistent banner + Retry instead (see
                         // dot-content-drive-shell.component.html).
                         catchError((error: unknown) => {
-                            const path = searchedPath;
+                            if (superseded()) {
+                                return EMPTY;
+                            }
+
+                            const path = store.path();
 
                             // The folder being shown does not exist on the site, as from an address
                             // naming one that is not there: a retry cannot help, so show all of
@@ -970,12 +977,6 @@ export const DotContentDriveStore = signalStore(
                                 error.status === 404 &&
                                 path?.startsWith('/')
                             ) {
-                                // A late answer for a folder the user has already left says
-                                // nothing about the one on screen.
-                                if (path !== store.path()) {
-                                    return EMPTY;
-                                }
-
                                 patchState(store, {
                                     path: DEFAULT_PATH,
                                     missingFolder: {
@@ -992,6 +993,10 @@ export const DotContentDriveStore = signalStore(
                         })
                     )
                     .subscribe((response) => {
+                        if (superseded()) {
+                            return;
+                        }
+
                         patchState(store, (store) => {
                             const samePage = store.pages.find(
                                 (page) =>
