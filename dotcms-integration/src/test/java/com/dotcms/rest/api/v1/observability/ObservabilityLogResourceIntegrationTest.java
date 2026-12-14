@@ -87,13 +87,15 @@ public class ObservabilityLogResourceIntegrationTest {
         context.updateLoggers();
         if (attachedHere) {
             LogCapture.get().detach();
-            assertFalse("capture must be detached again",
-                    context.getConfiguration().getRootLogger().getAppenders().containsKey(LogCaptureAppender.NAME));
         }
         if (nonAdmin != null) {
             APILocator.getUserAPI().delete(nonAdmin, APILocator.systemUser(), false);
         }
         TOKENS.close();
+        if (attachedHere) {
+            assertFalse("capture must be detached again",
+                    context.getConfiguration().getRootLogger().getAppenders().containsKey(LogCaptureAppender.NAME));
+        }
     }
 
     private static MockHeaderRequest baseRequest() {
