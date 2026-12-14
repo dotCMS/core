@@ -1783,8 +1783,14 @@ describe('DotContentDriveStore - content types in the address that do not exist'
 
             expect(store.filters().workflow).toEqual(['scheme-1']);
             // No search, at any point, asked for the scheme that does not exist.
-            expect(search).toHaveBeenCalled();
-            expect(JSON.stringify(search.mock.calls)).not.toContain('no-such-scheme');
+            expect(search).not.toHaveBeenCalledWith(
+                expect.objectContaining({
+                    workflow: expect.arrayContaining([{ scheme: 'no-such-scheme' }])
+                })
+            );
+            expect(search).toHaveBeenLastCalledWith(
+                expect.objectContaining({ workflow: [{ scheme: 'scheme-1' }] })
+            );
         });
 
         it('should hold the first search until the schemes are loaded', () => {

@@ -2434,7 +2434,7 @@ export class DotContentDriveShellComponent implements OnDestroy {
     }
 
     /**
-     * The first save of a new page in the legacy editor: close the panel and open the page in the
+     * The first save of a new page, from either editor: close the panel and open the page in the
      * page editor in the language the editor named, as Content Search does (#37759, FR-008). The
      * list is not refreshed, here or on the close the editor sends next: the route leaves it.
      *
