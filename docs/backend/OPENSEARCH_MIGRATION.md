@@ -167,10 +167,10 @@ Two conditions are required for the fallback to fire, and both took work:
 | Situation | Behaviour | Why |
 |---|---|---|
 | Phase 3 read failure | Propagates | ES is decommissioned; a silent fallback would report data that is genuinely absent |
-| Failure mid-scroll | Propagates | An OS scroll id is meaningless to ES, so a half-drained scroll cannot be resumed on the other engine. `createScrollQuery` is routed for provider selection only |
-| OS answers successfully with stale or incomplete data | No fallback | Indistinguishable from a query that legitimately matches nothing; falling back on every empty result would double the load of most searches |
+| Failure mid-scroll | Propagates | `createScrollQuery` routes the initial search. Later batches stay with that provider because a cursor cannot be resumed on another engine |
+| OS returns stale data without reporting a failure | No fallback | An empty result is not itself a failure; falling back on every empty result would double the load of most searches |
 | A repeated identical query during an outage | Served from the query cache | The cached value is a real earlier result, so serving it is correct — but it makes an outage invisible when reproducing by hand. Vary `offset` per call. The error *sentinel* is never cached on the Phase 2 path, so a poisoned entry cannot outlive the outage |
-| Any phase, read failure reaching the legacy layer | Empty `200` | `ContentUtils`' `catch (Throwable)` and `ContentHelper`'s `resultsSize = 0` overwrite predate the migration and affect pure-ES installs too. Tracked separately; this is why the outage was silent rather than loud |
+| Any phase, read failure reaching legacy content pulls | Empty `200` | The legacy `ContentUtils.pull` and `ContentHelper` paths can swallow errors. `$dotcontent.scroll` instead fails the render if a batch cannot be read |
 - The ERROR log makes the OS failure visible for operators
 - In Phase 3 there is no fallback — ES is decommissioned and OS failures propagate normally
 
@@ -707,6 +707,28 @@ Search rows. Then:
 | `docCount: -1` | The count could **not** be measured. Never read it as "zero" — the verdict treats it as out of sync on purpose |
 | `physicalName` | The exact name on that server (cluster-prefixed; `.os`-tagged on OpenSearch) — copy/paste it into `_cat/indices` to verify by hand |
 | `recommendation` | The concrete action (re-crawl / reindex). A trailing `NOTE:` flags an alias that is really an index name (see above) |
+
+**In Phase 3, a row's `verdict` is not the health signal.** Elasticsearch stops receiving writes at the
+cutover, so its copy is frozen there and drifts from OpenSearch from then on. A healthy install keeps
+showing `COUNT_DRIFT` on its content rows, and `MISSING_COUNTERPART` on any index that exists on one
+engine only. The row `verdict` still states that Elasticsearch ↔ OpenSearch fact, because a rollback
+depends on it (`safeToRollback` compares the same two counts). What says whether Phase 3 is healthy is
+`verdict.outOfSyncCount`,
+the summary and each row's `recommendation`, and they judge OpenSearch against the database
+(`osIndexedPercent`) instead (issue #38951):
+
+- A content row whose OpenSearch copy matches the database needs no action, whatever Elasticsearch
+  holds. Its `recommendation` says the difference matters only for a rollback, and it never carries an
+  incomplete-copy `NOTE:` for Elasticsearch.
+- A content row whose OpenSearch copy is missing, or below 95% of the database, is counted, and its
+  `recommendation` asks for a full reindex.
+- An OpenSearch copy that exists but could not be counted (`docCount: -1`) is counted too, but as an
+  unknown: the row and the summary say to re-run the check once OpenSearch answers, never to rebuild.
+  An Elasticsearch count that failed is not counted; it only makes `safeToRollback` false.
+- A Site Search index that exists only on Elasticsearch is the copy kept from before the cutover: the
+  first re-crawl in Phase 3 builds a new index, under a new name, on OpenSearch alone. It is not
+  counted when its alias is served by an OpenSearch index. When no OpenSearch index serves its alias,
+  searches against it return nothing, so it is counted and the fix is a re-crawl, not a reindex.
 
 **Worked example — the downgrade case.** After going 3 → 2 → 1, a Site Search index created by a
 crawl while in Phase 3 exists **only** on OpenSearch:
