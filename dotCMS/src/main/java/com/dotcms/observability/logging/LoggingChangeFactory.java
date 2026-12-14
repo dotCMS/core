@@ -92,7 +92,8 @@ public interface LoggingChangeFactory {
     /**
      * Ends a change by time if it is still ACTIVE and its end time has passed, writing the single ENDED_BY_TIME
      * record entry in the same transaction, under the advisory lock. The change gets a new version, so a node's
-     * confirmation counts only once it has applied the end.
+     * confirmation counts only once it has applied the end. The entry is handed to the audit sink once the
+     * transaction has committed, as for every other write.
      *
      * @param changeId the change id
      * @param serverId the node that saw the end
@@ -102,7 +103,8 @@ public interface LoggingChangeFactory {
     boolean endByTime(String changeId, String serverId) throws DotDataException;
 
     /**
-     * Moves an untimed ACTIVE change to ENDED_BY_RESTART, with no record entry.
+     * Moves an untimed ACTIVE change to ENDED_BY_RESTART, with no record entry, under the advisory lock and with a
+     * new version, as for an end by time.
      *
      * @param changeId the change id
      * @throws DotDataException when the database cannot be reached
