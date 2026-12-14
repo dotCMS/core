@@ -80,22 +80,21 @@ public class ConfirmationCollector {
     }
 
     /**
-     * Waits for the running nodes to apply a version and reports which did.
+     * Waits for the running nodes to apply a change's version and reports which did.
      *
-     * @param changeId the change written
-     * @param version  the version of the write
+     * @param change the change written, at the version of the write
      * @return the confirmation, complete when at least one running node was asked and every one asked confirmed
      */
-    public Confirmation collect(final String changeId, final long version) {
+    public Confirmation collect(final LoggingChange change) {
         final Instant start = clock.instant();
         final Duration wait = Duration.ofSeconds(Math.max(0, Config.getIntProperty(WAIT_SECONDS, 10)));
         while (true) {
-            final List<NodeConfirmation> nodes = read(version);
+            final List<NodeConfirmation> nodes = read(change);
             final boolean everyNodeAnswered = nodes.stream()
                     .noneMatch(n -> n.state() == NodeConfirmation.State.NOT_CONFIRMED);
             final Duration waited = Duration.between(start, clock.instant());
             if (everyNodeAnswered || waited.compareTo(wait) >= 0 || !pause()) {
-                return result(changeId, version, nodes, waited.toMillis());
+                return result(change, nodes, waited.toMillis());
             }
         }
     }
@@ -103,12 +102,11 @@ public class ConfirmationCollector {
     /**
      * Reports which running nodes have applied a version, without waiting.
      *
-     * @param changeId the change
-     * @param version  the version of its last write
+     * @param change the change, at the version of its last write
      * @return the confirmation as it stands now
      */
-    public Confirmation current(final String changeId, final long version) {
-        return result(changeId, version, read(version), 0);
+    public Confirmation current(final LoggingChange change) {
+        return result(change, read(change), 0);
     }
 
     private boolean pause() {
@@ -121,7 +119,7 @@ public class ConfirmationCollector {
         }
     }
 
-    private List<NodeConfirmation> read(final long version) {
+    private List<NodeConfirmation> read(final LoggingChange change) {
         Map<String, NodeState> states;
         try {
             states = factory.readNodeStates().stream().collect(Collectors.toMap(NodeState::serverId, s -> s));
@@ -131,7 +129,7 @@ public class ConfirmationCollector {
         }
         final List<NodeConfirmation> nodes = new ArrayList<>();
         for (final Server server : runningNodes.list()) {
-            nodes.add(confirmation(server, states.get(server.getServerId()), version));
+            nodes.add(confirmation(server, states.get(server.getServerId()), change));
         }
         for (final Server server : runningNodes.stale()) {
             nodes.add(node(server).state(NodeConfirmation.State.HEARTBEAT_STALE).build());
@@ -139,9 +137,20 @@ public class ConfirmationCollector {
         return nodes;
     }
 
-    private NodeConfirmation confirmation(final Server server, final NodeState state, final long version) {
+    /**
+     * Judges one node. A node that started after an until-restart change was made is RESTARTED whatever version it
+     * has read: its engine skips the change, so the change is not in force there. This is decided from the node's
+     * start time and the change's creation time, the same comparison the engine makes, so nothing is stored for it.
+     * A change that was turned off is judged by version like any other, since the turn-off needs nothing from a node
+     * that never held the change.
+     */
+    private NodeConfirmation confirmation(final Server server, final NodeState state, final LoggingChange change) {
         final ImmutableNodeConfirmation.Builder node = node(server);
-        if (state == null || state.appliedVersion() < version) {
+        if (change.endsAt().isEmpty() && change.status() != ChangeStatus.TURNED_OFF
+                && Instant.ofEpochMilli(server.getStartupTime()).isAfter(change.createdAt())) {
+            return node.state(NodeConfirmation.State.RESTARTED).build();
+        }
+        if (state == null || state.appliedVersion() < change.version()) {
             return node.state(NodeConfirmation.State.NOT_CONFIRMED).build();
         }
         node.confirmedAt(state.appliedAt());
@@ -157,15 +166,15 @@ public class ConfirmationCollector {
     }
 
     /**
-     * Builds the answer: the nodes asked are those without a stale heartbeat, and the result is complete only when at
-     * least one node was asked and every one asked confirmed.
+     * Builds the answer: the nodes asked are those with neither a stale heartbeat nor a restart since the change, and
+     * the result is complete only when at least one node was asked and every one asked confirmed.
      */
-    private static Confirmation result(final String changeId, final long version, final List<NodeConfirmation> nodes,
+    private static Confirmation result(final LoggingChange change, final List<NodeConfirmation> nodes,
             final long waitedMillis) {
-        final int requested = (int) nodes.stream().filter(n -> n.state() != NodeConfirmation.State.HEARTBEAT_STALE)
-                .count();
+        final int requested = (int) nodes.stream().filter(n -> n.state() != NodeConfirmation.State.HEARTBEAT_STALE
+                && n.state() != NodeConfirmation.State.RESTARTED).count();
         final int confirmed = (int) nodes.stream().filter(n -> n.state() == NodeConfirmation.State.CONFIRMED).count();
-        return ImmutableConfirmation.builder().changeId(changeId).version(version).requested(requested)
+        return ImmutableConfirmation.builder().changeId(change.id()).version(change.version()).requested(requested)
                 .confirmed(confirmed).complete(requested > 0 && confirmed == requested).waitedMillis(waitedMillis)
                 .nodes(nodes).build();
     }
