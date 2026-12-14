@@ -128,24 +128,36 @@ public class CacheHealthCheck extends HealthCheckBase {
      * @throws Exception if cache operations fail
      */
     private  String testCacheOperations(String testKey, String testGroup, long timeoutMs) throws Exception {
-        return HealthCheckUtils.executeWithTimeout(() -> {
-            DotCacheAdministrator cache = CacheLocator.getCacheAdministrator();
-            String testValue = "health-check-" + System.currentTimeMillis();
+        return HealthCheckUtils.executeWithTimeout(
+                () -> roundTrip(CacheLocator.getCacheAdministrator(), testKey, testGroup),
+                timeoutMs, "Cache operations test");
+    }
 
-            // Test write
-            cache.put(testKey, testValue, testGroup);
+    /**
+     * Writes, reads and removes one test entry in the given cache.
+     *
+     * @param cache the cache to exercise
+     * @param testKey the key to use for testing
+     * @param testGroup the cache group to use
+     * @return descriptive message about the cache status
+     * @throws Exception if the value read back is not the one written
+     */
+    static String roundTrip(DotCacheAdministrator cache, String testKey, String testGroup) throws Exception {
+        String testValue = "health-check-" + System.currentTimeMillis();
 
-            // Test read
-            String cachedValue = (String) cache.get(testKey, testGroup);
+        // Test write
+        cache.put(testKey, testValue, testGroup);
 
-            // Test delete
-            cache.remove(testKey, testGroup);
+        // Test read
+        String cachedValue = (String) cache.get(testKey, testGroup);
 
-            if (testValue.equals(cachedValue)) {
-                return "Cache write/read/delete successful";
-            } else {
-                throw new Exception("Cache read returned unexpected value");
-            }
-        }, timeoutMs, "Cache operations test");
+        // Test delete
+        cache.remove(testKey, testGroup);
+
+        if (testValue.equals(cachedValue)) {
+            return "Cache write/read/delete successful";
+        } else {
+            throw new Exception("Cache read returned unexpected value");
+        }
     }
 } 
