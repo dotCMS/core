@@ -178,6 +178,11 @@
                         {{ 'observability.logging.result.unconfirmed' | dm: [result.unconfirmed] }}
                     </p>
                 }
+                @if (result.restarted) {
+                    <p class="m-0" data-testid="profile-dialog-restarted">
+                        {{ 'observability.logging.result.restarted' | dm: [result.restarted] }}
+                    </p>
+                }
                 @if (result.canRecheck) {
                     <div>
                         <button

@@ -175,7 +175,7 @@ export class DotObservabilityProfileDialogComponent {
     });
 
     /**
-     * What the last write's confirmations say, with the nodes that did not confirm; a recheck is offered
+     * What the last write's confirmations say, with the nodes that did not confirm and those that restarted since the change; a recheck is offered
      * whenever the confirmation is not complete, including when no node was asked.
      */
     protected readonly result = computed(() => {
@@ -186,6 +186,9 @@ export class DotObservabilityProfileDialogComponent {
 
         const unconfirmed = confirmation.nodes
             .filter((node) => node.state === 'NOT_CONFIRMED' || node.state === 'FAILED')
+            .map((node) => node.name);
+        const restarted = confirmation.nodes
+            .filter((node) => node.state === 'RESTARTED')
             .map((node) => node.name);
 
         let text: string;
@@ -209,6 +212,7 @@ export class DotObservabilityProfileDialogComponent {
         return {
             text,
             unconfirmed: unconfirmed.join(', '),
+            restarted: restarted.join(', '),
             changeId: confirmation.changeId,
             canRecheck: !confirmation.complete
         };

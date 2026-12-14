@@ -135,6 +135,8 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.logging.result.none': 'No node has confirmed the change yet.',
     'observability.logging.result.partial': '{0} of {1} nodes confirmed.',
     'observability.logging.result.unconfirmed': 'Not confirmed: {0}',
+    'observability.logging.result.restarted':
+        'Restarted since the change, which ended there: {0}',
     'observability.logging.result.recheck': 'Check confirmations again',
     'observability.logging.volume.LOW': 'Low volume',
     'observability.logging.volume.MODERATE': 'Moderate volume',

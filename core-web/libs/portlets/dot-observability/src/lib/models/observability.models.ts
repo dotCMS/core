@@ -105,7 +105,9 @@ export type ObservabilityNodeConfirmationState =
     | 'CONFIRMED'
     | 'NOT_CONFIRMED'
     | 'FAILED'
-    | 'HEARTBEAT_STALE';
+    | 'HEARTBEAT_STALE'
+    /** Started after a change that lasts until restart was made; the change ended there by design. */
+    | 'RESTARTED';
 
 export interface ObservabilityNodeConfirmation {
     serverId: string;
@@ -119,7 +121,7 @@ export interface ObservabilityNodeConfirmation {
 export interface ObservabilityConfirmation {
     changeId: string;
     version: number;
-    /** The nodes expected to confirm; nodes with a stale heartbeat are not counted. */
+    /** The nodes expected to confirm; nodes with a stale heartbeat or restarted since the change are not counted. */
     requested: number;
     confirmed: number;
     complete: boolean;
