@@ -10,6 +10,10 @@ import { DotObservabilityTimeComponent } from '../time/time.component';
 
 const MEBIBYTE = 1024 ** 2;
 const GIBIBYTE = 1024 ** 3;
+/** Below this a positive value shows as 0 with one decimal. */
+const ROUNDS_TO_ZERO = 0.05;
+/** The smallest positive value shown as itself; anything under it shows as "<" this. */
+const SMALLEST_SHOWN = 0.01;
 
 /** Icon per named state. Each has its own shape, so colour is never the only cue. */
 const STATE_ICONS: Record<string, string> = {
@@ -130,11 +134,21 @@ export class DotObservabilityMetricValueComponent {
             : this.#messages.get('observability.metric.bytes.MB', this.#number(bytes / MEBIBYTE));
     }
 
-    /** A number in the signed-in user's language, read when formatting because it is set once auth loads. */
+    /**
+     * A number in the signed-in user's language, read when formatting because it is set once auth
+     * loads. One decimal is enough except for a real value that would round to 0 and so read as
+     * "none": that one gets two decimals, and below 0.01 shows as "<0.01".
+     */
     #number(value: number): string {
-        return new Intl.NumberFormat(userLocale(this.#login.currentUserLanguageId), {
-            maximumFractionDigits: 1
-        }).format(value);
+        const locale = userLocale(this.#login.currentUserLanguageId);
+        const format = (digits: number, n: number) =>
+            new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(n);
+
+        if (value > 0 && value < ROUNDS_TO_ZERO) {
+            return value < SMALLEST_SHOWN ? `<${format(2, SMALLEST_SHOWN)}` : format(2, value);
+        }
+
+        return format(1, value);
     }
 
     #translateOr(key: string, fallback: string): string {
