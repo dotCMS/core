@@ -55,6 +55,7 @@ export function buildContentDriveState(
         defaultLanguageLoaded: false,
         currentUserIsAdmin: false,
         siteSwitchCount: 0,
+        missingFolder: null,
         ...overrides
     };
 }

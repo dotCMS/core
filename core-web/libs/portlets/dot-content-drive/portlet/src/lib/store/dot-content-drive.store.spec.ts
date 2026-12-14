@@ -31,6 +31,7 @@ import {
     DotPropertiesService,
     DotRouterService,
     DotSessionStorageService,
+    DotContentTypeService,
     DotUploadFileService,
     DotWorkflowActionsFireService,
     DOT_STORAGE,
@@ -97,6 +98,8 @@ describe('DotContentDriveStore', () => {
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
             mockProvider(ActivatedRoute, {
                 snapshot: {
                     queryParams: {}
@@ -1439,6 +1442,8 @@ describe('DotContentDriveStore - onInit', () => {
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
             mockProvider(ActivatedRoute, {
                 snapshot: {
                     queryParams: {
@@ -1524,6 +1529,8 @@ const rememberedContentTypeProviders = (
 ) => [
     mockProvider(ActivatedRoute, { snapshot: routeSnapshot }),
     mockProvider(GlobalStore, { siteDetails }),
+    // The store checks the content types an address names (#38089, FR-008c).
+    mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
     mockProvider(DotCurrentUserService, {
         getCurrentUser: vi.fn().mockReturnValue(of({ admin: false } as DotCurrentUser))
     }),
@@ -1554,6 +1561,74 @@ const rememberedContentTypeProviders = (
 ];
 
 /**
+ * An address naming content types that do not exist (#38089, FR-008c): they are dropped from the
+ * filter, so the address the filter is written back to drops them too.
+ */
+describe('DotContentDriveStore - content types in the address that do not exist', () => {
+    let spectator: SpectatorService<InstanceType<typeof DotContentDriveStore>>;
+    let store: InstanceType<typeof DotContentDriveStore>;
+
+    const routeSnapshot: { queryParams: Record<string, string> } = { queryParams: {} };
+    const siteDetails = signal<DotSite | null>(MOCK_SITES[0]);
+    const getContentType = vi.fn();
+
+    const createService = createServiceFactory({
+        service: DotContentDriveStore,
+        providers: [
+            ...rememberedContentTypeProviders(routeSnapshot, siteDetails),
+            mockProvider(DotSessionStorageService, {
+                consumeLastContentType: vi.fn().mockReturnValue(null)
+            }),
+            mockProvider(DotContentTypeService, { getContentType })
+        ]
+    });
+
+    const openWith = (filters: string) => {
+        routeSnapshot.queryParams = { filters };
+        spectator = createService();
+        store = spectator.service;
+        spectator.flushEffects();
+    };
+
+    beforeEach(() => {
+        getContentType.mockReset();
+        getContentType.mockImplementation((variable: string) =>
+            variable === 'DoesNotExist'
+                ? throwError(() => new HttpErrorResponse({ status: 404 }))
+                : of({ variable })
+        );
+    });
+
+    it('should drop the ones that do not exist and keep the rest', () => {
+        openWith('contentType:Blog,DoesNotExist');
+
+        expect(store.filters().contentType).toEqual(['Blog']);
+    });
+
+    it('should drop the filter when none of them exists', () => {
+        openWith('contentType:DoesNotExist');
+
+        expect(store.filters().contentType).toBeUndefined();
+    });
+
+    it('should keep a type the server could not check', () => {
+        getContentType.mockImplementation(() =>
+            throwError(() => new HttpErrorResponse({ status: 500 }))
+        );
+
+        openWith('contentType:Blog');
+
+        expect(store.filters().contentType).toEqual(['Blog']);
+    });
+
+    it('should ask nothing when the address names no content type', () => {
+        openWith('baseType:4');
+
+        expect(getContentType).not.toHaveBeenCalled();
+    });
+});
+
+/**
  * The content type last opened in the Content Types editor, handed to Content Drive once through
  * session storage (#37903).
  */
@@ -1572,6 +1647,8 @@ describe('DotContentDriveStore - remembered content type', () => {
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
             ...sharedProviders,
             mockProvider(DotSessionStorageService, { consumeLastContentType })
         ]
@@ -1743,6 +1820,8 @@ describe('DotContentDriveStore - site switch', () => {
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
             ...rememberedContentTypeProviders(routeSnapshot, siteDetails),
             mockProvider(DotSessionStorageService, {
                 consumeLastContentType: vi.fn().mockReturnValue(null)
@@ -1870,6 +1949,8 @@ describe('DotContentDriveStore - runs in progress on load', () => {
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
             mockProvider(ActivatedRoute, {
                 snapshot: {
                     queryParams: {
@@ -2129,6 +2210,8 @@ describe('DotContentDriveStore - Browser Back/Forward (popstate) re-hydration', 
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
             mockProvider(ActivatedRoute, { snapshot: { queryParams: {} } }),
             mockProvider(GlobalStore, {
                 siteDetails: vi.fn().mockReturnValue(MOCK_SITES[0])
@@ -2282,6 +2365,8 @@ describe('DotContentDriveStore - default language resolution', () => {
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
             mockProvider(ActivatedRoute, { snapshot: { queryParams: {} } }),
             mockProvider(GlobalStore, {
                 siteDetails: vi.fn().mockReturnValue(MOCK_SITES[0])
@@ -2394,6 +2479,8 @@ describe('DotContentDriveStore - Content Loading Effect', () => {
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
             mockProvider(ActivatedRoute, {
                 snapshot: {
                     queryParams: {}
@@ -2541,6 +2628,52 @@ describe('DotContentDriveStore - Content Loading Effect', () => {
         spectator.flushEffects();
 
         expect(store.status()).toBe(DotContentDriveStatus.ERROR);
+    });
+
+    describe('a folder that does not exist (FR-008b)', () => {
+        const notFound = () => throwError(() => new HttpErrorResponse({ status: 404 }));
+
+        /** Opens Content Drive, then browses to a folder whose search answers `answer`. */
+        const browseTo = (path: string, answer: ReturnType<typeof notFound>) => {
+            // Every other search succeeds: an earlier test may have left the mock failing.
+            contentDriveService.search.mockReturnValue(of(MOCK_SEARCH_RESPONSE));
+            spectator.flushEffects();
+            contentDriveService.search.mockReturnValueOnce(answer);
+            store.setPath(path);
+            spectator.flushEffects();
+        };
+
+        it("should show all of the site's content instead of the search error", () => {
+            browseTo('/does-not-exist/', notFound());
+
+            expect(store.path()).toBe(DEFAULT_PATH);
+            expect(store.status()).toBe(DotContentDriveStatus.LOADED);
+        });
+
+        it('should name the folder that was not found', () => {
+            browseTo('/does-not-exist/', notFound());
+
+            expect(store.missingFolder()).toEqual({ path: '/does-not-exist/', count: 1 });
+        });
+
+        it("should keep the search error when all of the site's content is not found", () => {
+            contentDriveService.search.mockReturnValue(notFound());
+
+            spectator.flushEffects();
+
+            expect(store.status()).toBe(DotContentDriveStatus.ERROR);
+            expect(store.missingFolder()).toBeNull();
+        });
+
+        it('should keep the folder and the search error on any other failure', () => {
+            browseTo(
+                '/blog/',
+                throwError(() => new HttpErrorResponse({ status: 500 }))
+            );
+
+            expect(store.path()).toBe('/blog/');
+            expect(store.status()).toBe(DotContentDriveStatus.ERROR);
+        });
     });
 
     it('should handle sorting', () => {
@@ -2798,6 +2931,8 @@ describe('DotContentDriveStore - withActionExecution', () => {
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
             mockProvider(ActivatedRoute, { snapshot: { queryParams: {} } }),
             mockProvider(GlobalStore, {
                 siteDetails: vi.fn().mockReturnValue(MOCK_SITES[0])
@@ -3724,6 +3859,8 @@ describe('DotContentDriveStore - view type', () => {
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
             ...rememberedContentTypeProviders(routeSnapshot, siteDetails),
             mockProvider(DotSessionStorageService, {
                 consumeLastContentType: vi.fn().mockReturnValue(null)

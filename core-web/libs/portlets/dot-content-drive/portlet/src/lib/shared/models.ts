@@ -485,6 +485,13 @@ export interface DotContentDriveState extends DotContentDriveInit {
      */
     siteSwitchCount: number;
     /**
+     * The folder the server last said does not exist on the site, so Content Drive showed all of the
+     * site's content instead (#38089, FR-008b). The shell watches it to tell the user and to write
+     * the address without a history entry. The count makes every such answer a change, even for
+     * the same folder twice. `null` until it first happens.
+     */
+    missingFolder: { path: string; count: number } | null;
+    /**
      * Every language configured in the environment, from `DotLanguagesService.get()`.
      *
      * Held here rather than fetched per consumer so the Locale filter and the default-language seed

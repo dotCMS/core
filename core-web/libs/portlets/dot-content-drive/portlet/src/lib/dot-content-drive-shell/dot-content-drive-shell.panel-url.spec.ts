@@ -346,7 +346,8 @@ describe('DotContentDriveShellComponent — the open panel in the URL', () => {
                     viewType: signal<'list' | 'card'>('list'),
                     setViewType: vi.fn(),
                     // Bumped by the store on a site switch; no test here switches site.
-                    siteSwitchCount: signal(0)
+                    siteSwitchCount: signal(0),
+                    missingFolder: signal(null)
                 }),
                 // The toolbar's content type filter, which renders for real here, pages through these.
                 mockProvider(DotContentTypeService, {

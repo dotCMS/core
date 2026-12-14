@@ -348,7 +348,8 @@ describe('DotContentDriveShellComponent — editContent deep link', () => {
                     viewType: signal<'list' | 'card'>('list'),
                     setViewType: vi.fn(),
                     // Bumped by the store on a site switch; no test here switches site.
-                    siteSwitchCount: signal(0)
+                    siteSwitchCount: signal(0),
+                    missingFolder: signal(null)
                 }),
                 // Keeps the URL the last write left, as the browser does, starting from the link.
                 mockProvider(Location, {

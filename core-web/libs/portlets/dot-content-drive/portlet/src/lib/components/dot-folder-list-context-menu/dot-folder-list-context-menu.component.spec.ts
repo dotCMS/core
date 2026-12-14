@@ -17,6 +17,7 @@ import { ContextMenu } from 'primeng/contextmenu';
 import { DialogService } from 'primeng/dynamicdialog';
 
 import {
+    DotContentTypeService,
     DotContentDriveService,
     DotContentletService,
     DotCurrentUserService,
@@ -134,6 +135,8 @@ describe('DotFolderListViewContextMenuComponent', () => {
         component: DotFolderListViewContextMenuComponent,
         componentProviders: [DotContentDriveStore, DialogService],
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
             // The real store reads the hosting portlet once, to key the remembered view (#37930).
             mockProvider(DotRouterService, {
                 currentPortlet: { id: 'content-drive', url: '', parentMenuId: '' }

@@ -370,7 +370,8 @@ describe('DotContentDriveShellComponent — grid view', () => {
                     viewType: viewTypeSignal,
                     setViewType: vi.fn(),
                     // Bumped by the store on a site switch; no test here switches site.
-                    siteSwitchCount: signal(0)
+                    siteSwitchCount: signal(0),
+                    missingFolder: signal(null)
                 }),
                 mockProvider(Location, {
                     go: vi.fn(),

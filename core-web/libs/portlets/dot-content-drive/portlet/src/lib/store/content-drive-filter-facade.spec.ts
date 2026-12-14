@@ -10,6 +10,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ActivatedRoute } from '@angular/router';
 
 import {
+    DotContentTypeService,
     AddToBundleService,
     DotBulkRefreshService,
     DotContentDriveService,
@@ -47,6 +48,8 @@ describe('Content Drive filter facade', () => {
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
             mockProvider(ActivatedRoute, { snapshot: { queryParams: {} } }),
             mockProvider(GlobalStore, { siteDetails: vi.fn().mockReturnValue(undefined) }),
             mockProvider(DotContentDriveService),

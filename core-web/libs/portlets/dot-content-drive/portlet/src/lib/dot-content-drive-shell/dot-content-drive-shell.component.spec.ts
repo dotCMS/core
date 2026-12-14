@@ -162,6 +162,8 @@ const dialogRefMap = new Map<unknown, unknown>();
 
 // Backs the mock's `siteSwitchCount`: the store bumps it when the user switches site (#38089).
 const siteSwitchCountSignal: WritableSignal<number> = signal(0);
+// Backs the mock's `missingFolder`: the folder the server said does not exist (#38089, FR-008b).
+const missingFolderSignal: WritableSignal<{ path: string; count: number } | null> = signal(null);
 
 // Backs the mock's `sourceEditor`: the file the Edit Code panel shows.
 const sourceEditorSignal: WritableSignal<DotSourceEditorRequest | null> = signal(null);
@@ -450,6 +452,7 @@ describe('DotContentDriveShellComponent', () => {
         permissionsDialogRef.close.mockClear();
         dialogRefMap.clear();
         siteSwitchCountSignal.set(0);
+        missingFolderSignal.set(null);
 
         const currentSiteMock = vi.fn().mockReturnValue(MOCK_SITES[0]);
         const systemHostSelectedMock = vi.fn().mockReturnValue(false);
@@ -574,7 +577,8 @@ describe('DotContentDriveShellComponent', () => {
                     clearUserSearchableFilters: vi.fn(),
                     viewType: viewTypeSignal,
                     setViewType: vi.fn(),
-                    siteSwitchCount: siteSwitchCountSignal
+                    siteSwitchCount: siteSwitchCountSignal,
+                    missingFolder: missingFolderSignal
                 }),
                 // Keeps the URL the last write left, as the browser does, so a write that keeps
                 // params the shell does not own can be told from one that drops them.
@@ -1156,6 +1160,46 @@ describe('DotContentDriveShellComponent', () => {
             expect(location.go).not.toHaveBeenCalled();
             expect(location.replaceState).toHaveBeenCalled();
             expect(lastWrittenParams(location)['path']).toBeUndefined();
+        });
+    });
+
+    /**
+     * The folder Content Drive was showing does not exist (#38089, FR-008b): the store moved to all
+     * of the site's content, and the shell says so and replaces the address.
+     */
+    describe('a folder that does not exist', () => {
+        const folderNotFound = () => {
+            store.path.mockReturnValue(undefined);
+            missingFolderSignal.set({ path: '/does-not-exist/', count: 1 });
+            spectator.detectChanges();
+            spectator.detectChanges();
+        };
+
+        beforeEach(() => {
+            store.path.mockReturnValue('/does-not-exist/');
+            spectator.detectChanges();
+            spectator.detectChanges();
+            (location.go as Mock).mockClear();
+            (location.replaceState as Mock).mockClear();
+        });
+
+        it('replaces the address without the folder instead of adding a history entry', () => {
+            folderNotFound();
+
+            expect(location.go).not.toHaveBeenCalled();
+            expect(location.replaceState).toHaveBeenCalled();
+            expect(lastWrittenParams(location)['path']).toBeUndefined();
+        });
+
+        it('says the folder was not found', () => {
+            folderNotFound();
+
+            expect(messageService.add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    severity: 'warn',
+                    detail: 'content-drive.folder-not-found'
+                })
+            );
         });
     });
 

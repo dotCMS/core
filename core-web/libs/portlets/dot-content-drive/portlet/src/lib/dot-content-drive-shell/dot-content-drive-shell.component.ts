@@ -434,6 +434,12 @@ export class DotContentDriveShellComponent implements OnDestroy {
     #lastWrittenSiteSwitch = 0;
 
     /**
+     * The missing folder answer the last URL write saw; a new one means the write drops a folder
+     * that does not exist (#38089, FR-008b).
+     */
+    #lastWrittenMissingFolder = 0;
+
+    /**
      * The Edit Content panel's handlers, for either editor. A close refreshes the list quietly: a
      * move or a language switch inside the legacy editor sends no event of its own, so the close
      * catches it (#38303, FR-017). A save or delete refreshes it through the content change
@@ -1758,6 +1764,30 @@ export class DotContentDriveShellComponent implements OnDestroy {
     });
 
     /**
+     * Tells the user when the folder Content Drive was showing does not exist on the site, so it
+     * shows all of the site's content instead (#38089, FR-008b).
+     */
+    readonly missingFolderEffect = effect(() => {
+        const missingFolder = this.#store.missingFolder();
+
+        if (!missingFolder) {
+            return;
+        }
+
+        untracked(() =>
+            this.#messageService.add({
+                severity: 'warn',
+                summary: this.#dotMessageService.get('content-drive.folder-not-found.title'),
+                detail: this.#dotMessageService.get(
+                    'content-drive.folder-not-found',
+                    missingFolder.path
+                ),
+                life: WARNING_MESSAGE_LIFE
+            })
+        );
+    });
+
+    /**
      * Writes Content Drive's own params to the URL: the browsing ones (`path`, `filters`,
      * `isTreeExpanded`, `viewType`) and the open folder dialog's. Every other param is left as it
      * is: the open side panel's, which the opener writes through `DotPanelUrlStateService`, and the
@@ -1773,6 +1803,11 @@ export class DotContentDriveShellComponent implements OnDestroy {
         const siteSwitchCount = this.#store.siteSwitchCount();
         const isSiteSwitch = siteSwitchCount !== this.#lastWrittenSiteSwitch;
         this.#lastWrittenSiteSwitch = siteSwitchCount;
+        // Dropping a folder that does not exist is a correction, not navigation: it replaces the
+        // address that named it, so Back does not return to it (#38089, FR-008b).
+        const missingFolderCount = this.#store.missingFolder()?.count ?? 0;
+        const isMissingFolder = missingFolderCount !== this.#lastWrittenMissingFolder;
+        this.#lastWrittenMissingFolder = missingFolderCount;
 
         // A `null` value takes the param out.
         const owned: Record<string, string | null> = {};
@@ -1837,6 +1872,7 @@ export class DotContentDriveShellComponent implements OnDestroy {
             // selected (#38089, FR-008a).
             const isFolderNavigation =
                 !isSiteSwitch &&
+                !isMissingFolder &&
                 this.#lastWrittenPath !== undefined &&
                 path !== this.#lastWrittenPath &&
                 (path || null) !== urlPath;

@@ -497,7 +497,8 @@ describe('DotContentDriveShellComponent (outcomes)', () => {
                     viewType: viewTypeSignal,
                     setViewType: vi.fn(),
                     // Bumped by the store on a site switch; no test here switches site.
-                    siteSwitchCount: signal(0)
+                    siteSwitchCount: signal(0),
+                    missingFolder: signal(null)
                 }),
                 // Keeps the URL the last write left, as the browser does, so a write that keeps
                 // params the shell does not own can be told from one that drops them.

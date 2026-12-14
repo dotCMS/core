@@ -9,14 +9,16 @@ import {
 import { EMPTY, forkJoin, of, SubscriptionLike } from 'rxjs';
 
 import { Location } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, effect, EffectRef, inject, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 
-import { catchError, shareReplay, take } from 'rxjs/operators';
+import { catchError, map, shareReplay, take } from 'rxjs/operators';
 
 import {
     DotContentDriveService,
+    DotContentTypeService,
     DotCurrentUserService,
     DotFolderBulkDeleteService,
     DotFolderBulkDuplicateService,
@@ -105,6 +107,7 @@ const initialState: DotContentDriveState = {
     isTreeExpanded: DEFAULT_TREE_EXPANDED,
     isTreeForceCollapsed: false,
     siteSwitchCount: 0,
+    missingFolder: null,
     pages: [DEFAULT_PAGE],
     userSearchableFields: [],
     userSearchableActive: [],
@@ -119,6 +122,20 @@ const initialState: DotContentDriveState = {
     viewType: DEFAULT_VIEW_TYPE,
     viewTypeScreen: viewTypeScreen('')
 };
+
+/**
+ * The content type variables a `contentType` filter value holds: one variable or a list of them.
+ *
+ * @param value The filter's value.
+ * @returns The variables, empty when there are none.
+ */
+function toContentTypeList(value: unknown): string[] {
+    if (Array.isArray(value)) {
+        return value.filter((variable): variable is string => typeof variable === 'string');
+    }
+
+    return typeof value === 'string' && value ? [value] : [];
+}
 
 export const DotContentDriveStore = signalStore(
     withState<DotContentDriveState>(initialState),
@@ -250,7 +267,57 @@ export const DotContentDriveStore = signalStore(
         const dotContentDriveService = inject(DotContentDriveService);
         const dotCurrentUserService = inject(DotCurrentUserService);
         const dotLanguagesService = inject(DotLanguagesService);
+        const dotContentTypeService = inject(DotContentTypeService);
         return {
+            /**
+             * Drops the content types in the filter that the server says do not exist, as from an
+             * address naming one that is not there; the address the filter is written to drops
+             * them too (#38089, FR-008c). A type the server could not check, for any other
+             * reason, stays. Only those types are removed, so a filter changed meanwhile is kept.
+             */
+            dropUnknownContentTypes() {
+                const variables = toContentTypeList(store.filters()['contentType']);
+
+                if (!variables.length) {
+                    return;
+                }
+
+                forkJoin(
+                    variables.map((variable) =>
+                        dotContentTypeService.getContentType(variable).pipe(
+                            take(1),
+                            map(() => null),
+                            catchError((error: unknown) =>
+                                of(
+                                    error instanceof HttpErrorResponse && error.status === 404
+                                        ? variable
+                                        : null
+                                )
+                            )
+                        )
+                    )
+                ).subscribe((answers) => {
+                    const unknown = answers.filter((variable): variable is string => !!variable);
+
+                    if (!unknown.length) {
+                        return;
+                    }
+
+                    const { contentType, ...rest } = store.filters();
+                    const kept = toContentTypeList(contentType).filter(
+                        (variable) => !unknown.includes(variable)
+                    );
+
+                    patchState(store, {
+                        filters: withFilterDefaults(
+                            kept.length ? { ...rest, contentType: kept } : rest,
+                            store.defaultLanguageId()
+                        ),
+                        pagination: { ...store.pagination(), page: 1, offset: 0 },
+                        pages: [DEFAULT_PAGE]
+                    });
+                });
+            },
             initContentDrive({ currentSite, path, filters, isTreeExpanded }: DotContentDriveInit) {
                 patchState(store, {
                     currentSite: currentSite ?? SYSTEM_HOST,
@@ -654,7 +721,29 @@ export const DotContentDriveStore = signalStore(
                         // #37532 customer looking for a document that was there all along. The
                         // ERROR status renders the shell's persistent banner + Retry instead (see
                         // dot-content-drive-shell.component.html).
-                        catchError(() => {
+                        catchError((error: unknown) => {
+                            const path = store.path();
+
+                            // The folder being shown does not exist on the site, as from an address
+                            // naming one that is not there: a retry cannot help, so show all of
+                            // the site's content instead and say which folder was missing
+                            // (#38089, FR-008b). Every other failure keeps the banner and Retry.
+                            if (
+                                error instanceof HttpErrorResponse &&
+                                error.status === 404 &&
+                                path?.startsWith('/')
+                            ) {
+                                patchState(store, {
+                                    path: DEFAULT_PATH,
+                                    missingFolder: {
+                                        path,
+                                        count: (store.missingFolder()?.count ?? 0) + 1
+                                    }
+                                });
+
+                                return EMPTY;
+                            }
+
                             patchState(store, { status: DotContentDriveStatus.ERROR });
                             return EMPTY;
                         })
@@ -815,14 +904,15 @@ export const DotContentDriveStore = signalStore(
                     // re-run the init when the default language lands, re-reading the page's
                     // original URL over any filter changed in between. `loadDefaultLanguage` seeds
                     // the language into the current filters itself, so only the site re-runs this.
-                    untracked(() =>
+                    untracked(() => {
                         store.initContentDrive({
                             currentSite: currentSite ?? SYSTEM_HOST,
                             path,
                             filters,
                             isTreeExpanded: queryTreeExpanded == 'true'
-                        })
-                    );
+                        });
+                        store.dropUnknownContentTypes();
+                    });
                 });
 
                 /**
