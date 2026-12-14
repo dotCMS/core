@@ -1946,6 +1946,34 @@ describe('DotContentDriveShellComponent', () => {
             expect(uploadService.uploadFilesByBaseType).not.toHaveBeenCalled();
         });
 
+        // The upload menu carries the folder it was opened for: after a site switch, choosing a type
+        // would upload into the old site (#38089, FR-007).
+        it('closes the upload popover on a site switch', () => {
+            openViaButton(TARGET_FOLDER_DATA);
+            expect(spectator.component.$uploadSelectorPopover()?.overlayVisible).toBe(true);
+
+            siteSwitchCountSignal.update((count) => count + 1);
+            spectator.detectChanges();
+
+            expect(spectator.component.$uploadSelectorPopover()?.overlayVisible).toBe(false);
+        });
+
+        it('closes the dropped files upload dialog on a site switch, forgetting its files', () => {
+            const dropzone = spectator.debugElement.query(By.css('[data-testid="dropzone"]'));
+            spectator.triggerEventHandler(dropzone, 'uploadFiles', {
+                files: createFileList([createFile()]),
+                targetFolder: TARGET_FOLDER_DATA
+            });
+            spectator.detectChanges();
+            expect(spectator.component.$uploadModalVisible()).toBe(true);
+
+            siteSwitchCountSignal.update((count) => count + 1);
+            spectator.detectChanges();
+
+            expect(spectator.component.$uploadModalVisible()).toBe(false);
+            expect(spectator.query(DotUploadTypeSelectorComponent)).toBeNull();
+        });
+
         it('should render both option menu items when opened', () => {
             openViaButton(TARGET_FOLDER_DATA);
 

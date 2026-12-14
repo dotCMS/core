@@ -12,6 +12,7 @@ import { signal } from '@angular/core';
 import { By } from '@angular/platform-browser';
 
 import { Listbox } from 'primeng/listbox';
+import { Popover } from 'primeng/popover';
 
 import {
     DotHttpErrorManagerService,
@@ -48,13 +49,17 @@ const messageServiceMock = new MockDotMessageService({
     'content-drive.chip-filter.overflow-label': '{0} and {1} more'
 });
 
+/** Bumped to ask the panel, like every filter overlay, to close. */
+const closeOverlays = signal(0);
+
 /** Drives the component the way the store mock used to; assertions target it directly. */
 const filterFacade = {
     getFilterValue: vi.fn(),
     patchFilters: vi.fn(),
     removeFilter: vi.fn(),
     clearFilters: vi.fn(),
-    $hasNonDefaultFilters: signal(false)
+    $hasNonDefaultFilters: signal(false),
+    $closeOverlays: closeOverlays
 } satisfies DotFilterFacade;
 
 describe('DotContentDriveWorkflowFilterComponent', () => {
@@ -442,5 +447,17 @@ describe('DotContentDriveWorkflowFilterComponent', () => {
 
             expect(listbox.multiple).toBeFalsy();
         });
+    });
+
+    // A Content Drive site switch asks for this: the panel was opened for the old site (#38089, FR-007).
+    it('closes its panel when the surface asks every filter overlay to close', () => {
+        spectator.detectChanges();
+        openPanel();
+        expect(spectator.query(Popover)?.overlayVisible).toBe(true);
+
+        closeOverlays.update((count) => count + 1);
+        spectator.detectChanges();
+
+        expect(spectator.query(Popover)?.overlayVisible).toBe(false);
     });
 });

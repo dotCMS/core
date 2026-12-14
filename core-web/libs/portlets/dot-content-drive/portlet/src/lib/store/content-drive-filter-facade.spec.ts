@@ -147,4 +147,18 @@ describe('Content Drive filter facade', () => {
             MAP_BASE_TYPES_TO_NUMBERS[DotCMSBaseTypesContentTypes.DOTASSET]
         ]);
     });
+
+    it('asks every filter overlay to close on a site switch', () => {
+        spectator = createService();
+        const store = spectator.service;
+        spectator.flushEffects();
+        const facade = createContentDriveFilterFacade(store);
+        const beforeSwitch = facade.$closeOverlays?.();
+
+        patchState(unprotected(store), { siteSwitchCount: store.siteSwitchCount() + 1 });
+
+        // The chips' panels were opened for the old site (#38089, FR-007).
+        expect(facade.$closeOverlays?.()).toBeDefined();
+        expect(facade.$closeOverlays?.()).not.toBe(beforeSwitch);
+    });
 });

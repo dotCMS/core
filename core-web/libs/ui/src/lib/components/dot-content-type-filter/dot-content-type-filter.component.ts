@@ -38,6 +38,7 @@ import { DotMessagePipe } from '../../dot-message/dot-message.pipe';
 import { LISTBOX_OPTION_HEIGHT } from '../../theme/theme.config';
 import { CHIP_FILTER_LISTBOX_PT, CHIP_FILTER_POPOVER_PT } from '../dot-chip-filter/constants';
 import { DotChipFilterComponent } from '../dot-chip-filter/dot-chip-filter.component';
+import { DotCloseOnFilterRequestDirective } from '../dot-filter-bar/close-on-filter-request.directive';
 import { DotFilterListItemComponent } from '../dot-filter-list-item/dot-filter-list-item.component';
 import { DEFAULT_SEARCH_DEBOUNCE } from '../dot-search-input/constants';
 
@@ -108,6 +109,7 @@ interface State {
 @Component({
     selector: 'dot-content-type-filter',
     imports: [
+        DotCloseOnFilterRequestDirective,
         FormsModule,
         CheckboxModule,
         IconFieldModule,

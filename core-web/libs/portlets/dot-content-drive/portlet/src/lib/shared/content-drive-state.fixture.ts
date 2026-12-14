@@ -54,6 +54,7 @@ export function buildContentDriveState(
         defaultLanguageId: undefined,
         defaultLanguageLoaded: false,
         currentUserIsAdmin: false,
+        siteSwitchCount: 0,
         ...overrides
     };
 }

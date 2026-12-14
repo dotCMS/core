@@ -29,6 +29,7 @@ import {
     CHIP_FILTER_POPOVER_PT,
     DOT_FILTER_FACADE,
     DotChipFilterComponent,
+    DotCloseOnFilterRequestDirective,
     DotFilterListItemComponent,
     DotMessagePipe
 } from '@dotcms/ui';
@@ -77,6 +78,7 @@ interface State {
 @Component({
     selector: 'dot-content-drive-workflow-filter',
     imports: [
+        DotCloseOnFilterRequestDirective,
         FormsModule,
         CheckboxModule,
         ListboxModule,

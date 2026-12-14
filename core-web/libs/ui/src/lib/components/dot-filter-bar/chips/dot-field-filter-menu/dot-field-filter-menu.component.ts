@@ -26,6 +26,7 @@ import { DotCMSContentType, DotCMSContentTypeField } from '@dotcms/dotcms-models
 import { DotMessagePipe } from '../../../../dot-message/dot-message.pipe';
 import { CHIP_FILTER_LISTBOX_PT, CHIP_FILTER_POPOVER_PT } from '../../../dot-chip-filter/constants';
 import { DotFilterListItemComponent } from '../../../dot-filter-list-item/dot-filter-list-item.component';
+import { DotCloseOnFilterRequestDirective } from '../../close-on-filter-request.directive';
 import { DotFilterChipError, DOT_FILTER_FACADE, toFilterValues } from '../../filter-facade.token';
 import { TITLE_FIELD_VARIABLE, USER_SEARCHABLE_FIELD_TYPES } from '../dot-field-filter/constants';
 import { DOT_FIELD_FILTER_HOST } from '../dot-field-filter/field-filter-host.token';
@@ -53,6 +54,7 @@ const FIELD_FETCH_ERROR_KEY = 'content-drive.field-filter.more.error';
 @Component({
     selector: 'dot-field-filter-menu',
     imports: [
+        DotCloseOnFilterRequestDirective,
         ButtonModule,
         ListboxModule,
         PopoverModule,

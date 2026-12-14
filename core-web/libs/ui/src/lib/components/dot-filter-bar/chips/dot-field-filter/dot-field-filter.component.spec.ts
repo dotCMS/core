@@ -8,6 +8,10 @@ import {
 import { of, Subject, throwError } from 'rxjs';
 import { Mocked, vi } from 'vitest';
 
+import { signal } from '@angular/core';
+
+import { Popover } from 'primeng/popover';
+
 import {
     DotCategoriesService,
     DotContentletService,
@@ -34,10 +38,15 @@ const field = (overrides: Partial<DotCMSContentTypeField> = {}): DotCMSContentTy
         ...overrides
     }) as DotCMSContentTypeField;
 
-/** The chip reaches its surface only through the facade, so the whole surface is these two mocks. */
-const filterFacade = (): Mocked<Pick<DotFilterFacade, 'getFilterValue' | 'patchFilters'>> => ({
+/** Bumped to ask the chip, like every filter overlay, to close. */
+const closeOverlays = signal(0);
+
+/** The chip reaches its surface only through the facade, so the whole surface is these mocks. */
+const filterFacade = (): Mocked<Pick<DotFilterFacade, 'getFilterValue' | 'patchFilters'>> &
+    Pick<DotFilterFacade, '$closeOverlays'> => ({
     getFilterValue: vi.fn().mockReturnValue(undefined),
-    patchFilters: vi.fn()
+    patchFilters: vi.fn(),
+    $closeOverlays: closeOverlays
 });
 
 describe('DotFieldFilterComponent', () => {
@@ -827,5 +836,17 @@ describe('DotFieldFilterComponent', () => {
             expect(categoriesService.getCategory).toHaveBeenCalledWith('i1');
             expect(spectator.query(byTestId('chip-values'))?.textContent).toContain('i1');
         });
+    });
+
+    // A Content Drive site switch asks for this: the panel was opened for the old site (#38089, FR-007).
+    it('closes its panel when the surface asks every filter overlay to close', () => {
+        spectator.detectChanges();
+        openPopover();
+        expect(spectator.query(Popover)?.overlayVisible).toBe(true);
+
+        closeOverlays.update((count) => count + 1);
+        spectator.detectChanges();
+
+        expect(spectator.query(Popover)?.overlayVisible).toBe(false);
     });
 });

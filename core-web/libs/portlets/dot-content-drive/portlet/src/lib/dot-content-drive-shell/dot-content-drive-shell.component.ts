@@ -1750,6 +1750,10 @@ export class DotContentDriveShellComponent implements OnDestroy {
             this.#store.closeDialog();
             this.#store.resetContextMenu();
             this.#store.setShowAddToBundle(false);
+            // The upload menu was opened for a folder of the old site: choosing a type now would
+            // upload there. Both close through the paths a user's dismissal takes.
+            this.$uploadSelectorPopover()?.hide();
+            this.onUploadModalVisibleChange(false);
         });
     });
 
