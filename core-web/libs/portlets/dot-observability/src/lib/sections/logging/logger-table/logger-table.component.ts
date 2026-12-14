@@ -155,8 +155,22 @@ export class DotObservabilityLoggerTableComponent {
         return !this.isLoading() && isLoggerName(name) && !listed ? name : null;
     });
 
+    /** The pages that hold loggers for the current total. */
     protected readonly pageCount = computed(() =>
         Math.max(1, Math.ceil(this.store.loggersTotal() / OBSERVABILITY_PAGE_SIZE))
+    );
+
+    /**
+     * The last page the pager offers. A page past the last one with loggers can come back empty
+     * when the total shrinks between reads; the pager stays so the person can go back.
+     */
+    protected readonly lastPage = computed(() =>
+        Math.max(this.pageCount(), this.store.loggersPage())
+    );
+
+    /** The page Previous reads: the one before, or the last page with loggers from past it. */
+    protected readonly previousPage = computed(() =>
+        Math.min(this.store.loggersPage() - 1, this.pageCount())
     );
 
     /** What the notice says about the last level change or its Undo, with its confirmations. */
@@ -241,7 +255,7 @@ export class DotObservabilityLoggerTableComponent {
         const active = this.#document.activeElement;
         const previous: HTMLElement | undefined = this.previousButton()?.nativeElement;
         const next: HTMLElement | undefined = this.nextButton()?.nativeElement;
-        if (page >= this.pageCount() && active === next) {
+        if (page >= this.lastPage() && active === next) {
             previous?.focus();
         } else if (page <= 1 && active === previous) {
             next?.focus();

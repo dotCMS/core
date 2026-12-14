@@ -228,7 +228,7 @@
     }
 
     <!-- Outside the rows, so the button pressed keeps focus while the next page loads. -->
-    @if (pageCount() > 1) {
+    @if (lastPage() > 1) {
         <div class="flex items-center gap-3">
             <button
                 #previousButton
@@ -236,14 +236,14 @@
                 type="button"
                 [text]="true"
                 [disabled]="store.loggersPage() <= 1"
-                (click)="goToPage(store.loggersPage() - 1)"
+                (click)="goToPage(previousPage())"
                 data-testid="logger-table-previous">
                 {{ 'observability.logging.paging.previous' | dm }}
             </button>
             <span data-testid="logger-table-page">
                 {{
                     'observability.logging.paging.page'
-                        | dm: [store.loggersPage() + '', pageCount() + '']
+                        | dm: [store.loggersPage() + '', lastPage() + '']
                 }}
             </span>
             <button
@@ -251,7 +251,7 @@
                 pButton
                 type="button"
                 [text]="true"
-                [disabled]="store.loggersPage() >= pageCount()"
+                [disabled]="store.loggersPage() >= lastPage()"
                 (click)="goToPage(store.loggersPage() + 1)"
                 data-testid="logger-table-next">
                 {{ 'observability.logging.paging.next' | dm }}
