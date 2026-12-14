@@ -101,7 +101,8 @@ jobs:
           LABELS=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json labels -q '.labels[].name')
 
           echo "PR #$PR_NUMBER merged=$MERGED"
-          echo "Labels:"; echo "$LABELS" | sed 's/^/  - /'
+          echo "Labels:"
+          while IFS= read -r label; do echo "  - $label"; done <<< "$LABELS"
 
           if [ "$MERGED" != "true" ]; then
             echo "::notice::PR #$PR_NUMBER is not merged — skipping."
@@ -300,7 +301,8 @@ jobs:
               tail -n 400 /tmp/latest_plan.md
               echo '```'
             } > /tmp/prior_block.md
-            export PRIOR_BLOCK=$(cat /tmp/prior_block.md)
+            PRIOR_BLOCK=$(cat /tmp/prior_block.md)
+            export PRIOR_BLOCK
           fi
 
           python3 - <<'PY' > /tmp/prompt.md
