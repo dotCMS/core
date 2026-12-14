@@ -149,6 +149,12 @@ one request to the server.
    **Then** it keeps "No results found".
 7. **Given** the page editor's own palette shows an empty state, **When** it does, **Then** its
    wording is unchanged by this feature.
+8. **Given** a user who can see content types of exactly one base type the menu offers, **When**
+   they open the New menu, **Then** it lists that base type and Folder, without "All content
+   types", which would open the same list.
+9. **Given** the New menu would offer a single entry (Folder alone, or on System Host a single base
+   type), **When** the user looks at the toolbar, **Then** the button reads "New <entry>" (such as
+   "New Folder") and clicking it does what that entry does, without opening the menu.
 
 ---
 
@@ -289,14 +295,20 @@ opens on it.
   offer (such as forms).
 - **FR-012**: That answer MUST respect the user's permissions; an admin gets every base type that
   has at least one non-system content type; an anonymous request MUST be rejected.
-- **FR-013**: The New menu MUST ask each time it opens, starting the request on the click that
-  opens it, and, of the base types it offers today, list only those in the answer; base types in
-  the answer that the menu does not offer (such as forms) stay out on purpose. "All content
-  types" MUST be hidden when no offered base type is in the answer. Until the answer arrives, the
+- **FR-013**: The toolbar MUST ask when Content Drive opens and again on each site switch, and
+  the New menu MUST use that answer rather than ask each time it opens. Of the base types it offers
+  today, the menu MUST list only those in the answer; base types in the answer that the menu does
+  not offer (such as forms) stay out on purpose. "All content types" MUST be hidden when no
+  offered base type is in the answer, and when only one is, since it would open the same list. Until the answer arrives, the
   menu MUST show that the base types are loading, and its other entries MUST be usable. If the
   answer leaves the menu with nothing to offer (for example while System Host is browsed, where
   Folder is not offered), the menu MUST show a single disabled entry saying there is nothing the
   user can create here.
+- **FR-013a**: When the answer leaves the New menu with exactly one entry the user can use (Folder
+  alone, or on System Host a single base type), the button MUST read "New <that entry's label>"
+  and run that entry on click instead of opening the menu. Until the answer arrives, after it
+  fails, or with a selected type (FR-009), the button keeps its other labels and behavior. It keeps
+  the New button's enabled and disabled rules.
 - **FR-014**: If the request fails, the New menu MUST list all the base types it offers today.
 - **FR-015**: An empty picker opened from any New menu entry (All content types or a base type)
   with no search term MUST show a Content Drive message naming both causes (none of this kind, or
