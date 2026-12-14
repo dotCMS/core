@@ -270,9 +270,7 @@ describe('DotObservabilityService', () => {
         it('should return the notes the server sent with the change', () => {
             let received: { messages: string[] } | undefined;
 
-            spectator.service
-                .setLevel('', 'WARN', null)
-                .subscribe((result) => (received = result));
+            spectator.service.setLevel('', 'WARN', null).subscribe((result) => (received = result));
             spectator.expectOne(`${LOGGING_URL}/changes`, HttpMethod.POST).flush({
                 entity: createLevelChange({ names: [''], level: 'WARN', endsAt: null }),
                 errors: [],
