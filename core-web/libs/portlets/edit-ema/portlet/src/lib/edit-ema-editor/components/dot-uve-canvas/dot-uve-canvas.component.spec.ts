@@ -630,6 +630,8 @@ describe('DotUveCanvasComponent', () => {
 
         it('should not show while the page has a version in its language', () => {
             expect(banner()).toBeNull();
+            // The viewport keeps its top gutter when there is nothing above the page.
+            expect(spectator.query(byTestId('canvas-viewport'))).toHaveClass('pt-4');
         });
 
         describe('while the page shows in a language it has no version in', () => {
@@ -653,6 +655,22 @@ describe('DotUveCanvasComponent', () => {
                 expect(viewport.contains(element)).toBe(false);
                 const position = element.compareDocumentPosition(viewport);
                 expect(Boolean(position & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+            });
+
+            it('should take the width of the page, following it as it resizes', () => {
+                const element = () =>
+                    spectator.query<HTMLElement>(byTestId('uve-missing-language-banner'));
+
+                expect(element()?.style.width).toBe('1200px');
+
+                store.$viewCanvasOuterStyles.set({ width: '390px', height: '844px' });
+                spectator.detectChanges();
+
+                expect(element()?.style.width).toBe('390px');
+            });
+
+            it('should sit on the page, with no gap between them', () => {
+                expect(spectator.query(byTestId('canvas-viewport'))).not.toHaveClass('pt-4');
             });
 
             it('should ask the content editor to create the version in that language', () => {

@@ -7,10 +7,8 @@ import { MockDotMessageService } from '@dotcms/utils-testing';
 import { DotUveMissingLanguageBannerComponent } from './dot-uve-missing-language-banner.component';
 
 const MESSAGES = new MockDotMessageService({
-    'uve.shell.page.missing.language.title': 'No {0} version of this page',
-    'uve.shell.page.missing.language.description':
-        'You are seeing the content that has a {0} version. The page itself has not been created in {0}.',
-    'uve.shell.page.missing.language.create': 'Create {0} version'
+    'uve.editor.page.missing.language': 'This page has no {0} version yet.',
+    'uve.editor.page.missing.language.create': 'Create it'
 });
 
 describe('DotUveMissingLanguageBannerComponent', () => {
@@ -28,31 +26,38 @@ describe('DotUveMissingLanguageBannerComponent', () => {
         spectator.detectChanges();
     });
 
-    it('should warn that the page has no version in the language', () => {
+    it('should warn, in one sentence, that the page has no version in the language', () => {
+        const banner = spectator.query(byTestId('missing-language-banner'));
+
+        expect(banner).toHaveAttribute('severity', 'warn');
+        expect(spectator.query(byTestId('missing-language-banner-text'))).toHaveText(
+            'This page has no Spanish version yet.'
+        );
+        // Named once: the sentence says which language, the action does not repeat it.
+        expect(banner?.textContent?.match(/Spanish/g)).toHaveLength(1);
+    });
+
+    it('should use the small size for the message and its action, so both read at one size', () => {
         expect(spectator.query(byTestId('missing-language-banner'))).toHaveAttribute(
-            'severity',
-            'warn'
+            'size',
+            'small'
         );
-        expect(spectator.query(byTestId('missing-language-banner-title'))).toHaveText(
-            'No Spanish version of this page'
-        );
-        expect(spectator.query(byTestId('missing-language-banner-description'))).toHaveText(
-            'You are seeing the content that has a Spanish version. The page itself has not been created in Spanish.'
+        expect(spectator.query(byTestId('missing-language-banner-create'))).toHaveAttribute(
+            'size',
+            'small'
         );
     });
 
-    it('should name the language on the create button', () => {
-        expect(spectator.query(byTestId('missing-language-banner-create'))).toHaveText(
-            'Create Spanish version'
-        );
+    it('should offer to create the version', () => {
+        expect(spectator.query(byTestId('missing-language-banner-create'))).toHaveText('Create it');
     });
 
     it('should follow the language it is given', () => {
         spectator.setInput('language', 'French');
         spectator.detectChanges();
 
-        expect(spectator.query(byTestId('missing-language-banner-title'))).toHaveText(
-            'No French version of this page'
+        expect(spectator.query(byTestId('missing-language-banner-text'))).toHaveText(
+            'This page has no French version yet.'
         );
     });
 
