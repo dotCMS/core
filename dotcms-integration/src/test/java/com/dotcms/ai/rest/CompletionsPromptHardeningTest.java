@@ -4,6 +4,7 @@ import com.dotcms.ai.AiTest;
 import com.dotcms.ai.api.CompletionsAPIImpl;
 import com.dotcms.ai.api.DotAIAPIFacadeImpl;
 import com.dotcms.ai.app.AppConfig;
+import com.dotcms.ai.db.EmbeddingsDTO;
 import com.dotcms.ai.rest.forms.CompletionsForm;
 import com.dotcms.ai.util.ContentToStringUtil;
 import com.dotcms.contenttype.model.field.Field;
@@ -92,6 +93,8 @@ public class CompletionsPromptHardeningTest {
     private static ContentType contentType;
     private static Field bodyField;
     private static User user;
+    /** Fixtures created by the running test; their data is deleted after each test. */
+    private static final List<Fixture> fixtures = new ArrayList<>();
 
     @BeforeClass
     public static void beforeClass() throws Exception {
@@ -113,9 +116,23 @@ public class CompletionsPromptHardeningTest {
 
     @AfterClass
     public static void afterClass() throws Exception {
-        useSettings(Map.of());
-        wireMockServer.stop();
-        IPUtils.disabledIpPrivateSubnet(false);
+        try {
+            useSettings(Map.of());
+        } finally {
+            try {
+                wireMockServer.stop();
+            } finally {
+                try {
+                    IPUtils.disabledIpPrivateSubnet(false);
+                } finally {
+                    try {
+                        UserDataGen.removeReplacingWithAdmin(user);
+                    } finally {
+                        ContentTypeDataGen.remove(contentType);
+                    }
+                }
+            }
+        }
     }
 
     @Before
@@ -125,7 +142,14 @@ public class CompletionsPromptHardeningTest {
 
     @After
     public void after() throws Exception {
-        useSettings(Map.of());
+        try {
+            useSettings(Map.of());
+        } finally {
+            for (final Fixture fixture : fixtures) {
+                fixture.delete();
+            }
+            fixtures.clear();
+        }
     }
 
     /**
@@ -475,7 +499,7 @@ public class CompletionsPromptHardeningTest {
         private final String id = UUID.randomUUID().toString().replace("-", "");
         private final String indexName = "aiprompt" + id;
         private final String query;
-        private final Contentlet contentlet;
+        private Contentlet contentlet;
 
         private Fixture() throws Exception {
             this("");
@@ -483,13 +507,25 @@ public class CompletionsPromptHardeningTest {
 
         private Fixture(final String questionTail) throws Exception {
             this.query = ("What are the opening hours " + id + " " + questionTail).trim();
+            // registered first, so a half-built fixture is still cleaned up
+            fixtures.add(this);
             // the anchor has no contentlet behind it, so it is never returned once permission filtering applies
             persistChunk("anchor" + id, "anchor" + id, query, vectorAtDistance(0));
-            this.contentlet = new ContentletDataGen(contentType)
+            contentlet = new ContentletDataGen(contentType)
                     .setProperty(bodyField.variable(), "body " + id)
                     .nextPersisted();
             ContentletDataGen.publish(contentlet);
             PermissionUtilTest.addAnonymousUser(contentlet);
+        }
+
+        /** Deletes this fixture's embeddings rows and its contentlet. */
+        private void delete() {
+            try {
+                APILocator.getDotAIAPI().getEmbeddingsAPI().deleteEmbeddings(
+                        new EmbeddingsDTO.Builder().withIndexName(indexName).build());
+            } finally {
+                ContentletDataGen.destroy(contentlet);
+            }
         }
 
         private String marker(final String name) {
