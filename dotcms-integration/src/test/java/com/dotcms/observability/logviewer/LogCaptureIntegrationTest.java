@@ -1,6 +1,7 @@
 package com.dotcms.observability.logviewer;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
@@ -38,6 +39,7 @@ public class LogCaptureIntegrationTest {
     private LoggerContext context;
     private LogCapture capture;
     private Path tempDir;
+    private boolean attachedHere;
 
     /**
      * Takes the server's logger context and makes sure capture is attached to it.
@@ -48,13 +50,15 @@ public class LogCaptureIntegrationTest {
     public void setUp() throws IOException {
         context = (LoggerContext) LogManager.getContext(false);
         capture = LogCapture.get();
+        attachedHere = !context.getConfiguration().getRootLogger().getAppenders().containsKey(LogCaptureAppender.NAME);
         capture.attach();
         tempDir = Files.createTempDirectory("log-capture-test");
     }
 
     /**
-     * Removes the temporary files. Each test removes the loggers and appenders it added itself, so the server's
-     * logging configuration is never replaced or reloaded.
+     * Removes the temporary files, and capture when this test attached it, so the server's logging is left as it was
+     * found. Each test removes the loggers and appenders it added itself, so the server's logging configuration is
+     * never replaced or reloaded.
      *
      * @throws IOException if a temporary file cannot be removed
      */
@@ -66,6 +70,10 @@ public class LogCaptureIntegrationTest {
             }
         }
         Files.deleteIfExists(tempDir);
+        if (attachedHere) {
+            assertFalse("capture must be detached again",
+                    context.getConfiguration().getRootLogger().getAppenders().containsKey(LogCaptureAppender.NAME));
+        }
     }
 
     /**

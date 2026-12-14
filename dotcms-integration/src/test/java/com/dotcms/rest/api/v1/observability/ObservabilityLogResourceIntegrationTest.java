@@ -13,6 +13,7 @@ import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.mock.response.MockHttpResponse;
 import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.observability.logviewer.LogCapture;
+import com.dotcms.observability.logviewer.LogCaptureAppender;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.test.util.ApiTokenTestUtils;
 import com.dotcms.util.IntegrationTestInitService;
@@ -62,13 +63,15 @@ public class ObservabilityLogResourceIntegrationTest {
     private static Host site;
     private static User nonAdmin;
     private static LoggerContext context;
+    private static boolean attachedHere;
 
     @BeforeClass
     public static void prepare() throws Exception {
         IntegrationTestInitService.getInstance().init();
         ObservabilityFeature.setEnabledForTesting(true);
-        LogCapture.get().attach();
         context = (LoggerContext) LogManager.getContext(false);
+        attachedHere = !context.getConfiguration().getRootLogger().getAppenders().containsKey(LogCaptureAppender.NAME);
+        LogCapture.get().attach();
         Configurator.setLevel(PKG, Level.DEBUG);
         resource = new ObservabilityLogResource();
         site = new SiteDataGen().nextPersisted();
@@ -82,6 +85,10 @@ public class ObservabilityLogResourceIntegrationTest {
         final Configuration configuration = context.getConfiguration();
         configuration.removeLogger(PKG);
         context.updateLoggers();
+        if (attachedHere) {
+            assertFalse("capture must be detached again",
+                    context.getConfiguration().getRootLogger().getAppenders().containsKey(LogCaptureAppender.NAME));
+        }
         if (nonAdmin != null) {
             APILocator.getUserAPI().delete(nonAdmin, APILocator.systemUser(), false);
         }
