@@ -152,6 +152,15 @@ type DotCreateTypeState =
     | { status: 'ready'; variable: string; name: string; canCreate: boolean }
     | null;
 
+/**
+ * A New menu entry the button can run on its own (#38089, FR-013a): every entry the menu builds
+ * has a label, and a usable one has a command.
+ */
+type SingleMenuEntry = MenuItem & {
+    label: string;
+    command: NonNullable<MenuItem['command']>;
+};
+
 @Component({
     selector: 'dot-content-drive-toolbar',
     imports: [
@@ -362,13 +371,42 @@ export class DotContentDriveToolbarComponent {
         { initialValue: null }
     );
 
-    /** "Create <name>" once the selected type is known, "New" otherwise (FR-009, FR-010). */
+    /**
+     * "Create <name>" once the selected type is known; "New <entry>" when the New menu would offer
+     * a single entry; "New" otherwise (FR-009, FR-010, FR-013a).
+     */
     protected readonly $addNewLabel = computed(() => {
         const createType = this.$createType();
+        const singleEntry = this.$singleEntry();
 
-        return createType?.status === 'ready'
-            ? this.#dotMessageService.get('content-drive.add-new.create-type', createType.name)
+        if (createType?.status === 'ready') {
+            return this.#dotMessageService.get(
+                'content-drive.add-new.create-type',
+                createType.name
+            );
+        }
+
+        return singleEntry
+            ? this.#dotMessageService.get('content-drive.add-new.single-entry', singleEntry.label)
             : this.#dotMessageService.get('content-drive.add-new');
+    });
+
+    /**
+     * The New menu's one usable entry, when the answer leaves it with exactly one (Folder alone,
+     * or on System Host a single base type): the button runs it instead of opening a menu of one
+     * (FR-013a). Not before the answer arrives, nor after it fails: the menu then lists every base
+     * type.
+     */
+    readonly $singleEntry = computed<SingleMenuEntry | null>(() => {
+        if (this.#availableBaseTypes().status !== 'ready') {
+            return null;
+        }
+
+        const usable = this.$items().filter(
+            (item): item is SingleMenuEntry => !item.separator && !item.disabled && !!item.command
+        );
+
+        return usable.length === 1 ? usable[0] : null;
     });
 
     /**
@@ -386,7 +424,8 @@ export class DotContentDriveToolbarComponent {
     });
 
     /**
-     * Creates the selected type straight away when there is one; opens the New menu otherwise.
+     * Creates the selected type straight away when there is one, runs the New menu's only entry when
+     * it has just one, and opens the New menu otherwise.
      *
      * @param event The click, which positions the menu.
      * @param menu The New menu.
@@ -400,22 +439,29 @@ export class DotContentDriveToolbarComponent {
             return;
         }
 
-        if (!menu.visible) {
-            this.#loadAvailableBaseTypes();
+        const singleEntry = this.$singleEntry();
+
+        if (singleEntry) {
+            singleEntry.command({ originalEvent: event, item: singleEntry });
+
+            return;
         }
 
         menu.toggle(event);
     }
 
-    /** The base types the New menu offers, asked for each time it opens. */
+    /**
+     * The base types the New menu offers, asked for when the toolbar opens and again on each site
+     * switch, so the button's label is right before anyone clicks (FR-013).
+     */
     readonly #availableBaseTypes = signal<DotAvailableBaseTypes>({ status: 'unknown' });
 
-    /** The question in flight, cancelled when the menu closes or the site changes. */
+    /** The question in flight, cancelled when the site changes or the toolbar goes away. */
     #availableBaseTypesRequest: Subscription | undefined;
 
     /**
-     * Asks which base types the user has content types of, for the menu about to open. A failed
-     * question leaves every base type offered, as before (FR-012).
+     * Asks which base types the user has content types of, for the New menu and its button. A
+     * failed question leaves every base type offered, as before (FR-014).
      */
     #loadAvailableBaseTypes(): void {
         this.#cancelAvailableBaseTypes();
@@ -432,11 +478,6 @@ export class DotContentDriveToolbarComponent {
     #cancelAvailableBaseTypes(): void {
         this.#availableBaseTypesRequest?.unsubscribe();
         this.#availableBaseTypesRequest = undefined;
-    }
-
-    /** The New menu closed: its question, if still open, no longer matters. */
-    protected onMenuHide(): void {
-        this.#cancelAvailableBaseTypes();
     }
 
     protected readonly $uploadBaseType = computed(() => {
@@ -515,14 +556,26 @@ export class DotContentDriveToolbarComponent {
                   ];
         }
 
+        // With one base type, "All Content Types" would open the same list (FR-013).
+        const allContentTypesSection: MenuItem[] =
+            options.length > 1
+                ? [
+                      {
+                          label: this.#dotMessageService.get(
+                              'content-drive.add-new.all-content-types'
+                          ),
+                          icon: 'grid_view',
+                          command: () =>
+                              this.#openContentTypeSelector(
+                                  DotUVEPaletteListTypes.ALL_CONTENT_TYPES
+                              )
+                      },
+                      { separator: true }
+                  ]
+                : [];
+
         return [
-            {
-                label: this.#dotMessageService.get('content-drive.add-new.all-content-types'),
-                icon: 'grid_view',
-                command: () =>
-                    this.#openContentTypeSelector(DotUVEPaletteListTypes.ALL_CONTENT_TYPES)
-            },
-            { separator: true },
+            ...allContentTypesSection,
             ...options.map((option) => ({
                 label: this.#dotMessageService.get(option.labelKey),
                 icon: option.icon,
@@ -685,21 +738,25 @@ export class DotContentDriveToolbarComponent {
             untracked(() => this.#handleAnimationSequence(shouldShowActions));
         });
 
-        // Closes the New menu on a site switch: its entries were worked out for the old site's
-        // location (#38089, FR-007). Skips the first run, which is the toolbar opening, not a switch.
+        // Asks which base types the New menu offers when the toolbar opens, and again on each site
+        // switch (FR-013). A switch also closes the New menu: its entries were worked out for the
+        // old site's location (#38089, FR-007). The menu itself is read only to close it, so a
+        // menu that renders later asks nothing again.
         let handledSiteSwitch: number | undefined;
         effect(() => {
             const switchCount = this.#store.siteSwitchCount();
-            const menu = this.$menu();
 
             untracked(() => {
-                if (handledSiteSwitch !== undefined && switchCount !== handledSiteSwitch) {
-                    menu?.hide();
-                    // The answer would be about the old site's menu; the next opening asks again.
-                    this.#cancelAvailableBaseTypes();
-                    this.#availableBaseTypes.set({ status: 'unknown' });
+                if (switchCount === handledSiteSwitch) {
+                    return;
                 }
+
+                if (handledSiteSwitch !== undefined) {
+                    this.$menu()?.hide();
+                }
+
                 handledSiteSwitch = switchCount;
+                this.#loadAvailableBaseTypes();
             });
         });
 

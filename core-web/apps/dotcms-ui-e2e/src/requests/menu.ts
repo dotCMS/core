@@ -47,3 +47,24 @@ export async function ensurePortletInMenu(
         200
     );
 }
+
+/**
+ * Finds the admin menu tab (layout) that lists a portlet, so a test can give a role that tool.
+ *
+ *   GET /api/v1/menu
+ *
+ * @returns The layout's id. Fails the test when no layout lists the portlet.
+ */
+export async function findLayoutIdForPortlet(
+    request: APIRequestContext,
+    portletId: string
+): Promise<string> {
+    const menuResponse = await request.get('/api/v1/menu', { headers: authHeaders() });
+    expect(menuResponse.status(), 'could not read the admin menu').toBe(200);
+
+    const tabs: MenuTab[] = (await menuResponse.json()).entity ?? [];
+    const tab = tabs.find((item) => item.menuItems.some((portlet) => portlet.id === portletId));
+    expect(tab, `no layout lists ${portletId}`).toBeDefined();
+
+    return (tab as MenuTab).id;
+}

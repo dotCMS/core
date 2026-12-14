@@ -135,6 +135,10 @@ describe('DotContentDriveShellComponent — editContent deep link', () => {
             // The folder context menu confirms folder deletes through this.
             mockProvider(DotAlertConfirmService, { confirm: vi.fn() }),
             mockProvider(DotContentTypeService, {
+                // The toolbar asks which base types the New menu offers as soon as it opens.
+                getAvailableBaseTypes: vi
+                    .fn()
+                    .mockReturnValue(of(['CONTENT', 'WIDGET', 'HTMLPAGE'])),
                 getAllContentTypes: vi.fn().mockReturnValue(of(MOCK_BASE_TYPES)),
                 getContentTypes: vi.fn().mockImplementation(() => of([]))
             }),
@@ -354,6 +358,10 @@ describe('DotContentDriveShellComponent — editContent deep link', () => {
                     subscribe: vi.fn().mockReturnValue({ unsubscribe: vi.fn() })
                 }),
                 mockProvider(DotContentTypeService, {
+                    // The toolbar asks which base types the New menu offers as soon as it opens.
+                    getAvailableBaseTypes: vi
+                        .fn()
+                        .mockReturnValue(of(['CONTENT', 'WIDGET', 'HTMLPAGE'])),
                     getAllContentTypes: vi.fn().mockReturnValue(of(MOCK_BASE_TYPES)),
                     getContentTypes: vi.fn().mockReturnValue(of(MOCK_BASE_TYPES)),
                     getContentTypesWithPagination: vi.fn().mockReturnValue(
