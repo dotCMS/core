@@ -4,7 +4,11 @@ import { Mock, vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
 
-import { DotCurrentUserService, DotHttpErrorManagerService } from '@dotcms/data-access';
+import {
+    DotCurrentUserService,
+    DotHttpErrorManagerService,
+    DotPropertiesService
+} from '@dotcms/data-access';
 
 import { DotObservabilityService } from '../../services/dot-observability.service';
 import { createDegradedHealth, createHealth } from '../../testing/observability.mocks';
@@ -40,6 +44,8 @@ describe('withRefresh', () => {
     }: { admin?: boolean; getHealth?: Mock } = {}): void {
         spectator = createService({
             providers: [
+                // The feature is on, so the access gate goes on to read the user.
+                mockProvider(DotPropertiesService, { getKey: vi.fn().mockReturnValue(of(true)) }),
                 mockProvider(DotCurrentUserService, {
                     getCurrentUser: vi.fn().mockReturnValue(of({ admin, userId: 'u1' }))
                 }),

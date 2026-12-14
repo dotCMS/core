@@ -125,7 +125,9 @@ describe('withObservabilityAccess', () => {
 
                 expect(spectator.service.accessStatus()).toBe('disabled');
                 expect(spectator.service.canLoad()).toBe(false);
-                expect(spectator.inject(DotCurrentUserService).getCurrentUser).not.toHaveBeenCalled();
+                expect(
+                    spectator.inject(DotCurrentUserService).getCurrentUser
+                ).not.toHaveBeenCalled();
             }
         );
 

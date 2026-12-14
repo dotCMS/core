@@ -15,6 +15,11 @@
             <p-skeleton height="10rem" />
         </div>
     }
+    @case ('disabled') {
+        <p-message severity="info" [closable]="false" data-testid="observability-feature-disabled">
+            {{ 'observability.access.disabled' | dm }}
+        </p-message>
+    }
     @case ('denied') {
         <p-message severity="warn" [closable]="false" data-testid="observability-access-denied">
             {{ 'observability.access.denied' | dm }}
