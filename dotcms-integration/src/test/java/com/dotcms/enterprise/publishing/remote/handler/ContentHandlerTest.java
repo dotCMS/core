@@ -1059,35 +1059,13 @@ public class ContentHandlerTest {
     public void TEST_FLAG_ON_KEEPS_THE_VERSION_SAVED_BY_AN_ACTIONLET_THAT_CHANGES_THE_CONTENT()
             throws Exception {
         final String generated = "generated-" + UUIDGenerator.shorty();
-        final WorkflowScheme scheme = new WorkflowDataGen().name("recv-" + UUIDGenerator.shorty()).nextPersisted();
-        final WorkflowStep draft = new WorkflowStepDataGen(scheme.getId()).name("Draft").order(0).nextPersisted();
-        final WorkflowStep live = new WorkflowStepDataGen(scheme.getId()).name("Live").order(1).nextPersisted();
-        final WorkflowAction publish = new WorkflowActionDataGen(scheme.getId(), draft.getId())
-                .name("Publish").nextStep(live.getId())
-                .showOn(EnumSet.allOf(WorkflowState.class)).nextPersisted();
-        final WorkflowActionClass setValue = new WorkflowActionClassDataGen(publish.getId())
-                .actionClass(com.dotmarketing.portlets.workflows.actionlet.SetValueActionlet.class)
-                .order(0).nextPersisted();
-        final WorkflowActionClassParameter field = new WorkflowActionClassParameter();
-        field.setActionClassId(setValue.getId());
-        field.setKey("field");
-        field.setValue("title");
-        final WorkflowActionClassParameter value = new WorkflowActionClassParameter();
-        value.setActionClassId(setValue.getId());
-        value.setKey("value");
-        value.setValue(generated);
-        APILocator.getWorkflowAPI().saveWorkflowActionClassParameters(List.of(field, value),
-                APILocator.systemUser());
-        new WorkflowActionClassDataGen(publish.getId())
-                .actionClass(com.dotmarketing.portlets.workflows.actionlet.SaveContentActionlet.class)
-                .order(1).nextPersisted();
-        new WorkflowActionClassDataGen(publish.getId()).actionClass(PublishContentActionlet.class)
-                .order(2).nextPersisted();
+        final WorkflowScheme scheme = setTitleSaveAndPublishScheme(generated);
         final ContentType contentType = new ContentTypeDataGen()
                 .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
                 .workflowId(scheme.getId()).nextPersisted();
         try {
             APILocator.getWorkflowAPI().saveSchemeIdsForContentType(contentType, Set.of(scheme.getId()));
+            final WorkflowAction publish = publishActionOf(scheme);
             APILocator.getWorkflowAPI().mapSystemActionToWorkflowActionForContentType(
                     WorkflowAPI.SystemAction.PUBLISH, publish, contentType);
             final Contentlet item = persistedDraft(contentType);
@@ -2163,6 +2141,79 @@ public class ContentHandlerTest {
         } finally {
             ContentTypeDataGen.remove(contentType);
         }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the default Publish action sets the title, saves and publishes,
+     * and the sender bundles, live version file first, a newer draft over that live version.
+     * Expected Result: The item stays live on the version the workflow saved: the draft file that
+     * follows must not point the receiver back at the bundled live version.
+     */
+    @Test
+    public void TEST_FLAG_ON_KEEPS_THE_ACTIONLET_VERSION_WHEN_A_DRAFT_FILE_FOLLOWS_THE_LIVE_FILE() throws Exception {
+        final String generated = "generated-" + UUIDGenerator.shorty();
+        final WorkflowScheme scheme = setTitleSaveAndPublishScheme(generated);
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .workflowId(scheme.getId()).nextPersisted();
+        try {
+            APILocator.getWorkflowAPI().saveSchemeIdsForContentType(contentType, Set.of(scheme.getId()));
+            final WorkflowAction publish = publishActionOf(scheme);
+            APILocator.getWorkflowAPI().mapSystemActionToWorkflowActionForContentType(
+                    WorkflowAPI.SystemAction.PUBLISH, publish, contentType);
+            final Contentlet item = persistedDraft(contentType);
+            final Contentlet draft = new Contentlet(item);
+            draft.setInode(UUIDGenerator.generateUuid());
+
+            ingestPairWithFlag(item, true, draft, false, draft.getInode(), item.getInode());
+
+            assertTrue("The item must be live", isLive(item));
+            final Contentlet liveVersion = APILocator.getContentletAPI().find(
+                    versionInfoOf(item).getLiveInode(), APILocator.systemUser(), false);
+            assertEquals("The live version must keep what the actionlet set", generated,
+                    liveVersion.getStringProperty("title"));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+            WorkflowDataGen.remove(scheme);
+        }
+    }
+
+    private static WorkflowAction publishActionOf(final WorkflowScheme scheme) throws Exception {
+        return APILocator.getWorkflowAPI().findActions(scheme, APILocator.systemUser()).stream()
+                .filter(a -> "Publish".equals(a.getName())).findFirst().orElseThrow();
+    }
+
+    /**
+     * Creates a scheme whose Publish action sets the title to {@code generated}, saves the content
+     * and publishes it, as an actionlet that generates content does.
+     */
+    private static WorkflowScheme setTitleSaveAndPublishScheme(final String generated) throws Exception {
+        final WorkflowScheme scheme = new WorkflowDataGen().name("recv-" + UUIDGenerator.shorty()).nextPersisted();
+        final WorkflowStep draft = new WorkflowStepDataGen(scheme.getId()).name("Draft").order(0).nextPersisted();
+        final WorkflowStep live = new WorkflowStepDataGen(scheme.getId()).name("Live").order(1).nextPersisted();
+        final WorkflowAction publish = new WorkflowActionDataGen(scheme.getId(), draft.getId())
+                .name("Publish").nextStep(live.getId())
+                .showOn(EnumSet.allOf(WorkflowState.class)).nextPersisted();
+        final WorkflowActionClass setValue = new WorkflowActionClassDataGen(publish.getId())
+                .actionClass(com.dotmarketing.portlets.workflows.actionlet.SetValueActionlet.class)
+                .order(0).nextPersisted();
+        final WorkflowActionClassParameter field = new WorkflowActionClassParameter();
+        field.setActionClassId(setValue.getId());
+        field.setKey("field");
+        field.setValue("title");
+        final WorkflowActionClassParameter value = new WorkflowActionClassParameter();
+        value.setActionClassId(setValue.getId());
+        value.setKey("value");
+        value.setValue(generated);
+        APILocator.getWorkflowAPI().saveWorkflowActionClassParameters(List.of(field, value),
+                APILocator.systemUser());
+        new WorkflowActionClassDataGen(publish.getId())
+                .actionClass(com.dotmarketing.portlets.workflows.actionlet.SaveContentActionlet.class)
+                .order(1).nextPersisted();
+        new WorkflowActionClassDataGen(publish.getId()).actionClass(PublishContentActionlet.class)
+                .order(2).nextPersisted();
+        return scheme;
     }
 
     /**

@@ -415,26 +415,29 @@ public class ContentHandler implements IHandler {
 	 *
 	 * @param info    the version info in the bundle
 	 * @param content the receiver's content that was just published
+	 * @return {@code true} if the receiver keeps the version the workflow saved, so later files of
+	 *         the same item must not point it back at the bundled one
 	 * @throws DotDataException     an error occurred when interacting with the database
 	 * @throws DotSecurityException the system user cannot read a version
 	 */
-	private void restoreBundledInodes(final ContentletVersionInfo info, final Contentlet content)
+	private boolean restoreBundledInodes(final ContentletVersionInfo info, final Contentlet content)
 			throws DotDataException, DotSecurityException {
 		final Optional<ContentletVersionInfo> received = this.versionableAPI.getContentletVersionInfo(
 				content.getIdentifier(), content.getLanguageId(), content.getVariantId());
 		if (received.isEmpty() || !InodeUtils.isSet(received.get().getLiveInode())
 				|| received.get().getLiveInode().equals(info.getLiveInode())) {
-			return;
+			return false;
 		}
 		final User user = APILocator.systemUser();
 		final Contentlet saved = this.contentletAPI.find(received.get().getLiveInode(), user, false);
 		final Contentlet bundled = this.contentletAPI.find(info.getLiveInode(), user, false);
 		if (this.hasSameFieldValues(saved, bundled)) {
 			this.versionableAPI.saveContentletVersionInfo(info);
-		} else {
-			Logger.debug(this, () -> "The workflow changed the content " + content.getIdentifier()
-					+ ", so the receiver keeps the version it saved");
+			return false;
 		}
+		Logger.debug(this, () -> "The workflow changed the content " + content.getIdentifier()
+				+ ", so the receiver keeps the version it saved");
+		return true;
 	}
 
 	/**
@@ -619,6 +622,8 @@ public class ContentHandler implements IHandler {
 			// items whose working and live inodes the receiver already pointed at before the first pass
 			// saved the bundled content (saving moves the working pointer), flag on only
 			final Set<String> redeliveries = new HashSet<>();
+			// items whose receiver version the default workflow changed, and which later files must not undo
+			final Set<String> workflowVersionsKept = new HashSet<>();
             for (final File contentFile : contents) {
                 workingOn=contentFile;
 
@@ -870,6 +875,11 @@ public class ContentHandler implements IHandler {
                             implicitPublish = false;
                             this.markWorkflowFired(content);
                         }
+                        // a file that came earlier already ran the workflow and the receiver kept its version
+                        if (this.useDefaultWorkflow && workflowVersionsKept.contains(this.versionKeyOf(
+                                content.getIdentifier(), info.getLang(), info.getVariant()))) {
+                            implicitPublish = false;
+                        }
                     }
 
                     /*
@@ -935,7 +945,10 @@ public class ContentHandler implements IHandler {
 
 
 					info.setIdentifier(localIdentifier);
-                    APILocator.getVersionableAPI().saveContentletVersionInfo(info);
+                    if (!(this.useDefaultWorkflow && workflowVersionsKept.contains(this.versionKeyOf(
+                            content.getIdentifier(), info.getLang(), info.getVariant())))) {
+                        APILocator.getVersionableAPI().saveContentletVersionInfo(info);
+                    }
 
 	                if(isHost) {
                     	final String hostIdentifier = content.getIdentifier();
@@ -962,8 +975,10 @@ public class ContentHandler implements IHandler {
 	                            : contentletAPI.findContentletByIdentifier(content.getIdentifier(), false, content.getLanguageId(), systemUser, false);
 						content.setProperty(Contentlet.DISABLE_WORKFLOW, true);
 	                    withDefaultWorkflow(content, SystemAction.PUBLISH, c -> contentletAPI.publish(c, systemUser, false));
-						if (this.useDefaultWorkflow && !updateExisting) {
-							this.restoreBundledInodes(info, content);
+						if (this.useDefaultWorkflow && !updateExisting
+								&& this.restoreBundledInodes(info, content)) {
+							workflowVersionsKept.add(this.versionKeyOf(
+									content.getIdentifier(), info.getLang(), info.getVariant()));
 						}
 						Logger.debug(this, () -> "Content published: " + contentId
 								+ ", inode: " + contentInode + ", language: " + languageId);
