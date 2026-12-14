@@ -11,8 +11,8 @@ import javax.servlet.ServletContextListener;
  * while the Observability feature is off it does nothing: it attaches no appender and does not create the capture or
  * its buffer.
  *
- * <p>A node that has the flag only in the system configuration table, which cannot be read this early, is started by
- * {@code DotInitScheduler} once the table can be read.</p>
+ * <p>The flag is read from the environment and the properties file, never the system table, so it is already known
+ * here. This listener is the only place the capture is attached.</p>
  */
 public class LogCaptureListener implements ServletContextListener {
 
