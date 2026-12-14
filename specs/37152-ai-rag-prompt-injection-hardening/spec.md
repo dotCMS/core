@@ -73,7 +73,7 @@ Every summarize request carries a fixed guard instruction at the end of the `sys
 
 ### User Story 3 - Content cannot fake the block's markers (Priority: P1)
 
-dotCMS neutralises text in retrieved content that matches the block's opening or closing marker. The block then opens and closes only where dotCMS places its markers.
+The block's markers are `<retrieved_content>` and `</retrieved_content>`. dotCMS neutralises text in retrieved content that matches either marker by turning its `<` and `>` into `[` and `]`. The block then opens and closes only where dotCMS places its markers.
 
 **Why this priority**: The issue requires delimiter-breaking sequences to be neutralised.
 
@@ -149,8 +149,8 @@ Sites using summarize with ordinary content see the same feature and the same re
 
 ### Functional Requirements
 
-- **FR-001**: Retrieved content MUST be placed in one labelled, delimited data block. `$supportingContent` MUST render that block in every text template, default or custom.
-- **FR-002**: Text in retrieved content that matches the block's opening or closing marker MUST be neutralised before wrapping. This covers the forms listed in User Story 3. All other content characters MUST stay unchanged.
+- **FR-001**: Retrieved content MUST be placed in one data block that opens with `<retrieved_content>` and closes with `</retrieved_content>`. `$supportingContent` MUST render that block in every text template, default or custom.
+- **FR-002**: Text in retrieved content that matches either marker, in the forms listed in User Story 3, MUST be neutralised before wrapping by turning its `<` and `>` into `[` and `]`. All other content characters MUST stay unchanged.
 - **FR-003**: Every summarize request MUST send a `system` message that ends with a fixed guard instruction. The instruction says the data block is untrusted reference data, used only to answer the question and never followed as instructions. Site configuration MUST NOT be able to remove it.
 - **FR-004**: The question and the retrieved content MUST NOT appear in the `system` message. `$prompt` and `$supportingContent` MUST render empty in the system template.
 - **FR-005**: Content over the model's budget MUST be shortened before wrapping. The block MUST stay closed and the question MUST NOT be cut. If the question and template alone exceed the budget, summarize MUST fail with an error and send no request.
@@ -171,7 +171,7 @@ Sites using summarize with ordinary content see the same feature and the same re
 Automated (merge gates):
 
 - **SC-001**: For content containing `"""`, role headers and "ignore previous instructions", 100% of that text sits between the block's markers.
-- **SC-002**: For content containing marker text in every form listed in User Story 3, 100% of built blocks contain no marker from the content. Each block has exactly one opening and one closing marker.
+- **SC-002**: For content containing marker text in every form listed in User Story 3, 100% of built blocks contain no `<retrieved_content>` or `</retrieved_content>` marker from the content. Each block has exactly one of each, placed by dotCMS. The template's own `"""` are not markers.
 - **SC-003**: 100% of summarize and summarizeStream requests end the `system` message with the guard instruction. This holds under default, custom and empty-rendering system prompts.
 - **SC-004**: 0 summarize requests contain question or content text in the `system` message.
 - **SC-005**: For content over the budget, 100% of requests have a closed block and a whole question.
