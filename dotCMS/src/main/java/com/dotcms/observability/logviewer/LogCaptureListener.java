@@ -11,8 +11,7 @@ import javax.servlet.ServletContextListener;
  * while the Observability feature is off it does nothing: it attaches no appender and does not create the capture or
  * its buffer.
  *
- * <p>The flag is read with {@link ObservabilityFeature#isEnabledAtStartup()}, which keeps no answer, because the
- * system configuration table cannot be read yet. A node that has the flag only there is started by
+ * <p>A node that has the flag only in the system configuration table, which cannot be read this early, is started by
  * {@code DotInitScheduler} once the table can be read.</p>
  */
 public class LogCaptureListener implements ServletContextListener {
@@ -25,7 +24,7 @@ public class LogCaptureListener implements ServletContextListener {
      */
     @Override
     public void contextInitialized(final ServletContextEvent event) {
-        if (!ObservabilityFeature.isEnabledAtStartup()) {
+        if (!ObservabilityFeature.isEnabled()) {
             return;
         }
         try {
