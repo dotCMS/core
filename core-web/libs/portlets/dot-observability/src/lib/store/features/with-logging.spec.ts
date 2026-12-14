@@ -232,6 +232,30 @@ describe('withLogging', () => {
             expect(store.loggingActive()).toEqual([change]);
         });
 
+        it('should read again when a read that started before a write fails', () => {
+            const before = new Subject<{
+                changes: ObservabilityLoggingChange[];
+                generatedAt: string;
+            }>();
+            const change = createLoggingChange();
+            setUp({
+                getActiveChanges: vi
+                    .fn()
+                    .mockReturnValueOnce(of({ changes: [], generatedAt: NOW.toISOString() }))
+                    .mockReturnValueOnce(before)
+                    .mockReturnValue(of({ changes: [change], generatedAt: NOW.toISOString() })),
+                turnOnProfile: vi.fn().mockReturnValue(of(change))
+            });
+
+            store.loadActiveChanges();
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+            before.error(new HttpErrorResponse({ status: 500 }));
+
+            expect(service.getActiveChanges).toHaveBeenCalledTimes(3);
+            expect(store.loggingActive()).toEqual([change]);
+            expect(store.loggingActiveStale()).toBe(false);
+        });
+
         it('should read the active changes again after a write', () => {
             const change = createLoggingChange();
             setUp({ turnOnProfile: vi.fn().mockReturnValue(of(change)) });
