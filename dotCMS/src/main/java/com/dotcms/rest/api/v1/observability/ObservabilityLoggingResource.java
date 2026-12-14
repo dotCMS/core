@@ -70,7 +70,16 @@ public class ObservabilityLoggingResource {
 
     /** Creates the resource with a new {@link WebResource}. */
     public ObservabilityLoggingResource() {
-        this.webResource = new WebResource();
+        this(new WebResource());
+    }
+
+    /**
+     * Creates the resource with the given {@link WebResource}, so tests can answer for the caller.
+     *
+     * @param webResource checks the caller
+     */
+    ObservabilityLoggingResource(final WebResource webResource) {
+        this.webResource = webResource;
     }
 
     /**

@@ -47,6 +47,34 @@ import java.util.List;
  */
 public class LocalSystemEventSubscribersInitializer implements DotInitializer {
 
+    /**
+     * Subscribes the handlers that apply a logging change made on another node.
+     *
+     * @param api the local system events API to subscribe on
+     */
+    static void subscribeLoggerLevelHandlers(final LocalSystemEventsAPI api) {
+
+        // Kept for rolling upgrades only: an older node still sends this event. It is applied as a transient
+        // layer of the level engine, never on a single logger instance.
+        api.subscribe(ChangeLoggerLevelEvent.class,
+                new ChangeLoggerLevelEventSubscriber());
+
+        // Another node changed the logging state: re-read it. The reconciler is looked up when the event arrives.
+        api.subscribe(LoggingStateChangedEvent.class,
+                new EventSubscriber<LoggingStateChangedEvent>() {
+
+                    @Override
+                    public String getId() {
+                        return LoggingStateReconciler.class.getName();
+                    }
+
+                    @Override
+                    public void notify(final LoggingStateChangedEvent event) {
+                        CDIUtils.getBean(LoggingStateReconciler.class).ifPresent(r -> r.onEvent(event));
+                    }
+                });
+    }
+
     @Override
     public void init() {
 
@@ -64,25 +92,7 @@ public class LocalSystemEventSubscribersInitializer implements DotInitializer {
 
         APILocator.getLocalSystemEventsAPI().subscribe(CompanyKeyResetEvent.class,    AppsKeyResetEventListener.INSTANCE.get());
 
-        // Kept for rolling upgrades only: an older node still sends this event. It is applied as a transient
-        // layer of the level engine, never on a single logger instance.
-        APILocator.getLocalSystemEventsAPI().subscribe(ChangeLoggerLevelEvent.class,
-                new ChangeLoggerLevelEventSubscriber());
-
-        // Another node changed the logging state: re-read it. The reconciler is looked up when the event arrives.
-        APILocator.getLocalSystemEventsAPI().subscribe(LoggingStateChangedEvent.class,
-                new EventSubscriber<LoggingStateChangedEvent>() {
-
-                    @Override
-                    public String getId() {
-                        return LoggingStateReconciler.class.getName();
-                    }
-
-                    @Override
-                    public void notify(final LoggingStateChangedEvent event) {
-                        CDIUtils.getBean(LoggingStateReconciler.class).ifPresent(r -> r.onEvent(event));
-                    }
-                });
+        subscribeLoggerLevelHandlers(APILocator.getLocalSystemEventsAPI());
 
         APILocator.getLocalSystemEventsAPI().subscribe(APILocator.getTemplateAPI());
         APILocator.getLocalSystemEventsAPI().subscribe(APILocator.getContainerAPI());

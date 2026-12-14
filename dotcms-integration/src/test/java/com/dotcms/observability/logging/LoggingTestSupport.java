@@ -3,6 +3,7 @@ package com.dotcms.observability.logging;
 import com.dotcms.cdi.CDIUtils;
 import com.dotcms.cluster.business.ServerAPI;
 import com.dotcms.enterprise.LicenseUtil;
+import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.rest.ErrorEntity;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.util.IntegrationTestInitService;
@@ -33,12 +34,14 @@ public final class LoggingTestSupport {
     }
 
     /**
-     * Starts the integration environment and makes this server a running node.
+     * Starts the integration environment, turns the Observability feature on for the test JVM and makes this server a
+     * running node.
      *
      * @throws Exception if the environment cannot start
      */
     public static void prepare() throws Exception {
         IntegrationTestInitService.getInstance().init();
+        ObservabilityFeature.setEnabledForTesting(true);
         final ServerAPI serverAPI = APILocator.getServerAPI();
         createdMyServer = serverAPI.getServer(serverAPI.readServerId()) == null;
         serverAPI.getOrCreateMyServer();
@@ -78,6 +81,7 @@ public final class LoggingTestSupport {
         CREATED.clear();
         CDIUtils.getBeanThrows(LoggingStateReconciler.class).reconcile();
         Config.setProperty(CONFIRM_WAIT, null);
+        ObservabilityFeature.setEnabledForTesting(null);
         if (createdMyServer) {
             final ServerAPI serverAPI = APILocator.getServerAPI();
             serverAPI.removeServerFromClusterTable(serverAPI.readServerId());

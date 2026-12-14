@@ -56,6 +56,22 @@ import java.util.stream.Collectors;
 @Tag(name = "System Logging", description = "System logging configuration and management")
 public class LoggerResource {
 
+    private final WebResource webResource;
+
+    /** Creates the resource with a new {@link WebResource}. */
+    public LoggerResource() {
+        this(new WebResource());
+    }
+
+    /**
+     * Creates the resource with the given {@link WebResource}, so tests can answer for the caller.
+     *
+     * @param webResource checks the caller
+     */
+    LoggerResource(final WebResource webResource) {
+        this.webResource = webResource;
+    }
+
     /**
      * Get the logger for a specific class: its effective level, without creating the logger.
      * User must be Admin
@@ -202,7 +218,7 @@ public class LoggerResource {
 
     private User initAdmin(final HttpServletRequest request, final HttpServletResponse response)
             throws DotSecurityException {
-        final User user = new WebResource.InitBuilder()
+        final User user = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
                 .requiredFrontendUser(false)
                 .requestAndResponse(request, response)
