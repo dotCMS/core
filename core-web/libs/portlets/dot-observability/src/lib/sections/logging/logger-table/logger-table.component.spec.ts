@@ -109,6 +109,15 @@ describe('DotObservabilityLoggerTableComponent', () => {
             expect(label).toHaveText('Find a logger by part of its name');
         });
 
+        it('should limit the search box to the 300 characters the server accepts', () => {
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('logger-table-search'))).toHaveAttribute(
+                'maxlength',
+                '300'
+            );
+        });
+
         it('should search by part of a name 300 ms after typing stops', () => {
             spectator.detectChanges();
             store.searchLoggers.mockClear();
@@ -714,6 +723,35 @@ describe('DotObservabilityLoggerTableComponent', () => {
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('level-notice-undo'))).toBeDisabled();
+        });
+
+        it('should name the nodes that restarted after the change was made', () => {
+            store.levelNotice.set(
+                createLevelChange({
+                    endsAt: null,
+                    confirmation: createConfirmation({
+                        changeId: 'c-lvl1',
+                        requested: 1,
+                        confirmed: 1,
+                        complete: true,
+                        nodes: [
+                            createNodeConfirmation(),
+                            createNodeConfirmation({
+                                serverId: 'e5f6a7b8',
+                                name: 'dotcms-node-3',
+                                self: false,
+                                state: 'RESTARTED',
+                                confirmedAt: null
+                            })
+                        ]
+                    })
+                })
+            );
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('level-notice'))).toContainText(
+                'Restarted since the change, which ended there: dotcms-node-3'
+            );
         });
 
         describe('confirmations', () => {
