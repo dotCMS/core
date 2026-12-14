@@ -1,6 +1,7 @@
 package com.dotcms.rest.api.v1.observability;
 
 import com.dotcms.cdi.CDIUtils;
+import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.observability.logging.ChangeOrigin;
 import com.dotcms.observability.logging.LogLevelEngine;
 import com.dotcms.observability.logging.LogProfile;
@@ -43,6 +44,7 @@ import javax.ws.rs.Consumes;
 import javax.ws.rs.DELETE;
 import javax.ws.rs.DefaultValue;
 import javax.ws.rs.GET;
+import javax.ws.rs.NotFoundException;
 import javax.ws.rs.PATCH;
 import javax.ws.rs.POST;
 import javax.ws.rs.Path;
@@ -423,7 +425,14 @@ public class ObservabilityLoggingResource {
                 pagination(entries, page, perPage))).build();
     }
 
+    /**
+     * Checks the caller is a CMS Administrator. Every endpoint of this resource starts here, so while the feature is
+     * off they all answer 404, before the caller is looked at, as if the endpoint did not exist.
+     */
     private User init(final HttpServletRequest request, final HttpServletResponse response) {
+        if (!ObservabilityFeature.isEnabled()) {
+            throw new NotFoundException();
+        }
         return new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
                 .requiredFrontendUser(false)

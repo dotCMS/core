@@ -126,7 +126,8 @@ public class ContentFactoryIndexOperationsOS implements ContentFactoryIndexOpera
                             new Object[]{searchRequest});
 
             OpenSearchClient client = clientProvider.getClient();
-            final long started = System.nanoTime();
+            // the clock is read only when the timing line will be written, so the default level pays nothing
+            final long started = Logger.isDebugEnabled(ContentFactoryIndexOperationsOS.class) ? System.nanoTime() : 0L;
             SearchResponse<Object> response = client.search(searchRequest, Object.class);
             Logger.debug(ContentFactoryIndexOperationsOS.class, () -> String.format(
                     "Search on index [%s] took %d ms: %s", String.join(",", searchRequest.index()),
@@ -208,7 +209,8 @@ public class ContentFactoryIndexOperationsOS implements ContentFactoryIndexOpera
                     new Object[]{countRequest});
 
             OpenSearchClient client = clientProvider.getClient();
-            final long started = System.nanoTime();
+            // the clock is read only when the timing line will be written, so the default level pays nothing
+            final long started = Logger.isDebugEnabled(ContentFactoryIndexOperationsOS.class) ? System.nanoTime() : 0L;
             final CountResponse response = client.count(countRequest);
             Logger.debug(ContentFactoryIndexOperationsOS.class, () -> String.format(
                     "Count on index [%s] took %d ms: %s", String.join(",", countRequest.index()),
