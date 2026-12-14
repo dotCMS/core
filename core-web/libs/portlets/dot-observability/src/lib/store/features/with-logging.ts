@@ -1,12 +1,12 @@
 import { tapResponse } from '@ngrx/operators';
 import { patchState, signalStoreFeature, withMethods, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
-import { EMPTY, Observable, of, pipe } from 'rxjs';
+import { EMPTY, Observable, of, pipe, throwError } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 
-import { exhaustMap, finalize, mergeMap, switchMap } from 'rxjs/operators';
+import { catchError, exhaustMap, finalize, mergeMap, switchMap } from 'rxjs/operators';
 
 import { DotHttpErrorManagerService } from '@dotcms/data-access';
 import { ComponentStatus } from '@dotcms/dotcms-models';
@@ -104,7 +104,8 @@ export function withLogging() {
                 store.loggingActive().filter((change) => change.changeId !== changeId);
 
             // Moves on with every successful write. A read that started before the latest write is
-            // dropped and made again, so an older answer never replaces what the write put on screen.
+            // dropped and made again, whether it answered or failed, so an older answer never replaces
+            // what the write put on screen and an older failure never hides the write's own refresh.
             let writeGeneration = 0;
             const readActive = (): Observable<ObservabilityActiveChanges> => {
                 const generation = writeGeneration;
@@ -114,6 +115,9 @@ export function withLogging() {
                     .pipe(
                         switchMap((answer) =>
                             generation === writeGeneration ? of(answer) : readActive()
+                        ),
+                        catchError((error: HttpErrorResponse) =>
+                            generation === writeGeneration ? throwError(() => error) : readActive()
                         )
                     );
             };
