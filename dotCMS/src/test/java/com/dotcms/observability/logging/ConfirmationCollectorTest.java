@@ -61,6 +61,24 @@ public class ConfirmationCollectorTest {
         });
     }
 
+    /** A profile change turned on at the start of the test, ending in 30 minutes, at the given version. */
+    private static LoggingChange change(final long version) {
+        return ImmutableLoggingChange.copyOf(TestChanges.profile("c1", 1, START, TestChanges.plus30(START), "pkg"))
+                .withVersion(version);
+    }
+
+    /** A level change that lasts until restart, made at the start of the test, at the given version. */
+    private static LoggingChange untimed(final long version) {
+        return ImmutableLoggingChange.copyOf(TestChanges.level("c1", 1, "DEBUG", START, Optional.empty(), "pkg"))
+                .withVersion(version);
+    }
+
+    /** Starts a node the given time after the start of the test. */
+    private static Server startedAfter(final String id, final Duration after) {
+        return Server.builder().withServerId(id).withName("node-" + id)
+                .withStartupTime(START.plus(after).toEpochMilli()).build();
+    }
+
     private void running(final String... ids) {
         final List<Server> servers = new ArrayList<>();
         for (final String id : ids) {
@@ -89,7 +107,7 @@ public class ConfirmationCollectorTest {
         applied("self", 5, null);
         applied("n2", 6, null);
 
-        final Confirmation result = collector().collect("c1", 5);
+        final Confirmation result = collector().collect(change(5));
 
         assertEquals(Map.of("self", NodeConfirmation.State.CONFIRMED, "n2", NodeConfirmation.State.CONFIRMED),
                 states(result));
@@ -110,7 +128,7 @@ public class ConfirmationCollectorTest {
     public void noRunningNode_isNotComplete() {
         running();
 
-        final Confirmation result = collector().collect("c1", 5);
+        final Confirmation result = collector().collect(change(5));
 
         assertEquals(0, result.requested());
         assertFalse(result.complete());
@@ -127,7 +145,7 @@ public class ConfirmationCollectorTest {
         applied("self", 5, null);
         applied("n2", 4, null);
 
-        final Confirmation result = collector().collect("c1", 5);
+        final Confirmation result = collector().collect(change(5));
 
         assertEquals(NodeConfirmation.State.NOT_CONFIRMED, states(result).get("n2"));
         assertFalse(result.complete());
@@ -153,7 +171,7 @@ public class ConfirmationCollectorTest {
             return null;
         };
 
-        final Confirmation result = collector().collect("c1", 5);
+        final Confirmation result = collector().collect(change(5));
 
         assertTrue(result.complete());
         assertEquals(1_500L, result.waitedMillis());
@@ -171,7 +189,7 @@ public class ConfirmationCollectorTest {
         when(runningNodes.stale()).thenReturn(List.of(Server.builder().withServerId("old").withName("node-old").build()));
         applied("self", 5, null);
 
-        final Confirmation result = collector().collect("c1", 5);
+        final Confirmation result = collector().collect(change(5));
 
         assertEquals(NodeConfirmation.State.HEARTBEAT_STALE, states(result).get("old"));
         assertEquals(1, result.requested());
@@ -189,7 +207,7 @@ public class ConfirmationCollectorTest {
         applied("self", 5, null);
         applied("n2", 5, "java.lang.IllegalStateException: boom");
 
-        final Confirmation result = collector().collect("c1", 5);
+        final Confirmation result = collector().collect(change(5));
 
         final NodeConfirmation n2 = result.nodes().stream().filter(n -> n.serverId().equals("n2")).findFirst()
                 .orElseThrow();
@@ -210,7 +228,7 @@ public class ConfirmationCollectorTest {
         running("self", "n2");
         applied("self", 5, null);
 
-        final Confirmation result = collector().collect("c1", 5);
+        final Confirmation result = collector().collect(change(5));
 
         assertEquals(3_000L, result.waitedMillis());
     }
@@ -225,10 +243,62 @@ public class ConfirmationCollectorTest {
         running("self");
         applied("self", 5, null);
 
-        final Confirmation result = collector().collect("c1", 5);
+        final Confirmation result = collector().collect(change(5));
 
         assertTrue(result.complete());
         assertEquals(1, result.requested());
         assertTrue(pauses.isEmpty());
+    }
+
+    /**
+     * Given: a change that lasts until restart, a node that started before it and applied it, and a node that started
+     *        after it, which skips it, although the version it read reached the change's.
+     * When:  the confirmations are collected.
+     * Then:  the later node is RESTARTED, not CONFIRMED and not waited for, and is left out of both counts, so the
+     *        figure is one of one.
+     */
+    @Test
+    public void nodeStartedAfterAnUntimedChange_isRestartedNotConfirmed() {
+        final Server older = Server.builder().withServerId("self").withName("node-self")
+                .withStartupTime(START.minus(Duration.ofHours(1)).toEpochMilli()).build();
+        when(runningNodes.list()).thenReturn(List.of(older, startedAfter("n2", Duration.ofMinutes(5))));
+        applied("self", 5, null);
+        applied("n2", 9, null);
+
+        final Confirmation result = collector().collect(untimed(5));
+
+        assertEquals(Map.of("self", NodeConfirmation.State.CONFIRMED, "n2", NodeConfirmation.State.RESTARTED),
+                states(result));
+        assertEquals(1, result.requested());
+        assertEquals(1, result.confirmed());
+        assertTrue(result.complete());
+        assertTrue(pauses.isEmpty());
+    }
+
+    /**
+     * Given: a node that started after a change that has a duration.
+     * When:  the confirmations are collected.
+     * Then:  the node is judged by its version, as before: a timed change is not skipped for starting later.
+     */
+    @Test
+    public void nodeStartedAfterATimedChange_isJudgedByItsVersion() {
+        when(runningNodes.list()).thenReturn(List.of(startedAfter("n2", Duration.ofMinutes(5))));
+        applied("n2", 5, null);
+
+        assertEquals(NodeConfirmation.State.CONFIRMED, states(collector().collect(change(5))).get("n2"));
+    }
+
+    /**
+     * Given: an untimed change that was turned off, and a node that started after it was made.
+     * When:  the confirmations of the turn-off are collected.
+     * Then:  the node is CONFIRMED by its version: the turn-off needs nothing from a node that never held the change.
+     */
+    @Test
+    public void nodeStartedAfterATurnedOffChange_isJudgedByItsVersion() {
+        when(runningNodes.list()).thenReturn(List.of(startedAfter("n2", Duration.ofMinutes(5))));
+        applied("n2", 6, null);
+        final LoggingChange off = ImmutableLoggingChange.copyOf(untimed(6)).withStatus(ChangeStatus.TURNED_OFF);
+
+        assertEquals(NodeConfirmation.State.CONFIRMED, states(collector().collect(off)).get("n2"));
     }
 }
