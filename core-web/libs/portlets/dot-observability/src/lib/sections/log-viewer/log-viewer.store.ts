@@ -230,8 +230,9 @@ export const LogViewerStore = signalStore(
 
         /**
          * Catches up on everything since the cursor, then follows again. A first page or poll
-         * already on its way is left to finish rather than cancelled and sent again; the next
-         * poll picks up whatever it did not cover.
+         * already on its way is left to finish rather than cancelled and sent again. The next poll
+         * asks for one page after the cursor, so entries beyond a page that arrived meanwhile are
+         * counted as skipped, as for any poll.
          */
         function catchUp(): void {
             if (!inFlight()) {

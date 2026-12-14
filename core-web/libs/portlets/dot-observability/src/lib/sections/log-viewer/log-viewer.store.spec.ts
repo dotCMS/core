@@ -582,9 +582,14 @@ describe('LogViewerStore', () => {
 
             setVisibility(false);
             firstPage.next(OPEN_PAGE);
+            firstPage.complete();
 
             expect(getLogs).toHaveBeenCalledTimes(1);
             expect(store.entries()).toHaveLength(3);
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(getLogs).toHaveBeenCalledTimes(2);
         });
 
         it('should keep a poll in flight when the tab is shown again meanwhile', () => {
