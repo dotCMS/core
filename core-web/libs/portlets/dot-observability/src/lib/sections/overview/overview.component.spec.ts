@@ -8,7 +8,7 @@ import { vi } from 'vitest';
 
 import { Clipboard } from '@angular/cdk/clipboard';
 
-import { DotFormatDateService, DotMessageService } from '@dotcms/data-access';
+import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
@@ -35,12 +35,6 @@ import {
 
 import type { ObservabilityAuditAvailability } from '../../models/observability.models';
 
-/**
- * What `DotFormatDateService.localeOptions` holds after a page reload: the login form is the only
- * caller of `setLang`, so the getter returns undefined even though its type does not say so.
- */
-const DATE_LOCALE_NEVER_SET = undefined as unknown as DotFormatDateService['localeOptions'];
-
 describe('DotObservabilityOverviewComponent', () => {
     let spectator: Spectator<DotObservabilityOverviewComponent>;
     let store: ObservabilityStoreMock;
@@ -50,7 +44,6 @@ describe('DotObservabilityOverviewComponent', () => {
         detectChanges: false,
         providers: [
             mockProvider(Clipboard),
-            mockProvider(DotFormatDateService, { localeOptions: { locale: { code: 'en-US' } } }),
             mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
@@ -270,7 +263,6 @@ describe('DotObservabilityOverviewComponent', () => {
         });
 
         it('should use the signed-in language after a page reload, when the date locale was never set', () => {
-            spectator.inject(DotFormatDateService).localeOptions = DATE_LOCALE_NEVER_SET;
             spectator.inject(LoginService).currentUserLanguageId = 'de_DE';
             setLoadedAudit(store, createAvailableAudit({ dropped: 0, failed: 0 }));
             spectator.detectChanges();
@@ -283,7 +275,6 @@ describe('DotObservabilityOverviewComponent', () => {
         it.each(['', 'not a locale'])(
             'should fall back to the browser default for the signed-in language "%s"',
             (languageId) => {
-                spectator.inject(DotFormatDateService).localeOptions = DATE_LOCALE_NEVER_SET;
                 spectator.inject(LoginService).currentUserLanguageId = languageId;
                 setLoadedAudit(store, createAvailableAudit({ dropped: 0, failed: 0 }));
 
