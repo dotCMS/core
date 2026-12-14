@@ -23,6 +23,21 @@ Code that reads an app's configuration at runtime on behalf of the platform (AI,
 translation, Velocity secrets) passes `APILocator.systemUser()` and is not affected. Pass the
 requesting user only from endpoints that are themselves limited to administrators.
 
+## Content Analytics token provisioning
+
+Set `DOT_ANALYTICS_BASE_URL` to the CAEM HTTPS URL, `DOT_ANALYTICS_TENANT` to the tenant ID,
+and `DOT_ANALYTICS_TOKEN_REQUEST_KEY` to the matching tenant provisioning key. Inject the key
+server-side from your secret store. CAEM must support `/v1/token` and have that key configured
+for the tenant. Plain HTTP is accepted only on loopback for local development.
+
+In the Content Analytics app, set the **Tag ID**, then click **Generate Read Token**. The button
+saves the app and requests a token only if the site has no saved, inherited, or fallback token.
+Ordinary saves do not request a token. dotCMS stores the token encrypted; the request key stays
+in the server environment. Tag ID is the existing Site Auth value used by the tracking SDK.
+
+CAEM can still mint tokens with Basic auth for older dotCMS versions. Once those callers migrate,
+set `ANALYTICS_LEGACY_TOKEN_BASIC_AUTH_ENABLED=false` on CAEM. Existing bearer tokens remain valid.
+
 ## Legacy delegation switch
 
 The feature flag `FEATURE_FLAG_APPS_ALLOW_PORTLET_CONFIGURATION` (declared in `FeatureFlagName`,
