@@ -69,6 +69,8 @@ export interface LoggingState {
     levelNotice: ObservabilityLoggingChange | null;
     /** Message key of a refused Undo from the level notice; other refusals show where they were made. */
     levelNoticeErrorKey: string | null;
+    /** The change whose Undo from the level notice waits for an answer; kept apart from the dialogs' saving state. */
+    levelUndoing: string | null;
     /** One page of the record of changes; INIT until it is first shown. */
     history: ObservabilityChangeRecordEntry[];
     historyStatus: ComponentStatus;
@@ -104,6 +106,7 @@ const initialState: LoggingState = {
     loggersAnswers: 0,
     levelNotice: null,
     levelNoticeErrorKey: null,
+    levelUndoing: null,
     history: [],
     historyStatus: ComponentStatus.INIT,
     historyPage: 1,
@@ -402,11 +405,16 @@ export function withLogging() {
                         )
                     )
                 ),
-                /** Undoes a level change on every node; the notice then reports the Undo's confirmations. */
+                /**
+                 * Undoes a level change on every node; the notice then reports the Undo's confirmations.
+                 * The dialogs' progress, result and refusal are left alone; a refusal is held for the notice.
+                 */
                 undoLevel: rxMethod<string>(
                     pipe(
-                        exhaustMap((changeId) =>
-                            write(
+                        exhaustMap((changeId) => {
+                            patchState(store, { levelUndoing: changeId });
+
+                            return write(
                                 service.turnOffChange(changeId),
                                 (change) =>
                                     patchState(store, {
@@ -427,9 +435,10 @@ export function withLogging() {
                                         endLevelNotice(changeId);
                                         searchLoggersAgain();
                                     }
-                                }
-                            )
-                        )
+                                },
+                                false
+                            ).pipe(finalize(() => patchState(store, { levelUndoing: null })));
+                        })
                     )
                 ),
                 /** Takes the level-change notice away. */

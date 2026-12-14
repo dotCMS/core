@@ -52,7 +52,7 @@
                         pButton
                         type="button"
                         [outlined]="true"
-                        [disabled]="store.loggingSaving()"
+                        [disabled]="store.levelUndoing() !== null"
                         (click)="undo(notice.changeId)"
                         data-testid="level-notice-undo">
                         {{ 'observability.logging.level-notice.undo' | dm }}
