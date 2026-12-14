@@ -4,6 +4,7 @@ import {
     type RemoteFileFetcher,
     type RequestApproval,
     type RequestCallEvent,
+    type RequestMeter,
     type RequestOptions,
     type RequestPolicy
 } from './request-engine';
@@ -20,6 +21,8 @@ export interface ApiAdapterConfig {
     policy?: RequestPolicy;
     /** Asked about each request the policy let through; `false` fails it as denied. */
     beforeRequest?: RequestApproval;
+    /** Counts each request against a budget before the policy; absent: no limit. */
+    meter?: RequestMeter;
     /** Aborts in-flight requests when the surrounding execution (e.g. the sandbox) is torn down. */
     signal?: AbortSignal;
     /** Observability hook fired around each call (token/sensitive bodies never included). */
@@ -63,6 +66,7 @@ export function buildApiAdapter(config: ApiAdapterConfig): Adapter {
                 auth: config.auth,
                 policy: config.policy,
                 beforeRequest: config.beforeRequest,
+                meter: config.meter,
                 signal: config.signal,
                 onCall: config.onCall,
                 fetchRemoteFile: config.fetchRemoteFile

@@ -1,7 +1,7 @@
 import { vi } from 'vitest';
 
 import { createRuntime } from './runtime';
-import { PolicyError } from './sandbox/errors';
+import { PolicyError, ValidationError } from './sandbox/errors';
 import { executeTool } from './tools/definitions/execute';
 import { dotcmsConnection } from './tools/toolkit/connection';
 
@@ -36,6 +36,12 @@ const slowWrites =
     };
 
 const WRITE = "await api.request({ method: 'POST', path: '/api/v2/tags', body: [{ name: 'x' }] });";
+/** What `beforeRequest` is shown for {@link WRITE}. */
+const WRITE_REQUEST = {
+    method: 'POST',
+    path: '/api/v2/tags',
+    body: { type: 'json', value: [{ name: 'x' }] }
+};
 
 describe('beforeRequest', () => {
     const fetchMock = vi.fn();
@@ -59,7 +65,11 @@ describe('beforeRequest', () => {
 
         await dotcms.request({ method: 'post', path: '/api/v2/x/../tags', body: {} });
 
-        expect(beforeRequest).toHaveBeenCalledWith({ method: 'POST', path: '/api/v2/tags' });
+        expect(beforeRequest).toHaveBeenCalledWith({
+            method: 'POST',
+            path: '/api/v2/tags',
+            body: { type: 'json', value: {} }
+        });
         expect(fetched()).toEqual(['POST /api/v2/tags']);
     });
 
@@ -119,7 +129,7 @@ describe('beforeRequest', () => {
 
         const result = await dotcms.run(`${WRITE} return 'done';`);
 
-        expect(beforeRequest).toHaveBeenCalledWith({ method: 'POST', path: '/api/v2/tags' });
+        expect(beforeRequest).toHaveBeenCalledWith(WRITE_REQUEST);
         expect(result).toMatchObject({ success: true, value: 'done' });
         expect(fetched()).toContain('POST /api/v2/tags');
     });
@@ -133,11 +143,108 @@ describe('beforeRequest', () => {
             `${WRITE} await new Promise((r) => setTimeout(r, 2000)); return 'late';`
         );
 
-        expect(beforeRequest).toHaveBeenCalledWith({ method: 'POST', path: '/api/v2/tags' });
+        expect(beforeRequest).toHaveBeenCalledWith(WRITE_REQUEST);
         expect(result.success).toBe(false);
         expect(result.error?.code).toBe('TIMEOUT');
         // 500 ms held, then the rest of the 300 ms budget: well short of the 2 s sleep.
         expect(Date.now() - startedAt).toBeLessThan(1500);
+    });
+});
+
+describe('what beforeRequest is shown', () => {
+    const fetchMock = vi.fn();
+
+    beforeEach(() => {
+        fetchMock.mockReset();
+        fetchMock.mockResolvedValue(jsonResponse({ entity: [] }));
+        global.fetch = fetchMock as unknown as typeof fetch;
+    });
+
+    /** The one request `beforeRequest` was asked about. */
+    const asked = (beforeRequest: ReturnType<typeof vi.fn>) => beforeRequest.mock.calls[0][0];
+
+    it('gets the query and the JSON body as they are sent', async () => {
+        const beforeRequest = vi.fn().mockResolvedValue(true);
+        const dotcms = createRuntime({ url: URL_, token: 't', beforeRequest });
+
+        await dotcms.request({
+            method: 'PUT',
+            path: '/api/v1/workflow/actions/default/fire/PUBLISH?language=1',
+            query: { indexPolicy: 'WAIT_FOR', limit: 2, live: true },
+            body: { contentlet: { title: 'Hi' }, when: new Date(0), dropped: undefined }
+        });
+
+        const request = asked(beforeRequest);
+        expect(request).toEqual({
+            method: 'PUT',
+            path: '/api/v1/workflow/actions/default/fire/PUBLISH',
+            query: { language: '1', indexPolicy: 'WAIT_FOR', limit: '2', live: 'true' },
+            body: {
+                type: 'json',
+                value: { contentlet: { title: 'Hi' }, when: '1970-01-01T00:00:00.000Z' }
+            }
+        });
+        const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+        expect(Object.fromEntries(new URL(url).searchParams)).toEqual(request.query);
+        expect(JSON.parse(String(init.body))).toEqual(request.body.value);
+    });
+
+    it('describes a multipart body by field and file, never with the bytes', async () => {
+        // Denied, so the `url` file is never downloaded: approval comes before any download.
+        const beforeRequest = vi.fn().mockResolvedValue(false);
+        const dotcms = createRuntime({ url: URL_, token: 't', beforeRequest });
+        const data = btoa('hello');
+
+        const sending = dotcms.request({
+            method: 'POST',
+            path: '/api/v1/workflow/actions/default/fire/NEW',
+            formData: {
+                json: '{"contentlet":{"contentType":"FileAsset"}}',
+                file: { name: 'hello.txt', type: 'text/plain', data },
+                logo: { name: 'logo.png', type: 'image/png', blob: new Blob(['1234567']) },
+                remote: { name: 'r.jpg', type: 'image/jpeg', url: 'https://example.com/r.jpg' }
+            }
+        });
+
+        await expect(sending).rejects.toBeInstanceOf(PolicyError);
+        const request = asked(beforeRequest);
+        expect(request.body).toEqual({
+            type: 'multipart',
+            fields: {
+                json: '{"contentlet":{"contentType":"FileAsset"}}',
+                file: { file: 'hello.txt', type: 'text/plain', size: 5 },
+                logo: { file: 'logo.png', type: 'image/png', size: 7 },
+                remote: { file: 'r.jpg', type: 'image/jpeg', url: 'https://example.com/r.jpg' }
+            }
+        });
+        expect(JSON.stringify(request)).not.toContain(data);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('gets neither a query nor a body when none is sent', async () => {
+        const beforeRequest = vi.fn().mockResolvedValue(true);
+        const dotcms = createRuntime({ url: URL_, token: 't', beforeRequest });
+
+        // A body on a GET is never sent, so it is not shown either.
+        await dotcms.request({ path: '/api/v2/tags', body: { ignored: true } });
+
+        expect(Object.keys(asked(beforeRequest))).toEqual(['method', 'path']);
+    });
+
+    it('is not asked about a request whose body could never be sent', async () => {
+        const beforeRequest = vi.fn().mockResolvedValue(true);
+        const dotcms = createRuntime({ url: URL_, token: 't', beforeRequest });
+
+        await expect(
+            dotcms.request({
+                method: 'POST',
+                path: '/api/v2/tags',
+                body: {},
+                formData: { a: 'b' }
+            })
+        ).rejects.toBeInstanceOf(ValidationError);
+        expect(beforeRequest).not.toHaveBeenCalled();
+        expect(fetchMock).not.toHaveBeenCalled();
     });
 });
 
@@ -158,7 +265,7 @@ describe('beforeRequest on a tool connection', () => {
             code: `try { ${WRITE} return 'sent'; } catch (e) { return e.code; }`
         });
 
-        expect(beforeRequest).toHaveBeenCalledWith({ method: 'POST', path: '/api/v2/tags' });
+        expect(beforeRequest).toHaveBeenCalledWith(WRITE_REQUEST);
         expect((result as CodeToolResult).result).toContain('POLICY');
         expect(fetchMock.mock.calls.map(([, init]) => (init as RequestInit).method)).not.toContain(
             'POST'

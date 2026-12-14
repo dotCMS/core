@@ -71,6 +71,104 @@ describe('DotAgentApprovalComponent', () => {
         expect(answered).toHaveBeenCalledWith(false);
     });
 
+    it('should offer no details when the request sends neither a query nor a body', () => {
+        expect(spectator.query(byTestId('dot-agent-approval-toggle'))).toBeNull();
+        expect(spectator.query(byTestId('dot-agent-approval-details'))).toBeNull();
+    });
+
+    describe('details', () => {
+        const WRITE = {
+            id: 5,
+            method: 'PUT',
+            path: '/api/v1/workflow/actions/default/fire/PUBLISH',
+            query: { indexPolicy: 'WAIT_FOR' },
+            body: { type: 'json' as const, value: { contentlet: { title: 'Hi' } } }
+        };
+
+        const toggle = () =>
+            spectator.query<HTMLButtonElement>(byTestId('dot-agent-approval-toggle'));
+        const details = () => spectator.query<HTMLElement>(byTestId('dot-agent-approval-details'));
+
+        beforeEach(() => {
+            spectator.setInput('approval', WRITE);
+            spectator.detectChanges();
+        });
+
+        it('should start collapsed, behind a real button that says what it controls', () => {
+            expect(toggle()?.tagName).toBe('BUTTON');
+            expect(toggle()).toHaveAttribute('type', 'button');
+            expect(toggle()).toHaveText('dot-agent.approval.details.show');
+            expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+            expect(toggle()?.getAttribute('aria-controls')).toBe(details()?.id);
+            expect(details()?.id).toBeTruthy();
+            expect(details()).toHaveAttribute('hidden');
+        });
+
+        it('should expand to the query and the pretty-printed body, and collapse again', () => {
+            spectator.click(toggle());
+
+            expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+            expect(toggle()).toHaveText('dot-agent.approval.details.hide');
+            expect(details()).not.toHaveAttribute('hidden');
+            expect(spectator.query(byTestId('dot-agent-approval-query'))?.textContent).toBe(
+                JSON.stringify({ indexPolicy: 'WAIT_FOR' }, null, 2)
+            );
+            expect(spectator.query(byTestId('dot-agent-approval-body'))?.textContent).toBe(
+                JSON.stringify({ contentlet: { title: 'Hi' } }, null, 2)
+            );
+            expect(details()).toHaveText('dot-agent.approval.query');
+            expect(details()).toHaveText('dot-agent.approval.body');
+
+            spectator.click(toggle());
+
+            expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+            expect(details()).toHaveAttribute('hidden');
+        });
+
+        it('should show a multipart body as its fields, and only what is sent', () => {
+            spectator.setInput('approval', {
+                id: 6,
+                method: 'POST',
+                path: '/api/v1/workflow/actions/default/fire/NEW',
+                body: {
+                    type: 'multipart',
+                    fields: { file: { file: 'logo.png', type: 'image/png', size: 7 } }
+                }
+            });
+            spectator.detectChanges();
+            spectator.click(toggle());
+
+            expect(spectator.query(byTestId('dot-agent-approval-body'))?.textContent).toBe(
+                JSON.stringify({ file: { file: 'logo.png', type: 'image/png', size: 7 } }, null, 2)
+            );
+            expect(spectator.query(byTestId('dot-agent-approval-query'))).toBeNull();
+        });
+
+        it('should render a body as text, never as markup', () => {
+            const script = '<script>alert(1)</script><img src=x onerror=alert(2)>';
+            spectator.setInput('approval', {
+                ...WRITE,
+                body: { type: 'json', value: { title: script } }
+            });
+            spectator.detectChanges();
+            spectator.click(toggle());
+
+            const body = spectator.query(byTestId('dot-agent-approval-body'));
+            expect(body?.textContent).toContain(script);
+            expect(body?.querySelector('script, img')).toBeNull();
+        });
+
+        it('should collapse again for the next request', () => {
+            spectator.click(toggle());
+
+            spectator.setInput('approval', { ...WRITE, id: 7 });
+            spectator.detectChanges();
+
+            expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+            expect(details()).toHaveAttribute('hidden');
+        });
+    });
+
     it('should show a new request when the input changes', () => {
         spectator.setInput('approval', { id: 4, method: 'DELETE', path: '/api/v1/tags/news' });
         spectator.detectChanges();

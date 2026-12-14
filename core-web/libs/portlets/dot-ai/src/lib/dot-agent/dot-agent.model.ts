@@ -3,7 +3,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { DOCUMENT } from '@angular/common';
 import { inject, InjectionToken } from '@angular/core';
 
-import type { RuntimePlatform } from '@dotcms/ai/browser';
+import type { RequestToApprove, RuntimePlatform } from '@dotcms/ai/browser';
 import type { AgentMessage } from '@dotcms/ai-ui';
 import { AI_INFERENCE_ENDPOINT } from '@dotcms/data-access';
 
@@ -47,11 +47,12 @@ export const DOT_AGENT_PLATFORM = new InjectionToken<Partial<RuntimePlatform>>(
     { providedIn: 'root', factory: () => ({}) }
 );
 
-/** A request the model's code wants to make that waits for the user's Allow or Deny. */
-export interface DotAgentApproval {
+/**
+ * A request the model's code wants to make that waits for the user's Allow or Deny: its method
+ * and path, and the query and body it would send, exactly as the request engine would send them.
+ */
+export interface DotAgentApproval extends RequestToApprove {
     id: number;
-    method: string;
-    path: string;
 }
 
 /** A message part as the template draws it: markdown text, or one row per tool call. */

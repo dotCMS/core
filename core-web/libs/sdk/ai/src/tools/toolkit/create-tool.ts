@@ -146,6 +146,7 @@ export function createTool<TInput extends z.ZodObject, TResult, TOptions extends
                                 auth: config.auth,
                                 allow: policy,
                                 beforeRequest: config.beforeRequest,
+                                budget: config.budget,
                                 onCall: config.onCall,
                                 onContextError: config.onContextError,
                                 includeStacks: options.includeStacks

@@ -59,6 +59,20 @@ export type { SandboxResult, SandboxResultError } from './sandbox/types';
 export { formatSandboxResult } from './sandbox/format-result';
 export type { FormatSandboxResultOptions } from './sandbox/format-result';
 export { isBinaryResponseEnvelope } from './adapter/request-core';
+
+// Caps on the requests `run(code)` makes, per run and per turn.
+export {
+    createRequestBudget,
+    DEFAULT_REQUESTS_PER_CALL,
+    DEFAULT_REQUESTS_PER_TURN
+} from './adapter/request-budget';
+export type { RequestBudget, RequestLimits } from './adapter/request-budget';
+export type {
+    MultipartFieldPreview,
+    RequestApproval,
+    RequestBodyPreview,
+    RequestToApprove
+} from './adapter/request-engine';
 export type {
     BinaryResponseEnvelope,
     RequestOptions,

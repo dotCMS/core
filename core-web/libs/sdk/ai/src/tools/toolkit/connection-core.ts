@@ -1,5 +1,6 @@
 import { ConfigurationError } from './tool-runtime';
 
+import type { RequestBudget } from '../../adapter/request-budget';
 import type { DotCMSAuth, RequestApproval, RequestCallEvent } from '../../adapter/request-engine';
 import type { RuntimePlatform } from '../../runtime-core';
 
@@ -33,6 +34,12 @@ export interface DotCMSConnectionConfig {
      * paused while it is pending.
      */
     beforeRequest?: RequestApproval;
+    /**
+     * Caps the requests the code tools' code makes, per tool call and per turn: one budget for
+     * the conversation, whose `startTurn()` the host calls for each user message. Absent: no
+     * cap. See `createRequestBudget`.
+     */
+    budget?: RequestBudget;
     /** Observability hook fired around each request (token and sensitive bodies are never passed). */
     onCall?: (event: RequestCallEvent) => void;
     /** Called when loading instance context (sites, content types, …) fails. */

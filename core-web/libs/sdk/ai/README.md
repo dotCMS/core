@@ -270,6 +270,7 @@ For an agent that runs in a page dotCMS itself serves, such as a dotAdmin screen
 
 ```ts
 import {
+    createRequestBudget,
     dotcmsConnection,
     executeTool,
     LIVE_SPEC_PATH,
@@ -278,12 +279,19 @@ import {
     whitelistPolicy
 } from '@dotcms/ai/browser';
 
+// One for the conversation: 20 requests per tool call, 50 per user message by default.
+const budget = createRequestBudget();
+
 const connection = dotcmsConnection({
     url: location.origin,
     auth: 'session',
-    // Reads go through; anything else waits for the user's Allow / Deny.
-    beforeRequest: ({ method, path }) => method === 'GET' || askTheUser(method, path)
+    // Reads go through; anything else waits for the user's Allow / Deny, with what it would send.
+    beforeRequest: (request) => request.method === 'GET' || askTheUser(request),
+    budget
 });
+
+// For each user message, before the agent loop answers it:
+budget.startTurn();
 
 const spec = loadLiveSpec((path) => fetch(path, { credentials: 'same-origin' }).then((r) => r.json()));
 
@@ -297,7 +305,9 @@ const tools = {
 - **Sandbox.** Model-written code runs in a Web Worker started from a blob URL, with `fetch`, `XMLHttpRequest`, `WebSocket` and `importScripts` removed and dynamic `import()` refused. It reaches dotCMS only through `api.request`, which the page answers. The same threat model applies: capability confinement, not adversarial isolation.
 - **Runtime spec.** There is no bundled spec. `loadLiveSpec(fetchJson)` reads the instance's own `/api/openapi.json` (`LIVE_SPEC_PATH`) and filters it with the same whitelist the build uses (about 1.2 MB in, 180 paths and 500 KB out, under 10 ms to filter). Pass it to `searchTool` as `spec`: an object, or a function the tool calls when it needs one. Fetch it once and keep it.
 - **Whitelist.** `whitelistPolicy` is the request policy that matches the spec's filter: a path the spec would not list is refused before any request leaves. Give it to `executeTool` as `allow`.
-- **Approval.** `beforeRequest({ method, path })` is asked about each request the policy let through, just before it is sent. Resolve `true` to send it; `false` fails it with a `PolicyError` the code can read, saying the user denied it. While it is pending, the sandbox's timeout is paused, so a person deciding does not time the code out. Which requests need a person is the host's choice.
+- **Approval.** `beforeRequest(request)` is asked about each request the policy let through, just before it is sent. Resolve `true` to send it; `false` fails it with a `PolicyError` the code can read, saying the user denied it. While it is pending, the sandbox's timeout is paused, so a person deciding does not time the code out. Which requests need a person is the host's choice.
+- **What the approval sees.** `request` (`RequestToApprove`) is `{ method, path, query?, body? }`, settled exactly as the request will go out, so what the user approves is what is sent. `path` is resolved. `query` holds every query parameter, from the path's own query string and the `query` option together, each value already a string (a name given twice maps to an array). `body` is `{ type: 'json', value }`, the JSON that is sent parsed back (a `Date` is already its string, an `undefined` property already gone), or `{ type: 'multipart', fields }`, where a text field is its value and a file is described as `{ file, type, size }` (or `{ file, type, url }` when it would be downloaded), never its bytes. Each is absent when nothing is sent, which includes every GET and HEAD body. A host that reads only `method` and `path` works as before. A request that could never be sent (`body` and `formData` together, a malformed file field) fails with a `ValidationError` before anyone is asked.
+- **Request budget.** `budget: createRequestBudget({ perCall, perTurn })` caps the requests model code makes through `api.request`: `perCall` per `execute` or `search` call, `perTurn` across all calls between two `budget.startTurn()`. The defaults are `DEFAULT_REQUESTS_PER_CALL` (20) and `DEFAULT_REQUESTS_PER_TURN` (50); `Infinity` turns one off, and any other value that is not a positive whole number throws. Every request the code asks for counts, including one the policy refuses or the user denies (a malformed path fails before it is counted). The one over a limit fails with a `PolicyError` (code `POLICY`) before the policy, the user or `fetch` sees it, and its message names the limit and its value, so the model can batch or narrow instead of looping. The budget is checked on the host, outside the worker the model's code runs in. The runtime's own reads of the instance context and direct `request()` calls are not counted. Without a `budget` nothing is capped, so the MCP server and other hosts behave as before. A runtime takes the same option: `createRuntime({ ..., budget })`, with `createRequestBudget` also exported from `@dotcms/ai/runtime`.
 - **Cancel.** `execute(input, { abortSignal })` stops the worker and any request in flight when the signal aborts, and the call returns `AbortError: Execution was cancelled`. The AI SDK passes the agent loop's signal there. A page should also deny any approval still pending when it cancels.
 - A `url` file field cannot be downloaded from a page; send the content as base64 `data` instead.
 

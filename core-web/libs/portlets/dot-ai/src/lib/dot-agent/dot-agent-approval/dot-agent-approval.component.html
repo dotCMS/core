@@ -9,6 +9,48 @@
         data-testid="dot-agent-approval-request">
         {{ approval().method }} {{ approval().path }}
     </code>
+    @let details = $details();
+    @if (details.query !== null || details.body !== null) {
+        <button
+            type="button"
+            class="flex items-center gap-1 self-start text-sm text-primary hover:underline focus-visible:underline"
+            [attr.aria-expanded]="$expanded()"
+            [attr.aria-controls]="details.id"
+            (click)="toggle()"
+            data-testid="dot-agent-approval-toggle">
+            <span class="material-symbols-outlined text-base" aria-hidden="true">
+                {{ $expanded() ? 'expand_less' : 'expand_more' }}
+            </span>
+            {{
+                ($expanded()
+                    ? 'dot-agent.approval.details.hide'
+                    : 'dot-agent.approval.details.show'
+                ) | dm
+            }}
+        </button>
+        <div
+            class="flex flex-col gap-2"
+            [id]="details.id"
+            [hidden]="!$expanded()"
+            data-testid="dot-agent-approval-details">
+            @if (details.query !== null) {
+                <span class="text-xs font-semibold">{{ 'dot-agent.approval.query' | dm }}</span>
+                <pre
+                    class="max-h-60 overflow-auto rounded-sm bg-surface-100 p-2 text-xs break-all whitespace-pre-wrap"
+                    data-testid="dot-agent-approval-query"
+                    >{{ details.query }}</pre
+                >
+            }
+            @if (details.body !== null) {
+                <span class="text-xs font-semibold">{{ 'dot-agent.approval.body' | dm }}</span>
+                <pre
+                    class="max-h-60 overflow-auto rounded-sm bg-surface-100 p-2 text-xs break-all whitespace-pre-wrap"
+                    data-testid="dot-agent-approval-body"
+                    >{{ details.body }}</pre
+                >
+            }
+        </div>
+    }
     <div class="flex gap-2">
         <p-button
             [label]="'dot-agent.approval.allow' | dm"

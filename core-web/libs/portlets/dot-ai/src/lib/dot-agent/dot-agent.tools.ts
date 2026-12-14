@@ -4,6 +4,7 @@ import {
     loadLiveSpec,
     type OpenApiSpec,
     type RequestApproval,
+    type RequestBudget,
     type RuntimePlatform,
     searchTool,
     whitelistPolicy
@@ -19,6 +20,8 @@ export interface DotAgentToolsConfig {
     spec: () => Promise<OpenApiSpec>;
     /** Asked before each request the model's code makes; resolve `false` to refuse it. */
     beforeRequest: RequestApproval;
+    /** Caps the requests the model's code makes, per tool call and per turn. */
+    budget: RequestBudget;
     /** Replaces parts of the browser platform; a spec passes a sandbox that needs no `Worker`. */
     platform?: Partial<RuntimePlatform>;
 }
@@ -30,7 +33,8 @@ export interface DotAgentToolsConfig {
  *   endpoint.
  * - `execute` runs the model's code with an `api.request` that calls this instance, on the
  *   user's session: no token exists on the page. The whitelist bounds which endpoints it may
- *   call, and `beforeRequest` lets the user decide on each one that would change something.
+ *   call, `beforeRequest` lets the user decide on each one that would change something, and
+ *   `budget` caps how many requests the code may make.
  *
  * Both run the model's code in a Web Worker, never on the page itself.
  */
@@ -38,9 +42,13 @@ export function createDotAgentTools({
     origin,
     spec,
     beforeRequest,
+    budget,
     platform
 }: DotAgentToolsConfig): ToolSet {
-    const connection = dotcmsConnection({ url: origin, auth: 'session', beforeRequest }, platform);
+    const connection = dotcmsConnection(
+        { url: origin, auth: 'session', beforeRequest, budget },
+        platform
+    );
 
     return {
         search: searchTool(connection, { spec }),

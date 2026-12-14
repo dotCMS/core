@@ -37,6 +37,7 @@ export type ToolRuntimeConfig = Pick<
     | 'auth'
     | 'allow'
     | 'beforeRequest'
+    | 'budget'
     | 'onCall'
     | 'onContextError'
     | 'includeStacks'

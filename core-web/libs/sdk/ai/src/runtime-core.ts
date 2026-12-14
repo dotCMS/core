@@ -6,6 +6,7 @@ import {
     type RemoteFileFetcher,
     type RequestApproval,
     type RequestCallEvent,
+    type RequestMeter,
     type RequestOptions,
     type RequestPolicy,
     toRequestPolicy
@@ -15,6 +16,7 @@ import { serializeError } from './sandbox/errors';
 import { ExecutorCore } from './sandbox/executor-core';
 
 import type { DotCMSContext } from './adapter/context';
+import type { RequestBudget } from './adapter/request-budget';
 import type { SandboxFactory } from './sandbox/interface';
 import type { SandboxResult } from './sandbox/types';
 
@@ -73,6 +75,12 @@ export interface DotCMSRuntimeConfig {
      * this is pending, so a person deciding does not time the code out.
      */
     beforeRequest?: RequestApproval;
+    /**
+     * Caps the requests `run(code)` makes through `api.request`, per run and per turn (see
+     * `createRequestBudget`). Absent: no cap. Direct `request()` calls and the runtime's own
+     * context reads are never counted: only code the runtime did not write is.
+     */
+    budget?: RequestBudget;
     /** Context-cache + isolation key. Defaults to `__default__`. */
     sessionId?: string;
     /**
@@ -158,13 +166,15 @@ export function createRuntimeCore(
     // (the design's "one auth path"). Only the per-execution abort `signal` varies.
     const adapterConfig = (
         signal?: AbortSignal,
-        beforeRequest: RequestApproval | undefined = config.beforeRequest
+        beforeRequest: RequestApproval | undefined = config.beforeRequest,
+        meter?: RequestMeter
     ) => ({
         dotcmsUrl: config.url,
         authToken: config.token,
         auth: config.auth,
         policy,
         beforeRequest,
+        meter,
         signal,
         onCall: config.onCall,
         fetchRemoteFile: platform.fetchRemoteFile
@@ -208,7 +218,12 @@ export function createRuntimeCore(
               }
             : undefined;
 
-        const adapter = buildApiAdapter(adapterConfig(controller.signal, beforeRequest));
+        // Two adapters, one request core: the context reads are the runtime's own, so only the
+        // code's `api.request` is metered against the budget.
+        const contextAdapter = buildApiAdapter(adapterConfig(controller.signal, beforeRequest));
+        const adapter = buildApiAdapter(
+            adapterConfig(controller.signal, beforeRequest, config.budget?.startCall())
+        );
 
         // dotCMS instance context is THE defining feature of a dotCMS runtime, so the
         // runtime loads and injects it — absorbing the per-tool wiring consumers used to repeat.
@@ -225,7 +240,7 @@ export function createRuntimeCore(
         });
         let context: DotCMSContext;
         try {
-            context = await contextCache.get(sessionId, config.url, adapter);
+            context = await contextCache.get(sessionId, config.url, contextAdapter);
         } catch (err) {
             return {
                 success: false,

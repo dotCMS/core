@@ -190,11 +190,46 @@ describe('DotAgentStore', () => {
             await startWrite();
 
             expect(store.approvals()).toEqual([
-                expect.objectContaining({ method: 'POST', path: '/api/v2/tags' })
+                {
+                    id: expect.any(Number),
+                    method: 'POST',
+                    path: '/api/v2/tags',
+                    body: { type: 'json', value: [{ name: 'agent-test' }] }
+                }
             ]);
             expect(store.showThinking()).toBe(false);
             const tool = store.transcript().at(-1)?.parts.at(-1);
             expect(tool?.kind === 'tool' && tool.row.sub).toBe('dot-agent.tool.running');
+
+            store.answer(store.approvals()[0].id, false);
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+        });
+
+        it('should show the user the query a write sends', async () => {
+            model = new MockLanguageModelV4({
+                doStream: [
+                    streamOf(
+                        toolCallStep(
+                            'call-1',
+                            'execute',
+                            "return await api.request({ method: 'DELETE', path: '/api/v2/tags/news', query: { force: true } })"
+                        )
+                    ),
+                    streamOf(ANSWER_STEP)
+                ]
+            });
+            stubDotCMS();
+            createStore();
+
+            store.send('Delete the news tag');
+            await vi.waitFor(() => expect(store.approvals()).toHaveLength(1));
+
+            expect(store.approvals()[0]).toEqual({
+                id: expect.any(Number),
+                method: 'DELETE',
+                path: '/api/v2/tags/news',
+                query: { force: 'true' }
+            });
 
             store.answer(store.approvals()[0].id, false);
             await vi.waitFor(() => expect(store.busy()).toBe(false));
@@ -243,6 +278,107 @@ describe('DotAgentStore', () => {
             expect(store.approvals()).toEqual([]);
             await vi.waitFor(() => expect(store.busy()).toBe(false));
             expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+        });
+    });
+
+    describe('request budget', () => {
+        /** Model code that makes `n` reads and returns the refusals, if any. */
+        const reads = (n: number) =>
+            `const refused = [];
+             for (let i = 0; i < ${n}; i++) {
+                 try { await api.request({ path: '/api/v2/tags' }); }
+                 catch (e) { refused.push(e.message); }
+             }
+             return refused;`;
+
+        const tagReads = (calls: DotCMSCall[]) =>
+            calls.filter((c) => c.method === 'GET' && c.path === '/api/v2/tags').length;
+
+        const answered = () =>
+            vi.waitFor(() =>
+                expect(store.transcript().at(-1)?.parts.at(-1)).toEqual(
+                    expect.objectContaining({ text: 'There are **2** tags.' })
+                )
+            );
+
+        it('should stop a turn at 50 requests, and give the next message its own 50', async () => {
+            model = new MockLanguageModelV4({
+                doStream: [
+                    streamOf(toolCallStep('call-1', 'execute', reads(20))),
+                    streamOf(toolCallStep('call-2', 'execute', reads(20))),
+                    streamOf(toolCallStep('call-3', 'execute', reads(20))),
+                    streamOf(ANSWER_STEP),
+                    streamOf(toolCallStep('call-4', 'execute', reads(5))),
+                    streamOf(ANSWER_STEP)
+                ]
+            });
+            const calls = stubDotCMS();
+            createStore();
+
+            store.send('Read the tags many times');
+            await answered();
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+
+            expect(tagReads(calls)).toBe(50);
+            expect(toolResultSentAfter(2)).toContain('50 requests per turn');
+
+            store.send('Read them again');
+            await vi.waitFor(() => expect(store.transcript()).toHaveLength(4));
+            await answered();
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+
+            expect(tagReads(calls)).toBe(55);
+            expect(toolResultSentAfter(4)).toContain('[]');
+        });
+
+        it('should show an over-budget call on its tool row as a policy refusal shows', async () => {
+            model = new MockLanguageModelV4({
+                doStream: [
+                    // Not caught: the 21st request fails the whole call.
+                    streamOf(
+                        toolCallStep(
+                            'call-1',
+                            'execute',
+                            "for (let i = 0; i < 21; i++) await api.request({ path: '/api/v2/tags' }); return 'all read';"
+                        )
+                    ),
+                    streamOf(ANSWER_STEP),
+                    // The user denies a write, also not caught.
+                    streamOf(
+                        toolCallStep(
+                            'call-2',
+                            'execute',
+                            "await api.request({ method: 'POST', path: '/api/v2/tags', body: [] }); return 'created';"
+                        )
+                    ),
+                    streamOf(ANSWER_STEP)
+                ]
+            });
+            const calls = stubDotCMS();
+            createStore();
+
+            store.send('Read the tags 21 times');
+            await answered();
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+
+            expect(tagReads(calls)).toBe(20);
+            expect(toolResultSentAfter(0)).toContain('PolicyError');
+            expect(toolResultSentAfter(0)).toContain('20 requests per call');
+
+            store.send('Create a tag');
+            await vi.waitFor(() => expect(store.approvals()).toHaveLength(1));
+            store.answer(store.approvals()[0].id, false);
+            await vi.waitFor(() => expect(store.transcript()).toHaveLength(4));
+            await answered();
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+
+            const row = (message: number) => {
+                const part = store.transcript()[message].parts[0];
+
+                return part.kind === 'tool' ? part.row : undefined;
+            };
+            expect(toolResultSentAfter(2)).toContain('PolicyError');
+            expect({ ...row(1), id: undefined }).toEqual({ ...row(3), id: undefined });
         });
     });
 

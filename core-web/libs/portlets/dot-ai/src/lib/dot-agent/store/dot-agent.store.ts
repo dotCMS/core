@@ -28,6 +28,12 @@ import { computed, inject, NgZone } from '@angular/core';
 
 import { catchError, switchMap, tap } from 'rxjs/operators';
 
+import {
+    createRequestBudget,
+    DEFAULT_REQUESTS_PER_CALL,
+    DEFAULT_REQUESTS_PER_TURN,
+    type RequestToApprove
+} from '@dotcms/ai/browser';
 import { AGENT_MESSAGE_TONE, type AgentMessage } from '@dotcms/ai-ui';
 import { DotAiInferenceService, DotMessageService } from '@dotcms/data-access';
 import { ComponentStatus } from '@dotcms/dotcms-models';
@@ -77,7 +83,11 @@ const INSTRUCTIONS =
     'in the API specification, and read its parameters and request body. Then use `execute` ' +
     'to call it. Reads run at once. Anything that creates, changes or deletes something is ' +
     'shown to the user, who allows or denies it: if a request is denied, do not retry it; ' +
-    'tell the user it was not made. Answer in Markdown and keep answers short.';
+    'tell the user it was not made. ' +
+    `One \`execute\` call may make at most ${DEFAULT_REQUESTS_PER_CALL} requests and one user ` +
+    `message at most ${DEFAULT_REQUESTS_PER_TURN} in all; past that, requests are refused, so ` +
+    'batch or narrow the work instead of looping over items one request at a time. ' +
+    'Answer in Markdown and keep answers short.';
 
 /**
  * The browser agent screen: the site's chat models, the conversation, and the writes waiting
@@ -101,7 +111,7 @@ export const DotAgentStore = signalStore(
         let nextApprovalId = 0;
 
         /** Shows a request in the transcript and resolves with the user's answer. */
-        const askUser = (method: string, path: string): Promise<boolean> => {
+        const askUser = (request: RequestToApprove): Promise<boolean> => {
             const id = nextApprovalId++;
 
             return new Promise<boolean>((resolve) => {
@@ -113,16 +123,23 @@ export const DotAgentStore = signalStore(
                     resolve(allowed);
                 });
                 patchState(store, (state) => ({
-                    approvals: [...state.approvals, { id, method, path }]
+                    approvals: [...state.approvals, { ...request, id }]
                 }));
             });
         };
+
+        /** One for the conversation; `send` starts a new turn on it for each message. */
+        const budget = createRequestBudget({
+            perCall: DEFAULT_REQUESTS_PER_CALL,
+            perTurn: DEFAULT_REQUESTS_PER_TURN
+        });
 
         const tools = createDotAgentTools({
             origin: inject(DOCUMENT).location.origin,
             // Read once for the screen, the first time `search` needs it.
             spec: createLiveSpecLoader(),
-            beforeRequest: ({ method, path }) => method === 'GET' || askUser(method, path),
+            beforeRequest: (request) => request.method === 'GET' || askUser(request),
+            budget,
             platform: inject(DOT_AGENT_PLATFORM)
         });
 
@@ -153,6 +170,7 @@ export const DotAgentStore = signalStore(
 
         return {
             _answers: answers,
+            _budget: budget,
             _chat: new Chat<DotAgentUIMessage>({
                 transport,
                 onError: (error) => console.error('[dot-agent] chat failed', error)
@@ -246,6 +264,8 @@ export const DotAgentStore = signalStore(
                 }
 
                 patchState(store, { stopped: false });
+                // A new message is a new turn: its requests are counted from zero.
+                store._budget.startTurn();
                 // Outside Angular's zone: the Chat's state is signals, which schedule change
                 // detection on their own, so the zone would only add an app-wide check per
                 // streamed chunk. Failures do not reject this promise: the Chat records them

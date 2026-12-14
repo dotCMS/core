@@ -29,6 +29,11 @@ export function dotcmsConnection(
     return createConnection(config, { ...BROWSER_PLATFORM, ...platform });
 }
 
+export {
+    createRequestBudget,
+    DEFAULT_REQUESTS_PER_CALL,
+    DEFAULT_REQUESTS_PER_TURN
+} from './adapter/request-budget';
 export { executeTool } from './tools/definitions/execute';
 export { searchTool } from './tools/definitions/search';
 export { isToolFailure } from './tools/toolkit/tool-runtime';
@@ -42,7 +47,14 @@ export type {
     Resolvable
 } from './tools/toolkit/connection-core';
 export type { OpenApiSpec, RuntimePlatform, SpecSource } from './runtime-core';
-export type { RequestApproval, RequestPolicy } from './adapter/request-engine';
+export type { RequestBudget, RequestLimits } from './adapter/request-budget';
+export type {
+    MultipartFieldPreview,
+    RequestApproval,
+    RequestBodyPreview,
+    RequestPolicy,
+    RequestToApprove
+} from './adapter/request-engine';
 export type { ISandbox, SandboxFactory } from './sandbox/interface';
 export type { ExecutionContext, SandboxConfig, SandboxResult } from './sandbox/types';
 export type {

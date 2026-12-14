@@ -80,15 +80,57 @@ export interface RequestOptions {
 export type RequestPolicy = (req: { method: string; path: string }) => boolean | void;
 
 /**
+ * One multipart field, as an approval sees it: a text field's value, or a description of a file
+ * field. A file is described, never carried: its name, MIME type, and its size when that is
+ * known before anything is downloaded, or the `url` it would be downloaded from.
+ */
+export type MultipartFieldPreview =
+    | string
+    | { file: string; type: string; size?: number; url?: string };
+
+/**
+ * The body a request will send, as an approval sees it.
+ *
+ * - `json`: the JSON that goes out, parsed back, so it is exactly what is sent (a `Date` is
+ *   already its ISO string, an `undefined` property is already gone).
+ * - `multipart`: each form field by name, with files described rather than included.
+ */
+export type RequestBodyPreview =
+    | { type: 'json'; value: unknown }
+    | { type: 'multipart'; fields: Record<string, MultipartFieldPreview> };
+
+/** A request waiting for {@link RequestApproval}: what will be sent, after the core's normalisation. */
+export interface RequestToApprove {
+    method: string;
+    /** The resolved path, as for {@link RequestPolicy}. Any query string is in `query`. */
+    path: string;
+    /**
+     * The query parameters that will be sent, every value already a string, from the path's
+     * own query string and the request's `query` together. A name given more than once maps to
+     * all its values. Absent when there are none.
+     */
+    query?: Record<string, string | string[]>;
+    /** The body that will be sent. Absent when none is, which includes every GET and HEAD. */
+    body?: RequestBodyPreview;
+}
+
+/**
  * The host's say on each request the policy let through, asked just before it is sent: resolve
  * `true` to send it, `false` to fail it with a `PolicyError` saying it was denied. For a person
  * in the loop: a browser agent resolves reads at once and shows writes to the user for
- * Allow / Deny. Which requests need a person is the host's choice; the core asks about all.
+ * Allow / Deny, with what they would send. Which requests need a person is the host's choice;
+ * the core asks about all.
  *
  * `path` is resolved, as for {@link RequestPolicy}. While a `run(code)` waits on it, the
  * sandbox's timeout is paused, so a person taking their time does not time the code out.
  */
-export type RequestApproval = (req: { method: string; path: string }) => boolean | Promise<boolean>;
+export type RequestApproval = (req: RequestToApprove) => boolean | Promise<boolean>;
+
+/**
+ * Counts one request against a budget, before the policy sees it; throws (a `PolicyError`) to
+ * refuse it. See `request-budget.ts`.
+ */
+export type RequestMeter = (req: { method: string; path: string }) => void;
 
 /**
  * Normalize an `allow` setting into the policy the request core consults: a list of paths
@@ -162,6 +204,8 @@ export interface RequestCoreContext {
     policy?: RequestPolicy;
     /** Asked about each request the policy let through, before it is sent. */
     beforeRequest?: RequestApproval;
+    /** Counts each request against a budget, before the policy; absent: no limit. */
+    meter?: RequestMeter;
     /** Aborts the in-flight fetch when the surrounding execution (e.g. sandbox) is torn down. */
     signal?: AbortSignal;
     /** Observability hook — fired around each call with redacted metadata (never the token). */
@@ -375,6 +419,81 @@ async function resolveFileDescriptor(
     );
 }
 
+/**
+ * The multipart body as an approval sees it: text fields as they are, files described by name,
+ * type and size (or the url they would come from), never their bytes. Also the check that every
+ * field is a string or a file descriptor, made before the request is put to anyone.
+ */
+function describeFormData(
+    formData: Record<string, FormDataFieldValue>
+): RequestBodyPreview & { type: 'multipart' } {
+    const fields: Record<string, MultipartFieldPreview> = {};
+    for (const [fieldName, fieldValue] of Object.entries(formData)) {
+        if (typeof fieldValue === 'string') {
+            fields[fieldName] = fieldValue;
+        } else if (isFileDescriptor(fieldValue)) {
+            fields[fieldName] = describeFile(fieldValue);
+        } else {
+            throw new ValidationError(
+                `Invalid formData field "${fieldName}": must be a string or { name, type, data|url }`
+            );
+        }
+    }
+
+    return { type: 'multipart', fields };
+}
+
+/** A file field without its content: the size is known for `blob` and `data`, not for `url`. */
+function describeFile(desc: FileFieldDescriptor): MultipartFieldPreview {
+    const file = { file: desc.name, type: desc.type };
+    if (desc.blob) {
+        return { ...file, size: desc.blob.size };
+    }
+    if (desc.data) {
+        return { ...file, size: base64ByteLength(desc.data) };
+    }
+
+    return { ...file, url: desc.url };
+}
+
+/** How many bytes a base64 string decodes to, without decoding it. Padding and noise are ignored. */
+function base64ByteLength(base64: string): number {
+    return Math.floor((base64.replace(/[^A-Za-z0-9+/_-]/g, '').length * 3) / 4);
+}
+
+/** The query parameters a URL will send, one entry per name; absent when there are none. */
+function describeQuery(params: URLSearchParams): Record<string, string | string[]> | undefined {
+    const query: Record<string, string | string[]> = {};
+    for (const name of new Set(params.keys())) {
+        const values = params.getAll(name);
+        query[name] = values.length === 1 ? values[0] : values;
+    }
+
+    return Object.keys(query).length ? query : undefined;
+}
+
+/** What {@link RequestApproval} is asked about, with `query` and `body` only when they are sent. */
+function toApprove(
+    method: string,
+    path: string,
+    params: URLSearchParams,
+    json: string | undefined,
+    multipart: RequestBodyPreview | undefined
+): RequestToApprove {
+    const request: RequestToApprove = { method, path };
+    const query = describeQuery(params);
+    if (query) {
+        request.query = query;
+    }
+    if (multipart) {
+        request.body = multipart;
+    } else if (json !== undefined) {
+        request.body = { type: 'json', value: JSON.parse(json) };
+    }
+
+    return request;
+}
+
 /** `headers` without any `Authorization` entry, whatever its case. */
 function withoutAuthorization(headers: Record<string, string>): Record<string, string> {
     return Object.fromEntries(
@@ -441,6 +560,28 @@ export async function executeRequest(
         const described =
             resolvedPath === urlPath ? urlPath : `${urlPath} (resolves to ${resolvedPath})`;
 
+        // The budget counts every request the code makes, before the policy judges it, so a
+        // request the policy refuses or the user denies still uses up its share.
+        ctx.meter?.({ method, path: resolvedPath });
+
+        // Settle what will be sent before anyone is asked about it, so the approval is shown
+        // exactly what goes out, and a request that could never be sent is never put to anyone.
+        if (options.formData && options.body) {
+            throw new ValidationError("Cannot specify both 'body' and 'formData'");
+        }
+        if (options.query) {
+            for (const [key, value] of Object.entries(options.query)) {
+                url.searchParams.set(key, String(value));
+            }
+        }
+        const sendsBody = method !== 'GET' && method !== 'HEAD';
+        const multipart =
+            options.formData && sendsBody ? describeFormData(options.formData) : undefined;
+        const json =
+            !options.formData && options.body && sendsBody
+                ? JSON.stringify(options.body)
+                : undefined;
+
         // Policy / allow-list check — before anything touches the wire.
         if (ctx.policy) {
             let allowed: boolean | void;
@@ -466,7 +607,9 @@ export async function executeRequest(
         if (ctx.beforeRequest) {
             let approved: boolean;
             try {
-                approved = await ctx.beforeRequest({ method, path: resolvedPath });
+                approved = await ctx.beforeRequest(
+                    toApprove(method, resolvedPath, url.searchParams, json, multipart)
+                );
             } catch (err) {
                 throw new PolicyError(
                     `Request ${method} ${described} was not approved: ` +
@@ -490,13 +633,6 @@ export async function executeRequest(
             throw new AbortError(`Request ${method} ${urlPath} was aborted before it started`);
         }
 
-        // Add query params.
-        if (options.query) {
-            for (const [key, value] of Object.entries(options.query)) {
-                url.searchParams.set(key, String(value));
-            }
-        }
-
         // Build headers — auth token injected here, never in sandbox. In session mode the
         // cookie is the credential: no Authorization header goes out, not even the caller's,
         // and the browser sets Origin itself.
@@ -513,34 +649,27 @@ export async function executeRequest(
             ? { method, headers, signal: ctx.signal, credentials: 'same-origin' }
             : { method, headers, signal: ctx.signal };
 
-        if (options.formData && options.body) {
-            throw new ValidationError("Cannot specify both 'body' and 'formData'");
-        }
-
-        if (options.formData && method !== 'GET' && method !== 'HEAD') {
+        if (options.formData && multipart) {
+            // Every field was checked by `describeFormData`: a string or a file descriptor.
             const form = new FormData();
             for (const [fieldName, fieldValue] of Object.entries(options.formData)) {
                 if (typeof fieldValue === 'string') {
                     form.append(fieldName, fieldValue);
-                } else if (isFileDescriptor(fieldValue)) {
+                } else {
                     const blob = await resolveFileDescriptor(
                         fieldValue,
                         ctx.signal,
                         ctx.fetchRemoteFile
                     );
                     form.append(fieldName, blob, fieldValue.name);
-                } else {
-                    throw new ValidationError(
-                        `Invalid formData field "${fieldName}": must be a string or { name, type, data|url }`
-                    );
                 }
             }
             // Do NOT set Content-Type — fetch() auto-generates it with the multipart boundary.
             delete headers['Content-Type'];
             fetchOptions.body = form;
-        } else if (options.body && method !== 'GET' && method !== 'HEAD') {
+        } else if (json !== undefined) {
             headers['Content-Type'] = 'application/json';
-            fetchOptions.body = JSON.stringify(options.body);
+            fetchOptions.body = json;
         }
 
         // Only `fetch()` itself is guarded here: anything it throws that is not an abort is a
