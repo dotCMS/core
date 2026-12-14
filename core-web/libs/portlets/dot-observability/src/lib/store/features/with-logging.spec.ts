@@ -1250,6 +1250,28 @@ describe('withLogging', () => {
             expect(store.levelNotice()).toEqual(partial);
         });
 
+        it('should drop a recheck answer that arrives after an undo of the same change was answered', () => {
+            const recheck = new Subject<ObservabilityLoggingChange>();
+            const undone = createLevelChange({
+                state: 'TURNED_OFF',
+                confirmation: createConfirmation({ changeId: 'c-lvl1' })
+            });
+            setUp({
+                getActiveChanges: firstReadOnly(),
+                setLevel: vi.fn().mockReturnValue(of(partial)),
+                getChange: vi.fn().mockReturnValue(recheck),
+                turnOffChange: vi.fn().mockReturnValue(of(undone))
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+            store.recheckLevelNotice('c-lvl1');
+            store.undoLevel('c-lvl1');
+
+            // The read was served before the turn-off committed, so it still says ACTIVE.
+            recheck.next(partial);
+
+            expect(store.levelNotice()).toEqual(undone);
+        });
+
         it('should leave a newer notice alone when the answer is for an earlier change', () => {
             const answer = new Subject<ObservabilityLoggingChange>();
             const newer = createLevelChange({ changeId: 'c-lvl2' });
