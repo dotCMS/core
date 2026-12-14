@@ -13,7 +13,6 @@ import com.dotcms.observability.logging.LoggingChangeService;
 import com.dotcms.rest.MessageEntity;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.WebResource;
-import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.api.v1.observability.ConfirmationView;
 import com.dotcms.rest.api.v1.observability.ObservabilityLoggingResource;
 import com.dotmarketing.business.APILocator;
@@ -37,7 +36,6 @@ import org.glassfish.jersey.server.JSONP;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
-import javax.ws.rs.Consumes;
 import javax.ws.rs.GET;
 import javax.ws.rs.PUT;
 import javax.ws.rs.Path;
@@ -104,7 +102,6 @@ public class LoggerResource {
     @Path("/{loggerName}")
     @GET
     @JSONP
-    @NoCache
     @Produces({MediaType.APPLICATION_JSON, "application/javascript"})
     public Response getLogger(@Context final HttpServletRequest request,
                               @Context final HttpServletResponse response,
@@ -140,7 +137,6 @@ public class LoggerResource {
                     content = @Content(mediaType = "application/json"))})
     @GET
     @JSONP
-    @NoCache
     @Produces({MediaType.APPLICATION_JSON, "application/javascript"})
     public Response getLoggers(@Context final HttpServletRequest request,
                               @Context final HttpServletResponse response) throws DotSecurityException {
@@ -187,8 +183,6 @@ public class LoggerResource {
                     content = @Content(mediaType = "application/json"))})
     @PUT
     @JSONP
-    @NoCache
-    @Consumes(MediaType.APPLICATION_JSON)
     @Produces({MediaType.APPLICATION_JSON, "application/javascript"})
     public Response changeLoggerLevel(@Context final HttpServletRequest request,
                                 @Context final HttpServletResponse response,
