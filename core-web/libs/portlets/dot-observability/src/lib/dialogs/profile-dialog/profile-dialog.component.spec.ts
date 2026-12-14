@@ -137,9 +137,9 @@ describe('DotObservabilityProfileDialogComponent', () => {
 
             open();
 
-            expect(spectator.query(byTestId('profile-dialog-profiles-error'), { root: true })).toHaveText(
-                'Log profiles could not be loaded.'
-            );
+            expect(
+                spectator.query(byTestId('profile-dialog-profiles-error'), { root: true })
+            ).toHaveText('Log profiles could not be loaded.');
         });
 
         it('should not show the message when the profiles loaded', () => {
@@ -147,7 +147,9 @@ describe('DotObservabilityProfileDialogComponent', () => {
 
             open();
 
-            expect(spectator.query(byTestId('profile-dialog-profiles-error'), { root: true })).not.toExist();
+            expect(
+                spectator.query(byTestId('profile-dialog-profiles-error'), { root: true })
+            ).not.toExist();
         });
     });
 

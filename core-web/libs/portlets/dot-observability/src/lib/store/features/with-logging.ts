@@ -110,16 +110,14 @@ export function withLogging() {
             const readActive = (): Observable<ObservabilityActiveChanges> => {
                 const generation = writeGeneration;
 
-                return service
-                    .getActiveChanges()
-                    .pipe(
-                        switchMap((answer) =>
-                            generation === writeGeneration ? of(answer) : readActive()
-                        ),
-                        catchError((error: HttpErrorResponse) =>
-                            generation === writeGeneration ? throwError(() => error) : readActive()
-                        )
-                    );
+                return service.getActiveChanges().pipe(
+                    switchMap((answer) =>
+                        generation === writeGeneration ? of(answer) : readActive()
+                    ),
+                    catchError((error: HttpErrorResponse) =>
+                        generation === writeGeneration ? throwError(() => error) : readActive()
+                    )
+                );
             };
 
             /** Reads the active changes. A call while a read is in flight is ignored. */
