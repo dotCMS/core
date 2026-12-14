@@ -113,4 +113,35 @@ public class NodeIdentityTest {
         verify(serverAPI, times(2)).getServer("a1b2c3d4");
         verify(serverAPI, times(1)).readServerId();
     }
+
+    /**
+     * Given Scenario: the registry read finds no row for this node, which is also what the
+     * registry returns when its database query fails, and a later read finds the row.
+     * Expected Result: the missing row is treated like a failed read: the server id is the name
+     * until the next attempt, made no sooner than a minute later, and the name found then is
+     * used and held.
+     */
+    @Test
+    public void testName_WhenRegistryHasNoRow_ShouldReadAgainLikeAFailedRead()
+            throws DotDataException {
+        final ServerAPI serverAPI = mock(ServerAPI.class);
+        when(serverAPI.readServerId()).thenReturn("a1b2c3d4");
+        when(serverAPI.getServer("a1b2c3d4"))
+                .thenReturn(null)
+                .thenReturn(Server.builder().withServerId("a1b2c3d4").withName("dotcms-node-1").build());
+        final AtomicLong nanos = new AtomicLong();
+        final NodeIdentity identity = new NodeIdentity(serverAPI, nanos::get);
+
+        assertEquals("a1b2c3d4", identity.name());
+        nanos.addAndGet(TimeUnit.SECONDS.toNanos(59));
+        assertEquals("a1b2c3d4", identity.name());
+        verify(serverAPI, times(1)).getServer("a1b2c3d4");
+
+        nanos.addAndGet(TimeUnit.SECONDS.toNanos(1));
+        assertEquals("dotcms-node-1", identity.name());
+        nanos.addAndGet(TimeUnit.MINUTES.toNanos(5));
+        assertEquals("dotcms-node-1", identity.name());
+
+        verify(serverAPI, times(2)).getServer("a1b2c3d4");
+    }
 }
