@@ -3,6 +3,7 @@ package com.dotmarketing.init;
 import com.dotcms.cdi.CDIUtils;
 import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.observability.logging.LoggingStateReconciler;
+import com.dotcms.observability.logviewer.LogCapture;
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.dotcms.exception.ExceptionUtil;
 import com.dotcms.featureflag.FeatureFlagName;
@@ -430,11 +431,19 @@ public class DotInitScheduler {
 	 * Applies the stored logging changes on this node and starts their periodic reconcile, which also ends changes
 	 * at their end time and refreshes the running-node list the observability portlet uses. Does nothing while the
 	 * Observability feature is off, so a default install has no reconcile loop, no database traffic from it and no
-	 * change to the Log4j configuration.
+	 * change to the Log4j configuration. When the feature is on it also makes sure the Log viewer's capture is
+	 * attached.
 	 */
 	static void startLoggingStateReconciler() {
 		if (!ObservabilityFeature.isEnabled()) {
 			return;
+		}
+		try {
+			// Starts the Log viewer's capture if the start-up listener did not, which happens when the flag is set
+			// only in the system configuration table; attaching again has no effect.
+			LogCapture.get().attach();
+		} catch (final Exception e) {
+			Logger.warn(DotInitScheduler.class, "Could not attach the Log viewer capture: " + e.getMessage(), e);
 		}
 		try {
 			CDIUtils.getBeanThrows(LoggingStateReconciler.class).start();

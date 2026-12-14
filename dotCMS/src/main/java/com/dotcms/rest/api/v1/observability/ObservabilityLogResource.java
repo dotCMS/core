@@ -2,6 +2,7 @@ package com.dotcms.rest.api.v1.observability;
 
 import com.dotcms.cdi.CDIUtils;
 import com.dotcms.observability.NodeIdentity;
+import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.observability.logging.LogLevelEngine;
 import com.dotcms.observability.logviewer.InvalidLogFilterException;
 import com.dotcms.observability.logviewer.LogCapture;
@@ -14,6 +15,7 @@ import com.dotcms.rest.WebResource;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotmarketing.business.Role;
 import com.liferay.portal.model.User;
+import com.google.common.base.Suppliers;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -28,9 +30,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.function.Supplier;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.GET;
+import javax.ws.rs.NotFoundException;
 import javax.ws.rs.Path;
 import javax.ws.rs.Produces;
 import javax.ws.rs.QueryParam;
@@ -52,14 +56,21 @@ public class ObservabilityLogResource {
     private static final String TEXT_PLAIN_UTF8 = "text/plain; charset=utf-8";
 
     private final WebResource webResource;
-    private final LogCapture capture;
-    private final NodeIdentity nodeIdentity;
+    private final Supplier<LogCapture> capture = Suppliers.memoize(LogCapture::get);
+    private final Supplier<NodeIdentity> nodeIdentity = Suppliers.memoize(NodeIdentity::getInstance);
 
-    /** Creates the resource over this node's capture. */
+    /** Creates the resource over this node's capture, which is looked up on first use so a 404 does no work. */
     public ObservabilityLogResource() {
-        this.webResource = new WebResource();
-        this.capture = LogCapture.get();
-        this.nodeIdentity = NodeIdentity.getInstance();
+        this(new WebResource());
+    }
+
+    /**
+     * Creates the resource with the given {@link WebResource}, so tests can answer for the caller.
+     *
+     * @param webResource checks the caller
+     */
+    ObservabilityLogResource(final WebResource webResource) {
+        this.webResource = webResource;
     }
 
     /**
@@ -120,14 +131,14 @@ public class ObservabilityLogResource {
             final LogFilter filter = LogFilter.parse(level, logger, names, text, from, to);
             final long afterSeq = parseLong(after, -1L, -1L, "after");
             final Long beforeSeq = before == null || before.isBlank() ? null : parseLong(before, 0L, 1L, "before");
-            final int maxEntries = capture.buffer().maxEntries();
+            final int maxEntries = capture.get().buffer().maxEntries();
             final long pageSize = parseLong(limit, DEFAULT_LIMIT, 1L, "limit");
             if (pageSize > maxEntries) {
                 throw new InvalidLogFilterException("INVALID_LOG_PAGING", "limit");
             }
             final LogQueryResult result = service().query(filter, afterSeq, beforeSeq, (int) pageSize);
-            return Response.ok(new ResponseEntityLogEntriesView(LogEntriesView.of(NodeView.of(nodeIdentity),
-                    Instant.now().toString(), result, capture.capturingSince()))).build();
+            return Response.ok(new ResponseEntityLogEntriesView(LogEntriesView.of(NodeView.of(nodeIdentity.get()),
+                    Instant.now().toString(), result, capture.get().capturingSince()))).build();
         } catch (final InvalidLogFilterException e) {
             throw ObservabilityErrors.badRequest(user, e.errorCode(), e.fieldName());
         }
@@ -187,7 +198,7 @@ public class ObservabilityLogResource {
                 throw new InvalidLogFilterException("INVALID_NODES", "nodes");
             }
             final ZoneId zone = LogDownloadWriter.parseZone(tz);
-            final LogDownloadWriter writer = new LogDownloadWriter(zone, nodeIdentity.name());
+            final LogDownloadWriter writer = new LogDownloadWriter(zone, nodeIdentity.get().name());
             final List<LogEntry> entries = service().matching(filter);
             final StreamingOutput stream = out -> writer.write(entries,
                     new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8)));
@@ -206,7 +217,7 @@ public class ObservabilityLogResource {
      */
     private LogQueryService service() {
         final LogLevelEngine engine = CDIUtils.getBeanThrows(LogLevelEngine.class);
-        return new LogQueryService(capture.buffer(),
+        return new LogQueryService(capture.get().buffer(),
                 name -> Try.of(() -> engine.currentState(name).effectiveLevel()).getOrNull());
     }
 
@@ -231,13 +242,17 @@ public class ObservabilityLogResource {
     }
 
     /**
-     * Requires a back-end user with the CMS Administrator role.
+     * Answers 404 while the Observability feature is off, before the caller is looked at; otherwise requires a
+     * back-end user with the CMS Administrator role.
      *
      * @param request the current request
      * @param response the current response
      * @return the user
      */
     private User init(final HttpServletRequest request, final HttpServletResponse response) {
+        if (!ObservabilityFeature.isEnabled()) {
+            throw new NotFoundException();
+        }
         return new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
                 .requiredFrontendUser(false)

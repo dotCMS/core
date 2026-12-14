@@ -11,6 +11,7 @@ import com.dotcms.mock.request.MockHeaderRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.mock.response.MockHttpResponse;
+import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.observability.logviewer.LogCapture;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.test.util.ApiTokenTestUtils;
@@ -65,6 +66,7 @@ public class ObservabilityLogResourceIntegrationTest {
     @BeforeClass
     public static void prepare() throws Exception {
         IntegrationTestInitService.getInstance().init();
+        ObservabilityFeature.setEnabledForTesting(true);
         LogCapture.get().attach();
         context = (LoggerContext) LogManager.getContext(false);
         Configurator.setLevel(PKG, Level.DEBUG);
@@ -76,6 +78,7 @@ public class ObservabilityLogResourceIntegrationTest {
 
     @AfterClass
     public static void cleanUp() throws Exception {
+        ObservabilityFeature.setEnabledForTesting(null);
         final Configuration configuration = context.getConfiguration();
         configuration.removeLogger(PKG);
         context.updateLoggers();
@@ -338,6 +341,26 @@ public class ObservabilityLogResourceIntegrationTest {
                     null, null, null)).getStatus());
             assertEquals(401, invoke(() -> resource.downloadLogs(request, response(), null, null, null, null, null,
                     null, "this", "UTC")).getStatus());
+        }
+    }
+
+    /**
+     * Given the feature flag is off,
+     * When an administrator, a non-administrator and an anonymous caller read or download the entries,
+     * Then every one of them gets 404, the same as for a path that does not exist.
+     */
+    @Test
+    public void whenFeatureIsOff_everyCallerGets404() throws Exception {
+        ObservabilityFeature.setEnabledForTesting(false);
+        try {
+            for (final HttpServletRequest request : List.of(admin(), as(nonAdmin), (HttpServletRequest) baseRequest())) {
+                assertEquals(404, invoke(() -> resource.getLogs(request, response(), null, null, null, null, null,
+                        null, null, null, null)).getStatus());
+                assertEquals(404, invoke(() -> resource.downloadLogs(request, response(), null, null, null, null,
+                        null, null, "this", "UTC")).getStatus());
+            }
+        } finally {
+            ObservabilityFeature.setEnabledForTesting(true);
         }
     }
 }
