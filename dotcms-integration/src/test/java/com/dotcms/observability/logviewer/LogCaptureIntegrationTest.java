@@ -71,6 +71,7 @@ public class LogCaptureIntegrationTest {
         }
         Files.deleteIfExists(tempDir);
         if (attachedHere) {
+            capture.detach();
             assertFalse("capture must be detached again",
                     context.getConfiguration().getRootLogger().getAppenders().containsKey(LogCaptureAppender.NAME));
         }

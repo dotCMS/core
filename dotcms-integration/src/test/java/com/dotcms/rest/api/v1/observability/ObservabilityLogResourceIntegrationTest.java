@@ -86,6 +86,7 @@ public class ObservabilityLogResourceIntegrationTest {
         configuration.removeLogger(PKG);
         context.updateLoggers();
         if (attachedHere) {
+            LogCapture.get().detach();
             assertFalse("capture must be detached again",
                     context.getConfiguration().getRootLogger().getAppenders().containsKey(LogCaptureAppender.NAME));
         }
