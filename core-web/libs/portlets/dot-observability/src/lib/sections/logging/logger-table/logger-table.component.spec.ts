@@ -590,11 +590,44 @@ describe('DotObservabilityLoggerTableComponent', () => {
                     confirmation: createConfirmation({ changeId: 'c-lvl1' })
                 })
             );
+            store.levelNoticeMessages.set([
+                'This change lasts until it is changed back or the node restarts. A lasting change belongs in the logging configuration.'
+            ]);
             spectator.detectChanges();
 
             const notice = spectator.query(byTestId('level-notice'));
             expect(notice).toContainText('com.dotcms.rendering set to WARN until restart.');
             expect(notice).toContainText('A lasting change belongs in the logging configuration.');
+        });
+
+        it('should show the notes the server sent with the change', () => {
+            store.levelNotice.set(timed);
+            store.levelNoticeMessages.set([
+                'The security, admin and activity loggers were left unchanged.'
+            ]);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('level-notice'))).toContainText(
+                'The security, admin and activity loggers were left unchanged.'
+            );
+        });
+
+        it('should say once that an untimed change lasts until restart', () => {
+            const untilRestart =
+                'This change lasts until it is changed back or the node restarts. A lasting change belongs in the logging configuration.';
+            store.levelNotice.set(
+                createLevelChange({
+                    names: ['com.dotcms.rendering'],
+                    level: 'WARN',
+                    endsAt: null,
+                    confirmation: createConfirmation({ changeId: 'c-lvl1' })
+                })
+            );
+            store.levelNoticeMessages.set([untilRestart]);
+            spectator.detectChanges();
+
+            const text = spectator.query(byTestId('level-notice'))?.textContent ?? '';
+            expect(text.split(untilRestart).length - 1).toBe(1);
         });
 
         it('should name the nodes that did not confirm', () => {
