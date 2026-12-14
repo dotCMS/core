@@ -14394,6 +14394,9 @@ paths:
           description: The audit stream's status
         "401":
           description: "Not signed in, or not a CMS Administrator"
+        "404":
+          description: "The Observability feature is turned off (FEATURE_FLAG_OBSERVABILITY_PORTLET,\
+            \ off by default)"
       summary: Get this node's audit stream counts
       tags:
       - Observability

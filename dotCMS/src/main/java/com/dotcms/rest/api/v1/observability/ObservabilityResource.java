@@ -200,7 +200,9 @@ public class ObservabilityResource {
                     @ApiResponse(responseCode = "200", description = "The audit stream's status",
                             content = @Content(mediaType = "application/json",
                                     schema = @Schema(implementation = ResponseEntityAuditStreamView.class))),
-                    @ApiResponse(responseCode = "401", description = "Not signed in, or not a CMS Administrator")
+                    @ApiResponse(responseCode = "401", description = "Not signed in, or not a CMS Administrator"),
+                    @ApiResponse(responseCode = "404", description = "The Observability feature is turned off "
+                            + "(FEATURE_FLAG_OBSERVABILITY_PORTLET, off by default)")
             }
     )
     @GET
