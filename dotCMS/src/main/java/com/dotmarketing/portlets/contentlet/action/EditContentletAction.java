@@ -433,7 +433,7 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 					conAPI.archive(contentlets, user, false);
 					SessionMessages.add(httpReq, "message", "message.contentlet.delete");
 				}catch(DotContentletStateException dcse){
-					Logger.error(this,"Something happened while trying to archive content" , dcse);
+					Logger.warnAndDebug(this.getClass(), "Could not archive content '" + (null != contentletToEdit ? contentletToEdit.getIdentifier() : null) + "'", dcse);
 					SessionMessages.add(httpReq, "message", "message.contentlet.delete.locked");
 				}
 
@@ -1041,7 +1041,7 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 			try {
 				contentlet.setLanguageId(Long.parseLong(langId));
 			} catch (NumberFormatException e) {
-			    Logger.error(getClass(),"Error parsing language Id from request", e);
+			    Logger.warnAndDebug(getClass(), "Error parsing language Id '" + langId + "' from request, using the default language", e);
 				contentlet.setLanguageId(APILocator.getLanguageAPI().getDefaultLanguage().getId());
 			}
 		}else{
@@ -2601,7 +2601,7 @@ public class EditContentletAction extends DotPortletAction implements DotPortlet
 						try{
 							conAPI.delete(cons, user, false);
 						}catch (DotSecurityException e) {
-							Logger.error(this, "Unable to delete content with identifier " + content.getIdentifier()
+							Logger.warnAndDebug(this.getClass(), "Unable to delete content with identifier " + content.getIdentifier()
 									+ " because of a lack of permissions. " + e.getMessage(), e);
 							hasNoPermissionOnAllContent = true;
 						}catch (Exception e) {

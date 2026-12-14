@@ -244,6 +244,16 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
         it('does NOT offer the content-type chip', () => {
             expect(spectator.query(byTestId('add-relationships-content-type-chip'))).toBeNull();
         });
+
+        /**
+         * The bar's button returns the dialog to the locale and site it opened with; it never
+         * empties anything, so "Clear all" would promise a state this dialog does not have.
+         */
+        it('labels the reset button for what it does', () => {
+            expect(spectator.query(DotFilterBarComponent)?.$clearAllLabel()).toBe(
+                'dot.relationship.add.dialog.reset.filters'
+            );
+        });
     });
 
     describe('empty states', () => {

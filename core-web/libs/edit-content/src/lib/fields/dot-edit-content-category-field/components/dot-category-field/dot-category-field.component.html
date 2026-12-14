@@ -1,4 +1,19 @@
-@if ($hasSelectedCategories()) {
+@let isLoading = $isLoading();
+@let isDisabled = $isInteractionDisabled();
+
+@if (isLoading) {
+    <div
+        class="dot-category-field__chips flex flex-wrap items-center gap-2 px-2 py-1"
+        aria-hidden="true"
+        data-testid="category-chips-skeleton">
+        @for (width of skeletonChips; track $index) {
+            <p-skeleton
+                [width]="width"
+                height="1.75rem"
+                borderRadius="var(--p-chip-border-radius)" />
+        }
+    </div>
+} @else if ($hasSelectedCategories()) {
     <div class="dot-category-field__chips flex flex-wrap items-center px-2 py-1">
         <dot-category-field-chips
             data-testId="category-chip-list"
@@ -9,11 +24,12 @@
 }
 
 <div class="dot-category-field__actions flex flex-wrap items-center justify-end px-0">
-    @if ($hasSelectedCategories()) {
+    <!-- Rendered while loading too, so the row matches the ready one. -->
+    @if ($hasSelectedCategories() || isLoading) {
         <button
             type="button"
             (click)="clearAllSelected()"
-            [disabled]="$isDisabled()"
+            [disabled]="isDisabled"
             [label]="'edit.content.category-field.clear-all' | dm"
             class="p-button-sm p-button-text p-button-secondary"
             data-testId="clear-all-btn"
@@ -22,7 +38,7 @@
     <button
         type="button"
         (click)="openCategoriesDialog()"
-        [disabled]="store.isDialogOpen() || $isDisabled()"
+        [disabled]="store.isDialogOpen() || isDisabled"
         [label]="'edit.content.category-field.show-categories-dialog' | dm"
         class="p-button-sm m-1"
         data-testId="show-dialog-btn"

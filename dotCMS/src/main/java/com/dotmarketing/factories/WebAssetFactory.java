@@ -1072,7 +1072,7 @@ public class WebAssetFactory {
 							String.format("An error occurred when finding Site for WebAsset '%s': %s",
 									webAsset.getIdentifier(), e1.getMessage()), e1);
 				} catch (final DotSecurityException e1) {
-					Logger.error(WebAssetFactory.class, String.format(
+					Logger.warnAndDebug(WebAssetFactory.class, String.format(
 							"User '%s' does not have the required permissions to get information from WebAsset '%s': %s",
 							user.getUserId(), webAsset.getIdentifier(), e1.getMessage()), e1);
 				}
@@ -1107,7 +1107,7 @@ public class WebAssetFactory {
 							String.format("An error occurred when finding Site for HTML Page '%s' [%s]: %s",
 									page.getPageUrl(), page.getIdentifier(), e1.getMessage()), e1);
 				} catch (final DotSecurityException e1) {
-					Logger.error(WebAssetFactory.class, String.format(
+					Logger.warnAndDebug(WebAssetFactory.class, String.format(
 							"User '%s' does not have the required permissions to get information from HTML Page '%s' [%s]: %s",
 							user.getUserId(), page.getPageUrl(), page.getIdentifier(), e1.getMessage()), e1);
 				}

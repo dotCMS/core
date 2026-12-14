@@ -1,5 +1,6 @@
 import { Injector } from '@angular/core';
 
+import type { DotContentEditorChoice } from '@dotcms/data-access';
 import { DotCMSContentlet } from '@dotcms/dotcms-models';
 
 import { DotEditContentRequest } from './dot-edit-content-request.model';
@@ -27,6 +28,12 @@ export interface DotOpenContentEvent {
      * empty until the first hop. Absent → the host starts a fresh trail.
      */
     from?: { inode: string; title: string };
+
+    /**
+     * The editor choice the asker already looked up for the request's content type. The opener
+     * then opens the stacked panel without asking the server again (#38664).
+     */
+    resolved?: DotContentEditorChoice;
 
     /**
      * The asking panel's own injector, set by a panel when it hands the event to the opener. The

@@ -207,7 +207,7 @@ public class DependencyManager {
 						add(container, PusheableAsset.CONTAINER);
 					}
 				} catch (DotSecurityException e) {
-					Logger.error(getClass(),
+					Logger.warnAndDebug(getClass(),
 							"Couldn't add the Container to the Bundle. Bundle ID: " + config.getId()
 									+ ", Container ID: " + asset.getAsset(), e);
 				}
@@ -225,7 +225,7 @@ public class DependencyManager {
 					}
 
 				} catch (DotSecurityException e) {
-					Logger.error(getClass(),
+					Logger.warnAndDebug(getClass(),
 							"Couldn't add the Folder to the Bundle. Bundle ID: " + config.getId()
 									+ ", Folder ID: " + asset.getAsset(), e);
 				}
@@ -242,7 +242,7 @@ public class DependencyManager {
 					}
 
 				} catch (DotSecurityException e) {
-					Logger.error(getClass(),
+					Logger.warnAndDebug(getClass(),
 							"Couldn't add the Host to the Bundle. Bundle ID: " + config.getId()
 									+ ", Host ID: " + asset.getAsset(), e);
 				}
@@ -265,9 +265,9 @@ public class DependencyManager {
 					}
 
 				} catch (DotSecurityException e) {
-					Logger.error(getClass(),
-							"Couldn't add the Host to the Bundle. Bundle ID: " + config.getId()
-									+ ", Host ID: " + asset.getAsset(), e);
+					Logger.warnAndDebug(getClass(),
+							"Couldn't add the Link to the Bundle. Bundle ID: " + config.getId()
+									+ ", Link ID: " + asset.getAsset(), e);
 				}
 			} else if (asset.getType().equals(PusheableAsset.WORKFLOW.getType())) {
 				WorkflowScheme scheme = APILocator.getWorkflowAPI().findScheme(asset.getAsset());

@@ -218,6 +218,51 @@ function configureTestingModule(routeData: unknown) {
 }
 
 describe('DotAppsConfigurationDetailComponent', () => {
+    it('should submit the Read Token action only from its button and keep the masked token', () => {
+        const [site] = sites;
+        const analyticsApp = {
+            ...appData,
+            key: 'dotContentAnalytics-config',
+            sites: [
+                {
+                    ...site,
+                    secrets: [
+                        site.secrets[0],
+                        { ...site.secrets[1], name: 'bearerToken', value: '*****' },
+                        {
+                            ...site.secrets[2],
+                            name: 'generateReadToken',
+                            label: 'Generate Read Token'
+                        }
+                    ]
+                }
+            ]
+        };
+        configureTestingModule({ data: analyticsApp });
+        const fixture = TestBed.createComponent(DotAppsConfigurationDetailComponent);
+        const save = vi.spyOn(TestBed.inject(DotAppsService), 'saveSiteConfiguration');
+        fixture.detectChanges();
+
+        const form = fixture.debugElement.query(By.css('dot-apps-configuration-detail-form'));
+        form.componentInstance.data.emit({ name: 'John' });
+        form.componentInstance.valid.emit(true);
+        fixture.detectChanges();
+        fixture.debugElement.query(By.css('[data-testid="saveBtn"]')).nativeElement.click();
+        fixture.debugElement
+            .query(By.css('[data-testid="generateReadTokenBtn"]'))
+            .nativeElement.click();
+
+        const fields = {
+            name: { hidden: false, value: 'John' },
+            bearerToken: { hidden: true, value: '*****' }
+        };
+        expect(save).toHaveBeenNthCalledWith(1, analyticsApp.key, site.id, fields);
+        expect(save).toHaveBeenNthCalledWith(2, analyticsApp.key, site.id, {
+            ...fields,
+            generateReadToken: { hidden: false, value: 'true' }
+        });
+    });
+
     describe('Without dynamic params', () => {
         let component: DotAppsConfigurationDetailComponent;
         let fixture: ComponentFixture<DotAppsConfigurationDetailComponent>;

@@ -1,6 +1,6 @@
 #parse( "static/storyblock/render.vtl" )
 
-<p#if($item.attrs.textAlign) style="text-align: $item.attrs.textAlign;"#end>
+<p#if("$!item.attrs.textAlign" != "" && "$!item.attrs.textAlign" != "null") style="text-align: $item.attrs.textAlign;"#end>
     #renderContentBlock($!item.content)
 
 </p>

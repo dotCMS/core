@@ -347,7 +347,7 @@ public class LuceneQueryBuilder {
         try {
             return Optional.ofNullable(api.find(contentTypeId));
         } catch (final DotSecurityException e) {
-            Logger.error(this, String.format("User '%s' is not authorized for Content Type ID '%s'", user.getUserId(), contentTypeId), e);
+            Logger.warnAndDebug(this.getClass(), String.format("User '%s' is not authorized for Content Type ID '%s'", user.getUserId(), contentTypeId), e);
         } catch (final DotDataException e) {
             Logger.error(this, String.format("Error retrieving Content Type ID '%s'", contentTypeId), e);
         }

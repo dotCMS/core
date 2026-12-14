@@ -88,12 +88,6 @@ export const DEFAULT_TREE_EXPANDED = true;
 /** The listing the Drive opens in when nothing says otherwise (FR-020). */
 export const DEFAULT_VIEW_TYPE: DotContentDriveViewType = DOT_CONTENT_DRIVE_VIEW_TYPE.LIST;
 
-/**
- * Browser storage key prefix for the remembered view. The portlet's id is appended, so each screen
- * that hosts the Drive (the Drive itself, and later each custom tool, #37931) remembers its own.
- */
-export const VIEW_TYPE_STORAGE_KEY_PREFIX = 'dotcms.content-drive.view-type.';
-
 // Default path, it needs to be undefined to show the root folder
 export const DEFAULT_PATH = undefined;
 

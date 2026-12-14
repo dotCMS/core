@@ -9,7 +9,11 @@ import { of, throwError } from 'rxjs';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { FileUpload } from 'primeng/fileupload';
 
-import { DotHttpErrorManagerService, DotMessageService } from '@dotcms/data-access';
+import {
+    DotHttpErrorManagerService,
+    DotMessageDisplayService,
+    DotMessageService
+} from '@dotcms/data-access';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotConfigurationBackgroundDialogComponent } from './dot-configuration-background-dialog.component';
@@ -27,7 +31,8 @@ describe('DotConfigurationBackgroundDialogComponent', () => {
             mockProvider(DotConfigurationAssetService, {
                 uploadImage: vi.fn().mockReturnValue(of('/dA/new-id/asset/custom.jpg'))
             }),
-            mockProvider(DotHttpErrorManagerService, { handle: vi.fn() })
+            mockProvider(DotHttpErrorManagerService, { handle: vi.fn() }),
+            mockProvider(DotMessageDisplayService, { push: vi.fn() })
         ],
         detectChanges: false
     });
@@ -48,6 +53,14 @@ describe('DotConfigurationBackgroundDialogComponent', () => {
         );
 
     afterEach(() => vi.clearAllMocks());
+
+    it('does not show the native "No file chosen" text next to Upload Image', () => {
+        open('');
+
+        expect(spectator.query(byTestId('configuration-background-upload'))).not.toContainText(
+            'No file chosen'
+        );
+    });
 
     it('shows the 11 bundled backgrounds and None', () => {
         open('');

@@ -73,7 +73,11 @@ import { HostFolderFiledStore } from '../../store/host-folder-field.store';
     ],
     templateUrl: './host-folder-field.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    host: { class: 'flex items-center w-full' },
+    host: {
+        class: 'flex items-center w-full',
+        // Here, not on `dot-card-field`: the picker also renders outside the editor's fields.
+        '[attr.aria-busy]': '$isLoading() || null'
+    },
     providers: [
         HostFolderFiledStore,
         {
@@ -143,6 +147,9 @@ export class DotHostFolderFieldComponent extends BaseControlValueAccessor<string
      * This store is used to manage the state and actions related to the host folder field.
      */
     readonly store = inject(HostFolderFiledStore);
+
+    /** Whether the sites and folder tree are still loading; ends on error too. */
+    override readonly $isLoading = this.store.showTriggerLoading;
 
     /**
      * Whether the path was just copied, used to briefly show a check icon on the copy button.
@@ -237,6 +244,27 @@ export class DotHostFolderFieldComponent extends BaseControlValueAccessor<string
     }
 
     /**
+     * Shows the value the form writes, even when it is the value the form wrote last time.
+     *
+     * The base class only stores the value, and the tree reloads when that stored value changes.
+     * Picking a folder in the browser changes the selected node but not the stored value, so when
+     * the form writes back its previous value (a reset after the editor picked another folder),
+     * the tree is reloaded on that value here. Otherwise the old folder would stay selected and
+     * choosing it again would emit nothing, because the selection would not change.
+     *
+     * @param value The `hostname:/path/` value from the form.
+     */
+    override writeValue(value: string): void {
+        if (value === this.$value() && value !== this.store.pathToSave()) {
+            this.store.loadSites({ path: value, isRequired: this.$isRequired() });
+
+            return;
+        }
+
+        super.writeValue(value);
+    }
+
+    /**
      * Activates a **projected** trigger from the keyboard.
      *
      * Needed because a projected trigger need not be a native `<button>`. The filter chip the
@@ -261,7 +289,7 @@ export class DotHostFolderFieldComponent extends BaseControlValueAccessor<string
      * flag in sync (the overlay panel drives visibility; the store drives icon state).
      */
     toggleOverlay(event: Event): void {
-        if (this.$isDisabled()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 

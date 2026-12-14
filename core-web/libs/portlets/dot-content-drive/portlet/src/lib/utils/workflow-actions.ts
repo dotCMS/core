@@ -4,8 +4,6 @@ import { isFolder } from './functions';
 
 export const WORKFLOW_ACTION_ID = {
     NEW: 'NEW',
-    GOT_TO_EDIT_CONTENTLET: 'GOT_TO_EDIT_CONTENTLET',
-    GOT_TO_EDIT_PAGE: 'GOT_TO_EDIT_PAGE',
     PUBLISH: 'PUBLISH',
     UNPUBLISH: 'UNPUBLISH',
     ARCHIVE: 'ARCHIVE',
@@ -58,35 +56,14 @@ export interface ContentDriveWorkflowAction {
     showWhen?: ActionShowConditions;
 }
 
-const GOT_TO_EDIT_CONTENTLET_ACTION: ContentDriveWorkflowAction = {
-    name: 'content.drive.worflow.action.edit-content',
-    id: WORKFLOW_ACTION_ID.GOT_TO_EDIT_CONTENTLET,
-    showWhen: {
-        isSingleSelection: true,
-        noneArchived: true,
-        isContentlet: true,
-        noneFolder: true
-    }
-};
-
-const GOT_TO_EDIT_PAGE_ACTION: ContentDriveWorkflowAction = {
-    name: 'content.drive.worflow.action.edit-page',
-    id: WORKFLOW_ACTION_ID.GOT_TO_EDIT_PAGE,
-    showWhen: {
-        isSingleSelection: true,
-        noneArchived: true,
-        isPage: true,
-        noneFolder: true
-    }
-};
-
 /*
  * Publish, Unpublish, Archive, Unarchive and Delete deliberately no longer live here. They are
  * offered by the Workflow Center dialog's Quick Actions, which shows how many of the selected items
  * each one applies to — something a flat toolbar button cannot express. Keeping them in both places
  * meant the same action appeared twice, reached by two different code paths.
  *
- * The toolbar keeps the actions the dialog does not cover: the two Edit entries and Download.
+ * Edit Content and Edit Page are gone from the toolbar too: a row opens its editor, and so does
+ * its context menu. The toolbar keeps the one action the dialog does not cover: Download.
  */
 
 const DOWNLOAD_ACTION: ContentDriveWorkflowAction = {
@@ -102,16 +79,10 @@ const DOWNLOAD_ACTION: ContentDriveWorkflowAction = {
 /**
  * Actions shown as flat buttons in the toolbar when a selection is active.
  *
- * The publication-lifecycle and removal actions are intentionally absent — the Workflow Center
- * dialog owns those now. See the note above `DOWNLOAD_ACTION`.
+ * The publication-lifecycle and removal actions are intentionally absent, and so are the edit
+ * actions. See the note above `DOWNLOAD_ACTION`.
  */
-export const DEFAULT_WORKFLOW_ACTIONS = [
-    // Edit actions (most frequent)
-    GOT_TO_EDIT_CONTENTLET_ACTION,
-    GOT_TO_EDIT_PAGE_ACTION,
-    // Asset operations
-    DOWNLOAD_ACTION
-];
+export const DEFAULT_WORKFLOW_ACTIONS = [DOWNLOAD_ACTION];
 
 /**
  * Analyzes the selected items and returns conditions that determine

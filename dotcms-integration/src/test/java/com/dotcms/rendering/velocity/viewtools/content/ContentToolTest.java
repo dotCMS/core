@@ -3,12 +3,27 @@ package com.dotcms.rendering.velocity.viewtools.content;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 import com.dotcms.IntegrationTestBase;
 import com.dotcms.api.web.HttpServletRequestThreadLocal;
+import com.dotcms.content.index.IndexContentletScroll;
 import com.dotcms.contenttype.business.ContentTypeAPI;
 import com.dotcms.contenttype.business.FieldAPI;
 import com.dotcms.contenttype.model.field.Field;
@@ -26,13 +41,18 @@ import com.dotcms.datagen.LanguageDataGen;
 import com.dotcms.datagen.SiteDataGen;
 import com.dotcms.datagen.TemplateDataGen;
 import com.dotcms.datagen.TestDataUtils;
+import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotcms.util.CollectionsUtils;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.MultiTree;
+import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.RelationshipAPI;
 import com.dotmarketing.business.UserAPI;
+import com.dotmarketing.common.model.ContentletSearch;
+import com.dotmarketing.common.model.ImmutableContentletSearch;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
@@ -50,6 +70,7 @@ import com.dotmarketing.util.PageMode;
 import com.dotmarketing.util.PaginatedArrayList;
 import com.dotmarketing.util.PaginatedContentList;
 import com.dotmarketing.util.WebKeys.Relationship.RELATIONSHIP_CARDINALITY;
+import com.google.common.base.Throwables;
 import com.liferay.portal.model.User;
 import com.liferay.portal.util.WebKeys;
 import com.liferay.util.StringPool;
@@ -58,19 +79,28 @@ import com.tngtech.java.junit.dataprovider.DataProviderRunner;
 import com.tngtech.java.junit.dataprovider.UseDataProvider;
 
 import io.vavr.control.Try;
+import java.io.StringWriter;
 import java.util.Calendar;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
+import org.apache.velocity.VelocityContext;
 import org.apache.velocity.context.Context;
+import org.apache.velocity.exception.MethodInvocationException;
 import org.apache.velocity.tools.view.context.ViewContext;
 import org.jetbrains.annotations.NotNull;
+import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -85,6 +115,10 @@ public class ContentToolTest extends IntegrationTestBase {
     public static final String SYS_PUBLISH_DATE = "sysPublishDate";
     public static final String SYS_EXPIRE_DATE = "sysExpireDate";
 
+    private static final String SCROLL_LOOP = "#foreach($item in $dotcontent.scroll($query, $batchSize, $sort))";
+    private static final String SCROLL_INODES = SCROLL_LOOP + "${item.inode}\n#end";
+    private static final String SCROLL_QUERY = "+contentType:scrollFixture";
+
     private static ContentletAPI contentletAPI;
     private static ContentTypeAPI contentTypeAPI;
     private static FieldAPI fieldAPI;
@@ -95,6 +129,7 @@ public class ContentToolTest extends IntegrationTestBase {
     private static RelationshipAPI relationshipAPI;
     private static UserAPI userAPI;
     private static User user;
+    private static ContentType scrollContentType;
 
 	@BeforeClass
     public static void prepare() throws Exception {
@@ -114,6 +149,12 @@ public class ContentToolTest extends IntegrationTestBase {
         defaultHost     = hostAPI.findDefaultHost(user, false);
         defaultLanguage = languageAPI.getDefaultLanguage();
 	}
+
+    /** Removes the content type and content created for the anonymous render. */
+    @AfterClass
+    public static void removeScrollContentType() {
+        ContentTypeDataGen.remove(scrollContentType, false);
+    }
 
     public static class TestCase {
         int cardinality;
@@ -1064,6 +1105,213 @@ public class ContentToolTest extends IntegrationTestBase {
         final Map<String, Object> result = (Map<String, Object>) lazyMap.get(Contentlet.STYLE_PROPERTIES_KEY);
         assertNotNull(result);
         assertEquals("16px", result.get("fontSize"));
+    }
+
+    /** Renders more than the search result window without loading later batches up front. */
+    @Test
+    public void scrollRendersInBatches() throws Exception {
+        final int total = 40_000;
+        final int batchSize = 500;
+        final String sort = "inode asc";
+        final StringWriter output = new StringWriter();
+        final AtomicInteger position = new AtomicInteger();
+        final IndexContentletScroll cursor = mock(IndexContentletScroll.class);
+        when(cursor.hasMoreResults()).thenAnswer(call -> position.get() <= total);
+        when(cursor.getTotalHits()).thenReturn((long) total);
+        when(cursor.nextBatch()).thenAnswer(call -> {
+            final int start = position.getAndAdd(batchSize);
+            if (start > 0) {
+                assertTrue("A later batch was fetched before the template emitted any items",
+                        output.getBuffer().length() > 0);
+            }
+            return IntStream.range(start, Math.min(start + batchSize, total))
+                    .mapToObj(ContentToolTest::scrollHit).collect(Collectors.toList());
+        });
+
+        final ContentletAPI api = scrollAPI(cursor);
+        // Recording every per-item service lookup would retain the render in the test double.
+        try (var locator = mockStatic(APILocator.class, withSettings().stubOnly().defaultAnswer(CALLS_REAL_METHODS))) {
+            locator.when(APILocator::getContentletAPI).thenReturn(api);
+            renderScroll(SCROLL_INODES, SCROLL_QUERY, batchSize, sort, null, output);
+        }
+
+        final String expected = IntStream.range(0, total)
+                .mapToObj(i -> "inode-" + i + "\n").collect(Collectors.joining());
+        assertEquals(expected, output.toString());
+        verify(api).createScrollQuery(anyString(), any(), anyBoolean(), eq(batchSize), eq(sort));
+        verify(api, times(total / batchSize)).findContentlets(argThat(inodes -> inodes.size() == batchSize));
+        verify(cursor).close();
+    }
+
+    /** Anonymous renders include live public content, not restricted content or drafts. */
+    @Test
+    public void scrollRespectsAnonymousRead() throws Exception {
+        scrollContentType = new ContentTypeDataGen().host(defaultHost).nextPersisted();
+        final ContentletDataGen data = new ContentletDataGen(scrollContentType.id()).host(defaultHost)
+                .languageId(defaultLanguage.getId()).setPolicy(IndexPolicy.FORCE);
+        final PermissionAPI permissions = APILocator.getPermissionAPI();
+        final String anonymousRole = APILocator.getRoleAPI().loadCMSAnonymousRole().getId();
+        permissions.save(new Permission(scrollContentType.getPermissionId(), anonymousRole,
+                PermissionAPI.PERMISSION_READ, true), scrollContentType, user, false);
+        final Contentlet visible = data.nextPersisted();
+        final Contentlet draft = data.nextPersisted();
+        final Contentlet restricted = data.nextPersisted();
+
+        for (final Contentlet content : List.of(visible, draft, restricted)) {
+            permissions.permissionIndividually(permissions.findParentPermissionable(content), content, user);
+            final int read = content == restricted ? 0 : PermissionAPI.PERMISSION_READ;
+            permissions.save(new Permission(content.getPermissionId(), anonymousRole, read, true),
+                    content, user, false);
+        }
+        ContentletDataGen.publish(visible);
+        ContentletDataGen.publish(restricted);
+
+        final User anonymous = userAPI.getAnonymousUser();
+        assertTrue(permissions.doesUserHavePermission(visible, PermissionAPI.PERMISSION_READ, anonymous, true));
+        assertFalse(permissions.doesUserHavePermission(restricted, PermissionAPI.PERMISSION_READ, anonymous, true));
+
+        final String query = "+contentType:" + scrollContentType.variable();
+        final List<Contentlet> live = contentletAPI.search(query + " +live:true", 2, 0, "", user, false);
+        assertTrue(live.stream().anyMatch(content -> restricted.getInode().equals(content.getInode())));
+
+        // The class rule binds the system user on this thread, so render on an unscoped thread.
+        final FutureTask<String> render = new FutureTask<>(() -> {
+            final StringWriter output = new StringWriter();
+            renderScroll(SCROLL_INODES, query, 1, "", null, output);
+            return output.toString();
+        });
+        Thread.ofVirtual().start(render);
+        try {
+            assertEquals(visible.getInode() + "\n", render.get(30, TimeUnit.SECONDS));
+        } finally {
+            render.cancel(true);
+        }
+    }
+
+    /** Breaking or dropping a sequence leaves no cursor from that render open. */
+    @Test
+    public void scrollClosesOnEarlyExit() throws Exception {
+        final IndexContentletScroll cursor = mock(IndexContentletScroll.class);
+        when(cursor.hasMoreResults()).thenReturn(true);
+        when(cursor.getTotalHits()).thenReturn(3L);
+        when(cursor.nextBatch()).thenReturn(List.of(scrollHit(0), scrollHit(1)), List.of(scrollHit(2)));
+        final IndexContentletScroll unused = mock(IndexContentletScroll.class);
+        final AtomicBoolean openedUnused = new AtomicBoolean();
+        final ContentletAPI api = scrollAPI(cursor);
+        when(api.createScrollQuery(argThat(query -> query != null && query.contains("Unused")),
+                any(), anyBoolean(), anyInt(), eq("moddate desc"))).thenAnswer(call -> {
+                    openedUnused.set(true);
+                    return unused;
+                });
+
+        try (var locator = mockStatic(APILocator.class, CALLS_REAL_METHODS)) {
+            locator.when(APILocator::getContentletAPI).thenReturn(api);
+            final StringWriter first = new StringWriter();
+            renderScroll(SCROLL_LOOP + "${item.inode}#break#end", SCROLL_QUERY, 2, "", null, first);
+            assertEquals("inode-0", first.toString());
+            verify(cursor).close();
+
+            final StringWriter second = new StringWriter();
+            renderScroll("#set($items = $dotcontent.scroll($query, $batchSize, $sort))"
+                            + "#if($items)assigned#end", SCROLL_QUERY + "Unused", 2, "", null, second);
+            assertEquals("assigned", second.toString());
+            if (openedUnused.get()) {
+                verify(unused).close();
+            }
+        }
+    }
+
+    /** A failed continuation aborts the render even after earlier items were written. */
+    @Test
+    public void scrollFailsOnLaterBatch() throws Exception {
+        final IndexContentletScroll cursor = mock(IndexContentletScroll.class);
+        final DotDataException searchFailure = new DotDataException("Unable to fetch the next batch");
+        when(cursor.hasMoreResults()).thenReturn(true);
+        when(cursor.getTotalHits()).thenReturn(3L);
+        when(cursor.nextBatch()).thenReturn(List.of(scrollHit(0), scrollHit(1))).thenThrow(searchFailure);
+        final ContentletAPI api = scrollAPI(cursor);
+        final StringWriter output = new StringWriter();
+
+        try (var locator = mockStatic(APILocator.class, CALLS_REAL_METHODS)) {
+            locator.when(APILocator::getContentletAPI).thenReturn(api);
+            final RuntimeException failure = assertThrows(RuntimeException.class,
+                    () -> renderScroll(SCROLL_INODES, SCROLL_QUERY, 2, "", null, output));
+            assertTrue(Throwables.getCausalChain(failure).contains(searchFailure));
+        }
+
+        assertTrue("The first item should be written before the failure", output.toString().startsWith("inode-0\n"));
+        verify(cursor).close();
+    }
+
+    /** Invalid batch sizes and historical renders fail before reaching search. */
+    @Test
+    public void scrollRejectsBeforeOpening() throws Exception {
+        final ContentletAPI api = mock(ContentletAPI.class);
+        try (var locator = mockStatic(APILocator.class, CALLS_REAL_METHODS)) {
+            locator.when(APILocator::getContentletAPI).thenReturn(api);
+            for (final int invalidSize : List.of(0, 1_001)) {
+                assertThrows(MethodInvocationException.class, () -> renderScroll(SCROLL_INODES,
+                        SCROLL_QUERY, invalidSize, "", null, new StringWriter()));
+            }
+            assertThrows(MethodInvocationException.class, () -> renderScroll(SCROLL_INODES,
+                    SCROLL_QUERY, 1, "", Long.toString(System.currentTimeMillis()), new StringWriter()));
+        }
+        verifyNoInteractions(api);
+    }
+
+    /** Gives the render real Velocity and an anonymous request without starting a servlet. */
+    private static void renderScroll(final String vtl, final String query, final int batchSize,
+            final String sort, final String timeMachineDate, final StringWriter output) {
+        final Context context = new VelocityContext();
+        final ViewContext view = mock(ViewContext.class);
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        final HttpSession session = mock(HttpSession.class);
+        when(view.getVelocityContext()).thenReturn(context);
+        when(view.getRequest()).thenReturn(request);
+        when(request.getParameter("host_id")).thenReturn(defaultHost.getInode());
+        when(request.getParameter("language_id")).thenReturn(Long.toString(defaultLanguage.getId()));
+        when(request.getSession()).thenReturn(session);
+        when(request.getSession(false)).thenReturn(session);
+        when(request.getSession(true)).thenReturn(session);
+        when(session.getAttribute("tm_date")).thenReturn(timeMachineDate);
+
+        final HttpServletRequestThreadLocal requests = HttpServletRequestThreadLocal.INSTANCE;
+        final HttpServletRequest previous = requests.getRequest();
+        try {
+            requests.setRequest(request);
+            final ContentTool tool = new ContentTool();
+            tool.init(view);
+            context.put("dotcontent", tool);
+            context.put("query", query);
+            context.put("batchSize", batchSize);
+            context.put("sort", sort);
+            VelocityUtil.getEngine().evaluate(context, output, "content scroll test", vtl);
+        } finally {
+            requests.setRequest(previous);
+        }
+    }
+
+    /** Supplies deterministic hits at the search boundary without indexing 40,000 test records. */
+    private static ContentletSearch scrollHit(final int i) {
+        final String inode = "inode-" + i;
+        return ImmutableContentletSearch.builder().inode(inode).identifier(inode).build();
+    }
+
+    /** Returns hydrated content in a different order from the search hits, as a database may. */
+    private static ContentletAPI scrollAPI(final IndexContentletScroll cursor) throws Exception {
+        final ContentletAPI api = mock(ContentletAPI.class);
+        when(api.createScrollQuery(anyString(), any(), anyBoolean(), anyInt(), anyString())).thenReturn(cursor);
+        when(api.findContentlets(anyList())).thenAnswer(call -> {
+            final List<String> inodes = call.getArgument(0);
+            return inodes.stream().sorted(Comparator.reverseOrder()).map(inode -> {
+                final Contentlet content = new Contentlet();
+                content.setInode(inode);
+                content.setIdentifier(inode);
+                content.setContentTypeId(defaultHost.getContentTypeId());
+                return content;
+            }).collect(Collectors.toList());
+        });
+        return api;
     }
 
     private ContentTool getContentToolWithPageContext(final long languageId, final Host host,

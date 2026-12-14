@@ -119,6 +119,29 @@ describe('DotConfigurationColorFieldComponent', () => {
 
         expect(spectator.query(byTestId('configuration-color-error'))).not.toExist();
     });
+    describe('a hex typed without #', () => {
+        const blur = () => {
+            spectator.dispatchFakeEvent(byTestId('configuration-color-input'), 'blur');
+        };
+
+        it('gets the # added when the input loses focus', () => {
+            render({ value: '4e65f1' });
+            const spy = vi.spyOn(spectator.component.valueChange, 'emit');
+
+            blur();
+
+            expect(spy).toHaveBeenCalledWith('#4e65f1');
+        });
+
+        it.each(['#4e65f1', 'zz1234', '4e65f'])('leaves %s alone', (value) => {
+            render({ value });
+            const spy = vi.spyOn(spectator.component.valueChange, 'emit');
+
+            blur();
+
+            expect(spy).not.toHaveBeenCalled();
+        });
+    });
 });
 
 describe('toPickerHex', () => {

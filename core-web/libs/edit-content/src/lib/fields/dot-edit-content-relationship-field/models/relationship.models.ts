@@ -70,16 +70,29 @@ export interface InitLoadParams {
 }
 
 /**
+ * The kinds of column the relationship field table renders; each gets its own cell and skeleton.
+ */
+export const TableColumnType = {
+    TEXT: 'text',
+    TITLE: 'title',
+    LANGUAGE: 'language',
+    STATUS: 'status',
+    IMAGE: 'image'
+} as const;
+
+export type TableColumnType = (typeof TableColumnType)[keyof typeof TableColumnType];
+
+/**
  * Interface representing a table column configuration for the relationship field table.
  *
  * @property nameField - The name of the field to display in the column.
  * @property header - The display header for the column.
- * @property type - The type of data in the column ('text', 'title', 'language', 'status', 'image').
+ * @property type - The kind of data in the column, one of {@link TableColumnType}.
  */
 export interface TableColumn {
     nameField: string;
     header: string;
-    type: 'text' | 'title' | 'language' | 'status' | 'image';
+    type: TableColumnType;
 }
 
 /**

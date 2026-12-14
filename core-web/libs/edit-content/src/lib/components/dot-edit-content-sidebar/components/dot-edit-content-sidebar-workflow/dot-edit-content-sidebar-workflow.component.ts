@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 
 import { ButtonModule } from 'primeng/button';
-import { SkeletonModule } from 'primeng/skeleton';
 
 import { DotCMSWorkflowAction } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
@@ -17,7 +16,7 @@ import { DotWorkflowState } from '../../../../models/dot-edit-content.model';
  */
 @Component({
     selector: 'dot-edit-content-sidebar-workflow',
-    imports: [DotMessagePipe, SkeletonModule, ButtonModule],
+    imports: [DotMessagePipe, ButtonModule],
     templateUrl: './dot-edit-content-sidebar-workflow.component.html',
     styleUrl: './dot-edit-content-sidebar-workflow.component.scss',
     changeDetection: ChangeDetectionStrategy.OnPush
@@ -39,16 +38,6 @@ export class DotEditContentSidebarWorkflowComponent {
      */
     $workflow = input<DotWorkflowState | null>(null, {
         alias: 'workflow'
-    });
-
-    /**
-     * Whether the workflow status is loading.
-     *
-     * @type {boolean}
-     * @memberof DotEditContentSidebarWorkflowComponent
-     */
-    $isLoading = input<boolean>(true, {
-        alias: 'isLoading'
     });
 
     /**

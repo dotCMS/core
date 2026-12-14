@@ -13,6 +13,7 @@ import com.dotcms.enterprise.LicenseUtil;
 import com.dotcms.enterprise.license.LicenseLevel;
 import com.dotcms.enterprise.publishing.remote.bundler.ContentBundler;
 import com.dotcms.exception.ExceptionUtil;
+import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.publisher.pusher.wrapper.PushContentWorkflowWrapper;
 import com.dotcms.publisher.receiver.handler.IHandler;
 import com.dotcms.publishing.DotPublishingException;
@@ -22,6 +23,7 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.business.RoleAPI;
 import com.dotmarketing.business.UserAPI;
+import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.portlets.languagesmanager.model.Language;
@@ -177,6 +179,11 @@ public class ContentWorkflowHandler implements IHandler {
 					return;
 				}
 
+                if (ContentHandler.wasWorkflowFired(config.getId(), workflowWrapper.getTask().getWebasset(),
+                        workflowWrapper.getTask().getLanguageId())) {
+                    this.keepReceiverStep(workflowWrapper.getTask());
+                }
+
                 // save task/comment/history coming from sending side
                 this.workflowAPI.saveWorkflowTask(checkLanguageIntegrity(workflowWrapper.getTask()));
 
@@ -198,8 +205,33 @@ public class ContentWorkflowHandler implements IHandler {
             throw new DotPublishingException(errorMsg, ex);
         } finally {
 			HandlerUtil.cleanupExistingContentByBundleId(config.getId());
+			ContentHandler.clearWorkflowFired(config.getId());
 		}
     }
+
+	/**
+	 * When {@link FeatureFlagName#FEATURE_FLAG_PUSH_PUBLISH_USE_DEFAULT_WORKFLOW_ON_RECEIVER} is on,
+	 * the content handler has already moved the item through the receiver's default workflow action.
+	 * The bundled task carries the sender's step, which would undo that move, so the step the
+	 * receiver's task currently holds is kept; the rest of the bundled task (assignee, comments,
+	 * history) is still imported. It is only called for content whose step the content handler moved;
+	 * otherwise, or when the receiver has no task for the content, the bundled step is used as before.
+	 *
+	 * @param bundled the task read from the bundle, already mapped to the receiver's content and language
+	 */
+	private void keepReceiverStep(final WorkflowTask bundled) throws DotDataException {
+		if (!Config.getBooleanProperty(
+				FeatureFlagName.FEATURE_FLAG_PUSH_PUBLISH_USE_DEFAULT_WORKFLOW_ON_RECEIVER, false)) {
+			return;
+		}
+		final Contentlet probe = new Contentlet();
+		probe.setIdentifier(bundled.getWebasset());
+		probe.setLanguageId(bundled.getLanguageId());
+		final WorkflowTask receiverTask = this.workflowAPI.findTaskByContentlet(probe);
+		if (null != receiverTask && UtilMethods.isSet(receiverTask.getStatus())) {
+			bundled.setStatus(receiverTask.getStatus());
+		}
+	}
 
 	private boolean workflowStepExists(WorkflowTask workflowTask) throws DotDataException {
 		//No, this is not an error We store the step id in status

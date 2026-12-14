@@ -25,6 +25,7 @@ import org.apache.velocity.runtime.parser.node.Node;
 import org.apache.velocity.runtime.parser.node.SimpleNode;
 
 import com.dotcms.rendering.velocity.services.VelocityType;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.viewtools.RestrictedViewToolAccess;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 
@@ -46,9 +47,18 @@ abstract class DotDirective extends InputBase {
 
   abstract String resolveTemplatePath(Context context, Writer writer, RenderParams params, String[] arguments);
 
+  /**
+   * Loads the template the directive resolved. Loading a stored object's resource runs with nothing editable, as
+   * rendering it does, since its loader may evaluate the object's Velocity, such as a page's template body (see
+   * {@link TemplateEditableObject#openForResource(String)}).
+   *
+   * @param context the context the directive runs in
+   * @param templatePath the template's resource path
+   * @return the loaded template
+   */
   final Template loadTemplate(InternalContextAdapter context,  String templatePath){
     
-    try {
+    try (TemplateEditableObject ignored = TemplateEditableObject.openForResource(templatePath)) {
       RuntimeServices rsvc = VelocityUtil.getEngine().getRuntimeServices();
       return rsvc.getTemplate(templatePath, getInputEncoding(context));
     } catch (ResourceNotFoundException rnfe) {
@@ -177,11 +187,23 @@ abstract class DotDirective extends InputBase {
   }
 
 
+  /**
+   * Renders the template the directive resolved. A container, template, page or content resource runs with nothing
+   * editable, as it does through {@code #parse}: inside a workflow action its Velocity cannot change the content being
+   * processed. A file, such as a {@code .vtl} that {@code #dotParse} names, keeps the caller's scope (see
+   * {@link TemplateEditableObject#openForResource(String)}).
+   *
+   * @param context the context to render with
+   * @param writer the writer to render to
+   * @param t the loaded template
+   * @param templatePath the template's resource path
+   * @return {@code true} when rendered
+   */
   final boolean renderTemplate(InternalContextAdapter context, final Writer writer, final Template t, final String templatePath)
       throws IOException, ResourceNotFoundException, ParseErrorException, MethodInvocationException {
 
 
-    try {
+    try (TemplateEditableObject ignored = TemplateEditableObject.openForResource(templatePath)) {
     	Logger.debug(this, () -> "Rendering templatePath: "+templatePath);
       preRender(context);
       context.pushCurrentTemplateName(templatePath);

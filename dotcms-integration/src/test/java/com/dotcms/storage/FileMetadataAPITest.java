@@ -13,8 +13,11 @@ import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.exception.DotDataException;
+import com.dotcms.content.business.json.ContentletJsonAPI;
+import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.fileassets.business.FileAssetAPI;
+import com.liferay.portal.model.User;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 import com.google.common.collect.ImmutableMap;
@@ -48,6 +51,7 @@ import static com.dotcms.datagen.TestDataUtils.FILE_ASSET_3;
 import static com.dotcms.datagen.TestDataUtils.getFileAssetContent;
 import static com.dotcms.datagen.TestDataUtils.getMultipleBinariesContent;
 import static com.dotcms.datagen.TestDataUtils.getMultipleImageBinariesContent;
+import static com.dotcms.datagen.TestDataUtils.nextBinaryFile;
 import static com.dotcms.datagen.TestDataUtils.removeAnyMetadata;
 import static com.dotcms.rest.api.v1.temp.TempFileAPITest.mockHttpServletRequest;
 import static com.dotcms.storage.FileMetadataAPI.BINARY_METADATA_VERSION;
@@ -1163,6 +1167,98 @@ public class FileMetadataAPITest {
                 reRead.getMap().get(BasicMetadataFields.SHA256_META_KEY.key()));
         assertNotNull("full metadata must also be served from storage",
                 secondPass.getFullMetadataMap().get(FILE_ASSET));
+    }
+
+    /**
+     * The ways the product builds a content object before the index asks for its metadata.
+     *
+     * @return the name of each load path exercised by
+     * {@link #Test_Metadata_Generated_For_Every_Binary_Whatever_The_Load_Path(String)}
+     */
+    @DataProvider
+    public static Object[] getBinaryLoadPaths() {
+        return new Object[]{"json", "columns", "copy", "checkout-checkin", "replaced-binary"};
+    }
+
+    /**
+     * Method to test: {@link FileMetadataAPI#generateContentletMetadata(Contentlet)}, called the
+     * way the index calls it.
+     * Given scenario: a content item with two binary fields is persisted, then obtained again
+     * through one of the product's load paths: a load from the JSON column, a load from the
+     * legacy columns, a copy, a checkout followed by a checkin, or a checkin that replaces a
+     * binary. Its stored metadata is then removed so generation has to run.
+     * Expected Result: every path hands over a content object whose binary fields already hold a
+     * {@link File}, so metadata is generated for both fields without anything having read the
+     * binary first, and a replaced binary gets the metadata of the new file.
+     */
+    @Test
+    @UseDataProvider("getBinaryLoadPaths")
+    public void Test_Metadata_Generated_For_Every_Binary_Whatever_The_Load_Path(final String loadPath)
+            throws Exception {
+        prepareIfNecessary();
+        final User user = APILocator.systemUser();
+        final ContentletAPI contentletAPI = APILocator.getContentletAPI();
+        final long langId = APILocator.getLanguageAPI().getDefaultLanguage().getId();
+        final Contentlet persisted = getMultipleBinariesContent(true, langId, null);
+
+        final Contentlet loaded;
+        File replacingFile = null;
+        switch (loadPath) {
+            case "json":
+                CacheLocator.getContentletCache().remove(persisted.getInode());
+                loaded = contentletAPI.find(persisted.getInode(), user, false);
+                break;
+            case "columns":
+                final boolean asJson = Config.getBooleanProperty(
+                        ContentletJsonAPI.SAVE_CONTENTLET_AS_JSON, true);
+                Config.setProperty(ContentletJsonAPI.SAVE_CONTENTLET_AS_JSON, false);
+                try {
+                    CacheLocator.getContentletCache().remove(persisted.getInode());
+                    loaded = contentletAPI.find(persisted.getInode(), user, false);
+                } finally {
+                    Config.setProperty(ContentletJsonAPI.SAVE_CONTENTLET_AS_JSON, asJson);
+                    CacheLocator.getContentletCache().remove(persisted.getInode());
+                }
+                break;
+            case "copy":
+                loaded = contentletAPI.copyContentlet(persisted, user, false);
+                break;
+            case "checkout-checkin":
+                final Contentlet checkedOut = contentletAPI.checkout(persisted.getInode(), user, false);
+                checkedOut.setProperty(Contentlet.DISABLE_WORKFLOW, true);
+                loaded = contentletAPI.checkin(checkedOut, user, false);
+                break;
+            case "replaced-binary":
+                final Contentlet toReplace = contentletAPI.checkout(persisted.getInode(), user, false);
+                toReplace.setProperty(Contentlet.DISABLE_WORKFLOW, true);
+                replacingFile = nextBinaryFile(TestFile.JPG);
+                toReplace.setBinary(FILE_ASSET_1, replacingFile);
+                loaded = contentletAPI.checkin(toReplace, user, false);
+                break;
+            default:
+                throw new IllegalArgumentException(loadPath);
+        }
+
+        assertTrue(loadPath + ": the load must hand over a file for the first binary",
+                loaded.get(FILE_ASSET_1) instanceof File);
+        assertTrue(loadPath + ": the load must hand over a file for the second binary",
+                loaded.get(FILE_ASSET_2) instanceof File);
+
+        fileMetadataAPI.removeMetadata(loaded);
+        CacheLocator.getMetadataCache().removeMetadata(loaded.getInode() + ":" + FILE_ASSET_1);
+        CacheLocator.getMetadataCache().removeMetadata(loaded.getInode() + ":" + FILE_ASSET_2);
+
+        final ContentletMetadata metadata = fileMetadataAPI.generateContentletMetadata(loaded);
+
+        final Metadata first = metadata.getBasicMetadataMap().get(FILE_ASSET_1);
+        assertNotNull(loadPath + ": metadata must be generated for the first binary", first);
+        assertNotNull(loadPath + ": metadata must be generated for the second binary",
+                metadata.getBasicMetadataMap().get(FILE_ASSET_2));
+        if (null != replacingFile) {
+            assertEquals(loadPath + ": the metadata must describe the replacing file",
+                    replacingFile.getName(), first.getName());
+            assertTrue(loadPath + ": the replacing file is an image", first.isImage());
+        }
     }
 
 }

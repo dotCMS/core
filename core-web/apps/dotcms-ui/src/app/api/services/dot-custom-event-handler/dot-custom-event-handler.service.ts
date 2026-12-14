@@ -13,7 +13,7 @@ import {
 } from '@dotcms/data-access';
 import { DotPushPublishDialogService, DotUiColors } from '@dotcms/dotcms-js';
 import { DotContentCompareEvent } from '@dotcms/dotcms-models';
-import type { DotEditContentRequest } from '@dotcms/edit-content';
+import type { DotEditContentOpenOptions, DotEditContentRequest } from '@dotcms/edit-content';
 import { DotLoadingIndicatorService } from '@dotcms/utils';
 
 import { openEditContentPanel } from '../../util/open-edit-content-panel';
@@ -166,9 +166,23 @@ export class DotCustomEventHandlerService {
         });
     }
 
-    /** The Sites portlet asked to create a site. The JSP's `url` is ignored. */
-    private createHost(): void {
-        this.openContent({ mode: 'new', contentType: 'Host' });
+    /**
+     * The Sites portlet asked to create a site. A blank site ignores the JSP's `url`. A copy of an
+     * existing site opens on that `url` in the legacy editor: its `_copyOptions` param is what
+     * `edit_contentlet.jsp` puts in the form, and the server copies the site from it after the
+     * save (`CopyHostContentUtil.checkHostCopy`); no other create screen or editor carries it.
+     */
+    private createHost($event: CustomEvent): void {
+        const request: DotEditContentRequest = { mode: 'new', contentType: 'Host' };
+        const copyUrl = copySiteUrlOf($event.detail?.data?.url);
+
+        if (copyUrl) {
+            this.openContent(request, { editor: 'legacy', createUrl: copyUrl });
+
+            return;
+        }
+
+        this.openContent(request);
     }
 
     /**
@@ -211,8 +225,13 @@ export class DotCustomEventHandlerService {
      * handler after the portlet's list reloads, when the panel showed the legacy editor.
      *
      * @param request What to open, without the portlet.
+     * @param open `editor`: forces an editor. `createUrl`: the create screen a legacy create opens
+     * on, instead of the one the opener asks the server for.
      */
-    openContent(request: DotEditContentRequest): void {
+    openContent(
+        request: DotEditContentRequest,
+        open: Pick<DotEditContentOpenOptions, 'editor' | 'createUrl'> = {}
+    ): void {
         const injector = this.#panelInjector;
 
         if (!injector) {
@@ -231,6 +250,7 @@ export class DotCustomEventHandlerService {
         void openEditContentPanel(
             { ...request, portletId },
             {
+                ...open,
                 injector,
                 editorResolved: (resolved) => (editor = resolved),
                 saved: () => this.#panelEvents?.saved(),
@@ -333,4 +353,23 @@ function paramOf(url: unknown, name: string): string | undefined {
     } catch {
         return undefined;
     }
+}
+
+/**
+ * The create screen of a "Copy an existing site" in the Sites portlet: the JSP's `url`, which
+ * carries the `_copyOptions` (`view_hosts_js_inc.jsp`), without its `referer`, which would load the
+ * Sites list inside the panel after the save.
+ *
+ * @param url The `url` of a `create-host` event, if it has one.
+ * @returns The URL, or `undefined` for a blank site or a URL that cannot be read.
+ */
+function copySiteUrlOf(url: unknown): string | undefined {
+    if (!paramOf(url, '_copyOptions')) {
+        return undefined;
+    }
+
+    const parsed = new URL(url as string, window.location.origin);
+    parsed.searchParams.delete('referer');
+
+    return `${parsed.pathname}${parsed.search}`;
 }

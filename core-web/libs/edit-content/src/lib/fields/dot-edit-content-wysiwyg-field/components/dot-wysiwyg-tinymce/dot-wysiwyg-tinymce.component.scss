@@ -24,7 +24,212 @@
         border-color: var(--p-inputtext-invalid-border-color);
     }
 
+    // TinyMCE shows its own throbber (a 60% white layer at z-index 1299) when its content CSS
+    // takes over 500 ms to load. Under our loading overlay it would only wash the message out,
+    // so it stays hidden while the field is loading.
+    .dot-wysiwyg-tinymce__container--loading ::ng-deep .tox-throbber {
+        display: none !important;
+    }
+
     .dot-wysiwyg-tinymce__container ::ng-deep .tox-statusbar__branding {
         display: none;
+    }
+
+    // The read-only preview shown while the editor loads. Its metrics copy TinyMCE's
+    // oxide skin (node_modules/tinymce/skins/ui/oxide/skin.min.css) and content CSS
+    // (skins/content/default/content.min.css), with the frame this component gives
+    // `.tox-tinymce` above, so the real editor lands exactly where the preview was.
+    //
+    // Copied from TinyMCE 6.8.4 (node_modules/tinymce/package.json). They are pinned to that
+    // version and its default skin: re-check them against the skin when TinyMCE is upgraded.
+    // PrimeNG tokens stand in where one has the same value; the rest are TinyMCE's own.
+    .dot-wysiwyg-tinymce__preview {
+        // `.tox .tox-editor-header`
+        --dot-tinymce-preview-background: var(--p-surface-0);
+        --dot-tinymce-preview-header-padding: 4px 0;
+        --dot-tinymce-preview-header-shadow:
+            0 2px 2px -2px rgba(34, 47, 62, 0.1), 0 8px 8px -4px rgba(34, 47, 62, 0.07);
+        // A toolbar or menubar row: 28px buttons with 6px/5px margins, 39px in all; 41px for
+        // the toolbar row under a menubar.
+        --dot-tinymce-preview-row-height: 39px;
+        --dot-tinymce-preview-row-height-under-menubar: 41px;
+        --dot-tinymce-preview-button-height: 28px;
+        --dot-tinymce-preview-button-margin: 6px 1px 5px 0;
+        --dot-tinymce-preview-menu-margin: 5px 1px 6px 0;
+        --dot-tinymce-preview-menu-padding: 0 4px;
+        // `.tox .tox-toolbar__group` and `.tox .tox-menubar`
+        --dot-tinymce-preview-group-padding: 0 11px 0 12px;
+        // The iframe body: `body { margin: 1rem; line-height: 1.4 }`, oxide's text colour and
+        // the browser's default link colour.
+        --dot-tinymce-preview-content-padding: 1rem;
+        --dot-tinymce-preview-content-font-size: 16px;
+        --dot-tinymce-preview-content-line-height: 1.4;
+        --dot-tinymce-preview-text-color: #222f3e;
+        --dot-tinymce-preview-link-color: #0000ee;
+        // `.tox .tox-statusbar`: 25px plus its 1px top border (content-box).
+        --dot-tinymce-preview-statusbar-height: 25px;
+        --dot-tinymce-preview-statusbar-padding: 0 8px;
+        --dot-tinymce-preview-statusbar-border-color: #e3e3e3;
+
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        box-sizing: border-box;
+        background-color: var(--dot-tinymce-preview-background);
+        border: 1px solid var(--p-inputtext-border-color);
+        border-radius: var(--p-inputtext-border-radius);
+    }
+
+    // `.tox:not(.tox-tinymce-inline) .tox-editor-header`
+    .dot-wysiwyg-tinymce__preview-header {
+        position: relative;
+        flex: 0 0 auto;
+        padding: var(--dot-tinymce-preview-header-padding);
+        background-color: var(--dot-tinymce-preview-background);
+        box-shadow: var(--dot-tinymce-preview-header-shadow);
+    }
+
+    .dot-wysiwyg-tinymce__preview-row {
+        display: flex;
+        flex-wrap: nowrap;
+        overflow: hidden;
+        height: var(--dot-tinymce-preview-row-height);
+    }
+
+    // `.tox .tox-menubar` padding, `.tox .tox-mbtn` box.
+    .dot-wysiwyg-tinymce__preview-row--menubar {
+        padding: var(--dot-tinymce-preview-group-padding);
+    }
+
+    // `.tox .tox-menubar + .tox-toolbar-overlord`: one more pixel under a menubar.
+    .dot-wysiwyg-tinymce__preview-row--menubar + .dot-wysiwyg-tinymce__preview-row {
+        height: var(--dot-tinymce-preview-row-height-under-menubar);
+        margin-top: -1px;
+        padding: 1px 0;
+    }
+
+    .dot-wysiwyg-tinymce__preview-menu {
+        display: flex;
+        align-items: center;
+        height: var(--dot-tinymce-preview-button-height);
+        margin: var(--dot-tinymce-preview-menu-margin);
+        padding: var(--dot-tinymce-preview-menu-padding);
+    }
+
+    // `.tox .tox-toolbar__group`
+    .dot-wysiwyg-tinymce__preview-group {
+        display: flex;
+        align-items: center;
+        flex: 0 0 auto;
+        padding: var(--dot-tinymce-preview-group-padding);
+    }
+
+    // `.tox .tox-tbtn`
+    .dot-wysiwyg-tinymce__preview-button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 auto;
+        height: var(--dot-tinymce-preview-button-height);
+        margin: var(--dot-tinymce-preview-button-margin);
+    }
+
+    // The iframe body: `body { margin: 1rem; line-height: 1.4 }` and the browser's defaults,
+    // which the app's CSS reset removes from these elements.
+    .dot-wysiwyg-tinymce__preview-content {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
+        padding: var(--dot-tinymce-preview-content-padding);
+        color: var(--dot-tinymce-preview-text-color);
+        font-family:
+            -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell,
+            "Open Sans", "Helvetica Neue", sans-serif;
+        font-size: var(--dot-tinymce-preview-content-font-size);
+        line-height: var(--dot-tinymce-preview-content-line-height);
+        overflow-wrap: break-word;
+
+        ::ng-deep {
+            > :first-child {
+                margin-top: 0;
+            }
+
+            p,
+            ul,
+            ol,
+            blockquote,
+            pre,
+            table {
+                margin: 1em 0;
+            }
+
+            h1 {
+                font-size: 2em;
+                font-weight: bold;
+                margin: 0.67em 0;
+            }
+
+            h2 {
+                font-size: 1.5em;
+                font-weight: bold;
+                margin: 0.83em 0;
+            }
+
+            h3 {
+                font-size: 1.17em;
+                font-weight: bold;
+                margin: 1em 0;
+            }
+
+            h4,
+            h5,
+            h6 {
+                font-weight: bold;
+                margin: 1.33em 0;
+            }
+
+            ul,
+            ol {
+                padding-left: 40px;
+            }
+
+            ul {
+                list-style: disc;
+            }
+
+            ol {
+                list-style: decimal;
+            }
+
+            img {
+                display: inline;
+                max-width: 100%;
+            }
+
+            a {
+                color: var(--dot-tinymce-preview-link-color);
+                text-decoration: underline;
+            }
+
+            strong,
+            b {
+                font-weight: bold;
+            }
+
+            em,
+            i {
+                font-style: italic;
+            }
+        }
+    }
+
+    .dot-wysiwyg-tinymce__preview-statusbar {
+        display: flex;
+        align-items: center;
+        flex: 0 0 auto;
+        height: var(--dot-tinymce-preview-statusbar-height);
+        padding: var(--dot-tinymce-preview-statusbar-padding);
+        background-color: var(--dot-tinymce-preview-background);
+        border-top: 1px solid var(--dot-tinymce-preview-statusbar-border-color);
     }
 }

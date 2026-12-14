@@ -919,7 +919,7 @@ public class PermissionBitAPIImpl implements PermissionAPI {
 			try {
 				users.addAll(APILocator.getRoleAPI().findUsersForRole(role));
 			} catch (NoSuchUserException e) {
-				Logger.error(PermissionBitAPIImpl.class,e.getMessage(),e);
+				Logger.warnAndDebug(PermissionBitAPIImpl.class, "A user of role '" + role.getId() + "' was not found, skipping the users of that role", e);
 			} catch (DotDataException e) {
 				Logger.error(PermissionBitAPIImpl.class,e.getMessage(),e);
 			} catch (DotSecurityException e) {
@@ -967,7 +967,7 @@ public class PermissionBitAPIImpl implements PermissionAPI {
 				if(roleUsers != null)
 					users.addAll(roleUsers);
 			} catch (NoSuchUserException e) {
-				Logger.error(PermissionBitAPIImpl.class,e.getMessage(),e);
+				Logger.warnAndDebug(PermissionBitAPIImpl.class, "A user of role '" + role.getId() + "' was not found, skipping the users of that role", e);
 			} catch (DotDataException e) {
 				Logger.error(PermissionBitAPIImpl.class,e.getMessage(),e);
 			} catch (DotSecurityException e) {
@@ -1014,7 +1014,7 @@ public class PermissionBitAPIImpl implements PermissionAPI {
 			try {
 				users.addAll(APILocator.getRoleAPI().findUsersForRole(role));
 			} catch (NoSuchUserException e) {
-				Logger.error(PermissionBitAPIImpl.class,e.getMessage(),e);
+				Logger.warnAndDebug(PermissionBitAPIImpl.class, "A user of role '" + role.getId() + "' was not found, skipping the users of that role", e);
 			} catch (DotDataException e) {
 				Logger.error(PermissionBitAPIImpl.class,e.getMessage(),e);
 			} catch (DotSecurityException e) {

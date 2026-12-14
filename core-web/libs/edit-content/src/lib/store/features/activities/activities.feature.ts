@@ -33,16 +33,6 @@ export function withActivities() {
                 dotMessageService = inject(DotMessageService)
             ) => ({
                 /**
-                 * Sets the activity view state for the Activity Sidebar Component
-                 * @param state The new state to set
-                 */
-                setActivityViewState: (state: 'idle' | 'create') => {
-                    patchState(store, {
-                        activityViewState: state
-                    });
-                },
-
-                /**
                  * Loads activities for a given content identifier
                  * @param identifier Content identifier
                  */

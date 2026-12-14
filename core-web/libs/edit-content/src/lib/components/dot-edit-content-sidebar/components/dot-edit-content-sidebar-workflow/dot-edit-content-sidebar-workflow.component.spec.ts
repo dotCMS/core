@@ -7,7 +7,6 @@ import {
 import { vi } from 'vitest';
 
 import { ButtonModule } from 'primeng/button';
-import { SkeletonModule } from 'primeng/skeleton';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { DotCMSWorkflowAction } from '@dotcms/dotcms-models';
@@ -20,7 +19,6 @@ import { WORKFLOW_MOCKS } from '../../../../utils/mocks';
 
 /** The card's inputs, by alias. */
 type CardInputs = {
-    isLoading?: boolean;
     workflow?: DotWorkflowState | null;
     resetWorkflowAction?: DotCMSWorkflowAction | null;
 };
@@ -34,7 +32,7 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
 
     const createComponent = createComponentFactory({
         component: DotEditContentSidebarWorkflowComponent,
-        imports: [DotMessagePipe, SkeletonModule, ButtonModule],
+        imports: [DotMessagePipe, ButtonModule],
         providers: [
             mockProvider(DotMessageService, {
                 get: (key: string) => key
@@ -58,24 +56,9 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
         spectator = createComponent({ detectChanges: false });
     });
 
-    describe('Initial State and Loading', () => {
-        it('should show loading skeletons when isLoading is true', () => {
-            setCardInputs({
-                isLoading: true,
-                workflow: WORKFLOW_MOCKS.EXISTING
-            });
-            spectator.detectChanges();
-
-            expect(spectator.queryAll('p-skeleton').length).toBeGreaterThan(0);
-            expect(spectator.query(byTestId('reset-workflow-button'))).toBeNull();
-            expectNoWayToPickAScheme();
-        });
-    });
-
     describe('Workflow Display', () => {
         beforeEach(() => {
             setCardInputs({
-                isLoading: false,
                 workflow: WORKFLOW_MOCKS.EXISTING
             });
             spectator.detectChanges();
@@ -102,7 +85,6 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
     describe('Scheme selected on new content with several schemes', () => {
         beforeEach(() => {
             setCardInputs({
-                isLoading: false,
                 workflow: { ...WORKFLOW_MOCKS.NEW, resetAction: undefined }
             });
             spectator.detectChanges();
@@ -119,7 +101,6 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
     describe('Reset', () => {
         it('should show reset button when resetAction is available', () => {
             setCardInputs({
-                isLoading: false,
                 workflow: WORKFLOW_MOCKS.EXISTING
             });
             spectator.detectChanges();
@@ -129,7 +110,6 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
 
         it('should not show reset button when resetAction is not available', () => {
             setCardInputs({
-                isLoading: false,
                 workflow: { ...WORKFLOW_MOCKS.NEW, resetAction: undefined }
             });
             spectator.detectChanges();
@@ -140,7 +120,6 @@ describe('DotEditContentSidebarWorkflowComponent', () => {
         it('should emit reset action with correct ID when reset button is clicked', () => {
             const resetSpy = vi.spyOn(spectator.component.onResetWorkflow, 'emit');
             setCardInputs({
-                isLoading: false,
                 workflow: {
                     ...WORKFLOW_MOCKS.EXISTING,
                     resetAction: { ...mockWorkflowsActions[0], id: '123' }

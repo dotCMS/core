@@ -66,9 +66,10 @@ public class ReindexQueueFactory {
      * 200, 300). Parked rows (at or above {@code ERROR}) are included. Written as ranges, not as
      * {@code MOD(priority, 100) <> 0}, so PostgreSQL can use the index on {@code priority}: the
      * Maintenance screen polls the count every few seconds while a full reindex holds millions of
-     * rows. Holds while {@code RETRY_FAILED_INDEX_TIMES} is below 100 (#37270).
+     * rows. Holds while {@code RETRY_FAILED_INDEX_TIMES} is below 100 (#37270). Reused by the index
+     * drift report (#38752): use this constant rather than copying the ranges.
      */
-    private static final String FAILED_PREDICATE = "((priority > 0 AND priority < 100)"
+    public static final String FAILED_PREDICATE = "((priority > 0 AND priority < 100)"
             + " OR (priority > 100 AND priority < 200)"
             + " OR (priority > 200 AND priority < 300)"
             + " OR priority > 300)";

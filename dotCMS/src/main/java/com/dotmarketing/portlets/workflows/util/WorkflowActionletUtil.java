@@ -85,7 +85,7 @@ public class WorkflowActionletUtil {
                     roleSet.add(role);
                     idNotFound = Boolean.FALSE;
                 } catch (DotSecurityException e) {
-                    Logger.warn(WorkflowActionletUtil.class,
+                    Logger.warnAndDebug(WorkflowActionletUtil.class,
                             "An error occurred when retrieving users from role key: " + token,
                             e);
                 } catch (DotDataException e) {

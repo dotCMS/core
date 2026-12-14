@@ -135,8 +135,8 @@ public class WorkflowEmailUtil {
                     null != processor.getTask() && UtilMethods.isSet(processor.getTask().getTitle())
                             ? processor.getTask().getTitle()
                             : processor.getContentlet().getTitle());
-            ctx.put("modDate", null != processor.getTask() ? processor.getTask().getModDate()
-                    : processor.getContentlet().getModDate());
+            ctx.put("modDate", UtilMethods.detached(null != processor.getTask() ? processor.getTask().getModDate()
+                    : processor.getContentlet().getModDate()));
             ctx.put("structureName", processor.getContentlet().getStructure().getName());
 
             ctx.put("contentlet", processor.getContentlet());

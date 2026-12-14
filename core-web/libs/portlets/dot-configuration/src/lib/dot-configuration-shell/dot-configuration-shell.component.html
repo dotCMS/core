@@ -1,4 +1,10 @@
-@if (store.status() === ComponentStatus.ERROR) {
+@if (store.accessDenied()) {
+    <dot-empty-container
+        class="flex-1"
+        [configuration]="accessDeniedConfig"
+        [hideContactUsLink]="true"
+        data-testid="configuration-access-denied" />
+} @else if (store.status() === ComponentStatus.ERROR) {
     <div
         class="flex flex-1 flex-col items-center justify-center gap-4 p-6"
         data-testid="configuration-error">

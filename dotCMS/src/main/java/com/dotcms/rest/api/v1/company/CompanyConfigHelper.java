@@ -30,6 +30,7 @@ import com.liferay.portal.model.Company;
 import com.liferay.portal.model.User;
 import com.liferay.util.StringPool;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -55,15 +56,26 @@ public class CompanyConfigHelper {
             Pattern.compile("^Change License:\\s*(.+)$", Pattern.MULTILINE);
 
     /**
-     * Identifier of the stock dotCMS login logo dotAsset created by the starter data.
+     * A dotCMS logo dotAsset that the starter data ships with a fixed identifier, and the sha256
+     * its file has while nobody has replaced it.
+     *
+     * @param identifier the dotAsset's identifier
+     * @param sha256     sha256 of the stock file
      */
-    static final String STOCK_LOGO_IDENTIFIER = "a083e942-5fb0-47ef-9619-6f8f40593474";
+    record StockLogo(String identifier, String sha256) { }
 
     /**
-     * sha256 of the stock dotCMS login logo file.
+     * The stock dotCMS login logos, in order of preference. The empty starter
+     * ({@code company_logo.png}) comes first, so instances that offered it keep offering it. The
+     * demo starter ({@code dotCMS-400x200.png}, the same identifier and file in every version
+     * since at least 2024) is the fallback, so instances created from it can go back to the
+     * dotCMS logo too.
      */
-    static final String STOCK_LOGO_SHA256 =
-            "6f59e8d34e7b67b14948f228110f14ef13bf2f19d949dc19ea3da08cd7ef74d0";
+    static final List<StockLogo> STOCK_LOGOS = List.of(
+            new StockLogo("a083e942-5fb0-47ef-9619-6f8f40593474",
+                    "6f59e8d34e7b67b14948f228110f14ef13bf2f19d949dc19ea3da08cd7ef74d0"),
+            new StockLogo("164bf10d3ef4fdf363d39011e8cab4f4",
+                    "bda7de8199f4b9fe90b4e2a3ab5755eba44cbb06c64d3f63d0a12470c890016e"));
 
     private final CompanyAPI companyAPI;
     private final ContentletAPI contentletAPI;
@@ -99,48 +111,75 @@ public class CompanyConfigHelper {
 
     /**
      * Returns the {@code /dA/...} path of the stock dotCMS login logo, so a client can save it
-     * back as the login screen logo. The path is returned only when the starter's stock logo
-     * dotAsset is published in some language, the anonymous user can read it, and its file is
-     * still the stock dotCMS image. No content and no company setting is created or changed.
+     * back as the login screen logo. Each of the {@link #STOCK_LOGOS} is tried in order, and the
+     * first one that is published in some language, readable by the anonymous user and still
+     * holding its stock file is returned. No content and no company setting is created or
+     * changed.
      *
-     * @return the path, or empty when this instance doesn't have the stock logo
+     * @return the path, or empty when this instance has none of the stock logos
+     * @throws DotDataException     if a dotAsset can't be read
+     * @throws DotSecurityException if the system user can't read a dotAsset
+     */
+    public Optional<String> findStockLoginLogoPath() throws DotDataException, DotSecurityException {
+
+        for (final StockLogo stockLogo : STOCK_LOGOS) {
+            final Optional<String> path = findStockLogoPath(stockLogo);
+            if (path.isPresent()) {
+                return path;
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Returns the {@code /dA/...} path of one stock logo, when its dotAsset is published in some
+     * language, the anonymous user can read it, and its file is still the stock image.
+     *
+     * @param stockLogo the stock logo to look for
+     * @return the path, or empty when this instance doesn't have that logo as shipped
      * @throws DotDataException     if the dotAsset can't be read
      * @throws DotSecurityException if the system user can't read the dotAsset
      */
-    public Optional<String> findStockLoginLogoPath() throws DotDataException, DotSecurityException {
+    private Optional<String> findStockLogoPath(final StockLogo stockLogo)
+            throws DotDataException, DotSecurityException {
 
         // Any language may hold the published logo; the lowest language id wins, so repeated
         // calls always pick the same version.
         final Optional<ContentletVersionInfo> published = versionableAPI
-                .findContentletVersionInfos(STOCK_LOGO_IDENTIFIER, VariantAPI.DEFAULT_VARIANT.name())
+                .findContentletVersionInfos(stockLogo.identifier(),
+                        VariantAPI.DEFAULT_VARIANT.name())
                 .stream()
                 .filter(info -> !info.isDeleted() && UtilMethods.isSet(info.getLiveInode()))
                 .min(Comparator.comparingLong(ContentletVersionInfo::getLang));
         if (published.isEmpty()) {
-            Logger.debug(this, "Stock login logo not available: missing, archived or not published");
+            Logger.debug(this, () -> "Stock login logo " + stockLogo.identifier()
+                    + " not available: missing, archived or not published");
             return Optional.empty();
         }
 
         final Contentlet live = contentletAPI.find(published.get().getLiveInode(),
                 userAPI.getSystemUser(), false);
         if (live == null) {
-            Logger.debug(this, "Stock login logo not available: published version not found");
+            Logger.debug(this, () -> "Stock login logo " + stockLogo.identifier()
+                    + " not available: published version not found");
             return Optional.empty();
         }
 
         if (!permissionAPI.doesUserHavePermission(live, PermissionAPI.PERMISSION_READ,
                 userAPI.getAnonymousUser(), true)) {
-            Logger.debug(this, "Stock login logo not available: anonymous users can't read it");
+            Logger.debug(this, () -> "Stock login logo " + stockLogo.identifier()
+                    + " not available: anonymous users can't read it");
             return Optional.empty();
         }
 
         final Metadata metadata = live.getBinaryMetadata(DotAssetContentType.ASSET_FIELD_VAR);
-        if (metadata == null || !STOCK_LOGO_SHA256.equals(metadata.getSha256())) {
-            Logger.debug(this, "Stock login logo not available: its file is not the stock logo");
+        if (metadata == null || !stockLogo.sha256().equals(metadata.getSha256())) {
+            Logger.debug(this, () -> "Stock login logo " + stockLogo.identifier()
+                    + " not available: its file is not the stock logo");
             return Optional.empty();
         }
 
-        return Optional.of("/dA/" + STOCK_LOGO_IDENTIFIER + "/asset/" + metadata.getName());
+        return Optional.of("/dA/" + stockLogo.identifier() + "/asset/" + metadata.getName());
     }
 
     /**

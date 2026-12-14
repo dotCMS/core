@@ -85,7 +85,7 @@ public class StructureAjax {
 		} catch (DotDataException e) {
 			Logger.error(this,e.getMessage(),e);
 		} catch (DotSecurityException e) {
-			Logger.error(this,e.getMessage(),e);
+			Logger.warnAndDebug(this.getClass(), "Could not load the widget Content Types for the current user", e);
 		}
 		for (Structure structure : wstructures) {
 			wids.add(structure.getMap());

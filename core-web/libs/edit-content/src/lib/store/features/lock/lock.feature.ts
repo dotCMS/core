@@ -27,7 +27,7 @@ import {
     DotCurrentUser
 } from '@dotcms/dotcms-models';
 
-import { DotContentletState } from '../../../models/dot-edit-content.model';
+import { DotContentletState, LockedContentlet } from '../../../models/dot-edit-content.model';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import { escapeHtml, resolveLocker } from '../../../utils/functions.util';
 import { EditContentState } from '../../edit-content.store';
@@ -62,6 +62,24 @@ function resolveOtherLocker(
     return locker;
 }
 
+/**
+ * The current contentlet with the lock fields of a lock or unlock response. Only those fields
+ * change: the rest of the response is not the form's copy and must not replace it.
+ *
+ * @param current The contentlet in the store.
+ * @param updated The contentlet the lock or unlock endpoint returned.
+ * @returns A new contentlet carrying the new lock state.
+ */
+function withLockFields(current: DotCMSContentlet, updated: LockedContentlet): LockedContentlet {
+    return {
+        ...current,
+        locked: updated.locked,
+        lockedBy: updated.lockedBy,
+        lockedByName: updated.lockedByName,
+        lockedOn: updated.lockedOn
+    };
+}
+
 export function withLock() {
     return signalStoreFeature(
         {
@@ -77,11 +95,11 @@ export function withLock() {
              *
              * @returns boolean - True if content is locked and not in copy locale mode
              */
-            isContentLocked: computed(() => {
+            isContentLocked: computed((): boolean => {
                 const contentlet = store.contentlet();
                 const isCopyingLocale = store.initialContentletState() === 'copy';
 
-                return contentlet?.locked && !isCopyingLocale;
+                return !!contentlet?.locked && !isCopyingLocale;
             }),
 
             /**
@@ -208,20 +226,18 @@ export function withLock() {
                  * Locks the current content
                  *
                  * Makes an API call to lock the content and updates the store with the returned contentlet
-                 * Clears any previous lock errors before attempting to lock
                  */
                 lockContent: rxMethod<void>(
                     pipe(
                         tap(() =>
                             patchState(store, {
-                                lockError: null,
                                 lockStatus: ComponentStatus.LOADING
                             })
                         ),
                         switchMap(() =>
                             dotContentletService.lockContent(store.contentlet()?.inode).pipe(
                                 tapResponse({
-                                    next: (updated: DotCMSContentlet) => {
+                                    next: (updated: LockedContentlet) => {
                                         // Not a save, but an opener listing it shows the lock.
                                         // The answer is about the version asked for, which the
                                         // editor may have left (another language) meanwhile.
@@ -235,23 +251,14 @@ export function withLock() {
 
                                             return;
                                         }
-                                        const contentlet = {
-                                            ...current,
-                                            locked: updated.locked,
-                                            lockedBy: updated.lockedBy,
-                                            lockedByName: updated.lockedByName,
-                                            lockedOn: updated['lockedOn']
-                                        };
-
                                         patchState(store, {
                                             lockStatus: ComponentStatus.LOADED,
-                                            contentlet
+                                            contentlet: withLockFields(current, updated)
                                         });
                                     },
                                     error: (error: HttpErrorResponse) => {
                                         dotHttpErrorManagerService.handle(error);
                                         patchState(store, {
-                                            lockError: error.message,
                                             lockStatus: ComponentStatus.ERROR
                                         });
                                     }
@@ -265,20 +272,18 @@ export function withLock() {
                  * Unlocks the current content
                  *
                  * Makes an API call to unlock the content and updates the store with the returned contentlet
-                 * Clears any previous lock errors before attempting to unlock
                  */
                 unlockContent: rxMethod<void>(
                     pipe(
                         tap(() =>
                             patchState(store, {
-                                lockError: null,
                                 lockStatus: ComponentStatus.LOADING
                             })
                         ),
                         switchMap(() =>
                             dotContentletService.unlockContent(store.contentlet()?.inode).pipe(
                                 tapResponse({
-                                    next: (updated: DotCMSContentlet) => {
+                                    next: (updated: LockedContentlet) => {
                                         // Not a save, but an opener listing it shows the lock.
                                         // The answer is about the version asked for, which the
                                         // editor may have left (another language) meanwhile.
@@ -292,23 +297,14 @@ export function withLock() {
 
                                             return;
                                         }
-                                        const contentlet = {
-                                            ...current,
-                                            locked: updated.locked,
-                                            lockedBy: updated.lockedBy,
-                                            lockedByName: updated.lockedByName,
-                                            lockedOn: updated['lockedOn']
-                                        };
-
                                         patchState(store, {
                                             lockStatus: ComponentStatus.LOADED,
-                                            contentlet
+                                            contentlet: withLockFields(current, updated)
                                         });
                                     },
                                     error: (error: HttpErrorResponse) => {
                                         dotHttpErrorManagerService.handle(error);
                                         patchState(store, {
-                                            lockError: error.message,
                                             lockStatus: ComponentStatus.ERROR
                                         });
                                     }
@@ -322,17 +318,14 @@ export function withLock() {
                  * Checks if the current content can be locked by the user
                  *
                  * Makes an API call to determine if the user has permission to lock the content
-                 * Updates the store with the lock status and appropriate label for the lock switch
+                 * Updates the store with whether the user may lock it
                  */
                 checkCanLock: rxMethod<void>(
                     pipe(
                         switchMap(() => {
                             const contentlet = store.contentlet();
                             if (!contentlet?.inode) {
-                                patchState(store, {
-                                    canLock: false,
-                                    lockSwitchLabel: 'edit.content.unlocked'
-                                });
+                                patchState(store, { canLock: false });
 
                                 return [];
                             }
@@ -348,15 +341,7 @@ export function withLock() {
                                             return;
                                         }
 
-                                        // Set the appropriate label based on lock status
-                                        const lockSwitchLabel = response.locked
-                                            ? 'edit.content.locked'
-                                            : 'edit.content.unlocked';
-
-                                        patchState(store, {
-                                            canLock: response.canLock,
-                                            lockSwitchLabel
-                                        });
+                                        patchState(store, { canLock: response.canLock });
                                     },
                                     error: (error: HttpErrorResponse) => {
                                         dotHttpErrorManagerService.handle(error);

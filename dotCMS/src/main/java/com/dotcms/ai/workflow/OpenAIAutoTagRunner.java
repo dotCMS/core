@@ -14,6 +14,7 @@ import com.dotcms.api.system.event.message.builder.SystemMessageBuilder;
 import com.dotcms.contenttype.model.field.Field;
 import com.dotcms.contenttype.model.field.TagField;
 import com.dotcms.exception.ExceptionUtil;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DotRuntimeException;
@@ -134,7 +135,13 @@ public class OpenAIAutoTagRunner implements Runnable {
 
     /**
      * Builds the tagging prompt for the contentlet and sends it to the AI service, acting inside a system
-     * user scope when the runner's user is the built-in account.
+     * user scope when the runner's user is the built-in account. The content's text is evaluated as Velocity
+     * for the prompt, but it cannot change the content being processed.
+     *
+     * @param workingContentlet the {@link Contentlet} to tag
+     * @param contentToTag the content's text
+     * @return the AI service's answer
+     * @throws Exception if the prompt cannot be built or the AI service call fails
      */
     private String openAIRequest(final Contentlet workingContentlet, final String contentToTag) throws Exception {
         final HttpServletRequest previousRequest = HttpServletRequestThreadLocal.INSTANCE.getRequest();
@@ -148,7 +155,12 @@ public class OpenAIAutoTagRunner implements Runnable {
             ctx.put("constrainTags", String.join("\n", constrainTags));
 
             final String parsedSystemPrompt = VelocityUtil.eval(systemPrompt, ctx);
-            final String parsedContentPrompt = VelocityUtil.eval(contentToTag, ctx);
+            final String parsedContentPrompt;
+            // The text was written by whoever edited the content, so it may not change the content this action is
+            // processing
+            try (TemplateEditableObject noneEditable = TemplateEditableObject.open(null)) {
+                parsedContentPrompt = VelocityUtil.eval(contentToTag, ctx);
+            }
 
             final Host host = Try.of(() -> APILocator.getHostAPI().find(workingContentlet.getHost(), user, false)).getOrNull();
             final AppConfig appConfig = ConfigService.INSTANCE.config(host);
