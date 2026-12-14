@@ -222,8 +222,12 @@ opens on it.
 
 - The selected content type is renamed while selected: the toolbar button shows the current name
   once the filter's type data reloads.
-- The selected content type's name has not loaded yet, or the address names a content type that no
-  longer exists: the button keeps "New" and opens the New menu until a name is known.
+- The selected content type's name has not loaded yet: the button keeps "New" and opens the New
+  menu until a name is known.
+- The address names a content type that does not exist: Content Drive drops it from the filter and
+  the address (FR-008c), and the button follows the types left.
+- The address names a folder that does not exist on the site: Content Drive opens all of the site's
+  content instead, says the folder was not found, and drops the folder from the address (FR-008b).
 - The single selected content type is a page type: its button creates a page, and saving opens the
   page editor (User Story 6).
 - An item is open for editing with unsaved changes when the site changes: it closes the same way as
@@ -272,6 +276,14 @@ opens on it.
   today. Only a later change of the site itself (a different site, not a reload of the same one)
   counts as a site switch. A site switch MUST replace the current browser history entry rather
   than add one; otherwise Back and Forward MUST behave as today.
+- **FR-008b**: When the server answers that the folder Content Drive is showing does not exist on
+  the site (as from an address naming a folder that is not there), Content Drive MUST NOT show the
+  search error and its "Try again". It MUST show all of the site's content instead, tell the user
+  the folder was not found, and take the folder out of the address, replacing the current browser
+  history entry. Any other search failure MUST keep showing the search error.
+- **FR-008c**: When Content Drive opens with content types in its filter, any of them the server
+  says does not exist MUST be dropped from the filter and the address, replacing the current
+  browser history entry. A type the server could not check (any other failure) MUST stay.
 
 **Toolbar: Create <type>**
 
