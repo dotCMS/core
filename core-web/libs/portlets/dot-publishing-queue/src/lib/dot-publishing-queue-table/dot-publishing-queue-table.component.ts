@@ -36,12 +36,13 @@ import { DotPublishingQueueStore, PublishingQueueRow } from '../store/dot-publis
 const BUNDLE_ID_DISPLAY_MAX = 32;
 
 /** Sum of the `<th>` widths in the template other than Name and the actions column: select 3,
- * Bundle ID 16, Filter 8, Pushed by 11, Items 6, Date Entered 12, Last Update 12, Status 9.
- * Change it with them. */
-const FIXED_COLUMNS_WIDTH = '77rem';
+ * Bundle ID 14, Filter 8, Pushed by 9, Items 5, Date Entered 12, Last Update 12, Status 9.
+ * Change it with them. Kept small enough that at 1280 px, with a New row's actions on screen,
+ * Name still gets its minimum and nothing scrolls under the pinned actions column. */
+const FIXED_COLUMNS_WIDTH = '72rem';
 
 /** Narrowest the Bundle Name column gets before the table scrolls sideways. */
-const NAME_MIN_WIDTH = '6rem';
+const NAME_MIN_WIDTH = '5rem';
 
 const FAILURE_STATUSES = new Set<PublishAuditStatus>([
     PublishAuditStatus.FAILED_TO_SEND_TO_ALL_GROUPS,

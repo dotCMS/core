@@ -80,7 +80,10 @@ describe('DotEndpointFormComponent', () => {
 
     /** Picks an endpoint type from the Type select. */
     const pickType = (protocol: string) => {
-        spectator.triggerEventHandler(Select, 'onChange', { originalEvent: null, value: protocol });
+        spectator.triggerEventHandler(Select, 'onChange', {
+            originalEvent: new Event('change'),
+            value: protocol
+        });
         spectator.detectChanges();
     };
 

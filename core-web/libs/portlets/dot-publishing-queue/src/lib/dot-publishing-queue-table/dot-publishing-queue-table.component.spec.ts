@@ -730,13 +730,14 @@ describe('DotPublishingQueueTableComponent', () => {
     });
 
     describe('bundle id cell', () => {
-        it('gives the id 16rem, taken from Filter and Pushed by', () => {
+        it('gives the id 14rem, and keeps the fixed columns narrow enough for 1280 px', () => {
             const width = (testId: string) =>
                 spectator.query<HTMLElement>(byTestId(testId))?.style.width;
 
-            expect(width('pq-bundles-col-bundle-id')).toBe('16rem');
+            expect(width('pq-bundles-col-bundle-id')).toBe('14rem');
             expect(width('pq-bundles-col-filter')).toBe('8rem');
-            expect(width('pq-bundles-col-pushed-by')).toBe('11rem');
+            expect(width('pq-bundles-col-pushed-by')).toBe('9rem');
+            expect(width('pq-bundles-col-items')).toBe('5rem');
         });
 
         it('leaves the whole column to the id, and makes room for the copy button only on hover', () => {
@@ -764,17 +765,17 @@ describe('DotPublishingQueueTableComponent', () => {
             expect(style['height']).toBeUndefined();
         });
 
-        it('keeps Name at least 6rem wide: below that width the table scrolls sideways instead', () => {
+        it('keeps Name at least 5rem wide: below that width the table scrolls sideways instead', () => {
             tableRows.set([row('b1')]);
             spectator.detectChanges();
             const style = spectator.component.$ptConfig().table.style as Record<string, string>;
-            // 77rem of fixed columns, 6rem for Name, and the actions column (just the kebab).
-            expect(style['min-width']).toBe('calc(77rem + 6rem + 3rem)');
+            // 72rem of fixed columns, 5rem for Name, and the actions column (just the kebab).
+            expect(style['min-width']).toBe('calc(72rem + 5rem + 3rem)');
 
             tableRows.set([{ ...row('n1'), isNew: true }]);
             spectator.detectChanges();
             const withNew = spectator.component.$ptConfig().table.style as Record<string, string>;
-            expect(withNew['min-width']).toBe('calc(77rem + 6rem + 9.5rem)');
+            expect(withNew['min-width']).toBe('calc(72rem + 5rem + 9.5rem)');
         });
 
         it('fills the container when the rows list is empty', () => {
