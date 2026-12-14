@@ -20,6 +20,7 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Permissionable;
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.WebKeys;
 import com.liferay.portal.model.User;
 import java.util.ArrayList;
@@ -49,6 +50,9 @@ public class ContentTypeResourceAvailableBaseTypesIntegrationTest {
     /** Every content type a test creates, removed once the class has run. */
     private static final List<ContentType> created = new ArrayList<>();
 
+    /** Every user a test creates, removed once the class has run. */
+    private static final List<User> users = new ArrayList<>();
+
     @BeforeClass
     public static void prepare() throws Exception {
         IntegrationTestInitService.getInstance().init();
@@ -56,9 +60,21 @@ public class ContentTypeResourceAvailableBaseTypesIntegrationTest {
         helper = ContentTypeHelper.getInstance();
     }
 
+    /**
+     * Removes the content types and users the tests created, so none of them stays in the shared
+     * database. Each removal is attempted on its own: one failure does not skip the rest.
+     */
     @AfterClass
     public static void cleanUp() {
-        created.forEach(ContentTypeDataGen::remove);
+        for (final ContentType type : created) {
+            try {
+                ContentTypeDataGen.remove(type);
+            } catch (final Exception e) {
+                Logger.error(ContentTypeResourceAvailableBaseTypesIntegrationTest.class,
+                        "Unable to remove content type " + type.variable(), e);
+            }
+        }
+        users.forEach(UserDataGen::removeReplacingWithAdmin);
     }
 
     /**
@@ -69,7 +85,7 @@ public class ContentTypeResourceAvailableBaseTypesIntegrationTest {
     public void test_lists_only_the_base_types_of_types_the_user_can_read() throws Exception {
         final ContentType content = persist(BaseContentType.CONTENT, false);
         final ContentType page = persist(BaseContentType.HTMLPAGE, false);
-        final User user = new UserDataGen().nextPersisted();
+        final User user = persistUser();
         addPermission(content, user, PermissionAPI.PERMISSION_READ);
         addPermission(page, user, PermissionAPI.PERMISSION_READ);
 
@@ -84,7 +100,7 @@ public class ContentTypeResourceAvailableBaseTypesIntegrationTest {
     @Test
     public void test_empty_when_the_user_can_read_no_content_type() throws Exception {
         persist(BaseContentType.WIDGET, false);
-        final User user = new UserDataGen().nextPersisted();
+        final User user = persistUser();
 
         assertEquals(List.of(), helper.getAvailableBaseTypes(user));
     }
@@ -96,7 +112,7 @@ public class ContentTypeResourceAvailableBaseTypesIntegrationTest {
     @Test
     public void test_system_types_do_not_count() throws Exception {
         final ContentType system = persist(BaseContentType.KEY_VALUE, true);
-        final User user = new UserDataGen().nextPersisted();
+        final User user = persistUser();
         addPermission(system, user, PermissionAPI.PERMISSION_READ);
 
         assertEquals(List.of(), helper.getAvailableBaseTypes(user));
@@ -137,6 +153,17 @@ public class ContentTypeResourceAvailableBaseTypesIntegrationTest {
                 () -> resource.getAvailableBaseTypes(anonymous, new EmptyHttpResponse()));
         assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(),
                 exception.getResponse().getStatus());
+    }
+
+    /**
+     * Creates a user with no roles and records it for removal once the class has run.
+     *
+     * @return the persisted user
+     */
+    private static User persistUser() {
+        final User user = new UserDataGen().nextPersisted();
+        users.add(user);
+        return user;
     }
 
     /**

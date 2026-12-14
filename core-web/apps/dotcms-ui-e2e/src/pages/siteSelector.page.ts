@@ -9,8 +9,10 @@ export class SiteSelectorPage {
     readonly search: Locator;
     /** The close buttons of the toasts in the header's corner, which sit over the selector. */
     readonly toastCloseButtons: Locator;
+    readonly #page: Page;
 
-    constructor(private page: Page) {
+    constructor(page: Page) {
+        this.#page = page;
         this.trigger = page.getByTestId('toolbar-site-selector').getByRole('combobox');
         this.search = page.getByPlaceholder('Search sites...');
         this.toastCloseButtons = page.locator('.p-toast-message').getByRole('button');
@@ -29,7 +31,7 @@ export class SiteSelectorPage {
         }).toPass({ timeout: 20000 });
 
         await this.search.fill(hostname);
-        await this.page.getByRole('option', { name: hostname, exact: true }).click();
+        await this.#page.getByRole('option', { name: hostname, exact: true }).click();
         await expect(this.trigger).toContainText(hostname);
     }
 }
