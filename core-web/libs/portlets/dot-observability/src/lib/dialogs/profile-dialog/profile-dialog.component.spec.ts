@@ -369,6 +369,39 @@ describe('DotObservabilityProfileDialogComponent', () => {
             expect(spectator.query(byTestId('profile-dialog-recheck'), { root: true })).toExist();
         });
 
+        it('should name a node that restarted since the change, and not count it as confirmed', () => {
+            store.loggingLastChange.set(
+                createLoggingChange({
+                    confirmation: createConfirmation({
+                        requested: 1,
+                        confirmed: 1,
+                        complete: true,
+                        nodes: [
+                            createNodeConfirmation(),
+                            createNodeConfirmation({
+                                serverId: 'e5f6a7b8',
+                                name: 'dotcms-node-2',
+                                self: false,
+                                state: 'RESTARTED',
+                                confirmedAt: null
+                            })
+                        ]
+                    })
+                })
+            );
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('profile-dialog-result'), { root: true })).toHaveText(
+                'Confirmed on this node.'
+            );
+            expect(
+                spectator.query(byTestId('profile-dialog-restarted'), { root: true })
+            ).toContainText('dotcms-node-2');
+            expect(
+                spectator.query(byTestId('profile-dialog-unconfirmed'), { root: true })
+            ).not.toExist();
+        });
+
         it('should count the confirmations, name the nodes that did not confirm, and offer a recheck', () => {
             store.loggingLastChange.set(
                 createLoggingChange({
