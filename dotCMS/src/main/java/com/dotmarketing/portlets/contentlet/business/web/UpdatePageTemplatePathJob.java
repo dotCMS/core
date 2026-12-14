@@ -125,7 +125,8 @@ public class UpdatePageTemplatePathJob extends DotStatefulJob {
             final String templatePath, final DotConnect dotConnect)
             throws DotDataException {
 
-        dotConnect.setSQL("SELECT identifier, inode, contentlet_as_json->'fields'->'template'->>'value' as template "
+        // The statement is built only from string literals; the path is bound below.
+        dotConnect.setSQL("SELECT identifier, inode, contentlet_as_json->'fields'->'template'->>'value' as template " // nosemgrep
                 + "FROM contentlet WHERE contentlet_as_json @> '{\"fields\":{\"template\":{\"type\":\"Custom\"}}}' "
                 + "and contentlet_as_json->'fields'->'template'->>'value' LIKE ?");
         dotConnect.addParam(templatePath + "%");
@@ -150,7 +151,8 @@ public class UpdatePageTemplatePathJob extends DotStatefulJob {
             final String newTemplateName, final String oldTemplateName, final DotConnect dotConnect)
             throws DotDataException {
 
-        dotConnect.setSQL("UPDATE contentlet SET contentlet_as_json = jsonb_set(contentlet_as_json, '{fields,template}', "
+        // The statement is built only from string literals; both paths are bound below.
+        dotConnect.setSQL("UPDATE contentlet SET contentlet_as_json = jsonb_set(contentlet_as_json, '{fields,template}', " // nosemgrep
                 + "jsonb_build_object('type', 'Custom', 'value', ?::text)) "
                 + "WHERE contentlet_as_json @> '{\"fields\":{\"template\":{\"type\":\"Custom\"}}}' "
                 + "and contentlet_as_json->'fields'->'template'->>'value' = ?");
