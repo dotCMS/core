@@ -17,6 +17,7 @@ import {
     DotPageApiService
 } from '../../../services/dot-page-api/dot-page-api.service';
 import { PERSONA_KEY } from '../../../shared/consts';
+import { UVE_STATUS } from '../../../shared/enums';
 import { MOCK_RESPONSE_HEADLESS } from '../../../shared/mocks';
 import { UVEState } from '../../models';
 import { createInitialUVEState } from '../../testing/mocks';
@@ -376,6 +377,67 @@ describe('withPage', () => {
                 ] as DotLanguage[]
             });
             expect(store.pageTranslateProps().currentLanguage?.translated).toBe(true);
+        });
+    });
+
+    // The page shows in a language it has no version in: dotCMS rendered it through language
+    // fallback. The editor says so, and offers to create that version.
+    describe('$pageMissingLanguage', () => {
+        /** `MOCK_RESPONSE_HEADLESS` is shown in English, id 1. */
+        const ENGLISH_WITHOUT_VERSION = {
+            id: 1,
+            language: 'English',
+            languageCode: 'en',
+            translated: false
+        } as DotLanguage;
+
+        const showPageIn = (language: DotLanguage, uveStatus = UVE_STATUS.LOADED) => {
+            store.setPageAsset({ pageAsset: MOCK_RESPONSE_HEADLESS });
+            patchStoreState(store, { pageLanguages: [language], uveStatus });
+        };
+
+        it('should be the language when the page finished loading in a language it has no version in', () => {
+            showPageIn(ENGLISH_WITHOUT_VERSION);
+
+            expect(store.$pageMissingLanguage()).toEqual(ENGLISH_WITHOUT_VERSION);
+        });
+
+        it('should be null when the page has a version in its language', () => {
+            showPageIn({ ...ENGLISH_WITHOUT_VERSION, translated: true });
+
+            expect(store.$pageMissingLanguage()).toBeNull();
+        });
+
+        it.each([UVE_STATUS.LOADING, UVE_STATUS.ERROR])(
+            'should be null while the page status is %s',
+            (status) => {
+                // While loading, the language may still be the previous page's.
+                showPageIn(ENGLISH_WITHOUT_VERSION, status);
+
+                expect(store.$pageMissingLanguage()).toBeNull();
+            }
+        );
+
+        it('should be null when the language the page shows in is not known', () => {
+            showPageIn({ ...ENGLISH_WITHOUT_VERSION, id: 2 });
+
+            expect(store.$pageMissingLanguage()).toBeNull();
+        });
+
+        it('should be null when no page is loaded', () => {
+            patchStoreState(store, { pageLanguages: [ENGLISH_WITHOUT_VERSION] });
+
+            expect(store.$pageMissingLanguage()).toBeNull();
+        });
+
+        it('should become null once the page has a version in that language', () => {
+            showPageIn(ENGLISH_WITHOUT_VERSION);
+
+            patchStoreState(store, {
+                pageLanguages: [{ ...ENGLISH_WITHOUT_VERSION, translated: true }]
+            });
+
+            expect(store.$pageMissingLanguage()).toBeNull();
         });
     });
 });

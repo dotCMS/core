@@ -919,83 +919,43 @@ describe('DotUveToolbarComponent', () => {
                 expect(spyLoadPageAsset).toHaveBeenCalledWith({ language_id: '1' });
             });
 
-            it('should call confirmationService.confirm when selected language has no translation', () => {
-                const spyConfirmationService = vi.spyOn(confirmationService, 'confirm');
-                const languageWithoutTranslation = MOCK_PAGE_LANGUAGES[1]; // Spanish, id 2, translated: false
+            // dotCMS renders a page in a language it has no version in through language fallback,
+            // so the editor loads it straight away; creating that version is offered, not forced.
+            it.each([
+                ['the page has no version in', MOCK_PAGE_LANGUAGES[1]], // Spanish, translated: false
+                [
+                    'the page languages do not list yet',
+                    {
+                        id: 4,
+                        language: 'German',
+                        languageCode: 'de',
+                        countryCode: 'DE',
+                        country: 'Germany'
+                    } as DotLanguage
+                ]
+            ])(
+                'should load the page in a language %s, without asking anything',
+                (_case, language) => {
+                    const spyLoadPageAsset = vi.spyOn(baseUVEState, 'pageLoad');
+                    const dispatcher = spectator.inject(Dispatcher);
+                    vi.spyOn(dispatcher, 'dispatch');
+                    // The provider's spy is shared by every test in this file.
+                    (confirmationService.confirm as Mock).mockClear();
 
-                spectator.triggerEventHandler(
-                    StubDotLanguageSelectorComponent,
-                    'onLanguageChange',
-                    languageWithoutTranslation
-                );
-                spectator.detectChanges();
+                    spectator.triggerEventHandler(
+                        StubDotLanguageSelectorComponent,
+                        'onLanguageChange',
+                        language
+                    );
+                    spectator.detectChanges();
 
-                expect(spyConfirmationService).toHaveBeenCalled();
-            });
-
-            it('should ask the content editor to open the new language version of the page when the user confirms it', () => {
-                const dispatcher = spectator.inject(Dispatcher);
-                vi.spyOn(dispatcher, 'dispatch');
-                const languageWithoutTranslation = MOCK_PAGE_LANGUAGES[1]; // Spanish, id 2, translated: false
-
-                spectator.triggerEventHandler(
-                    StubDotLanguageSelectorComponent,
-                    'onLanguageChange',
-                    languageWithoutTranslation
-                );
-                spectator.detectChanges();
-
-                const acceptCallback = (confirmationService.confirm as Mock).mock.calls[0][0]
-                    .accept;
-                acceptCallback();
-
-                expect(dispatcher.dispatch).toHaveBeenCalledWith(
-                    uveContentEditorEvents.uveTranslatePageRequested({
-                        page: pageSnapshotSignal().page,
-                        newLanguage: 2
-                    }),
-                    { scope: 'self' }
-                );
-            });
-
-            it('should reset language selector to current language when user rejects new translation', () => {
-                const languageWithoutTranslation = MOCK_PAGE_LANGUAGES[1]; // Spanish, id 2, translated: false
-                const currentLanguage = baseUVEState.pageLanguage();
-                const languageSelector = spectator.query(StubDotLanguageSelectorComponent);
-                const valueSetSpy = vi.spyOn(languageSelector!.value, 'set');
-
-                spectator.triggerEventHandler(
-                    StubDotLanguageSelectorComponent,
-                    'onLanguageChange',
-                    languageWithoutTranslation
-                );
-                spectator.detectChanges();
-
-                const rejectCallback = (confirmationService.confirm as Mock).mock.calls[0][0]
-                    .reject;
-                rejectCallback();
-
-                expect(valueSetSpy).toHaveBeenCalledWith(currentLanguage);
-            });
-
-            it('should not ask the content editor for a new language version when the user rejects it', () => {
-                const dispatcher = spectator.inject(Dispatcher);
-                vi.spyOn(dispatcher, 'dispatch');
-                const languageWithoutTranslation = MOCK_PAGE_LANGUAGES[1]; // Spanish, id 2, translated: false
-
-                spectator.triggerEventHandler(
-                    StubDotLanguageSelectorComponent,
-                    'onLanguageChange',
-                    languageWithoutTranslation
-                );
-                spectator.detectChanges();
-
-                const rejectCallback = (confirmationService.confirm as Mock).mock.calls[0][0]
-                    .reject;
-                rejectCallback();
-
-                expect(dispatcher.dispatch).not.toHaveBeenCalled();
-            });
+                    expect(spyLoadPageAsset).toHaveBeenCalledWith({
+                        language_id: String(language.id)
+                    });
+                    expect(confirmationService.confirm).not.toHaveBeenCalled();
+                    expect(dispatcher.dispatch).not.toHaveBeenCalled();
+                }
+            );
         });
 
         it('should not show experiments button when no experiment is running', () => {
