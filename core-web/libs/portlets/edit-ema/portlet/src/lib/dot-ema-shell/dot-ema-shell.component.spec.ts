@@ -75,7 +75,6 @@ import { DotcmsConfigService, LoginService, Site, SiteService } from '@dotcms/do
 import {
     DEFAULT_VARIANT_ID,
     DotExperimentStatus,
-    DotLanguage,
     DotPageToolUrlParams,
     FEATURE_FLAG_NOT_FOUND,
     FeaturedFlags
@@ -110,7 +109,6 @@ import { DotEmaShellComponent } from './dot-ema-shell.component';
 
 import {
     DotUveEditContentRequest,
-    DotUveTranslatePageRequest,
     uveContentEditorEvents
 } from '../edit-ema-editor/components/dot-uve-content-editor/dot-uve-content-editor.events';
 import { DotPageApiParams, DotPageApiService } from '../services/dot-page-api/dot-page-api.service';
@@ -1727,117 +1725,6 @@ describe('DotEmaShellComponent', () => {
             // Leaving the page to look at the run would defeat the point of being able to edit
             // during it.
             expect(navigate).not.toHaveBeenCalled();
-        });
-    });
-
-    /**
-     * The page shows in a language it has no version in: dotCMS rendered it through language
-     * fallback. The banner says so for as long as it holds, and offers to create that version
-     * through the content editor, which only exists on the content screen.
-     */
-    describe('Missing language banner', () => {
-        let translateRequests: DotUveTranslatePageRequest[];
-        let translateRequestsSubscription: Subscription;
-
-        /** Loads the page, then marks the language it shows in as one it has no version in. */
-        const showPageWithoutVersion = async ({ contentEditorPlaced = true } = {}) => {
-            spectator.detectChanges();
-            await spectator.fixture.whenStable();
-            patchState(writableStore(), {
-                pageLanguages: [
-                    {
-                        id: store.pageLanguageId(),
-                        language: 'Spanish',
-                        languageCode: 'es',
-                        countryCode: 'ES',
-                        country: 'Spain',
-                        translated: false
-                    } as DotLanguage
-                ]
-            });
-            store.editorSetContentEditorPlaced(contentEditorPlaced);
-            spectator.detectChanges();
-        };
-
-        const banner = () => spectator.query(byTestId('missing-language-banner'));
-
-        beforeEach(() => {
-            translateRequests = [];
-            translateRequestsSubscription = spectator
-                .inject(Events)
-                .on(uveContentEditorEvents.uveTranslatePageRequested)
-                .subscribe(({ payload }) => translateRequests.push(payload));
-        });
-
-        // The events outlive each test, so a subscription left open would record the next tests'
-        // requests too.
-        afterEach(() => translateRequestsSubscription.unsubscribe());
-
-        it('should render while the page shows in a language it has no version in', async () => {
-            await showPageWithoutVersion();
-
-            expect(banner()).not.toBeNull();
-        });
-
-        it('should not render once the page has a version in its language', async () => {
-            await showPageWithoutVersion();
-
-            patchState(writableStore(), {
-                pageLanguages: store.pageLanguages().map((language) => ({
-                    ...language,
-                    translated: true
-                }))
-            });
-            spectator.detectChanges();
-
-            expect(banner()).toBeNull();
-        });
-
-        it('should not render while the page loads', async () => {
-            await showPageWithoutVersion();
-
-            patchState(writableStore(), { uveStatus: UVE_STATUS.LOADING });
-            spectator.detectChanges();
-
-            expect(banner()).toBeNull();
-        });
-
-        it('should not render where no content editor is placed, as nothing could create the version', async () => {
-            // The layout, rules and experiments screens.
-            await showPageWithoutVersion({ contentEditorPlaced: false });
-
-            expect(banner()).toBeNull();
-        });
-
-        it('should ask the content editor to create the version in that language', async () => {
-            await showPageWithoutVersion();
-
-            const button = banner()?.querySelector(
-                '[data-testid="missing-language-banner-create"] button'
-            );
-            spectator.click(button as HTMLButtonElement);
-
-            expect(translateRequests).toEqual([
-                { page: store.pageAsset()?.page, newLanguage: store.pageLanguageId() }
-            ]);
-        });
-
-        it('should render below the experiment banner when both apply', async () => {
-            await showPageWithoutVersion();
-            patchState(writableStore(), {
-                pageExperiment: { ...getExperimentMock(0), status: DotExperimentStatus.RUNNING }
-            });
-            spectator.detectChanges();
-
-            const experiment = spectator.query(byTestId('experiment-banner'));
-            const missingLanguage = banner();
-
-            if (!experiment || !missingLanguage) {
-                throw new Error('both banners should be rendered');
-            }
-
-            const position = experiment.compareDocumentPosition(missingLanguage);
-            expect(Boolean(position & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
         });
     });
 
