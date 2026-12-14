@@ -42,23 +42,21 @@ public class DotInitSchedulerLoggingTest {
 
     /**
      * Given Scenario: the feature flag is on.
-     * Expected Result: the Log viewer's capture is attached, which covers a flag that could not be read when the web
-     * application started, and the reconciler of the node is started.
+     * Expected Result: the reconciler of the node is started, and the Log viewer's capture is left to its own
+     * start-up listener, so the scheduler does not touch it.
      */
     @Test
     public void testStartLoggingStateReconciler_WhenFeatureIsOn_ShouldStartTheReconciler() {
         ObservabilityFeature.setEnabledForTesting(true);
         final LoggingStateReconciler reconciler = mock(LoggingStateReconciler.class);
-        final LogCapture logCapture = mock(LogCapture.class);
         try (MockedStatic<CDIUtils> cdi = mockStatic(CDIUtils.class);
              MockedStatic<LogCapture> capture = mockStatic(LogCapture.class)) {
             cdi.when(() -> CDIUtils.getBeanThrows(LoggingStateReconciler.class)).thenReturn(reconciler);
-            capture.when(LogCapture::get).thenReturn(logCapture);
 
             DotInitScheduler.startLoggingStateReconciler();
 
-            verify(logCapture).attach();
             verify(reconciler).start();
+            capture.verifyNoInteractions();
         }
     }
 }
