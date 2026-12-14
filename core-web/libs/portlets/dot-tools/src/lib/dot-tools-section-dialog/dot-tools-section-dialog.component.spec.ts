@@ -122,11 +122,16 @@ describe('DotToolsSectionDialogComponent', () => {
             // of them, and re-rendering them on every keystroke in the filter, froze
             // the page on slower machines (#39012).
             //
-            // jsdom has no layout: every element measures 0x0 and has no
+            // happy-dom has no layout: every element measures 0x0 and has no
             // offsetParent, so a virtual scroller sees itself as hidden and renders
             // nothing. Lay elements out with the 200px the select's list gets by
-            // default so the window can be sized. jsdom does not implement
-            // offsetParent at all, so it is defined here rather than spied on.
+            // default so the window can be sized. happy-dom does not implement
+            // offsetParent, so it is defined here rather than spied on, and the
+            // original descriptor (if a future version adds one) is put back after.
+            const originalOffsetParent = Object.getOwnPropertyDescriptor(
+                HTMLElement.prototype,
+                'offsetParent'
+            );
             Object.defineProperty(HTMLElement.prototype, 'offsetParent', {
                 configurable: true,
                 get: () => document.body
@@ -141,11 +146,9 @@ describe('DotToolsSectionDialogComponent', () => {
 
             let renderedOptions: number;
             try {
-                const trigger = spectator
-                    .query(byTestId('tools-section-icon-select'))
-                    ?.querySelector<HTMLElement>('[data-pc-section="dropdown"]');
-
-                spectator.click(trigger);
+                spectator.click(
+                    '[data-testid="tools-section-icon-select"] [data-pc-section="dropdown"]'
+                );
                 // The scroller sizes its window on the next tick after the list opens.
                 vi.advanceTimersByTime(10);
                 spectator.detectChanges();
@@ -153,7 +156,15 @@ describe('DotToolsSectionDialogComponent', () => {
                 renderedOptions = document.querySelectorAll('li[role="option"]').length;
             } finally {
                 vi.useRealTimers();
-                delete (HTMLElement.prototype as { offsetParent?: Element }).offsetParent;
+                if (originalOffsetParent) {
+                    Object.defineProperty(
+                        HTMLElement.prototype,
+                        'offsetParent',
+                        originalOffsetParent
+                    );
+                } else {
+                    delete (HTMLElement.prototype as { offsetParent?: Element }).offsetParent;
+                }
                 height.mockRestore();
                 width.mockRestore();
             }
