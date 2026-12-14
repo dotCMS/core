@@ -574,6 +574,32 @@ describe('LogViewerStore', () => {
             expect(paging(1)).toEqual({ after: 20_000, limit: OPEN_PAGE.maxEntries });
         });
 
+        it('should keep the first page loading when the tab is shown again meanwhile', () => {
+            const firstPage = new Subject<LogEntries>();
+            answers(firstPage);
+            store.setFilter(createLogViewerFilter());
+            setVisibility(true);
+
+            setVisibility(false);
+            firstPage.next(OPEN_PAGE);
+
+            expect(getLogs).toHaveBeenCalledTimes(1);
+            expect(store.entries()).toHaveLength(3);
+        });
+
+        it('should keep a poll in flight when the tab is shown again meanwhile', () => {
+            open();
+            const poll = new Subject<LogEntries>();
+            answers(poll);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            setVisibility(true);
+
+            setVisibility(false);
+
+            expect(getLogs).toHaveBeenCalledTimes(2);
+            expect(poll.observed).toBe(true);
+        });
+
         it('should not resume on visibility when the administrator had paused', () => {
             open();
             store.pause();
