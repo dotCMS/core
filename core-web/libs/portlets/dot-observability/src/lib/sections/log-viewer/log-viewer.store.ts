@@ -305,7 +305,9 @@ export const LogViewerStore = signalStore(
                 stopTimer();
                 if (store.status() !== ComponentStatus.LOADING) {
                     // A poll still pending would change the paused list; resuming polls again from the
-                    // cursor. A first page still loading is left to finish.
+                    // cursor. A reload of the newest page after a restart, if pending, is cancelled
+                    // too: the list keeps the old entries until Resume, whose poll sees the restart
+                    // and loads the newest page again. A first page still loading is left to finish.
                     request?.unsubscribe();
                 }
                 patchState(store, { following: false });
