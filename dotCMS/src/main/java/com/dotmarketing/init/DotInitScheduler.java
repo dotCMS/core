@@ -429,7 +429,7 @@ public class DotInitScheduler {
 	 * Applies the stored logging changes on this node and starts their periodic reconcile, which also ends changes
 	 * at their end time and refreshes the running-node list the observability portlet uses.
 	 */
-	private static void startLoggingStateReconciler() {
+	static void startLoggingStateReconciler() {
 		try {
 			CDIUtils.getBeanThrows(LoggingStateReconciler.class).start();
 		} catch (final Exception e) {
