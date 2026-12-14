@@ -13529,7 +13529,7 @@ paths:
       operationId: changeLoggerLevel
       requestBody:
         content:
-          application/json:
+          '*/*':
             schema:
               $ref: "#/components/schemas/ChangeLoggerForm"
         description: "The names, the level and an optional duration"
