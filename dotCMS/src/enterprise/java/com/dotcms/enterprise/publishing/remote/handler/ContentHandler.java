@@ -1037,6 +1037,16 @@ public class ContentHandler implements IHandler {
 	                // pushing live content requires some cleanup we have on contentletAPI.publish
 	                if(implicitPublish) {
 	                    // with the flag on the received variant is the one to publish; off keeps the previous lookup
+	                    // a newer draft is the working version, but the bundle's live version is the one to publish:
+	                    // the receiver works on the live version while the default action runs
+	                    final String bundledWorking = info.getWorkingInode();
+	                    final boolean draftApartFromLive = this.useDefaultWorkflow && !updateExisting
+	                            && InodeUtils.isSet(info.getLiveInode()) && !info.getLiveInode().equals(bundledWorking);
+	                    if (draftApartFromLive) {
+	                        info.setWorkingInode(info.getLiveInode());
+	                        APILocator.getVersionableAPI().saveContentletVersionInfo(info);
+	                        info.setWorkingInode(bundledWorking);
+	                    }
 	                    content = this.useDefaultWorkflow
 	                            ? contentletAPI.findContentletByIdentifier(content.getIdentifier(), false, content.getLanguageId(), content.getVariantId(), systemUser, false)
 	                            : contentletAPI.findContentletByIdentifier(content.getIdentifier(), false, content.getLanguageId(), systemUser, false);
@@ -1046,6 +1056,9 @@ public class ContentHandler implements IHandler {
 								&& this.restoreBundledInodes(info, content)) {
 							workflowVersionsKept.add(this.versionKeyOf(
 									content.getIdentifier(), info.getLang(), info.getVariant()));
+						}
+						if (draftApartFromLive) {
+							this.restoreBundledWorkingInode(info);
 						}
 						Logger.debug(this, () -> "Content published: " + contentId
 								+ ", inode: " + contentInode + ", language: " + languageId);

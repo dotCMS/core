@@ -2220,6 +2220,66 @@ public class ContentHandlerTest {
         }
     }
 
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the content type uses the System Workflow, and the sender
+     * bundles a live version and a newer draft with other content, live file first.
+     * Expected Result: The receiver publishes the bundled live version: the live version holds the
+     * live content and the draft stays the working version.
+     */
+    @Test
+    public void TEST_FLAG_ON_PUBLISHES_THE_LIVE_VERSION_NOT_THE_DRAFT_WHEN_THE_LIVE_FILE_COMES_FIRST() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String liveTitle = item.getStringProperty("title");
+            final Contentlet draft = new Contentlet(item);
+            draft.setInode(UUIDGenerator.generateUuid());
+            draft.setStringProperty("title", "draft-" + UUIDGenerator.shorty());
+
+            ingestPairWithFlag(item, true, draft, false, draft.getInode(), item.getInode());
+
+            final Contentlet liveVersion = APILocator.getContentletAPI().find(
+                    versionInfoOf(item).getLiveInode(), APILocator.systemUser(), false);
+            assertEquals("The live version must hold the live content, not the draft's", liveTitle,
+                    liveVersion.getStringProperty("title"));
+            assertEquals("The draft must stay the working version", draft.getInode(),
+                    versionInfoOf(item).getWorkingInode());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the content type uses the System Workflow, and the sender
+     * bundles a live version and a newer draft with other content, draft file first.
+     * Expected Result: The receiver publishes the bundled live version: the live version holds the
+     * live content and the draft stays the working version.
+     */
+    @Test
+    public void TEST_FLAG_ON_PUBLISHES_THE_LIVE_VERSION_NOT_THE_DRAFT_WHEN_THE_DRAFT_FILE_COMES_FIRST() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String liveTitle = item.getStringProperty("title");
+            final Contentlet draft = new Contentlet(item);
+            draft.setInode(UUIDGenerator.generateUuid());
+            draft.setStringProperty("title", "draft-" + UUIDGenerator.shorty());
+
+            ingestPairWithFlag(draft, false, item, true, draft.getInode(), item.getInode());
+
+            final Contentlet liveVersion = APILocator.getContentletAPI().find(
+                    versionInfoOf(item).getLiveInode(), APILocator.systemUser(), false);
+            assertEquals("The live version must hold the live content, not the draft's", liveTitle,
+                    liveVersion.getStringProperty("title"));
+            assertEquals("The draft must stay the working version", draft.getInode(),
+                    versionInfoOf(item).getWorkingInode());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
     private static WorkflowAction publishActionOf(final WorkflowScheme scheme) throws Exception {
         return APILocator.getWorkflowAPI().findActions(scheme, APILocator.systemUser()).stream()
                 .filter(a -> "Publish".equals(a.getName())).findFirst().orElseThrow();
