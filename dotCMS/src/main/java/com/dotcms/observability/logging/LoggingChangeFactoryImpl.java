@@ -18,6 +18,7 @@ import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.stream.Collectors;
 import javax.enterprise.context.ApplicationScoped;
+import javax.inject.Inject;
 
 /**
  * The PostgreSQL {@link LoggingChangeFactory}, over {@link DotConnect}.
@@ -30,6 +31,23 @@ public class LoggingChangeFactoryImpl implements LoggingChangeFactory {
     private static final int MAX_ERROR_LENGTH = 1000;
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final TypeReference<List<String>> NAMES = new TypeReference<>() { };
+
+    private final LoggingChangeAuditSink auditSink;
+
+    /** For CDI proxies only. */
+    protected LoggingChangeFactoryImpl() {
+        this(null);
+    }
+
+    /**
+     * The factory of this node.
+     *
+     * @param auditSink receives the record entry written when a change ends by time, once its transaction commits
+     */
+    @Inject
+    public LoggingChangeFactoryImpl(final LoggingChangeAuditSink auditSink) {
+        this.auditSink = auditSink;
+    }
 
     /** {@inheritDoc} */
     @Override
