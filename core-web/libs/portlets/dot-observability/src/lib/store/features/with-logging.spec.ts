@@ -28,6 +28,14 @@ import { ObservabilityStore } from '../observability.store';
 
 import type { ObservabilityLoggingChange } from '../../models/observability.models';
 
+/** What the service answers to a level change: the change and the notes the server sent with it. */
+function applied(
+    change: ObservabilityLoggingChange,
+    messages: string[] = []
+): { change: ObservabilityLoggingChange; messages: string[] } {
+    return { change, messages };
+}
+
 /** A refusal in the shape of the logging contract's error answer. */
 function refusal(status: number, errorCode: string, entity: unknown = null): HttpErrorResponse {
     return new HttpErrorResponse({
@@ -904,7 +912,7 @@ describe('withLogging', () => {
         });
 
         it('should POST the name, level and duration', () => {
-            setUp({ setLevel: vi.fn().mockReturnValue(of(timed)) });
+            setUp({ setLevel: vi.fn().mockReturnValue(of(applied(timed))) });
 
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
 
@@ -915,7 +923,7 @@ describe('withLogging', () => {
             setUp({
                 setLevel: vi
                     .fn()
-                    .mockReturnValue(of(createLevelChange({ level: 'WARN', endsAt: null })))
+                    .mockReturnValue(of(applied(createLevelChange({ level: 'WARN', endsAt: null }))))
             });
 
             store.setLevel({ name: 'com.dotcms.rendering', level: 'WARN', durationMinutes: null });
@@ -926,7 +934,7 @@ describe('withLogging', () => {
         it('should show a notice with the change and its node confirmations', () => {
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValue(of(timed))
+                setLevel: vi.fn().mockReturnValue(of(applied(timed)))
             });
 
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
@@ -941,7 +949,7 @@ describe('withLogging', () => {
                     .fn()
                     .mockReturnValueOnce(of({ changes: [], generatedAt: NOW.toISOString() }))
                     .mockReturnValue(new Subject()),
-                setLevel: vi.fn().mockReturnValue(of(timed))
+                setLevel: vi.fn().mockReturnValue(of(applied(timed)))
             });
 
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
@@ -950,7 +958,7 @@ describe('withLogging', () => {
         });
 
         it('should search the loggers again with the same filter and page, to show the new level', () => {
-            setUp({ setLevel: vi.fn().mockReturnValue(of(timed)) });
+            setUp({ setLevel: vi.fn().mockReturnValue(of(applied(timed))) });
             store.searchLoggers({ filter: 'content', page: 3 });
             (service.getLoggers as Mock).mockClear();
 
@@ -965,7 +973,7 @@ describe('withLogging', () => {
             const next = createLevelChange({ changeId: 'c-lvl2', names: ['com.dotcms.rendering'] });
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValueOnce(of(timed)).mockReturnValue(of(next))
+                setLevel: vi.fn().mockReturnValueOnce(of(applied(timed))).mockReturnValue(of(applied(next)))
             });
 
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
@@ -982,8 +990,40 @@ describe('withLogging', () => {
             expect(store.levelNotice()).toEqual(next);
         });
 
+        it('should hold the notes the server sent with the change, and drop them with the notice', () => {
+            setUp({
+                getActiveChanges: firstReadOnly(),
+                setLevel: vi
+                    .fn()
+                    .mockReturnValue(of(applied(timed, ['The security loggers were left unchanged.'])))
+            });
+
+            store.setLevel({ name: '', level: 'WARN', durationMinutes: 15 });
+
+            expect(store.levelNoticeMessages()).toEqual(['The security loggers were left unchanged.']);
+
+            store.dismissLevelNotice();
+
+            expect(store.levelNoticeMessages()).toEqual([]);
+        });
+
+        it('should replace the notes with those of the next change', () => {
+            setUp({
+                getActiveChanges: firstReadOnly(),
+                setLevel: vi
+                    .fn()
+                    .mockReturnValueOnce(of(applied(timed, ['First note.'])))
+                    .mockReturnValue(of(applied(createLevelChange({ changeId: 'c-lvl2' }))))
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+
+            store.setLevel({ name: 'com.dotcms.rendering', level: 'DEBUG', durationMinutes: 15 });
+
+            expect(store.levelNoticeMessages()).toEqual([]);
+        });
+
         it('should take the notice away when it is dismissed', () => {
-            setUp({ setLevel: vi.fn().mockReturnValue(of(timed)) });
+            setUp({ setLevel: vi.fn().mockReturnValue(of(applied(timed))) });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
 
             store.dismissLevelNotice();
@@ -1033,7 +1073,7 @@ describe('withLogging', () => {
 
         it('should DELETE the change and report the nodes that confirmed the undo', () => {
             setUp({
-                setLevel: vi.fn().mockReturnValue(of(timed)),
+                setLevel: vi.fn().mockReturnValue(of(applied(timed))),
                 turnOffChange: vi.fn().mockReturnValue(of(undone))
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
@@ -1048,7 +1088,7 @@ describe('withLogging', () => {
 
         it('should search the loggers again after the undo', () => {
             setUp({
-                setLevel: vi.fn().mockReturnValue(of(timed)),
+                setLevel: vi.fn().mockReturnValue(of(applied(timed))),
                 turnOffChange: vi.fn().mockReturnValue(of(undone))
             });
             store.searchLoggers({ filter: 'content', page: 1 });
@@ -1063,7 +1103,7 @@ describe('withLogging', () => {
         it('should keep the notice and show the refusal in it when the undo is refused', () => {
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValue(of(timed)),
+                setLevel: vi.fn().mockReturnValue(of(applied(timed))),
                 turnOffChange: vi
                     .fn()
                     .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
@@ -1079,7 +1119,7 @@ describe('withLogging', () => {
         for (const code of ['CHANGE_NOT_ACTIVE', 'CHANGE_NOT_FOUND']) {
             it(`should show the notice as ended, without Undo, when the undo is refused with ${code}`, () => {
                 setUp({
-                    setLevel: vi.fn().mockReturnValue(of(timed)),
+                    setLevel: vi.fn().mockReturnValue(of(applied(timed))),
                     turnOffChange: vi.fn().mockReturnValue(throwError(() => refusal(409, code)))
                 });
                 store.setLevel({
@@ -1105,7 +1145,7 @@ describe('withLogging', () => {
             });
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValueOnce(of(timed)).mockReturnValue(of(newer)),
+                setLevel: vi.fn().mockReturnValueOnce(of(applied(timed))).mockReturnValue(of(applied(newer))),
                 turnOffChange: vi.fn().mockReturnValue(answer)
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
@@ -1127,7 +1167,7 @@ describe('withLogging', () => {
             });
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValueOnce(of(timed)).mockReturnValue(of(newer)),
+                setLevel: vi.fn().mockReturnValueOnce(of(applied(timed))).mockReturnValue(of(applied(newer))),
                 turnOffChange: vi.fn().mockReturnValue(answer)
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
@@ -1144,7 +1184,7 @@ describe('withLogging', () => {
             setUp({
                 setLevel: vi
                     .fn()
-                    .mockReturnValueOnce(of(timed))
+                    .mockReturnValueOnce(of(applied(timed)))
                     .mockReturnValue(throwError(() => refusal(400, 'PROTECTED_LOGGER')))
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
@@ -1157,7 +1197,7 @@ describe('withLogging', () => {
 
         it('should clear the notice’s refusal with the next level change or a dismissal', () => {
             setUp({
-                setLevel: vi.fn().mockReturnValue(of(timed)),
+                setLevel: vi.fn().mockReturnValue(of(applied(timed))),
                 turnOffChange: vi
                     .fn()
                     .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
@@ -1184,7 +1224,7 @@ describe('withLogging', () => {
                 getActiveChanges: firstReadOnly(),
                 setLevel: vi
                     .fn()
-                    .mockReturnValueOnce(of(timed))
+                    .mockReturnValueOnce(of(applied(timed)))
                     .mockReturnValue(throwError(() => refusal(400, 'PROTECTED_LOGGER'))),
                 turnOffChange: vi
                     .fn()
@@ -1202,7 +1242,7 @@ describe('withLogging', () => {
         it('should not put the undo’s answer in the dialogs’ result', () => {
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValue(of(timed)),
+                setLevel: vi.fn().mockReturnValue(of(applied(timed))),
                 turnOffChange: vi
                     .fn()
                     .mockReturnValue(of(createLevelChange({ state: 'TURNED_OFF' })))
@@ -1219,7 +1259,7 @@ describe('withLogging', () => {
             const answer = new Subject<ObservabilityLoggingChange>();
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValue(of(timed)),
+                setLevel: vi.fn().mockReturnValue(of(applied(timed))),
                 turnOffChange: vi.fn().mockReturnValue(answer)
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
@@ -1260,7 +1300,7 @@ describe('withLogging', () => {
         it('should read the change again and update the notice with its confirmations', () => {
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValue(of(partial)),
+                setLevel: vi.fn().mockReturnValue(of(applied(partial))),
                 getChange: vi.fn().mockReturnValue(of(complete))
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
@@ -1274,10 +1314,24 @@ describe('withLogging', () => {
             expect(store.loggingLastChange()).toBeNull();
         });
 
+        it('should keep the notes of the change when the notice is checked again', () => {
+            setUp({
+                getActiveChanges: firstReadOnly(),
+                setLevel: vi.fn().mockReturnValue(of(applied(partial, ['A note.']))),
+                getChange: vi.fn().mockReturnValue(of(complete))
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+
+            store.recheckLevelNotice('c-lvl1');
+
+            expect(store.levelNotice()).toEqual(complete);
+            expect(store.levelNoticeMessages()).toEqual(['A note.']);
+        });
+
         it('should say so in the notice when the recheck fails', () => {
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValue(of(partial)),
+                setLevel: vi.fn().mockReturnValue(of(applied(partial))),
                 getChange: vi
                     .fn()
                     .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
@@ -1301,7 +1355,7 @@ describe('withLogging', () => {
             });
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValue(of(partial)),
+                setLevel: vi.fn().mockReturnValue(of(applied(partial))),
                 getChange: vi.fn().mockReturnValue(recheck),
                 turnOffChange: vi.fn().mockReturnValue(of(undone))
             });
@@ -1324,7 +1378,7 @@ describe('withLogging', () => {
             });
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValue(of(partial)),
+                setLevel: vi.fn().mockReturnValue(of(applied(partial))),
                 getChange: vi.fn().mockReturnValue(recheck),
                 turnOffChange: vi.fn().mockReturnValue(undoing)
             });
@@ -1347,7 +1401,7 @@ describe('withLogging', () => {
             });
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValue(of(partial)),
+                setLevel: vi.fn().mockReturnValue(of(applied(partial))),
                 getChange: vi.fn().mockReturnValue(recheck),
                 turnOffChange: vi.fn().mockReturnValue(of(turnedOff))
             });
@@ -1369,7 +1423,7 @@ describe('withLogging', () => {
                     .mockReturnValueOnce(of({ changes: [], generatedAt: NOW.toISOString() }))
                     .mockReturnValueOnce(of({ changes: [partial], generatedAt: NOW.toISOString() }))
                     .mockReturnValue(of({ changes: [], generatedAt: NOW.toISOString() })),
-                setLevel: vi.fn().mockReturnValue(of(partial)),
+                setLevel: vi.fn().mockReturnValue(of(applied(partial))),
                 getChange: vi.fn().mockReturnValue(recheck)
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
@@ -1386,7 +1440,7 @@ describe('withLogging', () => {
             const newer = createLevelChange({ changeId: 'c-lvl2' });
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValueOnce(of(partial)).mockReturnValue(of(newer)),
+                setLevel: vi.fn().mockReturnValueOnce(of(applied(partial))).mockReturnValue(of(applied(newer))),
                 getChange: vi.fn().mockReturnValue(answer)
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
@@ -1435,7 +1489,7 @@ describe('withLogging', () => {
             const level = createLevelChange();
             const ended = createLevelChange({ state: 'TURNED_OFF' });
             setUp({
-                setLevel: vi.fn().mockReturnValue(of(level)),
+                setLevel: vi.fn().mockReturnValue(of(applied(level))),
                 turnOffChange: vi.fn().mockReturnValue(of(ended))
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
@@ -1449,7 +1503,7 @@ describe('withLogging', () => {
             const level = createLevelChange();
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValue(of(level)),
+                setLevel: vi.fn().mockReturnValue(of(applied(level))),
                 turnOffChange: vi
                     .fn()
                     .mockReturnValue(of(createLoggingChange({ state: 'TURNED_OFF' })))
@@ -1465,7 +1519,7 @@ describe('withLogging', () => {
             const level = createLevelChange();
             setUp({
                 getActiveChanges: firstReadOnly(),
-                setLevel: vi.fn().mockReturnValue(of(level)),
+                setLevel: vi.fn().mockReturnValue(of(applied(level))),
                 turnOffChange: vi
                     .fn()
                     .mockReturnValue(throwError(() => refusal(409, 'CHANGE_NOT_ACTIVE')))
@@ -1533,7 +1587,7 @@ describe('withLogging', () => {
                     .mockReturnValueOnce(answer([]))
                     .mockReturnValueOnce(earlier)
                     .mockReturnValue(new Subject()),
-                setLevel: vi.fn().mockReturnValue(of(level))
+                setLevel: vi.fn().mockReturnValue(of(applied(level)))
             });
             store.loadActiveChanges();
 
@@ -1552,7 +1606,7 @@ describe('withLogging', () => {
                     .mockReturnValueOnce(answer([]))
                     .mockReturnValueOnce(answer([level]))
                     .mockReturnValue(answer([])),
-                setLevel: vi.fn().mockReturnValue(of(level))
+                setLevel: vi.fn().mockReturnValue(of(applied(level)))
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
             expect(store.levelNotice()?.state).toBe('ACTIVE');
@@ -1573,7 +1627,7 @@ describe('withLogging', () => {
                     .mockReturnValueOnce(answer([]))
                     .mockReturnValueOnce(answer([level]))
                     .mockReturnValue(answer([])),
-                setLevel: vi.fn().mockReturnValue(of(level))
+                setLevel: vi.fn().mockReturnValue(of(applied(level)))
             });
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
             expect(store.levelNotice()?.confirmation).not.toBeNull();
@@ -1677,7 +1731,7 @@ describe('withLogging', () => {
 
         it('should read the record again on its first page after each change made in the portlet', () => {
             setUp({
-                setLevel: vi.fn().mockReturnValue(of(createLevelChange())),
+                setLevel: vi.fn().mockReturnValue(of(applied(createLevelChange()))),
                 turnOnProfile: vi.fn().mockReturnValue(of(createLoggingChange())),
                 extendChange: vi.fn().mockReturnValue(of(createLoggingChange())),
                 turnOffChange: vi
@@ -1698,7 +1752,7 @@ describe('withLogging', () => {
         });
 
         it('should not read the record after a change when it has not been shown', () => {
-            setUp({ setLevel: vi.fn().mockReturnValue(of(createLevelChange())) });
+            setUp({ setLevel: vi.fn().mockReturnValue(of(applied(createLevelChange()))) });
 
             store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
 

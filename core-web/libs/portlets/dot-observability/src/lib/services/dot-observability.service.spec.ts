@@ -264,7 +264,28 @@ describe('DotObservabilityService', () => {
                 level: 'DEBUG',
                 durationMinutes: 15
             });
-            expect(received).toEqual(entity);
+            expect(received).toEqual({ change: entity, messages: [] });
+        });
+
+        it('should return the notes the server sent with the change', () => {
+            let received: { messages: string[] } | undefined;
+
+            spectator.service
+                .setLevel('', 'WARN', null)
+                .subscribe((result) => (received = result));
+            spectator.expectOne(`${LOGGING_URL}/changes`, HttpMethod.POST).flush({
+                entity: createLevelChange({ names: [''], level: 'WARN', endsAt: null }),
+                errors: [],
+                messages: [
+                    { message: 'The security, admin and activity loggers were left unchanged.' },
+                    { message: 'A profile is holding this logger.' }
+                ]
+            });
+
+            expect(received?.messages).toEqual([
+                'The security, admin and activity loggers were left unchanged.',
+                'A profile is holding this logger.'
+            ]);
         });
 
         it('should send no duration for an untimed change', () => {
@@ -330,7 +351,7 @@ describe('DotObservabilityService', () => {
 
             spectator.service
                 .setLevel('ROOT', 'WARN', null)
-                .subscribe((change) => (received = change));
+                .subscribe((result) => (received = result.change));
             const req = spectator.expectOne(`${LOGGING_URL}/changes`, HttpMethod.POST);
             req.flush({ entity: createLevelChange({ names: [''], level: 'WARN' }) });
 
