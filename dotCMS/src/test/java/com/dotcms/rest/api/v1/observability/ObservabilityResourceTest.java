@@ -4,10 +4,12 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
@@ -17,6 +19,7 @@ import com.dotcms.health.model.HealthSnapshot;
 import com.dotcms.health.model.HealthStatus;
 import com.dotcms.health.service.HealthStateManager;
 import com.dotcms.observability.NodeIdentity;
+import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.observability.health.ObservabilityHealthService;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.WebResource;
@@ -28,8 +31,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
+import javax.ws.rs.NotFoundException;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -47,10 +52,12 @@ public class ObservabilityResourceTest {
     private ObservabilityResource resource;
     private HttpServletRequest request;
     private HttpServletResponse response;
+    private WebResource webResource;
 
     @Before
     public void setUp() {
-        final WebResource webResource = mock(WebResource.class);
+        ObservabilityFeature.setEnabledForTesting(true);
+        webResource = mock(WebResource.class);
         final InitDataObject initDataObject = mock(InitDataObject.class);
         final User admin = mock(User.class);
         when(admin.getUserId()).thenReturn("dotcms.org.1");
@@ -80,6 +87,38 @@ public class ObservabilityResourceTest {
         resource = new ObservabilityResource(webResource, healthService, nodeIdentity);
         request = mock(HttpServletRequest.class);
         response = mock(HttpServletResponse.class);
+    }
+
+    @After
+    public void tearDown() {
+        ObservabilityFeature.setEnabledForTesting(null);
+    }
+
+    /**
+     * Given Scenario: the feature flag is off, as on a default install.
+     * Expected Result: reading the health answers 404 before the caller is even looked at, and no health state is
+     * touched.
+     */
+    @Test
+    public void testGetHealth_WhenFeatureIsOff_ShouldAnswerNotFoundBeforeAnyWork() {
+        ObservabilityFeature.setEnabledForTesting(false);
+
+        assertThrows(NotFoundException.class, () -> resource.getHealth(request, response));
+
+        verifyNoInteractions(webResource, manager);
+    }
+
+    /**
+     * Given Scenario: the feature flag is off.
+     * Expected Result: a re-run answers 404 and no check is run.
+     */
+    @Test
+    public void testRerunHealth_WhenFeatureIsOff_ShouldAnswerNotFoundAndRunNothing() {
+        ObservabilityFeature.setEnabledForTesting(false);
+
+        assertThrows(NotFoundException.class, () -> resource.rerunHealth(request, response));
+
+        verifyNoInteractions(webResource, manager);
     }
 
     /**

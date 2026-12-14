@@ -14,7 +14,8 @@ import { Component } from '@angular/core';
 import {
     DotCurrentUserService,
     DotHttpErrorManagerService,
-    DotMessageService
+    DotMessageService,
+    DotPropertiesService
 } from '@dotcms/data-access';
 import { GlobalStore } from '@dotcms/store';
 import { MockDotMessageService } from '@dotcms/utils-testing';
@@ -32,6 +33,8 @@ const messages = {
     'com.dotcms.repackage.javax.portlet.title.observability-beta': 'Observability (Beta)',
     'observability.access.checking': 'Checking your access',
     'observability.access.denied': 'Observability needs the CMS Administrator role.',
+    'observability.access.disabled':
+        'Observability is turned off. Set FEATURE_FLAG_OBSERVABILITY_PORTLET=true and restart dotCMS to turn it on.',
     'observability.section.overview': 'Overview',
     'observability.section.health': 'Health',
     'observability.section.metrics': 'Metrics',
@@ -73,10 +76,14 @@ describe('DotObservabilityShellComponent', () => {
 
     function setUp(
         admin: boolean,
-        currentUser$: Observable<unknown> = of({ admin, userId: 'u1' })
+        currentUser$: Observable<unknown> = of({ admin, userId: 'u1' }),
+        featureFlag: string | boolean = true
     ): void {
         spectator = createComponent({
             providers: [
+                mockProvider(DotPropertiesService, {
+                    getKey: vi.fn().mockReturnValue(of(featureFlag))
+                }),
                 mockProvider(DotCurrentUserService, {
                     getCurrentUser: vi.fn().mockReturnValue(currentUser$)
                 }),
@@ -109,6 +116,30 @@ describe('DotObservabilityShellComponent', () => {
             );
             expect(spectator.query(byTestId('observability-tabs'))).not.toExist();
             expect(spectator.query(byTestId('observability-access-denied'))).not.toExist();
+        });
+    });
+
+    describe('when the feature is turned off', () => {
+        beforeEach(() => setUp(true, of({ admin: true, userId: 'u1' }), false));
+
+        it('should say the feature is turned off and name the property that turns it on', () => {
+            const notice = spectator.query(byTestId('observability-feature-disabled'));
+
+            expect(notice).toContainText('turned off');
+            expect(notice).toContainText('FEATURE_FLAG_OBSERVABILITY_PORTLET');
+        });
+
+        it('should show no sections and make no request', async () => {
+            await spectator.router.navigateByUrl('/observability-beta/health');
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('observability-tabs'))).not.toExist();
+            expect(spectator.query(byTestId('observability-access-denied'))).not.toExist();
+            httpTesting.verify();
+        });
+
+        it('should not read the current user', () => {
+            expect(spectator.inject(DotCurrentUserService).getCurrentUser).not.toHaveBeenCalled();
         });
     });
 

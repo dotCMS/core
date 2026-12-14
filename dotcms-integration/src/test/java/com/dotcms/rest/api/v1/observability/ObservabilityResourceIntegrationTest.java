@@ -19,6 +19,7 @@ import com.dotcms.mock.request.MockHeaderRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.mock.response.MockHttpResponse;
+import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.rest.api.v1.health.HealthResource;
 import com.dotcms.rest.exception.SecurityException;
 import com.dotcms.util.IntegrationTestInitService;
@@ -36,6 +37,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import javax.servlet.http.HttpServletRequest;
+import javax.ws.rs.NotFoundException;
 import javax.ws.rs.core.Response;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
@@ -65,6 +67,8 @@ public class ObservabilityResourceIntegrationTest {
     @BeforeClass
     public static void prepare() throws Exception {
         IntegrationTestInitService.getInstance().init();
+        // The feature is off unless an operator turns it on before startup; these tests exercise it switched on.
+        ObservabilityFeature.setEnabledForTesting(true);
         previous.put(THREADS_MODE, Config.getStringProperty(THREADS_MODE, null));
         previous.put(DETAILED_AUTH, Config.getStringProperty(DETAILED_AUTH, null));
         Config.setProperty(THREADS_MODE, "DISABLED");
@@ -94,6 +98,7 @@ public class ObservabilityResourceIntegrationTest {
      */
     @AfterClass
     public static void cleanUp() throws Exception {
+        ObservabilityFeature.setEnabledForTesting(null);
         previous.forEach(Config::setProperty);
         addedChecks.forEach(HealthStateManager.getInstance()::unregisterHealthCheck);
         removeUser(adminUser);
@@ -148,6 +153,24 @@ public class ObservabilityResourceIntegrationTest {
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("threads check not listed"));
         assertEquals("SWITCHED_OFF", String.valueOf(threads.status()));
+    }
+
+    /**
+     * Method to test: {@link ObservabilityResource#getHealth}
+     * Given scenario: the feature flag is off, as on a default install, and the caller is a CMS Administrator.
+     * Expected result: 404, as if the endpoint did not exist.
+     */
+    @Test
+    public void getHealth_featureOff_isNotFound() {
+        ObservabilityFeature.setEnabledForTesting(false);
+        try {
+            assertThrows(NotFoundException.class,
+                    () -> new ObservabilityResource().getHealth(requestFor(adminUser), new MockHttpResponse()));
+            assertThrows(NotFoundException.class, () -> new HealthResource().getHealthSettings(
+                    requestFor(adminUser), new MockHttpResponse()));
+        } finally {
+            ObservabilityFeature.setEnabledForTesting(true);
+        }
     }
 
     /**

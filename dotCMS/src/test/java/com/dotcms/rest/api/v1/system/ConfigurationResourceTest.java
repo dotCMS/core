@@ -331,6 +331,25 @@ public class ConfigurationResourceTest {
 
     /**
      * Method to test: {@link ConfigurationResource#getConfigVariables}
+     * Given scenario: {@code FEATURE_FLAG_OBSERVABILITY_PORTLET}, which the Observability portlet
+     *   reads to show its "turned off" notice, is requested while set to {@code "true"}.
+     * Expected result: the key is on the whitelist and the response carries the normalised string
+     *   {@code "true"}; a key missing from either set would be dropped and the portlet would
+     *   read the feature as off.
+     */
+    @Test
+    void getConfigVariables_observabilityPortletFlagSetToTrue_returnsNormalisedTrueString() {
+        final String flag = FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET;
+        mockedConfig.when(() -> Config.getStringProperty(flag, null)).thenReturn("True");
+
+        final Map<String, Object> entity = entityMap(
+                resource.getConfigVariables(request, response, flag));
+
+        assertEquals("true", entity.get(flag));
+    }
+
+    /**
+     * Method to test: {@link ConfigurationResource#getConfigVariables}
      * Given scenario: {@code FEATURE_FLAG_EXPERIMENTS_PORTLET} is requested and IS on the
      *   whitelist, whatever its value.
      * Expected result: The key is PRESENT in the response.
