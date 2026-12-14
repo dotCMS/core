@@ -116,6 +116,48 @@ describe('DotObservabilityMetricValueComponent', () => {
         });
     });
 
+    describe('small nonzero values', () => {
+        function percent(value: number): ObservabilityMetric {
+            return createMetric({
+                key: 'http.errors.serverShare',
+                value,
+                unit: 'PERCENT',
+                period: 'LAST_INTERVAL',
+                intervalSeconds: 61
+            });
+        }
+
+        it('should show two decimals for a value that one decimal would round to zero', () => {
+            render(percent(0.03));
+
+            expect(shownValue()).toBe('0.03%');
+        });
+
+        it('should show "<0.01" for a value too small even for two decimals, never 0', () => {
+            render(percent(0.004));
+
+            expect(shownValue()).toBe('<0.01%');
+        });
+
+        it('should write the smallest shown value in the number format of the locale', () => {
+            render(percent(0.004), 'de_DE');
+
+            expect(shownValue()).toBe('<0,01%');
+        });
+
+        it('should keep one decimal from 0.05 up', () => {
+            render(percent(0.06));
+
+            expect(shownValue()).toBe('0.1%');
+        });
+
+        it('should still show a real zero as 0', () => {
+            render(percent(0));
+
+            expect(shownValue()).toBe('0%');
+        });
+    });
+
     describe('units, formatted for the locale', () => {
         it('should show a count as a grouped number', () => {
             render(createMetric({ key: 'sessions.active', value: 1234 }));
