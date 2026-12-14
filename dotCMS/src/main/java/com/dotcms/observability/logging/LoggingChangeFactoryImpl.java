@@ -172,11 +172,12 @@ public class LoggingChangeFactoryImpl implements LoggingChangeFactory {
                 return false;
             }
             final LoggingChange change = ended.get();
-            insertRecord(ImmutableLoggingChangeRecord.builder().id(0).changeId(changeId)
-                    .action(RecordAction.ENDED_BY_TIME).kind(change.kind()).profileId(change.profileId())
-                    .names(change.names()).level(change.level()).origin(ChangeOrigin.SYSTEM)
-                    .occurredAt(change.endedAt().orElseThrow()).endsAt(change.endsAt()).serverId(serverId)
-                    .build());
+            final LoggingChangeRecord entry = insertRecord(ImmutableLoggingChangeRecord.builder().id(0)
+                    .changeId(changeId).action(RecordAction.ENDED_BY_TIME).kind(change.kind())
+                    .profileId(change.profileId()).names(change.names()).level(change.level())
+                    .origin(ChangeOrigin.SYSTEM).occurredAt(change.endedAt().orElseThrow()).endsAt(change.endsAt())
+                    .serverId(serverId).build());
+            LoggingChangeServiceImpl.notifyAuditSinkAfterCommit(auditSink, List.of(entry));
             return true;
         });
     }
@@ -184,9 +185,14 @@ public class LoggingChangeFactoryImpl implements LoggingChangeFactory {
     /** {@inheritDoc} */
     @Override
     public void endByRestart(final String changeId) throws DotDataException {
-        new DotConnect().executeUpdate("""
-                UPDATE logging_change SET status = 'ENDED_BY_RESTART', ended_at = now(), modified_at = now()
-                WHERE id = ? AND status = 'ACTIVE' AND ends_at IS NULL""", changeId);
+        wrap(() -> {
+            lock();
+            new DotConnect().executeUpdate("""
+                    UPDATE logging_change SET status = 'ENDED_BY_RESTART', ended_at = now(), modified_at = now(),
+                    version = nextval('logging_change_version_seq')
+                    WHERE id = ? AND status = 'ACTIVE' AND ends_at IS NULL""", changeId);
+            return null;
+        });
     }
 
     /** {@inheritDoc} */

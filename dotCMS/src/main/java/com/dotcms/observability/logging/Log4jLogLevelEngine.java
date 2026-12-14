@@ -199,7 +199,9 @@ public class Log4jLogLevelEngine implements LogLevelEngine {
     /**
      * Notices a replaced configuration. On the first call and after a reload it forgets the previous states and the
      * applied levels, which the new configuration no longer carries, and pins the protected loggers: each gets its own
-     * configuration at the level it has now, including one the configuration names without a level.
+     * configuration at the level it has now, including one the configuration names without a level. The
+     * configuration counts as seen only after the push succeeds; when it fails, the exception reaches the caller and
+     * the next call pins and pushes again.
      *
      * @return {@code true} when the configuration was replaced since the last call
      */
@@ -209,7 +211,6 @@ public class Log4jLogLevelEngine implements LogLevelEngine {
             return false;
         }
         final boolean reloaded = configuration != null;
-        configuration = latest;
         baselines.clear();
         applied.clear();
         for (final String name : ProtectedLoggers.names()) {
@@ -221,6 +222,8 @@ public class Log4jLogLevelEngine implements LogLevelEngine {
             }
         }
         context.updateLoggers();
+        // Recorded as seen only once the pins are pushed, so a failed push is tried again on the next call.
+        configuration = latest;
         return reloaded;
     }
 
