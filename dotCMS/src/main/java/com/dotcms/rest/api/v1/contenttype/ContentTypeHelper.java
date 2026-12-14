@@ -1298,12 +1298,13 @@ public class ContentTypeHelper implements Serializable {
     /**
      * Lists the base types that have at least one non-system content type the user can read: the
      * ones a "new content" menu can offer without leading to an empty list of types (#38089,
-     * Content Drive's New menu). Permissions are resolved for all content types in one round-trip.
-     * Only base types this server offers are returned, in the order
+     * Content Drive's New menu). Listing the content types as the user already keeps only the
+     * ones they can read, in one permission round-trip, so no second check is needed. Only base
+     * types this server offers are returned, in the order
      * {@link #getBaseContentTypeNames(Locale)} lists them, so Form and Persona appear only on a
      * Standard or Enterprise license.
      *
-     * @param user the user whose READ permission decides the list
+     * @param user the {@link User} whose READ permission decides the list
      * @return the base type names, possibly empty, never {@code null}
      * @throws DotDataException     if the content types or their permissions can't be read
      * @throws DotSecurityException if the user can't list content types
@@ -1311,9 +1312,7 @@ public class ContentTypeHelper implements Serializable {
      */
     public List<String> getAvailableBaseTypes(final User user)
             throws DotDataException, DotSecurityException, LanguageException {
-        final List<ContentType> types = APILocator.getContentTypeAPI(user, false).findAll();
-        final Set<String> readable = APILocator.getPermissionAPI()
-                .filterCollection(types, PermissionAPI.PERMISSION_READ, user, false)
+        final Set<String> readable = APILocator.getContentTypeAPI(user, false).findAll()
                 .stream()
                 .filter(type -> !type.system())
                 .map(type -> type.baseType().name())
