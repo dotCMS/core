@@ -148,17 +148,31 @@ export function withLogging() {
             const withoutChange = (changeId: string) =>
                 store.loggingActive().filter((change) => change.changeId !== changeId);
 
-            /** Shows the level notice's change as ended, so it no longer offers Undo. */
+            // Moves each time an Undo starts and each time the notice's change is known to have
+            // ended. A recheck of the level notice that began before it is dropped, because its
+            // answer can still describe the change as active.
+            let levelUndoGeneration = 0;
+
+            /**
+             * Shows the level notice's change as ended, so it no longer offers Undo, and drops the
+             * confirmations of the level change, which no longer describe anything in force. A
+             * recheck still on its way is dropped.
+             */
             const endLevelNotice = (changeId: string): void => {
                 const notice = store.levelNotice();
                 if (notice?.changeId !== changeId || notice.state !== 'ACTIVE') {
                     return;
                 }
 
+                levelUndoGeneration++;
                 const serverNow = Date.now() + store.loggingClockOffsetMs();
                 const byTime = notice.endsAt !== null && Date.parse(notice.endsAt) <= serverNow;
                 patchState(store, {
-                    levelNotice: { ...notice, state: byTime ? 'ENDED_BY_TIME' : 'TURNED_OFF' }
+                    levelNotice: {
+                        ...notice,
+                        state: byTime ? 'ENDED_BY_TIME' : 'TURNED_OFF',
+                        confirmation: null
+                    }
                 });
             };
 
@@ -167,9 +181,6 @@ export function withLogging() {
             // what the write put on screen and an older failure never hides the write's own refresh.
             let writeGeneration = 0;
 
-            // Moves each time an Undo starts. A recheck of the level notice that began before it is
-            // dropped, because its answer can still describe the change as active.
-            let levelUndoGeneration = 0;
             const readActive = (): Observable<ObservabilityActiveChanges> => {
                 const generation = writeGeneration;
 
@@ -421,14 +432,20 @@ export function withLogging() {
 
                             return write(
                                 service.turnOffChange(changeId),
-                                (change) =>
-                                    patchState(store, {
-                                        loggingActive: withoutChange(changeId),
-                                        levelNotice: change,
-                                        levelNoticeErrorKey: null
-                                    }),
+                                (change) => {
+                                    patchState(store, { loggingActive: withoutChange(changeId) });
+                                    // A newer level change may have taken the notice meanwhile.
+                                    if (store.levelNotice()?.changeId === changeId) {
+                                        patchState(store, {
+                                            levelNotice: change,
+                                            levelNoticeErrorKey: null
+                                        });
+                                    }
+                                },
                                 (code, _error, errorKey) => {
-                                    patchState(store, { levelNoticeErrorKey: errorKey });
+                                    if (store.levelNotice()?.changeId === changeId) {
+                                        patchState(store, { levelNoticeErrorKey: errorKey });
+                                    }
                                     // The change had already ended: say so, without Undo.
                                     if (
                                         code === 'CHANGE_NOT_ACTIVE' ||
@@ -540,7 +557,11 @@ export function withLogging() {
 
                             return write(
                                 service.turnOffChange(changeId),
-                                (change) =>
+                                (change) => {
+                                    const onNotice = store.levelNotice()?.changeId === changeId;
+                                    if (onNotice) {
+                                        levelUndoGeneration++;
+                                    }
                                     patchState(store, {
                                         loggingActive: withoutChange(changeId),
                                         loggingAnnouncement: {
@@ -548,11 +569,9 @@ export function withLogging() {
                                             change
                                         },
                                         // A level notice on this change says it ended, without Undo.
-                                        levelNotice:
-                                            store.levelNotice()?.changeId === changeId
-                                                ? change
-                                                : store.levelNotice()
-                                    }),
+                                        levelNotice: onNotice ? change : store.levelNotice()
+                                    });
+                                },
                                 (code, _error, errorKey) => {
                                     patchState(store, {
                                         loggingNoticeErrorKey: errorKey,
