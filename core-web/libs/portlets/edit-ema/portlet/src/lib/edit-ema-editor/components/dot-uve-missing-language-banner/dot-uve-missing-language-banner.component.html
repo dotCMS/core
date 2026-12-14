@@ -4,8 +4,13 @@
     icon="pi pi-exclamation-triangle"
     [dt]="messageTokens"
     data-testid="missing-language-banner">
-    <span data-testid="missing-language-banner-text">
-        {{ 'uve.editor.page.missing.language' | dm: [$language()] }}
+    <span>
+        <strong data-testid="missing-language-banner-title">
+            {{ 'uve.editor.page.missing.language.title' | dm: [$language()] }}
+        </strong>
+        <span data-testid="missing-language-banner-description">
+            {{ 'uve.editor.page.missing.language.description' | dm }}
+        </span>
     </span>
     <p-button
         [link]="true"

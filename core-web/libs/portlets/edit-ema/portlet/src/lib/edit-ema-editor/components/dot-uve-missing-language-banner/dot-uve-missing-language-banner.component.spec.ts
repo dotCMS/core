@@ -9,8 +9,10 @@ import { MockDotMessageService } from '@dotcms/utils-testing';
 import { DotUveMissingLanguageBannerComponent } from './dot-uve-missing-language-banner.component';
 
 const MESSAGES = new MockDotMessageService({
-    'uve.editor.page.missing.language': 'This page has no {0} version yet.',
-    'uve.editor.page.missing.language.create': 'Create it'
+    'uve.editor.page.missing.language.title': 'No {0} version of this page.',
+    'uve.editor.page.missing.language.description':
+        'Content translated into this language shows in it; everything else is in the default language.',
+    'uve.editor.page.missing.language.create': 'Create version'
 });
 
 describe('DotUveMissingLanguageBannerComponent', () => {
@@ -28,14 +30,24 @@ describe('DotUveMissingLanguageBannerComponent', () => {
         spectator.detectChanges();
     });
 
-    it('should warn, in one sentence, that the page has no version in the language', () => {
+    it('should warn, in a bold title, that the page has no version in the language', () => {
         const banner = spectator.query(byTestId('missing-language-banner'));
+        const title = spectator.query(byTestId('missing-language-banner-title'));
 
         expect(banner).toHaveAttribute('severity', 'warn');
-        expect(spectator.query(byTestId('missing-language-banner-text'))).toHaveText(
-            'This page has no Spanish version yet.'
+        expect(title?.tagName).toBe('STRONG');
+        expect(title).toHaveText('No Spanish version of this page.');
+    });
+
+    it('should explain what the page shows meanwhile', () => {
+        expect(spectator.query(byTestId('missing-language-banner-description'))).toHaveText(
+            'Content translated into this language shows in it; everything else is in the default language.'
         );
-        // Named once: the sentence says which language, the action does not repeat it.
+    });
+
+    it('should name the language once, in the title', () => {
+        const banner = spectator.query(byTestId('missing-language-banner'));
+
         expect(banner?.textContent?.match(/Spanish/g)).toHaveLength(1);
     });
 
@@ -57,15 +69,17 @@ describe('DotUveMissingLanguageBannerComponent', () => {
     });
 
     it('should offer to create the version', () => {
-        expect(spectator.query(byTestId('missing-language-banner-create'))).toHaveText('Create it');
+        expect(spectator.query(byTestId('missing-language-banner-create'))).toHaveText(
+            'Create version'
+        );
     });
 
     it('should follow the language it is given', () => {
         spectator.setInput('language', 'French');
         spectator.detectChanges();
 
-        expect(spectator.query(byTestId('missing-language-banner-text'))).toHaveText(
-            'This page has no French version yet.'
+        expect(spectator.query(byTestId('missing-language-banner-title'))).toHaveText(
+            'No French version of this page.'
         );
     });
 
