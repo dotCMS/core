@@ -87,6 +87,27 @@ public class Log4jLogLevelEngineTest {
     }
 
     /**
+     * Given: a new configuration whose first push, the one that pins the protected loggers, fails.
+     * When:  the engine reconciles again with nothing else changed.
+     * Then:  the push is made again, so the pins are not left out of the loggers until some level change happens.
+     */
+    @Test
+    public void failedPushOfTheProtectedPins_isRetriedOnTheNextReconcile() {
+        context.failNextUpdate = true;
+        try {
+            engine.reconcile(List.of());
+            fail("the failed push should be reported");
+        } catch (final IllegalStateException expected) {
+            // the reconciler records this as the node's last error
+        }
+        final int updatesBefore = context.updates;
+
+        engine.reconcile(List.of());
+
+        assertTrue("the pins were pushed again", context.updates > updatesBefore);
+    }
+
+    /**
      * Given: a configuration that refuses the edit for a profile, and a push to the loggers that also fails.
      * When:  the profile is reconciled.
      * Then:  the edit's failure is the one thrown, with the push's failure attached as suppressed.

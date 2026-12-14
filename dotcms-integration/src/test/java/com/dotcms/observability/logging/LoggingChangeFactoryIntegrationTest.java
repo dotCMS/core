@@ -7,6 +7,7 @@ import com.dotcms.cdi.CDIUtils;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.db.DbConnectionFactory;
+import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.UUIDGenerator;
 import java.sql.Timestamp;
@@ -188,8 +189,12 @@ public class LoggingChangeFactoryIntegrationTest {
         final List<ChangeStatus> statusWhenCalled = new ArrayList<>();
         final LoggingChangeFactory factory = new LoggingChangeFactoryImpl(entry -> {
             received.add(entry);
-            statusWhenCalled.add(CDIUtils.getBeanThrows(LoggingChangeFactory.class).find(entry.changeId())
-                    .map(LoggingChange::status).orElse(null));
+            try {
+                statusWhenCalled.add(CDIUtils.getBeanThrows(LoggingChangeFactory.class).find(entry.changeId())
+                        .map(LoggingChange::status).orElse(null));
+            } catch (final DotDataException e) {
+                throw new IllegalStateException(e);
+            }
         });
         final String id = expiredTimedChange(factory.nextVersion());
 
