@@ -7,6 +7,7 @@ import java.util.Map;
 
 import com.dotcms.business.CloseDBIfOpened;
 import com.dotcms.content.elasticsearch.business.ContentletIndexAPI;
+import com.dotcms.content.elasticsearch.business.IndexType;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.exception.DotDataException;
@@ -89,12 +90,15 @@ public class ESReindexationProcessStatus implements Serializable {
      * Formats a working/live pair the way this status always has: {@code [working,live]}, with an
      * empty string for each index the list does not hold.
      *
-     * @param names the working index name followed by the live one, as the index API lists them
+     * <p>Each name is placed by its prefix, not by its position: the index API skips unset
+     * indices, so a lone live index would otherwise land in the working slot.</p>
+     *
+     * @param names the working and live index names the index API lists; either may be missing
      * @return the pair in {@code [working,live]} form
      */
     private static String indexPair(final List<String> names) {
-        final String working = names.size() > 0 ? names.get(0) : "";
-        final String live = names.size() > 1 ? names.get(1) : "";
+        final String working = names.stream().filter(IndexType.WORKING::is).findFirst().orElse("");
+        final String live = names.stream().filter(IndexType.LIVE::is).findFirst().orElse("");
         return "[" + working + "," + live + "]";
     }
 

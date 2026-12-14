@@ -86,6 +86,22 @@ class ESReindexationProcessStatusTest {
     }
 
     /**
+     * Given only a live index is set, it is reported in the live slot. The index API skips unset
+     * indices, so reading the list by position would show the live index as the working one.
+     */
+    @Test
+    void testCurrentIndexPath_WhenOnlyLiveIsSet_ShouldKeepItInTheLiveSlot() throws Exception {
+        final ContentletIndexAPI contentletIndexAPI = mock(ContentletIndexAPI.class);
+        when(contentletIndexAPI.getCurrentIndex()).thenReturn(List.of("live_20240104000000.os"));
+
+        try (MockedStatic<APILocator> api = stubLocator(contentletIndexAPI)) {
+
+            assertEquals("[,live_20240104000000.os]",
+                    ESReindexationProcessStatus.currentIndexPath());
+        }
+    }
+
+    /**
      * Stubs {@link APILocator}: the phase-aware API answers what each test sets, and the legacy
      * ES store answers {@link #LEGACY_ES_POINTERS}, which no test expects.
      */
