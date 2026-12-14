@@ -166,6 +166,10 @@ export function withLogging() {
             // dropped and made again, whether it answered or failed, so an older answer never replaces
             // what the write put on screen and an older failure never hides the write's own refresh.
             let writeGeneration = 0;
+
+            // Moves each time an Undo starts. A recheck of the level notice that began before it is
+            // dropped, because its answer can still describe the change as active.
+            let levelUndoGeneration = 0;
             const readActive = (): Observable<ObservabilityActiveChanges> => {
                 const generation = writeGeneration;
 
@@ -412,6 +416,7 @@ export function withLogging() {
                 undoLevel: rxMethod<string>(
                     pipe(
                         exhaustMap((changeId) => {
+                            levelUndoGeneration++;
                             patchState(store, { levelUndoing: changeId });
 
                             return write(
@@ -602,15 +607,21 @@ export function withLogging() {
                 /**
                  * Reads the change of the level notice again to see whether more nodes have confirmed
                  * it. The answer goes to the notice, not to the dialogs' result, and is dropped when a
-                 * newer change has taken the notice's place meanwhile.
+                 * newer change has taken the notice's place meanwhile or an Undo has started since the
+                 * read began.
                  */
                 recheckLevelNotice: rxMethod<string>(
                     pipe(
-                        switchMap((changeId) =>
-                            service.getChange(changeId).pipe(
+                        switchMap((changeId) => {
+                            const undoGeneration = levelUndoGeneration;
+                            const current = () =>
+                                undoGeneration === levelUndoGeneration &&
+                                store.levelNotice()?.changeId === changeId;
+
+                            return service.getChange(changeId).pipe(
                                 tapResponse({
                                     next: (change) => {
-                                        if (store.levelNotice()?.changeId === changeId) {
+                                        if (current()) {
                                             patchState(store, {
                                                 levelNotice: change,
                                                 levelNoticeErrorKey: null
@@ -619,7 +630,7 @@ export function withLogging() {
                                     },
                                     error: (error: HttpErrorResponse) => {
                                         reportUnauthorized(error);
-                                        if (store.levelNotice()?.changeId === changeId) {
+                                        if (current()) {
                                             const code = errorCode(error);
                                             patchState(store, {
                                                 levelNoticeErrorKey: code
@@ -629,8 +640,8 @@ export function withLogging() {
                                         }
                                     }
                                 })
-                            )
-                        )
+                            );
+                        })
                     )
                 ),
                 /** Forgets the last result, refusal and offer to extend, as when the dialog opens. */
