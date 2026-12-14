@@ -544,6 +544,31 @@ describe('DotObservabilityChangeHistoryComponent', () => {
             expect(url.searchParams.get('from')).toBe('2026-12-09T14:40:00Z');
         });
 
+        it.each([
+            ['the root logger among other names', ['com.dotcms.content', 'ROOT']],
+            ['the root logger under its empty name', ['']]
+        ])('should not narrow the Log viewer to a name for a change holding %s', (_case, names) => {
+            setLoadedHistory(store, [
+                createChangeRecordEntry({
+                    id: 105,
+                    changeId: 'c-root-2',
+                    action: 'LEVEL_SET',
+                    type: 'LEVEL',
+                    profileId: null,
+                    names,
+                    at: '2026-12-09T14:40:00Z',
+                    endsAt: null,
+                    previousEndsAt: null
+                })
+            ]);
+            spectator.detectChanges();
+
+            const { url } = viewOutput(105);
+
+            expect(url.searchParams.has('names')).toBe(false);
+            expect(url.searchParams.get('from')).toBe('2026-12-09T14:40:00Z');
+        });
+
         it('should leave the end open for a change that has not ended', () => {
             const { url } = viewOutput(102);
 
