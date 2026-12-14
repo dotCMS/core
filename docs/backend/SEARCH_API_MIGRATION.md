@@ -303,6 +303,18 @@ intentionally **not** annotated `@JsonIgnore` so the reflection-based JSON build
 seeing it, and templates doing `$json.generate($response).aggregations…` keep working
 (issue #36435).
 
+What `aggregations` looks like in that JSON depends on the method that ran the search:
+
+| Method | `$json.generate(...).aggregations` | Reading a terms aggregation named `by_folder` |
+|--------|------------------------------------|---------------------------------------------|
+| `$estool.search` / `$estool.raw` | the aggregations by name | `.aggregations.by_folder.buckets` |
+| `$estool.esSearch` / `$estool.esRaw` | `{"asMap": {...}, "fragment": true}`, as on Elasticsearch | `.aggregations.get("asMap").by_folder.buckets` |
+
+`esSearch` / `esRaw` keep the Elasticsearch shape in every phase, so templates written against
+Elasticsearch do not change (issue #39024). The difference only shows after `$json.generate`:
+read directly, both answer `$r.aggregations.by_folder`, `$r.aggregations.get("by_folder")` and
+`$r.aggregations.asMap.by_folder`.
+
 For a smaller payload, generate only what the consumer needs:
 
 ```velocity

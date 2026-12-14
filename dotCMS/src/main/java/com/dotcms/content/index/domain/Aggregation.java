@@ -193,11 +193,16 @@ public record Aggregation(
      * Applies {@link #withLegacyBucketKeys()} to every aggregation of a tree, keeping the order and
      * the names. The given map is not changed.
      *
+     * <p>The new tree is a {@link LegacyAggregationTree}, so the getters that expose it to templates
+     * ({@code getAggregations()} on the response, the results and each bucket) answer with
+     * {@link LegacyAggregations}, which {@code $json.generate} prints under {@code asMap} as
+     * Elasticsearch did (#39024).</p>
+     *
      * @param aggregations the aggregation tree
      * @return a new tree holding the legacy view of each aggregation
      */
     public static Map<String, Aggregation> withLegacyBucketKeys(final Map<String, Aggregation> aggregations) {
-        final Map<String, Aggregation> legacy = new java.util.LinkedHashMap<>();
+        final Map<String, Aggregation> legacy = new LegacyAggregationTree();
         aggregations.forEach((name, aggregation) -> legacy.put(name, aggregation.withLegacyBucketKeys()));
         return legacy;
     }

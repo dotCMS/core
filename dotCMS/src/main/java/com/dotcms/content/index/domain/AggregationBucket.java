@@ -112,9 +112,15 @@ public record AggregationBucket(
         return docCount();
     }
 
-    /** Nested sub-aggregations, mirroring {@code Terms.Bucket#getAggregations()}. */
-    public AggregationMap getAggregations() {
-        return AggregationMap.of(subAggregations());
+    /**
+     * Nested sub-aggregations, mirroring {@code Terms.Bucket#getAggregations()}. In the legacy view
+     * ({@link #withLegacyKeyAsString()}) they are a {@link LegacyAggregations}, which
+     * {@code $json.generate} prints under {@code asMap} as Elasticsearch did (#39024).
+     *
+     * @return the sub-aggregations of this bucket, keyed by name
+     */
+    public SearchAggregations getAggregations() {
+        return SearchAggregations.of(subAggregations());
     }
 
     public static Builder builder() {

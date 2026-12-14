@@ -91,7 +91,7 @@ public class ESContentResourcePortletLegacyJsonTest {
         base.aggregationTree().forEach((name, aggregation) -> {
             if ("content_types".equals(name)) {
                 final AggregationBucket blog = aggregation.getBuckets().get(0);
-                final Map<String, Aggregation> subs = new LinkedHashMap<>(blog.getAggregations());
+                final Map<String, Aggregation> subs = new LinkedHashMap<>(blog.subAggregations());
                 subs.put("os_sum", hiddenNested);
                 tree.put(name, Aggregation.builder().name(name).type(aggregation.getType())
                         .buckets(List.of(AggregationBucket.builder().key(blog.getKey())

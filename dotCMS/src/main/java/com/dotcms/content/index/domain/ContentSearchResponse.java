@@ -155,9 +155,16 @@ public record ContentSearchResponse(
      * keep working (issue #36435). The neutral Jackson JSON is kept unchanged (the tree is serialized
      * only as {@code aggregationTree}) by the class-level {@code @JsonIgnoreProperties("aggregations")}
      * instead — Jackson honours it, the vendored JSONObject does not.</p>
+     *
+     * <p>In the view {@code $estool.esSearch} / {@code esRaw} hand to templates
+     * ({@link #withLegacyBucketKeys()}) the aggregations are a {@link LegacyAggregations}, which
+     * {@code $json.generate} prints under {@code asMap} as Elasticsearch did; otherwise they are an
+     * {@link AggregationMap}, printed by name (#39024).</p>
+     *
+     * @return the aggregations of this response, keyed by name
      */
-    public AggregationMap getAggregations() {
-        return AggregationMap.of(aggregationTree);
+    public SearchAggregations getAggregations() {
+        return SearchAggregations.of(aggregationTree);
     }
 
     /**

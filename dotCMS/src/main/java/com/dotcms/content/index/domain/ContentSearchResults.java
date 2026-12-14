@@ -83,9 +83,15 @@ public class ContentSearchResults<T> implements List<T>, Serializable {
      * legacy templates that walk {@code .buckets} / {@code getKeyAsNumber()} / {@code getDocCount()}
      * / {@code getAggregations()} keep working. For the flat first-level terms map, use
      * {@link #getResponse()}.{@link ContentSearchResponse#aggregations() aggregations()}.
+     *
+     * <p>Answers the same view as {@link ContentSearchResponse#getAggregations()}: the legacy one,
+     * printed under {@code asMap} by {@code $json.generate}, on the results of
+     * {@link #withLegacyBucketKeys()} (#39024).</p>
+     *
+     * @return the aggregations of these results, keyed by name
      */
-    public AggregationMap getAggregations() {
-        return AggregationMap.of(response.aggregationTree());
+    public SearchAggregations getAggregations() {
+        return SearchAggregations.of(response.aggregationTree());
     }
 
     /**

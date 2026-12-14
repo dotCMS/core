@@ -556,7 +556,7 @@ public class ESContentResourcePortlet extends BaseRestPortlet {
 			if (bucket.getKeyAsString() != null) {
 				bucketJson.put("key_as_string", numericHistogram ? key : bucket.getKeyAsString());
 			}
-			for (final Map.Entry<String, Aggregation> sub : bucket.getAggregations().entrySet()) {
+			for (final Map.Entry<String, Aggregation> sub : bucket.subAggregations().entrySet()) {
 				if (sub.getValue().isWireHidden()) {
 					continue;
 				}

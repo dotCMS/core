@@ -2,6 +2,7 @@ package com.dotcms.content.index.domain;
 
 import java.util.AbstractMap;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -14,8 +15,12 @@ import java.util.Set;
  *
  * <p>It wraps the map it is given without copying it, so the order is the order the engine
  * returned.</p>
+ *
+ * <p>Being a {@link Map}, {@code $json.generate} prints it by its entries
+ * ({@code aggregations.<name>}). The view {@code $estool.esSearch} / {@code esRaw} hand to templates
+ * is {@link LegacyAggregations} instead, which is not a map (#39024).</p>
  */
-public final class AggregationMap extends AbstractMap<String, Aggregation> {
+public final class AggregationMap extends AbstractMap<String, Aggregation> implements SearchAggregations {
 
     private final Map<String, Aggregation> aggregations;
 
@@ -44,6 +49,23 @@ public final class AggregationMap extends AbstractMap<String, Aggregation> {
     @Override
     public Aggregation get(final Object name) {
         return aggregations.get(name);
+    }
+
+    /**
+     * Finds an aggregation by its name; the typed form of {@link #get(Object)}.
+     *
+     * @param name the name the query gave the aggregation
+     * @return the aggregation, or {@code null} when the search returned none with that name
+     */
+    @Override
+    public Aggregation get(final String name) {
+        return aggregations.get(name);
+    }
+
+    /** Iterates the aggregations in order, as iterating the map's values does. */
+    @Override
+    public Iterator<Aggregation> iterator() {
+        return aggregations.values().iterator();
     }
 
     @Override
