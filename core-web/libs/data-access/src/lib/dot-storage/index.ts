@@ -1,7 +1,7 @@
 // Public API of dot-storage, the typed browser storage for core-web. Internal helpers (the
 // registry index, key building) are deliberately not exported.
 export type { DotStorageContext } from './dot-storage.core';
-export { dotStorage, setDotStorageContext } from './dot-storage.core';
+export { dotStorage, isDotStorageLoginAs, setDotStorageContext } from './dot-storage.core';
 // The generic value checks live in @dotcms/utils; they are re-exported so callers can declare
 // entries from this one import.
 export type { Check } from '@dotcms/utils';

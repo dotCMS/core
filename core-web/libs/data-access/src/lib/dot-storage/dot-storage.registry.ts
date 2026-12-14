@@ -1,6 +1,9 @@
 import {
     DEFAULT_PALETTE_SORT,
+    DotBundle,
     DotCMSContentType,
+    DotDriveRunRecord,
+    DotDriveRunType,
     DotPaletteSortOption,
     DotPaletteViewMode
 } from '@dotcms/dotcms-models';
@@ -8,6 +11,7 @@ import { asArrayOf, Check, isPlainObject, oneOf } from '@dotcms/utils';
 
 import { registerEntries } from './dot-storage.core';
 import {
+    contract,
     DotStorageEntry,
     DotStorageTree,
     preference,
@@ -120,12 +124,92 @@ const asFavoriteContentType: Check<DotCMSContentType> = (raw) =>
         ? (raw as unknown as DotCMSContentType)
         : undefined;
 
+const DRIVE_RUN_TYPES: readonly DotDriveRunType[] = ['upload', 'delete', 'duplicate', 'import'];
+
+/** One remembered Content Drive run: an object whose `type` is a run type the Drive recovers. */
+const asDriveRunRecord: Check<DotDriveRunRecord> = (raw) => {
+    if (!isPlainObject(raw)) {
+        return undefined;
+    }
+
+    const type = oneOf(...DRIVE_RUN_TYPES)(raw['type']);
+
+    return type ? { type } : undefined;
+};
+
+/**
+ * The Content Drive runs remembered by job id. Unlike `asRecordOf`, a record that doesn't read is
+ * dropped on its own: losing every unseen outcome because of one bad record would be worse.
+ */
+const asDriveRunRecords: Check<Record<string, DotDriveRunRecord>> = (raw) => {
+    if (!isPlainObject(raw)) {
+        return undefined;
+    }
+
+    return Object.fromEntries(
+        Object.entries(raw).flatMap(([jobId, value]) => {
+            const record = asDriveRunRecord(value);
+
+            return record ? [[jobId, record]] : [];
+        })
+    );
+};
+
+/** The Content Drive's views: the table or the grid. */
+type DotDriveViewType = 'list' | 'card';
+
+/** The view remembered per screen, by portlet id. A screen whose value isn't a view is dropped. */
+const asDriveViewTypes: Check<Record<string, DotDriveViewType>> = (raw) => {
+    if (!isPlainObject(raw)) {
+        return undefined;
+    }
+
+    const asView = oneOf('list', 'card');
+
+    return Object.fromEntries(
+        Object.entries(raw).flatMap(([portletId, value]) => {
+            const view = asView(value);
+
+            return view ? [[portletId, view]] : [];
+        })
+    );
+};
+
+/**
+ * Accepts a push-publishing bundle: an object with a string `id` and `name`. The rest is kept as
+ * it is, since the legacy dialog stores the whole bundle.
+ */
+const asBundle: Check<DotBundle> = (raw) =>
+    isPlainObject(raw) && typeof raw['id'] === 'string' && typeof raw['name'] === 'string'
+        ? (raw as unknown as DotBundle)
+        : undefined;
+
 /**
  * Every value core-web keeps in browser storage. To store a new value, add an entry here and
  * read it with `dotStorage`, `injectStored` or `withStoredState`. A value that is no longer
  * declared is deleted from users' browsers on the next app load.
  */
 export const DOT_STORAGE = defineDotStorage({
+    contentDrive: {
+        /**
+         * Background runs the user started whose outcome this browser has not shown yet, by job
+         * id. A record is removed once the run's outcome is shown or the server no longer knows it.
+         */
+        runs: preference<Record<string, DotDriveRunRecord>>({}, asDriveRunRecords),
+        /**
+         * The view the user last picked with the view switcher, by the portlet id of the screen
+         * hosting the Drive, so the Drive and each custom tool remember their own.
+         */
+        viewType: preference<Record<string, DotDriveViewType>>({}, asDriveViewTypes)
+    },
+    legacy: {
+        /**
+         * The bundle last used to push publish. The legacy push-publishing dialog reads and writes
+         * it under this key, so it, the shared Add to Bundle dialog (`dot-add-to-bundle`) and the
+         * Drive's bulk step all open on the same bundle.
+         */
+        lastSelectedBundle: contract('lastSelectedBundle', asBundle, { area: 'session' })
+    },
     uve: {
         palette: {
             /** The palette's view: grid or list. */

@@ -25,6 +25,7 @@ The dotCMS MCP (Model Context Protocol) Server enables AI assistants to interact
     -   [Get a dotCMS Environment](#get-a-dotcms-environment)
     -   [Create a dotCMS API Token](#create-a-dotcms-api-token)
 -   [Quickstart](#quickstart)
+-   [Agent Skills](#agent-skills)
 -   [Available Tools](#available-tools)
     -   [Search](#search)
     -   [Execute](#execute)
@@ -105,7 +106,7 @@ The server runs on both **Node.js** (≥22.12, the version xmcp 1.10.2 and later
 npx dotcms agent setup
 ```
 
-One command mints and verifies a token, writes this server into your editor's own configuration, installs the dotCMS skills, and confirms the server starts. It covers Claude Code, Cursor, VS Code (Copilot), Codex, Antigravity, Devin and OpenCode — merging into whatever configuration you already have rather than replacing it.
+One command mints and verifies a token, writes this server into your editor's own configuration, installs [the dotCMS skills](#agent-skills), and confirms the server starts. It covers Claude Code, Cursor, VS Code (Copilot), Codex, Antigravity, Devin and OpenCode — merging into whatever configuration you already have rather than replacing it.
 
 The manual steps below remain accurate, and are what to reach for when you want to see exactly what is written, or you are configuring an editor the command does not cover.
 
@@ -204,6 +205,41 @@ AI: [Discovers and displays your content schemas]
 You: "Generate a React component for my Product content type"
 AI: [Analyzes your Product fields and generates a complete component]
 ```
+
+## Agent Skills
+
+This server gives an agent access to dotCMS. The agent skills in the [dotCMS Agent Toolkit](https://github.com/dotCMS/agent-toolkit) teach it how to use dotCMS well. In dotCMS a missing piece renders blank with **HTTP 200**, never an error, so a successful response is no proof that anything rendered. The skills teach the agent dotCMS's building blocks, and every build path in them ends in a verify step.
+
+| Skill | What it does |
+| --- | --- |
+| **`dotcms-best-practices`** | Reference for doing any single task correctly: create a content type, page, template or container; place content; write VTL; connect a headless Next.js frontend; or debug a page that renders blank. Indexed by intent, so the agent loads only the file for the task at hand. |
+| **`dotcms-create-sites`** | Plans and builds a complete site in two phases: an interview that writes `PLAN.md` and `DESIGN.md`, then a build that hands off to `dotcms-best-practices` and repeats a verify-and-fix loop until every page type renders. |
+
+Both skills support VTL-rendered and headless (Next.js) delivery.
+
+### Installing the Skills
+
+-   **With this server:** [`npx dotcms agent setup`](#the-short-way) installs them for you.
+-   **Any agent:**
+
+    ```bash
+    npx skills add dotCMS/agent-toolkit
+    ```
+
+    Installs all skills. Add `-g` for all projects, `--list` to preview without installing, or `--skill dotcms-best-practices` for just one.
+
+-   **Claude Code plugin**, which bundles the skills and this server:
+
+    ```
+    /plugin marketplace add dotCMS/agent-toolkit
+    /plugin install dotcms@dotcms
+    ```
+
+    Then run `/reload-plugins` to activate it without restarting. The plugin reads `DOTCMS_URL` and `AUTH_TOKEN` from the environment Claude Code was launched in, so export both first.
+
+-   **Cursor and Codex:** the repo ships `.cursor-plugin/` and `.codex-plugin/` manifests. Point your client at the repository.
+
+See the [Agent Toolkit README](https://github.com/dotCMS/agent-toolkit#readme) for details.
 
 ## Available Tools
 

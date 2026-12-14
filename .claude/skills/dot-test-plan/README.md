@@ -35,6 +35,45 @@ diff are noted in the Summary rather than turned into cases for untested behavio
 Only `spec.md` is read, bounded to 3 specs and 400 lines each. Most issues have no spec, which
 changes nothing.
 
+## Issue discussion
+
+The comments on each issue are an input, in interactive and automated runs alike. That is where the
+reporter clarifies what they expected, where triage narrows the scope, and where an acceptance
+criterion gets rewritten without the body ever changing. On any one point the latest human comment
+overrides the body, and the diff overrides both; a case whose assertion comes from the discussion
+says so in its expected result, so the reviewer can check the source.
+
+**PR comments are not read** — not the conversation, not review threads, not dotbot findings. Review
+discussion is about the code and is settled by the merge; the PR contributes its description and
+its diff, nothing else.
+
+Bot comments and previous plan comments are skipped, the read is bounded to the 50 most recent
+comments per issue at ~1500 characters each, and the plan names people without an `@` so posting it
+notifies nobody.
+
+## Angular first
+
+dotCMS is retiring its Dojo / DWR / Struts-JSP portlets in favour of Angular ones, and the plan's
+effort follows: an Angular surface gets the full UI / UX and form-semantics walk, a legacy Dojo
+screen gets the fix and its happy path. The generation is decided by the **paths in the diff**, never
+by the portlet name — the `content` portlet is both, a legacy listing and an Angular editor — and at
+equal risk Angular cases sort first.
+
+The three beta portlets still in flight (`publishing-queue-beta`, `configuration-beta`,
+`network-beta`) are not the default yet, so a change on either side of a pair gets two cases: one
+in the beta and one no-regression case in the legacy default that users still open from the menu. Users, Roles and
+Tools were promoted to GA on 2026-11-10 and are planned on the Angular portlet; their legacy screens
+were removed afterwards and cannot be re-enabled from a layout.
+
+A legacy fix with an Angular twin also gets **one parity case** per issue: the issue's own
+reproduction steps run against the Angular replacement, `Low` risk, named `Parity:`. It exists to
+catch "fixed in the old editor, still broken in the new one", so its failure is a divergence to
+file against the Angular portlet, not a regression of the PR, and the Summary says so. It is never
+written for a JSP-internal fix or for a legacy portlet that has no replacement.
+
+[`references/portlets.md`](references/portlets.md) holds the classification: 31 Angular portlets,
+18 legacy ones and the replacement each legacy portlet maps to.
+
 ## What it does *not* do
 
 - Write or run tests, or record their results.
@@ -75,6 +114,7 @@ Force it with `/dot-test-plan`.
 | Failed `gh` call / dead doc link | Reported | Recorded, run continues |
 | Output | Printed; posted only if you ask | Posted to **every** related issue |
 | Local files | May save | **None** — the runner discards them |
+| Verification against main | A fresh read-only agent checks every case against `origin/main` before the plan is printed | **Skipped** — the executor cannot read the repository; the Summary says "not verified against main" |
 
 Selected by `EXECUTION: automated`, `DOTCMS_TEST_PLAN_EXECUTION=automated`, or `GITHUB_ACTIONS=true`
 with no human turn. **When unsure it picks `automated`** — that output is always a complete plan,
@@ -82,6 +122,26 @@ safe to hand a human. The reverse isn't true: an interactive run that stops to a
 at all in CI.
 
 ---
+
+## Verification against main
+
+A plan is written from the PR's diff, and main keeps moving: a later PR may have touched the same
+classes, their callers, or the screen a case walks through, and cases carried forward from an
+earlier revision are older still. So in interactive runs, once the cases are written and before
+anything is printed, the skill spawns a **fresh, read-only agent** —
+[`dot-test-plan-verifier`](../../agents/dot-test-plan-verifier.md) — with the plan, the PR set,
+the merge SHA and the touched files. The agent fetches `origin/main`, lists the commits that landed
+after the merge on those files and their one-hop dependents, confirms that everything each case
+names still exists at HEAD, and returns a verdict per case: `Valid`, `Adjust` with replacement
+text, or `Obsolete`, each with the commit or line that proves it.
+
+The skill applies the verdicts, keeps IDs sequential, and adds one clause to the Summary naming the
+SHA it verified against and which cases changed — or "not verified against main" when the check
+could not run. It never re-runs the check and never argues with a verdict: a disagreement is kept
+as the original wording marked `(unverified)` for the Plan Reviewer. Later behavior changes with no
+case are reported, not turned into cases — the plan verifies one PR, not main.
+
+The agent is also useful on its own, right before executing a plan that was generated days earlier.
 
 ## Multi-issue consolidation
 
@@ -177,5 +237,9 @@ controls, environments, or URLs; prefer fewer verifiable cases over more specula
   vocabularies, lifecycle, and the pre-post checklist.
 - [`references/coverage-matrix.md`](references/coverage-matrix.md) — the ten coverage axes,
   the UI/UX checklist, and the mandatory cases.
+- [`references/portlets.md`](references/portlets.md) — Angular vs. legacy portlets, path-based
+  classification, beta pairs.
+- [`../../agents/dot-test-plan-verifier.md`](../../agents/dot-test-plan-verifier.md) — the
+  read-only agent §7b spawns to check the plan against `origin/main`.
 - [`references/examples.md`](references/examples.md) — worked backend and frontend plans.
 - [`../CONTRIBUTING.md`](../CONTRIBUTING.md) — naming, frontmatter, status lifecycle, lint.

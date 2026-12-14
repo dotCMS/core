@@ -12,10 +12,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.dotcms.UnitTestBase;
+import com.dotcms.content.index.IndexConfigHelper;
 import com.dotcms.content.index.migration.MirrorStatus.Verdict;
 import com.dotcms.content.index.migration.SiteSearchMirrorReconciler.SiteSearchMirrors;
 import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.sitesearch.business.SiteSearchAPI;
+import com.dotmarketing.util.Config;
 import java.util.List;
 import java.util.Map;
 import org.junit.Before;
@@ -182,5 +184,77 @@ public class SiteSearchMirrorReconcilerTest extends UnitTestBase {
         assertEquals(10, status.es().docCount());
         assertFalse(status.os().wasRead());
         verify(os, never()).documentCount(anyString());
+    }
+
+    // ---- Phase 3: a frozen Elasticsearch copy is not drift (issue #38951) ------------------------
+
+    /**
+     * The rows Phase 3 reports for the shape an install keeps after its first re-crawl after cutover:
+     * the pre-cutover index only on Elasticsearch, and a new index serving the same alias on
+     * OpenSearch.
+     */
+    private List<MirrorStatus> phase3RecrawledAfterCutover() {
+        final String previous = Config.getStringProperty(IndexConfigHelper.MigrationPhase.FLAG_KEY,
+                null);
+        Config.setProperty(IndexConfigHelper.MigrationPhase.FLAG_KEY, "3");
+        try {
+            when(es.listIndicesOrThrow()).thenReturn(List.of("sitesearch_old"));
+            when(os.listIndicesOrThrow()).thenReturn(List.of("sitesearch_new"));
+            when(es.existsOnAllWriteEngines("sitesearch_old")).thenReturn(true);
+            when(es.existsOnAllWriteEngines("sitesearch_new")).thenReturn(false);
+            when(os.existsOnAllWriteEngines("sitesearch_old")).thenReturn(false);
+            when(os.existsOnAllWriteEngines("sitesearch_new")).thenReturn(true);
+            when(es.getAliasToIndexMap()).thenReturn(Map.of("devsite", "sitesearch_old"));
+            when(os.getAliasToIndexMap()).thenReturn(Map.of("devsite", "sitesearch_new"));
+            return reconciler().statuses();
+        } finally {
+            Config.setProperty(IndexConfigHelper.MigrationPhase.FLAG_KEY, previous);
+        }
+    }
+
+    /**
+     * Phase 3: the pre-cutover index left on Elasticsearch, whose alias OpenSearch already serves, is
+     * the retired copy. Nothing to re-crawl, no phase to promote to.
+     */
+    @Test
+    public void testStatuses_WhenPhase3AndTheElasticsearchOnlyIndexAliasIsServedByOpenSearch_ShouldNeedNoAction() {
+        final MirrorStatus old = phase3RecrawledAfterCutover().stream()
+                .filter(s -> s.indexName().equals("sitesearch_old")).findFirst().orElseThrow();
+
+        final String advice = old.recommendation();
+        assertFalse(advice, advice.contains("Re-crawl"));
+        assertFalse(advice, advice.contains("promoting"));
+        assertTrue(advice, advice.contains("No action needed"));
+    }
+
+    /** Phase 3: an index that only OpenSearch holds is the expected state, not a missing counterpart. */
+    @Test
+    public void testStatuses_WhenPhase3AndAnIndexExistsOnlyOnOpenSearch_ShouldNotAskForARecrawl() {
+        final MirrorStatus fresh = phase3RecrawledAfterCutover().stream()
+                .filter(s -> s.indexName().equals("sitesearch_new")).findFirst().orElseThrow();
+
+        final String advice = fresh.recommendation();
+        assertFalse(advice, advice.contains("Re-crawl"));
+        assertFalse(advice, advice.contains("promoting"));
+    }
+
+    /** Phase 3 with the OpenSearch count failed: re-run the check, do not call it fine or re-crawl. */
+    @Test
+    public void testStatuses_WhenPhase3AndTheOpenSearchCountFails_ShouldAdviseReRunningTheCheck() {
+        when(os.documentCount(INDEX)).thenReturn(-1L);
+        final String previous = Config.getStringProperty(IndexConfigHelper.MigrationPhase.FLAG_KEY,
+                null);
+        Config.setProperty(IndexConfigHelper.MigrationPhase.FLAG_KEY, "3");
+        final MirrorStatus status;
+        try {
+            status = onlyStatus();
+        } finally {
+            Config.setProperty(IndexConfigHelper.MigrationPhase.FLAG_KEY, previous);
+        }
+
+        final String advice = status.recommendation();
+        assertTrue(advice, advice.contains("Re-run this check"));
+        assertFalse(advice, advice.contains("No action needed"));
+        assertFalse(advice, advice.contains("Re-crawl"));
     }
 }

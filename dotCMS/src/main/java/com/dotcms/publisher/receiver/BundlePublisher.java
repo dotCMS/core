@@ -233,6 +233,8 @@ public class BundlePublisher extends Publisher {
             }
 
             HibernateUtil.startTransaction();
+            // a failed earlier attempt of this bundle must not leave workflow records behind
+            ContentHandler.clearWorkflowFired(config.getId());
             // Execute the handlers
             for (IHandler handler : handlers) {
                 Logger.debug(BundlePublisher.class, () -> "Start of Handler: " + handler.getName());
@@ -252,6 +254,8 @@ public class BundlePublisher extends Publisher {
             HibernateUtil.commitTransaction();
         } catch (Exception e) {
             bundleSuccess = false;
+            // the workflow tasks may never be imported, so nothing recorded for this bundle may stay
+            ContentHandler.clearWorkflowFired(config.getId());
             try {
                 HibernateUtil.rollbackTransaction();
             } catch (DotHibernateException e1) {
