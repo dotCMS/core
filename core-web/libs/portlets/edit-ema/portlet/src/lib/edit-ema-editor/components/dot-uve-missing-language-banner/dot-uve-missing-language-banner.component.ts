@@ -22,8 +22,12 @@ export class DotUveMissingLanguageBannerComponent {
     /** Asks for the page's version in that language. */
     readonly createVersion = output<void>();
 
-    /** A one-line strip: the small message, with the sentence and its action set closer. */
+    /**
+     * A one-line strip: the small message, with the sentence and its action set closer. It sits
+     * on top of the page, so only its top corners are round.
+     */
     protected readonly messageTokens = {
+        root: { borderRadius: '{content.border.radius} {content.border.radius} 0 0' },
         content: { gap: '0.375rem', sm: { padding: '0.25rem 0.5rem' } }
     };
 

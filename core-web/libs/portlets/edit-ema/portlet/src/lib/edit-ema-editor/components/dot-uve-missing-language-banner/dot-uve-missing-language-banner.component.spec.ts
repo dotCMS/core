@@ -1,6 +1,8 @@
 import { Spectator, byTestId, createComponentFactory } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
+import { Message } from 'primeng/message';
+
 import { DotMessageService } from '@dotcms/data-access';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
@@ -46,6 +48,12 @@ describe('DotUveMissingLanguageBannerComponent', () => {
             'size',
             'small'
         );
+    });
+
+    it('should keep its top corners round and square the bottom ones, where it meets the page', () => {
+        const tokens = spectator.query(Message)?.dt() as { root?: { borderRadius?: string } };
+
+        expect(tokens?.root?.borderRadius).toMatch(/^\S+ \S+ 0 0$/);
     });
 
     it('should offer to create the version', () => {

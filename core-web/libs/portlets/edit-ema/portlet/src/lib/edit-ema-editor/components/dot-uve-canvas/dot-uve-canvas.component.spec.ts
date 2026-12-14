@@ -657,16 +657,23 @@ describe('DotUveCanvasComponent', () => {
                 expect(Boolean(position & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
             });
 
-            it('should take the width of the page, following it as it resizes', () => {
-                const element = () =>
-                    spectator.query<HTMLElement>(byTestId('uve-missing-language-banner'));
+            it('should line up with the page, following it as it resizes', () => {
+                const slot = () =>
+                    spectator.query<HTMLElement>(byTestId('uve-missing-language-banner-slot'));
 
-                expect(element()?.style.width).toBe('1200px');
+                expect(slot()?.style.width).toBe('1200px');
 
                 store.$viewCanvasOuterStyles.set({ width: '390px', height: '844px' });
                 spectator.detectChanges();
 
-                expect(element()?.style.width).toBe('390px');
+                expect(slot()?.style.width).toBe('390px');
+            });
+
+            it('should reach over the right resize handle, which reads as part of the page', () => {
+                // The handle is `w-2` at `-right-2`: 0.5rem past the page's right edge.
+                expect(spectator.query(byTestId('uve-missing-language-banner'))).toHaveClass(
+                    '-mr-2'
+                );
             });
 
             it('should sit on the page, with no gap between them', () => {

@@ -17,15 +17,19 @@
     @let missingLanguage = uveStore.$pageMissingLanguage();
     @if (missingLanguage) {
         <!-- Outside the viewport, which the iframe is sized from, so it never takes the page's
-             room. The same gutters as the viewport and the page's width, so it lines up with the
-             page and stops where the page does, short of the resize handles. -->
+             room. The same gutters as the viewport and a slot the page's width, so it lines up
+             with the page; `-mr-2` reaches over the right resize handle (`w-2` at `-right-2`),
+             which reads as part of the page. -->
         <div class="flex justify-center pt-4 pr-6 pl-4">
-            <dot-uve-missing-language-banner
-                class="block"
+            <div
                 [style.width]="uveStore.$viewCanvasOuterStyles().width"
-                [language]="missingLanguage.language"
-                (createVersion)="createMissingLanguageVersion(missingLanguage)"
-                data-testid="uve-missing-language-banner" />
+                data-testid="uve-missing-language-banner-slot">
+                <dot-uve-missing-language-banner
+                    class="-mr-2 block"
+                    [language]="missingLanguage.language"
+                    (createVersion)="createMissingLanguageVersion(missingLanguage)"
+                    data-testid="uve-missing-language-banner" />
+            </div>
         </div>
     }
     <!-- 0.5rem more padding on the right and bottom, so the resize handles, which reach past the
