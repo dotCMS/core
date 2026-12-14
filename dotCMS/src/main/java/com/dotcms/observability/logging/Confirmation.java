@@ -12,7 +12,7 @@ public interface Confirmation {
     /** The version written; a node confirms by applying this version or a later one. */
     long version();
 
-    /** The running nodes expected to confirm. */
+    /** The running nodes expected to confirm: not those with a stale heartbeat, nor those restarted since the change. */
     int requested();
 
     int confirmed();

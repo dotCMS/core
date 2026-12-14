@@ -176,7 +176,7 @@ public class LoggingChangeServiceImpl implements LoggingChangeService {
     /** {@inheritDoc} */
     @Override
     public Confirmation confirmation(final LoggingChange change) {
-        return collector.current(change.id(), change.version());
+        return collector.current(change);
     }
 
     /**
@@ -269,8 +269,8 @@ public class LoggingChangeServiceImpl implements LoggingChangeService {
      */
     private LoggingChangeResult confirmed(final LoggingChange change, final List<LoggingChangeNote> notes) {
         final Confirmation confirmation = DbConnectionFactory.inTransaction()
-                ? collector.current(change.id(), change.version())
-                : collector.collect(change.id(), change.version());
+                ? collector.current(change)
+                : collector.collect(change);
         return ImmutableLoggingChangeResult.builder().change(change).confirmation(confirmation).notes(notes).build();
     }
 

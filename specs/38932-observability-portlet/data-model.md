@@ -385,8 +385,9 @@ contract; the table below is the complete mapping.
 | `timeMillis` (`LogEntry`) | `timestamp` | `LogEntryView` |
 
 Confirmation states per node: CONFIRMED, NOT_CONFIRMED (no confirmation within the wait), FAILED (the node reported an
-error applying the snapshot) and HEARTBEAT_STALE (alive but stale, not expected to confirm and not counted in
-`requested`).
+error applying the snapshot) HEARTBEAT_STALE (alive but stale, not expected to confirm and not counted in
+`requested`) and RESTARTED (the node started after a change that lasts until restart was made, so the change ended
+there by design; not expected to confirm and not counted in `requested`).
 
 ## 4. Configuration properties
 

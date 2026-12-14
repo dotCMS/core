@@ -16,7 +16,12 @@ public interface NodeConfirmation {
         /** The node reported an error applying the change. */
         FAILED,
         /** Alive but its heartbeat is stale: not expected to confirm and not counted. */
-        HEARTBEAT_STALE
+        HEARTBEAT_STALE,
+        /**
+         * The change lasts until restart and the node started after it was made, so the node skipped it by design:
+         * the change had already ended there. Not expected to confirm and not counted.
+         */
+        RESTARTED
     }
 
     String serverId();
