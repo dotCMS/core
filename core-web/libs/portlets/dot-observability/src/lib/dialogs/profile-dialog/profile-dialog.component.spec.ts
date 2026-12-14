@@ -5,6 +5,7 @@ import { Component, signal } from '@angular/core';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 
 import { DotMessageService } from '@dotcms/data-access';
+import { ComponentStatus } from '@dotcms/dotcms-models';
 import { LoginService } from '@dotcms/dotcms-js';
 
 import { DotObservabilityProfileDialogComponent } from './profile-dialog.component';
@@ -125,6 +126,28 @@ describe('DotObservabilityProfileDialogComponent', () => {
             expect(dialog()).toExist();
             expect(store.loadProfiles).toHaveBeenCalled();
             expect(store.clearLoggingResult).toHaveBeenCalled();
+        });
+    });
+
+    describe('profiles that cannot be loaded', () => {
+        it('should say so, not show an empty list, when the profiles fail to load', () => {
+            setUp();
+            store.loggingProfiles.set([]);
+            store.loggingProfilesStatus.set(ComponentStatus.ERROR);
+
+            open();
+
+            expect(spectator.query(byTestId('profile-dialog-profiles-error'), { root: true })).toHaveText(
+                'Log profiles could not be loaded.'
+            );
+        });
+
+        it('should not show the message when the profiles loaded', () => {
+            setUp();
+
+            open();
+
+            expect(spectator.query(byTestId('profile-dialog-profiles-error'), { root: true })).not.toExist();
         });
     });
 
