@@ -133,12 +133,6 @@ interface ToolbarAnimationState {
 }
 
 /**
- * What the toolbar knows about the one content type the filter names (#38089, FR-009): still
- * asking, or the type's name and whether the user may create content of it. `null` when the
- * filter names none or several types, or when the question failed: the button is then the New
- * button, as today (FR-010).
- */
-/**
  * What the New menu knows about the base types the user has content types of (#38089, FR-012):
  * not asked (every base type, as before), asking, or the answer.
  */
@@ -147,6 +141,12 @@ type DotAvailableBaseTypes =
     | { status: 'loading' }
     | { status: 'ready'; baseTypes: string[] };
 
+/**
+ * What the toolbar knows about the one content type the filter names (#38089, FR-009): still
+ * asking, or the type's name and whether the user may create content of it. `null` when the
+ * filter names none or several types, or when the question failed: the button is then the New
+ * button, as today (FR-010).
+ */
 type DotCreateTypeState =
     | { status: 'loading' }
     | { status: 'ready'; variable: string; name: string; canCreate: boolean }
