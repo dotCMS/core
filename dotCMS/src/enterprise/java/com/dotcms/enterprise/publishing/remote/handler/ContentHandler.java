@@ -402,6 +402,67 @@ public class ContentHandler implements IHandler {
 		WORKFLOW_FIRED.remove(bundleId);
 	}
 
+	/**
+	 * A default action that saves content (the System Workflow's does) leaves the receiver pointing
+	 * at a version of its own. When that version holds the same field values as the bundled one, the
+	 * bundle's working and live inodes are put back, so the receiver mirrors the sender's again and
+	 * the next delivery compares like with like. When an actionlet changed the content (for example
+	 * generated tags or descriptions) the receiver keeps the version the workflow saved, since
+	 * pointing back at the bundled one would drop those changes; that item is then not recognized as
+	 * already delivered, and the action runs again on a redelivery.
+	 *
+	 * @param info    the version info in the bundle
+	 * @param content the receiver's content that was just published
+	 * @throws DotDataException     an error occurred when interacting with the database
+	 * @throws DotSecurityException the system user cannot read a version
+	 */
+	private void restoreBundledInodes(final ContentletVersionInfo info, final Contentlet content)
+			throws DotDataException, DotSecurityException {
+		final Optional<ContentletVersionInfo> received = this.versionableAPI.getContentletVersionInfo(
+				content.getIdentifier(), content.getLanguageId(), content.getVariantId());
+		if (received.isEmpty() || !InodeUtils.isSet(received.get().getLiveInode())
+				|| received.get().getLiveInode().equals(info.getLiveInode())) {
+			return;
+		}
+		final User user = APILocator.systemUser();
+		final Contentlet saved = this.contentletAPI.find(received.get().getLiveInode(), user, false);
+		final Contentlet bundled = this.contentletAPI.find(info.getLiveInode(), user, false);
+		if (this.hasSameFieldValues(saved, bundled)) {
+			this.versionableAPI.saveContentletVersionInfo(info);
+		} else {
+			Logger.debug(this, () -> "The workflow changed the content " + content.getIdentifier()
+					+ ", so the receiver keeps the version it saved");
+		}
+	}
+
+	/**
+	 * Tells whether two versions hold the same value in every stored field of their content type.
+	 * Binary fields are compared by file name and size, because each version keeps its own copy.
+	 */
+	private boolean hasSameFieldValues(final Contentlet a, final Contentlet b) {
+		for (final com.dotcms.contenttype.model.field.Field field : a.getContentType().fields()) {
+			if (com.dotcms.contenttype.model.field.DataTypes.SYSTEM == field.dataType()) {
+				continue;
+			}
+			final String var = field.variable();
+			final boolean same;
+			if (field instanceof BinaryField) {
+				same = Objects.equals(binarySignatureOf(a, var), binarySignatureOf(b, var));
+			} else {
+				same = Objects.equals(String.valueOf(a.getMap().get(var)), String.valueOf(b.getMap().get(var)));
+			}
+			if (!same) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static String binarySignatureOf(final Contentlet content, final String var) {
+		final File binary = Try.of(() -> content.getBinary(var)).getOrNull();
+		return null == binary ? null : binary.getName() + ":" + binary.length();
+	}
+
 	private String versionKeyOf(final String identifier, final long languageId, final String variantId) {
 		return identifier + "_" + languageId + "_" + variantId;
 	}
@@ -860,11 +921,8 @@ public class ContentHandler implements IHandler {
 	                            : contentletAPI.findContentletByIdentifier(content.getIdentifier(), false, content.getLanguageId(), systemUser, false);
 						content.setProperty(Contentlet.DISABLE_WORKFLOW, true);
 	                    withDefaultWorkflow(content, SystemAction.PUBLISH, c -> contentletAPI.publish(c, systemUser, false));
-						if (this.useDefaultWorkflow) {
-							// a default action that saves content (the System Workflow's does) leaves the receiver
-							// pointing at a version of its own; the bundle's inodes are put back so the receiver
-							// mirrors the sender's again and the next delivery compares like with like
-							APILocator.getVersionableAPI().saveContentletVersionInfo(info);
+						if (this.useDefaultWorkflow && !updateExisting) {
+							this.restoreBundledInodes(info, content);
 						}
 						Logger.debug(this, () -> "Content published: " + contentId
 								+ ", inode: " + contentInode + ", language: " + languageId);

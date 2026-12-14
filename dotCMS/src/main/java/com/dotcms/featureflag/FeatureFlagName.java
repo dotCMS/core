@@ -300,7 +300,9 @@ public interface FeatureFlagName {
      * stored on the receiver; once the action has run, the receiver points at the sender's inodes
      * again, so a delivery is compared with what the sender sent. Delivering the same state again
      * fires nothing, and neither does a newer draft over an unchanged live version; a new live
-     * version, even one the receiver stored earlier as a draft, runs the actionlets again.
+     * version, even one the receiver stored earlier as a draft, runs the actionlets again. When an
+     * actionlet changes the content (for example generated tags), the receiver keeps the version
+     * the workflow saved, so a redelivery of that item runs the actionlets again.
      *
      * @see com.dotcms.enterprise.publishing.remote.handler.ContentHandler
      */

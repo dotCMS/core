@@ -1048,6 +1048,63 @@ public class ContentHandlerTest {
 
     /**
      * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on and the content type's default Publish action sets a field,
+     * saves the content and publishes it, as an actionlet that generates tags or descriptions does.
+     * Expected Result: The item is live on the version the workflow saved, with the field the
+     * actionlet set: the receiver must not point back at the bundled version and lose it.
+     */
+    @Test
+    public void TEST_FLAG_ON_KEEPS_THE_VERSION_SAVED_BY_AN_ACTIONLET_THAT_CHANGES_THE_CONTENT()
+            throws Exception {
+        final String generated = "generated-" + UUIDGenerator.shorty();
+        final WorkflowScheme scheme = new WorkflowDataGen().name("recv-" + UUIDGenerator.shorty()).nextPersisted();
+        final WorkflowStep draft = new WorkflowStepDataGen(scheme.getId()).name("Draft").order(0).nextPersisted();
+        final WorkflowStep live = new WorkflowStepDataGen(scheme.getId()).name("Live").order(1).nextPersisted();
+        final WorkflowAction publish = new WorkflowActionDataGen(scheme.getId(), draft.getId())
+                .name("Publish").nextStep(live.getId())
+                .showOn(EnumSet.allOf(WorkflowState.class)).nextPersisted();
+        final WorkflowActionClass setValue = new WorkflowActionClassDataGen(publish.getId())
+                .actionClass(com.dotmarketing.portlets.workflows.actionlet.SetValueActionlet.class)
+                .order(0).nextPersisted();
+        final WorkflowActionClassParameter field = new WorkflowActionClassParameter();
+        field.setActionClassId(setValue.getId());
+        field.setKey("field");
+        field.setValue("title");
+        final WorkflowActionClassParameter value = new WorkflowActionClassParameter();
+        value.setActionClassId(setValue.getId());
+        value.setKey("value");
+        value.setValue(generated);
+        APILocator.getWorkflowAPI().saveWorkflowActionClassParameters(List.of(field, value),
+                APILocator.systemUser());
+        new WorkflowActionClassDataGen(publish.getId())
+                .actionClass(com.dotmarketing.portlets.workflows.actionlet.SaveContentActionlet.class)
+                .order(1).nextPersisted();
+        new WorkflowActionClassDataGen(publish.getId()).actionClass(PublishContentActionlet.class)
+                .order(2).nextPersisted();
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .workflowId(scheme.getId()).nextPersisted();
+        try {
+            APILocator.getWorkflowAPI().saveSchemeIdsForContentType(contentType, Set.of(scheme.getId()));
+            APILocator.getWorkflowAPI().mapSystemActionToWorkflowActionForContentType(
+                    WorkflowAPI.SystemAction.PUBLISH, publish, contentType);
+            final Contentlet item = persistedDraft(contentType);
+
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+
+            assertTrue("The item must be live", isLive(item));
+            final Contentlet liveVersion = APILocator.getContentletAPI().find(
+                    versionInfoOf(item).getLiveInode(), APILocator.systemUser(), false);
+            assertEquals("The live version must carry what the actionlet set", generated,
+                    liveVersion.getStringProperty("title"));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+            WorkflowDataGen.remove(scheme);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
      * Given scenario: The flag is on and the sender pushes the removal of an item that deletes it
      * on the receiver (not an archive).
      * Expected Result: The item is destroyed exactly as without the flag, with no error.
