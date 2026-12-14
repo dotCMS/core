@@ -11,6 +11,7 @@ import com.dotcms.contenttype.model.type.ContentTypeBuilder;
 import com.dotcms.contenttype.transform.contenttype.StructureTransformer;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.TestUserUtils;
+import com.dotcms.datagen.UserDataGen;
 import com.dotcms.publisher.bundle.bean.Bundle;
 import com.dotcms.publisher.business.DotPublisherException;
 import com.dotcms.publisher.business.PublishQueueElement;
@@ -36,12 +37,14 @@ import com.dotmarketing.portlets.workflows.business.BaseWorkflowIntegrationTest;
 import com.dotmarketing.portlets.workflows.business.WorkflowAPI;
 import com.dotmarketing.portlets.workflows.model.MultiSelectionWorkflowActionletParameter;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
+import com.dotmarketing.portlets.workflows.model.WorkflowActionClassParameter;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionletParameter;
 import com.dotmarketing.portlets.workflows.model.WorkflowProcessor;
 import com.liferay.portal.model.User;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.mockito.Mockito;
 
 import java.util.*;
 
@@ -257,5 +260,78 @@ public class PushNowActionletTest extends BaseWorkflowIntegrationTest {
 
     }
 
+    /**
+     * Runs the Push Now actionlet directly, as the given user, against one environment.
+     */
+    private static void runPushNow(final Contentlet contentlet, final User user, final String environmentName,
+            final String filterKey, final Boolean skipUserEnvironmentCheck) {
+        final Map<String, WorkflowActionClassParameter> params = new HashMap<>();
+        params.put("environment", actionletParam("environment", environmentName));
+        params.put("filterKey", actionletParam("filterKey", filterKey));
+        params.put("pushRemove", actionletParam("pushRemove", Boolean.toString(false)));
+        if (null != skipUserEnvironmentCheck) {
+            params.put("skipUserEnvironmentCheck",
+                    actionletParam("skipUserEnvironmentCheck", skipUserEnvironmentCheck.toString()));
+        }
+        final WorkflowProcessor processor = Mockito.mock(WorkflowProcessor.class);
+        Mockito.when(processor.getContentlet()).thenReturn(contentlet);
+        Mockito.when(processor.getUser()).thenReturn(user);
+        new PushNowActionlet().executeAction(processor, params);
+    }
+
+    private static WorkflowActionClassParameter actionletParam(final String key, final String value) {
+        final WorkflowActionClassParameter param = new WorkflowActionClassParameter();
+        param.setKey(key);
+        param.setValue(value);
+        return param;
+    }
+
+    /**
+     * Method to test: {@link PushNowActionlet#executeAction(WorkflowProcessor, Map)}
+     * Given scenario: a user that is not allowed to push to the environment fires the actionlet, first with no
+     * value for the "skip the user's environment permission check" parameter (an action saved before the parameter
+     * existed) and then with it set to false.
+     * Expected result: nothing is pushed and no bundle without environments is saved.
+     */
+    @Test
+    public void test_PushNowActionlet_userWithoutEnvironmentPermission_noBundleIsSaved() throws Exception {
+        createTestContentType();
+        final String filterKey = "testFilterKey.yml" + System.currentTimeMillis();
+        createFilterDescriptor(filterKey, false);
+        final Environment environment = createEnvironment("TestEnvironment_" + System.currentTimeMillis());
+        final Contentlet contentlet = new ContentletDataGen(type.id()).nextPersisted();
+        final User limitedUser = new UserDataGen().nextPersisted();
+
+        runPushNow(contentlet, limitedUser, environment.getName(), filterKey, null);
+        runPushNow(contentlet, limitedUser, environment.getName(), filterKey, false);
+
+        Assert.assertTrue(FactoryLocator.getBundleFactory()
+                .findSentBundles(limitedUser.getUserId(), 10, 0).isEmpty());
+    }
+
+    /**
+     * Method to test: {@link PushNowActionlet#executeAction(WorkflowProcessor, Map)}
+     * Given scenario: a user that is not allowed to push to the environment fires the actionlet with the "skip the
+     * user's environment permission check" parameter set to true.
+     * Expected result: a bundle is saved for the environment set in the actionlet.
+     */
+    @Test
+    public void test_PushNowActionlet_skipUserEnvironmentCheck_bundleGoesToTheEnvironment() throws Exception {
+        createTestContentType();
+        final String filterKey = "testFilterKey.yml" + System.currentTimeMillis();
+        createFilterDescriptor(filterKey, false);
+        final Environment environment = createEnvironment("TestEnvironment_" + System.currentTimeMillis());
+        final Contentlet contentlet = new ContentletDataGen(type.id()).nextPersisted();
+        final User limitedUser = new UserDataGen().nextPersisted();
+
+        runPushNow(contentlet, limitedUser, environment.getName(), filterKey, true);
+
+        final List<Bundle> bundles = FactoryLocator.getBundleFactory()
+                .findSentBundles(limitedUser.getUserId(), 10, 0);
+        Assert.assertEquals(1, bundles.size());
+        Assert.assertEquals(filterKey, bundles.get(0).getFilterKey());
+        Assert.assertTrue(APILocator.getEnvironmentAPI().findEnvironmentsByBundleId(bundles.get(0).getId())
+                .stream().anyMatch(env -> env.getId().equals(environment.getId())));
+    }
 
 }

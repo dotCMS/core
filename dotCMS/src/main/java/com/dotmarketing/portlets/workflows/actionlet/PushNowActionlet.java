@@ -39,6 +39,10 @@ import java.util.Map;
  *     Contentlet.</li>
  *     <li><b>Filter Key (String):</b> Type in the filter key of one of the Push Publishing filters (the filter key is the name
  *     of the file). Defaults to the filter set as default.</li>
+ *     <li><b>Skip the user's environment permission check (boolean):</b> When {@code false} (the default), the bundle
+ *     is only sent to the Environments that the user firing the action is allowed to push to. When {@code true}, the
+ *     bundle is sent to every Environment listed in the actionlet, and the "Who can use" setting of the Workflow
+ *     Action is what decides who may push.</li>
  * </ol>
  * It's worth noting that, as its name implies, this Workflow Actionlet <b>allows users to {@code Push} content ONLY,
  * and NOT to {@code Remove} or {@code Push Remove}.</b>
@@ -58,6 +62,7 @@ public class PushNowActionlet extends WorkFlowActionlet {
     private static final String PARAM_ENVIRONMENT = "environment";
     private static final String PARAM_FILTER_KEY = "filterKey";
     private static final String PARAM_PUSH_REMOVE = "pushRemove";
+    private static final String PARAM_SKIP_USER_ENV_CHECK = "skipUserEnvironmentCheck";
     private final PublisherAPI publisherAPI = PublisherAPI.getInstance();
     private final EnvironmentAPI environmentAPI = APILocator.getEnvironmentAPI();
     private final BundleAPI bundleAPI = APILocator.getBundleAPI();
@@ -85,7 +90,17 @@ public class PushNowActionlet extends WorkFlowActionlet {
                                 new MultiKeyValue(Boolean.toString(true), Boolean.toString(true)))
                 )
         );
-        
+
+        params.add(new MultiSelectionWorkflowActionletParameter(PARAM_SKIP_USER_ENV_CHECK,
+                        Try.of(() -> LanguageUtil.get("pushNowActionlet.skipUserEnvironmentCheck.name"))
+                                .getOrElse("Skip the user's environment permission check"),
+                        Boolean.toString(false), false,
+                        () -> ImmutableList.of(
+                                new MultiKeyValue(Boolean.toString(false), Boolean.toString(false)),
+                                new MultiKeyValue(Boolean.toString(true), Boolean.toString(true)))
+                )
+        );
+
         return params;
     }
 
@@ -107,6 +122,8 @@ public class PushNowActionlet extends WorkFlowActionlet {
         final User user = processor.getUser();
         final String environments = params.get(PARAM_ENVIRONMENT).getValue();
         final boolean pushRemove = Try.of(()->Boolean.parseBoolean(params.get(PARAM_PUSH_REMOVE).getValue())).getOrElse(false);
+        // Action classes saved before this parameter existed have no value for it: they keep the user check
+        final boolean skipUserEnvCheck = Try.of(()->Boolean.parseBoolean(params.get(PARAM_SKIP_USER_ENV_CHECK).getValue())).getOrElse(false);
         
         
         
@@ -131,30 +148,16 @@ public class PushNowActionlet extends WorkFlowActionlet {
             if (envsToSendTo.isEmpty()) {
                 throw new WorkflowActionFailureException("There are no environments to send the bundle.");
             }
-            // make sure the user has permissions to push
-            final boolean isAdmin = this.userAPI.isCMSAdmin(user);
-            final List<Role> roleList = this.roleAPI.loadRolesForUser(user.getUserId(),true);
-            final List<Environment> permissionedEnv = new ArrayList<>();
-            if (isAdmin) {
-                final List<Environment> environmentList = this.environmentAPI.findEnvironmentsWithServers();
-                for (final Environment environment : environmentList) {
-                    permissionedEnv.add(environment);
-                }
-            } else {
-                for (final Role role : roleList){
-                    try {
-                        permissionedEnv.addAll(this.environmentAPI.findEnvironmentsByRole(role.getId()));
-                    } catch (final Exception e) {
-                        Logger.warn(this, String.format("An error occurred when verifying Role '%s' [%s]: %s", role
-                                .getName(), role.getId(), e.getMessage()));
-                    }
-                }
-            }
-            final List<Environment> finalEnvs = new ArrayList<>();
-            for (final Environment environment : envsToSendTo) {
-                if (permissionedEnv.contains(environment)) {
-                    finalEnvs.add(environment);
-                }
+            // make sure the user has permissions to push, unless the actionlet is set to skip that check
+            final List<Environment> finalEnvs = skipUserEnvCheck
+                    ? envsToSendTo
+                    : this.filterByUserPermission(envsToSendTo, user);
+            if (finalEnvs.isEmpty()) {
+                // Saving a bundle with no Environments would leave it in the queue forever
+                Logger.warn(this, String.format("User '%s' is not allowed to push to any of the Environments [%s]. " +
+                        "Contentlet with ID '%s' was not pushed.", user.getUserId(), environments,
+                        contentlet.getIdentifier()));
+                return;
             }
             // Push Publish now
             final Date nowDate = new Date();
@@ -189,6 +192,43 @@ public class PushNowActionlet extends WorkFlowActionlet {
             Logger.debug(this, errorMsg);
             throw new WorkflowActionFailureException(errorMsg, e);
         }
+    }
+
+    /**
+     * Keeps only the Environments that the given user is allowed to push to: all of them that have servers for a CMS
+     * Administrator, and the ones permissioned to any of the user's Roles otherwise.
+     *
+     * @param envsToSendTo The Environments set in the actionlet.
+     * @param user         The user firing the Workflow Action.
+     *
+     * @return The Environments the user can push to.
+     *
+     * @throws DotDataException An error occurred when reading the user's Roles or the Environments.
+     */
+    private List<Environment> filterByUserPermission(final List<Environment> envsToSendTo, final User user)
+            throws DotDataException {
+        final boolean isAdmin = this.userAPI.isCMSAdmin(user);
+        final List<Environment> permissionedEnv = new ArrayList<>();
+        if (isAdmin) {
+            permissionedEnv.addAll(this.environmentAPI.findEnvironmentsWithServers());
+        } else {
+            final List<Role> roleList = this.roleAPI.loadRolesForUser(user.getUserId(), true);
+            for (final Role role : roleList) {
+                try {
+                    permissionedEnv.addAll(this.environmentAPI.findEnvironmentsByRole(role.getId()));
+                } catch (final Exception e) {
+                    Logger.warn(this, String.format("An error occurred when verifying Role '%s' [%s]: %s", role
+                            .getName(), role.getId(), e.getMessage()));
+                }
+            }
+        }
+        final List<Environment> finalEnvs = new ArrayList<>();
+        for (final Environment environment : envsToSendTo) {
+            if (permissionedEnv.contains(environment)) {
+                finalEnvs.add(environment);
+            }
+        }
+        return finalEnvs;
     }
 
 }
