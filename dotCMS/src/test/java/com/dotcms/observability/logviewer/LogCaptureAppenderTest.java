@@ -101,6 +101,24 @@ public class LogCaptureAppenderTest {
     }
 
     /**
+     * Given capture already attached,
+     * When {@code attach()} is called again, as the start-up scheduler does after the web application listener,
+     * Then an entry is still held exactly once and the time capturing began does not move.
+     */
+    @Test
+    public void attach_calledAgain_isHarmless() {
+        final Long since = capture.capturingSince();
+
+        capture.attach();
+
+        context.getLogger("x.y").info("attach-twice-root");
+        context.getLogger("b.nonadditive").info("attach-twice-nonadditive");
+        assertEquals(1, heldWithMessage("attach-twice-root"));
+        assertEquals(1, heldWithMessage("attach-twice-nonadditive"));
+        assertEquals(since, capture.capturingSince());
+    }
+
+    /**
      * Given capture attached,
      * When the configuration is replaced by one with a new non-additive logger,
      * Then entries from the root and from the new non-additive logger are held, without any further call.
