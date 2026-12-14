@@ -7,8 +7,10 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 
+import com.dotcms.config.SystemTableConfigSource;
 import com.dotcms.featureflag.FeatureFlagName;
 import com.dotmarketing.util.Config;
+import java.lang.reflect.Field;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -26,13 +28,20 @@ public class ObservabilityFeatureTest {
     @Before
     public void setUp() {
         ObservabilityFeature.setEnabledForTesting(null);
-        config = mockStatic(Config.class);
     }
 
     @After
     public void tearDown() {
-        config.close();
+        if (config != null) {
+            config.close();
+            config = null;
+        }
         ObservabilityFeature.setEnabledForTesting(null);
+    }
+
+    /** Replaces {@code Config} with a static mock for the tests that script what it answers. */
+    private void mockConfig() {
+        config = mockStatic(Config.class);
     }
 
     /**
@@ -41,6 +50,7 @@ public class ObservabilityFeatureTest {
      */
     @Test
     public void testIsEnabled_WhenPropertyIsNotSet_ShouldBeOff() {
+        mockConfig();
         config.when(() -> Config.getBooleanProperty(anyString(), anyBoolean()))
                 .thenAnswer(invocation -> invocation.getArgument(1));
 
@@ -55,6 +65,7 @@ public class ObservabilityFeatureTest {
      */
     @Test
     public void testIsEnabled_WhenPropertyIsTrue_ShouldBeOn() {
+        mockConfig();
         config.when(() -> Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false))
                 .thenReturn(true);
 
@@ -67,6 +78,7 @@ public class ObservabilityFeatureTest {
      */
     @Test
     public void testIsEnabled_WhenPropertyChangesLater_ShouldKeepTheFirstAnswer() {
+        mockConfig();
         config.when(() -> Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false))
                 .thenReturn(false, true);
 
@@ -83,6 +95,7 @@ public class ObservabilityFeatureTest {
      */
     @Test
     public void testSetEnabledForTesting_ShouldOverrideUntilCleared() {
+        mockConfig();
         config.when(() -> Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false))
                 .thenReturn(false);
 
@@ -94,5 +107,26 @@ public class ObservabilityFeatureTest {
         assertFalse(ObservabilityFeature.isEnabled());
         config.verify(() -> Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false),
                 Mockito.times(1));
+    }
+
+    /**
+     * Given Scenario: the real {@code Config}, whose system-table source holds {@code true} for the flag, and
+     * nothing in the environment or properties file turns it on.
+     * Expected Result: the feature is off, because the flag is read only from the environment and the properties
+     * file, so a value kept in the system table has no effect.
+     */
+    @Test
+    public void testIsEnabled_WhenOnlyTheSystemTableHoldsTrue_ShouldStayOff() throws Exception {
+        final Field source = Config.class.getDeclaredField("systemTableConfigSource");
+        source.setAccessible(true);
+        final Object original = source.get(null);
+        final SystemTableConfigSource systemTable = Mockito.mock(SystemTableConfigSource.class);
+        Mockito.when(systemTable.getValue(Mockito.anyString())).thenReturn("true");
+        source.set(null, systemTable);
+        try {
+            assertFalse(ObservabilityFeature.isEnabled());
+        } finally {
+            source.set(null, original);
+        }
     }
 }
