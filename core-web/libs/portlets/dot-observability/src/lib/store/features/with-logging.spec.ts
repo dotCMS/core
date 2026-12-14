@@ -1131,6 +1131,143 @@ describe('withLogging', () => {
         });
     });
 
+    describe('undo beside the dialogs', () => {
+        const timed = createLevelChange({
+            confirmation: createConfirmation({ changeId: 'c-lvl1' })
+        });
+
+        it('should leave the dialogs’ refusal and result alone when an undo is refused', () => {
+            setUp({
+                getActiveChanges: firstReadOnly(),
+                setLevel: vi
+                    .fn()
+                    .mockReturnValueOnce(of(timed))
+                    .mockReturnValue(throwError(() => refusal(400, 'PROTECTED_LOGGER'))),
+                turnOffChange: vi
+                    .fn()
+                    .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+            store.setLevel({ name: 'com.dotcms.security', level: 'DEBUG', durationMinutes: 15 });
+
+            store.undoLevel('c-lvl1');
+
+            expect(store.loggingErrorKey()).toBe('observability.error.PROTECTED_LOGGER');
+            expect(store.levelNoticeErrorKey()).toBe('observability.logging.error.generic');
+        });
+
+        it('should not put the undo’s answer in the dialogs’ result', () => {
+            setUp({
+                getActiveChanges: firstReadOnly(),
+                setLevel: vi.fn().mockReturnValue(of(timed)),
+                turnOffChange: vi
+                    .fn()
+                    .mockReturnValue(of(createLevelChange({ state: 'TURNED_OFF' })))
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+            store.clearLoggingResult();
+
+            store.undoLevel('c-lvl1');
+
+            expect(store.loggingLastChange()).toBeNull();
+        });
+
+        it('should say which change’s undo waits, and not use the dialogs’ saving flag', () => {
+            const answer = new Subject<ObservabilityLoggingChange>();
+            setUp({
+                getActiveChanges: firstReadOnly(),
+                setLevel: vi.fn().mockReturnValue(of(timed)),
+                turnOffChange: vi.fn().mockReturnValue(answer)
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+
+            store.undoLevel('c-lvl1');
+
+            expect(store.levelUndoing()).toBe('c-lvl1');
+            expect(store.loggingSaving()).toBe(false);
+
+            answer.error(new HttpErrorResponse({ status: 500 }));
+
+            expect(store.levelUndoing()).toBeNull();
+        });
+    });
+
+    describe('recheck from the level notice', () => {
+        const partial = createLevelChange({
+            confirmation: createConfirmation({
+                changeId: 'c-lvl1',
+                confirmed: 1,
+                complete: false,
+                nodes: [
+                    createNodeConfirmation(),
+                    createNodeConfirmation({
+                        serverId: 'e5f6a7b8',
+                        name: 'dotcms-node-2',
+                        self: false,
+                        state: 'NOT_CONFIRMED',
+                        confirmedAt: null
+                    })
+                ]
+            })
+        });
+        const complete = createLevelChange({
+            confirmation: createConfirmation({ changeId: 'c-lvl1' })
+        });
+
+        it('should read the change again and update the notice with its confirmations', () => {
+            setUp({
+                getActiveChanges: firstReadOnly(),
+                setLevel: vi.fn().mockReturnValue(of(partial)),
+                getChange: vi.fn().mockReturnValue(of(complete))
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+
+            store.clearLoggingResult();
+
+            store.recheckLevelNotice('c-lvl1');
+
+            expect(service.getChange).toHaveBeenCalledWith('c-lvl1');
+            expect(store.levelNotice()).toEqual(complete);
+            expect(store.loggingLastChange()).toBeNull();
+        });
+
+        it('should say so in the notice when the recheck fails', () => {
+            setUp({
+                getActiveChanges: firstReadOnly(),
+                setLevel: vi.fn().mockReturnValue(of(partial)),
+                getChange: vi
+                    .fn()
+                    .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })))
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+
+            store.clearLoggingResult();
+
+            store.recheckLevelNotice('c-lvl1');
+
+            expect(store.levelNoticeErrorKey()).toBe('observability.logging.error.generic');
+            expect(store.loggingErrorKey()).toBeNull();
+            expect(store.levelNotice()).toEqual(partial);
+        });
+
+        it('should leave a newer notice alone when the answer is for an earlier change', () => {
+            const answer = new Subject<ObservabilityLoggingChange>();
+            const newer = createLevelChange({ changeId: 'c-lvl2' });
+            setUp({
+                getActiveChanges: firstReadOnly(),
+                setLevel: vi.fn().mockReturnValueOnce(of(partial)).mockReturnValue(of(newer)),
+                getChange: vi.fn().mockReturnValue(answer)
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+            store.recheckLevelNotice('c-lvl1');
+            store.setLevel({ name: 'com.dotcms.rendering', level: 'WARN', durationMinutes: null });
+
+            answer.next(complete);
+
+            expect(store.levelNotice()).toEqual(newer);
+        });
+    });
+
     describe('other logging changes', () => {
         it('should search the loggers again after a profile is turned on, extended or turned off', () => {
             setUp({

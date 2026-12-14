@@ -55,6 +55,7 @@ export function createObservabilityStoreMock() {
         loggersAnswers: signal(0),
         levelNotice: signal<ObservabilityLoggingChange | null>(null),
         levelNoticeErrorKey: signal<string | null>(null),
+        levelUndoing: signal<string | null>(null),
         history: signal<ObservabilityChangeRecordEntry[]>([]),
         historyStatus: signal<string>(ComponentStatus.INIT),
         historyPage: signal(1),
@@ -75,6 +76,7 @@ export function createObservabilityStoreMock() {
         searchLoggers: vi.fn(),
         setLevel: vi.fn(),
         undoLevel: vi.fn(),
+        recheckLevelNotice: vi.fn(),
         dismissLevelNotice: vi.fn(),
         loadHistory: vi.fn()
     };

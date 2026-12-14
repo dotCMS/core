@@ -370,6 +370,34 @@ describe('DotObservabilityLoggerTableComponent', () => {
             expect(document.activeElement).toBe(spectator.query(byTestId('logger-table-next')));
         });
 
+        it('should keep the pager on a page past the last when the total shrank', () => {
+            setLoadedLoggers(store, [], { total: 60, page: 4 });
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('logger-table-page'))).toHaveText('Page 4 of 4');
+            expect(spectator.query(byTestId('logger-table-next'))).toBeDisabled();
+        });
+
+        it('should go back to the last page that has loggers from an empty page', () => {
+            setLoadedLoggers(store, [], { total: 60, page: 4 });
+            spectator.detectChanges();
+            store.searchLoggers.mockClear();
+
+            spectator.click(byTestId('logger-table-previous'));
+
+            expect(store.searchLoggers).toHaveBeenCalledWith({ filter: '', page: 2 });
+        });
+
+        it('should keep the pager when nothing is left and a later page is shown', () => {
+            setLoadedLoggers(store, [], { total: 0, page: 2 });
+            spectator.detectChanges();
+            store.searchLoggers.mockClear();
+
+            spectator.click(byTestId('logger-table-previous'));
+
+            expect(store.searchLoggers).toHaveBeenCalledWith({ filter: '', page: 1 });
+        });
+
         it('should not page a single page of loggers', () => {
             setLoadedLoggers(store, [createLoggerState()]);
             spectator.detectChanges();
@@ -649,10 +677,56 @@ describe('DotObservabilityLoggerTableComponent', () => {
 
         it('should not offer Undo twice while the undo is saved', () => {
             store.levelNotice.set(timed);
-            store.loggingSaving.set(true);
+            store.levelUndoing.set('c-lvl1');
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('level-notice-undo'))).toBeDisabled();
+        });
+
+        describe('confirmations', () => {
+            const partial = createLevelChange({
+                confirmation: createConfirmation({
+                    changeId: 'c-lvl1',
+                    confirmed: 1,
+                    complete: false,
+                    nodes: [
+                        createNodeConfirmation(),
+                        createNodeConfirmation({
+                            serverId: 'e5f6a7b8',
+                            name: 'dotcms-node-2',
+                            self: false,
+                            state: 'NOT_CONFIRMED',
+                            confirmedAt: null
+                        })
+                    ]
+                })
+            });
+
+            it('should offer to check the confirmations again when some nodes have not confirmed', () => {
+                store.levelNotice.set(partial);
+                spectator.detectChanges();
+
+                const button = spectator.query(byTestId('level-notice-recheck'));
+                expect(button).toHaveText('Check confirmations again');
+
+                spectator.click(button as HTMLElement);
+
+                expect(store.recheckLevelNotice).toHaveBeenCalledWith('c-lvl1');
+            });
+
+            it('should offer it after an undo that not every node has confirmed', () => {
+                store.levelNotice.set({ ...partial, state: 'TURNED_OFF' });
+                spectator.detectChanges();
+
+                expect(spectator.query(byTestId('level-notice-recheck'))).toExist();
+            });
+
+            it('should not offer it when every node has confirmed', () => {
+                store.levelNotice.set(timed);
+                spectator.detectChanges();
+
+                expect(spectator.query(byTestId('level-notice-recheck'))).not.toExist();
+            });
         });
 
         it('should stay on screen with no timer', () => {
