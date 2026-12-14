@@ -15,12 +15,21 @@ import {
     ObservabilityLoggerState,
     ObservabilityLoggingChange,
     ObservabilityLogProfile,
-    ObservabilityPage
+    ObservabilityPage,
+    OBSERVABILITY_ROOT_LOGGER
 } from '../models/observability.models';
 
 const HEALTH_URL = '/api/v1/observability/health';
 const AUDIT_URL = '/api/v1/observability/audit';
 const LOGGING_URL = '/api/v1/observability/logging';
+/** The server lists the root logger under the empty name; the portlet and the write API call it ROOT. */
+const rootName = (name: string): string => name || OBSERVABILITY_ROOT_LOGGER;
+
+/** A change with the root logger named ROOT. */
+function namedRoot<T extends { names: string[] }>(change: T): T {
+    return { ...change, names: change.names.map(rootName) };
+}
+
 /** The page size of the logger search and the record of changes. */
 export const OBSERVABILITY_PAGE_SIZE = 50;
 
@@ -76,7 +85,7 @@ export class DotObservabilityService {
             >(`${LOGGING_URL}/changes/active`)
             .pipe(
                 map((response) => ({
-                    changes: response.entity,
+                    changes: response.entity.map(namedRoot),
                     generatedAt: response.generatedAt ?? null
                 }))
             );
@@ -93,14 +102,14 @@ export class DotObservabilityService {
                 profileId,
                 durationMinutes
             })
-            .pipe(map((response) => response.entity));
+            .pipe(map((response) => namedRoot(response.entity)));
     }
 
     /** Reads one change, with its confirmations recomputed. */
     getChange(changeId: string): Observable<ObservabilityLoggingChange> {
         return this.#http
             .get<DotCMSResponse<ObservabilityLoggingChange>>(this.#changeUrl(changeId))
-            .pipe(map((response) => response.entity));
+            .pipe(map((response) => namedRoot(response.entity)));
     }
 
     /** Moves the end of an active change later by the given minutes. */
@@ -112,14 +121,14 @@ export class DotObservabilityService {
             .patch<DotCMSResponse<ObservabilityLoggingChange>>(this.#changeUrl(changeId), {
                 extendByMinutes
             })
-            .pipe(map((response) => response.entity));
+            .pipe(map((response) => namedRoot(response.entity)));
     }
 
     /** Turns an active change off for every node. */
     turnOffChange(changeId: string): Observable<ObservabilityLoggingChange> {
         return this.#http
             .delete<DotCMSResponse<ObservabilityLoggingChange>>(this.#changeUrl(changeId))
-            .pipe(map((response) => response.entity));
+            .pipe(map((response) => namedRoot(response.entity)));
     }
 
     /** Lists one page of the loggers whose name contains the filter; an empty filter lists all. */
@@ -131,7 +140,18 @@ export class DotObservabilityService {
             .get<PagedResponse<ObservabilityLoggerState>>(`${LOGGING_URL}/loggers`, {
                 params: { filter, page, per_page: OBSERVABILITY_PAGE_SIZE }
             })
-            .pipe(map(toPage));
+            .pipe(
+                map(toPage),
+                map((page) => ({
+                    ...page,
+                    items: page.items.map((logger) => ({
+                        ...logger,
+                        name: rootName(logger.name),
+                        inheritedFrom:
+                            logger.inheritedFrom === null ? null : rootName(logger.inheritedFrom)
+                    }))
+                }))
+            );
     }
 
     /**
@@ -150,7 +170,7 @@ export class DotObservabilityService {
 
         return this.#http
             .post<DotCMSResponse<ObservabilityLoggingChange>>(`${LOGGING_URL}/changes`, body)
-            .pipe(map((response) => response.entity));
+            .pipe(map((response) => namedRoot(response.entity)));
     }
 
     /** Reads one page of the record of changes of the last 30 days, newest first. */
@@ -159,7 +179,10 @@ export class DotObservabilityService {
             .get<PagedResponse<ObservabilityChangeRecordEntry>>(`${LOGGING_URL}/history`, {
                 params: { page, per_page: OBSERVABILITY_PAGE_SIZE }
             })
-            .pipe(map(toPage));
+            .pipe(
+                map(toPage),
+                map((page) => ({ ...page, items: page.items.map(namedRoot) }))
+            );
     }
 
     #changeUrl(changeId: string): string {
