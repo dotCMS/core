@@ -18,6 +18,7 @@ import com.dotcms.business.WrapInTransaction;
 import com.dotcms.content.elasticsearch.util.ESUtils;
 import com.dotcms.contenttype.exception.NotFoundInDbException;
 import com.dotcms.contenttype.model.field.BinaryField;
+import com.dotcms.contenttype.model.field.CategoryField;
 import com.dotcms.contenttype.model.field.TagField;
 import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotcms.contenttype.model.type.ContentType;
@@ -438,27 +439,35 @@ public class ContentHandler implements IHandler {
 
 	/**
 	 * Tells whether two versions hold the same value in every field of their content type. Binary
-	 * fields are compared by file name and size, because each version keeps its own copy, and tag
-	 * fields by the names of the tags linked to each version. Both report the {@code SYSTEM} data
-	 * type, as do fields kept in other tables (relationships, categories), which are not compared.
+	 * fields are compared by file name, size and bytes, because each version keeps its own copy;
+	 * tag fields by the names of the tags linked to each version; and category fields by the
+	 * categories each version is filed under. These fields report the {@code SYSTEM} data type, as
+	 * do relationships, which are kept in another table and are not compared.
 	 *
 	 * @param a one version
 	 * @param b the other version
 	 * @return {@code true} if no compared field differs
-	 * @throws DotDataException an error occurred when reading the tags
+	 * @throws DotDataException     an error occurred when reading the tags or categories
+	 * @throws DotSecurityException the system user cannot read the categories
 	 */
-	boolean hasSameFieldValues(final Contentlet a, final Contentlet b) throws DotDataException {
+	boolean hasSameFieldValues(final Contentlet a, final Contentlet b)
+			throws DotDataException, DotSecurityException {
 		for (final com.dotcms.contenttype.model.field.Field field : a.getContentType().fields()) {
 			final String var = field.variable();
 			final boolean same;
 			if (field instanceof BinaryField) {
-				same = Objects.equals(binarySignatureOf(a, var), binarySignatureOf(b, var));
+				same = this.hasSameBinary(a, b, var);
 			} else if (field instanceof TagField) {
 				same = this.tagNamesOf(a, var).equals(this.tagNamesOf(b, var));
+			} else if (field instanceof CategoryField) {
+				same = this.categoryIdsOf(a).equals(this.categoryIdsOf(b));
 			} else if (com.dotcms.contenttype.model.field.DataTypes.SYSTEM == field.dataType()) {
 				continue;
 			} else {
-				same = Objects.equals(String.valueOf(a.getMap().get(var)), String.valueOf(b.getMap().get(var)));
+				final Object valueA = a.getMap().get(var);
+				final Object valueB = b.getMap().get(var);
+				same = null == valueA || null == valueB ? valueA == valueB
+						: String.valueOf(valueA).equals(String.valueOf(valueB));
 			}
 			if (!same) {
 				return false;
@@ -467,14 +476,31 @@ public class ContentHandler implements IHandler {
 		return true;
 	}
 
+	private boolean hasSameBinary(final Contentlet a, final Contentlet b, final String var) {
+		final File fileA = Try.of(() -> a.getBinary(var)).getOrNull();
+		final File fileB = Try.of(() -> b.getBinary(var)).getOrNull();
+		if (null == fileA || null == fileB) {
+			return fileA == fileB;
+		}
+		if (!fileA.getName().equals(fileB.getName()) || fileA.length() != fileB.length()) {
+			return false;
+		}
+		try {
+			return org.apache.commons.io.FileUtils.contentEquals(fileA, fileB);
+		} catch (final IOException e) {
+			Logger.debug(this, () -> "Could not compare the binaries of " + a.getIdentifier() + ": " + e.getMessage());
+			return false;
+		}
+	}
+
+	private Set<String> categoryIdsOf(final Contentlet content) throws DotDataException, DotSecurityException {
+		return APILocator.getCategoryAPI().getParents(content, APILocator.systemUser(), false).stream()
+				.map(Category::getInode).collect(Collectors.toSet());
+	}
+
 	private Set<String> tagNamesOf(final Contentlet content, final String var) throws DotDataException {
 		return this.tagAPI.getTagsByInodeAndFieldVarName(content.getInode(), var).stream()
 				.map(Tag::getTagName).collect(Collectors.toSet());
-	}
-
-	private static String binarySignatureOf(final Contentlet content, final String var) {
-		final File binary = Try.of(() -> content.getBinary(var)).getOrNull();
-		return null == binary ? null : binary.getName() + ":" + binary.length();
 	}
 
 	private String versionKeyOf(final String identifier, final long languageId, final String variantId) {

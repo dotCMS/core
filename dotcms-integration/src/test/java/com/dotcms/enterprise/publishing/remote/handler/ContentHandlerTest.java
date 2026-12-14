@@ -16,6 +16,7 @@ import com.dotcms.contenttype.model.field.FieldBuilder;
 import com.dotcms.contenttype.model.field.TagField;
 import com.dotcms.contenttype.model.field.TextField;
 import com.dotcms.contenttype.model.type.ContentType;
+import com.dotcms.datagen.CategoryDataGen;
 import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FieldDataGen;
@@ -79,6 +80,7 @@ import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.cache.FieldsCache;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.common.model.ContentletSearch;
+import com.dotmarketing.portlets.categories.model.Category;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.tag.model.Tag;
 import com.dotmarketing.util.Config;
@@ -1150,6 +1152,83 @@ public class ContentHandlerTest {
             assertTrue("A version equals itself", handler.hasSameFieldValues(first, first));
             assertFalse("Different tags must make the versions differ",
                     handler.hasSameFieldValues(first, second));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#hasSameFieldValues(Contentlet, Contentlet)}
+     * Given scenario: Two versions whose binaries have the same file name and the same size but
+     * different bytes.
+     * Expected Result: They are reported as different.
+     */
+    @Test
+    public void TEST_FLAG_ON_VERSIONS_WITH_A_BINARY_OF_THE_SAME_NAME_AND_SIZE_BUT_OTHER_BYTES_DIFFER()
+            throws Exception {
+        final ContentType contentType = binaryContentType();
+        try {
+            final Contentlet first = persistedSource(contentType, "aaaa");
+            final Contentlet second = persistedSource(contentType, "bbbb");
+            first.setStringProperty("title", "same");
+            second.setStringProperty("title", "same");
+
+            assertFalse("Other bytes must make the versions differ",
+                    new ContentHandler(new PublisherConfig()).hasSameFieldValues(first, second));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#hasSameFieldValues(Contentlet, Contentlet)}
+     * Given scenario: Two versions that differ only in the category they are filed under.
+     * Expected Result: They are reported as different.
+     */
+    @Test
+    public void TEST_FLAG_ON_VERSIONS_WITH_DIFFERENT_CATEGORIES_HAVE_DIFFERENT_FIELD_VALUES() throws Exception {
+        final String key = "cat" + UUIDGenerator.shorty().replace("-", "");
+        final Category child1 = new CategoryDataGen().setCategoryName(key + "1").setKey(key + "1")
+                .setCategoryVelocityVarName(key + "1").next();
+        final Category child2 = new CategoryDataGen().setCategoryName(key + "2").setKey(key + "2")
+                .setCategoryVelocityVarName(key + "2").next();
+        final Category parent = new CategoryDataGen().setCategoryName(key).setKey(key)
+                .setCategoryVelocityVarName(key).children(child1, child2).nextPersisted();
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .addCategory(parent).nextPersisted();
+        try {
+            final Category saved1 = APILocator.getCategoryAPI().findByKey(key + "1", APILocator.systemUser(), false);
+            final Category saved2 = APILocator.getCategoryAPI().findByKey(key + "2", APILocator.systemUser(), false);
+            final Contentlet first = new ContentletDataGen(contentType).setProperty("title", "same")
+                    .addCategory(saved1).nextPersisted();
+            final Contentlet second = new ContentletDataGen(contentType).setProperty("title", "same")
+                    .addCategory(saved2).nextPersisted();
+            final ContentHandler handler = new ContentHandler(new PublisherConfig());
+
+            assertTrue("A version equals itself", handler.hasSameFieldValues(first, first));
+            assertFalse("Different categories must make the versions differ",
+                    handler.hasSameFieldValues(first, second));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+            CategoryDataGen.delete(parent, true);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#hasSameFieldValues(Contentlet, Contentlet)}
+     * Given scenario: One version has no value in a text field and the other holds the text "null".
+     * Expected Result: They are reported as different.
+     */
+    @Test
+    public void TEST_FLAG_ON_AN_EMPTY_FIELD_AND_THE_TEXT_NULL_HAVE_DIFFERENT_FIELD_VALUES() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet empty = new ContentletDataGen(contentType).nextPersisted();
+            final Contentlet text = new ContentletDataGen(contentType).setProperty("title", "null").nextPersisted();
+
+            assertFalse("A missing value and the text null must differ",
+                    new ContentHandler(new PublisherConfig()).hasSameFieldValues(empty, text));
         } finally {
             ContentTypeDataGen.remove(contentType);
         }
