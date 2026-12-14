@@ -9,6 +9,8 @@ import com.dotcms.rest.annotation.NoCache;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.util.Logger;
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.base.Supplier;
+import com.google.common.base.Suppliers;
 import com.liferay.portal.model.User;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -45,12 +47,16 @@ public class ObservabilityResource {
     private static final Duration RERUN_GRACE = Duration.ofSeconds(5);
 
     private final WebResource webResource;
-    private final ObservabilityHealthService healthService;
-    private final NodeIdentity nodeIdentity;
+    private final Supplier<ObservabilityHealthService> healthService;
+    private final Supplier<NodeIdentity> nodeIdentity;
 
-    /** Creates the resource over the node's shared health state and identity. */
+    /**
+     * Creates the resource over the node's shared health state and identity, which are looked up on first use so
+     * that a request answered 404 while the feature is off does none of that work.
+     */
     public ObservabilityResource() {
-        this(new WebResource(), new ObservabilityHealthService(), NodeIdentity.getInstance());
+        this(new WebResource(), Suppliers.memoize(ObservabilityHealthService::new),
+                Suppliers.memoize(NodeIdentity::getInstance));
     }
 
     /**
@@ -63,6 +69,11 @@ public class ObservabilityResource {
     @VisibleForTesting
     public ObservabilityResource(final WebResource webResource, final ObservabilityHealthService healthService,
             final NodeIdentity nodeIdentity) {
+        this(webResource, () -> healthService, () -> nodeIdentity);
+    }
+
+    private ObservabilityResource(final WebResource webResource,
+            final Supplier<ObservabilityHealthService> healthService, final Supplier<NodeIdentity> nodeIdentity) {
         this.webResource = webResource;
         this.healthService = healthService;
         this.nodeIdentity = nodeIdentity;
@@ -100,7 +111,7 @@ public class ObservabilityResource {
             @Context final HttpServletResponse response) {
         final User user = administrator(request, response);
         Logger.debug(this, () -> "Node health read by user " + user.getUserId());
-        return new ResponseEntityObservabilityHealthView(view(healthService.health(), null));
+        return new ResponseEntityObservabilityHealthView(view(healthService.get().health(), null));
     }
 
     /**
@@ -148,8 +159,8 @@ public class ObservabilityResource {
         Logger.info(this, "Health checks re-run requested by user " + user.getUserId());
         boolean completed = false;
         try {
-            healthService.rerun()
-                    .get(rerunWait(healthService.longestCheckTimeoutMs()).toMillis(), TimeUnit.MILLISECONDS);
+            healthService.get().rerun()
+                    .get(rerunWait(healthService.get().longestCheckTimeoutMs()).toMillis(), TimeUnit.MILLISECONDS);
             completed = true;
         } catch (final TimeoutException e) {
             Logger.debug(this, () -> "Health checks re-run still running when the wait ran out");
@@ -159,7 +170,7 @@ public class ObservabilityResource {
             Logger.warn(this, "Health checks re-run failed: " + e.getMessage());
         }
         return new ResponseEntityObservabilityHealthView(
-                view(healthService.health(), new RerunView(requestedAt, completed)));
+                view(healthService.get().health(), new RerunView(requestedAt, completed)));
     }
 
     /**
@@ -191,7 +202,7 @@ public class ObservabilityResource {
     }
 
     private ObservabilityHealthView view(final ObservabilityHealth health, final RerunView rerun) {
-        return new ObservabilityHealthView(NodeView.of(nodeIdentity), Instant.now(),
+        return new ObservabilityHealthView(NodeView.of(nodeIdentity.get()), Instant.now(),
                 OverallHealthView.of(health.overall()),
                 health.checks().stream().map(HealthCheckView::of).collect(Collectors.toList()),
                 rerun);
