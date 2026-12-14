@@ -1104,6 +1104,58 @@ public class ContentHandlerTest {
     }
 
     /**
+     * Method to test: {@link ContentHandler#hasSameFieldValues(Contentlet, Contentlet)}
+     * Given scenario: Two versions of an item whose only difference is the file in a binary field.
+     * Expected Result: They are reported as different, so the receiver keeps the version a workflow
+     * saved; identical versions are reported as the same.
+     */
+    @Test
+    public void TEST_FLAG_ON_VERSIONS_WITH_A_DIFFERENT_BINARY_HAVE_DIFFERENT_FIELD_VALUES() throws Exception {
+        final ContentType contentType = binaryContentType();
+        try {
+            final Contentlet first = persistedSource(contentType, "first file");
+            final Contentlet longer = persistedSource(contentType, "a much longer second file");
+            first.setStringProperty("title", "same");
+            longer.setStringProperty("title", "same");
+            final ContentHandler handler = new ContentHandler(new PublisherConfig());
+
+            assertTrue("A version equals itself", handler.hasSameFieldValues(first, first));
+            assertFalse("A different binary must make the versions differ",
+                    handler.hasSameFieldValues(first, longer));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#hasSameFieldValues(Contentlet, Contentlet)}
+     * Given scenario: Two versions of an item that differ only in the tags of a tag field.
+     * Expected Result: They are reported as different.
+     */
+    @Test
+    public void TEST_FLAG_ON_VERSIONS_WITH_DIFFERENT_TAGS_HAVE_DIFFERENT_FIELD_VALUES() throws Exception {
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .field(new FieldDataGen().type(TagField.class).velocityVarName("tags").next())
+                .nextPersisted();
+        try {
+            final Contentlet first = new ContentletDataGen(contentType)
+                    .setProperty("title", "same").setProperty("tags", "tag-a-" + UUIDGenerator.shorty())
+                    .nextPersisted();
+            final Contentlet second = new ContentletDataGen(contentType)
+                    .setProperty("title", "same").setProperty("tags", "tag-b-" + UUIDGenerator.shorty())
+                    .nextPersisted();
+            final ContentHandler handler = new ContentHandler(new PublisherConfig());
+
+            assertTrue("A version equals itself", handler.hasSameFieldValues(first, first));
+            assertFalse("Different tags must make the versions differ",
+                    handler.hasSameFieldValues(first, second));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
      * Method to test: {@link ContentHandler#handle(File)}
      * Given scenario: The flag is on and the sender pushes the removal of an item that deletes it
      * on the receiver (not an archive).

@@ -18,6 +18,7 @@ import com.dotcms.business.WrapInTransaction;
 import com.dotcms.content.elasticsearch.util.ESUtils;
 import com.dotcms.contenttype.exception.NotFoundInDbException;
 import com.dotcms.contenttype.model.field.BinaryField;
+import com.dotcms.contenttype.model.field.TagField;
 import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.contenttype.transform.field.LegacyFieldTransformer;
@@ -436,18 +437,26 @@ public class ContentHandler implements IHandler {
 	}
 
 	/**
-	 * Tells whether two versions hold the same value in every stored field of their content type.
-	 * Binary fields are compared by file name and size, because each version keeps its own copy.
+	 * Tells whether two versions hold the same value in every field of their content type. Binary
+	 * fields are compared by file name and size, because each version keeps its own copy, and tag
+	 * fields by the names of the tags linked to each version. Both report the {@code SYSTEM} data
+	 * type, as do fields kept in other tables (relationships, categories), which are not compared.
+	 *
+	 * @param a one version
+	 * @param b the other version
+	 * @return {@code true} if no compared field differs
+	 * @throws DotDataException an error occurred when reading the tags
 	 */
-	private boolean hasSameFieldValues(final Contentlet a, final Contentlet b) {
+	boolean hasSameFieldValues(final Contentlet a, final Contentlet b) throws DotDataException {
 		for (final com.dotcms.contenttype.model.field.Field field : a.getContentType().fields()) {
-			if (com.dotcms.contenttype.model.field.DataTypes.SYSTEM == field.dataType()) {
-				continue;
-			}
 			final String var = field.variable();
 			final boolean same;
 			if (field instanceof BinaryField) {
 				same = Objects.equals(binarySignatureOf(a, var), binarySignatureOf(b, var));
+			} else if (field instanceof TagField) {
+				same = this.tagNamesOf(a, var).equals(this.tagNamesOf(b, var));
+			} else if (com.dotcms.contenttype.model.field.DataTypes.SYSTEM == field.dataType()) {
+				continue;
 			} else {
 				same = Objects.equals(String.valueOf(a.getMap().get(var)), String.valueOf(b.getMap().get(var)));
 			}
@@ -456,6 +465,11 @@ public class ContentHandler implements IHandler {
 			}
 		}
 		return true;
+	}
+
+	private Set<String> tagNamesOf(final Contentlet content, final String var) throws DotDataException {
+		return this.tagAPI.getTagsByInodeAndFieldVarName(content.getInode(), var).stream()
+				.map(Tag::getTagName).collect(Collectors.toSet());
 	}
 
 	private static String binarySignatureOf(final Contentlet content, final String var) {
