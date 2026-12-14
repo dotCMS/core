@@ -282,6 +282,28 @@ describe('LogViewerStore', () => {
             expect(paging(3).after).toBe(2);
         });
 
+        it('should leave a loaded view when a poll applies an answer after the reload of a restart failed', () => {
+            open();
+            answers(
+                createLogEntries({
+                    entries: createLogEntryRange(20_001, 2),
+                    cursor: 20_002,
+                    capturingSince: LOG_T0
+                }),
+                throwError(() => new HttpErrorResponse({ status: 500 })) as Observable<LogEntries>,
+                createLogEntries({ entries: createLogEntryRange(1, 2), cursor: 2, reset: true })
+            );
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(store.status()).toBe(ComponentStatus.ERROR);
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(store.entries().map((entry: LogEntry) => entry.seq)).toEqual([1, 2]);
+            expect(store.status()).toBe(ComponentStatus.LOADED);
+        });
+
         it('should load the newest page again when the node started capturing at a new time', () => {
             open();
             answers(
