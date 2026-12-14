@@ -233,7 +233,7 @@ export class DotObservabilityLoggerTableComponent {
             changeId: change.changeId,
             text,
             undone,
-            untilRestart: !undone && change.endsAt === null,
+            messages: undone ? [] : this.store.levelNoticeMessages(),
             confirmed,
             unconfirmed,
             canRecheck: !!confirmation && !confirmation.complete
