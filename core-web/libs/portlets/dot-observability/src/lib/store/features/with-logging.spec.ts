@@ -1315,6 +1315,30 @@ describe('withLogging', () => {
             expect(store.levelNotice()).toEqual(undone);
         });
 
+        it('should drop a recheck that started while an undo was running when it answers after the undo finished', () => {
+            const recheck = new Subject<ObservabilityLoggingChange>();
+            const undoing = new Subject<ObservabilityLoggingChange>();
+            const undone = createLevelChange({
+                state: 'TURNED_OFF',
+                confirmation: createConfirmation({ changeId: 'c-lvl1' })
+            });
+            setUp({
+                getActiveChanges: firstReadOnly(),
+                setLevel: vi.fn().mockReturnValue(of(partial)),
+                getChange: vi.fn().mockReturnValue(recheck),
+                turnOffChange: vi.fn().mockReturnValue(undoing)
+            });
+            store.setLevel({ name: 'com.dotcms.content', level: 'DEBUG', durationMinutes: 15 });
+            store.undoLevel('c-lvl1');
+            store.recheckLevelNotice('c-lvl1');
+
+            undoing.next(undone);
+            // The read was served before the Undo took effect, so it still says ACTIVE.
+            recheck.next(partial);
+
+            expect(store.levelNotice()).toEqual(undone);
+        });
+
         it('should drop a recheck answer that arrives after the banner turned the change off', () => {
             const recheck = new Subject<ObservabilityLoggingChange>();
             const turnedOff = createLevelChange({
