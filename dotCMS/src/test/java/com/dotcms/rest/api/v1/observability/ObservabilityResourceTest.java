@@ -33,6 +33,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.ws.rs.NotFoundException;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -135,6 +136,28 @@ public class ObservabilityResourceTest {
         assertThrows(NotFoundException.class, () -> resource.rerunHealth(request, response));
 
         verifyNoInteractions(webResource, manager);
+    }
+
+    /**
+     * Given Scenario: the feature flag is off, and the resource is built the way the server builds it.
+     * Expected Result: reading the audit stream counts answers 404 before the caller is looked at, and the counts
+     * source is never looked up.
+     */
+    @Test
+    public void testGetAudit_WhenFeatureIsOff_ShouldAnswerNotFoundBeforeAnyWork() {
+        ObservabilityFeature.setEnabledForTesting(false);
+        final AtomicBoolean sourceLookedUp = new AtomicBoolean(false);
+        final ObservabilityResource offResource = new ObservabilityResource(webResource, healthService,
+                new ObservabilityAuditService(() -> {
+                    sourceLookedUp.set(true);
+                    return Optional.empty();
+                }), mock(NodeIdentity.class));
+
+        assertThrows(NotFoundException.class, () -> offResource.getAudit(request, response));
+        assertThrows(NotFoundException.class, () -> new ObservabilityResource().getAudit(request, response));
+
+        assertFalse(sourceLookedUp.get());
+        verifyNoInteractions(webResource);
     }
 
     /**
