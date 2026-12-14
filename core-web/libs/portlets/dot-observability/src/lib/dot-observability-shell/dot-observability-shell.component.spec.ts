@@ -34,7 +34,7 @@ const messages = {
     'observability.access.checking': 'Checking your access',
     'observability.access.denied': 'Observability needs the CMS Administrator role.',
     'observability.access.disabled':
-        'Observability is turned off. To turn it on, set FEATURE_FLAG_OBSERVABILITY_PORTLET=true (or DOT_FEATURE_FLAG_OBSERVABILITY_PORTLET=true in the environment) and restart dotCMS.',
+        'Observability is turned off. To turn it on, set the DOT_FEATURE_FLAG_OBSERVABILITY_PORTLET environment variable to true (or FEATURE_FLAG_OBSERVABILITY_PORTLET=true in dotmarketing-config.properties) and restart dotCMS.',
     'observability.section.overview': 'Overview',
     'observability.section.health': 'Health',
     'observability.section.metrics': 'Metrics',
