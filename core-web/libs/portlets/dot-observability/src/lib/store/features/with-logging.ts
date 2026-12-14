@@ -436,6 +436,9 @@ export function withLogging() {
                                     patchState(store, { loggingActive: withoutChange(changeId) });
                                     // A newer level change may have taken the notice meanwhile.
                                     if (store.levelNotice()?.changeId === changeId) {
+                                        // A recheck begun while the Undo ran may have read before it
+                                        // took effect: drop it, as the start of the Undo does.
+                                        levelUndoGeneration++;
                                         patchState(store, {
                                             levelNotice: change,
                                             levelNoticeErrorKey: null
