@@ -5,8 +5,8 @@ import { Component, signal } from '@angular/core';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 
 import { DotMessageService } from '@dotcms/data-access';
-import { ComponentStatus } from '@dotcms/dotcms-models';
 import { LoginService } from '@dotcms/dotcms-js';
+import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { DotObservabilityProfileDialogComponent } from './profile-dialog.component';
 

@@ -15,6 +15,11 @@
                 <legend class="mb-2 font-semibold">
                     {{ 'observability.logging.dialog.profiles' | dm }}
                 </legend>
+                @if (profilesFailed()) {
+                    <p class="m-0" role="alert" data-testid="profile-dialog-profiles-error">
+                        {{ 'observability.logging.profiles.error' | dm }}
+                    </p>
+                }
                 @for (profile of store.loggingProfiles(); track profile.id) {
                     <label
                         class="flex cursor-pointer items-start gap-3 rounded-sm border border-gray-300 p-3"
