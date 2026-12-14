@@ -2182,6 +2182,44 @@ public class ContentHandlerTest {
         }
     }
 
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the default Publish action sets the title, saves and publishes,
+     * and the sender bundles, draft file first, then the live version it sits over.
+     * Expected Result: The default Publish action still fires, whatever the order of the two files:
+     * the live version carries what its actionlets set.
+     */
+    @Test
+    public void TEST_FLAG_ON_FIRES_THE_DEFAULT_PUBLISH_WHEN_THE_DRAFT_FILE_COMES_FIRST() throws Exception {
+        final String generated = "generated-" + UUIDGenerator.shorty();
+        final WorkflowScheme scheme = setTitleSaveAndPublishScheme(generated);
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .workflowId(scheme.getId()).nextPersisted();
+        try {
+            APILocator.getWorkflowAPI().saveSchemeIdsForContentType(contentType, Set.of(scheme.getId()));
+            final WorkflowAction publish = publishActionOf(scheme);
+            APILocator.getWorkflowAPI().mapSystemActionToWorkflowActionForContentType(
+                    WorkflowAPI.SystemAction.PUBLISH, publish, contentType);
+            final Contentlet item = persistedDraft(contentType);
+            final Contentlet draft = new Contentlet(item);
+            draft.setInode(UUIDGenerator.generateUuid());
+
+            ingestPairWithFlag(draft, false, item, true, draft.getInode(), item.getInode());
+
+            assertTrue("The item must have a live version", InodeUtils.isSet(versionInfoOf(item).getLiveInode()));
+            final Contentlet liveVersion = APILocator.getContentletAPI().find(
+                    versionInfoOf(item).getLiveInode(), APILocator.systemUser(), false);
+            assertEquals("The live version must keep what the actionlet set", generated,
+                    liveVersion.getStringProperty("title"));
+            assertEquals("The sender's newer draft must stay the working version", draft.getInode(),
+                    versionInfoOf(item).getWorkingInode());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+            WorkflowDataGen.remove(scheme);
+        }
+    }
+
     private static WorkflowAction publishActionOf(final WorkflowScheme scheme) throws Exception {
         return APILocator.getWorkflowAPI().findActions(scheme, APILocator.systemUser()).stream()
                 .filter(a -> "Publish".equals(a.getName())).findFirst().orElseThrow();

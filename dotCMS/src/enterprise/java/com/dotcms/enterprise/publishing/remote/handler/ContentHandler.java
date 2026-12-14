@@ -431,12 +431,14 @@ public class ContentHandler implements IHandler {
 		final User user = APILocator.systemUser();
 		final Contentlet saved = this.contentletAPI.find(received.get().getLiveInode(), user, false);
 		final Contentlet bundled = this.contentletAPI.find(info.getLiveInode(), user, false);
-		if (this.hasSameFieldValues(saved, bundled)) {
+		// a version that cannot be read is not known to be the same, so the workflow's version stays
+		if (null != saved && null != bundled && this.hasSameFieldValues(saved, bundled)) {
 			this.versionableAPI.saveContentletVersionInfo(info);
 			return false;
 		}
 		Logger.debug(this, () -> "The workflow changed the content " + content.getIdentifier()
 				+ ", so the receiver keeps the version it saved");
+		this.restoreBundledWorkingInode(info);
 		return true;
 	}
 
@@ -530,6 +532,27 @@ public class ContentHandler implements IHandler {
 	private Set<String> tagNamesOf(final Contentlet content, final String var) throws DotDataException {
 		return this.tagAPI.getTagsByInodeAndFieldVarName(content.getInode(), var).stream()
 				.map(Tag::getTagName).collect(Collectors.toSet());
+	}
+
+	/**
+	 * Tells whether the bundle brings a live version the receiver does not hold as live yet.
+	 *
+	 * @param info       the version info in the bundle
+	 * @param identifier the receiver's content identifier
+	 * @param languageId the receiver's language of the content
+	 * @param variantId  the content's variant
+	 * @return {@code true} if the receiver has to publish the item
+	 * @throws DotDataException an error occurred when interacting with the database
+	 */
+	private boolean isPublishDue(final ContentletVersionInfo info, final String identifier,
+			final long languageId, final String variantId) throws DotDataException {
+		if (!InodeUtils.isSet(info.getLiveInode())) {
+			return false;
+		}
+		final Optional<ContentletVersionInfo> received = this.versionableAPI.getContentletVersionInfo(
+				identifier, languageId, variantId);
+		return received.isEmpty() || !InodeUtils.isSet(received.get().getLiveInode())
+				|| !received.get().getLiveInode().equals(info.getLiveInode());
 	}
 
 	private String versionKeyOf(final String identifier, final long languageId, final String variantId) {
@@ -647,6 +670,9 @@ public class ContentHandler implements IHandler {
 			// items whose working and live inodes the receiver already pointed at before the first pass
 			// saved the bundled content (saving moves the working pointer), flag on only
 			final Set<String> redeliveries = new HashSet<>();
+			// items whose live version the receiver does not hold yet, decided before any file is saved
+			final Set<String> publishesDue = new HashSet<>();
+			final Set<String> decidedBeforeSaving = new HashSet<>();
 			// items whose receiver version the default workflow changed, and which later files must not undo
 			final Set<String> workflowVersionsKept = new HashSet<>();
             for (final File contentFile : contents) {
@@ -728,9 +754,14 @@ public class ContentHandler implements IHandler {
 					final String contentInode = content.getInode();
 					final long languageId = content.getLanguageId();
 					if(wrapper.getOperation().equals(PushPublisherConfig.Operation.PUBLISH) && !isPushedContentArchived) {
-						if (this.useDefaultWorkflow && this.isRedelivery(wrapper.getInfo(), contentId,
-								languageId, content.getVariantId())) {
-							redeliveries.add(this.versionKeyOf(contentId, languageId, content.getVariantId()));
+						final String itemKey = this.versionKeyOf(contentId, languageId, content.getVariantId());
+						// only the first file of an item is judged: saving it moves the receiver's pointers
+						if (this.useDefaultWorkflow && decidedBeforeSaving.add(itemKey)) {
+							if (this.isRedelivery(wrapper.getInfo(), contentId, languageId, content.getVariantId())) {
+								redeliveries.add(itemKey);
+							} else if (this.isPublishDue(wrapper.getInfo(), contentId, languageId, content.getVariantId())) {
+								publishesDue.add(itemKey);
+							}
 						}
 						// This operation (PUBLISH) publishes/un-publishes a Content that is NOT archived. The un-publishing
 						// is taken care of at the end of this handleContents() method
@@ -899,6 +930,13 @@ public class ContentHandler implements IHandler {
                                 content.getIdentifier(), info.getLang(), info.getVariant()))) {
                             implicitPublish = false;
                             this.markWorkflowFired(content);
+                        }
+                        // the draft file of an item may be saved before its live file, which leaves the receiver
+                        // pointing at the bundle's live inode: the live file still has to publish it
+                        if (this.useDefaultWorkflow && content.getInode().equals(info.getLiveInode())
+                                && publishesDue.remove(this.versionKeyOf(
+                                content.getIdentifier(), info.getLang(), info.getVariant()))) {
+                            implicitPublish = true;
                         }
                         // a file that came earlier already ran the workflow and the receiver kept its version
                         if (this.useDefaultWorkflow && workflowVersionsKept.contains(this.versionKeyOf(
