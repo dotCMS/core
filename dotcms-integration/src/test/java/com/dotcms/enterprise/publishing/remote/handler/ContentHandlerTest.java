@@ -1271,6 +1271,17 @@ public class ContentHandlerTest {
     private static void writeStateBundle(final File bundleFolder, final Contentlet source,
             final boolean live, final boolean archived, final PushPublisherConfig.Operation operation,
             final String workingInode, final String liveInode) throws Exception {
+        writeStateBundle(bundleFolder, "0-content.content.xml", source, live, archived, operation,
+                workingInode, liveInode);
+    }
+
+    /**
+     * Same as above, writing the content file under the given name, so a bundle can hold several.
+     */
+    private static void writeStateBundle(final File bundleFolder, final String fileName,
+            final Contentlet source, final boolean live, final boolean archived,
+            final PushPublisherConfig.Operation operation, final String workingInode,
+            final String liveInode) throws Exception {
         final ContentletVersionInfo stored = APILocator.getVersionableAPI()
                 .getContentletVersionInfo(source.getIdentifier(), source.getLanguageId(),
                         source.getVariantId()).orElseThrow();
@@ -1294,7 +1305,7 @@ public class ContentHandlerTest {
         wrapper.setBinariesMetadata(new HashMap<>());
         wrapper.setOperation(operation);
         wrapper.setLanguage(APILocator.getLanguageAPI().getLanguage(source.getLanguageId()));
-        FileUtils.writeStringToFile(new File(bundleFolder, "working/1/0-content.content.xml"),
+        FileUtils.writeStringToFile(new File(bundleFolder, "working/1/" + fileName),
                 XStreamHandler.newXStreamInstance().toXML(wrapper), StandardCharsets.UTF_8);
     }
 
@@ -1835,6 +1846,139 @@ public class ContentHandlerTest {
         } finally {
             ContentTypeDataGen.remove(contentType);
         }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the content type uses the System Workflow, and a draft that
+     * the receiver stored earlier (while it held an older live version) is published on the sender
+     * without a new version, so the bundle carries the same inode as the earlier draft push.
+     * Expected Result: The default Publish action fires: the item is Published and live on the
+     * version just delivered. Having stored the inode before must not make it a redelivery.
+     */
+    @Test
+    public void TEST_FLAG_ON_A_STORED_DRAFT_PUBLISHED_WITHOUT_A_NEW_VERSION_FIRES_PUBLISH()
+            throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String liveInode = item.getInode();
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+
+            final Contentlet draft = new Contentlet(freshOf(item));
+            draft.setInode(UUIDGenerator.generateUuid());
+            ingestWithFlag(true, draft, false, false, PushPublisherConfig.Operation.PUBLISH,
+                    draft.getInode(), liveInode);
+            final int historyBefore = historySizeOf(item);
+
+            ingestWithFlag(true, draft, true, false, PushPublisherConfig.Operation.PUBLISH,
+                    draft.getInode(), draft.getInode());
+
+            assertEquals("Publish must have fired", historyBefore + 1, historySizeOf(item));
+            assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+            assertEquals("The receiver must point at the delivered version", draft.getInode(),
+                    versionInfoOf(item).getLiveInode());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the content type uses the System Workflow, the receiver holds
+     * the item live after a first delivery, and the sender pushes a newer unpublished draft while
+     * its live version stays the same.
+     * Expected Result: Nothing is published: no action fires and the live version is untouched.
+     */
+    @Test
+    public void TEST_FLAG_ON_AN_UNPUBLISHED_DRAFT_OVER_A_LIVE_ITEM_FIRES_NOTHING() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String liveInode = item.getInode();
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+            final int historyBefore = historySizeOf(item);
+            final int versionsBefore = versionsOf(item);
+
+            final Contentlet liveVersion = freshOf(item);
+            final Contentlet draft = new Contentlet(liveVersion);
+            draft.setInode(UUIDGenerator.generateUuid());
+            // the sender bundles both versions: the draft and the live one it still has
+            ingestWithFlag(true, draft, false, false, PushPublisherConfig.Operation.PUBLISH,
+                    draft.getInode(), liveInode);
+            ingestWithFlag(true, liveVersion, true, false, PushPublisherConfig.Operation.PUBLISH,
+                    draft.getInode(), liveInode);
+
+            assertEquals("No action must fire", historyBefore, historySizeOf(item));
+            assertEquals("Only the draft is added", versionsBefore + 1, versionsOf(item));
+            assertEquals(liveInode, versionInfoOf(item).getLiveInode());
+            assertEquals(draft.getInode(), versionInfoOf(item).getWorkingInode());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the content type uses the System Workflow, the receiver holds
+     * the item live after a first delivery, and the sender pushes, live version file first, a newer unpublished draft while
+     * its live version stays the same.
+     * Expected Result: Nothing is published: no action fires and the live version is untouched.
+     */
+    @Test
+    public void TEST_FLAG_ON_AN_UNPUBLISHED_DRAFT_OVER_A_LIVE_ITEM_FIRES_NOTHING_WHEN_THE_LIVE_FILE_COMES_FIRST() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String liveInode = item.getInode();
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+            final int historyBefore = historySizeOf(item);
+            final int versionsBefore = versionsOf(item);
+
+            final Contentlet liveVersion = freshOf(item);
+            final Contentlet draft = new Contentlet(liveVersion);
+            draft.setInode(UUIDGenerator.generateUuid());
+            // the sender bundles both versions: the draft and the live one it still has
+            ingestPairWithFlag(liveVersion, true, draft, false, draft.getInode(), liveInode);
+
+            assertEquals("No action must fire", historyBefore, historySizeOf(item));
+            assertEquals("Only the draft is added", versionsBefore + 1, versionsOf(item));
+            assertEquals(liveInode, versionInfoOf(item).getLiveInode());
+            assertEquals(draft.getInode(), versionInfoOf(item).getWorkingInode());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Ingests one bundle with two content files, in the order given, as a sender that has a newer
+     * draft over a live version sends them. Both carry the same version info.
+     */
+    private static void ingestPairWithFlag(final Contentlet first, final boolean firstLive,
+            final Contentlet second, final boolean secondLive, final String workingInode,
+            final String liveInode) throws Exception {
+        final File bundleFolder = newBundleFolder();
+        final boolean previous = Config.getBooleanProperty(RECEIVER_WORKFLOW_FLAG, false);
+        try {
+            writeStateBundle(bundleFolder, "0-content.content.xml", first, firstLive, false,
+                    PushPublisherConfig.Operation.PUBLISH, workingInode, liveInode);
+            writeStateBundle(bundleFolder, "1-content.content.xml", second, secondLive, false,
+                    PushPublisherConfig.Operation.PUBLISH, workingInode, liveInode);
+            new File(bundleFolder, "assets").mkdirs();
+            Config.setProperty(RECEIVER_WORKFLOW_FLAG, true);
+            handlerFor(bundleFolder).handle(bundleFolder);
+        } finally {
+            Config.setProperty(RECEIVER_WORKFLOW_FLAG, previous);
+            FileUtils.deleteQuietly(bundleFolder);
+        }
+    }
+
+    /**
+     * The receiver's version info of the item (default variant).
+     */
+    private static ContentletVersionInfo versionInfoOf(final Contentlet item) throws Exception {
+        return APILocator.getVersionableAPI().getContentletVersionInfo(item.getIdentifier(),
+                item.getLanguageId(), item.getVariantId()).orElseThrow();
     }
 
     /**
