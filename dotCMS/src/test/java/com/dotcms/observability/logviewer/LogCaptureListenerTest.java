@@ -1,15 +1,11 @@
 package com.dotcms.observability.logviewer;
 
-import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 
-import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.observability.ObservabilityFeature;
-import com.dotmarketing.util.Config;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -21,7 +17,6 @@ import org.mockito.MockedStatic;
  */
 public class LogCaptureListenerTest {
 
-    private MockedStatic<Config> config;
     private MockedStatic<LogCapture> capture;
     private final LogCapture logCapture = mock(LogCapture.class);
     private final LogCaptureListener listener = new LogCaptureListener();
@@ -29,7 +24,6 @@ public class LogCaptureListenerTest {
     @Before
     public void setUp() {
         ObservabilityFeature.setEnabledForTesting(null);
-        config = mockStatic(Config.class);
         capture = mockStatic(LogCapture.class);
         capture.when(LogCapture::get).thenReturn(logCapture);
     }
@@ -37,13 +31,11 @@ public class LogCaptureListenerTest {
     @After
     public void tearDown() {
         capture.close();
-        config.close();
         ObservabilityFeature.setEnabledForTesting(null);
     }
 
     private void flagIs(final boolean on) {
-        config.when(() -> Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false))
-                .thenReturn(on);
+        ObservabilityFeature.setEnabledForTesting(on);
     }
 
     /**
