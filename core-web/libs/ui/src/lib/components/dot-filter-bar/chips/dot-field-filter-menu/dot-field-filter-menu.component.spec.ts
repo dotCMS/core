@@ -198,6 +198,21 @@ describe('DotFieldFilterMenuComponent', () => {
         expect(host.clearFields).toHaveBeenCalled();
     });
 
+    // A surface that already holds the content type hands it over, so the menu asks nothing again.
+    it('should take the content type from the host when the host can supply it', () => {
+        const hostGetContentType = vi.fn().mockReturnValue(of(CONTENT_TYPE));
+        (host as FieldFilterHostMock).getContentType = hostGetContentType;
+        filters.getFilterValue.mockReturnValue(['blog']);
+
+        spectator.detectChanges();
+
+        expect(hostGetContentType).toHaveBeenCalledWith('blog');
+        expect(contentTypeService.getContentType).not.toHaveBeenCalled();
+        expect(host.setFields).toHaveBeenCalledWith(
+            expect.objectContaining({ all: CONTENT_TYPE.fields })
+        );
+    });
+
     describe('a failed field fetch (FR-015)', () => {
         beforeEach(() => {
             contentTypeService.getContentType.mockReturnValue(throwError(() => new Error('boom')));

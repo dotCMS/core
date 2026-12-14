@@ -1,9 +1,10 @@
 import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
+import { of } from 'rxjs';
 import { Mocked, vi } from 'vitest';
 
 import { signal } from '@angular/core';
 
-import { DotCMSContentTypeField } from '@dotcms/dotcms-models';
+import { DotCMSContentType, DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import { DOT_FIELD_FILTER_HOST, DotFieldFilterHost } from '@dotcms/ui';
 
 import { provideContentDriveFieldFilterHost } from './content-drive-field-filter-host';
@@ -36,6 +37,7 @@ describe('provideContentDriveFieldFilterHost', () => {
             | 'setUserSearchableFields'
             | 'setShowInListFields'
             | 'clearUserSearchableFilters'
+            | 'checkContentType'
         >
     >;
 
@@ -51,7 +53,8 @@ describe('provideContentDriveFieldFilterHost', () => {
                 addUserSearchableField: vi.fn(),
                 setUserSearchableFields: vi.fn(),
                 setShowInListFields: vi.fn(),
-                clearUserSearchableFilters: vi.fn()
+                clearUserSearchableFilters: vi.fn(),
+                checkContentType: vi.fn()
             })
         ]
     });
@@ -72,6 +75,32 @@ describe('provideContentDriveFieldFilterHost', () => {
 
         expect(host.$activeFields()).toEqual(['body']);
         expect(host.$fields()).toEqual([expect.objectContaining({ variable: 'body' })]);
+    });
+
+    // The store asks for each type once; the field filters reuse that answer (#38089).
+    describe('the content type', () => {
+        const BLOG = { variable: 'Blog', fields: [field()] } as DotCMSContentType;
+
+        it("should hand over the store's answer", () => {
+            store.checkContentType.mockReturnValue(
+                of({ status: 'found', contentType: BLOG, permissions: [] })
+            );
+            const next = vi.fn();
+
+            host.getContentType?.('Blog').subscribe({ next });
+
+            expect(store.checkContentType).toHaveBeenCalledWith('Blog');
+            expect(next).toHaveBeenCalledWith(BLOG);
+        });
+
+        it.each([['missing'], ['failed']])('should error when the type is %s', (status) => {
+            store.checkContentType.mockReturnValue(of({ status }));
+            const error = vi.fn();
+
+            host.getContentType?.('Blog').subscribe({ error });
+
+            expect(error).toHaveBeenCalled();
+        });
     });
 
     it('should add a chip through the store', () => {

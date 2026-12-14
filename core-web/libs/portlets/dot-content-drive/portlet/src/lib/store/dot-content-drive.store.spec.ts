@@ -34,6 +34,7 @@ import {
     DotContentTypeService,
     DotUploadFileService,
     DotWorkflowActionsFireService,
+    DotWorkflowService,
     DOT_STORAGE,
     DotJobQueueService,
     dotStorage,
@@ -99,7 +100,13 @@ describe('DotContentDriveStore', () => {
         service: DotContentDriveStore,
         providers: [
             // The store checks the content types an address names (#38089, FR-008c).
-            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             mockProvider(ActivatedRoute, {
                 snapshot: {
                     queryParams: {}
@@ -1465,7 +1472,13 @@ describe('DotContentDriveStore - onInit', () => {
         service: DotContentDriveStore,
         providers: [
             // The store checks the content types an address names (#38089, FR-008c).
-            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             mockProvider(ActivatedRoute, {
                 snapshot: {
                     queryParams: {
@@ -1551,8 +1564,15 @@ const rememberedContentTypeProviders = (
 ) => [
     mockProvider(ActivatedRoute, { snapshot: routeSnapshot }),
     mockProvider(GlobalStore, { siteDetails }),
-    // The store checks the content types an address names (#38089, FR-008c).
-    mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
+    // The store checks the content types an address names, and loads the workflow schemes
+    // (#38089, FR-008c).
+    mockProvider(DotContentTypeService, {
+        getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+    }),
+    mockProvider(DotWorkflowService, {
+        get: vi.fn(() => of([])),
+        getSchemesByContentTypes: vi.fn(() => of([]))
+    }),
     mockProvider(DotCurrentUserService, {
         getCurrentUser: vi.fn().mockReturnValue(of({ admin: false } as DotCurrentUser))
     }),
@@ -1592,7 +1612,10 @@ describe('DotContentDriveStore - content types in the address that do not exist'
 
     const routeSnapshot: { queryParams: Record<string, string> } = { queryParams: {} };
     const siteDetails = signal<DotSite | null>(MOCK_SITES[0]);
-    const getContentType = vi.fn();
+    const getContentTypeWithPermissions = vi.fn();
+    const search = vi.fn();
+    const getSchemesByContentTypes = vi.fn();
+    const getAllSchemes = vi.fn();
 
     const createService = createServiceFactory({
         service: DotContentDriveStore,
@@ -1601,7 +1624,12 @@ describe('DotContentDriveStore - content types in the address that do not exist'
             mockProvider(DotSessionStorageService, {
                 consumeLastContentType: vi.fn().mockReturnValue(null)
             }),
-            mockProvider(DotContentTypeService, { getContentType })
+            mockProvider(DotContentTypeService, { getContentTypeWithPermissions }),
+            mockProvider(DotContentDriveService, { search }),
+            mockProvider(DotWorkflowService, {
+                getSchemesByContentTypes,
+                get: getAllSchemes
+            })
         ]
     });
 
@@ -1612,14 +1640,23 @@ describe('DotContentDriveStore - content types in the address that do not exist'
         spectator.flushEffects();
     };
 
+    const found = (variable: string) =>
+        of({ contentType: { variable, name: variable }, permissions: ['READ', 'WRITE'] });
+
     beforeEach(() => {
         siteDetails.set(MOCK_SITES[0]);
-        getContentType.mockReset();
-        getContentType.mockImplementation((variable: string) =>
+        getContentTypeWithPermissions.mockReset();
+        getContentTypeWithPermissions.mockImplementation((variable: string) =>
             variable === 'DoesNotExist'
                 ? throwError(() => new HttpErrorResponse({ status: 404 }))
-                : of({ variable })
+                : found(variable)
         );
+        search.mockReset();
+        search.mockReturnValue(of(MOCK_SEARCH_RESPONSE));
+        getSchemesByContentTypes.mockReset();
+        getSchemesByContentTypes.mockReturnValue(of([{ id: 'scheme-1' }]));
+        getAllSchemes.mockReset();
+        getAllSchemes.mockReturnValue(of([{ id: 'scheme-1' }]));
     });
 
     it('should drop the ones that do not exist and keep the rest', () => {
@@ -1635,7 +1672,7 @@ describe('DotContentDriveStore - content types in the address that do not exist'
     });
 
     it('should keep a type the server could not check', () => {
-        getContentType.mockImplementation(() =>
+        getContentTypeWithPermissions.mockImplementation(() =>
             throwError(() => new HttpErrorResponse({ status: 500 }))
         );
 
@@ -1657,7 +1694,107 @@ describe('DotContentDriveStore - content types in the address that do not exist'
     it('should ask nothing when the address names no content type', () => {
         openWith('baseType:4');
 
-        expect(getContentType).not.toHaveBeenCalled();
+        expect(getContentTypeWithPermissions).not.toHaveBeenCalled();
+    });
+
+    it('should hold the first search until the content types are checked', () => {
+        const answer$ = new Subject<unknown>();
+        getContentTypeWithPermissions.mockReturnValue(answer$);
+
+        openWith('contentType:Blog');
+
+        expect(search).not.toHaveBeenCalled();
+
+        answer$.next({ contentType: { variable: 'Blog', name: 'Blog' }, permissions: [] });
+        answer$.complete();
+        spectator.flushEffects();
+
+        expect(search).toHaveBeenCalledTimes(1);
+        expect(search).toHaveBeenCalledWith(expect.objectContaining({ contentTypes: ['Blog'] }));
+    });
+
+    it('should search without the unknown type, once', () => {
+        openWith('contentType:Blog,DoesNotExist');
+
+        expect(search).toHaveBeenCalledTimes(1);
+        expect(search).toHaveBeenCalledWith(expect.objectContaining({ contentTypes: ['Blog'] }));
+    });
+
+    it('should still search when the check fails', () => {
+        getContentTypeWithPermissions.mockImplementation(() =>
+            throwError(() => new HttpErrorResponse({ status: 500 }))
+        );
+
+        openWith('contentType:Blog');
+
+        expect(search).toHaveBeenCalledWith(expect.objectContaining({ contentTypes: ['Blog'] }));
+    });
+
+    it('should keep the answer, so the toolbar, Export and the field filters ask nothing again', () => {
+        openWith('contentType:Blog');
+
+        expect(store.contentTypeChecks()['Blog']).toEqual({
+            status: 'found',
+            contentType: { variable: 'Blog', name: 'Blog' },
+            permissions: ['READ', 'WRITE']
+        });
+
+        store.checkContentType('Blog').subscribe();
+
+        expect(getContentTypeWithPermissions).toHaveBeenCalledTimes(1);
+    });
+
+    describe('workflow schemes', () => {
+        it('should drop the schemes that do not exist and keep the rest', () => {
+            openWith('workflow:scheme-1,no-such-scheme');
+
+            expect(store.filters().workflow).toEqual(['scheme-1']);
+        });
+
+        it('should drop the filter when none of its schemes exists', () => {
+            openWith('workflow:no-such-scheme');
+
+            expect(store.filters().workflow).toBeUndefined();
+        });
+
+        it('should load the schemes of the content types that exist only, once', () => {
+            openWith('contentType:Blog,DoesNotExist;workflow:scheme-1');
+
+            expect(getSchemesByContentTypes).toHaveBeenCalledTimes(1);
+            expect(getSchemesByContentTypes).toHaveBeenCalledWith(['Blog']);
+            expect(store.workflowSchemes()).toEqual([{ id: 'scheme-1' }]);
+        });
+
+        it('should load every scheme when no content type is selected', () => {
+            openWith('workflow:scheme-1');
+
+            expect(getAllSchemes).toHaveBeenCalledTimes(1);
+            expect(getSchemesByContentTypes).not.toHaveBeenCalled();
+        });
+
+        it('should hold the first search until the schemes are loaded', () => {
+            const schemes$ = new Subject<unknown>();
+            getAllSchemes.mockReturnValue(schemes$);
+
+            openWith('workflow:scheme-1');
+
+            expect(search).not.toHaveBeenCalled();
+
+            schemes$.next([{ id: 'scheme-1' }]);
+            schemes$.complete();
+            spectator.flushEffects();
+
+            expect(search).toHaveBeenCalledTimes(1);
+        });
+
+        it('should keep the filter and still search when the schemes fail to load', () => {
+            getAllSchemes.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+            openWith('workflow:scheme-1');
+
+            expect(store.filters().workflow).toEqual(['scheme-1']);
+            expect(search).toHaveBeenCalledTimes(1);
+        });
     });
 });
 
@@ -1681,7 +1818,13 @@ describe('DotContentDriveStore - remembered content type', () => {
         service: DotContentDriveStore,
         providers: [
             // The store checks the content types an address names (#38089, FR-008c).
-            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             ...sharedProviders,
             mockProvider(DotSessionStorageService, { consumeLastContentType })
         ]
@@ -1854,7 +1997,13 @@ describe('DotContentDriveStore - site switch', () => {
         service: DotContentDriveStore,
         providers: [
             // The store checks the content types an address names (#38089, FR-008c).
-            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             ...rememberedContentTypeProviders(routeSnapshot, siteDetails),
             mockProvider(DotSessionStorageService, {
                 consumeLastContentType: vi.fn().mockReturnValue(null)
@@ -1983,7 +2132,13 @@ describe('DotContentDriveStore - runs in progress on load', () => {
         service: DotContentDriveStore,
         providers: [
             // The store checks the content types an address names (#38089, FR-008c).
-            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             mockProvider(ActivatedRoute, {
                 snapshot: {
                     queryParams: {
@@ -2244,7 +2399,13 @@ describe('DotContentDriveStore - Browser Back/Forward (popstate) re-hydration', 
         service: DotContentDriveStore,
         providers: [
             // The store checks the content types an address names (#38089, FR-008c).
-            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             mockProvider(ActivatedRoute, { snapshot: { queryParams: {} } }),
             mockProvider(GlobalStore, {
                 siteDetails: vi.fn().mockReturnValue(MOCK_SITES[0])
@@ -2399,7 +2560,13 @@ describe('DotContentDriveStore - default language resolution', () => {
         service: DotContentDriveStore,
         providers: [
             // The store checks the content types an address names (#38089, FR-008c).
-            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             mockProvider(ActivatedRoute, { snapshot: { queryParams: {} } }),
             mockProvider(GlobalStore, {
                 siteDetails: vi.fn().mockReturnValue(MOCK_SITES[0])
@@ -2513,7 +2680,13 @@ describe('DotContentDriveStore - Content Loading Effect', () => {
         service: DotContentDriveStore,
         providers: [
             // The store checks the content types an address names (#38089, FR-008c).
-            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             mockProvider(ActivatedRoute, {
                 snapshot: {
                     queryParams: {}
@@ -2985,7 +3158,13 @@ describe('DotContentDriveStore - withActionExecution', () => {
         service: DotContentDriveStore,
         providers: [
             // The store checks the content types an address names (#38089, FR-008c).
-            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             mockProvider(ActivatedRoute, { snapshot: { queryParams: {} } }),
             mockProvider(GlobalStore, {
                 siteDetails: vi.fn().mockReturnValue(MOCK_SITES[0])
@@ -3913,7 +4092,13 @@ describe('DotContentDriveStore - view type', () => {
         service: DotContentDriveStore,
         providers: [
             // The store checks the content types an address names (#38089, FR-008c).
-            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             ...rememberedContentTypeProviders(routeSnapshot, siteDetails),
             mockProvider(DotSessionStorageService, {
                 consumeLastContentType: vi.fn().mockReturnValue(null)

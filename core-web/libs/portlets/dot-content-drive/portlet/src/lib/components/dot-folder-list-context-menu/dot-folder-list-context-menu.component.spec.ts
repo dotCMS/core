@@ -34,6 +34,7 @@ import {
     DotWorkflowsActionsService,
     AddToBundleService,
     DotAlertConfirmService,
+    DotWorkflowService,
     PushPublishService
 } from '@dotcms/data-access';
 import { DotPushPublishDialogService } from '@dotcms/dotcms-js';
@@ -136,7 +137,13 @@ describe('DotFolderListViewContextMenuComponent', () => {
         componentProviders: [DotContentDriveStore, DialogService],
         providers: [
             // The store checks the content types an address names (#38089, FR-008c).
-            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             // The real store reads the hosting portlet once, to key the remembered view (#37930).
             mockProvider(DotRouterService, {
                 currentPortlet: { id: 'content-drive', url: '', parentMenuId: '' }

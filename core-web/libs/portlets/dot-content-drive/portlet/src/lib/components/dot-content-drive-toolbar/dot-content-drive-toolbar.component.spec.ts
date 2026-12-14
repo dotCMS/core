@@ -25,7 +25,8 @@ import {
     DotLanguagesService,
     DotMessageService,
     DotPropertiesService,
-    DotTagsService
+    DotTagsService,
+    DotWorkflowService
 } from '@dotcms/data-access';
 import {
     DotCMSContentType,
@@ -55,7 +56,8 @@ import {
     DotContentDriveActionExecution,
     DotContentDriveFilters,
     DotContentDriveStatus,
-    DotContentDriveViewType
+    DotContentDriveViewType,
+    DotContentTypeCheck
 } from '../../shared/models';
 import {
     DotContentDriveExportStateService,
@@ -128,13 +130,9 @@ describe('DotContentDriveToolbarComponent', () => {
     const viewTypeSignal = signal<DotContentDriveViewType>('list');
     // Bumped by the store when the user switches site (#38089).
     const siteSwitchCountSignal = signal(0);
-    // Answers the Create <type> button's permission check (#38089). A Subject per test, so a test
-    // decides when, and whether, it answers.
-    let typePermissions$ = new Subject<{
-        contentType: DotCMSContentType;
-        permissions: string[];
-    }>();
-    const getContentTypeWithPermissions = vi.fn(() => typePermissions$.asObservable());
+    // The store's answer for each content type in the filter, which the Create <type> button
+    // reads (#38089). Empty until a test answers.
+    const contentTypeChecksSignal = signal<Record<string, DotContentTypeCheck>>({});
     // Answers the New menu's question of which base types the user has content types of (#38089).
     let availableBaseTypes$ = new Subject<string[]>();
     const getAvailableBaseTypes = vi.fn(() => availableBaseTypes$.asObservable());
@@ -185,6 +183,10 @@ describe('DotContentDriveToolbarComponent', () => {
                 removeFilter: vi.fn(),
                 clearFilters: vi.fn(),
                 filters: filtersSignal,
+                contentTypeChecks: contentTypeChecksSignal,
+                // The workflow filter chip renders for real and shows the store's schemes.
+                workflowSchemes: signal([]),
+                workflowSchemesStatus: signal('loaded'),
                 setDialog: vi.fn(),
                 selectedItems: selectedItemsSignal,
                 selectedNode: selectedNodeSignal,
@@ -236,6 +238,7 @@ describe('DotContentDriveToolbarComponent', () => {
                 // Selection mode sends the browsed site's identifier as `siteId`.
                 currentSite: signal({ identifier: 'site-001', hostname: 'demo.dotcms.com' })
             }),
+            mockProvider(DotWorkflowService, { getSteps: vi.fn(() => of([])) }),
             mockProvider(DotContentTypeService, {
                 getContentTypes: vi.fn().mockReturnValue(of(MOCK_CONTENT_TYPES)),
                 getContentTypesWithPagination: vi.fn().mockReturnValue(
@@ -251,7 +254,6 @@ describe('DotContentDriveToolbarComponent', () => {
                 getAllContentTypes: vi.fn().mockReturnValue(of(MOCK_BASE_TYPES)),
                 // The Export button fetches the one filtered type to rule out Forms.
                 getContentType: vi.fn().mockReturnValue(of(MOCK_CONTENT_TYPES[0])),
-                getContentTypeWithPermissions,
                 getAvailableBaseTypes
             }),
             mockProvider(DotContentDriveExportService, {
@@ -341,7 +343,7 @@ describe('DotContentDriveToolbarComponent', () => {
         siteCanAddChildrenSignal.set(undefined);
         allSiteContentSelectedSignal.set(false);
         systemHostSelectedSignal.set(false);
-        typePermissions$ = new Subject();
+        contentTypeChecksSignal.set({});
         availableBaseTypes$ = new Subject();
     });
 
@@ -867,7 +869,7 @@ describe('DotContentDriveToolbarComponent', () => {
                     .query(byTestId('content-drive-export-button'))
                     ?.querySelector('button') as HTMLButtonElement | null;
 
-            /** Settles the toolbar and lets the Export button's content type fetch answer. */
+            /** Settles the toolbar and the Export button. */
             const settle = async () => {
                 await settleToolbarAnimation(spectator);
                 await spectator.fixture.whenStable();
@@ -881,8 +883,16 @@ describe('DotContentDriveToolbarComponent', () => {
             };
 
             beforeEach(() => {
-                // Filtered to one non-Form type, so the button shows with nothing selected too.
+                // Filtered to one non-Form type the store has answered for, so the button shows
+                // with nothing selected too.
                 filtersSignal.set({ contentType: [MOCK_CONTENT_TYPES[0].variable] });
+                contentTypeChecksSignal.set({
+                    [MOCK_CONTENT_TYPES[0].variable]: {
+                        status: 'found',
+                        contentType: MOCK_CONTENT_TYPES[0],
+                        permissions: []
+                    }
+                });
                 exportService = spectator.inject(DotContentDriveExportService);
                 answer = new Subject<DotContentDriveExportResult>();
                 exportService.export.mockReturnValue(answer);
@@ -1300,15 +1310,11 @@ describe('DotContentDriveToolbarComponent', () => {
         };
 
         const answer = async (permissions: string[]) => {
-            typePermissions$.next({ contentType: BLOG, permissions });
+            contentTypeChecksSignal.set({
+                blog: { status: 'found', contentType: BLOG, permissions }
+            });
             await settleToolbarAnimation(spectator);
         };
-
-        it('should ask for the selected type with its permissions', async () => {
-            await selectOneType();
-
-            expect(getContentTypeWithPermissions).toHaveBeenCalledWith('blog');
-        });
 
         it('should show loading, without the type name, and refuse clicks while it asks', async () => {
             await selectOneType();
@@ -1368,7 +1374,7 @@ describe('DotContentDriveToolbarComponent', () => {
 
         it('should fall back to an enabled New button and its menu when the check fails', async () => {
             await selectOneType();
-            typePermissions$.error(new Error('500'));
+            contentTypeChecksSignal.set({ blog: { status: 'failed' } });
             await settleToolbarAnimation(spectator);
 
             const button = addNewButton(spectator) as HTMLButtonElement;
@@ -1395,11 +1401,10 @@ describe('DotContentDriveToolbarComponent', () => {
             spectator.click(button);
             spectator.detectChanges();
 
-            expect(getContentTypeWithPermissions).not.toHaveBeenCalled();
             expect(spectator.query(Menu)?.visible).toBe(true);
         });
 
-        it('should not ask again when the site changes with the same type selected', async () => {
+        it('should keep "Create <name>" when the site changes with the same type selected', async () => {
             await selectOneType();
             await answer(['READ', 'WRITE']);
 
@@ -1407,7 +1412,6 @@ describe('DotContentDriveToolbarComponent', () => {
             filtersSignal.set({ contentType: ['blog'] });
             await settleToolbarAnimation(spectator);
 
-            expect(getContentTypeWithPermissions).toHaveBeenCalledTimes(1);
             expect(addNewButton(spectator)?.textContent).toContain('Create Blog');
         });
     });
@@ -1660,9 +1664,16 @@ describe('DotContentDriveToolbarComponent', () => {
             await answer([]);
             filtersSignal.set({ contentType: ['blog'] });
             await settleToolbarAnimation(spectator);
-            typePermissions$.next({
-                contentType: { id: 'ct-blog', variable: 'blog', name: 'Blog' } as DotCMSContentType,
-                permissions: ['WRITE']
+            contentTypeChecksSignal.set({
+                blog: {
+                    status: 'found',
+                    contentType: {
+                        id: 'ct-blog',
+                        variable: 'blog',
+                        name: 'Blog'
+                    } as DotCMSContentType,
+                    permissions: ['WRITE']
+                }
             });
             await settleToolbarAnimation(spectator);
 

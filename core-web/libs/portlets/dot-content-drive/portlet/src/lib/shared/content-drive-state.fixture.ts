@@ -56,6 +56,12 @@ export function buildContentDriveState(
         currentUserIsAdmin: false,
         siteSwitchCount: 0,
         missingFolder: null,
+        contentTypeChecks: {},
+        contentTypesChecked: true,
+        workflowSchemes: [],
+        workflowSchemesStatus: 'idle',
+        workflowSchemesKey: null,
+        workflowChecked: true,
         ...overrides
     };
 }

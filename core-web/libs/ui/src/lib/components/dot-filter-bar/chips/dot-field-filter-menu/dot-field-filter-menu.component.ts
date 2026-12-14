@@ -126,7 +126,12 @@ export class DotFieldFilterMenuComponent {
                         return of(cached);
                     }
 
-                    return this.#contentTypeService.getContentType(contentTypeVar).pipe(
+                    // The surface's own copy when it has one, so the type is asked for once.
+                    const contentType$ =
+                        this.#host.getContentType?.(contentTypeVar) ??
+                        this.#contentTypeService.getContentType(contentTypeVar);
+
+                    return contentType$.pipe(
                         take(1),
                         map((contentType: DotCMSContentType) => {
                             const raw = contentType?.fields ?? [];

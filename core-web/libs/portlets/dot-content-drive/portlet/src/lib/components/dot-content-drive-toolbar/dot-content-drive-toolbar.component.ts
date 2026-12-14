@@ -1,4 +1,4 @@
-import { catchError, map, of, startWith, Subscription, switchMap } from 'rxjs';
+import { Subscription } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
 import {
@@ -13,7 +13,6 @@ import {
     untracked,
     viewChild
 } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 
 import { MenuItem } from 'primeng/api';
@@ -345,33 +344,34 @@ export class DotContentDriveToolbarComponent {
     });
 
     /**
-     * The selected type's name and whether the user may create content of it, from one request
-     * made when the type becomes the single selection (#38089, FR-009). Creating needs `WRITE`, the
-     * rule the server's list of writable content types uses.
+     * The selected type's name and whether the user may create content of it (#38089, FR-009),
+     * from the answer the store keeps for each type in the filter, so the toolbar asks nothing
+     * itself. Creating needs `WRITE`, the rule the server's list of writable content types uses.
+     * A failed or missing answer leaves the New button as it is: the editor, or the save, refuses
+     * if the user really cannot create.
      */
-    protected readonly $createType = toSignal<DotCreateTypeState>(
-        toObservable(this.#singleContentType).pipe(
-            switchMap((variable) =>
-                variable
-                    ? this.#contentTypeService.getContentTypeWithPermissions(variable).pipe(
-                          map(
-                              ({ contentType, permissions }): DotCreateTypeState => ({
-                                  status: 'ready',
-                                  variable,
-                                  name: contentType.name,
-                                  canCreate: permissions.includes('WRITE')
-                              })
-                          ),
-                          // A failed check leaves the New button as it is: the editor, or the
-                          // save, refuses if the user really cannot create (FR-009).
-                          catchError(() => of(null)),
-                          startWith<DotCreateTypeState>({ status: 'loading' })
-                      )
-                    : of(null)
-            )
-        ),
-        { initialValue: null }
-    );
+    protected readonly $createType = computed<DotCreateTypeState>(() => {
+        const variable = this.#singleContentType();
+
+        if (!variable) {
+            return null;
+        }
+
+        const check = this.#store.contentTypeChecks()[variable];
+
+        if (!check) {
+            return { status: 'loading' };
+        }
+
+        return check.status === 'found'
+            ? {
+                  status: 'ready',
+                  variable,
+                  name: check.contentType.name,
+                  canCreate: check.permissions.includes('WRITE')
+              }
+            : null;
+    });
 
     /**
      * "Create <name>" once the selected type is known; "New <entry>" when the New menu would offer

@@ -25,6 +25,9 @@ import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotContentDriveWorkflowFilterComponent } from './dot-content-drive-workflow-filter.component';
 
+import { DotContentDriveState } from '../../../../shared/models';
+import { DotContentDriveStore } from '../../../../store/dot-content-drive.store';
+
 const SCHEME_A = { id: 'a', name: 'Blogs' } as DotCMSWorkflow;
 const SCHEME_B = { id: 'b', name: 'System Workflow' } as DotCMSWorkflow;
 const MOCK_SCHEMES: DotCMSWorkflow[] = [SCHEME_A, SCHEME_B];
@@ -48,6 +51,10 @@ const messageServiceMock = new MockDotMessageService({
     'content-drive.workflow-filter.no-schemes': 'No workflow schemes found',
     'content-drive.chip-filter.overflow-label': '{0} and {1} more'
 });
+
+/** The schemes the store loaded, and where that load stands (#38089, FR-008c). */
+const schemesSignal = signal<DotCMSWorkflow[]>(MOCK_SCHEMES);
+const schemesStatusSignal = signal<DotContentDriveState['workflowSchemesStatus']>('loaded');
 
 /** Bumped to ask the panel, like every filter overlay, to close. */
 const closeOverlays = signal(0);
@@ -73,13 +80,13 @@ describe('DotContentDriveWorkflowFilterComponent', () => {
             // suite used to drive through the store mock lives here instead.
             { provide: DOT_FILTER_FACADE, useValue: filterFacade },
             { provide: DotMessageService, useValue: messageServiceMock },
-            mockProvider(DotHttpErrorManagerService)
-        ],
-        // DotWorkflowService is provided at the component level, override it there
-        componentProviders: [
+            mockProvider(DotHttpErrorManagerService),
+            // The store loads the schemes; the component only loads the steps.
+            mockProvider(DotContentDriveStore, {
+                workflowSchemes: schemesSignal,
+                workflowSchemesStatus: schemesStatusSignal
+            }),
             mockProvider(DotWorkflowService, {
-                get: vi.fn().mockReturnValue(of(MOCK_SCHEMES)),
-                getSchemesByContentTypes: vi.fn().mockReturnValue(of(MOCK_SCHEMES)),
                 getSteps: vi
                     .fn()
                     .mockImplementation((schemeId: string) => of(STEPS_BY_SCHEME[schemeId] ?? []))
@@ -128,9 +135,9 @@ describe('DotContentDriveWorkflowFilterComponent', () => {
         spectator = createComponent();
         workflowService = spectator.inject(DotWorkflowService, true);
         // Re-establish defaults each test — vi.clearAllMocks() clears call history
-        // but not return values, so a per-test of([]) override would otherwise leak.
-        (workflowService.get as Mock).mockReturnValue(of(MOCK_SCHEMES));
-        (workflowService.getSchemesByContentTypes as Mock).mockReturnValue(of(MOCK_SCHEMES));
+        // but not return values, so a per-test override would otherwise leak.
+        schemesSignal.set(MOCK_SCHEMES);
+        schemesStatusSignal.set('loaded');
         (workflowService.getSteps as Mock).mockImplementation((schemeId: string) =>
             of(STEPS_BY_SCHEME[schemeId] ?? [])
         );
@@ -139,59 +146,53 @@ describe('DotContentDriveWorkflowFilterComponent', () => {
 
     afterEach(() => vi.clearAllMocks());
 
-    describe('loading schemes', () => {
-        it('should load all schemes when no content type is selected', () => {
-            spectator.detectChanges();
+    // The store loads the schemes and drops the selected ones that do not exist; its spec covers
+    // that. Here, the component shows what the store holds.
+    describe('schemes from the store', () => {
+        const schemeListbox = () =>
+            spectator.fixture.debugElement.query(By.css('[data-testid="workflow-scheme-listbox"]'))
+                ?.componentInstance as Listbox | undefined;
 
-            expect(workflowService.get).toHaveBeenCalled();
-            expect(workflowService.getSchemesByContentTypes).not.toHaveBeenCalled();
-            expect(spectator.component.$state().schemes).toEqual(MOCK_SCHEMES);
+        it('should list the schemes the store loaded', () => {
+            spectator.detectChanges();
+            openPanel();
+
+            expect(schemeListbox()?.options).toEqual(MOCK_SCHEMES);
         });
 
-        it('should load schemes by content types when a content type filter is active', () => {
-            stubFilters({ contentType: ['ct1', 'ct2'] });
-
+        it('should show loading while the store loads the schemes', () => {
+            schemesStatusSignal.set('loading');
             spectator.detectChanges();
+            openPanel();
 
-            expect(workflowService.getSchemesByContentTypes).toHaveBeenCalledWith(['ct1', 'ct2']);
-            expect(workflowService.get).not.toHaveBeenCalled();
+            expect(
+                spectator.fixture.debugElement.query(
+                    By.css('[data-testid="workflow-scheme-loading"]')
+                )
+            ).toBeTruthy();
+            expect(schemeListbox()).toBeFalsy();
         });
 
-        it('should drop a stored scheme that no longer exists and clear the filter', () => {
-            stubFilters({ workflow: ['does-not-exist'] });
-
+        it('should focus the selected scheme once the schemes load', () => {
+            stubFilters({ workflow: ['b'] });
+            schemesStatusSignal.set('loading');
             spectator.detectChanges();
 
-            expect(spectator.component.$selection()).toEqual([]);
-            expect(filterFacade.removeFilter).toHaveBeenCalledWith('workflow');
+            schemesStatusSignal.set('loaded');
+            spectator.detectChanges();
+
+            expect(spectator.component.$focusedScheme()).toBe('b');
+            expect(workflowService.getSteps).toHaveBeenCalledWith('b');
         });
 
-        it('should keep the workflow selection when a content-type filter coexists and the scheme still exists', () => {
-            // Workflow and content-type filters active together; the content-type
-            // schemes still include the pinned scheme, so the selection survives.
+        it('should keep the selection and write nothing when its scheme exists', () => {
             stubFilters({ contentType: ['ct1'], workflow: ['a'] });
 
             spectator.detectChanges();
 
-            expect(workflowService.getSchemesByContentTypes).toHaveBeenCalledWith(['ct1']);
             expect(spectator.component.$selection()).toEqual([{ scheme: 'a' }]);
             expect(filterFacade.removeFilter).not.toHaveBeenCalled();
-        });
-
-        it('should keep the persisted filter and surface the error when schemes fail to load', () => {
-            const httpErrorManager = spectator.inject(DotHttpErrorManagerService, true);
-            stubFilters({ workflow: ['a'] });
-            (workflowService.get as Mock).mockReturnValue(throwError(() => new Error('boom')));
-
-            spectator.detectChanges();
-
-            // The error is surfaced, not swallowed silently.
-            expect(httpErrorManager.handle).toHaveBeenCalled();
-            // A transient backend failure must NOT drop the persisted/URL-restored
-            // selection (no reconcile against an empty list).
-            expect(filterFacade.removeFilter).not.toHaveBeenCalled();
-            expect(spectator.component.$selection()).toEqual([{ scheme: 'a' }]);
-            expect(spectator.component.$state().loadingSchemes).toBe(false);
+            expect(filterFacade.patchFilters).not.toHaveBeenCalled();
         });
     });
 
@@ -411,7 +412,7 @@ describe('DotContentDriveWorkflowFilterComponent', () => {
 
         it('should show the singular no-workflows message for one content type', () => {
             stubFilters({ contentType: ['ct1'] });
-            (workflowService.getSchemesByContentTypes as Mock).mockReturnValue(of([]));
+            schemesSignal.set([]);
             spectator.detectChanges();
             openPanel();
 
@@ -420,7 +421,7 @@ describe('DotContentDriveWorkflowFilterComponent', () => {
 
         it('should show the plural no-workflows message for multiple content types', () => {
             stubFilters({ contentType: ['ct1', 'ct2'] });
-            (workflowService.getSchemesByContentTypes as Mock).mockReturnValue(of([]));
+            schemesSignal.set([]);
             spectator.detectChanges();
             openPanel();
 
@@ -428,7 +429,7 @@ describe('DotContentDriveWorkflowFilterComponent', () => {
         });
 
         it('should show a generic no-schemes message when no content type is selected', () => {
-            (workflowService.get as Mock).mockReturnValue(of([]));
+            schemesSignal.set([]);
             spectator.detectChanges();
             openPanel();
 

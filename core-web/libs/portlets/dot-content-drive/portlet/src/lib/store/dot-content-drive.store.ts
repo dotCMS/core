@@ -6,7 +6,7 @@ import {
     withMethods,
     withState
 } from '@ngrx/signals';
-import { EMPTY, forkJoin, of, SubscriptionLike } from 'rxjs';
+import { EMPTY, forkJoin, Observable, of, Subject, SubscriptionLike } from 'rxjs';
 
 import { Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -14,18 +14,20 @@ import { computed, DestroyRef, effect, EffectRef, inject, untracked } from '@ang
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 
-import { catchError, map, shareReplay, take } from 'rxjs/operators';
+import { catchError, map, shareReplay, switchMap, take, tap } from 'rxjs/operators';
 
 import {
     DotContentDriveService,
     DotContentTypeService,
     DotCurrentUserService,
+    DotHttpErrorManagerService,
     DotFolderBulkDeleteService,
     DotFolderBulkDuplicateService,
     DotLanguagesService,
     DotRouterService,
     DotSessionStorageService,
     DotUploadFileService,
+    DotWorkflowService,
     DotActiveImport,
     DotContentImportService,
     DOT_STORAGE,
@@ -81,7 +83,8 @@ import {
     DotContentDriveSort,
     DotContentDriveState,
     DotContentDriveStatus,
-    DotContentDriveViewType
+    DotContentDriveViewType,
+    DotContentTypeCheck
 } from '../shared/models';
 import {
     buildUserSearchablePayload,
@@ -89,6 +92,7 @@ import {
     getUserSearchableActive,
     listsFolders,
     parseWorkflowFilter,
+    parseWorkflowToken,
     resolveContentDriveUrlIntent,
     sortedEncodedFilters,
     toRequestLocation,
@@ -109,6 +113,12 @@ const initialState: DotContentDriveState = {
     isTreeForceCollapsed: false,
     siteSwitchCount: 0,
     missingFolder: null,
+    contentTypeChecks: {},
+    contentTypesChecked: true,
+    workflowSchemes: [],
+    workflowSchemesStatus: 'idle',
+    workflowSchemesKey: null,
+    workflowChecked: true,
     pages: [DEFAULT_PAGE],
     userSearchableFields: [],
     userSearchableActive: [],
@@ -152,12 +162,12 @@ function withoutUnknownLanguages(
 }
 
 /**
- * The content type variables a `contentType` filter value holds: one variable or a list of them.
+ * The values a list filter holds (`contentType`, `workflow`): one value or a list of them.
  *
  * @param value The filter's value.
- * @returns The variables, empty when there are none.
+ * @returns The values, empty when there are none.
  */
-function toContentTypeList(value: unknown): string[] {
+function toFilterList(value: unknown): string[] {
     if (Array.isArray(value)) {
         return value.filter((variable): variable is string => typeof variable === 'string');
     }
@@ -296,64 +306,202 @@ export const DotContentDriveStore = signalStore(
         const dotCurrentUserService = inject(DotCurrentUserService);
         const dotLanguagesService = inject(DotLanguagesService);
         const dotContentTypeService = inject(DotContentTypeService);
-        return {
-            /**
-             * Drops the content types in the filter that the server says do not exist, as from an
-             * address naming one that is not there; the address the filter is written to drops
-             * them too (#38089, FR-008c). A type the server could not check, for any other
-             * reason, stays. Only those types are removed, so a filter changed meanwhile is kept.
-             */
-            dropUnknownContentTypes() {
-                const variables = toContentTypeList(store.filters()['contentType']);
+        const dotWorkflowService = inject(DotWorkflowService);
+        const httpErrorManager = inject(DotHttpErrorManagerService);
+        const destroyRef = inject(DestroyRef);
 
-                if (!variables.length) {
+        // One request per content type, shared by everyone who asks (see `checkContentType`).
+        const contentTypeRequests = new Map<string, Observable<DotContentTypeCheck>>();
+        const checkContentType = (variable: string): Observable<DotContentTypeCheck> => {
+            const pending = contentTypeRequests.get(variable);
+
+            if (pending) {
+                return pending;
+            }
+
+            const request = dotContentTypeService.getContentTypeWithPermissions(variable).pipe(
+                map(
+                    ({ contentType, permissions }): DotContentTypeCheck => ({
+                        status: 'found',
+                        contentType,
+                        permissions
+                    })
+                ),
+                catchError((error: unknown) =>
+                    of<DotContentTypeCheck>(
+                        error instanceof HttpErrorResponse && error.status === 404
+                            ? { status: 'missing' }
+                            : { status: 'failed' }
+                    )
+                ),
+                tap((check) => {
+                    if (check.status === 'failed') {
+                        contentTypeRequests.delete(variable);
+                    }
+
+                    patchState(store, {
+                        contentTypeChecks: { ...store.contentTypeChecks(), [variable]: check }
+                    });
+                }),
+                shareReplay(1)
+            );
+
+            contentTypeRequests.set(variable, request);
+
+            return request;
+        };
+
+        // The filters without the given content types, back on the first page.
+        const withoutContentTypes = (variables: string[]) => {
+            const { contentType, ...rest } = store.filters();
+            const kept = toFilterList(contentType).filter(
+                (variable) => !variables.includes(variable)
+            );
+
+            return {
+                filters: withFilterDefaults(
+                    kept.length ? { ...rest, contentType: kept } : rest,
+                    store.defaultLanguageId()
+                ),
+                pagination: { ...store.pagination(), page: 1, offset: 0 },
+                pages: [DEFAULT_PAGE]
+            };
+        };
+
+        const workflowSchemeLoads = new Subject<string[]>();
+        workflowSchemeLoads
+            .pipe(
+                switchMap((contentTypes) =>
+                    (contentTypes.length
+                        ? dotWorkflowService.getSchemesByContentTypes(contentTypes)
+                        : dotWorkflowService.get()
+                    ).pipe(
+                        take(1),
+                        catchError((error) => {
+                            httpErrorManager.handle(error);
+
+                            return of(null);
+                        })
+                    )
+                ),
+                takeUntilDestroyed(destroyRef)
+            )
+            .subscribe((schemes) => {
+                if (!schemes) {
+                    // Keep the filter: an empty answer from a failed load would drop it all.
+                    patchState(store, { workflowSchemesStatus: 'failed', workflowChecked: true });
+
                     return;
                 }
 
-                forkJoin(
-                    variables.map((variable) =>
-                        dotContentTypeService.getContentType(variable).pipe(
-                            take(1),
-                            map(() => null),
-                            catchError((error: unknown) =>
-                                of(
-                                    error instanceof HttpErrorResponse && error.status === 404
-                                        ? variable
-                                        : null
-                                )
-                            )
-                        )
-                    )
-                ).subscribe((answers) => {
-                    const unknown = answers.filter((variable): variable is string => !!variable);
+                const known = new Set(schemes.map((scheme) => scheme.id));
+                const { workflow, ...rest } = store.filters();
+                const tokens = toFilterList(workflow);
+                const kept = tokens.filter((token) => known.has(parseWorkflowToken(token).scheme));
 
-                    if (!unknown.length) {
-                        return;
-                    }
-
-                    const { contentType, ...rest } = store.filters();
-                    const kept = toContentTypeList(contentType).filter(
-                        (variable) => !unknown.includes(variable)
-                    );
-
-                    patchState(store, {
-                        filters: withFilterDefaults(
-                            kept.length ? { ...rest, contentType: kept } : rest,
-                            store.defaultLanguageId()
-                        ),
-                        pagination: { ...store.pagination(), page: 1, offset: 0 },
-                        pages: [DEFAULT_PAGE]
-                    });
+                patchState(store, {
+                    workflowSchemes: schemes,
+                    workflowSchemesStatus: 'loaded',
+                    workflowChecked: true,
+                    ...(kept.length === tokens.length
+                        ? {}
+                        : {
+                              filters: kept.length ? { ...rest, workflow: kept } : rest,
+                              pagination: { ...store.pagination(), page: 1, offset: 0 },
+                              pages: [DEFAULT_PAGE]
+                          })
                 });
+            });
+
+        return {
+            /**
+             * The server's answer about one content type, asked once and kept in
+             * `contentTypeChecks` (#38089, FR-008c). Every caller, the filter check, the toolbar,
+             * Export and the field filters, shares the one request. A failed answer is not kept as
+             * a request, so the next caller asks again.
+             *
+             * @param variable The content type's variable.
+             * @returns The answer, once it arrives.
+             */
+            checkContentType(variable: string): Observable<DotContentTypeCheck> {
+                return checkContentType(variable);
+            },
+            /**
+             * Checks the content types in the filter, drops the ones that do not exist, and then
+             * lets the first search run (#38089, FR-008c). A type the server could not check stays.
+             * Only the types found missing are dropped, so a filter changed meanwhile is kept.
+             */
+            checkFilterContentTypes() {
+                const variables = toFilterList(store.filters()['contentType']);
+
+                if (!variables.length) {
+                    patchState(store, { contentTypesChecked: true });
+
+                    return;
+                }
+
+                forkJoin(variables.map((variable) => checkContentType(variable))).subscribe(
+                    (checks) => {
+                        const missing = variables.filter(
+                            (_, index) => checks[index].status === 'missing'
+                        );
+
+                        patchState(store, {
+                            contentTypesChecked: true,
+                            ...(missing.length ? withoutContentTypes(missing) : {})
+                        });
+                    }
+                );
+            },
+            /**
+             * Loads the workflow schemes of the given content types (of every type when none is
+             * given) and drops the schemes in the workflow filter that are not among them (#38089,
+             * FR-008c). A newer load replaces one still in flight. A failed load keeps the filter.
+             *
+             * @param contentTypes The content types whose schemes to load.
+             */
+            loadWorkflowSchemes(contentTypes: string[]) {
+                const hasWorkflowFilter = toFilterList(store.filters()['workflow']).length > 0;
+
+                patchState(store, {
+                    workflowSchemesStatus: 'loading',
+                    workflowSchemesKey: contentTypes.join(','),
+                    workflowChecked: hasWorkflowFilter ? false : store.workflowChecked()
+                });
+                workflowSchemeLoads.next(contentTypes);
             },
             initContentDrive({ currentSite, path, filters, isTreeExpanded }: DotContentDriveInit) {
+                // Content types already answered are applied now: a missing one is dropped, and
+                // when every one has answered the first search need not wait (FR-008c).
+                const checks = store.contentTypeChecks();
+                const contentTypes = toFilterList(filters['contentType']);
+                const keptContentTypes = contentTypes.filter(
+                    (variable) => checks[variable]?.status !== 'missing'
+                );
+                const knownFilters: DotContentDriveFilters = { ...filters };
+                if (keptContentTypes.length !== contentTypes.length) {
+                    delete knownFilters['contentType'];
+                    if (keptContentTypes.length) {
+                        knownFilters['contentType'] = keptContentTypes;
+                    }
+                }
+                // The workflow filter is checked when its schemes load: right away if the schemes
+                // of these content types are already loaded, else once they are.
+                const workflowChecked =
+                    !toFilterList(filters['workflow']).length ||
+                    (store.workflowSchemesStatus() !== 'loading' &&
+                        store.workflowSchemesStatus() !== 'idle' &&
+                        store.workflowSchemesKey() === keptContentTypes.join(','));
+
                 patchState(store, {
                     currentSite: currentSite ?? SYSTEM_HOST,
                     path,
                     filters: withFilterDefaults(
-                        withoutUnknownLanguages(filters, store.languages()),
+                        withoutUnknownLanguages(knownFilters, store.languages()),
                         store.defaultLanguageId()
                     ),
+                    contentTypesChecked: keptContentTypes.every((variable) => checks[variable]),
+                    workflowChecked,
                     status: DotContentDriveStatus.LOADING,
                     isTreeExpanded,
                     pagination: {
@@ -755,6 +903,14 @@ export const DotContentDriveStore = signalStore(
                     return;
                 }
 
+                // Hold the first search until the content types and workflow schemes in the
+                // address have been checked, so it never runs with one that does not exist
+                // (#38089, FR-008c). Read TRACKED, like the language above, so the search runs the
+                // moment both are checked. A failed check counts as checked.
+                if (!store.contentTypesChecked() || !store.workflowChecked()) {
+                    return;
+                }
+
                 // Hold the search while a restored `us.*` filter has no field metadata yet: the
                 // payload builder can only shape values it has a field for, so searching now would
                 // drop them and briefly show unfiltered results.
@@ -883,6 +1039,8 @@ export const DotContentDriveStore = signalStore(
         const dotSessionStorageService = inject(DotSessionStorageService);
         const dotRouterService = inject(DotRouterService);
         let initEffect: EffectRef;
+        let contentTypeEffect: EffectRef;
+        let workflowEffect: EffectRef;
         let searchEffect: EffectRef;
         let locationSub: SubscriptionLike;
 
@@ -973,7 +1131,6 @@ export const DotContentDriveStore = signalStore(
                             filters,
                             isTreeExpanded: queryTreeExpanded == 'true'
                         });
-                        store.dropUnknownContentTypes();
                     });
                 });
 
@@ -1035,12 +1192,44 @@ export const DotContentDriveStore = signalStore(
                  * loadItems internally uses $searchParams signal, so it will be triggered
                  * whenever query, pagination or sort changes.
                  */
+                // The content types the filter names, as one string, so a filter change that keeps
+                // the same types is not a change here.
+                const $contentTypeKey = computed(() =>
+                    toFilterList(store.filters()['contentType']).join(',')
+                );
+
+                // Checks every content type the filter names, whenever they change (FR-008c).
+                contentTypeEffect = effect(() => {
+                    $contentTypeKey();
+                    untracked(() => store.checkFilterContentTypes());
+                });
+
+                // Loads the workflow schemes of the content types once they are checked, so the
+                // schemes are asked for the types that exist only, and once (FR-008c). Before the
+                // search effect, so a load it starts holds the first search.
+                workflowEffect = effect(() => {
+                    const key = $contentTypeKey();
+                    const contentTypesChecked = store.contentTypesChecked();
+
+                    if (!contentTypesChecked) {
+                        return;
+                    }
+
+                    untracked(() => {
+                        if (key !== store.workflowSchemesKey()) {
+                            store.loadWorkflowSchemes(key ? key.split(',') : []);
+                        }
+                    });
+                });
+
                 searchEffect = effect(() => {
                     store.loadItems();
                 });
             },
             onDestroy() {
                 initEffect?.destroy();
+                contentTypeEffect?.destroy();
+                workflowEffect?.destroy();
                 searchEffect?.destroy();
                 locationSub?.unsubscribe();
             }

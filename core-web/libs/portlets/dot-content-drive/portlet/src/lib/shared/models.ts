@@ -1,7 +1,9 @@
 import {
     DotBatchItemResult,
     DotBulkUploadFailureReason,
+    DotCMSContentType,
     DotCMSContentTypeField,
+    DotCMSWorkflow,
     DotContentDriveActionableFolder,
     DotContentDriveActionableItem,
     DotContentDriveItem,
@@ -492,6 +494,29 @@ export interface DotContentDriveState extends DotContentDriveInit {
      */
     missingFolder: { path: string; count: number } | null;
     /**
+     * What the server answered for each content type Content Drive asked about, by variable
+     * (#38089, FR-008c). Asked once per type: the toolbar's New button, the Export button and the
+     * field filters all read this answer rather than asking again. A type not in here has not
+     * answered yet.
+     */
+    contentTypeChecks: Record<string, DotContentTypeCheck>;
+    /**
+     * Whether every content type in the address just applied has been checked. The first search
+     * waits for it, so it never runs with a type that does not exist (FR-008c).
+     */
+    contentTypesChecked: boolean;
+    /** The workflow schemes of the selected content types, or of every type when none is selected. */
+    workflowSchemes: DotCMSWorkflow[];
+    /** Where loading {@link workflowSchemes} stands. */
+    workflowSchemesStatus: 'idle' | 'loading' | 'loaded' | 'failed';
+    /** The content types {@link workflowSchemes} were last asked for, joined with commas. */
+    workflowSchemesKey: string | null;
+    /**
+     * Whether the workflow filter in the address just applied has been checked against the schemes.
+     * The first search waits for it (FR-008c).
+     */
+    workflowChecked: boolean;
+    /**
      * Every language configured in the environment, from `DotLanguagesService.get()`.
      *
      * Held here rather than fetched per consumer so the Locale filter and the default-language seed
@@ -692,3 +717,12 @@ export const DOT_CONTENT_DRIVE_VIEW_TYPE = {
 
 export type DotContentDriveViewType =
     (typeof DOT_CONTENT_DRIVE_VIEW_TYPE)[keyof typeof DOT_CONTENT_DRIVE_VIEW_TYPE];
+
+/**
+ * The server's answer about one content type (#38089, FR-008c): it exists, with the user's
+ * permissions on it; it does not exist; or the server could not say.
+ */
+export type DotContentTypeCheck =
+    | { status: 'found'; contentType: DotCMSContentType; permissions: string[] }
+    | { status: 'missing' }
+    | { status: 'failed' };

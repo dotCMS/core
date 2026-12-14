@@ -1,5 +1,8 @@
+import { map, Observable } from 'rxjs';
+
 import { inject, Provider } from '@angular/core';
 
+import { DotCMSContentType } from '@dotcms/dotcms-models';
 import { DOT_FIELD_FILTER_HOST, DotFieldFilterHost } from '@dotcms/ui';
 
 import { DotContentDriveStore } from './dot-content-drive.store';
@@ -28,7 +31,19 @@ export function createContentDriveFieldFilterHost(store: ContentDriveStore): Dot
             store.setUserSearchableFields(eligible);
             store.setShowInListFields(all.filter((field) => field.listed));
         },
-        clearFields: (): void => store.clearUserSearchableFilters()
+        clearFields: (): void => store.clearUserSearchableFilters(),
+        // The store's answer for the type, which it asks for once and the toolbar and Export read
+        // too (#38089). A type that is missing, or could not be checked, errors like a failed fetch.
+        getContentType: (variable: string): Observable<DotCMSContentType> =>
+            store.checkContentType(variable).pipe(
+                map((check) => {
+                    if (check.status !== 'found') {
+                        throw new Error(`Content type ${variable} is ${check.status}`);
+                    }
+
+                    return check.contentType;
+                })
+            )
     };
 }
 

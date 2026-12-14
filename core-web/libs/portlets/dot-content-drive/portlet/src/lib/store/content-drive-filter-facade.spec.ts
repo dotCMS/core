@@ -20,6 +20,7 @@ import {
     DotLanguagesService,
     DotPropertiesService,
     DotWorkflowActionsFireService,
+    DotWorkflowService,
     PushPublishService
 } from '@dotcms/data-access';
 import { DotCMSBaseTypesContentTypes } from '@dotcms/dotcms-models';
@@ -49,7 +50,13 @@ describe('Content Drive filter facade', () => {
         service: DotContentDriveStore,
         providers: [
             // The store checks the content types an address names (#38089, FR-008c).
-            mockProvider(DotContentTypeService, { getContentType: vi.fn(() => of({})) }),
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             mockProvider(ActivatedRoute, { snapshot: { queryParams: {} } }),
             mockProvider(GlobalStore, { siteDetails: vi.fn().mockReturnValue(undefined) }),
             mockProvider(DotContentDriveService),

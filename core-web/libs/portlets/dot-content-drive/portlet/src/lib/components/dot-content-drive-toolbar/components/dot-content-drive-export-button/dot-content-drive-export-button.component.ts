@@ -1,16 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { rxResource } from '@angular/core/rxjs-interop';
 
 import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 
 import { finalize } from 'rxjs/operators';
 
-import {
-    DotContentDriveExportService,
-    DotContentTypeService,
-    DotMessageService
-} from '@dotcms/data-access';
+import { DotContentDriveExportService, DotMessageService } from '@dotcms/data-access';
 import { DotCMSBaseTypesContentTypes, DotContentDriveExportRequest } from '@dotcms/dotcms-models';
 import { getDownloadLink } from '@dotcms/utils';
 
@@ -44,7 +39,6 @@ import { isFolder } from '../../../../utils/functions';
 export class DotContentDriveExportButtonComponent {
     readonly #store = inject(DotContentDriveStore);
     readonly #exportService = inject(DotContentDriveExportService);
-    readonly #contentTypeService = inject(DotContentTypeService);
     readonly #messageService = inject(MessageService);
     readonly #dotMessageService = inject(DotMessageService);
     readonly #exportState = inject(DotContentDriveExportStateService);
@@ -90,31 +84,22 @@ export class DotContentDriveExportButtonComponent {
     });
 
     /**
-     * The filtered type, fetched to rule out Forms: they export through the Forms portlet, not
-     * here. Nothing is fetched unless exactly one type is filtered.
-     */
-    readonly #contentType = rxResource({
-        params: () => this.#filteredVariable(),
-        stream: ({ params }) => this.#contentTypeService.getContentType(params)
-    });
-
-    /**
      * Filter mode is offered when nothing is selected and the listing is filtered to exactly one
-     * type that is not a Form. It stays hidden until that type has been fetched, and while a
-     * previous type's answer is still the one held.
+     * type that is not a Form: Forms export through the Forms portlet, not here. It stays hidden
+     * until the store has the type's answer, which it asks for every filtered type (#38089).
      */
     protected readonly $filterModeVisible = computed<boolean>(() => {
         const variable = this.#filteredVariable();
 
-        if (this.$selectionMode() || !variable || !this.#contentType.hasValue()) {
+        if (this.$selectionMode() || !variable) {
             return false;
         }
 
-        const contentType = this.#contentType.value();
+        const check = this.#store.contentTypeChecks()[variable];
 
         return (
-            contentType.variable === variable &&
-            contentType.baseType !== DotCMSBaseTypesContentTypes.FORM
+            check?.status === 'found' &&
+            check.contentType.baseType !== DotCMSBaseTypesContentTypes.FORM
         );
     });
 

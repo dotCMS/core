@@ -43,7 +43,8 @@ import {
     DotWorkflowActionsFireService,
     DotWorkflowEventHandlerService,
     DotWorkflowsActionsService,
-    PushPublishService
+    PushPublishService,
+    DotWorkflowService
 } from '@dotcms/data-access';
 import { LoggerService, StringUtils } from '@dotcms/dotcms-js';
 import {
@@ -397,6 +398,8 @@ describe('DotContentDriveShellComponent', () => {
             { provide: DotEditContentOpenerService, useFactory: () => opener }
         ],
         componentProviders: [
+            // The shell provides it for the store, which loads the workflow filter's schemes.
+            mockProvider(DotWorkflowService, { getSteps: vi.fn(() => of([])) }),
             DotContentDriveStore,
             mockProvider(DialogService, {
                 open: dialogServiceOpen,
@@ -578,7 +581,10 @@ describe('DotContentDriveShellComponent', () => {
                     viewType: viewTypeSignal,
                     setViewType: vi.fn(),
                     siteSwitchCount: siteSwitchCountSignal,
-                    missingFolder: missingFolderSignal
+                    missingFolder: missingFolderSignal,
+                    contentTypeChecks: signal({}),
+                    workflowSchemes: signal([]),
+                    workflowSchemesStatus: signal('loaded')
                 }),
                 // Keeps the URL the last write left, as the browser does, so a write that keeps
                 // params the shell does not own can be told from one that drops them.

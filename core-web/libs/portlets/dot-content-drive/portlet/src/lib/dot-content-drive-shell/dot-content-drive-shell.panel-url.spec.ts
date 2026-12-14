@@ -40,7 +40,8 @@ import {
     DotWorkflowActionsFireService,
     DotWorkflowEventHandlerService,
     DotWorkflowsActionsService,
-    PushPublishService
+    PushPublishService,
+    DotWorkflowService
 } from '@dotcms/data-access';
 import { LoggerService, StringUtils } from '@dotcms/dotcms-js';
 import {
@@ -231,6 +232,8 @@ describe('DotContentDriveShellComponent — the open panel in the URL', () => {
             { provide: Location, useFactory: () => location }
         ],
         componentProviders: [
+            // The shell provides it for the store, which loads the workflow filter's schemes.
+            mockProvider(DotWorkflowService, { getSteps: vi.fn(() => of([])) }),
             DotContentDriveStore,
             mockProvider(DialogService, { open: vi.fn() }),
             provideContentDriveFilterFacade(),
@@ -347,7 +350,10 @@ describe('DotContentDriveShellComponent — the open panel in the URL', () => {
                     setViewType: vi.fn(),
                     // Bumped by the store on a site switch; no test here switches site.
                     siteSwitchCount: signal(0),
-                    missingFolder: signal(null)
+                    missingFolder: signal(null),
+                    contentTypeChecks: signal({}),
+                    workflowSchemes: signal([]),
+                    workflowSchemesStatus: signal('loaded')
                 }),
                 // The toolbar's content type filter, which renders for real here, pages through these.
                 mockProvider(DotContentTypeService, {

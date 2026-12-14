@@ -43,6 +43,7 @@ import {
     DotMessageService,
     DotRouterService,
     DotWorkflowActionsFireService,
+    DotWorkflowService,
     DotHttpErrorManagerService,
     DotPermissionsService
 } from '@dotcms/data-access';
@@ -211,6 +212,8 @@ type DotFolderUserAccess = { canEdit: boolean; canEditPermissions: boolean };
     ],
     providers: [
         DotContentDriveStore,
+        // The store loads the workflow schemes the toolbar's workflow filter shows (#38089).
+        DotWorkflowService,
         // Exposes the store to the shared filter chips through a store-agnostic seam, so a chip
         // written once serves this toolbar and the AssetPicker's. Must sit alongside the store, not
         // in `root`: the facade closes over whichever store instance this shell owns.
