@@ -321,9 +321,11 @@ export class DotContentDriveToolbarComponent {
 
             // The location accepts content, but the user cannot create the selected type. The
             // location's reason is checked first, so it wins when both apply (FR-009).
-            return createType?.status === 'ready' && !createType.canCreate
-                ? 'content-drive.add-new.no-create-permission'
-                : '';
+            if (createType?.status === 'ready') {
+                return createType.canCreate ? '' : 'content-drive.add-new.no-create-permission';
+            }
+
+            return this.$nothingToCreate() ? 'content-drive.add-new.nothing-to-create' : '';
         }
 
         // One reason left, and it is always a permission one: every scope that reaches here now
@@ -410,8 +412,20 @@ export class DotContentDriveToolbarComponent {
     });
 
     /**
+     * Whether the answer left the New menu with nothing the user can use, such as on System Host
+     * with no content types (FR-013). Not before the answer arrives, and not with a selected type,
+     * which the button creates instead of opening the menu.
+     */
+    readonly $nothingToCreate = computed(
+        () =>
+            this.#availableBaseTypes().status === 'ready' &&
+            this.$createType()?.status !== 'ready' &&
+            this.$items().every((item) => item.separator || item.disabled || !item.command)
+    );
+
+    /**
      * The New button's rule, plus the selected type's: not while its check is pending, and not
-     * when the user cannot create content of it.
+     * when the user cannot create content of it. Also off when there is nothing to create (FR-013).
      */
     protected readonly $addNewDisabled = computed(() => {
         const createType = this.$createType();
@@ -419,7 +433,8 @@ export class DotContentDriveToolbarComponent {
         return (
             !this.$canAddChildren() ||
             createType?.status === 'loading' ||
-            (createType?.status === 'ready' && !createType.canCreate)
+            (createType?.status === 'ready' && !createType.canCreate) ||
+            this.$nothingToCreate()
         );
     });
 
@@ -542,8 +557,9 @@ export class DotContentDriveToolbarComponent {
                 : BASE_TYPE_MENU_OPTIONS;
 
         if (!options.length) {
-            // Nothing to create, and on System Host not even a folder: say so rather than open
-            // an empty menu (FR-013).
+            // Nothing to create, and on System Host not even a folder. The button is then
+            // disabled and says why; this entry only shows in a menu that was already open when
+            // the answer arrived (FR-013).
             return folderSection.length
                 ? folderSection
                 : [

@@ -1603,6 +1603,33 @@ describe('DotContentDriveToolbarComponent', () => {
             expect(button().textContent?.trim()).toBe('content-drive.add-new');
         });
 
+        it('should be disabled and say why when there is nothing to create', async () => {
+            systemHostSelectedSignal.set(true);
+            await answer([]);
+
+            const tooltip = spectator.query('[data-testid="add-new-tooltip"]', { read: Tooltip });
+
+            expect(button().disabled).toBe(true);
+            expect(tooltip?.content).toBe('content-drive.add-new.nothing-to-create');
+        });
+
+        it('should stay enabled on System Host while the answer is pending', async () => {
+            systemHostSelectedSignal.set(true);
+            await settleToolbarAnimation(spectator);
+
+            expect(button().disabled).toBe(false);
+        });
+
+        it('should say the location refuses new items over there being nothing to create', async () => {
+            systemHostSelectedSignal.set(true);
+            siteCanAddChildrenSignal.set(false);
+            await answer([]);
+
+            const tooltip = spectator.query('[data-testid="add-new-tooltip"]', { read: Tooltip });
+
+            expect(tooltip?.content).toBe('content-drive.add-new.no-add-children');
+        });
+
         it('should be disabled where the location refuses new items', async () => {
             siteCanAddChildrenSignal.set(false);
             allSiteContentSelectedSignal.set(true);
