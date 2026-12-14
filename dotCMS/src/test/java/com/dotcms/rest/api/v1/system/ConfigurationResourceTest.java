@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import com.dotcms.featureflag.FeatureFlagName;
+import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.WebResource;
@@ -87,6 +88,7 @@ public class ConfigurationResourceTest {
 
     @AfterEach
     void tearDown() {
+        ObservabilityFeature.setEnabledForTesting(null);
         mockedConfig.close();
     }
 
@@ -331,21 +333,56 @@ public class ConfigurationResourceTest {
 
     /**
      * Method to test: {@link ConfigurationResource#getConfigVariables}
-     * Given scenario: {@code FEATURE_FLAG_OBSERVABILITY_PORTLET}, which the Observability portlet
-     *   reads to show its "turned off" notice, is requested while set to {@code "true"}.
-     * Expected result: the key is on the whitelist and the response carries the normalised string
-     *   {@code "true"}; a key missing from either set would be dropped and the portlet would
-     *   read the feature as off.
+     * Given scenario: {@code FEATURE_FLAG_OBSERVABILITY_PORTLET} is requested while the node's
+     *   cached answer is on. The key must be on the whitelist.
+     * Expected result: the normalised string {@code "true"}.
      */
     @Test
-    void getConfigVariables_observabilityPortletFlagSetToTrue_returnsNormalisedTrueString() {
+    void getConfigVariables_observabilityPortletFlagOn_returnsTrueString() {
         final String flag = FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET;
-        mockedConfig.when(() -> Config.getStringProperty(flag, null)).thenReturn("True");
+        ObservabilityFeature.setEnabledForTesting(true);
 
         final Map<String, Object> entity = entityMap(
                 resource.getConfigVariables(request, response, flag));
 
         assertEquals("true", entity.get(flag));
+    }
+
+    /**
+     * Method to test: {@link ConfigurationResource#getConfigVariables}
+     * Given scenario: the node started with the Observability feature off, and the property now
+     *   reads {@code true} (changed without a restart).
+     * Expected result: the endpoint answers {@code "false"}, the cached answer the backend
+     *   endpoints use, not the live property, so the UI and the backend agree.
+     */
+    @Test
+    void getConfigVariables_observabilityPortletCachedOffLiveOn_returnsCachedFalse() {
+        final String flag = FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET;
+        ObservabilityFeature.setEnabledForTesting(false);
+        mockedConfig.when(() -> Config.getStringProperty(flag, null)).thenReturn("true");
+
+        final Map<String, Object> entity = entityMap(
+                resource.getConfigVariables(request, response, flag));
+
+        assertEquals("false", entity.get(flag));
+    }
+
+    /**
+     * Method to test: {@link ConfigurationResource#getConfigVariables}
+     * Given scenario: the cached answer is on and the property now reads {@code false}, asked
+     *   for with the {@code boolean:} prefix.
+     * Expected result: a native JSON boolean {@code true}, the cached answer.
+     */
+    @Test
+    void getConfigVariables_observabilityPortletCachedOnLiveOffBooleanPrefix_returnsCachedTrue() {
+        final String flag = FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET;
+        ObservabilityFeature.setEnabledForTesting(true);
+        mockedConfig.when(() -> Config.getBooleanProperty(flag, false)).thenReturn(false);
+
+        final Map<String, Object> entity = entityMap(
+                resource.getConfigVariables(request, response, "boolean:" + flag));
+
+        assertEquals(true, entity.get(flag));
     }
 
     /**
