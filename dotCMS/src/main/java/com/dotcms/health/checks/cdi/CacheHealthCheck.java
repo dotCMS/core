@@ -122,7 +122,7 @@ public class CacheHealthCheck extends HealthCheckBase {
     /**
      * Tests cache functionality with a round-trip write/read/delete operation.
      *
-     * @param testKey the key to use for testing
+     * @param testKey the prefix of the key each run writes; the run adds its own unique suffix
      * @param testGroup the cache group to use
      * @param timeoutMs timeout in milliseconds
      * @return descriptive message about the cache status

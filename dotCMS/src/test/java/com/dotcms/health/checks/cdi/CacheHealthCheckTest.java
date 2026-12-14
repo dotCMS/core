@@ -1,6 +1,7 @@
 package com.dotcms.health.checks.cdi;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -72,11 +73,9 @@ public class CacheHealthCheckTest {
         when(cache.get(anyString(), anyString())).thenThrow(new RuntimeException("read failed"));
         doAnswer(inv -> store.remove(inv.getArgument(0))).when(cache).remove(anyString(), anyString());
 
-        try {
-            CacheHealthCheck.roundTrip(cache, "health-check-cache-test", "health.check");
-        } catch (RuntimeException expected) {
-            assertEquals("read failed", expected.getMessage());
-        }
+        final RuntimeException thrown = assertThrows(RuntimeException.class,
+                () -> CacheHealthCheck.roundTrip(cache, "health-check-cache-test", "health.check"));
+        assertEquals("read failed", thrown.getMessage());
         assertTrue("no test entry is left behind", store.isEmpty());
     }
 }
