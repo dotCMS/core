@@ -1,6 +1,7 @@
 package com.dotmarketing.init;
 
 import com.dotcms.cdi.CDIUtils;
+import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.observability.logging.LoggingStateReconciler;
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.dotcms.exception.ExceptionUtil;
@@ -427,9 +428,14 @@ public class DotInitScheduler {
 
 	/**
 	 * Applies the stored logging changes on this node and starts their periodic reconcile, which also ends changes
-	 * at their end time and refreshes the running-node list the observability portlet uses.
+	 * at their end time and refreshes the running-node list the observability portlet uses. Does nothing while the
+	 * Observability feature is off, so a default install has no reconcile loop, no database traffic from it and no
+	 * change to the Log4j configuration.
 	 */
 	static void startLoggingStateReconciler() {
+		if (!ObservabilityFeature.isEnabled()) {
+			return;
+		}
 		try {
 			CDIUtils.getBeanThrows(LoggingStateReconciler.class).start();
 		} catch (final Exception e) {

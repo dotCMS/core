@@ -1,6 +1,9 @@
 package com.dotcms.rest.api.v1.system.logger;
 
+import com.dotcms.api.system.event.Payload;
+import com.dotcms.api.system.event.SystemEventType;
 import com.dotcms.cdi.CDIUtils;
+import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.observability.logging.ChangeOrigin;
 import com.dotcms.observability.logging.LogLevelEngine;
 import com.dotcms.observability.logging.LoggerState;
@@ -13,9 +16,11 @@ import com.dotcms.rest.WebResource;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.api.v1.observability.ConfirmationView;
 import com.dotcms.rest.api.v1.observability.ObservabilityLoggingResource;
+import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.util.Logger;
+import com.dotmarketing.util.UtilMethods;
 import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.User;
 import com.liferay.util.StringPool;
@@ -41,6 +46,7 @@ import javax.ws.rs.Produces;
 import javax.ws.rs.core.Context;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -48,8 +54,11 @@ import java.util.stream.Collectors;
 
 /**
  * Endpoint to interact with the Loggers, can see the level and set it too.
- * Levels are read through the level engine, which never creates a logger for the name asked about, and set through
- * the logging change service, which applies the change on every running node and records it.
+ * While the Observability feature is on, levels are read through the level engine, which never creates a logger for
+ * the name asked about, and set through the logging change service, which applies the change on every running node
+ * and records it. While it is off, every method behaves as it did before the feature existed: loggers are found or
+ * created by {@link Logger}, a level is set on each logger instance, and the old cluster event tells the other
+ * nodes.
  * @author jsanca
  */
 @Path("/v1/logger")
@@ -103,6 +112,9 @@ public class LoggerResource {
                               @PathParam("loggerName") final String loggerName) throws DotSecurityException {
 
         initAdmin(request, response);
+        if (!ObservabilityFeature.isEnabled()) {
+            return legacyGetLogger(loggerName);
+        }
         final LoggerState state = engine().currentState(loggerName);
         return Response.ok(new ResponseEntityView<>(new LoggerView(loggerName, state.effectiveLevel()))).build();
     }
@@ -134,6 +146,9 @@ public class LoggerResource {
                               @Context final HttpServletResponse response) throws DotSecurityException {
 
         initAdmin(request, response);
+        if (!ObservabilityFeature.isEnabled()) {
+            return legacyGetLoggers();
+        }
         return Response.ok(new ResponseEntityView<>(engine().find("").stream()
                 .map(state -> new LoggerView(state.name(), state.effectiveLevel()))
                 .collect(Collectors.toList()))).build();
@@ -183,6 +198,9 @@ public class LoggerResource {
                                 final ChangeLoggerForm changeLoggerForm) throws DotSecurityException {
 
         final User user = initAdmin(request, response);
+        if (!ObservabilityFeature.isEnabled()) {
+            return legacyChangeLoggerLevel(changeLoggerForm);
+        }
         final String level = changeLoggerForm.getLevel();
 
         if (!Logger.isValidLevel(level)) {
@@ -214,6 +232,83 @@ public class LoggerResource {
         } catch (final LoggingChangeException refusal) {
             return ObservabilityLoggingResource.refusal(refusal, user);
         }
+    }
+
+    /**
+     * Main's {@code GET /v1/logger/{loggerName}}, used while the Observability feature is off: the logger is found or
+     * created by {@link Logger#getLogger(String)}.
+     */
+    private Response legacyGetLogger(final String loggerName) {
+
+        final Object loggerClass = Logger.getLogger(loggerName);
+        if (null != loggerClass) {
+
+            return Response.ok(new ResponseEntityView<>(toView(loggerClass))).build();
+        }
+
+        throw new DoesNotExistException("Logger: " + loggerName + " does not exists");
+    }
+
+    /** Main's {@code GET /v1/logger}, used while the Observability feature is off. */
+    private Response legacyGetLoggers() {
+
+        return Response.ok(new ResponseEntityView<>(Logger.getCurrentLoggers()
+                .stream().map(this::toView).collect(Collectors.toList()))).build();
+    }
+
+    /**
+     * Main's {@code PUT /v1/logger}, used while the Observability feature is off: each logger instance is set
+     * directly and the old cluster event is published for the other nodes. Nothing is stored, no protected name is
+     * refused, and {@code durationMinutes} is ignored.
+     */
+    private Response legacyChangeLoggerLevel(final ChangeLoggerForm changeLoggerForm) {
+
+        final String [] loggerNames = null != changeLoggerForm.getName()?
+                changeLoggerForm.getName().split(StringPool.COMMA):new String[]{};
+        final String level          = changeLoggerForm.getLevel();
+
+        if (!Logger.isValidLevel(level)) {
+
+            throw new IllegalArgumentException("Level: " + level + " is not valid");
+        }
+
+        if (UtilMethods.isSet(loggerNames)) {
+
+            final List<LoggerView> loggerViewList = new ArrayList<>();
+            for (final String loggerName : loggerNames) {
+                final Object logger = Logger.setLevel(loggerName, level);
+
+                if (null != logger) {
+
+                    loggerViewList.add(this.toView(logger));
+                } else {
+                    Logger.warn(this, "Logger: " + loggerName + " does not exists");
+                }
+            }
+
+            Try.run(()->APILocator.getSystemEventsAPI().
+                    pushAsync(SystemEventType.CLUSTER_WIDE_EVENT,
+                            new Payload(
+                                    new ChangeLoggerLevelEvent(
+                                            changeLoggerForm.getName(), changeLoggerForm.getLevel()
+                                    )))).onFailure(e -> Logger.error(LoggerResource.this, e.getMessage()));
+            return Response.ok(new ResponseEntityView<>(loggerViewList)).build();
+        }
+
+        throw new DoesNotExistException("Loggers: " + Arrays.toString(loggerNames) + " do not exists");
+    }
+
+    private LoggerView toView(final Object loggerObject) {
+
+        if (loggerObject instanceof org.apache.logging.log4j.core.Logger) {
+
+            final org.apache.logging.log4j.core.Logger log4jLogger =
+                    (org.apache.logging.log4j.core.Logger) loggerObject;
+
+            return new LoggerView(log4jLogger.getName(), log4jLogger.getLevel().name());
+        }
+
+        return new LoggerView("unknown", "unknown");
     }
 
     private User initAdmin(final HttpServletRequest request, final HttpServletResponse response)
