@@ -90,7 +90,9 @@ public class LoggerResource {
      */
     @Operation(operationId = "getLogger", summary = "Read the level of a logger",
             description = "Returns the effective level of a logger, package or class name (ROOT is the root"
-                    + " logger) without creating a logger for it. Requires an administrator.")
+                    + " logger) without creating a logger for it. Requires an administrator. This describes the behaviour"
+                    + " while FEATURE_FLAG_OBSERVABILITY_PORTLET is on. While it is off, which is the default, the"
+                    + " logger is found or created by name and its level is read from that logger instance.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "The logger and its level", content = @Content(
                     mediaType = "application/json",
@@ -126,7 +128,9 @@ public class LoggerResource {
      */
     @Operation(operationId = "getLoggers", summary = "List the loggers and their levels",
             description = "Lists the registered loggers, the configured logger configurations and the names held"
-                    + " by a logging change, each with its effective level. Requires an administrator.")
+                    + " by a logging change, each with its effective level. Requires an administrator. This describes the behaviour while"
+                    + " FEATURE_FLAG_OBSERVABILITY_PORTLET is on. While it is off, which is the default, the answer"
+                    + " lists only the loggers that have been created so far, each with its level.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "The loggers", content = @Content(
                     mediaType = "application/json",
@@ -168,13 +172,18 @@ public class LoggerResource {
                     + " PROTECTED_LOGGER. durationMinutes (1 to 240) is optional; without it the change lasts until"
                     + " it is changed back or the node restarts. The change is recorded, and the answer adds which"
                     + " running nodes confirmed it, after waiting up to OBSERVABILITY_LOGGING_CONFIRM_WAIT_SECONDS."
-                    + " Requires an administrator.")
+                    + " Requires an administrator. This describes the behaviour while"
+                    + " FEATURE_FLAG_OBSERVABILITY_PORTLET is on. While it is off, which is the default, the level is"
+                    + " set on each named logger instance and sent to the other nodes with the older cluster event;"
+                    + " durationMinutes is ignored, no name is refused, nothing is recorded, and the answer holds only"
+                    + " the list of loggers.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Level set", content = @Content(
                     mediaType = "application/json",
                     schema = @Schema(implementation = ResponseEntityLoggerChangeView.class))),
-            @ApiResponse(responseCode = "400", description = "Invalid level, INVALID_LOGGER_NAME, PROTECTED_LOGGER"
-                    + " or DURATION_OUT_OF_RANGE", content = @Content(mediaType = "application/json")),
+            @ApiResponse(responseCode = "400", description = "Invalid level; INVALID_LOGGER_NAME, PROTECTED_LOGGER"
+                    + " or DURATION_OUT_OF_RANGE, only while the Observability feature is on",
+                    content = @Content(mediaType = "application/json")),
             @ApiResponse(responseCode = "401", description = "Not signed in",
                     content = @Content(mediaType = "application/json")),
             @ApiResponse(responseCode = "403", description = "Not an administrator",

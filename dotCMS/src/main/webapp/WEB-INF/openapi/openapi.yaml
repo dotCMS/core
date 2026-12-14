@@ -13496,7 +13496,9 @@ paths:
     get:
       description: "Lists the registered loggers, the configured logger configurations\
         \ and the names held by a logging change, each with its effective level. Requires\
-        \ an administrator."
+        \ an administrator. This describes the behaviour while FEATURE_FLAG_OBSERVABILITY_PORTLET\
+        \ is on. While it is off, which is the default, the answer lists only the\
+        \ loggers that have been created so far, each with its level."
       operationId: getLoggers
       responses:
         "200":
@@ -13525,7 +13527,12 @@ paths:
         \ 400 PROTECTED_LOGGER. durationMinutes (1 to 240) is optional; without it\
         \ the change lasts until it is changed back or the node restarts. The change\
         \ is recorded, and the answer adds which running nodes confirmed it, after\
-        \ waiting up to OBSERVABILITY_LOGGING_CONFIRM_WAIT_SECONDS. Requires an administrator."
+        \ waiting up to OBSERVABILITY_LOGGING_CONFIRM_WAIT_SECONDS. Requires an administrator.\
+        \ This describes the behaviour while FEATURE_FLAG_OBSERVABILITY_PORTLET is\
+        \ on. While it is off, which is the default, the level is set on each named\
+        \ logger instance and sent to the other nodes with the older cluster event;\
+        \ durationMinutes is ignored, no name is refused, nothing is recorded, and\
+        \ the answer holds only the list of loggers."
       operationId: changeLoggerLevel
       requestBody:
         content:
@@ -13544,7 +13551,8 @@ paths:
         "400":
           content:
             application/json: {}
-          description: "Invalid level, INVALID_LOGGER_NAME, PROTECTED_LOGGER or DURATION_OUT_OF_RANGE"
+          description: "Invalid level; INVALID_LOGGER_NAME, PROTECTED_LOGGER or DURATION_OUT_OF_RANGE,\
+            \ only while the Observability feature is on"
         "401":
           content:
             application/json: {}
@@ -13564,7 +13572,9 @@ paths:
     get:
       description: "Returns the effective level of a logger, package or class name\
         \ (ROOT is the root logger) without creating a logger for it. Requires an\
-        \ administrator."
+        \ administrator. This describes the behaviour while FEATURE_FLAG_OBSERVABILITY_PORTLET\
+        \ is on. While it is off, which is the default, the logger is found or created\
+        \ by name and its level is read from that logger instance."
       operationId: getLogger
       parameters:
       - description: "Logger, package or class name"
