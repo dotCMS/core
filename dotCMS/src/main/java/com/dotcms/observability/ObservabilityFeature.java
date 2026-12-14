@@ -43,19 +43,6 @@ public final class ObservabilityFeature {
     }
 
     /**
-     * Reads the property without keeping the answer, for the one caller that runs before {@code Config} is fully
-     * set up: the web application's start-up listener. At that point the properties file and {@code DOT_}
-     * environment variables can be read but the system configuration table cannot, so keeping this answer would let
-     * a flag set only in that table be decided as off for the life of the JVM. {@link #isEnabled()} is unaffected
-     * and remains the answer every other check uses.
-     *
-     * @return {@code true} only when the property is {@code true} where it can be read this early
-     */
-    public static boolean isEnabledAtStartup() {
-        return Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET, false);
-    }
-
-    /**
      * Sets the answer {@link #isEnabled()} gives, for tests only. Production code cannot change the answer after
      * the first read, because it is meant to change only with a restart.
      *
