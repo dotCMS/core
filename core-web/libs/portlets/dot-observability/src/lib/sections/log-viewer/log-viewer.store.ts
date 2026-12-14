@@ -228,9 +228,15 @@ export const LogViewerStore = signalStore(
             }
         }
 
-        /** Catches up on everything since the cursor, then follows again. */
+        /**
+         * Catches up on everything since the cursor, then follows again. A first page or poll
+         * already on its way is left to finish rather than cancelled and sent again; the next
+         * poll picks up whatever it did not cover.
+         */
         function catchUp(): void {
-            loadNewer(maxEntries);
+            if (!inFlight()) {
+                loadNewer(maxEntries);
+            }
             startTimer();
         }
 
