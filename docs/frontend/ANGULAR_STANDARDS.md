@@ -60,7 +60,7 @@ The same applies to everything smaller than a component: helpers, mappings, type
 - Do NOT use `@HostBinding` and `@HostListener` decorators. Put host bindings inside the `host` object of the `@Component` or `@Directive` decorator instead
 
 ## TypeScript
-TypeScript rules (strict types, inference, `unknown` over `any`, `as const` sets, where types live, `#` private fields, the TypeScript 6 flag) live in [TYPESCRIPT_STANDARDS.md](./TYPESCRIPT_STANDARDS.md). This document does not repeat them.
+TypeScript rules (strict types, inference, `unknown` over `any`, `as const` sets, where types live, `#` private fields, the TypeScript 6 flag) live in [TYPESCRIPT_STANDARDS.md](./TYPESCRIPT_STANDARDS.md).
 
 ## Accessibility Requirements
 - **AXE**: All components must pass AXE accessibility checks

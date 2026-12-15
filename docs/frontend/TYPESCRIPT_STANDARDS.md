@@ -133,11 +133,7 @@ export type ExportMode = (typeof ExportMode)[keyof typeof ExportMode];
 if (mode === ExportMode.CSV) { ... }
 ```
 
-This applies whether or not a set exists yet. When none does, the change adds one to the
-feature's `constants.ts`, with its derived type right below it. When an existing set already
-means the same thing in a different spelling (`'loading'` vs `ComponentStatus.LOADING`), switch to the
-existing set rather than keep a second one. The tag of a discriminated union counts as well, as
-soon as code compares it.
+The tag of a discriminated union counts as well, as soon as code compares it.
 
 A plain union type is enough only when its values never appear as literals in code, templates or
 specs.

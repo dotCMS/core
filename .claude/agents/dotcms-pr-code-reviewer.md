@@ -23,7 +23,7 @@ Flag violations of:
 - Signal inputs/outputs (`input()`, `output()`) — legacy decorators in new code is Critical
 - `inject()` function — constructor injection is Important
 - Standalone components — non-standalone in new code is Critical
-- `OnPush` change detection — missing is Important
+- No `changeDetection` set on a new component, since `OnPush` is the default: setting it is Important. An existing `ChangeDetectionStrategy.Eager` stays as it is
 - `dot-` selector prefix — missing is Critical
 - Subscription cleanup (`takeUntilDestroyed`, async pipe) — unmanaged subscriptions is Critical
 - Signal naming convention (`$` prefix for signals, `$` suffix for observables)
