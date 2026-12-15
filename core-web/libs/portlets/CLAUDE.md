@@ -30,10 +30,10 @@ Optional: Import dialog (CSV/file upload) — see `dot-tags-import/`.
 
 ## Key Rules
 
-- `untracked()` inside `effect()` to prevent infinite loops
+- A reaction to one signal is a `signalMethod`, not an `effect`. Inside an `effect` that reads several signals, wrap store method calls in `untracked()` to prevent loops, with a comment saying so (see [STATE_MANAGEMENT → Reacting to one signal](../../../docs/frontend/STATE_MANAGEMENT.md#reacting-to-one-signal-signalmethod-not-effect))
 - `take(1)` on one-shot HTTP calls (e.g. `loadById`, dialog saves). **Do NOT add `take(1)` inside `rxMethod`** — `rxMethod` manages subscription lifetime automatically; adding `take(1)` there breaks cancellation
 - Error handling: always `catchError` → `httpErrorManager.handle(error)` → `return EMPTY`
-- On error from CRUD actions, set status back to `'loaded'` (not `'error'`) so the list stays usable
+- On error from CRUD actions, set status back to `ComponentStatus.LOADED` (not `ComponentStatus.ERROR`) so the list stays usable
 - `DotHttpErrorManagerService.handle(error)` for all HTTP errors — no custom error UI
 - All user-facing text uses i18n keys via `DotMessagePipe` (`| dm`) or `DotMessageService.get()`
 - Key naming: `{feature}.{context}.{element}` (e.g., `tags.confirm.delete.header`)
@@ -261,7 +261,7 @@ and fail later on `SerializationHelperTest`.
 | Do NOT | Do Instead |
 |--------|-----------|
 | Store opens dialogs or injects DialogService | Component opens dialogs, passes result to store |
-| Missing `untracked()` in effect | Wrap store method calls in `untracked()` |
+| An `effect` that reacts to one signal, or calls store methods with no `untracked()` | A `signalMethod`; or `untracked()` with a comment in an effect that reads several signals |
 | Missing `isolatedModules: true` in jest config | Add it — transitive deps fail without it |
 | Adding `"strict": true` to tsconfig.json | Omit — causes issues with Angular compiler |
 | Omitting `isolatedModules: true` from tsconfig.spec.json `compilerOptions` | Add it — transitive deps fail without it |

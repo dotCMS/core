@@ -302,6 +302,22 @@ Where the engines differ, the neutral types print what Elasticsearch printed: a 
 no metadata (`$!agg.metadata` prints nothing), and a numeric histogram key keeps its decimal form
 (`1.0`).
 
+**`$json.generate(...)` of the aggregations.** Elasticsearch's aggregations are not a map, so
+`$json.generate` printed them as `{"asMap": {<name>: ...}, "fragment": true}`, and templates written
+for it read `$results.aggregations.get("asMap").<name>.buckets` (bucket sub-aggregations the same
+way, `$bucket.aggregations.get("asMap")`). What `esSearch` / `esRaw` return prints that same shape
+(#39024), whether the template generates the whole response, `$r.aggregations` or a single bucket:
+each aggregation prints `name`, `type`, `metadata`, its buckets (or a metric's `value` /
+`valueAsString`) and `fragment`; each bucket prints `key`, `keyAsString`, `docCount`,
+`aggregations` and `fragment`. Known differences: terms aggregations do not print
+`docCountError` / `sumOfOtherDocCounts`, which are not captured; a date bucket prints its key as
+epoch-milliseconds, as `$bucket.key` does; and a `top_hits` aggregation prints its hits in the
+neutral hit shape. Note that on the generated JSON `.asMap` is the JSON
+object's own `getAsMap()`, not the `asMap` key — use `.get("asMap")`, as on Elasticsearch. Reading
+the aggregations directly, without `$json.generate` (`$r.aggregations.by_folder.buckets`,
+`.asMap`, `.get(...)`, `entrySet()`, `asList()`), works as before. `$estool.search` /
+`$estool.raw` are not affected: `$json.generate` keeps keying their aggregations by name (#36435).
+
 Two consequences reach every caller of the neutral types, not only these templates. On OpenSearch,
 metric aggregations (avg, sum, min, max, cardinality, value_count) now appear in the aggregation
 tree, as they always did on Elasticsearch; before, the OpenSearch conversion dropped them, so a
