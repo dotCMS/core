@@ -110,6 +110,7 @@ class DotUveIframeResizeHandlesStubComponent {}
 @Component({ selector: 'dot-uve-missing-language-banner', template: '' })
 class DotUveMissingLanguageBannerStubComponent {
     readonly language = input.required<string>();
+    readonly canCreate = input<boolean>();
     readonly createVersion = output<void>();
 }
 
@@ -634,6 +635,18 @@ describe('DotUveCanvasComponent', () => {
 
             it('should show, naming the language', () => {
                 expect(banner()?.language()).toBe('Spanish');
+            });
+
+            it('should let a user who can edit the page create the version', () => {
+                expect(banner()?.canCreate()).toBe(true);
+            });
+
+            it('should not let a user who cannot edit the page create the version', () => {
+                const page = pageSnapshot('rest');
+                store.pageAsset.set({ ...page, page: { ...page.page, canEdit: false } });
+                spectator.detectChanges();
+
+                expect(banner()?.canCreate()).toBe(false);
             });
 
             it('should sit above the viewport the iframe is sized from, not inside it', () => {

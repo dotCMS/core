@@ -25,7 +25,28 @@ describe('DotUveMissingLanguageBannerComponent', () => {
         // `setInput` with the public alias: Spectator's typed `props` keys off the field name.
         spectator = createComponent({ detectChanges: false });
         spectator.setInput('language', 'Spanish');
+        spectator.setInput('canCreate', true);
         spectator.detectChanges();
+    });
+
+    describe('for a user who cannot edit the page', () => {
+        beforeEach(() => {
+            spectator.setInput('canCreate', false);
+            spectator.detectChanges();
+        });
+
+        it('should still say what the page shows', () => {
+            expect(spectator.query(byTestId('missing-language-banner-title'))).toHaveText(
+                'No Spanish version of this page.'
+            );
+            expect(spectator.query(byTestId('missing-language-banner-description'))).toHaveText(
+                'You are seeing the content that has a version in this language.'
+            );
+        });
+
+        it('should not offer to create the version', () => {
+            expect(spectator.query(byTestId('missing-language-banner-create'))).toBeNull();
+        });
     });
 
     it('should warn, in a bold title, that the page has no version in the language', () => {
