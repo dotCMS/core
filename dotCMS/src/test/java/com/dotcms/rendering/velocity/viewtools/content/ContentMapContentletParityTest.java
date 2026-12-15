@@ -210,26 +210,22 @@ public class ContentMapContentletParityTest {
     }
 
     /**
-     * Method to test: {@link SelectMap#toString()}, {@link RadioMap#toString()}, {@link MultiSelectMap#toString()}
-     * and {@link CheckboxMap#toString()}
-     * When: a template prints option fields, or compares them with a value
-     * Should: print the stored value and compare equal to it, as on the content, while the option helpers keep
-     *         working. The comparison is the visible change for existing content-map templates: it matched nothing
-     *         before, because the map printed a description of itself
+     * Method to test: {@link ContentMap#get(String)} on select, radio, multi-select and checkbox fields
+     * When: a template reads option fields from a content map
+     * Should: keep resolving them to their option helpers and leave a comparison with the stored value as it is
+     *         today (no match). Printing these fields as the stored value would change what existing
+     *         {@code $dotcontent} templates render, so this gap stays documented rather than closed
      */
     @Test
-    public void optionFields_printAndCompareAsTheStoredValue() {
-        final String vtl = "[$c.color][$c.size][$c.colors][$c.flags]"
-                + "#if($c.color == \"blue\")[blue selected]#end";
-        final Contentlet content = blog();
-        final ContentMap contentMap = contentMap(content);
+    public void optionFields_keepTheirResolvedHelpers() {
+        final ContentMap contentMap = contentMap(blog());
 
-        final String onContent = render(vtl, content);
-
-        assertEquals("[blue][s][red,blue][a,b][blue selected]", onContent);
-        assertEquals(onContent, render(vtl, contentMap));
         assertEquals("[blue][s][[red, blue]][[a, b]]",
                 render("[$c.color.selectValue][$c.size.selectValue][$c.colors.selectedValues][$c.flags.selectedValues]",
+                        contentMap));
+        assertEquals("", render("#if($c.color == \"blue\")[blue selected]#end", contentMap));
+        assertEquals("[blue selected]",
+                render("#if($c.contentObject.getStringProperty(\"color\") == \"blue\")[blue selected]#end",
                         contentMap));
     }
 

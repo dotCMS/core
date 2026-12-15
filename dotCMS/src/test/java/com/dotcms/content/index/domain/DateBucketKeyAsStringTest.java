@@ -2,6 +2,7 @@ package com.dotcms.content.index.domain;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import com.dotcms.rendering.velocity.viewtools.JSONTool;
 import com.dotmarketing.util.json.JSONObject;
@@ -21,12 +22,12 @@ import org.junit.Test;
 import org.opensearch.client.opensearch._types.aggregations.DateHistogramBucket;
 
 /**
- * A template moved from {@code $estool.esSearch} to {@code $estool.search} / {@code $estool.raw}
- * must still be able to print the date of a {@code date_histogram} bucket. On Elasticsearch's own
- * types {@code $bucket.keyAsString} was that date; on the neutral types it is epoch-milliseconds, and
- * the date is reached as {@code $bucket.formattedKey} (#39024).
+ * {@code $bucket.keyAsString} on a {@code date_histogram} bucket prints the date the search engine
+ * formatted, as Elasticsearch's own types did, through every {@code $estool} call: {@code search},
+ * {@code raw} and {@code esSearch}. Before #39024 the neutral types printed epoch-milliseconds outside
+ * the {@code esSearch} legacy view, so templates using {@code search} changed output on upgrade.
  */
-public class FormattedDateKeyTest {
+public class DateBucketKeyAsStringTest {
 
     /** January 2024 at UTC midnight, as epoch-milliseconds. */
     private static final long JAN_2024 = 1704067200000L;
@@ -70,51 +71,52 @@ public class FormattedDateKeyTest {
     }
 
     /**
-     * Method to test: {@code $bucket.formattedKey} over what {@code $estool.raw} returns.
+     * Method to test: {@code $bucket.keyAsString} over what {@code $estool.search} / {@code raw} return.
      * Given Scenario: the same date_histogram response, as Elasticsearch's {@code SearchResponse}
      *          (what {@code $estool.raw} returned before the neutral types) and as the neutral response.
-     * ExpectedResult: {@code $bucket.formattedKey} on the neutral response prints what
-     *          {@code $bucket.keyAsString} printed on Elasticsearch's, the formatted dates.
+     * ExpectedResult: the neutral response prints the formatted dates, exactly what Elasticsearch's
+     *          printed, so a template keeps rendering the same after the upgrade.
      */
     @Test
-    public void testFormattedKey_WhenDateHistogram_ShouldPrintWhatElasticsearchKeyAsStringPrinted() {
-        final String esText = render(
-                "#foreach($b in $r.aggregations.get(\"by_month\").buckets)$b.keyAsString,#end", es);
+    public void testKeyAsString_WhenDateHistogram_ShouldPrintWhatElasticsearchPrinted() {
+        final String vtl = "#foreach($b in $r.aggregations.get(\"by_month\").buckets)$b.keyAsString,#end";
+        final String esText = render(vtl, es);
         assertEquals("2024-01,2024-02,", esText);
 
-        assertEquals(esText, render(
-                "#foreach($b in $r.aggregations.get(\"by_month\").buckets)$b.formattedKey,#end",
-                ContentSearchResponse.from(es)));
+        assertEquals(esText, render(vtl, ContentSearchResponse.from(es)));
     }
 
     /**
-     * Method to test: {@code $bucket.formattedKey} and {@code $bucket.keyAsString} on the neutral
-     *          OpenSearch bucket.
+     * Method to test: {@code $bucket.keyAsString}, {@code key} and {@code keyAsNumber} on the neutral
+     *          OpenSearch bucket, in the default view and in the {@code esSearch} legacy view.
      * Given Scenario: a date_histogram bucket built from OpenSearch's response, and a terms bucket.
-     * ExpectedResult: {@code formattedKey} is the formatted date; {@code keyAsString} and {@code key}
-     *          stay epoch-milliseconds; a terms bucket has no formatted key ({@code $!b.formattedKey}
-     *          prints nothing).
+     * ExpectedResult: {@code keyAsString} is the formatted date in both views; {@code key} and
+     *          {@code keyAsNumber} stay epoch-milliseconds; a terms bucket answers with its key.
      */
     @Test
-    public void testFormattedKey_WhenOpenSearchBucket_ShouldPrintDateAndLeaveKeyAsStringAlone() {
-        final String vtl = "$b.formattedKey|$b.keyAsString|$b.key|[$!t.formattedKey]";
-        assertEquals("2024-01|" + JAN_2024 + "|" + JAN_2024 + "|[]", NeutralSearchFixtures.render(vtl,
-                Map.of("b", osJanuary(), "t", AggregationBucket.builder().key("Blog").docCount(1).build())));
+    public void testKeyAsString_WhenOpenSearchBucket_ShouldPrintTheDateInEveryView() {
+        final String vtl = "$b.keyAsString|$b.key|$b.keyAsNumber|$l.keyAsString|$t.keyAsString";
+        assertEquals("2024-01|" + JAN_2024 + "|" + JAN_2024 + "|2024-01|Blog", NeutralSearchFixtures.render(vtl,
+                Map.of("b", osJanuary(), "l", osJanuary().withLegacyKeyAsString(),
+                        "t", AggregationBucket.builder().key("Blog").docCount(1).build())));
     }
 
     /**
-     * Method to test: the JSON printed for a bucket once {@code getFormattedKey()} exists.
+     * Method to test: the JSON printed for a date bucket.
      * Given Scenario: the neutral date bucket and its legacy view ({@code esSearch}/{@code esRaw}),
      *          printed by {@code $json.generate} (the {@link JSONObject} bean walk) and by Jackson.
-     * ExpectedResult: no {@code formattedKey} member anywhere; the legacy view prints exactly the
-     *          members Elasticsearch's bucket printed. The getter adds nothing to any JSON.
+     * ExpectedResult: both template views print the formatted date as {@code keyAsString}, the legacy
+     *          view keeps exactly the members Elasticsearch's bucket printed, and Jackson prints the
+     *          formatted date as {@code keyAsString} next to the epoch-millis {@code key} and
+     *          {@code keyAsNumber}, without exposing {@code formattedKey}. No REST endpoint serializes a
+     *          bucket with Jackson ({@code /api/es/raw} writes its own JSON).
      */
     @Test
-    public void testFormattedKey_WhenPrintedAsJson_ShouldAddNothing() throws Exception {
+    public void testKeyAsString_WhenPrintedAsJson_ShouldCarryTheDate() throws Exception {
         final AggregationBucket neutral = osJanuary();
         final JSONObject neutralJson = new JSONObject(neutral);
         assertFalse(neutralJson.toString(), neutralJson.has("formattedKey"));
-        assertEquals(String.valueOf(JAN_2024), neutralJson.get("keyAsString"));
+        assertEquals("2024-01", neutralJson.get("keyAsString"));
 
         final JSONObject legacyJson = (JSONObject) new JSONTool().generate(neutral.withLegacyKeyAsString());
         assertEquals(Set.of("key", "keyAsString", "docCount", "aggregations", "fragment"),
@@ -123,6 +125,7 @@ public class FormattedDateKeyTest {
 
         final String jackson = new ObjectMapper().writeValueAsString(neutral);
         assertFalse(jackson, jackson.contains("formattedKey"));
-        assertFalse(jackson, jackson.contains("2024-01"));
+        assertTrue(jackson, jackson.contains("\"keyAsString\":\"2024-01\""));
+        assertTrue(jackson, jackson.contains("\"key\":\"" + JAN_2024 + "\""));
     }
 }

@@ -5,6 +5,7 @@ import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.structure.model.Field;
 import java.util.ArrayList;
 import java.util.List;
+import org.apache.commons.lang.builder.ToStringBuilder;
 
 /**
  * The class helps get at the values and options of a Select Field belonging to a piece of content. 
@@ -47,16 +48,9 @@ public class SelectMap {
 		return values;
 	}
 
-	/**
-	 * Prints the value the field stores, as the raw {@link Contentlet} prints it, so a template moved from
-	 * {@code $estool.esSearch} to {@code $estool.search} renders the same text. The options stay available through
-	 * the getters.
-	 *
-	 * @return the stored value, or an empty string if there is none
-	 */
 	@Override
 	public String toString() {
-		return selectValue == null ? "" : selectValue.toString();
+		return ToStringBuilder.reflectionToString(this);
 	}
 
 	/**
