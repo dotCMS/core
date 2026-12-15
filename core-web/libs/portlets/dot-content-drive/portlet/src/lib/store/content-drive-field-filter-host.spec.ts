@@ -149,7 +149,13 @@ describe('provideContentDriveFieldFilterHost', () => {
         it('should hand the eligible fields to the chips', () => {
             host.setFields({ eligible, all });
 
-            expect(store.setUserSearchableFields).toHaveBeenCalledWith(eligible);
+            expect(store.setUserSearchableFields).toHaveBeenCalledWith(eligible, true);
+        });
+
+        it('should tell the store the fetch worked when the type has no eligible field', () => {
+            host.setFields({ eligible: [], all });
+
+            expect(store.setUserSearchableFields).toHaveBeenCalledWith([], true);
         });
 
         it('should mine the raw list for the results table Show In List columns', () => {
@@ -164,10 +170,10 @@ describe('provideContentDriveFieldFilterHost', () => {
             ]);
         });
 
-        it('should clear both when the fetch produced nothing', () => {
+        it('should clear both, as a fetch that did not work, when the fetch produced nothing', () => {
             host.setFields({ eligible: [], all: [] });
 
-            expect(store.setUserSearchableFields).toHaveBeenCalledWith([]);
+            expect(store.setUserSearchableFields).toHaveBeenCalledWith([], false);
             expect(store.setShowInListFields).toHaveBeenCalledWith([]);
         });
     });

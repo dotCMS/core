@@ -538,7 +538,7 @@ export interface DotContentDriveState extends DotContentDriveInit {
      * `undefined` while the request is in flight, and if it fails or the environment declares no
      * default — see {@link defaultLanguageLoaded}.
      */
-    defaultLanguageId?: number;
+    defaultLanguageId: number | undefined;
     /**
      * Whether the languages request has settled — to a default id, to no default, or to a failure.
      * Distinguishes "not fetched yet" from "fetched, nothing to seed", which lets the first search

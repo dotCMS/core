@@ -12,6 +12,9 @@ import {
     WorkflowStep
 } from '@dotcms/dotcms-models';
 
+/** The error the server lists for a content type whose schemes it could not read. */
+const SCHEMES_FETCH_FAILED = 'SCHEMES_FETCH_FAILED';
+
 /**
  * Provide util methods to get Workflows.
  * @export
@@ -73,11 +76,19 @@ export class DotWorkflowService {
     /**
      * Get the workflow schemes assigned to the given content types, deduped by id.
      *
+     * The server answers 200 even when it could not read the schemes of some types, naming them
+     * in `errors`, so the list can be incomplete. A caller that must not act on an incomplete list
+     * passes `failOnPartial`, and such an answer errors instead.
+     *
      * @param {string[]} contentTypeIds
+     * @param {{ failOnPartial?: boolean }} options
      * @return {*}  {Observable<DotCMSWorkflow[]>}
      * @memberof DotWorkflowService
      */
-    getSchemesByContentTypes(contentTypeIds: string[]): Observable<DotCMSWorkflow[]> {
+    getSchemesByContentTypes(
+        contentTypeIds: string[],
+        { failOnPartial = false }: { failOnPartial?: boolean } = {}
+    ): Observable<DotCMSWorkflow[]> {
         if (!contentTypeIds.length) {
             return of([]);
         }
@@ -90,9 +101,20 @@ export class DotWorkflowService {
         return this.httpClient
             .get<{
                 entity: ContentTypeWorkflowSchemesView[];
+                errors?: { errorCode?: string; fieldName?: string }[];
             }>(`${this.WORKFLOW_URL}/contenttypes/schemes`, { params })
             .pipe(
                 map((response) => {
+                    const unread = (response?.errors ?? []).filter(
+                        (error) => error.errorCode === SCHEMES_FETCH_FAILED
+                    );
+
+                    if (failOnPartial && unread.length) {
+                        throw new Error(
+                            `Could not read the workflow schemes of: ${unread.map((error) => error.fieldName).join(', ')}`
+                        );
+                    }
+
                     const schemesById = new Map<string, DotCMSWorkflow>();
                     (response?.entity ?? []).forEach((view) =>
                         view.schemes?.forEach((scheme) => schemesById.set(scheme.id, scheme))

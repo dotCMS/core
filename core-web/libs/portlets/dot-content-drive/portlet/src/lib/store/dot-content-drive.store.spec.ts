@@ -41,6 +41,7 @@ import {
     setDotStorageContext
 } from '@dotcms/data-access';
 import {
+    ComponentStatus,
     DotAjaxActionResponseView,
     DotBulkRefreshCompletedEvent,
     DotBulkUploadCompletedEvent,
@@ -1789,7 +1790,9 @@ describe('DotContentDriveStore - content types in the address that do not exist'
             openWith('contentType:Blog,DoesNotExist;workflow:scheme-1');
 
             expect(getSchemesByContentTypes).toHaveBeenCalledTimes(1);
-            expect(getSchemesByContentTypes).toHaveBeenCalledWith(['Blog']);
+            expect(getSchemesByContentTypes).toHaveBeenCalledWith(['Blog'], {
+                failOnPartial: true
+            });
             expect(store.workflowSchemes()).toEqual([{ id: 'scheme-1' }]);
         });
 
@@ -1842,6 +1845,22 @@ describe('DotContentDriveStore - content types in the address that do not exist'
             openWith('workflow:scheme-1');
 
             expect(store.filters().workflow).toEqual(['scheme-1']);
+            expect(search).toHaveBeenCalledTimes(1);
+        });
+
+        // The server answers 200 when it could not read the schemes of some content types. That
+        // list is incomplete, so it checks nothing and drops nothing (FR-008c).
+        it('should keep the filter when the schemes of some content types could not be read', () => {
+            getSchemesByContentTypes.mockImplementation((_types, options) =>
+                options?.failOnPartial
+                    ? throwError(() => new Error('Some schemes could not be read'))
+                    : of([{ id: 'scheme-1' }])
+            );
+
+            openWith('contentType:Blog;workflow:scheme-1,scheme-of-unread-type');
+
+            expect(store.filters().workflow).toEqual(['scheme-1', 'scheme-of-unread-type']);
+            expect(store.workflowSchemesStatus()).toBe(ComponentStatus.ERROR);
             expect(search).toHaveBeenCalledTimes(1);
         });
     });
@@ -3153,6 +3172,24 @@ describe('DotContentDriveStore - Content Loading Effect', () => {
             store.setUserSearchableFields([]);
 
             expect(store.filters()['us.body']).toBe('summer');
+        });
+
+        it('should keep the field filters when the fields could not be fetched', () => {
+            store.patchFilters({ 'us.body': 'summer' });
+
+            store.setUserSearchableFields([], false);
+
+            expect(store.filters()['us.body']).toBe('summer');
+        });
+
+        it('should drop the field filters of a type that has fields but none to filter by', () => {
+            store.patchFilters({ 'us.body': 'summer' });
+            store.addUserSearchableField('body');
+
+            store.setUserSearchableFields([], true);
+
+            expect(store.filters()['us.body']).toBeUndefined();
+            expect(store.userSearchableActive()).toEqual([]);
         });
 
         it('should add a chip to the active list without touching the filter bag', () => {

@@ -30,7 +30,9 @@ export function createContentDriveFieldFilterHost(store: ContentDriveStore): Dot
         $fields: store.userSearchableFields,
         addField: (variable: string): void => store.addUserSearchableField(variable),
         setFields: ({ eligible, all }): void => {
-            store.setUserSearchableFields(eligible);
+            // The shared menu hands over no field at all when the fetch failed; a type that has
+            // fields but none eligible still checks the field filters (FR-008c).
+            store.setUserSearchableFields(eligible, all.length > 0);
             store.setShowInListFields(all.filter((field) => field.listed));
         },
         clearFields: (): void => store.clearUserSearchableFilters(),

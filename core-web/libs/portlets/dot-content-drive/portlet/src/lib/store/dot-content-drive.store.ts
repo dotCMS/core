@@ -368,7 +368,7 @@ export const DotContentDriveStore = signalStore(
             return {
                 filters: withFilterDefaults(
                     kept.length ? { ...rest, contentType: kept } : rest,
-                    store.defaultLanguageId?.()
+                    store.defaultLanguageId()
                 ),
                 pagination: { ...store.pagination(), page: 1, offset: 0 },
                 pages: [DEFAULT_PAGE]
@@ -380,12 +380,19 @@ export const DotContentDriveStore = signalStore(
             .pipe(
                 switchMap((contentTypes) =>
                     (contentTypes.length
-                        ? dotWorkflowService.getSchemesByContentTypes(contentTypes)
+                        ? // A list missing the schemes of a type it could not read would drop that
+                          // type's schemes from the filter: it errors instead (FR-008c).
+                          dotWorkflowService.getSchemesByContentTypes(contentTypes, {
+                              failOnPartial: true
+                          })
                         : dotWorkflowService.get()
                     ).pipe(
                         take(1),
                         catchError((error) => {
-                            httpErrorManager.handle(error);
+                            // An incomplete answer is not a request that failed: nothing to report.
+                            if (error instanceof HttpErrorResponse) {
+                                httpErrorManager.handle(error);
+                            }
 
                             return of(null);
                         })
@@ -395,7 +402,7 @@ export const DotContentDriveStore = signalStore(
             )
             .subscribe((schemes) => {
                 if (!schemes) {
-                    // Keep the filter: an empty answer from a failed load would drop it all.
+                    // Keep the filter: an empty or incomplete answer would drop what it lacks.
                     patchState(store, {
                         workflowSchemesStatus: ComponentStatus.ERROR,
                         workflowChecked: true
@@ -525,7 +532,7 @@ export const DotContentDriveStore = signalStore(
                     path,
                     filters: withFilterDefaults(
                         withoutUnknownLanguages(knownFilters, store.languages()),
-                        store.defaultLanguageId?.()
+                        store.defaultLanguageId()
                     ),
                     contentTypesChecked: keptContentTypes.every((variable) => checks[variable]),
                     workflowChecked,
@@ -720,17 +727,20 @@ export const DotContentDriveStore = signalStore(
             /**
              * Caches the eligible searchable fields of the active single content type. Consumed by
              * the field-filter chips (to render controls) and by `$request` (to reshape values).
+             *
+             * @param fields The eligible fields.
+             * @param fetched Whether the fetch worked. A type can have fields and none eligible, so
+             * an empty list alone does not tell a failed fetch apart.
              */
-            setUserSearchableFields(fields: DotCMSContentTypeField[]) {
+            setUserSearchableFields(fields: DotCMSContentTypeField[], fetched = fields.length > 0) {
                 patchState(store, {
                     userSearchableFields: fields,
                     userSearchableFieldsLoaded: true
                 });
 
                 // A field filter on a field the type does not have, as from a stale address, is
-                // dropped (#38089, FR-008c). An empty list may be a fetch that failed, which
-                // checks nothing, so it drops nothing.
-                if (!fields.length) {
+                // dropped (#38089, FR-008c). A fetch that failed checks nothing, so it drops nothing.
+                if (!fetched) {
                     return;
                 }
 
