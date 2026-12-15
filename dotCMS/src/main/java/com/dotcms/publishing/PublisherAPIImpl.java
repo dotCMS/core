@@ -169,11 +169,7 @@ public class PublisherAPIImpl implements PublisherAPI, DotInitializer {
                         if (currentStatus != null) {
                             currentStatusHistory = currentStatus.getStatusPojo();
                             if (currentStatusHistory != null) {
-                                // The queue job sets the start before it reads the bundle's queue
-                                // rows; a confirmed send removes only the rows dated up to it
-                                currentStatusHistory.setBundleStart(
-                                        config.getStartDate() != null && !config.isIncremental()
-                                                ? config.getStartDate() : new Date());
+                                currentStatusHistory.setBundleStart(new Date());
                             }
                         }
 

@@ -235,10 +235,7 @@ public class PushPublisher extends Publisher {
 						ThreadContext.put(ENDPOINT_NAME, ENDPOINT_NAME + "=" + endpoint.getServerName());
 						ThreadContext.put(BUNDLE_ID, BUNDLE_ID + "=" + bundle.getName());
 
-						final Optional<String> requestToken = endpoint.hasAuthKey()
-								? AuthCredentialPushPublishUtil.INSTANCE.getRequestToken(endpoint)
-								: Optional.empty();
-						if (requestToken.isPresent()) {
+						if (endpoint.hasAuthKey()) {
 							PushPublishLogger.log(this.getClass(), "Status Update: Sending Bundle");
 							final String filterKey = bundle.getFilterKey();
 							WebTarget webTarget = client.target(endpoint.toURL() + "/api/bundlePublisher/publish")
@@ -247,7 +244,7 @@ public class PushPublisher extends Publisher {
 
 							Response response = webTarget.request(MediaType.APPLICATION_JSON)
 									.header("Content-Disposition", contentDisposition)
-									.header("Authorization", requestToken.get())
+									.header("Authorization", AuthCredentialPushPublishUtil.INSTANCE.getRequestToken(endpoint).get())
 									.post(Entity.entity(bundleStream, MediaType.APPLICATION_OCTET_STREAM_TYPE));
 
 							if (response.getStatus() == HttpStatus.SC_OK) {
@@ -282,22 +279,6 @@ public class PushPublisher extends Publisher {
 								failureDetails.add(buildFailureDetail(environment, endpoint, detail,
 										response.getStatus(), null));
 							}
-						} else if (endpoint.hasAuthKey()) {
-							// A key is configured but none could be loaded: the key file is missing,
-							// unreadable or blank, or the key is only spaces. Fail this attempt without
-							// touching the stored key or the queue, so the bundle is retried once the
-							// key is fixed.
-							if (currentStatusHistory.getNumTries() >= PublisherQueueJob.MAX_NUM_TRIES) {
-								APILocator.getPushedAssetsAPI().deletePushedAssets(this.config.getId(), environment.getId());
-							}
-							detail.setStatus(PublishAuditStatus.Status.FAILED_TO_SENT.getCode());
-							detail.setInfo("No usable push publishing key could be loaded for the endpoint "
-									+ endpoint.getServerName() + " with address " + endpoint.getAddress()
-									+ getFormattedPort(endpoint.getPort()));
-							PushPublishLogger.log(this.getClass(), "Status Update: Failed to send bundle. " + detail.getInfo());
-							failedEnvironment = true;
-							errorCounter++;
-							failureDetails.add(buildFailureDetail(environment, endpoint, detail, null, null));
 						} else {
 							markAsInValidToken(environment, endpoint, detail, AuthCredentialPushPublishUtil.INVALID_TOKEN_ERROR_KEY);
 							failedEnvironment = true;
