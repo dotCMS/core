@@ -212,9 +212,8 @@ Things that surprise people:
 
 A template that calls `$estool.esSearch` / `$estool.esRaw` keeps working in every phase, including
 Phase 3, so there is no need to migrate it immediately (see
-[how the deprecated calls keep working](#estool-essearch-esraw)). They are deprecated, though, and
-will be removed in a later, announced release: move templates when convenient, and write new ones
-with `search` and `raw`.
+[how the deprecated calls keep working](#estool-essearch-esraw)). They are deprecated, though:
+write new templates with `search` and `raw`, and move existing ones when convenient.
 
 The replacements are `search` and `raw`, in that pairing. Most templates move by changing the call name alone; these read the same with
 both calls:
@@ -271,8 +270,8 @@ that field's value.
 
 ### `$estool.esSearch(query)` / `$estool.esRaw(query)` — keep working in every phase
 
-Both calls are deprecated and will be removed in a later, announced release. Until then they keep
-working, and existing templates do not have to be rewritten right away. In Phase 3, and by default in Phase 2, they return the same neutral types as
+Both calls are deprecated, but they keep working and existing templates do not have to be
+rewritten right away. In Phase 3, and by default in Phase 2, they return the same neutral types as
 `$estool.search` / `$estool.raw` (`ContentSearchResults` of `Contentlet` for `esSearch`,
 `ContentSearchResponse` for `esRaw`), and those types answer to the Elasticsearch member names:
 `$r.hits.totalHits`, `$r.took`, `$hit.sourceAsMap`, `$agg.buckets`, `$bucket.keyAsString`,
@@ -499,6 +498,6 @@ These classes replace the Elasticsearch-specific types in the public API:
 |-------|--------|
 | Now (this release) | `esSearch` / `esSearchRaw` marked `@Deprecated(forRemoval = true)`. New `search` / `searchRaw` methods available. |
 | OpenSearch cutover | `esSearch`, `esSearchRaw`, and ES-specific return types removed. Plugins that have not migrated will **fail to compile**. |
-| Velocity, every phase | `$estool.esSearch` / `$estool.esRaw` stay deprecated and bridged: they keep working in every phase, including Phase 3 (section 3). Removal comes in a later, announced release. |
+| Velocity, every phase | `$estool.esSearch` / `$estool.esRaw` stay deprecated and bridged: they keep working in every phase, including Phase 3 (section 3). |
 
 Migrate as soon as possible to get the full migration window.
