@@ -96,7 +96,7 @@ The icon name goes in the element's **text content**, not the class. Fonts are s
 
 ## State Management (Signals)
 - **Feature-level state**: Use NgRx Signal Store; see [STATE_MANAGEMENT.md](./STATE_MANAGEMENT.md). Avoid manual signal soup in components.
-- Use signals for local component state; use `computed()` for derived state.
+- Use signals for local component state; use `computed()` for derived state. Several related fields that belong to one component go in one `signalState` (see [STATE_MANAGEMENT.md → Component-local state](./STATE_MANAGEMENT.md#component-local-state-signalstate)), not a store.
 - Keep state transformations pure and predictable.
 - Do NOT use `mutate()` on signals; use `update()` or `set()` instead.
 

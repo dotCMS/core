@@ -1,6 +1,6 @@
 # State Management
 
-State management in the dotCMS frontend uses **NgRx Signal Store**. Do not manage state manually with raw `signal()` / `computed()` / `effect()` in components or services for feature-level state. Follow [ANGULAR_STANDARDS.md](./ANGULAR_STANDARDS.md) (e.g. `$` prefix for local signals in components) and [TYPESCRIPT_STANDARDS.md](./TYPESCRIPT_STANDARDS.md) (strict types, `#` for private, `as const`).
+State management in the dotCMS frontend uses **NgRx Signals**: a `signalStore` for feature state, and `signalState` for state that belongs to one component (see [Component-local state](#component-local-state-signalstate)). Do not manage state manually with raw `signal()` / `computed()` / `effect()` in components or services for feature-level state. Follow [ANGULAR_STANDARDS.md](./ANGULAR_STANDARDS.md) (e.g. `$` prefix for local signals in components) and [TYPESCRIPT_STANDARDS.md](./TYPESCRIPT_STANDARDS.md) (strict types, `#` for private, `as const`).
 
 ## Required: NgRx Signal Store
 
@@ -141,7 +141,47 @@ export class DotStateExampleComponent {
 }
 ```
 
-**Prefer:** a Signal Store (as above) and a thin component that injects the store and calls its methods.
+**Prefer:** a Signal Store (as above) and a thin component that injects the store and calls its methods. When the state belongs to this component alone, use `signalState` instead (next section).
+
+## Component-local state: `signalState`
+
+Not everything is a store. When state belongs to one component, nothing else reads it, and it has
+several fields that change together (a list, its loading flag, the current filter), keep it in the
+component with `signalState` from `@ngrx/signals`, and update it with `patchState`. You get the
+same immutable updates and one signal per field as in a store, without a provider.
+
+```typescript
+import { computed } from '@angular/core';
+import { patchState, signalState } from '@ngrx/signals';
+
+import { ItemPickerState } from './models';
+
+export class DotItemPickerComponent {
+    readonly $state = signalState<ItemPickerState>({ items: [], loading: false, filter: '' });
+
+    protected readonly $visibleItems = computed(() =>
+        this.$state.items().filter((item) => item.name.includes(this.$state.filter()))
+    );
+
+    onFilterChange(filter: string): void {
+        patchState(this.$state, { filter });
+    }
+}
+```
+
+The template reads fields as signals: `$state.loading()`, `$visibleItems()`.
+
+| The state is... | Use |
+|---|---|
+| One value, used by one component | `signal()` |
+| Several related fields, used by one component | `signalState` in the component |
+| Read by more than one component, a feature's domain data, or loaded through `rxMethod` flows | `signalStore` |
+
+- **Name it `$state`**, the convention in the codebase, and update it only with `patchState`.
+- **Its type follows [Where Types Live](./TYPESCRIPT_STANDARDS.md#where-types-live)**: declare it in
+  the feature's `models.ts`, not in the component file.
+- **Move it to a store** once a second component needs the same state, rather than passing it
+  around or duplicating it.
 
 **Avoid (manual service state with asReadonly):**
 ```typescript
@@ -316,6 +356,7 @@ it('shows loading then books when query is entered', () => {
 ## Best practices
 
 - **Use NgRx Signal Store** for feature/domain state; avoid large manual signal/computed/effect blocks in components or services.
+- **Use `signalState`** for several related fields that belong to one component; move them to a store once another component needs them.
 - **Use `patchState`** for all store updates; keep updates immutable.
 - **Use `rxMethod` + `tapResponse`** for async/HTTP so loading and error state stay consistent.
 - **Keep components thin**: inject the store, call methods, bind to store signals in the template.
