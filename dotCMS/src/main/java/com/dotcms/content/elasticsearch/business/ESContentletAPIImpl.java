@@ -10326,6 +10326,26 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 copySuffix, respectFrontendRoles);
     }
 
+    /**
+     * Copies every version of a contentlet, with its permissions, relationships and categories,
+     * into the given site or folder, and returns the copy of the version that was passed. A copy
+     * of a favorite page is saved without the source's resolved permissions and then given the
+     * source's own permission rows; when the favorite page content type would not let the owner
+     * read, edit and publish it, the copy keeps an owner-only row, as any saved favorite does (see
+     * {@link #keepFavoriteOwnerOnly(Contentlet, boolean)}).
+     *
+     * @param sourceContentlet    the contentlet to copy
+     * @param contentType         the content type of the copy, or {@code null} to keep the source's
+     * @param site                the site the copy goes to, or {@code null}
+     * @param folder              the folder the copy goes to, or {@code null}
+     * @param user                the user copying the contentlet
+     * @param copySuffix          the suffix added to the copy's name
+     * @param respectFrontendRoles whether front-end roles count when checking permissions
+     * @return the copy of the contentlet
+     * @throws DotDataException         if the copy cannot be saved
+     * @throws DotSecurityException     if the user may not copy the contentlet
+     * @throws DotContentletStateException if the contentlet is in a state that cannot be copied
+     */
     @WrapInTransaction
     @RequestCost(Price.CONTENT_COPY)
     @Override
@@ -10517,13 +10537,22 @@ public class ESContentletAPIImpl implements ContentletAPI {
                 newContentlet.setIdentifier(newIdentifier);
             }
 
+            // A favorite is not given the source's resolved permissions: the commit listener the
+            // checkin would queue for them rewrites the copy's rows after the commit, and a source
+            // without rows of its own resolves them from the System Host
+            final boolean copyingFavorite = isFavoritePage(contentlet);
             newContentlet = checkin(newContentlet, rels, parentCats,
-                    permissionAPI.getPermissions(contentlet), user, respectFrontendRoles);
+                    copyingFavorite ? List.<Permission>of() : permissionAPI.getPermissions(contentlet), user,
+                    respectFrontendRoles);
             if (!UtilMethods.isSet(newIdentifier)) {
                 newIdentifier = newContentlet.getIdentifier();
             }
 
             permissionAPI.copyPermissions(contentlet, newContentlet);
+            if (copyingFavorite) {
+                // copyPermissions removed the copy's own row written by the checkin
+                keepFavoriteOwnerOnly(newContentlet, false);
+            }
 
             //Using a map to make sure one identifier per page.
             //Avoiding multi languages pages.
