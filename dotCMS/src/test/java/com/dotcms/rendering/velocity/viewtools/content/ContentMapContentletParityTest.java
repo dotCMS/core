@@ -230,6 +230,26 @@ public class ContentMapContentletParityTest {
     }
 
     /**
+     * Method to test: {@link FileAssetMap#toString()}
+     * When: a file asset map is printed or logged outside an image or file field
+     * Should: print a short description with the content type, identifier, inode and title, not every property
+     */
+    @Test
+    public void fileAssetMap_printsAShortDescriptionOutsideAField() throws Exception {
+        apiLocator.when(APILocator::getFileAssetAPI).thenReturn(mock(FileAssetAPI.class));
+        final FileAssetMap file = new FileAssetMap();
+        file.setContentTypeId("type-1");
+        file.setIdentifier("id-1");
+        file.setInode("inode-1");
+        file.setTitle("Logo");
+
+        final String printed = file.toString();
+
+        assertTrue(printed, printed.endsWith("[contentType=type-1,identifier=id-1,inode=inode-1,title=Logo]"));
+        assertEquals("id-1", new FileAssetMap().printingStoredValue("id-1").toString());
+    }
+
+    /**
      * Mocks the lookups that lead an image or file field from the identifier it stores to the live version of
      * the asset, and returns that asset.
      *

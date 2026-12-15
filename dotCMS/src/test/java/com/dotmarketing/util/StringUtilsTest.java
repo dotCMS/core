@@ -309,7 +309,8 @@ public class StringUtilsTest {
 
     /**
      * Queries and how {@link StringUtils#lowercaseJsonQueryExceptFormats} must lowercase them:
-     * everything except the values of {@code "format"} members and the Lucene operators.
+     * everything except the Lucene operators and the values of {@code "format"} options, those next to
+     * a {@code field} or a range bound. A field named {@code format} is lowercased as before.
      */
     @DataProvider
     public static Object[][] jsonQueriesWithFormats() {
@@ -331,9 +332,20 @@ public class StringUtilsTest {
                         + "\"aggs\":{\"m\":{\"date_histogram\":{\"field\":\"modDate\",\"format\":\"MMM YYYY\"}}}}",
                  "{\"query\":{\"range\":{\"moddate\":{\"gte\":\"2024-01-01\",\"format\":\"yyyy-MM-dd\"}}},"
                         + "\"aggs\":{\"m\":{\"date_histogram\":{\"field\":\"moddate\",\"format\":\"MMM YYYY\"}}}}"},
-                // an escaped quote inside the format value
-                {"{\"F\":1,\"format\":\"HH 'o\\\"Clock'\",\"Z\":\"A\"}",
-                 "{\"f\":1,\"format\":\"HH 'o\\\"Clock'\",\"z\":\"a\"}"},
+                // an escaped quote inside the format value, its field named after it
+                {"{\"F\":1,\"format\":\"HH 'o\\\"Clock'\",\"Field\":\"A\"}",
+                 "{\"f\":1,\"format\":\"HH 'o\\\"Clock'\",\"field\":\"a\"}"},
+                // docvalue_fields entries carry their format next to the field
+                {"{\"docvalue_fields\":[{\"field\":\"modDate\",\"format\":\"yyyy-MM-dd HH:mm\"}]}",
+                 "{\"docvalue_fields\":[{\"field\":\"moddate\",\"format\":\"yyyy-MM-dd HH:mm\"}]}"},
+                // a field named "format" is a field, not an option: its value is lowercased as before
+                {"{\"query\":{\"term\":{\"format\":\"PDF\"}}}", "{\"query\":{\"term\":{\"format\":\"pdf\"}}}"},
+                {"{\"query\":{\"bool\":{\"must\":[{\"term\":{\"Format\":\"PDF\"}},"
+                        + "{\"range\":{\"modDate\":{\"gte\":\"2024-01\",\"format\":\"yyyy-MM\"}}}]}}}",
+                 "{\"query\":{\"bool\":{\"must\":[{\"term\":{\"format\":\"pdf\"}},"
+                        + "{\"range\":{\"moddate\":{\"gte\":\"2024-01\",\"format\":\"yyyy-MM\"}}}]}}}"},
+                // not valid JSON: lowercased whole, as before
+                {"{\"field\":\"X\",\"format\":\"yyyy-MM\"", "{\"field\":\"x\",\"format\":\"yyyy-mm\""},
                 // no format at all: the same as lowercaseStringExceptMatchingTokens
                 {"{\"query\":{\"query_string\":{\"query\":\"+contentType:(Blog OR News)\"}}}",
                  "{\"query\":{\"query_string\":{\"query\":\"+contenttype:(blog OR news)\"}}}"},

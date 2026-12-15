@@ -45,17 +45,23 @@ public class FileAssetMap extends FileAsset {
     }
 
     /**
-     * Prints the identifier the image or file field stores when this map was resolved from one, and otherwise every
-     * property of the file, meant for debugging a template.
+     * Prints the identifier the image or file field stores when this map was resolved from one, and otherwise a short
+     * description of the file: its content type, identifier, inode and title. The description is built from those
+     * four values only, so printing or logging a file asset does not walk every property by reflection.
      *
-     * @return the stored identifier, or the file's properties
+     * @return the stored identifier, or the file's short description
      */
     @Override
     public String toString() {
         if (this.storedValue != null) {
             return this.storedValue;
         }
-        return ToStringBuilder.reflectionToString(this);
+        return new ToStringBuilder(this)
+                .append("contentType", getContentTypeId())
+                .append("identifier", getIdentifier())
+                .append("inode", getInode())
+                .append("title", getTitle())
+                .toString();
     }
 
     public String getUri() throws DotDataException {
