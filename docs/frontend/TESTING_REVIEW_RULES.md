@@ -28,6 +28,8 @@ Condensed rules for reviewing test files. For full patterns and tutorials, see [
 ### Selection Patterns
 - **CSS class selectors**: `spectator.query('.my-class')` → use `spectator.query(byTestId('my-element'))`
 - **Generic tag selectors**: `spectator.query('button')` → use `byTestId`
+- **`ng-reflect-*` assertions**: `toHaveAttribute('ng-reflect-label', ...)`. These attributes exist only in development builds and mirror an input's value, not what renders → assert the rendered text or attribute, or the child component's input through `spectator.query(ChildComponent)`
+- **`data-testId` casing**: the attribute is written all lowercase, `data-testid`, in templates and selectors
 - **Bracket access to protected or private members**: `spectator.component['onSave']()`, `component['#state']` → drive the behavior through the rendered element's event (`spectator.click`, `spectator.triggerEventHandler(byTestId('x'), 'ngModelChange', value)`), and assert what the user sees
 - **Missing data-testid naming convention**: Format should be `[what-it-is]-[what-it-does]`
 

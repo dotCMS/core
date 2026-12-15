@@ -122,7 +122,7 @@ Every data path must handle errors. No silent failures, no unguarded `.subscribe
 
 ## Comments
 
-- Keep comments few, and use them for the reason the code can't show ("this does a `take(1)` under the hood").
+- Use comments for what the code can't show: the reason behind a choice, a workaround, a non-obvious behavior ("this does a `take(1)` under the hood"). Don't restate what the code already says.
 - Describe the pattern in neutral terms; don't name external products or companies in code comments.
 - A comment the change makes inaccurate is updated or removed in the same change.
 
@@ -244,9 +244,9 @@ Helpers, mappers and types don't accumulate in a component file: helpers go in t
 })
 export class MyComponent implements OnInit {
   // 1. Dependency Injection
-  private readonly destroyRef = inject(DestroyRef);
-  private readonly store = inject(MyStore);
-  private readonly service = inject(MyService);
+  readonly #destroyRef = inject(DestroyRef);
+  readonly #store = inject(MyStore);
+  readonly #service = inject(MyService);
 
   // 2. Input/Output signals ($ prefix)
   readonly $name = input<string>();
@@ -256,18 +256,18 @@ export class MyComponent implements OnInit {
   // 3. State signals ($ prefix); observables ($ suffix)
   protected readonly $loading = signal(false);
   protected readonly $error = signal<string | null>(null);
-  protected readonly vm$ = this.store.vm$;
+  protected readonly vm$ = this.#store.vm$;
 
   // 4. Computed signals ($ prefix)
-  protected readonly $state = computed(() => this.store.state());
+  protected readonly $state = computed(() => this.#store.state());
 
   // 5. Lifecycle hooks
   ngOnInit(): void {
     this.$loading.set(true);
 
-    this.store
+    this.#store
       .loadData()
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntilDestroyed(this.#destroyRef))
       .subscribe({
         next: () => this.$loading.set(false),
         error: (err) => {
@@ -287,7 +287,7 @@ export class MyComponent implements OnInit {
 ```
 
 ### Subscription Teardown
-Use `inject(DestroyRef)` + `takeUntilDestroyed(this.destroyRef)` from `@angular/core/rxjs-interop` for every subscription that outlives a single emission. It removes the need for `OnDestroy` boilerplate entirely.
+Use `inject(DestroyRef)` + `takeUntilDestroyed(this.#destroyRef)` from `@angular/core/rxjs-interop` for every subscription that outlives a single emission. It removes the need for `OnDestroy` boilerplate entirely.
 
 > **Legacy pattern**: older code (concentrated in `apps/dotcms-ui`) still uses a `destroy$` subject with `takeUntil(this.destroy$)` and `ngOnDestroy()`. That code is NOT to be mass-migrated — leave it as you find it. All **new** code uses `takeUntilDestroyed()`.
 
@@ -324,8 +324,8 @@ import type { MyConfig } from './models/my.model';
   styleUrls: ['./my-component.component.scss']
 })
 export class MyComponent {
-  private readonly destroyRef = inject(DestroyRef);
-  private readonly service = inject(MyService);
+  readonly #destroyRef = inject(DestroyRef);
+  readonly #service = inject(MyService);
 
   // Input signals ($ prefix)
   readonly $data = input<string>();
@@ -346,9 +346,9 @@ export class MyComponent {
     this.$loading.set(true);
     this.$error.set(null);
 
-    this.service
+    this.#service
       .getItems()
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntilDestroyed(this.#destroyRef))
       .subscribe({
         next: (items) => {
           this.$items.set(items);

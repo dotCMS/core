@@ -72,6 +72,8 @@ For each new or changed `it(...)` in the diff, `Read` the production file it cov
      - `.skip(`, `xit(`, `xdescribe(`, or an `it` with an empty body: Critical ("Skipped placeholders")
      - `component['` / `component["`: bracket access to a protected or private member, Important
      - `.mock.calls[`: Important ("Indexed mock calls")
+     - `ng-reflect-`: Important ("`ng-reflect-*` assertions")
+     - `data-testId`: Quality ("`data-testId` casing")
      - `toHaveClass(` with a Tailwind or layout class rather than a state or icon class: Quality ("Styling classes asserted")
 2. If context is insufficient, `Read` the full test file
 

@@ -64,6 +64,7 @@ lines you already have. Batch them: one `grep -nE` with the patterns of every ro
 | Added `console.`, a new `TODO`, a new `eslint-disable`, commented-out code, or a formatting-only change to an unrelated file | ANGULAR_STANDARDS "Keeping the Change Focused" | Important |
 | An added import from `lodash` | ANGULAR_STANDARDS "Keeping the Change Focused" | Important |
 | Literal English text added in a template (a text node, `label`, `header`, `placeholder`, `title`, `aria-label`) or a user-facing string in a component, not through the `dm` pipe or `DotMessageService` | ANGULAR_STANDARDS "User-Facing Text" | Important |
+| `data-testId` (any casing other than all lowercase `data-testid`) in an added template line | TESTING_FRONTEND "Data-TestId Naming Convention" | Quality |
 | `[pClass]` or `cn(` combining classes that don't conflict | STYLING_STANDARDS "Rules" (class bindings) | Quality |
 | A template comparing a status (`===`/`!==` against a quoted string or a constant), or combining several conditions, inside a binding or `@if`. A `@switch` whose `@case` labels name the constant is fine; a `@case` with a quoted string falls under the first row | ANGULAR_STANDARDS "Template Rules" | Important |
 

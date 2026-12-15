@@ -15,8 +15,8 @@ All code examples in this document follow [ANGULAR_STANDARDS.md](./ANGULAR_STAND
   styleUrls: ['./dot-my-feature.component.scss']
 })
 export class DotMyFeatureComponent {
-  private readonly myService = inject(MyService);
-  private readonly destroyRef = inject(DestroyRef);
+  readonly #myService = inject(MyService);
+  readonly #destroyRef = inject(DestroyRef);
 
   // Input signals ($ prefix per ANGULAR_STANDARDS)
   readonly $config = input<MyFeatureConfig>();
@@ -59,8 +59,8 @@ export class DotMyFeatureComponent {
     this.$loading.set(true);
     this.$error.set(null);
 
-    this.myService.getItems(this.$config()!)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+    this.#myService.getItems(this.$config()!)
+      .pipe(takeUntilDestroyed(this.#destroyRef))
       .subscribe({
         next: (items) => {
           this.$items.set(items);
@@ -155,16 +155,16 @@ export interface MyItem {
   templateUrl: './dot-form-component.component.html'
 })
 export class DotFormComponent {
-  private readonly fb = inject(FormBuilder);
-  private readonly myService = inject(MyService);
-  private readonly destroyRef = inject(DestroyRef);
+  readonly #fb = inject(FormBuilder);
+  readonly #myService = inject(MyService);
+  readonly #destroyRef = inject(DestroyRef);
 
   readonly $data = input<MyItem | null>(null);
   readonly $saved = output<MyItem>();
   readonly $cancelled = output<void>();
 
   // Form state
-  readonly formGroup = this.fb.group({
+  readonly formGroup = this.#fb.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
     description: ['', [Validators.maxLength(1000)]]
   });
@@ -216,8 +216,8 @@ export class DotFormComponent {
         status: ItemStatus.ACTIVE
       };
 
-      this.myService.saveItem(item)
-        .pipe(takeUntilDestroyed(this.destroyRef))
+      this.#myService.saveItem(item)
+        .pipe(takeUntilDestroyed(this.#destroyRef))
         .subscribe({
           next: (savedItem) => {
             this.$saving.set(false);
@@ -277,7 +277,7 @@ Template (`dot-form-component.component.html`):
   providedIn: 'root'
 })
 export class MyService {
-  private readonly http = inject(HttpClient);
+  readonly #http = inject(HttpClient);
 
   // State signals ($ prefix per ANGULAR_STANDARDS)
   readonly $items = signal<MyItem[]>([]);
@@ -289,7 +289,7 @@ export class MyService {
   readonly $hasItems = computed(() => this.$items().length > 0);
 
   getItems(config: MyFeatureConfig): Observable<MyItem[]> {
-    return this.http.get<MyItem[]>(`${config.apiEndpoint}/items`).pipe(
+    return this.#http.get<MyItem[]>(`${config.apiEndpoint}/items`).pipe(
       tap(items => this.$items.set(items)),
       catchError(() => {
         this.$error.set('Failed to load items');
@@ -300,8 +300,8 @@ export class MyService {
 
   saveItem(item: MyItem): Observable<MyItem> {
     const request = item.id
-      ? this.http.put<MyItem>(`/api/v1/items/${item.id}`, item)
-      : this.http.post<MyItem>('/api/v1/items', item);
+      ? this.#http.put<MyItem>(`/api/v1/items/${item.id}`, item)
+      : this.#http.post<MyItem>('/api/v1/items', item);
 
     return request.pipe(
       tap(savedItem => {
@@ -321,7 +321,7 @@ export class MyService {
   }
 
   deleteItem(id: string): Observable<void> {
-    return this.http.delete<void>(`/api/v1/items/${id}`).pipe(
+    return this.#http.delete<void>(`/api/v1/items/${id}`).pipe(
       tap(() => {
         this.$items.update(items => items.filter(i => i.id !== id));
       }),
@@ -345,7 +345,7 @@ export class MyService {
   templateUrl: './dot-feature-container.component.html'
 })
 export class DotFeatureContainerComponent {
-  private readonly featureService = inject(FeatureService);
+  readonly #featureService = inject(FeatureService);
 
   // State signals ($ prefix)
   readonly $items = signal<MyItem[]>([]);
@@ -353,7 +353,12 @@ export class DotFeatureContainerComponent {
   readonly $selectedId = signal<string | null>(null);
 
   // Computed signals ($ prefix)
-  readonly $title = computed(() => `My Feature (${this.$items().length})`);
+  readonly #dotMessageService = inject(DotMessageService);
+  readonly #httpErrorManager = inject(DotHttpErrorManagerService);
+
+  readonly $title = computed(() =>
+    this.#dotMessageService.get('my-feature.title', String(this.$items().length))
+  );
   readonly $showActions = computed(() => this.$items().length > 0);
   readonly $selectedItem = computed(() =>
     this.$items().find(item => item.id === this.$selectedId()) ?? null
@@ -365,26 +370,33 @@ export class DotFeatureContainerComponent {
   }
 
   onItemDeleted(id: string): void {
-    this.featureService.deleteItem(id).subscribe();
-    if (this.$selectedId() === id) {
-      this.$selectedId.set(null);
-    }
+    this.#featureService.deleteItem(id).subscribe({
+      next: () => {
+        if (this.$selectedId() === id) {
+          this.$selectedId.set(null);
+        }
+      },
+      error: (error: HttpErrorResponse) => this.#httpErrorManager.handle(error)
+    });
   }
 
   onItemUpdated(item: MyItem): void {
-    this.featureService.saveItem(item).subscribe();
+    this.#featureService.saveItem(item).subscribe({
+      error: (error: HttpErrorResponse) => this.#httpErrorManager.handle(error)
+    });
   }
 
   onDetailsClosed(): void {
     this.$selectedId.set(null);
   }
 
-  handleAction(action: string): void {
+  // FeatureAction = { REFRESH: 'refresh', ADD: 'add' } as const, in the feature's constants.ts
+  handleAction(action: FeatureAction): void {
     switch (action) {
-      case 'refresh':
+      case FeatureAction.REFRESH:
         this.loadItems();
         break;
-      case 'add':
+      case FeatureAction.ADD:
         this.addNewItem();
         break;
     }

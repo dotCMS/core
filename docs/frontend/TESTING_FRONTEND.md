@@ -161,6 +161,9 @@ it('should handle user interactions', () => {
 
 ### Data-TestId Naming Convention (Required)
 
+Write the attribute **all lowercase**: `data-testid`, never `data-testId`. HTML attribute names
+are case-insensitive, so both work, but one spelling keeps searches and reviews reliable.
+
 **ALWAYS use data-testid for element selection following this format:**
 ```
 data-testid="[what-it-is]-[what-it-does]"
