@@ -7,7 +7,7 @@ import { Component, DestroyRef, Injector, inject, signal, viewChild } from '@ang
 
 import { MessageService } from 'primeng/api';
 
-import { catchError, map, mergeMap, switchMap, take, tap } from 'rxjs/operators';
+import { catchError, filter, map, mergeMap, switchMap, take, tap } from 'rxjs/operators';
 
 import {
     DotContentEditor,
@@ -197,9 +197,24 @@ export class DotUveContentEditorComponent {
         pipe(tap((request: DotUveAddContentRequest) => this.#addContent(request)))
     );
 
-    /** Opens each new language version of the page a translate request asks for. */
+    /**
+     * Whether a translation is opening or open. The editor choice is read from the server on every
+     * open, so a second click on the banner's link can land before the panel and its mask are up.
+     * Cleared when the panel closes: the opener reports `closed` once for every open, refused ones
+     * included, and the choice falls back instead of failing, so it never stays set.
+     */
+    #translating = false;
+
+    /**
+     * Opens the new language version of the page a translate request asks for, one at a time: a
+     * request while a translation is opening or open is ignored.
+     */
     readonly #handleTranslatePageRequest = rxMethod<DotUveTranslatePageRequest>(
-        pipe(mergeMap((request) => this.#translatePage(request)))
+        pipe(
+            filter(() => !this.#translating),
+            tap(() => (this.#translating = true)),
+            mergeMap((request) => this.#translatePage(request))
+        )
     );
 
     /** Opens the contentlet each URL-mapped page request names, as the page's URL-map edit. */
@@ -723,12 +738,15 @@ export class DotUveContentEditorComponent {
     }
 
     /**
-     * A translation editor closed: reload the page once something was saved. With nothing saved
-     * the page is still untranslated and stays as it is.
+     * A translation editor closed: the next translate request opens again, and the page reloads
+     * once something was saved. With nothing saved the page is still untranslated and stays as it
+     * is.
      *
      * @param saved Whether the editor saved the translation.
      */
     #onTranslationClosed(saved: boolean): void {
+        this.#translating = false;
+
         if (saved) {
             this.uveStore.pageReload();
         }
