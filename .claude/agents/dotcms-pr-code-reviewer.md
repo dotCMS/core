@@ -56,6 +56,15 @@ lines you already have. Batch them: one `grep -nE` with the patterns of every ro
 | `effect(` whose body reads exactly one signal and calls a method (fix: `signalMethod`), or that uses `untracked` with no comment saying what it guards against. An effect that reads several signals is not reported, flags or counters included | STATE_MANAGEMENT "Reacting to one signal" | Important |
 | A component reading store state by key or index (`filters()[`, `store.x()[`, `.x()?.y`). Grep the store's `withMethods`/`withComputed` and its facades for a generic accessor that takes that key, not only one named for this value. Report only when the store or its facade already exposes an accessor for that value; report nothing when it doesn't | STATE_MANAGEMENT "Read through the store's own accessors" | Important |
 | The same value derived from store state in two or more components of the change | STATE_MANAGEMENT "Read through the store's own accessors" | Quality |
+| A nested ternary (`? ... ? ...` in one expression), or a boolean built from nested `if`s that each `return true`/`return false` | TYPESCRIPT_STANDARDS "Readable Logic" | Quality |
+| A function or method added with three or more parameters that travel together | TYPESCRIPT_STANDARDS "Readable Logic" | Quality |
+| A URL or query string built by concatenation or a template literal with `?`/`&` | TYPESCRIPT_STANDARDS "Readable Logic" | Quality |
+| An `effect(` whose body can `return` before it reads a signal it depends on | STATE_MANAGEMENT "Reacting to one signal" (read before any guard) | Important |
+| An added `subscribe(` with no error handling, an awaited call outside `try`/`catch`, or an `await` inside a loop with no per-item handling | ANGULAR_STANDARDS "Error Handling" | Important |
+| Added `console.`, a new `TODO`, a new `eslint-disable`, commented-out code, or a formatting-only change to an unrelated file | ANGULAR_STANDARDS "Keeping the Change Focused" | Important |
+| An added import from `lodash` | ANGULAR_STANDARDS "Keeping the Change Focused" | Important |
+| Literal English text added in a template (a text node, `label`, `header`, `placeholder`, `title`, `aria-label`) or a user-facing string in a component, not through the `dm` pipe or `DotMessageService` | ANGULAR_STANDARDS "User-Facing Text" | Important |
+| `[pClass]` or `cn(` combining classes that don't conflict | STYLING_STANDARDS "Rules" (class bindings) | Quality |
 | A template comparing a status (`===`/`!==` against a quoted string or a constant), or combining several conditions, inside a binding or `@if`. A `@switch` whose `@case` labels name the constant is fine; a `@case` with a quoted string falls under the first row | ANGULAR_STANDARDS "Template Rules" | Important |
 
 - **Repeated patterns:** report one finding per pattern, anchored on its first occurrence (that

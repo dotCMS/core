@@ -6,6 +6,7 @@ TypeScript standards for the dotCMS frontend (core-web). These apply to Angular,
 
 - **Always enable and adhere to strict type checking.** This catches errors early and improves code quality.
 - In `tsconfig`: use `"strict": true` (or equivalent strict flags). Do not disable strict checks to work around type errors; fix the types instead.
+- **Write new code strict-clean, even in a project that is not strict yet.** CI type-checks the lines a pull request changes with strictness forced on, and fails on any strict error in them.
 
 ## TypeScript 6 transitional flag
 
@@ -152,6 +153,52 @@ specs.
   type.
 - **Reuse an existing type before writing a new one.** That includes using it in place of a bare
   `string` when a type for that value already exists. Search `libs/` before declaring one.
+
+## Readable Logic
+
+- **Guard clauses over nesting.** Return early for the cases that stop the function, then write
+  the main path unindented.
+- **One expression for one predicate.** Don't build a boolean out of nested `if`s that each
+  `return true` or `return false`; write the condition as one expression, named if it is long.
+- **No nested ternaries.** Use `if`/`else`, a `switch`, or a lookup object.
+- **One object instead of many parameters.** A function that takes three or more related values
+  takes one typed object.
+- **Platform APIs over hand-built strings.** Build URLs and query strings with `URL` and
+  `URLSearchParams`, not concatenation.
+- **Check the compile target first.** A newer API (for example `Array.prototype.at`) is only
+  available when the project's target supports it.
+
+**Bad:**
+```typescript
+function canEdit(user: User, page: Page): boolean {
+    if (user) {
+        if (page.locked) {
+            return false;
+        }
+        if (user.isAdmin) {
+            return true;
+        }
+        return page.ownerId === user.id;
+    }
+    return false;
+}
+```
+
+**Good:**
+```typescript
+function canEdit(user: User | null, page: Page): boolean {
+    return !!user && !page.locked && (user.isAdmin || page.ownerId === user.id);
+}
+```
+
+## Naming
+
+- **Specific and accurate.** A name says what the value is in this feature (`getCurrentSite` is too
+  generic when it returns the site being edited). No typos in identifiers or file names.
+- **Backend shapes keep backend names.** A type that mirrors a backend response keeps the
+  backend's property names and casing, so it can be compared with the API as is.
+- **Don't rename in passing.** An existing method or type is not renamed as part of unrelated
+  work.
 
 ## Private Properties: Use `#` Prefix
 

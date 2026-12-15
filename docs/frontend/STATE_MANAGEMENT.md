@@ -276,6 +276,46 @@ constructor() {
 - Add `untracked` only with a comment that says what it guards against.
 - An effect that needs several `untracked` calls, flags or counters is a sign that it should be a
   `signalMethod`, or a computed in the store.
+- **Read every signal an effect depends on before any guard.** An effect only tracks the signals
+  it actually read on its last run. A signal read after an early `return` is skipped on the runs
+  that return early, so the effect stops reacting to it.
+
+```typescript
+// ❌ When $enabled() is false, $query() is never read, so typing doesn't re-run the effect
+effect(() => {
+    if (!this.$enabled()) return;
+    this.#search(this.$query());
+});
+
+// ✅ Read both first, then decide
+effect(() => {
+    const enabled = this.$enabled();
+    const query = this.$query();
+    if (!enabled) return;
+    this.#search(query);
+});
+```
+
+### Pitfall: a shared store read through `toObservable`
+
+Not a rule, an edge case to know. A store provided in `root` (or high in the tree) outlives the
+component that reads it. When a new instance of that component reads it through `toObservable`
+and waits for the first loaded value with `filter(...)` + `take(1)`, it can take the state the
+**previous** instance left behind, before its own load has started. If you hit this, skip
+everything until this instance's load begins, then wait for its result:
+
+```typescript
+this.#status$
+    .pipe(
+        skipWhile((status) => status !== ComponentStatus.LOADING), // ignore what an earlier instance left
+        filter((status) => status === ComponentStatus.LOADED || status === ComponentStatus.ERROR),
+        take(1)
+    )
+    .subscribe(/* ... */);
+```
+
+This only works when the component always starts a load; otherwise reset the state when it
+starts instead.
 
 ### Read through the store's own accessors
 

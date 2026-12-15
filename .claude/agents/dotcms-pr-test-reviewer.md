@@ -67,6 +67,12 @@ For each new or changed `it(...)` in the diff, `Read` the production file it cov
    - `mockProvider` from `@openng/spectator/vitest`
    - Correct `detectChanges` usage
    - Shared constants instead of raw strings for values production code takes from a constant, and one helper in the feature's shared mocks file instead of a store signal re-derived in each spec (TESTING_REVIEW_RULES "Mock Quality")
+   - Grep the added spec lines once for these, then read each hit (TESTING_REVIEW_RULES):
+     - `if (` or a ternary inside an `it` body: Critical ("Conditional test body")
+     - `.skip(`, `xit(`, `xdescribe(`, or an `it` with an empty body: Critical ("Skipped placeholders")
+     - `component['` / `component["`: bracket access to a protected or private member, Important
+     - `.mock.calls[`: Important ("Indexed mock calls")
+     - `toHaveClass(` with a Tailwind or layout class rather than a state or icon class: Quality ("Styling classes asserted")
 2. If context is insufficient, `Read` the full test file
 
 ### Phase 2: Coverage (BEST-EFFORT — only if turns remain)

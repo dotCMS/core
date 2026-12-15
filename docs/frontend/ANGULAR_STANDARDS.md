@@ -108,6 +108,27 @@ Every data path must handle errors. No silent failures, no unguarded `.subscribe
 - Services: use `catchError` and either rethrow a typed error or return a safe fallback — never swallow.
 - Components: subscribe with an `error` callback (or handle the error state coming from the store) and write it into an error signal that the template renders.
 - Never leave the user on a spinner: any failure must clear the loading state.
+- Every **new** async path handles its error, even if only with a log: an `rxMethod` with `tapResponse`, a `subscribe` with an `error` callback, an awaited call inside `try`/`catch`.
+- An `await` inside a loop handles each item's failure, so one failure doesn't leave the batch half applied.
+- Ask what happens when the data is null, empty or comes from another site. A request that depends on the current site sends its id.
+- A change to a public SDK API stays backward compatible, or the PR says it is breaking.
+
+## Keeping the Change Focused
+
+- **Remove what the change doesn't need**: commented-out or dead code, debug output (`console.log`), new TODOs, formatting-only changes to unrelated files, environment or lockfile changes the work didn't require, and comments the change made wrong.
+- **Follow the surrounding code.** When the feature already has a convention (error message format, file layout, naming), new code follows it, even where another convention would also be acceptable.
+- **Don't loosen the tooling.** No new `eslint-disable`, no relaxed `tsconfig` or lint rule to get a change through; fix the code instead.
+- **No new utility dependency for what the platform or `@dotcms/utils` already does.** lodash is not used; `@dotcms/utils` has small replacements for the few helpers the code needed. A build-only package goes in `devDependencies`.
+
+## Comments
+
+- Keep comments few, and use them for the reason the code can't show ("this does a `take(1)` under the hood").
+- Describe the pattern in neutral terms; don't name external products or companies in code comments.
+- A comment the change makes inaccurate is updated or removed in the same change.
+
+## User-Facing Text
+
+- Every string the user reads goes through a message key: add the key to `Language.properties` (English) and render it with the `dm` pipe or `DotMessageService`. No hardcoded labels, titles or messages in templates or components.
 
 ## Forms (Signal Forms First)
 
@@ -208,6 +229,8 @@ feature/
   styleUrls: ["./feature.component.scss"] // Note: plural styleUrls
 })
 ```
+
+Helpers, mappers and types don't accumulate in a component file: helpers go in the feature's `utils/` and types in its `models.ts` (see [TYPESCRIPT_STANDARDS → Where Types Live](./TYPESCRIPT_STANDARDS.md#where-types-live)). Treat this one as a suggestion in review, not a blocker.
 
 ## Component Architecture Requirements
 
