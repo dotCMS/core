@@ -14,7 +14,13 @@ import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { isSignal, Signal, signal, WritableSignal } from '@angular/core';
 import { By } from '@angular/platform-browser';
-import { ActivatedRoute, DefaultUrlSerializer } from '@angular/router';
+import {
+    ActivatedRoute,
+    DefaultUrlSerializer,
+    Event as RouterEvent,
+    NavigationEnd,
+    Router
+} from '@angular/router';
 
 import { MessageService } from 'primeng/api';
 import { Dialog } from 'primeng/dialog';
@@ -147,6 +153,8 @@ const editPanelRequestSignal: WritableSignal<DotEditContentRequest | null> = sig
  * does. Reset per test.
  */
 let currentUrl = '';
+/** The router's events, which the shell follows to write its address after a navigation. */
+const routerEvents = new Subject<RouterEvent>();
 /** The panel params, which the opener and `DotPanelUrlStateService` own, never the shell (#38303). */
 const PANEL_PARAM_KEYS = ['editContent', 'editContentLang', 'createContent', 'editCode'];
 // Backs the mock's `$forceLegacyEditor`: "switch to the old editor" forces the legacy editor, and the
@@ -339,6 +347,7 @@ describe('DotContentDriveShellComponent', () => {
                 get: vi.fn().mockReturnValue(of(MOCK_SEARCH_RESPONSE))
             }),
             mockProvider(ActivatedRoute, MOCK_ROUTE),
+            mockProvider(Router, { events: routerEvents }),
             mockProvider(DotSystemConfigService, DOT_SYSTEM_CONFIG_SERVICE_MOCK),
             // The folder context menu confirms folder deletes through this.
             mockProvider(DotAlertConfirmService, { confirm: vi.fn() }),
@@ -1049,6 +1058,27 @@ describe('DotContentDriveShellComponent', () => {
 
             expect(location.go).not.toHaveBeenCalled();
             expect(location.replaceState).toHaveBeenCalled();
+        });
+
+        // A Back, Forward or typed address makes the router navigate, and it writes the address it
+        // navigated to after the store corrected it, as by dropping a content type already known
+        // not to exist (#38089, FR-008c). The shell writes its own again.
+        it('writes the corrected filters again after the router navigates to the typed address', () => {
+            store.isTreeExpanded.mockReturnValue(false);
+            store.path.mockReturnValue('/');
+            filtersSignal.set({ contentType: ['Blog'] });
+            spectator.detectChanges();
+            spectator.detectChanges();
+            (location.go as Mock).mockClear();
+            (location.replaceState as Mock).mockClear();
+
+            const typed = '/content-drive?filters=contentType:Blog,NoSuchType&isTreeExpanded=false';
+            currentUrl = typed;
+            routerEvents.next(new NavigationEnd(1, typed, typed));
+            spectator.detectChanges();
+            spectator.detectChanges();
+
+            expect(lastWrittenParams(location)['filters']).toBe('contentType:Blog');
         });
 
         it('should not include filters in query params when filters are empty', () => {

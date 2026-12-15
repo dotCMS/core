@@ -20,6 +20,7 @@ import { DotContentTypeService, DotMessageService } from '@dotcms/data-access';
 import {
     DotCMSBaseTypesContentTypes,
     DotCMSContentType,
+    DotPagination,
     StructureTypeView
 } from '@dotcms/dotcms-models';
 import { MockDotMessageService } from '@dotcms/utils-testing';
@@ -351,23 +352,21 @@ describe('DotContentTypeFilterComponent', () => {
 
         it('should keep the base types the host selected when it drops a content type', () => {
             spectator.setInput({
-                selectedBaseTypes: ['HTMLPAGE'],
+                selectedBaseTypes: [DotCMSBaseTypesContentTypes.HTMLPAGE],
                 selectedContentTypes: ['blog', 'deletedType']
             });
             spectator.detectChanges();
 
-            expect(lastSelection()).toEqual({ baseTypes: ['HTMLPAGE'], contentTypes: ['blog'] });
+            expect(lastSelection()).toEqual({
+                baseTypes: [DotCMSBaseTypesContentTypes.HTMLPAGE],
+                contentTypes: ['blog']
+            });
         });
 
         it('should not emit when the host dropped the missing type before the list loaded', () => {
             const page$ = new Subject<{
                 contentTypes: DotCMSContentType[];
-                pagination: {
-                    currentPage: number;
-                    perPage: number;
-                    totalEntries: number;
-                    totalPages: number;
-                };
+                pagination: DotPagination;
             }>();
             contentTypeService.getContentTypesWithPagination.mockReturnValue(page$);
             spectator.setInput('selectedContentTypes', ['blog', 'deletedType']);
@@ -376,7 +375,7 @@ describe('DotContentTypeFilterComponent', () => {
             spectator.setInput('selectedContentTypes', ['blog']);
             page$.next({
                 contentTypes: CONTENT_TYPES,
-                pagination: { currentPage: 1, perPage: 10, totalEntries: 1, totalPages: 1 }
+                pagination: { currentPage: 1, perPage: 10, totalEntries: 1 }
             });
             spectator.detectChanges();
 

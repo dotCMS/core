@@ -16,8 +16,15 @@ import {
     untracked,
     viewChild
 } from '@angular/core';
-import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Params, UrlSerializer, UrlTree } from '@angular/router';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import {
+    ActivatedRoute,
+    NavigationEnd,
+    Params,
+    Router,
+    UrlSerializer,
+    UrlTree
+} from '@angular/router';
 
 import { MessageService, SortEvent, ToastMessageOptions } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
@@ -268,6 +275,14 @@ export class DotContentDriveShellComponent implements OnDestroy {
 
     readonly #location = inject(Location);
     readonly #urlSerializer = inject(UrlSerializer);
+    /**
+     * The router's last finished navigation. A Back, Forward or typed address makes the router
+     * navigate, and it writes the address it navigated to once it is done, over anything written
+     * meanwhile (see `updateQueryParamsEffect`).
+     */
+    readonly #lastNavigation = toSignal(
+        inject(Router).events.pipe(filter((event) => event instanceof NavigationEnd))
+    );
     readonly #navigationService = inject(DotContentDriveNavigationService);
 
     /**
@@ -1801,6 +1816,10 @@ export class DotContentDriveShellComponent implements OnDestroy {
         const isTreeExpanded = this.#store.isTreeExpanded();
         const path = this.#store.path();
         const filters = this.#store.filters();
+        // Read so the address is written again once the router has written the one it navigated
+        // to: the store may have corrected it meanwhile, as by dropping a content type already
+        // known not to exist, which the router's write would undo (#38089, FR-008c).
+        this.#lastNavigation();
         // Read here so the effect runs on every switch, even one that leaves the address as it was.
         const siteSwitchCount = this.#store.siteSwitchCount();
         const isSiteSwitch = siteSwitchCount !== this.#lastWrittenSiteSwitch;
