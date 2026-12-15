@@ -300,6 +300,101 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
     }
 
     /**
+     * Method to test: {@link ContentletAPI#copyContentlet(Contentlet, User, boolean)} on a favorite
+     * page.
+     * Given Scenario: The initializer's repair has not run, and the favorite page content type
+     * passes nothing to its contentlets. A favorite saved before favorites got their own CMS Owner
+     * row has no rows of its own, and is copied.
+     * ExpectedResult: Once the copy has committed, it has its own CMS Owner row with READ, WRITE
+     * and PUBLISH and no row of another role, instead of inheriting from the System Host.
+     */
+    @Test
+    public void test_copy_of_a_favorite_without_own_rows_gets_its_own_owner_row() throws Exception {
+
+        final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+        final Role cmsOwner = APILocator.getRoleAPI().loadCMSOwnerRole();
+        final ContentType contentType = APILocator.getContentTypeAPI(APILocator.systemUser())
+                .find(ContentTypeInitializer.FAVORITE_PAGE_VAR_NAME);
+        permissionAPI.removePermissions(contentType);
+        permissionAPI.save(new Permission(contentType.getPermissionId(), cmsOwner.getId(), OWNER_BITS, true),
+                contentType, APILocator.systemUser(), false);
+        final User owner = new UserDataGen().active(true)
+                .roles(APILocator.getRoleAPI().loadBackEndUserRole()).nextPersisted();
+        Contentlet favorite = null;
+        Contentlet copy = null;
+        try {
+
+            favorite = saveFavoriteAs(owner);
+            dropOwnRows(favorite);
+            Assert.assertEquals("The favorite saved before the change has no rows of its own", 0,
+                    new DotConnect().setSQL("select count(*) as total from permission where inode_id = ?")
+                            .addParam(favorite.getPermissionId()).getInt("total"));
+
+            // the copy commits when the call returns, and the test configuration runs commit
+            // listeners at the commit, so what is read next is the final state
+            copy = APILocator.getContentletAPI().copyContentlet(favorite, APILocator.systemUser(), false);
+            CacheLocator.getPermissionCache().clearCache();
+
+            assertOwnsOwnerRow(copy);
+        } finally {
+
+            if (null != copy) {
+                ContentletDataGen.destroy(copy);
+            }
+            if (null != favorite) {
+                ContentletDataGen.destroy(favorite);
+            }
+            UserDataGen.remove(owner);
+            new ContentTypeInitializer().init();
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentletAPI#copyContentlet(Contentlet, User, boolean)} on a favorite
+     * page.
+     * Given Scenario: The initializer's repair has not run, and the favorite page content type
+     * passes nothing to its contentlets. A favorite saved after favorites got their own CMS Owner
+     * row, so it has that row, is copied.
+     * ExpectedResult: Once the copy has committed, it has its own CMS Owner row with READ, WRITE
+     * and PUBLISH and no row of another role.
+     */
+    @Test
+    public void test_copy_of_a_favorite_with_an_owner_row_keeps_the_owner_row() throws Exception {
+
+        final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+        final Role cmsOwner = APILocator.getRoleAPI().loadCMSOwnerRole();
+        final ContentType contentType = APILocator.getContentTypeAPI(APILocator.systemUser())
+                .find(ContentTypeInitializer.FAVORITE_PAGE_VAR_NAME);
+        permissionAPI.removePermissions(contentType);
+        permissionAPI.save(new Permission(contentType.getPermissionId(), cmsOwner.getId(), OWNER_BITS, true),
+                contentType, APILocator.systemUser(), false);
+        final User owner = new UserDataGen().active(true)
+                .roles(APILocator.getRoleAPI().loadBackEndUserRole()).nextPersisted();
+        Contentlet favorite = null;
+        Contentlet copy = null;
+        try {
+
+            favorite = saveFavoriteAs(owner);
+            assertOwnsOwnerRow(favorite);
+
+            copy = APILocator.getContentletAPI().copyContentlet(favorite, APILocator.systemUser(), false);
+            CacheLocator.getPermissionCache().clearCache();
+
+            assertOwnsOwnerRow(copy);
+        } finally {
+
+            if (null != copy) {
+                ContentletDataGen.destroy(copy);
+            }
+            if (null != favorite) {
+                ContentletDataGen.destroy(favorite);
+            }
+            UserDataGen.remove(owner);
+            new ContentTypeInitializer().init();
+        }
+    }
+
+    /**
      * Method to test: saving a favorite page through
      * {@link WorkflowResource#fireActionDefaultSinglePart}, the call the Favorite Page dialog makes.
      * Given Scenario: The initializer's repair has not run (DO_DEFAULT_PAGE_PERMISSIONS=false), and
@@ -2924,6 +3019,28 @@ public class ContentTypeInitializerTest extends IntegrationTestBase {
         Assert.assertTrue("The favorite must have no row of another role: "
                         + describePermissions(favorite, "favorite"),
                 rows.stream().allMatch(row -> cmsOwnerId.equals(row.get("roleid"))));
+    }
+
+    /**
+     * Checks in the database that a favorite has its own CMS Owner row granting READ, WRITE and
+     * PUBLISH, no row of another role, and no permission reference to another asset.
+     */
+    private static void assertOwnsOwnerRow(final Contentlet favorite) throws DotDataException {
+
+        assertOnlyCMSOwnerRows(favorite);
+        final String cmsOwnerId = APILocator.getRoleAPI().loadCMSOwnerRole().getId();
+        final int granted = new DotConnect().setSQL("select permission from permission where inode_id = ?"
+                        + " and roleid = ?").addParam(favorite.getPermissionId()).addParam(cmsOwnerId)
+                .loadObjectResults().stream().mapToInt(row -> ((Number) row.get("permission")).intValue())
+                .reduce(0, (a, b) -> a | b);
+        final int required = PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_WRITE
+                | PermissionAPI.PERMISSION_PUBLISH;
+        Assert.assertEquals("The favorite's CMS Owner row must grant READ, WRITE and PUBLISH: "
+                + describePermissions(favorite, "favorite"), required, granted & required);
+        Assert.assertTrue("The favorite must not inherit from another asset: "
+                        + describePermissions(favorite, "favorite"),
+                new DotConnect().setSQL("select count(*) as total from permission_reference where asset_id = ?")
+                        .addParam(favorite.getPermissionId()).getInt("total") == 0);
     }
 
     /**
