@@ -651,8 +651,8 @@ public class ESIndexResource {
 
             return Response.ok().build();
         } catch (Exception e) {
-            Logger.error(this.getClass(),"Exception trying to open index: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception trying to open index: " + e.getMessage(), e);
         }
     }
 
@@ -669,8 +669,8 @@ public class ESIndexResource {
 
             return responseResource.response( APILocator.getContentletIndexAPI().getActiveIndexName( init.getParamsMap().get( "type" ) ) );
         } catch (Exception e) {
-            Logger.error(this.getClass(),"Exception trying to get active index: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception trying to get active index: " + e.getMessage(), e);
         }
     }
 
@@ -687,8 +687,8 @@ public class ESIndexResource {
 
             return Response.ok(new ResponseEntityView<>(APILocator.getContentletIndexAPI().listDotCMSIndices())).build();
         } catch (Exception e) {
-            Logger.error(this.getClass(),"Exception trying to list indices: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception trying to list indices: " + e.getMessage(), e);
         }
     }
     
