@@ -48,7 +48,7 @@
                         </span>
                     </span>
                 } @else {
-                    <div
+                    <span
                         class="flex size-16 items-center justify-center rounded-full bg-primary-100 text-primary transition-colors group-hover:bg-primary-200">
                         <!-- `!`: .material-symbols-rounded sets its own font-size and line-height outside Tailwind's layers. -->
                         <span
@@ -58,16 +58,16 @@
                             data-testid="configuration-logo-dropzone-icon">
                             {{ $uploading() ? 'progress_activity' : 'upload' }}
                         </span>
-                    </div>
-                    <p
-                        class="m-0 text-lg font-semibold text-color"
+                    </span>
+                    <span
+                        class="block text-lg font-semibold text-color"
                         data-testid="configuration-logo-dropzone-text">
                         {{ 'configuration.logo-dialog.drop' | dm }}
                         <span class="inline-block text-primary group-hover:underline">
                             {{ 'configuration.logo-dialog.browse' | dm }}
                         </span>
                         {{ 'configuration.logo-dialog.drop.suffix' | dm }}
-                    </p>
+                    </span>
                     <small class="text-color-secondary text-sm">
                         {{ 'configuration.logo-dialog.formats' | dm }}
                     </small>
