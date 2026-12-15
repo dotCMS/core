@@ -5,6 +5,8 @@ import { Mocked } from 'vitest';
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 
+import { MessageService } from 'primeng/api';
+
 import {
     DotCompanyConfigurationService,
     DotHttpErrorManagerService,
@@ -54,13 +56,16 @@ describe('DotConfigurationStore', () => {
             }),
             mockProvider(DotHttpErrorManagerService, { handle: vi.fn() }),
             mockProvider(DotMessageDisplayService, { push: vi.fn() }),
+            mockProvider(MessageService, { add: vi.fn() }),
             mockProvider(DotNavLogoService, { setLogo: vi.fn() }),
             mockProvider(DotUiColorsService, { setColors: vi.fn() }),
             mockProvider(DotIframeService, { reloadColors: vi.fn() }),
             {
                 provide: DotMessageService,
                 useValue: new MockDotMessageService({
-                    'configuration.regenerate-key.success': 'The company key was regenerated.'
+                    'configuration.regenerate-key.success': 'The company key was regenerated.',
+                    'configuration.save.success': 'Configuration saved',
+                    'configuration.save.success.detail': 'Your changes were saved.'
                 })
             },
             mockProvider(GlobalStore, {
@@ -333,6 +338,47 @@ describe('DotConfigurationStore', () => {
             expect(store.dirty()).toBe(false);
             expect(store.saveState()).toBe(DotConfigurationSaveState.SAVED);
             expect(store.status()).toBe(ComponentStatus.LOADED);
+        });
+
+        it('confirms with a toast once every modified section is saved', () => {
+            service.saveBranding.mockReturnValue(
+                of(createFakeCompanyConfiguration({ primaryColor: '#111111' }))
+            );
+            service.saveLocale.mockReturnValue(
+                of(
+                    createFakeCompanyConfiguration({
+                        primaryColor: '#111111',
+                        timeZoneId: 'Europe/Madrid'
+                    })
+                )
+            );
+            store.patchBranding({ primaryColor: '#111111' });
+            store.patchLocale({ timeZoneId: 'Europe/Madrid' });
+
+            store.save();
+
+            const add = spectator.inject(MessageService).add;
+            expect(add).toHaveBeenCalledTimes(1);
+            expect(add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    severity: 'success',
+                    summary: 'Configuration saved',
+                    detail: 'Your changes were saved.'
+                })
+            );
+        });
+
+        it('shows no success toast when a section fails to save', () => {
+            service.saveBranding.mockReturnValue(
+                of(createFakeCompanyConfiguration({ primaryColor: '#111111' }))
+            );
+            service.saveLocale.mockReturnValue(throwError(() => new Error('rejected')));
+            store.patchBranding({ primaryColor: '#111111' });
+            store.patchLocale({ timeZoneId: 'Mars/Olympus' });
+
+            store.save();
+
+            expect(spectator.inject(MessageService).add).not.toHaveBeenCalled();
         });
 
         it('sends the hidden background color back unchanged', () => {

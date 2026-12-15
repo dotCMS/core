@@ -27,7 +27,7 @@ interface BackgroundTile {
 
 /**
  * Picks the login background: one of the bundled images, None, or an uploaded image. Closes with
- * the chosen value on Apply and with nothing on Cancel; nothing is saved until Save Changes.
+ * the chosen value on Apply and with nothing on Cancel; nothing is saved until Save is clicked.
  */
 @Component({
     selector: 'dot-configuration-background-dialog',

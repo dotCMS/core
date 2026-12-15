@@ -11,6 +11,8 @@ import { EMPTY, Observable, forkJoin, from, throwError } from 'rxjs';
 import { HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
 import { DOCUMENT, computed, inject } from '@angular/core';
 
+import { MessageService } from 'primeng/api';
+
 import { catchError, concatMap, finalize, take, tap } from 'rxjs/operators';
 
 import {
@@ -82,6 +84,9 @@ interface DotConfigurationState {
     accessDenied: boolean;
 }
 
+/** How long the save confirmation stays, as the Users portlet's success toasts. */
+const SAVE_TOAST_LIFE = 4500;
+
 const initialState: DotConfigurationState = {
     status: ComponentStatus.INIT,
     original: null,
@@ -132,7 +137,7 @@ export const DotConfigurationStore = signalStore(
             dirty,
             errors,
             hasErrors,
-            /** True while Save Changes is running; the form is read-only meanwhile. */
+            /** True while a save is running; the form is read-only meanwhile. */
             saving: computed(() => store.status() === ComponentStatus.SAVING),
             canSave: computed(
                 () => dirty() && !hasBlockingErrors() && store.status() !== ComponentStatus.SAVING
@@ -158,6 +163,8 @@ export const DotConfigurationStore = signalStore(
         const service = inject(DotCompanyConfigurationService);
         const httpErrorManager = inject(DotHttpErrorManagerService);
         const messageDisplayService = inject(DotMessageDisplayService);
+        // The page's own toast stream, rendered by `<dot-toast>` in the shell, as in Users.
+        const toastService = inject(MessageService);
         const dotMessageService = inject(DotMessageService);
         const navLogoService = inject(DotNavLogoService);
         const uiColorsService = inject(DotUiColorsService);
@@ -344,7 +351,7 @@ export const DotConfigurationStore = signalStore(
             /**
              * Puts the dotCMS defaults back in the form: the starter colors and login background,
              * no navbar logo override, and the stock dotCMS login logo. Nothing is saved until
-             * Save Changes.
+             * Save is clicked.
              *
              * The stock logo is looked up on the server. When the instance has none, the login
              * logo is kept (it cannot be left empty) and the user is told; any other failure is
@@ -396,7 +403,7 @@ export const DotConfigurationStore = signalStore(
              * They are never sent in parallel: branding and authentication each rewrite the whole
              * company record, so concurrent saves could overwrite each other. The first failure
              * stops the sequence; the sections already saved stay saved, and the failed one and
-             * the rest keep their edits.
+             * the rest keep their edits. A toast confirms the save once every section is saved.
              */
             save(): void {
                 const draft = store.draft();
@@ -436,6 +443,18 @@ export const DotConfigurationStore = signalStore(
                                 })
                             )
                         ),
+                        // Completes only when every section was saved: a failure errors first.
+                        tap({
+                            complete: () =>
+                                toastService.add({
+                                    severity: 'success',
+                                    summary: dotMessageService.get('configuration.save.success'),
+                                    detail: dotMessageService.get(
+                                        'configuration.save.success.detail'
+                                    ),
+                                    life: SAVE_TOAST_LIFE
+                                })
+                        }),
                         catchError(() => EMPTY),
                         finalize(() => patchState(store, { status: ComponentStatus.LOADED }))
                     )
@@ -443,7 +462,7 @@ export const DotConfigurationStore = signalStore(
             },
 
             /**
-             * Replaces the company key right away; not part of Save Changes. The caller must have
+             * Replaces the company key right away; not part of Save. The caller must have
              * confirmed it: Apps secrets are reset and push-publishing endpoint keys are
              * re-encrypted.
              */

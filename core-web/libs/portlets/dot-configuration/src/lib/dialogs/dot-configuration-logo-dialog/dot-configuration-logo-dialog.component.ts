@@ -58,7 +58,7 @@ export const LOGO_ACCEPT = [
 /**
  * Picks a logo, for the login screen or the admin navbar: upload an image, type the path of
  * an existing asset or, for the login screen, go back to the stock dotCMS logo. Closes with the
- * `/dA/...` path on Apply and with nothing on Cancel; nothing is saved until Save Changes. A logo
+ * `/dA/...` path on Apply and with nothing on Cancel; nothing is saved until Save is clicked. A logo
  * cannot be left empty, as in the previous screen.
  */
 @Component({

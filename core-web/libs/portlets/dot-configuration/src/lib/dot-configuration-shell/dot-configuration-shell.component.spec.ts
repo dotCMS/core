@@ -10,7 +10,7 @@ import { Subject } from 'rxjs';
 import { signal, Type, WritableSignal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 
-import { Confirmation, ConfirmationService } from 'primeng/api';
+import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 
 import { DotMessageDisplayService, DotMessageService } from '@dotcms/data-access';
@@ -92,6 +92,7 @@ describe('DotConfigurationShellComponent', () => {
         ],
         componentProviders: [
             ConfirmationService,
+            MessageService,
             mockProvider(DialogService, {
                 open: vi.fn(() => {
                     dialogClose = new Subject<unknown>();
