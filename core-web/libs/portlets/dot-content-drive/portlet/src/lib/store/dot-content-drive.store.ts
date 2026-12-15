@@ -368,7 +368,7 @@ export const DotContentDriveStore = signalStore(
             return {
                 filters: withFilterDefaults(
                     kept.length ? { ...rest, contentType: kept } : rest,
-                    store.defaultLanguageId()
+                    store.defaultLanguageId?.()
                 ),
                 pagination: { ...store.pagination(), page: 1, offset: 0 },
                 pages: [DEFAULT_PAGE]
@@ -525,7 +525,7 @@ export const DotContentDriveStore = signalStore(
                     path,
                     filters: withFilterDefaults(
                         withoutUnknownLanguages(knownFilters, store.languages()),
-                        store.defaultLanguageId()
+                        store.defaultLanguageId?.()
                     ),
                     contentTypesChecked: keptContentTypes.every((variable) => checks[variable]),
                     workflowChecked,

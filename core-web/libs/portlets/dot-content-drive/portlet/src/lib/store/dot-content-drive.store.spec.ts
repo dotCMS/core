@@ -2887,11 +2887,18 @@ describe('DotContentDriveStore - Content Loading Effect', () => {
 
     describe('a folder that does not exist (FR-008b)', () => {
         const notFound = () => throwError(() => new HttpErrorResponse({ status: 404 }));
+        const searchResponse: DotContentDriveSearchResponse = {
+            ...MOCK_SEARCH_RESPONSE,
+            hasMoreContent: false,
+            hasMoreFolders: false,
+            nextContentCursor: 0,
+            nextFolderCursor: 0
+        };
 
         /** Opens Content Drive, then browses to a folder whose search answers `answer`. */
         const browseTo = (path: string, answer: ReturnType<typeof notFound>) => {
             // Every other search succeeds: an earlier test may have left the mock failing.
-            contentDriveService.search.mockReturnValue(of(MOCK_SEARCH_RESPONSE));
+            contentDriveService.search.mockReturnValue(of(searchResponse));
             spectator.flushEffects();
             contentDriveService.search.mockReturnValueOnce(answer);
             store.setPath(path);
@@ -2913,9 +2920,9 @@ describe('DotContentDriveStore - Content Loading Effect', () => {
 
         // Searches are not cancelled: the old site's answer can arrive after the new site's.
         it("should keep the new site's list when the old site's search answers late", () => {
-            const late = new Subject<typeof MOCK_SEARCH_RESPONSE>();
-            const newSiteItems = { ...MOCK_SEARCH_RESPONSE, list: [MOCK_ITEMS[1]] };
-            contentDriveService.search.mockReturnValue(of(MOCK_SEARCH_RESPONSE));
+            const late = new Subject<DotContentDriveSearchResponse>();
+            const newSiteItems = { ...searchResponse, list: [MOCK_ITEMS[1]] };
+            contentDriveService.search.mockReturnValue(of(searchResponse));
             spectator.flushEffects();
             contentDriveService.search.mockReturnValueOnce(late);
             store.setPath('/blog/');
@@ -2924,7 +2931,7 @@ describe('DotContentDriveStore - Content Loading Effect', () => {
             contentDriveService.search.mockReturnValueOnce(of(newSiteItems));
             store.switchSite(MOCK_SITES[1]);
             spectator.flushEffects();
-            late.next(MOCK_SEARCH_RESPONSE);
+            late.next(searchResponse);
 
             expect(store.items()).toEqual([MOCK_ITEMS[1]]);
             expect(store.status()).toBe(DotContentDriveStatus.LOADED);

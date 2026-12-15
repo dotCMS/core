@@ -113,6 +113,7 @@ import {
     DotContentDriveActionExecution,
     DotContentDriveActionExecutionResult,
     DotContentDriveDialogDrillDown,
+    DotContentDriveFilters,
     DotContentDriveSortOrder,
     DotContentDriveStatus
 } from '../shared/models';
@@ -302,7 +303,7 @@ describe('DotContentDriveShellComponent', () => {
     let messageService: SpyObject<MessageService>;
     let uploadService: SpyObject<DotUploadFileService>;
     let navigationService: SpyObject<DotContentDriveNavigationService>;
-    let filtersSignal: ReturnType<typeof signal>;
+    let filtersSignal: WritableSignal<DotContentDriveFilters>;
     let statusSignal: ReturnType<typeof signal<DotContentDriveStatus>>;
     // Reactive so the shell's syncDialogEffect reacts (mirrors the real SignalStore signal).
     let dialogSignal: WritableSignal<DotContentDriveDialog | undefined>;
