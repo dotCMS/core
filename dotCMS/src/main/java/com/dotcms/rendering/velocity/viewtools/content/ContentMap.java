@@ -675,4 +675,111 @@ public class ContentMap implements Serializable {
 	public Contentlet getContentObject() {
 		return this.content;
 	}
+
+	// The methods below answer, on a content map, the calls a template makes on a raw Contentlet, the
+	// element type $estool.esSearch returns, so a template moved to $estool.search keeps rendering.
+	// Each one takes an argument or reads a property no field can be named after (see
+	// FieldFactoryImpl.RESERVED_FIELD_VARS), because a no-argument getter wins over get(String) when
+	// Velocity resolves $content.name: a getter named after a field a content type can have would hide
+	// that field's value from every existing template. Each one answers exactly what the Contentlet
+	// answers: the stored value, with none of the resolution get(String) applies.
+
+	/**
+	 * Returns the stored value of a field or property as text, as {@link Contentlet#getStringProperty(String)}
+	 * does: an image or file field gives the identifier it stores, a date its {@code toString()}, and Velocity code
+	 * in a text field is not run. Use {@code $content.fieldName} for the resolved value.
+	 *
+	 * @param fieldVarName the field's variable name, or a content property such as {@code identifier}
+	 * @return the stored value as text, or {@code null} if there is none
+	 */
+	public String getStringProperty(final String fieldVarName) {
+		return this.content.getStringProperty(fieldVarName);
+	}
+
+	/**
+	 * Returns the stored value of a numeric field or property, as {@link Contentlet#getLongProperty(String)} does.
+	 *
+	 * @param fieldVarName the field's variable name
+	 * @return the stored number, or {@code 0} if there is none
+	 */
+	public long getLongProperty(final String fieldVarName) {
+		return this.content.getLongProperty(fieldVarName);
+	}
+
+	/**
+	 * Returns the stored value of a true/false field or property, as {@link Contentlet#getBoolProperty(String)} does.
+	 *
+	 * @param fieldVarName the field's variable name
+	 * @return the stored value, or {@code false} if there is none
+	 */
+	public boolean getBoolProperty(final String fieldVarName) {
+		return this.content.getBoolProperty(fieldVarName);
+	}
+
+	/**
+	 * Returns the stored value of a date field or property, as {@link Contentlet#getDateProperty(String)} does.
+	 *
+	 * @param fieldVarName the field's variable name, or a content property such as {@code modDate}
+	 * @return the stored date, or {@code null} if there is none
+	 */
+	public Date getDateProperty(final String fieldVarName) {
+		return this.content.getDateProperty(fieldVarName);
+	}
+
+	/**
+	 * Returns the stored value of a decimal field, as {@link Contentlet#getFloatProperty(String)} does.
+	 *
+	 * @param fieldVarName the field's variable name
+	 * @return the stored number
+	 */
+	public float getFloatProperty(final String fieldVarName) {
+		return this.content.getFloatProperty(fieldVarName);
+	}
+
+	/**
+	 * Returns the entries of a key/value field as a map, as {@link Contentlet#getKeyValueProperty(String)} does.
+	 *
+	 * @param fieldVarName the key/value field's variable name
+	 * @return the field's entries
+	 */
+	public Map<String, Object> getKeyValueProperty(final String fieldVarName) {
+		return this.content.getKeyValueProperty(fieldVarName);
+	}
+
+	/**
+	 * Returns the content's identifier. {@code identifier} is a reserved variable name, so no field can be hidden by
+	 * this getter, and {@code $content.identifier} prints what it printed before.
+	 *
+	 * @return the identifier
+	 */
+	public String getIdentifier() {
+		return this.content.getIdentifier();
+	}
+
+	/**
+	 * Returns the inode of this version of the content. {@code inode} is a reserved variable name.
+	 *
+	 * @return the inode
+	 */
+	public String getInode() {
+		return this.content.getInode();
+	}
+
+	/**
+	 * Returns the id of the content's language. {@code languageId} is a reserved variable name.
+	 *
+	 * @return the language id
+	 */
+	public long getLanguageId() {
+		return this.content.getLanguageId();
+	}
+
+	/**
+	 * Returns when this version of the content was last changed. {@code modDate} is a reserved variable name.
+	 *
+	 * @return the last modification date
+	 */
+	public Date getModDate() {
+		return this.content.getModDate();
+	}
 }
