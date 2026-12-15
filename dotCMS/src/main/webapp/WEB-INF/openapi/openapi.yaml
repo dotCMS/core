@@ -14403,11 +14403,10 @@ paths:
         \ a run already in flight, and answers with the new results. Waits up to the\
         \ longest check timeout plus 5 seconds; rerun.completed is false when the\
         \ wait ran out, the run could not start or a result could not be recorded.\
-        \ A check that reports from its own events keeps its latest event result,\
-        \ with that result's own lastChecked, instead of running. By default that\
-        \ is the database check, which holds an event result from startup (\"Initial\
-        \ health check\") until its status changes. Requires the CMS Administrator\
-        \ role."
+        \ A check that reports from its own events and already has a recorded result\
+        \ keeps that result, with its own lastChecked, instead of running. Which checks\
+        \ do this depends on configuration; on a default install every check runs.\
+        \ Requires the CMS Administrator role."
       operationId: rerunObservabilityHealth
       responses:
         "200":
