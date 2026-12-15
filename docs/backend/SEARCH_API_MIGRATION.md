@@ -210,8 +210,13 @@ Things that surprise people:
 
 ### Moving from `esSearch` to `search`
 
-`$estool.esSearch` / `$estool.esRaw` are deprecated. Their replacements are `search` and `raw`,
-in that pairing. Most templates move by changing the call name alone; these read the same with
+A template that calls `$estool.esSearch` / `$estool.esRaw` keeps working in every phase, including
+Phase 3, so there is no need to migrate it immediately (see
+[how the deprecated calls keep working](#estool-essearch-esraw)). They are deprecated, though, and
+will be removed in a later, announced release: move templates when convenient, and write new ones
+with `search` and `raw`.
+
+The replacements are `search` and `raw`, in that pairing. Most templates move by changing the call name alone; these read the same with
 both calls:
 
 - the response, directly or through `$json.generate`, including `.aggregations.get("asMap").<name>`
@@ -266,8 +271,8 @@ that field's value.
 
 ### `$estool.esSearch(query)` / `$estool.esRaw(query)` — keep working in every phase
 
-Both calls are deprecated, but they are **not** going away and existing templates do not have to
-be rewritten. In Phase 3, and by default in Phase 2, they return the same neutral types as
+Both calls are deprecated and will be removed in a later, announced release. Until then they keep
+working, and existing templates do not have to be rewritten right away. In Phase 3, and by default in Phase 2, they return the same neutral types as
 `$estool.search` / `$estool.raw` (`ContentSearchResults` of `Contentlet` for `esSearch`,
 `ContentSearchResponse` for `esRaw`), and those types answer to the Elasticsearch member names:
 `$r.hits.totalHits`, `$r.took`, `$hit.sourceAsMap`, `$agg.buckets`, `$bucket.keyAsString`,
