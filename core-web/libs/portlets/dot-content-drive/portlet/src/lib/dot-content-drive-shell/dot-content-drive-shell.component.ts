@@ -1736,8 +1736,6 @@ export class DotContentDriveShellComponent implements OnDestroy {
         });
     });
 
-    /** The site switch the shell last reacted to, so each one closes things once. */
-
     /**
      * Closes what Content Drive has open when the user switches site: they belong to the old
      * site's content (#38089, FR-007). Each through the way the user would close it, so a panel

@@ -24,9 +24,11 @@ import { ZIndexUtils } from 'primeng/utils';
 
 import {
     AddToBundleService,
+    DOT_CONTENT_EDITOR,
     DotAlertConfirmService,
     DotContentChangeKind,
     DotContentChangeService,
+    DotContentEditor,
     DotContentSearchService,
     DotContentTypeService,
     DotCurrentUserService,
@@ -56,6 +58,7 @@ import {
     PERMISSIONS_TYPE
 } from '@dotcms/dotcms-models';
 import {
+    DOT_EDIT_CONTENT_MODE,
     DotEditContentOpenerService,
     DotEditContentOpenOptions,
     DotEditContentRequest,
@@ -93,6 +96,7 @@ import {
     DIALOG_TYPE,
     ERROR_MESSAGE_LIFE,
     SYSTEM_HOST,
+    SYSTEM_FOLDER_ID,
     SYSTEM_HOST_PATH,
     MOVE_TO_FOLDER_WORKFLOW_ACTION_ID
 } from '../shared/constants';
@@ -1085,7 +1089,7 @@ describe('DotContentDriveShellComponent', () => {
 
         it('asks the open edit panel to close through its unsaved-changes guard', () => {
             editPanelRequestSignal.set({
-                mode: 'edit',
+                mode: DOT_EDIT_CONTENT_MODE.EDIT,
                 inode: 'inode-1',
                 identifier: 'id-1',
                 contentType: 'Blog',
@@ -1143,7 +1147,7 @@ describe('DotContentDriveShellComponent', () => {
 
         it('closes nothing while the site has not changed', () => {
             editPanelRequestSignal.set({
-                mode: 'new',
+                mode: DOT_EDIT_CONTENT_MODE.NEW,
                 contentType: 'ct-1',
                 portletId: 'content-drive'
             });
@@ -4826,7 +4830,7 @@ describe('DotContentDriveShellComponent', () => {
         };
 
         const CREATE_REQUEST: DotEditContentRequest = {
-            mode: 'new',
+            mode: DOT_EDIT_CONTENT_MODE.NEW,
             contentType: 'ct-1',
             portletId: 'content-drive'
         };
@@ -4936,7 +4940,7 @@ describe('DotContentDriveShellComponent', () => {
             expect(navigationService.closeEditPanel).not.toHaveBeenCalled();
             expect(opener.open).toHaveBeenCalledTimes(2);
             expect(first.options.editor).toBeUndefined();
-            expect(openedContent().options.editor).toBe('legacy');
+            expect(openedContent().options.editor).toBe(DOT_CONTENT_EDITOR.LEGACY);
             expect(requestOf(openedContent())).toEqual(EDIT_REQUEST);
             // The reopened panel takes the history entry of the one it replaces, so Back still
             // leaves it in one step, as before the opener wrote the URL.
@@ -5089,7 +5093,9 @@ describe('DotContentDriveShellComponent', () => {
                 });
 
                 /** Opens a create, shown in the given editor. */
-                const openCreate = (editor: 'new' | 'legacy' = 'new'): OpenedContent => {
+                const openCreate = (
+                    editor: DotContentEditor = DOT_CONTENT_EDITOR.NEW
+                ): OpenedContent => {
                     const content = openOn(CREATE_REQUEST);
                     content.options.editorResolved?.(editor);
 
@@ -5134,7 +5140,7 @@ describe('DotContentDriveShellComponent', () => {
                 const ON_SYSTEM_HOST = {
                     host: 'SYSTEM_HOST',
                     hostName: 'System Host',
-                    folder: 'SYSTEM_FOLDER'
+                    folder: SYSTEM_FOLDER_ID
                 };
 
                 describe('saved outside the location being browsed', () => {
@@ -5194,7 +5200,7 @@ describe('DotContentDriveShellComponent', () => {
                         store.path.mockReturnValue('/blog/');
                         openCreate();
 
-                        save({ ...ON_THIS_SITE_IN_BLOG, folder: 'SYSTEM_FOLDER' });
+                        save({ ...ON_THIS_SITE_IN_BLOG, folder: SYSTEM_FOLDER_ID });
 
                         expect(getFolderById()).not.toHaveBeenCalled();
                         expect(messageGet()).toHaveBeenCalledWith(
@@ -5304,7 +5310,7 @@ describe('DotContentDriveShellComponent', () => {
 
                     it('says nothing for a save in the legacy editor', () => {
                         store.path.mockReturnValue('/blog/');
-                        openCreate('legacy');
+                        openCreate(DOT_CONTENT_EDITOR.LEGACY);
 
                         save(ON_OTHER_SITE);
 
@@ -5388,7 +5394,7 @@ describe('DotContentDriveShellComponent', () => {
                     });
 
                     it('opens the page editor once for a page created in the legacy editor', () => {
-                        const content = openCreate('legacy');
+                        const content = openCreate(DOT_CONTENT_EDITOR.LEGACY);
 
                         save({ baseType: 'HTMLPAGE', url: '/blog/legacy-page', languageId: 1 });
                         content.options.pageEditorRequested?.({

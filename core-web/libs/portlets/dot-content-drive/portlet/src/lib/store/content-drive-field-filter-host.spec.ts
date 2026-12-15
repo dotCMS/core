@@ -10,6 +10,8 @@ import { DOT_FIELD_FILTER_HOST, DotFieldFilterHost } from '@dotcms/ui';
 import { provideContentDriveFieldFilterHost } from './content-drive-field-filter-host';
 import { DotContentDriveStore } from './dot-content-drive.store';
 
+import { DOT_CONTENT_TYPE_CHECK_STATUS } from '../shared/models';
+
 const field = (overrides: Partial<DotCMSContentTypeField> = {}): DotCMSContentTypeField =>
     ({
         variable: 'aField',
@@ -83,7 +85,11 @@ describe('provideContentDriveFieldFilterHost', () => {
 
         it("should hand over the store's answer", () => {
             store.checkContentType.mockReturnValue(
-                of({ status: 'found', contentType: BLOG, permissions: [] })
+                of({
+                    status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
+                    contentType: BLOG,
+                    permissions: []
+                })
             );
             const next = vi.fn();
 
@@ -96,7 +102,9 @@ describe('provideContentDriveFieldFilterHost', () => {
         // A type that does not exist is about to be dropped from the filter, which is not an
         // error to report: it simply has no fields (FR-008c).
         it('should give a type that does not exist no fields, without an error', () => {
-            store.checkContentType.mockReturnValue(of({ status: 'missing' }));
+            store.checkContentType.mockReturnValue(
+                of({ status: DOT_CONTENT_TYPE_CHECK_STATUS.MISSING })
+            );
             const next = vi.fn();
             const error = vi.fn();
 
@@ -107,7 +115,9 @@ describe('provideContentDriveFieldFilterHost', () => {
         });
 
         it('should error when the type could not be checked', () => {
-            store.checkContentType.mockReturnValue(of({ status: 'failed' }));
+            store.checkContentType.mockReturnValue(
+                of({ status: DOT_CONTENT_TYPE_CHECK_STATUS.FAILED })
+            );
             const error = vi.fn();
 
             host.getContentType?.('Blog').subscribe({ error });

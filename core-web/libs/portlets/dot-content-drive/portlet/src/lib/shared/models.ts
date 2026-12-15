@@ -769,12 +769,6 @@ export type DotContentDriveAvailableBaseTypes =
     | { status: typeof ComponentStatus.LOADED; baseTypes: string[] };
 
 /**
- * What the toolbar knows about the one content type the filter names (#38089, FR-009): still
- * asking, or the type's name and whether the user may create content of it. `null` when the
- * filter names none or several types, or when the question failed: the button is then the New
- * button (FR-010).
- */
-/**
  * A New menu entry the button can run on its own (#38089, FR-013a): every entry the menu builds
  * has a label, and a usable one has a command.
  */
@@ -783,6 +777,12 @@ export type DotContentDriveSingleMenuEntry = MenuItem & {
     command: NonNullable<MenuItem['command']>;
 };
 
+/**
+ * What the toolbar knows about the one content type the filter names (#38089, FR-009): still
+ * asking, or the type's name and whether the user may create content of it. `null` when the
+ * filter names none or several types, or when the question failed: the button is then the New
+ * button (FR-010).
+ */
 export type DotContentDriveCreateTypeState =
     | { status: typeof ComponentStatus.LOADING }
     | {

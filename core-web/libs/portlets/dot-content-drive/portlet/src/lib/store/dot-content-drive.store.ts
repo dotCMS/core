@@ -1,5 +1,6 @@
 import {
     patchState,
+    signalMethod,
     signalStore,
     withComputed,
     withHooks,
@@ -1235,10 +1236,10 @@ export const DotContentDriveStore = signalStore(
                 );
 
                 // Checks every content type the filter names, whenever they change (FR-008c).
-                contentTypeEffect = effect(() => {
-                    $contentTypeKey();
-                    untracked(() => store.checkFilterContentTypes());
-                });
+                const checkFilterContentTypes = signalMethod<string>(() =>
+                    store.checkFilterContentTypes()
+                );
+                contentTypeEffect = checkFilterContentTypes($contentTypeKey);
 
                 // Loads the workflow schemes of the content types once they are checked, so the
                 // schemes are asked for the types that exist only, and once (FR-008c). Before the

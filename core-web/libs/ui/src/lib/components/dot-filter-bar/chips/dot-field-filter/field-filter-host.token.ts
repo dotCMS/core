@@ -2,7 +2,6 @@ import { Observable } from 'rxjs';
 
 import { InjectionToken, Signal } from '@angular/core';
 
-
 import { DotCMSContentType, DotCMSContentTypeField } from '@dotcms/dotcms-models';
 
 /**

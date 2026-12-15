@@ -39,7 +39,7 @@ export class DotContentDriveDialogContentTypeSelectorComponent {
     /**
      * Why the list can be empty here: no content types of the kind chosen, or none the user may
      * use. Replaces UVE's message, whose link to create content types is no help in Content Drive
-     * (#38089, FR-014).
+     * (#38089, FR-015).
      */
     protected readonly emptyMessage: DotUVEPaletteEmptyMessage = {
         icon: 'pi pi-folder-open',

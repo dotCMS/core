@@ -74,6 +74,7 @@ import {
 } from '../shared/constants';
 import { MOCK_ITEMS, MOCK_SEARCH_RESPONSE, MOCK_SITES } from '../shared/mocks';
 import {
+    DOT_CONTENT_TYPE_CHECK_STATUS,
     DotContentDriveFilters,
     DotContentDriveSortOrder,
     DotContentDriveStatus,
@@ -1734,7 +1735,7 @@ describe('DotContentDriveStore - content types in the address that do not exist'
         openWith('contentType:Blog');
 
         expect(store.contentTypeChecks()['Blog']).toEqual({
-            status: 'found',
+            status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
             contentType: { variable: 'Blog', name: 'Blog' },
             permissions: ['READ', 'WRITE']
         });

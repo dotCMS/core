@@ -16,6 +16,7 @@ import {
 import { map, switchMap, takeUntil, tap } from 'rxjs/operators';
 
 import {
+    DOT_CONTENT_EDITOR,
     DotActionUrlService,
     DotContentChangeKind,
     DotContentChangeService,
@@ -231,7 +232,7 @@ export class DotEditContentOpenerService {
         // URL needs the identifier of an edit, so with the option a request that lacks it is fetched
         // even when it names its content type.
         const fetch =
-            initial.mode === 'edit' &&
+            initial.mode === DOT_EDIT_CONTENT_MODE.EDIT &&
             (!initial.inode ||
                 !initial.contentType ||
                 !initial.title ||
@@ -240,7 +241,7 @@ export class DotEditContentOpenerService {
         // An edit that names its identifier is in the URL before any lookup, in the language it asked
         // for: a link to content that cannot be opened then closes a panel the URL names, and that
         // close takes the params out of the URL.
-        if (initial.mode === 'edit' && initial.identifier) {
+        if (initial.mode === DOT_EDIT_CONTENT_MODE.EDIT && initial.identifier) {
             url?.register(ref, initial);
         }
 
@@ -256,12 +257,12 @@ export class DotEditContentOpenerService {
                     $typeName.set(contentType?.name ?? null);
                     options.editorResolved?.(editor);
 
-                    if (editor === 'legacy') {
+                    if (editor === DOT_CONTENT_EDITOR.LEGACY) {
                         $keepAskedLanguage.set(false);
                         url?.found(ref, withContentlet(initial, contentlet, false));
                     }
 
-                    if (editor === 'new') {
+                    if (editor === DOT_CONTENT_EDITOR.NEW) {
                         showEditor(loadDotEditContentSidePanel());
 
                         return;
@@ -380,13 +381,17 @@ export class DotEditContentOpenerService {
             resolved ? of(resolved) : this.#editUrl.resolveEditor(variable)
         ).pipe(
             map((choice) =>
-                forced === 'legacy' ? { ...choice, editor: 'legacy' as const } : choice
+                forced === DOT_CONTENT_EDITOR.LEGACY
+                    ? { ...choice, editor: DOT_CONTENT_EDITOR.LEGACY }
+                    : choice
             )
         );
 
         return choice$.pipe(
             switchMap(({ editor, contentType }) => {
-                const legacyCreate = editor === 'legacy' && request.mode === 'new';
+                const legacyCreate =
+                    editor === DOT_CONTENT_EDITOR.LEGACY &&
+                    request.mode === DOT_EDIT_CONTENT_MODE.NEW;
                 const createUrl$: Observable<string | null> = !legacyCreate
                     ? of(null)
                     : givenCreateUrl
@@ -539,7 +544,7 @@ class DotPanelUrlTracker {
         }
 
         if (
-            request.mode === 'edit' &&
+            request.mode === DOT_EDIT_CONTENT_MODE.EDIT &&
             request.identifier &&
             (request.identifier !== this.#identifier || request.languageId !== this.#languageId)
         ) {
@@ -554,7 +559,7 @@ class DotPanelUrlTracker {
      * @param request The request, as far as it is known.
      */
     register(ref: DotSidePanelRef, request: DotEditContentRequest): void {
-        if (request.mode === 'new') {
+        if (request.mode === DOT_EDIT_CONTENT_MODE.NEW) {
             this.#ref = ref;
             this.#registerWith(ref, {
                 [DOT_PANEL_URL_PARAM.CREATE_CONTENT]: request.contentType as string,
@@ -602,7 +607,7 @@ class DotPanelUrlTracker {
         }
 
         if (!this.#identifier) {
-            if (this.#mode === 'new') {
+            if (this.#mode === DOT_EDIT_CONTENT_MODE.NEW) {
                 this.#rename(contentlet.identifier, contentlet.languageId);
             }
 
@@ -656,7 +661,7 @@ class DotPanelUrlTracker {
  * @param request The request.
  */
 function isOpenable(request: DotEditContentRequest): boolean {
-    if (request.mode !== 'edit') {
+    if (request.mode !== DOT_EDIT_CONTENT_MODE.EDIT) {
         return !!request.contentType;
     }
 

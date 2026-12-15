@@ -13,6 +13,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { computed, signal } from '@angular/core';
 
 import { MessageService } from 'primeng/api';
+import { Button } from 'primeng/button';
 import { Menu } from 'primeng/menu';
 import { Tooltip } from 'primeng/tooltip';
 
@@ -86,10 +87,6 @@ const settleToolbarAnimation = async (spectator: Spectator<DotContentDriveToolba
     spectator.detectChanges();
 };
 
-/**
- * The New button itself, not its PrimeNG host: `[disabled]` lands on the inner `<button>`, which is
- * also the element a user would actually be unable to press.
- */
 /** Every base type the New menu offers, as the server answers them for an admin. */
 const ALL_ANSWERED_BASE_TYPES = [
     'CONTENT',
@@ -102,6 +99,10 @@ const ALL_ANSWERED_BASE_TYPES = [
     'HTMLPAGE'
 ];
 
+/**
+ * The New button itself, not its PrimeNG host: `[disabled]` lands on the inner `<button>`, which is
+ * also the element a user would actually be unable to press.
+ */
 const addNewButton = (spectator: Spectator<DotContentDriveToolbarComponent>) =>
     spectator.query(byTestId('add-new-button'))?.querySelector('button');
 
@@ -1334,9 +1335,9 @@ describe('DotContentDriveToolbarComponent', () => {
             const host = spectator.query(byTestId('add-new-button'));
             expect(host?.textContent).not.toContain('Blog');
             expect(addNewButton(spectator)?.disabled).toBe(true);
-            expect(
-                host?.querySelector('[data-pc-section="loadingicon"], .p-button-loading-icon')
-            ).toBeTruthy();
+            // A CSS selector, since Spectator applies `read` to it and not to `byTestId`.
+            const button = spectator.query('[data-testid="add-new-button"]', { read: Button });
+            expect(button?.loading).toBe(true);
         });
 
         it('should read "Create <name>" and create that type on click when the user can write it', async () => {

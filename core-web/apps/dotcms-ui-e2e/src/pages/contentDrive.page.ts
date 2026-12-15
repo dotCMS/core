@@ -555,8 +555,9 @@ export class ContentDrivePage {
         await this.toolbar.getByTestId('add-new-button').click();
         const items = this.page.getByRole('menuitem');
         await expect(items.first()).toBeVisible({ timeout: 10000 });
-        // The menu asks which kinds of content the user can create each time it opens, and shows
-        // a loading entry until the answer lands (#38089); read it once the answer is in.
+        // The menu asks which kinds of content the user can create when Content Drive opens and on
+        // each site switch, and shows a loading entry until the answer lands (#38089, FR-013); read
+        // it once the answer is in.
         await expect(this.page.getByRole('menuitem', { name: 'Loading...' })).toHaveCount(0, {
             timeout: 10000
         });

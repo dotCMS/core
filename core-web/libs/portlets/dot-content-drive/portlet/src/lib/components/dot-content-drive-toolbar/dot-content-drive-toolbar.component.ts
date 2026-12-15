@@ -337,10 +337,6 @@ export class DotContentDriveToolbarComponent {
             this.$items().every((item) => item.separator || item.disabled || !item.command)
     );
 
-    /**
-     * The New button's rule, plus the selected type's: not while its check is pending, and not
-     * when the user cannot create content of it. Also off when there is nothing to create (FR-013).
-     */
     /** Whether the New button waits on the answer for the content type the filter names. */
     protected readonly $addNewLoading = computed(
         () => this.$createType()?.status === ComponentStatus.LOADING
@@ -353,6 +349,10 @@ export class DotContentDriveToolbarComponent {
             : 'pi pi-chevron-down'
     );
 
+    /**
+     * The New button's rule, plus the selected type's: not while its check is pending, and not
+     * when the user cannot create content of it. Also off when there is nothing to create (FR-013).
+     */
     protected readonly $addNewDisabled = computed(() => {
         const createType = this.$createType();
 
