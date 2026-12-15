@@ -137,6 +137,11 @@ class DotCDNAPITest {
                 final DotCDNStats dotCDNStats = dotCDNAPI.getStats("2023-10-01", "2023-10-02");
                 assertNotNull(dotCDNStats);
                 assertEquals("1.00 B", dotCDNStats.getBandwidthPretty());
+
+                statsPayload.put("GeoTrafficDistribution", JSONObject.NULL);
+                when(response.getResponse()).thenReturn(statsPayload.toString());
+                assertTrue(dotCDNAPI.getStats("2023-10-01", "2023-10-02")
+                        .getGeographicDistribution().isEmpty());
             }
         }
     }

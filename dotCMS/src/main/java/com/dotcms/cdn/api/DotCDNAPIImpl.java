@@ -232,10 +232,7 @@ public class DotCDNAPIImpl implements DotCDNAPI {
         builder.withError4xxChart(mapOrEmpty(data, "Error4xxChart"));
         builder.withError5xxChart(mapOrEmpty(data, "Error5xxChart"));
 
-        @SuppressWarnings("unchecked")
-        final Map<String, Object> incomingGeo =
-                (Map<String, Object>) data.getOrDefault("GeoTrafficDistribution",
-                        Collections.emptyMap());
+        final Map<String, Object> incomingGeo = mapOrEmpty(data, "GeoTrafficDistribution");
 
         final Map<String, Map<String, Long>> geoMap = new LinkedHashMap<>();
         for (final String key : incomingGeo.keySet()) {
