@@ -380,6 +380,11 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
             .subscribe(() => this.#dialogRef?.close());
     }
 
+    /** Loads the items again after a failed load. */
+    protected retryLoadAssets(): void {
+        this.#loadAssets();
+    }
+
     #loadAssets(): void {
         this.$assets.set([]);
         this.$assetsStatus.set('loading');

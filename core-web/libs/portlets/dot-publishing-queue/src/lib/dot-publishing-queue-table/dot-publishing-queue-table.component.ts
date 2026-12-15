@@ -251,10 +251,10 @@ export class DotPublishingQueueTableComponent {
     /** Right-click context menu reuses the same kebab items, scoped to whichever
      * row was right-clicked. One shared `<p-contextMenu>` instead of one per row
      * keeps the DOM small even with hundreds of rows. */
-    readonly contextMenu = viewChild<ContextMenu>('rowContextMenu');
-    readonly contextMenuRow = signal<PublishingQueueRow | null>(null);
-    readonly contextMenuItems = computed<MenuItem[]>(() => {
-        const row = this.contextMenuRow();
+    readonly $contextMenu = viewChild<ContextMenu>('rowContextMenu');
+    readonly $contextMenuRow = signal<PublishingQueueRow | null>(null);
+    readonly $contextMenuItems = computed<MenuItem[]>(() => {
+        const row = this.$contextMenuRow();
         return row ? this.kebabFor(row) : [];
     });
 
@@ -276,7 +276,7 @@ export class DotPublishingQueueTableComponent {
             this.#openKebab.hide();
         }
 
-        this.contextMenu()?.hide();
+        this.$contextMenu()?.hide();
         menu.toggle(event);
         this.#openKebab = menu.visible ? menu : null;
     }
@@ -302,8 +302,8 @@ export class DotPublishingQueueTableComponent {
         event.preventDefault();
         this.#openKebab?.hide();
         this.#openKebab = null;
-        this.contextMenuRow.set(row);
-        this.contextMenu()?.show(event);
+        this.$contextMenuRow.set(row);
+        this.$contextMenu()?.show(event);
     }
 
     onLazyLoad(event: TableLazyLoadEvent): void {

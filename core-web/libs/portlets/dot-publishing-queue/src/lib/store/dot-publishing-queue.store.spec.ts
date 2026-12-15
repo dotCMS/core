@@ -410,6 +410,23 @@ describe('DotPublishingQueueStore', () => {
             expect(service.getUnsendBundles).toHaveBeenCalledWith('user-1', '*news*', 0, -1);
         });
 
+        it('drops the answer to an older search that arrives after a newer one', () => {
+            const older = new Subject<typeof UNSENT_BUNDLES_RESPONSE>();
+            const newer = new Subject<typeof UNSENT_BUNDLES_RESPONSE>();
+            (service.getUnsendBundles as Mock)
+                .mockReturnValueOnce(older.asObservable())
+                .mockReturnValueOnce(newer.asObservable());
+
+            store.loadNewBundles();
+            store.loadNewBundles();
+            newer.next({ ...UNSENT_BUNDLES_RESPONSE, items: [{ id: 'abc', name: 'Newer' }] });
+            newer.complete();
+            older.next({ ...UNSENT_BUNDLES_RESPONSE, items: [{ id: 'ab', name: 'Older' }] });
+            older.complete();
+
+            expect(store.newBundles().map((row) => row.bundleId)).toEqual(['abc']);
+        });
+
         it('reports a failed load and keeps the current rows', () => {
             (service.getUnsendBundles as Mock).mockReturnValueOnce(
                 throwError(() => new Error('boom'))

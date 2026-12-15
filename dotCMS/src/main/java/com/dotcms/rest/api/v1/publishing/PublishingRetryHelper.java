@@ -283,17 +283,22 @@ public class PublishingRetryHelper {
     }
 
     /**
-     * Records the user retrying a bundle as who pushed it.
+     * Records the user retrying a bundle as who pushed it. Recording it must not stop the retry, so
+     * a failure is only logged, as the legacy retry path does ({@code RemotePublishAjaxAction}).
      *
      * @param bundleId the bundle
      * @param user     the user retrying it
-     * @throws DotDataException if the bundle cannot be read or saved
      */
-    private void recordPusher(final String bundleId, final User user) throws DotDataException {
-        final Bundle bundle = bundleAPI.getBundleById(bundleId);
-        if (bundle != null) {
-            bundle.setPushedBy(user.getUserId());
-            bundleAPI.updateBundle(bundle);
+    @VisibleForTesting
+    void recordPusher(final String bundleId, final User user) {
+        try {
+            final Bundle bundle = bundleAPI.getBundleById(bundleId);
+            if (bundle != null) {
+                bundle.setPushedBy(user.getUserId());
+                bundleAPI.updateBundle(bundle);
+            }
+        } catch (final DotDataException e) {
+            Logger.warnAndDebug(PublishingRetryHelper.class, "Could not record who retried bundle " + bundleId, e);
         }
     }
 

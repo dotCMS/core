@@ -99,10 +99,10 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     readonly #dialogRef = inject(DynamicDialogRef, { optional: true });
     readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
     /** The open endpoint form, which may hold a layer of its own (Get Token). */
-    private readonly endpointFormRef = viewChild(DotEndpointFormComponent);
-    private readonly environmentMenu = viewChild<Menu>('environmentMenu');
-    private readonly endpointMenu = viewChild<Menu>('endpointMenu');
-    private readonly contextMenu = viewChild<ContextMenu>('environmentContextMenu');
+    private readonly $endpointFormRef = viewChild(DotEndpointFormComponent);
+    private readonly $environmentMenu = viewChild<Menu>('environmentMenu');
+    private readonly $endpointMenu = viewChild<Menu>('endpointMenu');
+    private readonly $contextMenu = viewChild<ContextMenu>('environmentContextMenu');
 
     /** Placeholder rows while the listing loads. */
     protected readonly skeletonRows = [1, 2, 3];
@@ -599,14 +599,14 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
         event.preventDefault();
         event.stopPropagation();
         this.store.select(environment.id);
-        this.environmentMenu()?.hide();
-        this.endpointMenu()?.hide();
+        this.$environmentMenu()?.hide();
+        this.$endpointMenu()?.hide();
         this.$contextEnvironmentId.set(environment.id);
         this.#menuOpened.update((n) => n + 1);
         this.#menuOpener = event.currentTarget as HTMLElement;
         this.#openMenu = 'context';
         this.#lastMenu = 'context';
-        this.contextMenu()?.show(event);
+        this.$contextMenu()?.show(event);
     }
 
     /**
@@ -634,7 +634,7 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
         } else if (this.store.conflicts()) {
             this.closeConflicts();
         } else if (this.$endpointForm()) {
-            if (!this.endpointFormRef()?.closeInnerLayer()) {
+            if (!this.$endpointFormRef()?.closeInnerLayer()) {
                 this.cancelEndpointForm();
             }
         } else if (this.$environmentForm()) {
@@ -653,7 +653,7 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
      * what the Escape closed (FR-026). PrimeNG reports the menu hidden as it hides it.
      */
     #afterOverlayEscape(): void {
-        if (this.#lastMenu === 'context' && !this.contextMenu()?.visible()) {
+        if (this.#lastMenu === 'context' && !this.$contextMenu()?.visible()) {
             this.#lastMenu = null;
             this.#menuOpener?.focus();
         }
@@ -663,13 +663,13 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     #closeMenu(): void {
         switch (this.#openMenu) {
             case 'environment':
-                this.environmentMenu()?.hide();
+                this.$environmentMenu()?.hide();
                 break;
             case 'endpoint':
-                this.endpointMenu()?.hide();
+                this.$endpointMenu()?.hide();
                 break;
             case 'context':
-                this.contextMenu()?.hide();
+                this.$contextMenu()?.hide();
                 break;
         }
         this.#openMenu = null;
@@ -679,12 +679,12 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
 
     /** Opens a popup menu under the button clicked, or closes it, and remembers the button. */
     #toggleMenu(menu: Menu, event: Event, kind: DotOpenMenu): void {
-        this.contextMenu()?.hide();
+        this.$contextMenu()?.hide();
         if (kind !== 'environment') {
-            this.environmentMenu()?.hide();
+            this.$environmentMenu()?.hide();
         }
         if (kind !== 'endpoint') {
-            this.endpointMenu()?.hide();
+            this.$endpointMenu()?.hide();
         }
         this.#menuOpener = event.currentTarget as HTMLElement;
         this.#menuOpened.update((n) => n + 1);
@@ -747,9 +747,9 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
 
     /** Hides the menu on screen, then runs the action of the item picked in it. */
     #fromMenu(action: () => void): void {
-        this.environmentMenu()?.hide();
-        this.endpointMenu()?.hide();
-        this.contextMenu()?.hide();
+        this.$environmentMenu()?.hide();
+        this.$endpointMenu()?.hide();
+        this.$contextMenu()?.hide();
         this.#openMenu = null;
         action();
     }

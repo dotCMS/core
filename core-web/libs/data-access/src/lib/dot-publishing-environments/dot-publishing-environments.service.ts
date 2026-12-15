@@ -202,7 +202,7 @@ export class DotPublishingEnvironmentsService {
     /**
      * Asks a receiving server for an authorization token, through this server (Get Token). Only a
      * CMS Admin may, on a server where requesting tokens from receivers is turned on. The password
-     * is sent Base64-encoded, as the server expects, and is neither stored nor logged by it.
+     * is sent as UTF-8 in Base64, as the server decodes it, and is neither stored nor logged by it.
      *
      * @param request the receiving server, the login on it and how long the token lasts
      * @returns the issued token
@@ -220,7 +220,7 @@ export class DotPublishingEnvironmentsService {
                     port: Number(request.port),
                     protocol: request.protocol
                 },
-                auth: { login: request.login, password: btoa(request.password) }
+                auth: { login: request.login, password: toUtf8Base64(request.password) }
             })
             .pipe(map((response) => response.entity.jwt));
     }
@@ -368,4 +368,19 @@ function toEndpointBody(environmentId: string, values: DotEndpointValues) {
         sending: false,
         environmentId
     };
+}
+
+/**
+ * Base64 of a string's UTF-8 bytes, which is how the server decodes the password. `btoa` alone
+ * reads the string as Latin-1: it sends another password for ñ or á and throws past U+00FF.
+ *
+ * @param value the text to encode
+ * @returns its UTF-8 bytes in Base64
+ */
+function toUtf8Base64(value: string): string {
+    const bytes = new TextEncoder().encode(value);
+    let binary = '';
+    bytes.forEach((byte) => (binary += String.fromCharCode(byte)));
+
+    return btoa(binary);
 }

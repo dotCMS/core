@@ -145,7 +145,14 @@ export class DotEndpointFormComponent implements OnInit {
                 this.$port.set(DEFAULT_PORTS[protocol]);
             }
         } else {
-            this.$properties.set(PROPERTY_TEMPLATES[protocol]);
+            // Back on the saved type, its saved configuration returns; the template would replace
+            // the real credentials if saved unnoticed.
+            const initial = this.$initial();
+            this.$properties.set(
+                initial?.protocol === protocol
+                    ? (initial.properties ?? '')
+                    : PROPERTY_TEMPLATES[protocol]
+            );
         }
     }
 
@@ -249,6 +256,13 @@ export class DotEndpointFormComponent implements OnInit {
             });
     }
 
+    /** Whether an empty token field keeps a stored token: only a saved dotCMS receiver has one. */
+    #keepsStoredToken(): boolean {
+        const protocol = this.$initial()?.protocol;
+
+        return protocol === 'http' || protocol === 'https';
+    }
+
     /** The required fields that are empty for the chosen type. */
     #missingFields(): DotEndpointField[] {
         const missing: DotEndpointField[] = [];
@@ -268,8 +282,9 @@ export class DotEndpointFormComponent implements OnInit {
         if (!this.$port().trim()) {
             missing.push('port');
         }
-        // A new receiver needs a key (#38702); when editing, an empty field keeps the stored one.
-        if (!this.$initial() && !this.$token().trim()) {
+        // A new receiver needs a key (#38702); when editing, an empty field keeps the stored one,
+        // unless the endpoint was static: its stored key is its configuration, not a token.
+        if (!this.$token().trim() && !this.#keepsStoredToken()) {
             missing.push('token');
         }
 

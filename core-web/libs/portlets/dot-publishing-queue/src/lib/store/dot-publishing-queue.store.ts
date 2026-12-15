@@ -6,7 +6,7 @@ import {
     withMethods,
     withState
 } from '@ngrx/signals';
-import { EMPTY, of } from 'rxjs';
+import { EMPTY, of, Subscription } from 'rxjs';
 
 import { DestroyRef, computed, effect, inject, untracked } from '@angular/core';
 
@@ -192,6 +192,8 @@ export const DotPublishingQueueStore = signalStore(
         /** Cached so loading New bundles doesn't re-fetch the current user on
          * every refresh. The portlet can't outlive a session change. */
         let currentUserId: string | null = null;
+        /** The unsent-bundles load still running, cancelled when a newer one starts. */
+        let newBundlesLoad: Subscription | undefined;
 
         /**
          * Fetches the bundles list.
@@ -279,8 +281,12 @@ export const DotPublishingQueueStore = signalStore(
          *
          * `silent` (tab regaining focus) swallows errors and keeps the current
          * rows; a user-initiated load reports them.
+         *
+         * A new load cancels the one still running, so the answer to an older
+         * search can never replace the newer one's.
          */
         function loadNewBundles(silent = false) {
+            newBundlesLoad?.unsubscribe();
             const userId$ = currentUserId
                 ? of(currentUserId)
                 : currentUserService.getCurrentUser().pipe(
@@ -289,7 +295,7 @@ export const DotPublishingQueueStore = signalStore(
                   );
             const search = store.search().trim();
 
-            userId$
+            newBundlesLoad = userId$
                 .pipe(
                     switchMap((userId) =>
                         service.getUnsendBundles(

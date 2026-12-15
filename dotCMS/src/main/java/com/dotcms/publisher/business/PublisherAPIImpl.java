@@ -847,7 +847,7 @@ public class PublisherAPIImpl extends PublisherAPI{
 			}
 			return counts;
 		} catch (final Exception e) {
-			Logger.error(PublisherUtil.class, e.getMessage(), e);
+			Logger.error(PublisherAPIImpl.class, e.getMessage(), e);
 			throw new DotPublisherException("Unable to count queue elements by bundle: " + e.getMessage(), e);
 		}
 	}

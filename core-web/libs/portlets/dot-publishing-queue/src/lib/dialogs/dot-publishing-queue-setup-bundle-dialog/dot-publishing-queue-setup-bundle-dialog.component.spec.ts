@@ -234,6 +234,33 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
             expect(httpErrorManager.handle).toHaveBeenCalledWith(error);
             expect(spectator.component.$assetsStatus()).toBe('error');
         });
+
+        // A failed load is not an empty bundle: saying "no items" would suggest there is nothing to push.
+        it('shows a failed item load as an error, not as an empty bundle', () => {
+            (service.getBundleAssets as Mock).mockReturnValueOnce(
+                throwError(() => new Error('boom'))
+            );
+            spectator = createComponent();
+
+            expect(spectator.query(byTestId('pq-setup-bundle-asset-error'))).toBeTruthy();
+            expect(spectator.query(byTestId('pq-setup-bundle-asset-empty'))).toBeFalsy();
+        });
+
+        it('loads the items again from the error state', () => {
+            (service.getBundleAssets as Mock).mockReturnValueOnce(
+                throwError(() => new Error('boom'))
+            );
+            spectator = createComponent();
+            (service.getBundleAssets as Mock).mockClear();
+
+            const retry = spectator.query(byTestId('pq-setup-bundle-asset-retry')) as HTMLElement;
+            spectator.click(
+                retry.matches('button') ? retry : (retry.querySelector('button') ?? retry)
+            );
+
+            expect(service.getBundleAssets).toHaveBeenCalledWith('bundle-1');
+            expect(spectator.query(byTestId('pq-setup-bundle-asset-error'))).toBeFalsy();
+        });
     });
 
     describe('type icon', () => {

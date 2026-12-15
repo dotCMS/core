@@ -297,7 +297,8 @@ public class EndpointResource {
 
 	/**
 	 * Updates an endpoint. The stored key is never returned, so a {@code null} or blank
-	 * {@code authorizationToken} keeps it, and any other value replaces it.
+	 * {@code authorizationToken} keeps it while the endpoint keeps its kind, and any other value
+	 * replaces it. Changing a static endpoint into a dotCMS receiver, or the reverse, needs a token.
 	 *
 	 * @param httpServletRequest  the HTTP request
 	 * @param httpServletResponse the HTTP response
@@ -309,7 +310,8 @@ public class EndpointResource {
 	 * @throws PublishingEndPointValidationException if the endpoint is not valid
 	 */
 	@Operation(summary = "Updates an endpoint",
-			description = "A null or blank authorizationToken keeps the stored key; any other value replaces it.",
+			description = "A null or blank authorizationToken keeps the stored key while the endpoint keeps its kind "
+					+ "(a dotCMS receiver, AWS S3 or static); changing the kind requires a token. Any other value replaces it.",
 			responses = {
 					@ApiResponse(
 							responseCode = "200",
@@ -328,7 +330,7 @@ public class EndpointResource {
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											IllegalArgumentException.class)),
-							description = "If the environment already exits"),
+							description = "If an endpoint with the name already exists, or no token is sent while the endpoint type changes"),
 			})
 	@PUT
 	@Path("/{id}")
@@ -419,6 +421,10 @@ public class EndpointResource {
 	 * it back: a {@code null} or blank token means "keep the stored key", and any other value
 	 * replaces it. An endpoint with no stored key keeps none.
 	 *
+	 * A stored key is kept only while the endpoint stays of the same kind: a dotCMS receiver (HTTP
+	 * or HTTPS) keeps its token, but the key of an AWS S3 or static endpoint is its configuration,
+	 * which no other kind can use, so changing the kind requires a new token.
+	 *
 	 * For an AWS S3 endpoint the token field carries its configuration, and the listing masks the
 	 * credentials in it, so a credential still masked is put back from the stored configuration.
 	 *
@@ -426,7 +432,8 @@ public class EndpointResource {
 	 * @param protocol the endpoint's protocol
 	 * @param token    the token the client sent, possibly {@code null} or blank
 	 * @return the encrypted key to store
-	 * @throws DotDataException if the stored endpoint cannot be read
+	 * @throws DotDataException         if the stored endpoint cannot be read
+	 * @throws IllegalArgumentException if no token is sent while the endpoint changes kind
 	 */
 	private StringBuilder authKeyForUpdate(final String id, final String protocol, final String token)
 			throws DotDataException {
@@ -440,9 +447,25 @@ public class EndpointResource {
 			return new StringBuilder(PublicEncryptionFactory.encryptString(toStore));
 		}
 
-		return Objects.nonNull(stored) && Objects.nonNull(stored.getAuthKey())
-				? new StringBuilder(stored.getAuthKey())
-				: new StringBuilder();
+		if (Objects.isNull(stored) || Objects.isNull(stored.getAuthKey())) {
+			return new StringBuilder();
+		}
+		if (!keyKind(stored.getProtocol()).equals(keyKind(protocol))) {
+			throw new IllegalArgumentException("An authorization token is required when the endpoint type changes");
+		}
+		return new StringBuilder(stored.getAuthKey());
+	}
+
+	/**
+	 * What kind of key an endpoint of a protocol stores: both dotCMS receivers take the same token,
+	 * and each static type stores its own configuration.
+	 *
+	 * @param protocol the endpoint's protocol, possibly {@code null}
+	 * @return {@code dotcms} for HTTP and HTTPS, otherwise the protocol itself in lower case
+	 */
+	private static String keyKind(final String protocol) {
+		final String normalized = Objects.toString(protocol, "").trim().toLowerCase();
+		return "http".equals(normalized) || "https".equals(normalized) ? "dotcms" : normalized;
 	}
 
 	private static void updateSelectEnv(HttpServletRequest httpServletRequest, User modUser, Environment environment) {

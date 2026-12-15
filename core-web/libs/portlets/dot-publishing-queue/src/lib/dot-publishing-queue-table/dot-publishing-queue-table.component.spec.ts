@@ -706,10 +706,10 @@ describe('DotPublishingQueueTableComponent', () => {
             } as unknown as MouseEvent;
             spectator.component.onRowContextMenu(event, row('b1'));
             expect(event.preventDefault).toHaveBeenCalled();
-            expect(spectator.component.contextMenuRow()).toEqual(row('b1'));
+            expect(spectator.component.$contextMenuRow()).toEqual(row('b1'));
         });
 
-        it('contextMenuItems mirrors the same kebab items for the pinned row', () => {
+        it('$contextMenuItems mirrors the same kebab items for the pinned row', () => {
             const event = {
                 preventDefault: vi.fn(),
                 stopPropagation: vi.fn()
@@ -718,14 +718,14 @@ describe('DotPublishingQueueTableComponent', () => {
                 event,
                 row('b2', PublishAuditStatus.FAILED_TO_PUBLISH)
             );
-            const items = spectator.component.contextMenuItems();
+            const items = spectator.component.$contextMenuItems();
             expect(items.length).toBeGreaterThan(0);
             // Same-status row should carry the retry action just like the kebab.
             expect(items.some((i) => i.label?.toLowerCase().includes('retry'))).toBe(true);
         });
 
-        it('contextMenuItems is empty until a row has been right-clicked', () => {
-            expect(spectator.component.contextMenuItems()).toEqual([]);
+        it('$contextMenuItems is empty until a row has been right-clicked', () => {
+            expect(spectator.component.$contextMenuItems()).toEqual([]);
         });
     });
 

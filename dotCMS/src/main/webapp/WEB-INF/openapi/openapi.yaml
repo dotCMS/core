@@ -11043,8 +11043,9 @@ paths:
       tags:
       - Environment
     put:
-      description: A null or blank authorizationToken keeps the stored key; any other
-        value replaces it.
+      description: "A null or blank authorizationToken keeps the stored key while\
+        \ the endpoint keeps its kind (a dotCMS receiver, AWS S3 or static); changing\
+        \ the kind requires a token. Any other value replaces it."
       operationId: update
       parameters:
       - in: path
@@ -11069,7 +11070,8 @@ paths:
             application/json:
               schema:
                 type: string
-          description: If the environment already exits
+          description: "If an endpoint with the name already exists, or no token is\
+            \ sent while the endpoint type changes"
         "403":
           content:
             application/json:

@@ -30,6 +30,17 @@ const MESSAGES = {
         'One key=value per line. {hostname} and {languageIso} are replaced when content is pushed.'
 };
 
+const SAVED_S3: DotEndpointValues = {
+    name: 's3-1',
+    protocol: 'awss3',
+    address: 'static.dotcms.com',
+    port: '80',
+    enabled: true,
+    token: null,
+    properties:
+        'aws_access_key=********\naws_secret_access_key=********\naws_bucket_name=real-bucket'
+};
+
 const SAVED_HTTPS: DotEndpointValues = {
     name: 'prod-1',
     protocol: 'https',
@@ -230,6 +241,46 @@ describe('DotEndpointFormComponent', () => {
 
             expect(saved).toEqual({ ...SAVED_HTTPS, token: null });
         });
+
+        // The stored key of a static endpoint is its configuration, not a token: keeping it would
+        // save a receiver every push to fails.
+        it('requires a token when a saved static endpoint becomes a dotCMS receiver', () => {
+            create({ initial: SAVED_S3, platform: true });
+            listen();
+
+            pickType('https');
+            type('pe-endpoint-form-address', 'prod.example.com');
+            click('pe-endpoint-form-save');
+
+            expect(spectator.query(byTestId('pe-endpoint-form-error-token'))).toContainText(
+                'An authorization token or key file is required.'
+            );
+            expect(saved).toBeUndefined();
+        });
+
+        it('saves a static endpoint turned into a dotCMS receiver once a token is given', () => {
+            create({ initial: SAVED_S3, platform: true });
+            listen();
+
+            pickType('https');
+            type('pe-endpoint-form-address', 'prod.example.com');
+            type('pe-endpoint-form-token', 'a-receiver-token');
+            click('pe-endpoint-form-save');
+
+            expect(saved?.protocol).toBe('https');
+            expect(saved?.token).toBe('a-receiver-token');
+        });
+
+        it('keeps the stored token when a saved receiver only changes from HTTPS to HTTP', () => {
+            create({ initial: SAVED_HTTPS });
+            listen();
+
+            pickType('http');
+            click('pe-endpoint-form-save');
+
+            expect(saved?.protocol).toBe('http');
+            expect(saved?.token).toBeNull();
+        });
     });
 
     describe('static types (FR-020)', () => {
@@ -263,6 +314,25 @@ describe('DotEndpointFormComponent', () => {
                 'static_publish_to=dotcms-static-{hostname}-{languageIso}'
             );
             expect(saved?.token).toBeNull();
+        });
+
+        it('puts back the saved configuration when the type returns to the saved one', () => {
+            create({ initial: SAVED_S3, platform: true });
+
+            pickType('static');
+            pickType('awss3');
+
+            expect(input('pe-endpoint-form-properties').value).toBe(SAVED_S3.properties);
+        });
+
+        it('offers the template for a static type that is not the saved one', () => {
+            create({ initial: SAVED_S3, platform: true });
+
+            pickType('static');
+
+            expect(input('pe-endpoint-form-properties').value).toBe(
+                'static_publish_to=dotcms-static-{hostname}-{languageIso}'
+            );
         });
     });
 

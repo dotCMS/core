@@ -265,6 +265,31 @@ describe('DotPublishingEnvironmentsService', () => {
 
             expect(token).toBe('issued-token');
         });
+
+        // The server decodes the password as UTF-8 (ApiTokenResource), so it must be encoded as UTF-8:
+        // `btoa` alone encodes Latin-1, sending a different password for ñ or á and throwing past U+00FF.
+        it.each([
+            ['a Latin-1 accent', 'contraseña', 'Y29udHJhc2XDsWE='],
+            ['characters past U+00FF', 'clave€🔑', 'Y2xhdmXigqzwn5SR']
+        ])('sends a password with %s Base64-encoded as UTF-8', (_case, password, expected) => {
+            spectator.service
+                .requestRemoteToken({
+                    protocol: 'https',
+                    host: 'receiver.example.com',
+                    port: '443',
+                    login: 'admin@dotcms.com',
+                    password,
+                    expirationDays: 30
+                })
+                .subscribe();
+
+            const req = httpMock.expectOne('/api/v1/apitoken/remote');
+            expect(req.request.body.auth).toEqual({
+                login: 'admin@dotcms.com',
+                password: expected
+            });
+            req.flush({ entity: { jwt: 'issued-token' } });
+        });
     });
 
     describe('push history and integrity (reused legacy endpoints)', () => {

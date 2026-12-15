@@ -21,6 +21,7 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -32,6 +33,8 @@ import static org.mockito.Mockito.when;
 public class EndpointResourceTest {
 
     private static final String STORED_KEY = "the-stored-key";
+    private static final String S3_CONFIGURATION =
+            "aws_access_key=AKIAEXAMPLE\naws_secret_access_key=the-secret\naws_bucket_name=a-bucket";
 
     private static EndpointResource resource;
     private static User adminUser;
@@ -121,6 +124,54 @@ public class EndpointResourceTest {
     }
 
     /**
+     * Method to Test: {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}
+     * Given: an AWS S3 endpoint, whose key is its S3 configuration
+     * When:  it is changed to a dotCMS HTTP receiver without sending a token
+     * Should: refuse the change and leave the stored endpoint as it was, since the S3
+     *         configuration is not a token and every push would fail with it.
+     */
+    @Test
+    public void test_update_awsS3ToHttp_withoutToken_isRefusedAndKeepsTheEndpoint() throws Exception {
+        final PublishingEndPoint endpoint = newEndpoint("awss3", S3_CONFIGURATION);
+
+        assertThrows(IllegalArgumentException.class, () -> update(endpoint, "http", null, true));
+
+        final PublishingEndPoint stored = APILocator.getPublisherEndPointAPI().findEndPointById(endpoint.getId());
+        assertEquals("awss3", stored.getProtocol());
+        assertEquals(S3_CONFIGURATION, storedKey(endpoint));
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}
+     * Given: an AWS S3 endpoint
+     * When:  it is changed to a dotCMS HTTPS receiver with a new token
+     * Should: store the new token as its key.
+     */
+    @Test
+    public void test_update_awsS3ToHttps_withToken_storesTheToken() throws Exception {
+        final PublishingEndPoint endpoint = newEndpoint("awss3", S3_CONFIGURATION);
+
+        update(endpoint, "https", "a-receiver-token", true);
+
+        assertEquals("a-receiver-token", storedKey(endpoint));
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}
+     * Given: a dotCMS HTTP receiver with a stored key
+     * When:  it is changed to HTTPS without sending a token
+     * Should: keep the stored key, since both are dotCMS receivers that take the same token.
+     */
+    @Test
+    public void test_update_httpToHttps_withoutToken_keepsStoredKey() throws Exception {
+        final PublishingEndPoint endpoint = newEndpoint();
+
+        update(endpoint, "https", null, true);
+
+        assertEquals(STORED_KEY, storedKey(endpoint));
+    }
+
+    /**
      * Creates an endpoint with {@link #STORED_KEY} in the test environment.
      *
      * @return the persisted endpoint
@@ -133,7 +184,28 @@ public class EndpointResourceTest {
     }
 
     /**
-     * Updates an endpoint as an admin, keeping its name, address and port.
+     * Creates an endpoint of the given type in the test environment.
+     *
+     * @param protocol the endpoint type, such as {@code awss3}
+     * @param key      its key, stored encrypted
+     * @return the persisted endpoint
+     */
+    private static PublishingEndPoint newEndpoint(final String protocol, final String key) throws Exception {
+        final PublishingEndPoint endpoint = APILocator.getPublisherEndPointAPI().createEndPoint(protocol);
+        endpoint.setServerName(new StringBuilder("endpoint-key-" + System.nanoTime()));
+        endpoint.setProtocol(protocol);
+        endpoint.setAddress("static");
+        endpoint.setPort("80");
+        endpoint.setAuthKey(new StringBuilder(PublicEncryptionFactory.encryptString(key)));
+        endpoint.setEnabled(true);
+        endpoint.setSending(false);
+        endpoint.setGroupId(environment.getId());
+        APILocator.getPublisherEndPointAPI().saveEndPoint(endpoint);
+        return APILocator.getPublisherEndPointAPI().findEndPointById(endpoint.getId());
+    }
+
+    /**
+     * Updates an endpoint as an admin to an HTTP receiver, keeping its name, address and port.
      *
      * @param endpoint the endpoint
      * @param token    the authorization token sent, or {@code null}
@@ -141,10 +213,23 @@ public class EndpointResourceTest {
      */
     private static void update(final PublishingEndPoint endpoint, final String token, final boolean enabled)
             throws Exception {
+        update(endpoint, "http", token, enabled);
+    }
+
+    /**
+     * Updates an endpoint as an admin to a dotCMS receiver of the given protocol, keeping its name.
+     *
+     * @param endpoint the endpoint
+     * @param protocol {@code http} or {@code https}
+     * @param token    the authorization token sent, or {@code null}
+     * @param enabled  whether it is enabled
+     */
+    private static void update(final PublishingEndPoint endpoint, final String protocol, final String token,
+                               final boolean enabled) throws Exception {
         final HttpServletRequest request = mock(HttpServletRequest.class);
         when(request.getAttribute(WebKeys.USER)).thenReturn(adminUser);
         resource.update(request, mock(HttpServletResponse.class), endpoint.getId(),
-                new EndpointForm(endpoint.getServerName().toString(), "http", "receiver.example.com", "8080",
+                new EndpointForm(endpoint.getServerName().toString(), protocol, "receiver.example.com", "8080",
                         token, enabled, false, environment.getId()));
     }
 
