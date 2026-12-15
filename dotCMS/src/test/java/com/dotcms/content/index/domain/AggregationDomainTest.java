@@ -294,29 +294,99 @@ public class AggregationDomainTest {
     }
 
     /**
-     * A numeric {@code histogram} bucket key is a {@link Number} (a {@code Double} in ES); the
-     * conversion must take the {@code longValue()} branch of {@code histogramKey} and yield that
-     * number as the key.
+     * Method to test: {@link AggregationBucket#fromHistogram} and
+     *          {@link AggregationBucket#withLegacyKeyAsString()}
+     * Given Scenario: an Elasticsearch {@code date_histogram} bucket whose engine-formatted key is
+     *          {@code 2024-01-15} (the query's {@code format}, or the mapping's default).
+     * ExpectedResult: the neutral {@code getKeyAsString()} stays epoch-millis (Site Search and
+     *          {@code $estool.raw} print it, as on main); the legacy view that {@code esSearch}/
+     *          {@code esRaw} hand to templates prints the formatted date, as Elasticsearch did
+     *          (#38914). {@code key()} and {@code getKeyAsNumber()} stay epoch-millis in both.
      */
     @Test
-    public void esFactory_numericHistogram_normalizesNumberKeyToLong() {
+    public void esFactory_dateHistogram_formattedKeyOnlyInTheLegacyView() {
+        final ZonedDateTime day = ZonedDateTime.of(2024, 1, 15, 0, 0, 0, 0, ZoneOffset.UTC);
+        final String epochMillis = String.valueOf(day.toInstant().toEpochMilli());
+
         final Aggregations emptySubAggs = emptyEsAggregations();
         final Histogram.Bucket bucket = mock(Histogram.Bucket.class);
-        when(bucket.getKey()).thenReturn(Double.valueOf(50.0));   // ES numeric-histogram key type
-        when(bucket.getDocCount()).thenReturn(2L);
+        when(bucket.getKey()).thenReturn(day);
+        when(bucket.getKeyAsString()).thenReturn("2024-01-15");
+        when(bucket.getDocCount()).thenReturn(4L);
         when(bucket.getAggregations()).thenReturn(emptySubAggs);
 
-        final Histogram histogram = mock(Histogram.class);
-        when(histogram.getName()).thenReturn("by_len");
-        when(histogram.getType()).thenReturn("histogram");
-        doReturn(List.of(bucket)).when(histogram).getBuckets();
+        final AggregationBucket neutral = AggregationBucket.fromHistogram(bucket);
+        assertEquals("the neutral key text stays epoch-millis", epochMillis, neutral.getKeyAsString());
 
-        final Aggregations esAggs = mock(Aggregations.class);
-        when(esAggs.asList()).thenReturn(List.of(histogram));
+        final AggregationBucket legacy = neutral.withLegacyKeyAsString();
+        assertEquals("the legacy view prints the formatted date", "2024-01-15", legacy.getKeyAsString());
+        assertEquals("key() stays epoch-millis", epochMillis, legacy.key());
+        assertEquals("getKeyAsNumber() stays epoch-millis",
+                Long.parseLong(epochMillis), legacy.getKeyAsNumber().longValue());
+    }
 
-        final AggregationBucket b = Aggregation.from(esAggs).get("by_len").getBuckets().get(0);
-        assertEquals("a numeric key must be preserved as a long", 50L, b.getKeyAsNumber().longValue());
-        assertEquals("50", b.getKeyAsString());
+    /**
+     * Method to test: {@link AggregationBucket#fromOS(DateHistogramBucket)} and
+     *          {@link AggregationBucket#withLegacyKeyAsString()}
+     * Given Scenario: an OpenSearch {@code date_histogram} bucket carrying {@code key_as_string}.
+     * ExpectedResult: same split as the Elasticsearch factory: epoch-millis in the neutral
+     *          {@code getKeyAsString()}, the formatted date in the legacy view (#38914).
+     */
+    @Test
+    public void osFactory_dateHistogram_formattedKeyOnlyInTheLegacyView() {
+        final long epochMillis =
+                ZonedDateTime.of(2024, 1, 15, 0, 0, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli();
+
+        final AggregationBucket neutral = AggregationBucket.fromOS(DateHistogramBucket.of(
+                bk -> bk.key(epochMillis).keyAsString("2024-01-15").docCount(4L)));
+        assertEquals("the neutral key text stays epoch-millis",
+                String.valueOf(epochMillis), neutral.getKeyAsString());
+        assertEquals("the legacy view prints the formatted date",
+                "2024-01-15", neutral.withLegacyKeyAsString().getKeyAsString());
+    }
+
+    /**
+     * Method to test: {@link ContentSearchResponse#withLegacyBucketKeys()}
+     * Given Scenario: a terms aggregation whose bucket nests a {@code date_histogram} with an
+     *          engine-formatted key.
+     * ExpectedResult: the returned response prints the formatted date at the nested level; the
+     *          original response is left as it was (epoch-millis), so the neutral callers sharing it
+     *          are unaffected.
+     */
+    @Test
+    public void withLegacyBucketKeys_reachesNestedBuckets_andLeavesTheOriginalAlone() {
+        final long epochMillis = 1705276800000L;
+        final Aggregation byDay = Aggregation.builder().name("by_day").type("date_histogram")
+                .buckets(List.of(AggregationBucket.fromOS(DateHistogramBucket.of(
+                        bk -> bk.key(epochMillis).keyAsString("2024-01-15").docCount(4L)))))
+                .build();
+        final Aggregation types = Aggregation.builder().name("types").type("sterms")
+                .buckets(List.of(AggregationBucket.builder().key("Blog").docCount(4)
+                        .subAggregations(Map.of("by_day", byDay)).build()))
+                .build();
+        final ContentSearchResponse original = ContentSearchResponse.builder()
+                .hits(SearchHits.builder().hits(List.of())
+                        .totalHits(TotalHits.builder().value(0L).build()).build())
+                .tookMillis(1L).aggregationTree(Map.of("types", types)).build();
+
+        final ContentSearchResponse legacy = original.withLegacyBucketKeys();
+
+        assertEquals("2024-01-15", legacy.getAggregations().get("types").getBuckets().get(0)
+                .getAggregations().get("by_day").getBuckets().get(0).getKeyAsString());
+        assertEquals(String.valueOf(epochMillis), original.getAggregations().get("types").getBuckets().get(0)
+                .getAggregations().get("by_day").getBuckets().get(0).getKeyAsString());
+    }
+
+    /**
+     * Method to test: the three-argument {@link AggregationBucket} constructor
+     * Given Scenario: code compiled against the constructor as it was before the formatted key.
+     * ExpectedResult: it still exists and builds a bucket whose key text is the key.
+     */
+    @Test
+    public void threeArgumentConstructor_isKept() {
+        final AggregationBucket bucket = new AggregationBucket("Blog", 3L, Map.of());
+        assertEquals("Blog", bucket.getKeyAsString());
+        assertEquals(3L, bucket.getDocCount());
     }
 
     /**
@@ -344,26 +414,31 @@ public class AggregationDomainTest {
         assertEquals("doc count must round-trip", 4L, b.getDocCount());
         assertEquals("the epoch-millis key must survive as a number",
                 epochMillis, b.getKeyAsNumber().longValue());
+        assertEquals("with no key_as_string from the engine, even the legacy view prints the epoch-millis",
+                String.valueOf(epochMillis), b.withLegacyKeyAsString().getKeyAsString());
     }
 
     /**
      * The OpenSearch factory must also map a numeric {@code histogram}; its {@code double} key is
-     * normalized to its {@code long} form to match {@code AggregationBucket.fromHistogram} on the ES
-     * side (issue #36360, I-6).
+     * kept as Elasticsearch prints it ({@code 50.0}), matching {@code AggregationBucket.fromHistogram}
+     * (issue #36360, I-6; #38914), and a fractional interval keeps its buckets apart.
      */
     @Test
-    public void osFactory_numericHistogram_normalizesDoubleKeyToLong() {
+    public void osFactory_numericHistogram_keepsDoubleKeyAsElasticsearch() {
         final Aggregate histogram = Aggregate.of(a -> a.histogram(h -> h.buckets(
                 Buckets.of(bs -> bs.array(List.of(
-                        HistogramBucket.of(bk -> bk.key(50.0).docCount(2L))))))));
+                        HistogramBucket.of(bk -> bk.key(50.0).docCount(2L)),
+                        HistogramBucket.of(bk -> bk.key(50.5).docCount(1L))))))));
 
         final Aggregation byLen = Aggregation.fromOS(Map.of("by_len", histogram)).get("by_len");
         assertNotNull("numeric histogram aggregation must be mapped", byLen);
         assertEquals("histogram", byLen.getType());
 
         final AggregationBucket b = byLen.getBuckets().get(0);
-        assertEquals("a numeric key must be preserved as a long", 50L, b.getKeyAsNumber().longValue());
-        assertEquals("50", b.getKeyAsString());
+        assertEquals("a numeric key must keep its value", 50.0, b.getKeyAsNumber().doubleValue(), 0.0);
+        assertEquals("printed as Elasticsearch prints it", "50.0", b.getKeyAsString());
+        assertEquals("a fractional bucket must not merge into the previous one",
+                "50.5", byLen.getBuckets().get(1).getKeyAsString());
     }
 
     /**
@@ -431,12 +506,17 @@ public class AggregationDomainTest {
                 meta, Aggregation.from(esAggs).get("by_day").getMetadata());
     }
 
-    /** {@code getMetadata()} is never null — it defaults to an empty map when no meta was set. */
+    /**
+     * {@code getMetadata()} is {@code null} when no meta was set, or an empty one, as Elasticsearch
+     * returns it: Velocity templates print {@code $!agg.metadata} as nothing and skip
+     * {@code #if($agg.metadata)} (#38914).
+     */
     @Test
-    public void aggregation_metadata_defaultsToEmptyWhenUnset() {
-        final Aggregation agg = Aggregation.builder().name("x").type("sterms").build();
-        assertNotNull("metadata must never be null", agg.getMetadata());
-        assertTrue("metadata defaults to empty when unset", agg.getMetadata().isEmpty());
+    public void aggregation_metadata_isNullWhenUnsetOrEmpty() {
+        assertNull("metadata must be null when unset",
+                Aggregation.builder().name("x").type("sterms").build().getMetadata());
+        assertNull("an empty metadata map must read as unset",
+                Aggregation.builder().name("x").type("sterms").metadata(java.util.Map.of()).build().getMetadata());
     }
 
     // =========================================================================
@@ -508,6 +588,225 @@ public class AggregationDomainTest {
     }
 
     /** An empty (but non-null) Elasticsearch aggregation set whose buckets carry no sub-aggs. */
+    // -------------------------------------------------------------------------
+    // Capture of metric aggregation values and suggest extras (#38766)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Method to test: {@link Aggregation#from(Aggregations)}
+     * Given scenario: Elasticsearch avg, sum, min and max aggregations.
+     * Expected result: each keeps its value as a {@code Double} plus its formatted string, and is not
+     *          hidden from {@code /api/es/raw} (Elasticsearch already listed these aggregations there).
+     */
+    @Test
+    public void esFactory_doubleMetrics_captureValue() {
+        final org.elasticsearch.search.aggregations.metrics.Avg avg =
+                esMetric(org.elasticsearch.search.aggregations.metrics.Avg.class, "avg_price", "avg", 12.5d, "12.5");
+        final org.elasticsearch.search.aggregations.metrics.Sum sum =
+                esMetric(org.elasticsearch.search.aggregations.metrics.Sum.class, "total", "sum", 40.0d, "40.0");
+        final org.elasticsearch.search.aggregations.metrics.Min min =
+                esMetric(org.elasticsearch.search.aggregations.metrics.Min.class, "cheapest", "min", 1.0d, "1.0");
+        final org.elasticsearch.search.aggregations.metrics.Max max =
+                esMetric(org.elasticsearch.search.aggregations.metrics.Max.class, "dearest", "max", 99.0d, "99.0");
+        final Aggregations esAggs = mock(Aggregations.class);
+        when(esAggs.asList()).thenReturn(List.of(avg, sum, min, max));
+
+        final Map<String, Aggregation> tree = Aggregation.from(esAggs);
+
+        assertEquals(12.5d, tree.get("avg_price").getValue());
+        assertEquals("12.5", tree.get("avg_price").getValueAsString());
+        assertEquals(40.0d, tree.get("total").getValue());
+        assertEquals(1.0d, tree.get("cheapest").getValue());
+        assertEquals(99.0d, tree.get("dearest").getValue());
+        assertFalse("ES metric aggregations were already on the wire", tree.get("avg_price").isWireHidden());
+    }
+
+    /**
+     * Method to test: {@link Aggregation#from(Aggregations)}
+     * Given scenario: Elasticsearch cardinality and value_count aggregations, whose value is a count.
+     * Expected result: the value is kept as a {@code Long}, as Elasticsearch's {@code getValue()}
+     *          returned it, so a template printing it shows {@code 42}, not {@code 42.0}.
+     */
+    @Test
+    public void esFactory_countMetrics_captureLongValue() {
+        final org.elasticsearch.search.aggregations.metrics.Cardinality cardinality =
+                mock(org.elasticsearch.search.aggregations.metrics.Cardinality.class);
+        when(cardinality.getName()).thenReturn("authors");
+        when(cardinality.getType()).thenReturn("cardinality");
+        when(cardinality.getValue()).thenReturn(42L);
+        when(cardinality.value()).thenReturn(42.0d);
+        when(cardinality.getValueAsString()).thenReturn("42");
+        final org.elasticsearch.search.aggregations.metrics.ValueCount count =
+                mock(org.elasticsearch.search.aggregations.metrics.ValueCount.class);
+        when(count.getName()).thenReturn("with_price");
+        when(count.getType()).thenReturn("value_count");
+        when(count.getValue()).thenReturn(3L);
+        when(count.value()).thenReturn(3.0d);
+        when(count.getValueAsString()).thenReturn("3");
+        final Aggregations esAggs = mock(Aggregations.class);
+        when(esAggs.asList()).thenReturn(List.of(cardinality, count));
+
+        final Map<String, Aggregation> tree = Aggregation.from(esAggs);
+
+        assertEquals(42L, tree.get("authors").getValue());
+        assertEquals("42", tree.get("authors").getValueAsString());
+        assertEquals(3L, tree.get("with_price").getValue());
+    }
+
+    /**
+     * Method to test: {@link Aggregation#fromOS(Map)}
+     * Given scenario: OpenSearch avg, sum, min, max, cardinality and value_count aggregations, which
+     *          the factory used to drop.
+     * Expected result: all six are kept with their value ({@code Double}, {@code Long} for the two
+     *          counts) and are marked hidden from {@code /api/es/raw}, whose JSON must not change.
+     */
+    @Test
+    public void osFactory_metrics_areCapturedAndWireHidden() {
+        final Map<String, Aggregate> osAggs = new LinkedHashMap<>();
+        osAggs.put("avg_price", Aggregate.of(a -> a.avg(v -> v.value(12.5d).valueAsString("12.5"))));
+        osAggs.put("total", Aggregate.of(a -> a.sum(v -> v.value(40.0d))));
+        osAggs.put("cheapest", Aggregate.of(a -> a.min(v -> v.value(1.0d))));
+        osAggs.put("dearest", Aggregate.of(a -> a.max(v -> v.value(99.0d))));
+        osAggs.put("authors", Aggregate.of(a -> a.cardinality(v -> v.value(42L))));
+        osAggs.put("with_price", Aggregate.of(a -> a.valueCount(v -> v.value(3.0d))));
+
+        final Map<String, Aggregation> tree = Aggregation.fromOS(osAggs);
+
+        assertEquals("no metric aggregation may be dropped", 6, tree.size());
+        assertEquals(12.5d, tree.get("avg_price").getValue());
+        assertEquals("12.5", tree.get("avg_price").getValueAsString());
+        assertEquals("avg", tree.get("avg_price").getType());
+        assertEquals(40.0d, tree.get("total").getValue());
+        assertEquals(1.0d, tree.get("cheapest").getValue());
+        assertEquals(99.0d, tree.get("dearest").getValue());
+        assertEquals(42L, tree.get("authors").getValue());
+        assertEquals(3L, tree.get("with_price").getValue());
+        tree.values().forEach(aggregation -> assertTrue(
+                aggregation.getName() + " must be hidden from /api/es/raw", aggregation.isWireHidden()));
+    }
+
+    /**
+     * Method to test: {@link Aggregation#fromOS(Map)}
+     * Given scenario: an OpenSearch metric aggregation with no value (no document had the field).
+     * Expected result: it is kept, its value is absent, and nothing throws.
+     */
+    @Test
+    public void osFactory_metricWithoutValue_keepsAbsentValue() {
+        final Aggregation avg = Aggregation.fromOS(Map.of("avg_price",
+                Aggregate.of(a -> a.avg(v -> v.value(null))))).get("avg_price");
+
+        assertNotNull(avg);
+        assertNull(avg.getValue());
+    }
+
+    /**
+     * Method to test: {@link ContentSearchResponse#from(org.elasticsearch.action.search.SearchResponse)}
+     * Given scenario: an Elasticsearch response with a term suggestion (carrying a frequency) and a
+     *          phrase suggestion (carrying a highlighted text).
+     * Expected result: the neutral suggest options keep {@code freq} and {@code highlighted} next to
+     *          {@code text} and {@code score}.
+     */
+    @Test
+    public void esSuggest_capturesFreqAndHighlighted() {
+        final org.elasticsearch.search.suggest.term.TermSuggestion term =
+                new org.elasticsearch.search.suggest.term.TermSuggestion("byTerm", 5,
+                        org.elasticsearch.search.suggest.SortBy.SCORE);
+        final org.elasticsearch.search.suggest.term.TermSuggestion.Entry termEntry =
+                new org.elasticsearch.search.suggest.term.TermSuggestion.Entry(
+                        new org.elasticsearch.common.text.Text("helo"), 0, 4);
+        termEntry.addOption(new org.elasticsearch.search.suggest.term.TermSuggestion.Entry.Option(
+                new org.elasticsearch.common.text.Text("hello"), 12, 0.8f));
+        term.addTerm(termEntry);
+        final org.elasticsearch.search.suggest.phrase.PhraseSuggestion phrase =
+                new org.elasticsearch.search.suggest.phrase.PhraseSuggestion("byPhrase", 5);
+        final org.elasticsearch.search.suggest.phrase.PhraseSuggestion.Entry phraseEntry =
+                new org.elasticsearch.search.suggest.phrase.PhraseSuggestion.Entry(
+                        new org.elasticsearch.common.text.Text("helo wrld"), 0, 9);
+        phraseEntry.addOption(new org.elasticsearch.search.suggest.phrase.PhraseSuggestion.Entry.Option(
+                new org.elasticsearch.common.text.Text("hello world"),
+                new org.elasticsearch.common.text.Text("<em>hello world</em>"), 0.5f));
+        phrase.addTerm(phraseEntry);
+        final org.elasticsearch.action.search.SearchResponse esResponse =
+                new org.elasticsearch.action.search.SearchResponse(
+                        new org.elasticsearch.action.search.SearchResponseSections(null, null,
+                                new org.elasticsearch.search.suggest.Suggest(new java.util.ArrayList<>(List.of(term, phrase))),
+                                false, null, null, 1),
+                        null, 1, 1, 0, 1L, new org.elasticsearch.action.search.ShardSearchFailure[0],
+                        org.elasticsearch.action.search.SearchResponse.Clusters.EMPTY);
+
+        final Map<String, Object> suggest = ContentSearchResponse.from(esResponse).suggest();
+
+        assertEquals(12, firstOption(suggest, "byTerm").get("freq"));
+        assertEquals("<em>hello world</em>", firstOption(suggest, "byPhrase").get("highlighted"));
+        assertEquals("hello world", firstOption(suggest, "byPhrase").get("text"));
+    }
+
+    /**
+     * Method to test: {@link ContentSearchResponse#from(org.opensearch.client.opensearch.core.SearchResponse)}
+     * Given scenario: an OpenSearch response with a term option carrying a frequency and a phrase
+     *          option carrying a highlighted text.
+     * Expected result: the same neutral option keys as on Elasticsearch.
+     */
+    @Test
+    public void osSuggest_capturesFreqAndHighlighted() {
+        final org.opensearch.client.opensearch.core.SearchResponse<Object> osResponse =
+                org.opensearch.client.opensearch.core.SearchResponse.searchResponseOf(r -> r
+                        .took(1L).timedOut(false)
+                        .shards(s -> s.total(1).successful(1).failed(0))
+                        .hits(h -> h.hits(List.of()))
+                        .suggest(Map.of(
+                                "byTerm", List.of(org.opensearch.client.opensearch.core.search.Suggest.of(su -> su
+                                        .term(t -> t.text("helo").offset(0).length(4)
+                                                .options(o -> o.text("hello").score(0.8d).freq(12L))))),
+                                "byPhrase", List.of(org.opensearch.client.opensearch.core.search.Suggest.of(su -> su
+                                        .phrase(ph -> ph.text("helo wrld").offset(0).length(9)
+                                                .options(o -> o.text("hello world").score(0.5d)
+                                                        .highlighted("<em>hello world</em>"))))))));
+
+        final Map<String, Object> suggest = ContentSearchResponse.from(osResponse).suggest();
+
+        assertEquals(12, firstOption(suggest, "byTerm").get("freq"));
+        assertEquals("<em>hello world</em>", firstOption(suggest, "byPhrase").get("highlighted"));
+    }
+
+    /**
+     * Method to test: Jackson serialization of {@link Aggregation}.
+     * Given scenario: an aggregation carrying a captured metric value.
+     * Expected result: the neutral Jackson JSON gains none of the new members ({@code metric},
+     *          {@code value}, {@code valueAsString}, {@code wireHidden}).
+     */
+    @Test
+    public void aggregation_jacksonShape_omitsCapturedMembers() throws Exception {
+        final ObjectMapper mapper = DotObjectMapperProvider.createDefaultMapper();
+        final Aggregation avg = Aggregation.builder().name("avg_price").type("avg")
+                .metric(new MetricValue(12.5d, "12.5")).wireHidden(true).build();
+
+        final JsonNode node = mapper.readTree(mapper.writeValueAsString(avg));
+
+        assertFalse(node.has("metric"));
+        assertFalse(node.has("value"));
+        assertFalse(node.has("valueAsString"));
+        assertFalse(node.has("wireHidden"));
+    }
+
+    private static <T extends org.elasticsearch.search.aggregations.metrics.NumericMetricsAggregation.SingleValue> T esMetric(
+            final Class<T> type, final String name, final String aggType, final double value,
+            final String valueAsString) {
+        final T metric = mock(type);
+        when(metric.getName()).thenReturn(name);
+        when(metric.getType()).thenReturn(aggType);
+        when(metric.value()).thenReturn(value);
+        when(metric.getValueAsString()).thenReturn(valueAsString);
+        return metric;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> firstOption(final Map<String, Object> suggest, final String name) {
+        final List<Map<String, Object>> entries = (List<Map<String, Object>>) suggest.get(name);
+        final List<Map<String, Object>> options = (List<Map<String, Object>>) entries.get(0).get("options");
+        return options.get(0);
+    }
+
     private static Aggregations emptyEsAggregations() {
         final Aggregations aggs = mock(Aggregations.class);
         when(aggs.asList()).thenReturn(List.of());

@@ -4,8 +4,8 @@ import {
     mockProvider,
     SpyObject
 } from '@openng/spectator/vitest';
-import { NEVER, Observable, of, Subject, throwError } from 'rxjs';
-import { Mock, Mocked, describe, expect, vi } from 'vitest';
+import { BehaviorSubject, NEVER, Observable, of, Subject, throwError } from 'rxjs';
+import { Mock, Mocked, beforeEach, describe, expect, vi } from 'vitest';
 
 import { Location } from '@angular/common';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
@@ -32,7 +32,11 @@ import {
     DotRouterService,
     DotSessionStorageService,
     DotUploadFileService,
-    DotWorkflowActionsFireService
+    DotWorkflowActionsFireService,
+    DOT_STORAGE,
+    DotJobQueueService,
+    dotStorage,
+    setDotStorageContext
 } from '@dotcms/data-access';
 import {
     DotAjaxActionResponseView,
@@ -44,6 +48,7 @@ import {
     DotCurrentUser,
     DotFireDefaultActionResult,
     DotFolderDeleteActiveRun,
+    DotJobStatusAnswer,
     DotLanguage,
     DotSite,
     DotWorkflowPushPublishValue
@@ -69,7 +74,8 @@ import { MOCK_ITEMS, MOCK_SEARCH_RESPONSE, MOCK_SITES } from '../shared/mocks';
 import {
     DotContentDriveFilters,
     DotContentDriveSortOrder,
-    DotContentDriveStatus
+    DotContentDriveStatus,
+    DotContentDriveViewType
 } from '../shared/models';
 
 /**
@@ -1080,16 +1086,16 @@ describe('DotContentDriveStore', () => {
                 );
             });
 
-            it('should drop the search scope when the term is cleared', () => {
+            it('should keep the search scope when the term is cleared', () => {
                 store.setGlobalSearch('pricing');
                 store.setSearchScope('ALL_FIELDS');
-                expect(store.filters()['searchScope']).toBe('ALL_FIELDS');
 
                 store.setGlobalSearch('');
 
-                // The scope qualifies the term; with the term gone it is nonsense in the state —
-                // and a leftover scope would keep "Clear all" lit with nothing filtered (FR-020).
-                expect(Object.hasOwn(store.filters(), 'searchScope')).toBe(false);
+                // Clearing the box is not choosing another scope: the next term is searched the
+                // way the author last picked.
+                expect(store.filters()['searchScope']).toBe('ALL_FIELDS');
+                expect(Object.hasOwn(store.filters(), 'title')).toBe(false);
             });
 
             it('should keep the scope when the term is replaced, not cleared', () => {
@@ -1749,6 +1755,10 @@ describe('DotContentDriveStore - runs in progress on load', () => {
     let activeDeletes$: Observable<DotFolderDeleteActiveRun[]>;
     /** Empty unless a test needs imports to restore (#37896), so the other tests are unaffected. */
     let activeImports$: Observable<{ id: string; userId?: string; fileName?: string }[]>;
+    /** The socket's connection state; a drop and return is a reconnect. */
+    let socketStatus$: BehaviorSubject<'connecting' | 'reconnecting' | 'connected' | 'closed'>;
+    /** Never answers: these tests are about which runs are read, not what they answer. */
+    const readJobStatus = vi.fn(() => new Subject<DotJobStatusAnswer<unknown>>());
 
     const createService = createServiceFactory({
         service: DotContentDriveStore,
@@ -1808,6 +1818,13 @@ describe('DotContentDriveStore - runs in progress on load', () => {
                 )
             }),
             mockProvider(DotHttpErrorManagerService),
+            // The recovery reads the status of a recorded run the active reads did not return.
+            mockProvider(DotJobQueueService, { readJobStatus }),
+            // No pushed events; the connection state drives the reconnect recovery.
+            mockProvider(DotEventsSocket, {
+                on: vi.fn(() => new Subject()),
+                status$: () => socketStatus$.asObservable()
+            }),
             // The store subscribes to Location (popstate re-hydration); capture the handler here.
             mockProvider(Location, {
                 subscribe: vi.fn().mockReturnValue({ unsubscribe: vi.fn() })
@@ -1834,9 +1851,65 @@ describe('DotContentDriveStore - runs in progress on load', () => {
     };
 
     beforeEach(() => {
+        localStorage.clear();
+        setDotStorageContext({ userId: 'me', loginAs: false });
+        readJobStatus.mockClear();
+        socketStatus$ = new BehaviorSubject<'connecting' | 'reconnecting' | 'connected' | 'closed'>(
+            'connected'
+        );
         currentUser$ = of({ userId: 'me', admin: false } as DotCurrentUser);
         activeDeletes$ = of([{ id: 'delete-1', state: 'RUNNING', paths: ['//demo.com/gone/'] }]);
         activeImports$ = of([]);
+    });
+
+    it('should read the status only of the recorded runs the active reads did not return', () => {
+        dotStorage.set(DOT_STORAGE.contentDrive.runs, {
+            'upload-mine': { type: 'upload' },
+            'delete-1': { type: 'delete' },
+            'import-finished': { type: 'import' }
+        });
+        build();
+
+        expect(readJobStatus).toHaveBeenCalledTimes(1);
+        expect(readJobStatus).toHaveBeenCalledWith('import-finished');
+    });
+
+    it("should read, after a reconnect, the author's own deletes the load restored and no one else's", () => {
+        activeDeletes$ = of([
+            { id: 'delete-mine', state: 'RUNNING', userId: 'me', paths: ['//demo.com/a/'] },
+            {
+                id: 'delete-theirs',
+                state: 'RUNNING',
+                userId: 'someone-else',
+                paths: ['//demo.com/b/']
+            }
+        ]);
+        build();
+        readJobStatus.mockClear();
+
+        socketStatus$.next('reconnecting');
+        socketStatus$.next('connected');
+
+        expect(readJobStatus).toHaveBeenCalledWith('delete-mine');
+        expect(readJobStatus).not.toHaveBeenCalledWith('delete-theirs');
+    });
+
+    it('should recover the outcomes of an author allowed to use Login As who is not using it', () => {
+        // `loginAs` on the current user says the author may log in as others (an administrator,
+        // say), not that they are doing it now.
+        currentUser$ = of({ userId: 'me', admin: true, loginAs: true } as DotCurrentUser);
+        dotStorage.set(DOT_STORAGE.contentDrive.runs, { 'import-finished': { type: 'import' } });
+        build();
+
+        expect(readJobStatus).toHaveBeenCalledWith('import-finished');
+    });
+
+    it('should read no recorded run while Login As is active', () => {
+        dotStorage.set(DOT_STORAGE.contentDrive.runs, { 'import-finished': { type: 'import' } });
+        setDotStorageContext({ userId: 'me', loginAs: true });
+        build();
+
+        expect(readJobStatus).not.toHaveBeenCalled();
     });
 
     it("should restore the author's own CSV imports, and no one else's (#37896)", () => {
@@ -1866,6 +1939,29 @@ describe('DotContentDriveStore - runs in progress on load', () => {
         build();
 
         expect(Object.keys(store.folderDeleteRuns())).toEqual(['delete-1']);
+    });
+
+    it("should lift a delete's folder marks once its outcome is reported, however it was found", () => {
+        // A status read after a reconnect reports the outcome without the completion event, the
+        // only other thing that lifts the marks.
+        build();
+
+        store.reportFolderDeleteCompleted('Delete', { jobId: 'delete-1', state: 'SUCCESS' });
+
+        expect(Object.keys(store.folderDeleteRuns())).toEqual([]);
+    });
+
+    it('should not mark the folders of a delete reported before the read of running deletes answered', () => {
+        // The read was taken while the delete ran; its completion overtook the answer.
+        const activeDeletes = new Subject<DotFolderDeleteActiveRun[]>();
+        activeDeletes$ = activeDeletes;
+        build();
+
+        store.reportFolderDeleteCompleted('Delete', { jobId: 'delete-1', state: 'SUCCESS' });
+        activeDeletes.next([{ id: 'delete-1', state: 'RUNNING', paths: ['//demo.com/gone/'] }]);
+        activeDeletes.complete();
+
+        expect(Object.keys(store.folderDeleteRuns())).toEqual([]);
     });
 
     it('should still restore the other runs when one read throws', () => {
@@ -2626,7 +2722,11 @@ describe('DotContentDriveStore - withActionExecution', () => {
             mockProvider(DotBulkRefreshService, { refresh: vi.fn() }),
             // The completion event is pushed, so the socket is the seam the run settles through.
             // A Subject lets the tests below emit one without a server.
-            mockProvider(DotEventsSocket, { on: vi.fn(() => bulkRefreshEvents$) }),
+            mockProvider(DotEventsSocket, {
+                on: vi.fn(() => bulkRefreshEvents$),
+                // Steady: the reconnect recovery is covered in its own spec.
+                status$: () => of('connected' as const)
+            }),
             mockProvider(DotMessageService, { get: vi.fn((key: string) => key) }),
             mockProvider(DotHttpErrorManagerService, { handle: vi.fn() }),
             // The store subscribes to Location (popstate re-hydration); stub so it is inert here.
@@ -3506,7 +3606,13 @@ describe('DotContentDriveStore - view type', () => {
     const routeSnapshot: { queryParams: Record<string, string> } = { queryParams: {} };
     const siteDetails = signal<DotSite | null>(MOCK_SITES[2]);
     const portlet = { id: 'content-drive' };
-    const DRIVE_KEY = 'dotcms.content-drive.view-type.content-drive';
+    /** The views this user remembered, by screen. */
+    const storedViews = () => dotStorage.get(DOT_STORAGE.contentDrive.viewType);
+    const rememberView = (views: Record<string, string>) =>
+        dotStorage.set(
+            DOT_STORAGE.contentDrive.viewType,
+            views as Record<string, DotContentDriveViewType>
+        );
 
     const createService = createServiceFactory({
         service: DotContentDriveStore,
@@ -3540,7 +3646,10 @@ describe('DotContentDriveStore - view type', () => {
         handler({ url });
     };
 
-    beforeEach(() => localStorage.clear());
+    beforeEach(() => {
+        localStorage.clear();
+        setDotStorageContext({ userId: 'u1', loginAs: false });
+    });
 
     it('should open the table when nothing says otherwise (US4 #6)', () => {
         buildStore();
@@ -3549,7 +3658,7 @@ describe('DotContentDriveStore - view type', () => {
     });
 
     it('should open the view remembered for this screen (US4 #1)', () => {
-        localStorage.setItem(DRIVE_KEY, 'card');
+        rememberView({ 'content-drive': 'card' });
 
         buildStore();
 
@@ -3557,7 +3666,7 @@ describe('DotContentDriveStore - view type', () => {
     });
 
     it('should let the URL win over the remembered view (US4 #3)', () => {
-        localStorage.setItem(DRIVE_KEY, 'card');
+        rememberView({ 'content-drive': 'card' });
 
         buildStore({ viewType: 'List' });
 
@@ -3567,7 +3676,7 @@ describe('DotContentDriveStore - view type', () => {
     it('should not remember a view that came from the URL (US4 #3)', () => {
         buildStore({ viewType: 'card' });
 
-        expect(localStorage.getItem(DRIVE_KEY)).toBeNull();
+        expect(storedViews()).toEqual({});
     });
 
     it('should use the tool default when this screen remembers nothing (US4 #5)', () => {
@@ -3577,7 +3686,7 @@ describe('DotContentDriveStore - view type', () => {
     });
 
     it('should let the remembered view win over the tool default (US4 #5)', () => {
-        localStorage.setItem(DRIVE_KEY, 'list');
+        rememberView({ 'content-drive': 'list' });
 
         buildStore({ defaultViewType: 'card' });
 
@@ -3585,7 +3694,7 @@ describe('DotContentDriveStore - view type', () => {
     });
 
     it('should not use a view remembered for another screen (US4 #4)', () => {
-        localStorage.setItem('dotcms.content-drive.view-type.c_blogs', 'card');
+        rememberView({ c_blogs: 'card' });
 
         buildStore({}, 'content-drive');
 
@@ -3593,7 +3702,7 @@ describe('DotContentDriveStore - view type', () => {
     });
 
     it('should open the table when the remembered value is unreadable (US4 #8)', () => {
-        localStorage.setItem(DRIVE_KEY, 'mosaic');
+        rememberView({ 'content-drive': 'mosaic' });
 
         buildStore();
 
@@ -3606,7 +3715,7 @@ describe('DotContentDriveStore - view type', () => {
         store.setViewType('card', { remember: true });
 
         expect(store.viewType()).toBe('card');
-        expect(localStorage.getItem(DRIVE_KEY)).toBe('card');
+        expect(storedViews()).toEqual({ 'content-drive': 'card' });
     });
 
     it('should remember it for this screen only', () => {
@@ -3614,8 +3723,7 @@ describe('DotContentDriveStore - view type', () => {
 
         store.setViewType('card', { remember: true });
 
-        expect(localStorage.getItem('dotcms.content-drive.view-type.c_blogs')).toBe('card');
-        expect(localStorage.getItem(DRIVE_KEY)).toBeNull();
+        expect(storedViews()).toEqual({ c_blogs: 'card' });
     });
 
     it('should show a view without remembering it when not asked to', () => {
@@ -3624,7 +3732,7 @@ describe('DotContentDriveStore - view type', () => {
         store.setViewType('card');
 
         expect(store.viewType()).toBe('card');
-        expect(localStorage.getItem(DRIVE_KEY)).toBeNull();
+        expect(storedViews()).toEqual({});
     });
 
     it('should still switch when the browser refuses to store the choice (US4 #7)', () => {
@@ -3645,8 +3753,42 @@ describe('DotContentDriveStore - view type', () => {
 
         store.setViewType('card', { remember: true });
 
-        expect(localStorage.getItem('dotcms.content-drive.view-type.c_blogs')).toBe('card');
-        expect(localStorage.getItem('dotcms.content-drive.view-type.c_news')).toBeNull();
+        expect(storedViews()).toEqual({ c_blogs: 'card' });
+    });
+
+    it('should keep the views of other screens when remembering one', () => {
+        rememberView({ c_blogs: 'card' });
+        buildStore();
+
+        store.setViewType('card', { remember: true });
+
+        expect(storedViews()).toEqual({ c_blogs: 'card', 'content-drive': 'card' });
+    });
+
+    it('should remember the view for the current user only', () => {
+        buildStore();
+        store.setViewType('card', { remember: true });
+
+        setDotStorageContext({ userId: 'u2', loginAs: false });
+
+        expect(storedViews()).toEqual({});
+    });
+
+    it('should not open the view another user remembered on this browser', () => {
+        rememberView({ 'content-drive': 'card' });
+        setDotStorageContext({ userId: 'u2', loginAs: false });
+
+        buildStore();
+
+        expect(store.viewType()).toBe('list');
+    });
+
+    it('should ignore a view remembered under the old browser key', () => {
+        localStorage.setItem('dotcms.content-drive.view-type.content-drive', 'card');
+
+        buildStore();
+
+        expect(store.viewType()).toBe('list');
     });
 
     it('should keep the current view on Back and Forward, as the view is a preference (FR-020)', () => {

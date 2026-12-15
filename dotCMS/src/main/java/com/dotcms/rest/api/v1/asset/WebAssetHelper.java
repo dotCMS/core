@@ -22,12 +22,16 @@ import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Identifier;
 import com.dotcms.util.PathContainmentUtil;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Treeable;
+import com.dotmarketing.common.db.DotConnect;
 import com.dotcms.rest.exception.ConflictException;
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
+import com.dotmarketing.portlets.contentlet.business.DotContentletValidationException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.fileassets.business.FileAsset;
 import com.dotmarketing.portlets.fileassets.business.FileAssetAPI;
@@ -35,6 +39,8 @@ import com.dotmarketing.portlets.folders.business.FolderAPI;
 import com.dotmarketing.portlets.folders.model.Folder;
 import com.dotmarketing.portlets.languagesmanager.business.LanguageAPI;
 import com.dotmarketing.portlets.languagesmanager.model.Language;
+import com.dotmarketing.portlets.workflows.business.WorkflowSQL;
+import com.dotmarketing.portlets.workflows.model.WorkflowStep;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UUIDUtil;
 import com.dotmarketing.util.UtilMethods;
@@ -59,6 +65,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.servlet.http.HttpServletRequest;
 import org.apache.commons.lang3.BooleanUtils;
@@ -507,11 +514,20 @@ public class WebAssetHelper {
                 final AssetView asset = versions.get(0);
 
                 checkFolderPublishPermissions(user, folder);
-                handleArchivedVersions(user, asset, lang.get());
-                //now checkout and create a new version of the asset in the given language
-                final Contentlet checkout = contentletAPI.checkout(asset.inode(), user, false);
-                updateFileAsset(tempFile.file, assetName, host, folder, lang.get(), checkout);
-                savedAsset = checkinOrPublish(checkout, user, live);
+                final String archivedCheck = handleArchivedVersions(user, asset, lang.get());
+                List<WorkflowStep> cachedStepsBeforeSave = null;
+                try {
+                    //now checkout and create a new version of the asset in the given language
+                    final Contentlet checkout = contentletAPI.checkout(asset.inode(), user, false);
+                    updateFileAsset(tempFile.file, assetName, host, folder, lang.get(), checkout);
+                    // the cached steps the save's available-action check is about to read; a
+                    // cache peek only, which never queries the database or fills the cache
+                    cachedStepsBeforeSave = CacheLocator.getWorkFlowCache().getSteps(checkout);
+                    savedAsset = checkinOrPublish(checkout, user, live);
+                } catch (final DotDataException | DotSecurityException | RuntimeException e) {
+                    logUpdateFailure(asset, lang.get(), archivedCheck, cachedStepsBeforeSave, e);
+                    throw e;
+                }
 
             } else {
                 checkFolderPublishPermissions(user, folder);
@@ -559,25 +575,32 @@ public class WebAssetHelper {
      * @param user the user performing the action
      * @param asset the asset to check
      * @param language the language to check
-     * @throws DotSecurityException
-     * @throws DotDataException
+     * @return what the check saw for each version in the language, for example
+     *         {@code [inode=..., archived=true]}, so a failed save can report it
+     * @throws DotSecurityException any security violation exception
+     * @throws DotDataException any data-related exception
      */
-    private void handleArchivedVersions(User user, AssetView asset, Language language)
+    private String handleArchivedVersions(User user, AssetView asset, Language language)
             throws DotSecurityException, DotDataException {
         //Always verify if any prior version remains archived for the give language, if so get rid of the problem
-        contentletAPI.findAllVersions( new Identifier(asset.identifier()), user, false)
+        return contentletAPI.findAllVersions( new Identifier(asset.identifier()), user, false)
                 .stream().filter(contentlet -> language.getId() == contentlet.getLanguageId())
-                .forEach(contentlet -> handleArchivedContent(contentlet, user));
+                .map(contentlet -> handleArchivedContent(contentlet, user))
+                .collect(Collectors.toList()).toString();
     }
 
     /**
-     * Handles archived content
+     * Unarchives the given version if it is archived.
      * @param contentlet the contentlet to handle
      * @param user the user performing the action
+     * @return the version's inode and the value {@link Contentlet#isArchived()} returned for it
      */
-    private void handleArchivedContent(final Contentlet contentlet, final User user) {
+    private String handleArchivedContent(final Contentlet contentlet, final User user) {
+        String archived = "not read";
         try {
-            if (contentlet.isArchived()) {
+            final boolean isArchived = contentlet.isArchived();
+            archived = String.valueOf(isArchived);
+            if (isArchived) {
                 contentletAPI.unarchive(contentlet, user, false);
             }
         } catch (DotSecurityException | DotDataException e) {
@@ -585,6 +608,79 @@ public class WebAssetHelper {
                     "An error occurred handling archived piece of content with id [%s]. ",
                     contentlet.getIdentifier()), e);
         }
+        return "inode=" + contentlet.getInode() + " archived=" + archived;
+    }
+
+    /**
+     * Logs why saving a new version of an existing asset failed: what the archived check saw before
+     * the save, and the workflow step the save ran against. The step comes from two places that can
+     * disagree: the database, which the action validation reads through the task, and the workflow
+     * steps cache, which decides whether an action is offered. The message gives the cached steps
+     * just before the save and after the failure, and the step in the database after the failure.
+     * <p>
+     * Every read here is free of side effects: the cache is only peeked at, never filled, and the
+     * database step is read with a plain query. On a successful save nothing is read except the one
+     * cache peek before it. The database read runs before rollback, inside the transaction of the
+     * failed save; after an SQL error that transaction is aborted and the message reports the
+     * exception instead.
+     * <p>
+     * A failure caused by the state of the content is logged as a warning, since that is the case
+     * this message diagnoses. That is a {@link DotRuntimeException} that is not a validation
+     * error (a checkin wraps a workflow action not offered in the current step into one, as it
+     * does a checkin of archived content), and an {@link IllegalArgumentException}, which is how
+     * the same action-step mismatch reaches this method when the save is a publish, as publish
+     * rethrows it unwrapped. Other failures, such as permission or validation errors, are
+     * expected and logged at debug level only, and the database read is skipped unless debug
+     * logging is on.
+     *
+     * @param asset                 the existing asset being updated
+     * @param language              the language of the new version
+     * @param archivedCheck         what {@link #handleArchivedVersions(User, AssetView, Language)} saw
+     * @param cachedStepsBeforeSave the steps cached for the content just before the save, or null
+     *                              when none were cached or the save was not reached
+     * @param failure               the exception the save threw
+     */
+    private void logUpdateFailure(final AssetView asset, final Language language,
+            final String archivedCheck, final List<WorkflowStep> cachedStepsBeforeSave,
+            final Exception failure) {
+
+        final Supplier<String> message = () -> {
+            final Contentlet key = new Contentlet();
+            key.setIdentifier(asset.identifier());
+            key.setLanguageId(language.getId());
+            final String databaseSteps = Try.of(() -> new DotConnect()
+                            .setSQL(WorkflowSQL.SELECT_STEP_BY_CONTENTLET)
+                            .addParam(asset.identifier()).addParam(language.getId())
+                            .loadObjectResults().stream().map(row -> row.get("name"))
+                            .collect(Collectors.toList()).toString())
+                    .getOrElseGet(Throwable::toString);
+            return String.format(
+                    "Saving a new version of the existing asset [%s] in language [%d] failed with [%s]. "
+                            + "Archived check before the save, per version: %s. Workflow steps cached "
+                            + "before the save: %s; cached after the failure: %s. Workflow step in the "
+                            + "database before rollback: %s",
+                    asset.identifier(), language.getId(), failure, archivedCheck,
+                    stepNames(cachedStepsBeforeSave),
+                    stepNames(CacheLocator.getWorkFlowCache().getSteps(key)), databaseSteps);
+        };
+        if (failure instanceof IllegalArgumentException
+                || (failure instanceof DotRuntimeException
+                && !(failure instanceof DotContentletValidationException))) {
+            Logger.warn(WebAssetHelper.class, message.get());
+        } else {
+            Logger.debug(WebAssetHelper.class, message);
+        }
+    }
+
+    /**
+     * Returns the names of the given workflow steps, for a log message.
+     *
+     * @param steps the steps, or null when nothing was cached
+     * @return the step names, or {@code not cached} for null
+     */
+    private static String stepNames(final List<WorkflowStep> steps) {
+        return null == steps ? "not cached"
+                : steps.stream().map(WorkflowStep::getName).collect(Collectors.toList()).toString();
     }
 
     /**

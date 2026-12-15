@@ -21,6 +21,7 @@ package org.apache.velocity.runtime;
 
 import com.dotcms.rendering.velocity.events.DotVelocityExceptionHandlerFactory;
 import com.dotcms.rendering.velocity.events.ExceptionHandler;
+import com.dotcms.rendering.velocity.util.VelocityRenderScope;
 import com.dotcms.repackage.org.github.jamm.MemoryMeter;
 import com.dotmarketing.util.Logger;
 import java.io.File;
@@ -1331,6 +1332,13 @@ public class RuntimeInstance implements RuntimeConstants, RuntimeServices
     public boolean render(Context context, Writer writer,
                           String logTag, SimpleNode nodeTree)
     {
+        VelocityRenderScope.render(() -> renderScoped(context, writer, logTag, nodeTree));
+        return true;
+    }
+
+    /** Evaluates an AST while its render scope owns resources opened by tools. */
+    private void renderScoped(Context context, Writer writer, String logTag, SimpleNode nodeTree)
+    {
         /*
          * we want to init then render
          */
@@ -1412,8 +1420,6 @@ public class RuntimeInstance implements RuntimeConstants, RuntimeServices
                 }
             }
         }
-
-        return true;
     }
 
     /**

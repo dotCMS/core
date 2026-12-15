@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { dotStorage } from './dot-storage.core';
 import { contract, DotStorageEntry, DotStorageTree, preference } from './dot-storage.entries';
 import { DOT_STORAGE, defineDotStorage } from './dot-storage.registry';
 
@@ -170,6 +171,111 @@ describe('dot-storage registry', () => {
             expect(
                 favorites.check([{ id: '1', variable: 'blogPost', name: 'Blog Post' }, null])
             ).toBeUndefined();
+        });
+    });
+    describe('DOT_STORAGE.contentDrive.runs', () => {
+        const { runs } = DOT_STORAGE.contentDrive;
+
+        it('declares the runs as a per-user preference in local storage that defaults to none', () => {
+            expect(runs.path).toBe('contentDrive.runs');
+            expect(runs.kind).toBe('preference');
+            expect(runs.scope).toBe('user');
+            expect(runs.area).toBe('local');
+            expect(runs.defaultValue).toEqual({});
+        });
+
+        it('accepts records keyed by job id, each with a known run type', () => {
+            const value = {
+                'job-1': { type: 'upload' },
+                'job-2': { type: 'delete' },
+                'job-3': { type: 'duplicate' },
+                'job-4': { type: 'import' }
+            };
+
+            expect(runs.check(value)).toEqual(value);
+        });
+
+        it('drops only the records that are not a known run type', () => {
+            expect(
+                runs.check({
+                    'job-1': { type: 'upload' },
+                    'job-2': { type: 'refresh' },
+                    'job-3': 'import',
+                    'job-4': null
+                })
+            ).toEqual({ 'job-1': { type: 'upload' } });
+        });
+
+        it('rejects a value that is not an object', () => {
+            expect(runs.check([{ type: 'upload' }])).toBeUndefined();
+            expect(runs.check('job-1')).toBeUndefined();
+            expect(runs.check(null)).toBeUndefined();
+        });
+    });
+    describe('DOT_STORAGE.contentDrive.viewType', () => {
+        const { viewType } = DOT_STORAGE.contentDrive;
+
+        it('declares the view as a per-user preference in local storage that defaults to none', () => {
+            expect(viewType.path).toBe('contentDrive.viewType');
+            expect(viewType.kind).toBe('preference');
+            expect(viewType.scope).toBe('user');
+            expect(viewType.area).toBe('local');
+            expect(viewType.defaultValue).toEqual({});
+        });
+
+        it('accepts a list or card view per screen', () => {
+            const value = { 'content-drive': 'card', c_blogs: 'list' };
+
+            expect(viewType.check(value)).toEqual(value);
+        });
+
+        it('drops only the screens whose value is not a view', () => {
+            expect(
+                viewType.check({ 'content-drive': 'card', c_blogs: 'mosaic', c_news: 3 })
+            ).toEqual({ 'content-drive': 'card' });
+        });
+
+        it('rejects a value that is not an object', () => {
+            expect(viewType.check('card')).toBeUndefined();
+            expect(viewType.check(['card'])).toBeUndefined();
+            expect(viewType.check(null)).toBeUndefined();
+        });
+    });
+
+    describe('DOT_STORAGE.legacy.lastSelectedBundle', () => {
+        const { lastSelectedBundle } = DOT_STORAGE.legacy;
+
+        beforeEach(() => sessionStorage.clear());
+        afterEach(() => sessionStorage.clear());
+
+        it('declares the bundle as a contract on the legacy key in session storage', () => {
+            expect(lastSelectedBundle.path).toBe('legacy.lastSelectedBundle');
+            expect(lastSelectedBundle.kind).toBe('contract');
+            expect(lastSelectedBundle.rawKey).toBe('lastSelectedBundle');
+            expect(lastSelectedBundle.area).toBe('session');
+            expect(lastSelectedBundle.defaultValue).toBeNull();
+        });
+
+        it('reads a bundle the legacy dialog wrote, keeping its other fields', () => {
+            const bundle = { id: 'b-1', name: 'Release 1', expireDate: null };
+            sessionStorage.setItem('lastSelectedBundle', JSON.stringify(bundle));
+
+            expect(dotStorage.get(lastSelectedBundle)).toEqual(bundle);
+        });
+
+        it('writes the bundle as the legacy dialog reads it', () => {
+            dotStorage.set(lastSelectedBundle, { id: 'b-1', name: 'Release 1' });
+
+            expect(JSON.parse(sessionStorage.getItem('lastSelectedBundle') ?? 'null')).toEqual({
+                id: 'b-1',
+                name: 'Release 1'
+            });
+        });
+
+        it('rejects a value without a string id and name', () => {
+            expect(lastSelectedBundle.check({ id: 'b-1' })).toBeUndefined();
+            expect(lastSelectedBundle.check({ id: 1, name: 'Release 1' })).toBeUndefined();
+            expect(lastSelectedBundle.check('Release 1')).toBeUndefined();
         });
     });
 });

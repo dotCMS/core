@@ -106,6 +106,17 @@ export function setDotStorageContext(next: DotStorageContext): void {
 }
 
 /**
+ * Whether Login As is active, as the app last told dot-storage. During Login As, per-user
+ * entries read the administrator's own values and save nothing, so a feature that must not act
+ * on those values (the Content Drive's remembered runs) checks this, from the same source.
+ *
+ * @returns `true` while Login As is active
+ */
+export function isDotStorageLoginAs(): boolean {
+    return context().loginAs;
+}
+
+/**
  * Adds declared entries to the shared index, by path. `defineDotStorage` calls it; several
  * calls add to the same index. Not part of the public API.
  */
