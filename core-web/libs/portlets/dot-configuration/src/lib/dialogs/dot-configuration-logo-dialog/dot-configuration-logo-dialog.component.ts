@@ -86,7 +86,9 @@ export class DotConfigurationLogoDialogComponent implements OnInit {
     protected readonly accept = LOGO_ACCEPT;
     protected readonly offerDotcmsLogo = !!this.#config.data?.offerDotcmsLogo;
 
-    protected readonly $path = signal(this.#config.data?.current ?? '');
+    /** The logo path the dialog opened with. */
+    readonly #initialPath: string = this.#config.data?.current ?? '';
+    protected readonly $path = signal(this.#initialPath);
     /**
      * The preview of the current path failed to load: no image is published at that path, so
      * applying it would leave a broken logo on the login screen and in emails.
@@ -107,6 +109,18 @@ export class DotConfigurationLogoDialogComponent implements OnInit {
     protected readonly $pathEmpty = computed(() => !this.$path().trim());
     protected readonly $pathInvalid = computed(() => !ASSET_PATH.test(this.$path().trim()));
     protected readonly $fileName = computed(() => assetFileName(this.$path()));
+    /**
+     * The drop zone shows the logo picked in this dialog (uploaded, typed or the dotCMS logo)
+     * instead of its invitation. The logo the dialog opened with is not shown there: it is
+     * already on the page behind, and its path stays in the field.
+     */
+    protected readonly $showPreview = computed(
+        () =>
+            this.$path() !== this.#initialPath &&
+            !this.$uploading() &&
+            !this.$pathInvalid() &&
+            !this.$previewFailed()
+    );
     /**
      * i18n key of the message under the path field, or `null` when there is none to show. A
      * malformed path is reported as it is typed; an empty one only on Apply, since the navbar
