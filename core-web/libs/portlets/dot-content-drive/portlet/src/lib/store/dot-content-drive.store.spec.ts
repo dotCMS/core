@@ -1698,6 +1698,33 @@ describe('DotContentDriveStore - content types in the address that do not exist'
         expect(getContentTypeWithPermissions).not.toHaveBeenCalled();
     });
 
+    it('should check a content type the filter gains after Content Drive opens', () => {
+        openWith('baseType:4');
+
+        store.patchFilters({ contentType: ['Blog'] });
+        spectator.flushEffects();
+
+        expect(getContentTypeWithPermissions).toHaveBeenCalledWith('Blog');
+        expect(store.contentTypeChecks()['Blog']).toEqual({
+            status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
+            contentType: { variable: 'Blog', name: 'Blog' },
+            permissions: ['READ', 'WRITE']
+        });
+    });
+
+    it('should not check again when a filter other than the content type changes', () => {
+        // A failed check is not kept, so checking again would ask the server again.
+        getContentTypeWithPermissions.mockImplementation(() =>
+            throwError(() => new HttpErrorResponse({ status: 500 }))
+        );
+        openWith('contentType:Blog');
+
+        store.patchFilters({ baseType: ['4'] });
+        spectator.flushEffects();
+
+        expect(getContentTypeWithPermissions).toHaveBeenCalledTimes(1);
+    });
+
     it('should hold the first search until the content types are checked', () => {
         const answer$ = new Subject<unknown>();
         getContentTypeWithPermissions.mockReturnValue(answer$);

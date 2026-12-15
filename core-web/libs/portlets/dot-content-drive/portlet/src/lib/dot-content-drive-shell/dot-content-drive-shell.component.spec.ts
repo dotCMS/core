@@ -50,6 +50,7 @@ import {
 } from '@dotcms/data-access';
 import { LoggerService, StringUtils } from '@dotcms/dotcms-js';
 import {
+    DotCMSBaseTypesContentTypes,
     DotCMSContentlet,
     DotCMSContentTypeField,
     DotContentDriveFolder,
@@ -5138,7 +5139,7 @@ describe('DotContentDriveShellComponent', () => {
                     folder: 'folder-blog'
                 };
                 const ON_SYSTEM_HOST = {
-                    host: 'SYSTEM_HOST',
+                    host: SYSTEM_HOST.identifier,
                     hostName: 'System Host',
                     folder: SYSTEM_FOLDER_ID
                 };
@@ -5273,7 +5274,7 @@ describe('DotContentDriveShellComponent', () => {
                     });
 
                     it('says nothing for System Host content while System Host is browsed', () => {
-                        store.path.mockReturnValue('SYSTEM_HOST');
+                        store.path.mockReturnValue(SYSTEM_HOST_PATH);
                         openCreate();
 
                         save(ON_SYSTEM_HOST);
@@ -5321,7 +5322,11 @@ describe('DotContentDriveShellComponent', () => {
                         store.path.mockReturnValue('/blog/');
                         openCreate();
 
-                        save({ ...ON_OTHER_SITE, baseType: 'HTMLPAGE', url: '/news/page' });
+                        save({
+                            ...ON_OTHER_SITE,
+                            baseType: DotCMSBaseTypesContentTypes.HTMLPAGE,
+                            url: '/news/page'
+                        });
 
                         expect(messageService.add).not.toHaveBeenCalledWith(SAVED_LOCATION);
                     });
@@ -5331,7 +5336,11 @@ describe('DotContentDriveShellComponent', () => {
                     it('closes the panel and opens the page editor on it, in the saved language, refreshing nothing', () => {
                         openCreate();
 
-                        save({ baseType: 'HTMLPAGE', urlMap: '/blog/new-page', languageId: 2 });
+                        save({
+                            baseType: DotCMSBaseTypesContentTypes.HTMLPAGE,
+                            urlMap: '/blog/new-page',
+                            languageId: 2
+                        });
 
                         expect(navigationService.closeEditPanel).toHaveBeenCalledTimes(1);
                         expect(routerService.goToEditPage).toHaveBeenCalledWith({
@@ -5347,7 +5356,7 @@ describe('DotContentDriveShellComponent', () => {
                         openCreate();
 
                         save({
-                            baseType: 'HTMLPAGE',
+                            baseType: DotCMSBaseTypesContentTypes.HTMLPAGE,
                             urlMap: '/news/new-page',
                             languageId: 1,
                             host: 'site-002'
@@ -5363,7 +5372,11 @@ describe('DotContentDriveShellComponent', () => {
                     it('opens the page by its URL when it has no URL map', () => {
                         openCreate();
 
-                        save({ baseType: 'HTMLPAGE', url: '/blog/other-page', languageId: 1 });
+                        save({
+                            baseType: DotCMSBaseTypesContentTypes.HTMLPAGE,
+                            url: '/blog/other-page',
+                            languageId: 1
+                        });
 
                         expect(routerService.goToEditPage).toHaveBeenCalledWith({
                             url: '/blog/other-page',
@@ -5377,7 +5390,10 @@ describe('DotContentDriveShellComponent', () => {
                     ])('stays in Content Drive for %s', (_label, change) => {
                         openCreate();
 
-                        save({ baseType: 'HTMLPAGE', url: '/blog/page' }, change);
+                        save(
+                            { baseType: DotCMSBaseTypesContentTypes.HTMLPAGE, url: '/blog/page' },
+                            change
+                        );
 
                         expect(routerService.goToEditPage).not.toHaveBeenCalled();
                         expect(store.reloadContentDrive).toHaveBeenCalledWith({ quiet: true });
@@ -5396,7 +5412,11 @@ describe('DotContentDriveShellComponent', () => {
                     it('opens the page editor once for a page created in the legacy editor', () => {
                         const content = openCreate(DOT_CONTENT_EDITOR.LEGACY);
 
-                        save({ baseType: 'HTMLPAGE', url: '/blog/legacy-page', languageId: 1 });
+                        save({
+                            baseType: DotCMSBaseTypesContentTypes.HTMLPAGE,
+                            url: '/blog/legacy-page',
+                            languageId: 1
+                        });
                         content.options.pageEditorRequested?.({
                             url: '/blog/legacy-page',
                             languageId: 1

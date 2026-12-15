@@ -1235,7 +1235,8 @@ export const DotContentDriveStore = signalStore(
                     toFilterList(store.filters()['contentType']).join(',')
                 );
 
-                // Checks every content type the filter names, whenever they change (FR-008c).
+                // Checks every content type the filter names, once at start (an empty filter counts
+                // as checked) and again whenever they change (FR-008c).
                 const checkFilterContentTypes = signalMethod<string>(() =>
                     store.checkFilterContentTypes()
                 );
