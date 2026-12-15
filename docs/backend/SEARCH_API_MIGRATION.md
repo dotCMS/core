@@ -317,7 +317,8 @@ warning starts with `[VTL-COMPAT]`, so `grep '\[VTL-COMPAT\]' dotcms.log` lists 
 and pages. The log is not a complete list: Velocity calls
 the warning only for a plain reference (`$r.member`), not for a quiet one (`$!r.member`) nor for one
 tested in `#if($r.member)`, because `event_handler.invalid_references.quiet` and `.tested` are off by
-default. The read-only audit (#37520) reports every use across a whole instance.
+default. To find every call across an instance, search stored templates, containers and `.vtl`
+files for `esSearch` / `esRaw`; the log lists only the ones a page has rendered.
 
 **From Java.** `ESContentTool.esSearch` / `esRaw` now return `Object`: Java code that called them
 directly must cast, or better, call `search` / `raw`. The `ContentletAPI` methods
