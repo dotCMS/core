@@ -6,6 +6,7 @@ import { Injectable, inject } from '@angular/core';
 import { map, switchMap, take } from 'rxjs/operators';
 
 import {
+    CONTENT_TYPE_WORKFLOW_SCHEMES_ERROR_CODE,
     ContentTypeWorkflowSchemesError,
     ContentTypeWorkflowSchemesView,
     DotCMSWorkflow,
@@ -117,7 +118,11 @@ export class DotWorkflowService {
             .pipe(
                 map((response) => {
                     const unread = (response?.errors ?? [])
-                        .filter((error) => error.errorCode === 'SCHEMES_FETCH_FAILED')
+                        .filter(
+                            (error) =>
+                                error.errorCode ===
+                                CONTENT_TYPE_WORKFLOW_SCHEMES_ERROR_CODE.SCHEMES_FETCH_FAILED
+                        )
                         .map((error) => error.fieldName);
 
                     if (failOnPartial && unread.length) {

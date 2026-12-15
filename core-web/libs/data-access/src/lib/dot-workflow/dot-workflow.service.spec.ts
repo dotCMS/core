@@ -1,5 +1,6 @@
 import { createHttpFactory, HttpMethod, SpectatorHttp } from '@openng/spectator/vitest';
 
+import { CONTENT_TYPE_WORKFLOW_SCHEMES_ERROR_CODE } from '@dotcms/dotcms-models';
 import { mockWorkflows } from '@dotcms/utils-testing';
 
 import { DotWorkflowSchemesPartialError, DotWorkflowService } from './dot-workflow.service';
@@ -56,7 +57,7 @@ describe('DotWorkflowService', () => {
             entity: [{ contentTypeId: 'blog-id', contentTypeVariable: 'Blog', schemes: [scheme] }],
             errors: [
                 {
-                    errorCode: 'SCHEMES_FETCH_FAILED',
+                    errorCode: CONTENT_TYPE_WORKFLOW_SCHEMES_ERROR_CODE.SCHEMES_FETCH_FAILED,
                     message: 'Failed to retrieve schemes for content type',
                     fieldName: 'news-id'
                 }
@@ -85,9 +86,10 @@ describe('DotWorkflowService', () => {
             answer(partialAnswer);
 
             expect(next).not.toHaveBeenCalled();
-            const [thrown] = error.mock.calls[0];
-            expect(thrown).toBeInstanceOf(DotWorkflowSchemesPartialError);
-            expect(thrown.contentTypeIds).toEqual(['news-id']);
+            expect(error).toHaveBeenCalledWith(expect.any(DotWorkflowSchemesPartialError));
+            expect(error).toHaveBeenCalledWith(
+                expect.objectContaining({ contentTypeIds: ['news-id'] })
+            );
         });
 
         it('should not error, when asked, for a content type that does not exist', () => {
@@ -100,7 +102,7 @@ describe('DotWorkflowService', () => {
                 ...partialAnswer,
                 errors: [
                     {
-                        errorCode: 'CONTENT_TYPE_NOT_FOUND',
+                        errorCode: CONTENT_TYPE_WORKFLOW_SCHEMES_ERROR_CODE.CONTENT_TYPE_NOT_FOUND,
                         message: 'Content type not found',
                         fieldName: 'Gone'
                     }

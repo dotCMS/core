@@ -1864,14 +1864,16 @@ describe('DotContentDriveStore - content types in the address that do not exist'
             expect(search).toHaveBeenCalledTimes(1);
         });
 
-        it('should report any other error loading the schemes and keep the filter', () => {
+        it('should log any other error loading the schemes and keep the filter', () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
             const error = new Error('Unexpected answer');
             getSchemesByContentTypes.mockReturnValue(throwError(() => error));
 
             openWith('contentType:Blog;workflow:scheme-1');
 
             expect(store.filters().workflow).toEqual(['scheme-1']);
-            expect(spectator.inject(DotHttpErrorManagerService).handle).toHaveBeenCalledWith(error);
+            expect(consoleError).toHaveBeenCalledWith(expect.any(String), error);
+            consoleError.mockRestore();
         });
     });
 });

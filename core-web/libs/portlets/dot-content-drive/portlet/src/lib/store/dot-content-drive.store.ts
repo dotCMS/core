@@ -391,8 +391,10 @@ export const DotContentDriveStore = signalStore(
                         take(1),
                         catchError((error) => {
                             // An incomplete list only keeps the filter; any other error is reported.
-                            if (!(error instanceof DotWorkflowSchemesPartialError)) {
+                            if (error instanceof HttpErrorResponse) {
                                 httpErrorManager.handle(error);
+                            } else if (!(error instanceof DotWorkflowSchemesPartialError)) {
+                                console.error('Workflow schemes could not be loaded:', error);
                             }
 
                             return of(null);
