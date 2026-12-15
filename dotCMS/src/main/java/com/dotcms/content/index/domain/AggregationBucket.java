@@ -122,6 +122,27 @@ public record AggregationBucket(
     }
 
     /**
+     * The key as the search engine formatted it, for templates: {@code $bucket.formattedKey}. On a
+     * {@code date_histogram} bucket this is the date text ({@code 2024-01}, following the query's
+     * {@code format}, or the index mapping's default format when the query sets none), while
+     * {@link #getKey()} and {@link #getKeyAsString()} stay epoch-milliseconds. It is the same text
+     * {@code $estool.esSearch} prints for {@code $bucket.keyAsString}, so a template moved from
+     * {@code esSearch} to {@code search} or {@code raw} reads it here.
+     *
+     * <p>Velocity cannot call the record accessor {@link #formattedKey()}, hence this getter. It is
+     * left out of the JSON that Jackson and {@code $json.generate} print, so those outputs do not
+     * change.</p>
+     *
+     * @return the formatted key, or {@code null} when the engine sent none (terms and numeric
+     *         histogram buckets)
+     */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Nullable
+    public String getFormattedKey() {
+        return formattedKey();
+    }
+
+    /**
      * The key parsed as a {@link Number}, mirroring {@code Terms.Bucket#getKeyAsNumber()}.
      * Returns {@code null} when the key is not numeric (so {@code $!{bucket.getKeyAsNumber()}}
      * renders empty rather than throwing).

@@ -356,8 +356,49 @@ public class StringUtils {
 
         return loweredString.toString();
     }
-    
-    
+
+    /**
+     * The value of a {@code "format"} member in a JSON search query, e.g. the {@code yyyy-MM} in
+     * {@code "date_histogram": {"field": "moddate", "format": "yyyy-MM"}}. Group 1 is the value,
+     * escaped characters included. The member name is matched in any case, because the query is
+     * lowercased around it anyway.
+     */
+    private static final Pattern JSON_FORMAT_VALUE = Pattern.compile(
+            "\"(?i:format)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+
+    /**
+     * Lowercases a JSON search query the way {@link #lowercaseStringExceptMatchingTokens(String, String)}
+     * does, except the values of its {@code "format"} members, which are kept as written.
+     *
+     * <p>dotCMS lowercases search queries so mixed-case field names and values match the lowercased
+     * index. A {@code format} value is a date or number pattern, where case is meaning: {@code MM} is
+     * the month and {@code mm} the minute, {@code HH} a 24-hour and {@code hh} a 12-hour clock. A
+     * lowercased {@code "format": "yyyy-MM"} prints {@code 2024-00} instead of {@code 2024-01} in a
+     * {@code date_histogram}, and parses the dates of a {@code range} query wrongly. Every other part of
+     * the query is lowercased as before.</p>
+     *
+     * @param query the JSON search query
+     * @param regex the tokens to leave as written, as for {@link #lowercaseStringExceptMatchingTokens}
+     * @return the lowercased query, with its {@code format} values unchanged
+     */
+    public static String lowercaseJsonQueryExceptFormats(final String query, final String regex) {
+        if (query == null || query.isEmpty()) {
+            return query;
+        }
+        final Matcher matcher = JSON_FORMAT_VALUE.matcher(query);
+        final StringBuilder result = new StringBuilder(query.length());
+        int lowercasedUpTo = 0;
+        while (matcher.find()) {
+            result.append(lowercaseStringExceptMatchingTokens(
+                    query.substring(lowercasedUpTo, matcher.start(1)), regex));
+            result.append(matcher.group(1));
+            lowercasedUpTo = matcher.end(1);
+        }
+        result.append(lowercaseStringExceptMatchingTokens(query.substring(lowercasedUpTo), regex));
+        return result.toString();
+    }
+
+
     /**
      * this is just a reference to the FileUtil methos, 
      * added for findability
