@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.apache.http.Header;
 import org.apache.http.HttpHost;
 import org.apache.http.HttpResponse;
+import org.apache.http.HttpStatus;
 import org.apache.http.HttpVersion;
 import org.apache.http.ProtocolException;
 import org.apache.http.client.ClientProtocolException;
@@ -298,6 +299,29 @@ public class RemoteCallRedirectStrategyTest {
         for (final String name : new String[]{"Authorization", "Cookie", "Proxy-Authorization"}) {
             final Header header = redirect.getFirstHeader(name);
             assertNull(name + " must not follow a redirect to another origin", header);
+        }
+    }
+
+    /** A successful purge can return only a status line and headers. */
+    @Test
+    public void acceptsBodylessPurge() throws Exception {
+        final HttpServer server = HttpServer.create(
+                new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/purge", exchange -> {
+            exchange.sendResponseHeaders(HttpStatus.SC_NO_CONTENT, -1);
+            exchange.close();
+        });
+        server.start();
+        IPUtils.disabledIpPrivateSubnet(true);
+        try {
+            final var response = CircuitBreakerUrl.builder().setUrl(url(server, "/purge"))
+                    .setMethod(CircuitBreakerUrl.Method.POST).setThrowWhenError(false)
+                    .build().doResponse();
+            assertEquals(HttpStatus.SC_NO_CONTENT, response.getStatusCode());
+            assertEquals("", response.getResponse());
+        } finally {
+            IPUtils.disabledIpPrivateSubnet(false);
+            server.stop(0);
         }
     }
 
