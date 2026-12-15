@@ -230,7 +230,7 @@ feature/
 })
 ```
 
-Helpers, mappers and types don't accumulate in a component file: helpers go in the feature's `utils/` and types in its `models.ts` (see [TYPESCRIPT_STANDARDS → Where Types Live](./TYPESCRIPT_STANDARDS.md#where-types-live)). Treat this one as a suggestion in review, not a blocker.
+Helpers and mappers don't accumulate in a component file: they go in the feature's `utils/`. In review this is a suggestion, not a blocker. Types are a firm rule with their own place, the feature's `models.ts` (see [TYPESCRIPT_STANDARDS → Where Types Live](./TYPESCRIPT_STANDARDS.md#where-types-live)).
 
 ## Component Architecture Requirements
 
