@@ -235,7 +235,24 @@ public class PushPublisher extends Publisher {
 						ThreadContext.put(ENDPOINT_NAME, ENDPOINT_NAME + "=" + endpoint.getServerName());
 						ThreadContext.put(BUNDLE_ID, BUNDLE_ID + "=" + bundle.getName());
 
-						if (endpoint.hasAuthKey()) {
+						if (endpoint.hasAuthKey() && retriveEndpointKey(endpoint).isEmpty()) {
+							// A value is stored but it holds no key (empty, blank, or a key file that cannot be
+							// used). Fail this attempt with a clear message instead of letting the token
+							// lookup fail; the stored key and the queue are left alone, so the bundle is
+							// retried once a key is saved.
+							if (currentStatusHistory.getNumTries() >= PublisherQueueJob.MAX_NUM_TRIES) {
+								APILocator.getPushedAssetsAPI().deletePushedAssets(this.config.getId(), environment.getId());
+							}
+							detail.setStatus(PublishAuditStatus.Status.FAILED_TO_SENT.getCode());
+							detail.setInfo("The endpoint " + endpoint.getServerName() + " with address "
+									+ endpoint.getAddress() + getFormattedPort(endpoint.getPort())
+									+ " has no usable key; set a key for it to send");
+							Logger.warn(this.getClass(), "Bundle not sent: " + detail.getInfo());
+							PushPublishLogger.log(this.getClass(), "Status Update: Failed to send bundle. " + detail.getInfo());
+							failedEnvironment = true;
+							errorCounter++;
+							failureDetails.add(buildFailureDetail(environment, endpoint, detail, null, null));
+						} else if (endpoint.hasAuthKey()) {
 							PushPublishLogger.log(this.getClass(), "Status Update: Sending Bundle");
 							final String filterKey = bundle.getFilterKey();
 							WebTarget webTarget = client.target(endpoint.toURL() + "/api/bundlePublisher/publish")
