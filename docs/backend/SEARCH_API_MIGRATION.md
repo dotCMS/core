@@ -203,6 +203,8 @@ Things that surprise people:
   `format` printed it (`2024-01`), or in the index's default date format when the query sets none.
   `$bucket.key` and `$bucket.keyAsNumber` are the same date in epoch milliseconds, for when the
   template formats it itself: `$date.format('MMMM yyyy', $date.toDate($bucket.keyAsNumber))`.
+  The same holds for date buckets in Site Search aggregations. A template that read the
+  milliseconds from `keyAsString` should read `keyAsNumber` instead.
 - **A missing name renders nothing.** A `#foreach` over a name that does not exist produces no
   output and no error. When a loop renders empty, check the spelling and the case first.
 
@@ -442,13 +444,18 @@ scores and index names come from the engine that answered.
 | `$estool.raw($q).toString()` parsed as an ES response | Keeps working for the envelope; scores and index names are the engine's own |
 | A JS library that parses ES JSON | Keeps working for the envelope, or build the payload the library needs explicitly, as above |
 
-### REST: `/api/es/raw` and `/api/es/search` — numeric histogram keys
+### REST: `/api/es/raw` and `/api/es/search` — histogram keys
 
 These endpoints write a numeric `histogram` bucket key (`key` and `key_as_string`) without
 decimals when it is a whole number (`"50"`), as before. A fractional key now keeps its decimals
 (`"50.5"`); it used to be truncated, so with a fractional `interval` two buckets came back with the
-same key. Only clients that use a fractional interval see a change. `date_histogram` and `terms`
-keys are unchanged.
+same key. Only clients that use a fractional interval see a change.
+
+A `date_histogram` bucket's `key_as_string` is the date as the query's `format` printed it
+(`"2024-01"`), or in the index's default date format when the query sets none, as Elasticsearch
+wrote it before the neutral search types. For a while it was the date in epoch milliseconds; a
+client that read the milliseconds from `key_as_string` should read `key`, which stays in epoch
+milliseconds. `terms` keys are unchanged.
 
 ---
 
