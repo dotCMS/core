@@ -7,6 +7,13 @@ TypeScript standards for the dotCMS frontend (core-web). These apply to Angular,
 - **Always enable and adhere to strict type checking.** This catches errors early and improves code quality.
 - In `tsconfig`: use `"strict": true` (or equivalent strict flags). Do not disable strict checks to work around type errors; fix the types instead.
 
+## TypeScript 6 transitional flag
+
+`core-web/tsconfig.base.json` sets `"ignoreDeprecations": "6.0"`. This flag is **transitional**: it unblocks APIs that TypeScript 6 deprecated so the existing codebase keeps compiling during the migration.
+
+- **New code must not rely on the deprecated APIs it unblocks.** Write against the current, non-deprecated TypeScript surface.
+- Do NOT remove the flag as part of unrelated work: retiring it is tracked separately.
+
 ## Prefer Type Inference
 
 Allow TypeScript to infer types when they are obvious from the context. This reduces verbosity while keeping type safety.

@@ -26,7 +26,7 @@ Before creating a new component, verify a suitable one does not already exist:
 
 This is the norm, not a suggestion. A new component that duplicates an existing one is a defect, not a feature.
 
-The same applies to everything smaller than a component: helpers, mappings, types, constant sets, directives, store accessors and API clients. Search `libs/` for an existing one before writing it. Reuse it, adapt it, or say in the PR why it doesn't fit. An abstraction with a single consumer is not needed yet. The exception is a set of runtime values (statuses, modes, keys): it is always declared as a shared `as const`, even with one consumer (see [TYPESCRIPT_STANDARDS → One shared set per runtime value set](./TYPESCRIPT_STANDARDS.md#one-shared-set-per-runtime-value-set)).
+The same applies to everything smaller than a component: helpers, mappings, types, constant sets, directives, store accessors and API clients. Search `libs/` for an existing one before writing it. Reuse it, adapt it, or say in the PR why it doesn't fit. An abstraction with a single consumer is not needed yet, except a set of runtime values (see [TYPESCRIPT_STANDARDS → One shared set per runtime value set](./TYPESCRIPT_STANDARDS.md#one-shared-set-per-runtime-value-set)).
 
 ## Angular Best Practices
 - Always use standalone components over `NgModules`
@@ -59,16 +59,8 @@ The same applies to everything smaller than a component: helpers, mappings, type
 - Do NOT use `ngStyle`, use `style` bindings instead: [CSS class and style bindings](https://angular.dev/guide/templates/binding#css-class-and-style-property-bindings)
 - Do NOT use `@HostBinding` and `@HostListener` decorators. Put host bindings inside the `host` object of the `@Component` or `@Directive` decorator instead
 
-## TypeScript Best Practices
-- Use strict type checking
-- Prefer type inference when the type is obvious
-- Avoid the `any` type; use `unknown` when the type is uncertain
-
-### TypeScript 6 transitional flag
-`core-web/tsconfig.base.json` sets `"ignoreDeprecations": "6.0"`. This flag is **transitional**: it unblocks APIs that TypeScript 6 deprecated so the existing codebase keeps compiling during the migration.
-
-- **New code must not rely on the deprecated APIs it unblocks.** Write against the current, non-deprecated TypeScript surface.
-- Do NOT remove the flag as part of unrelated work — retiring it is tracked separately.
+## TypeScript
+TypeScript rules (strict types, inference, `unknown` over `any`, `as const` sets, where types live, `#` private fields, the TypeScript 6 flag) live in [TYPESCRIPT_STANDARDS.md](./TYPESCRIPT_STANDARDS.md). This document does not repeat them.
 
 ## Accessibility Requirements
 - **AXE**: All components must pass AXE accessibility checks
