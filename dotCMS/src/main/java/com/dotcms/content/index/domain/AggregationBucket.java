@@ -117,6 +117,10 @@ public record AggregationBucket(
      * ({@link #withLegacyKeyAsString()}) they are a {@link LegacyAggregations}, which
      * {@code $json.generate} prints under {@code asMap} as Elasticsearch did (#39024).
      *
+     * <p>For Java callers: use {@code subAggregations()} instead. It returns the same tree as a plain
+     * {@code Map} and its signature does not change between releases, while this getter is the view
+     * for templates and its declared type has changed (#39024).</p>
+     *
      * @return the sub-aggregations of this bucket, keyed by name
      */
     public SearchAggregations getAggregations() {

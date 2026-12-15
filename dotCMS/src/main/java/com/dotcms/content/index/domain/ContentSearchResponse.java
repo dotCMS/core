@@ -161,6 +161,10 @@ public record ContentSearchResponse(
      * {@code $json.generate} prints under {@code asMap} as Elasticsearch did; otherwise they are an
      * {@link AggregationMap}, printed by name (#39024).</p>
      *
+     * <p>For Java callers: use {@code aggregationTree()} instead. It returns the same tree as a plain
+     * {@code Map} and its signature does not change between releases, while this getter is the view
+     * for templates and its declared type has changed (#39024).</p>
+     *
      * @return the aggregations of this response, keyed by name
      */
     public SearchAggregations getAggregations() {

@@ -88,6 +88,10 @@ public class ContentSearchResults<T> implements List<T>, Serializable {
      * printed under {@code asMap} by {@code $json.generate}, on the results of
      * {@link #withLegacyBucketKeys()} (#39024).</p>
      *
+     * <p>For Java callers: use {@code getResponse().aggregationTree()} instead. It returns the same tree as a plain
+     * {@code Map} and its signature does not change between releases, while this getter is the view
+     * for templates and its declared type has changed (#39024).</p>
+     *
      * @return the aggregations of these results, keyed by name
      */
     public SearchAggregations getAggregations() {

@@ -1,6 +1,7 @@
 package com.dotcms.content.index.domain;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
@@ -79,6 +80,39 @@ public final class LegacyAggregations implements SearchAggregations {
     @JsonIgnore
     public List<Aggregation> getAsList() {
         return asList();
+    }
+
+    /**
+     * The aggregations without their names, for templates that call {@code $aggs.values()}. Kept from
+     * {@link AggregationMap}, which the compatibility path returned before (#38969); not a bean
+     * getter, so {@code $json.generate} does not print it.
+     *
+     * @return the aggregations in order
+     */
+    public Collection<Aggregation> values() {
+        return aggregations.values();
+    }
+
+    /**
+     * The aggregations with their names, for templates that walk {@code $aggs.entrySet()}. Kept from
+     * {@link AggregationMap}, which the compatibility path returned before (#38969); not a bean
+     * getter, so {@code $json.generate} does not print it.
+     *
+     * @return the name-to-aggregation entries in order
+     */
+    public Set<Map.Entry<String, Aggregation>> entrySet() {
+        return aggregations.entrySet();
+    }
+
+    /**
+     * Whether an aggregation with this name was returned, for {@code $aggs.containsKey("name")}. Kept
+     * from {@link AggregationMap}, which the compatibility path returned before (#38969).
+     *
+     * @param name the aggregation name
+     * @return {@code true} when the search returned it
+     */
+    public boolean containsKey(final Object name) {
+        return aggregations.containsKey(name);
     }
 
     /**

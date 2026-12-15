@@ -261,7 +261,7 @@ Accessors on `ContentSearchResponse`, in both dialects:
 | `$raw.hits.totalHits.value` | `hits().getTotalHits().value()` | Total number of matching documents |
 | `$raw.scrollId` | `scrollId()` | Scroll ID for paginated requests, or `null` |
 | `$raw.tookInMillis` | `tookMillis()` | Query execution time in milliseconds |
-| `$raw.aggregations` | `getAggregations()` | `Map<String, Aggregation>` — the **full** aggregation tree |
+| `$raw.aggregations` | `aggregationTree()` | `Map<String, Aggregation>` — the **full** aggregation tree |
 | — | `aggregations()` | `Map<String, List<AggregationBucket>>` — first-level **terms only**; nested aggregations and `top_hits` are dropped |
 
 On each `SearchHit`: `$hit.id`, `$hit.index`, `$hit.score`, `$hit.sourceAsMap`,
@@ -272,6 +272,21 @@ On each `SearchHit`: `$hit.id`, `$hit.index`, `$hit.score`, `$hit.sourceAsMap`,
 > `top_hits`. From VTL, `$raw.aggregations` resolves to `getAggregations()` and returns the
 > whole tree; each value exposes `.buckets`, and each bucket exposes `.key`,
 > `.keyAsString`, `.keyAsNumber`, `.docCount` and its own nested `.aggregations`.
+
+> **From Java, read the tree with `aggregationTree()`, not `getAggregations()`.**
+> `getAggregations()` is the view templates get: its declared type changed in 26.12.11
+> (`AggregationMap`) and again for issue #39024 (`SearchAggregations`), so a plugin compiled
+> against one release fails with `NoSuchMethodError` on another. The record accessors have kept
+> their signature since the neutral types were introduced:
+>
+> | Instead of | Use |
+> |------------|-----|
+> | `response.getAggregations()` | `response.aggregationTree()` |
+> | `results.getAggregations()` | `results.getResponse().aggregationTree()` |
+> | `bucket.getAggregations()` | `bucket.subAggregations()` |
+>
+> Declaring the variable as `SearchAggregations`, or calling `getAggregations().asMap()`, still
+> compiles against the current release but keeps the binary dependency on `getAggregations()`.
 
 > **Aggregation names come back lowercased.** Both `search` and `raw` fold the whole query
 > to lower case before running it (`StringUtils.lowercaseStringExceptMatchingTokens`, the

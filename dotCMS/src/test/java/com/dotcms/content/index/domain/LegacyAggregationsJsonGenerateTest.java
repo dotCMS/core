@@ -125,7 +125,7 @@ public class LegacyAggregationsJsonGenerateTest {
      *          must keep working once they stop being a map.
      * Given Scenario: the legacy view of a response.
      * ExpectedResult: {@code .<name>}, {@code .get("<name>")}, {@code .asMap.<name>},
-     *          {@code .asMap()}, {@code .asList()}, {@code .asList} and {@code #foreach} over the aggregations all
+     *          {@code .asMap()}, {@code .asList()}, {@code .asList}, {@code .values()}, {@code .entrySet()}, {@code .containsKey()} and {@code #foreach} over the aggregations all
      *          resolve.
      */
     @Test
@@ -137,9 +137,13 @@ public class LegacyAggregationsJsonGenerateTest {
                         + "|$r.aggregations.asMap().size()"
                         + "|$r.aggregations.asList().size()"
                         + "|$r.aggregations.asList.size()"
+                        + "|$r.aggregations.values().size()"
+                        + "|$r.aggregations.containsKey('by_len')"
+                        + "|#foreach($e in $r.aggregations.entrySet())$e.key=$e.value.name;#end"
                         + "|#foreach($a in $r.aggregations)$a.name,#end",
                 Map.of("r", NeutralSearchFixtures.fullResponse().withLegacyBucketKeys()));
 
-        assertEquals("content_types|by_len|avg_price|4|4|4|content_types,by_len,avg_price,authors,", out);
+        assertEquals("content_types|by_len|avg_price|4|4|4|4|true|"
+                + "content_types=content_types;by_len=by_len;avg_price=avg_price;authors=authors;|content_types,by_len,avg_price,authors,", out);
     }
 }
