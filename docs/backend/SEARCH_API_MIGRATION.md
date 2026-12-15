@@ -139,6 +139,103 @@ types in this release.
 > from VTL; the bean aliases are. Every VTL snippet below is written the way it must
 > appear in a template.
 
+<a id="estool-writing-a-new-template"></a>
+
+### Writing a new template
+
+`$estool` has two calls. Pick by what the template shows:
+
+| You need | Call | What comes back |
+|----------|------|-----------------|
+| Content to render: titles, URLs, images, any field | `$estool.search($query)` | A list of content maps (the same objects `$dotcontent` returns), plus the index response in `.response` |
+| Only counts, aggregations or identifiers | `$estool.raw($query)` | The index response alone; no content is loaded from the database |
+
+A list of content with `search`:
+
+```velocity
+#set($query = '{
+  "query": { "query_string": { "query": "+contentType:Blog +live:true" } },
+  "sort":  [ { "blog.postingDate": "desc" } ],
+  "size": 10, "from": 0
+}')
+#set($results = $estool.search($query))
+Showing $results.size() of $results.response.hits.totalHits.value
+#foreach($post in $results)
+  <a href="$post.urlMap">$post.title</a> ($post.postingDate)
+#end
+```
+
+Each item is a content map: `$post.title`, `$post.urlMap`, an image field's `$post.image.shortyUrl`,
+and so on. `size` and `from` page the results; `totalHits` is the number that matched.
+
+Aggregations, with a nested one, using `raw`:
+
+```velocity
+#set($query = '{
+  "query": { "query_string": { "query": "+live:true" } },
+  "size": 0,
+  "aggs": {
+    "by_type": {
+      "terms": { "field": "contenttype_dotraw", "size": 10 },
+      "aggs": { "by_month": { "date_histogram": { "field": "moddate", "calendar_interval": "month", "min_doc_count": 1 } } }
+    }
+  }
+}')
+#set($r = $estool.raw($query))
+#foreach($type in $r.aggregations.by_type.buckets)
+  $type.key: $type.docCount
+  #foreach($month in $type.aggregations.by_month.buckets)
+    $date.format('yyyy-MM', $date.toDate($month.keyAsNumber)): $month.docCount
+  #end
+#end
+```
+
+Things that surprise people:
+
+- **A `raw` hit carries no fields.** `$hit.sourceAsMap` holds only `identifier` and `inode`. To show
+  a field, use `search`, or load the content: `$dotcontent.find($hit.sourceAsMap.identifier).title`.
+- **The query is lowercased before it runs.** Name aggregations in lower case (`by_type`, not
+  `byType`): an aggregation declared `byType` comes back as `bytype`, and `$r.aggregations.byType`
+  is empty. The same applies to any text in the query, including a `date_histogram` `format`:
+  `"yyyy-MM"` runs as `"yyyy-mm"` (minutes, not months).
+- **Format dates in the template.** On a `date_histogram` bucket, `$bucket.key` and
+  `$bucket.keyAsString` are the date in epoch milliseconds. Format them with the `$date` tool, as
+  in the example above, rather than with the query's `format`.
+- **A missing name renders nothing.** A `#foreach` over a name that does not exist produces no
+  output and no error. When a loop renders empty, check the spelling and the case first.
+
+<a id="estool-moving-from-essearch"></a>
+
+### Moving from `esSearch` to `search`
+
+`$estool.esSearch` / `$estool.esRaw` are deprecated. Their replacements are `search` and `raw`,
+in that pairing. Most templates move by changing the call name alone. These do not:
+
+| Template reads | With `esSearch` / `esRaw` | With `search` / `raw` | Change it to |
+|----------------|---------------------------|-----------------------|--------------|
+| `$json.generate($r.response).aggregations.get("asMap").<name>` | The aggregation | Nothing: the loop renders empty | `$json.generate($r.response).aggregations.<name>` |
+| `$bucket.aggregations.get("asMap").<name>` inside `$json.generate` output | The sub-aggregation | Nothing | `$bucket.aggregations.<name>` |
+| `$bucket.keyAsString` of a `date_histogram` | The date, formatted by the query's `format` | Epoch milliseconds | `$date.format('<pattern>', $date.toDate($bucket.keyAsNumber))` |
+| Items of `esSearch`: `$c.getStringProperty("title")`, other contentlet methods | The stored value | Nothing: items are content maps | `$c.title` |
+| Items of `esSearch`: a binary, image, file or relationship field (`$c.image`) | The stored value | The resolved object | Read what the template needs from it, for example `$c.image.shortyUrl` or `$c.image.name` |
+
+For example, a sitemap built from an aggregation:
+
+```velocity
+## esSearch
+#set($r = $estool.esSearch($query))
+#foreach($f in $json.generate($r.response).aggregations.get("asMap").by_folder.buckets)
+## search
+#set($r = $estool.search($query))
+#foreach($f in $json.generate($r.response).aggregations.by_folder.buckets)
+```
+
+Reading the response without `$json.generate` (`$r.response.aggregations.by_folder.buckets`,
+`$r.response.hits.totalHits`, `$hit.sourceAsMap`, `$bucket.keyAsString` on a terms aggregation)
+works the same with both calls.
+
+The subsections below are the reference for what changed in each call.
+
 ### `$estool.search(query)`
 
 | | Before | After |
