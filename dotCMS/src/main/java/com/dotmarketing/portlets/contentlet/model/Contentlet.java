@@ -377,7 +377,7 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
 
     	    return title;
 		} catch (Exception e) {
-			Logger.debug(this,"Unable to get title for contentlet, id: " + getIdentifier(), e);
+			Logger.debug(this,e, () -> "Unable to get title for contentlet, id: " + getIdentifier());
 			return  "";
 		}
 	}
@@ -1228,17 +1228,27 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
     }
 
 	/**
+	 * Returns the file stored in a binary field. When the field holds no file, a file that no
+	 * longer exists, or a value that is not a file, the first file in the field's folder under
+	 * the assets root is returned instead. The content's values are only read, never changed, so
+	 * the field keeps whatever it held. A name containing a path separator or {@code ..} is not
+	 * a field variable, so it returns {@code null} without reading the field or the assets folder.
 	 *
-	 * @param velocityVarName
-	 * @return
-	 * @throws IOException
+	 * @param velocityVarName the binary field's variable name
+	 * @return the file, or {@code null} if the field has none
+	 * @throws IOException if the assets folder cannot be read
 	 */
 	public java.io.File getBinary(String velocityVarName)throws IOException {
+		if (velocityVarName == null || velocityVarName.contains("/") || velocityVarName.contains("\\")
+				|| velocityVarName.contains("..")) {
+			return null;
+		}
 		final Object rawValue = map.get(velocityVarName);
-		File f = (rawValue instanceof File) ? (File) rawValue : null;
+		// Checkin treats a null result as a removed file, so a value that is not a file still gets
+		// the stored file back
+		File f = rawValue instanceof File ? (File) rawValue : null;
 		if((f==null || !f.exists()) ){
 			f=null;
-			map.remove(velocityVarName);
             if ( map.get( INODE_KEY ) != null && InodeUtils.isSet( (String) map.get( INODE_KEY ) ) ) {
                 String inode = (String) map.get(INODE_KEY);
 	        	try{
@@ -1255,7 +1265,6 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
 	                    	java.io.File[] files = binaryFileFolder.listFiles(new BinaryFileFilter());
 		                    if(null != files && files.length > 0){
 		                    	f = files[0];
-		                    	map.put(velocityVarName, f);
 		                    }
 		                } 
 	            }catch(Exception e){

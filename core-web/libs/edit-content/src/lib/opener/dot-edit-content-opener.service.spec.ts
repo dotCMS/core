@@ -907,6 +907,21 @@ describe('DotEditContentOpenerService', () => {
             expect(input<DotEditContentRequest>(second, 'request')).toEqual(event.request);
         });
 
+        it('opens the stacked panel with the editor choice the event names, without a lookup', async () => {
+            spectator.service.open(EDIT_REQUEST, { injector });
+            const { config: first } = await lastOpen();
+            resolveEditor.mockClear();
+
+            first.outputs?.['openContent']({
+                request: { mode: 'edit', inode: 'rel-1', contentType: 'Banner', title: 'Related' },
+                resolved: { editor: 'legacy', contentType: LEGACY_TYPE }
+            } as never);
+            const { component } = await lastOpen();
+
+            expect(resolveEditor).not.toHaveBeenCalled();
+            expect(component).toBe(LegacyEditorStub);
+        });
+
         /**
          * #38303 (US6) — stacking appends: the outlet keeps the panel underneath as it was, and
          * closing the one on top leaves it open. The fake outlet records the panels on screen.

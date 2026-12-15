@@ -784,11 +784,11 @@ public class OSGIUtil {
         if (ResourceCollectorUtil.isFragmentJar(bundle)) { // now we delete the bundle if it is a fragment since we already have the exported packages covered
 
             Files.delete(bundle.toPath());
-            Logger.debug(this, "Deleted the fragment bundle: " + bundle);
+            Logger.debug(this, () -> "Deleted the fragment bundle: " + bundle);
             return;
         }
 
-        Logger.debug(this, "Moving the bundle: " + bundle + " to " + deployDirectory);
+        Logger.debug(this, () -> "Moving the bundle: " + bundle + " to " + deployDirectory);
 
         move(pathnames, deployDirectory, bundle, bundleDestination);
     }
@@ -804,7 +804,7 @@ public class OSGIUtil {
                     .push(SystemEventType.OSGI_BUNDLES_LOADED, new Payload(pathnames)))
                     .onFailure(e -> Logger.error(OSGIUtil.this, e.getMessage()));
 
-            Logger.debug(this, "Moved the bundle: " + bundle + " to " + deployDirectory);
+            Logger.debug(this, () -> "Moved the bundle: " + bundle + " to " + deployDirectory);
         } else {
             final String errorMsg = "Could not move the bundle: " + bundle + " to " + deployDirectory;
             Logger.error(this, errorMsg);

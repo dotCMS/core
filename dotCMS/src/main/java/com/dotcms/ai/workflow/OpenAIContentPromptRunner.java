@@ -174,7 +174,7 @@ public class OpenAIContentPromptRunner implements Runnable {
 
             if (overwriteField || UtilMethods.isEmpty(contentlet.getStringProperty(fieldVar))) {
 
-                Logger.debug(this.getClass(), "setting field: " + fieldVar + " to " + value);
+                Logger.debug(this.getClass(), () -> "setting field: " + fieldVar + " to " + value);
                 final String cleanValue = cleanHTML(value);
                 contentlet.setProperty(fieldVar, cleanValue);
             }
@@ -212,7 +212,7 @@ public class OpenAIContentPromptRunner implements Runnable {
         final JSONObject json = new JSONObject();
         json.put("messages", messages);
         json.put("stream", false);
-        Logger.debug(this.getClass(), "Open AI Request:\n" + json.toString(2));
+        Logger.debug(this.getClass(), () -> "Open AI Request:\n" + json.toString(2));
 
         return json;
     }

@@ -1029,7 +1029,7 @@ describe('Utils Functions', () => {
                 const state = getStoredUIState();
                 expect(state).toEqual({
                     view: 'form',
-                    activeTab: 0,
+                    lastTab: null,
                     isSidebarOpen: true,
                     activeSidebarTab: 0,
                     isBetaMessageVisible: true,
@@ -1039,7 +1039,7 @@ describe('Utils Functions', () => {
 
             it('should return stored state from sessionStorage merged with defaults', () => {
                 const mockState = {
-                    activeTab: 2,
+                    lastTab: { identifier: 'first-blog', title: 'SEO', index: 1 },
                     isSidebarOpen: false,
                     activeSidebarTab: 1,
                     isBetaMessageVisible: true
@@ -1054,13 +1054,40 @@ describe('Utils Functions', () => {
                 });
             });
 
+            // #38858 defect 6: sessionStorage written before the fix holds one `activeTab` for
+            // every contentlet. It is dropped, so no contentlet reopens on it.
+            it('should drop the old shared activeTab saved before the remembered tab', () => {
+                sessionStorage.setItem(
+                    UI_STORAGE_KEY,
+                    JSON.stringify({ activeTab: 3, isSidebarOpen: false })
+                );
+
+                const state = getStoredUIState();
+
+                expect(state).not.toHaveProperty('activeTab');
+                expect(state.lastTab).toBe(null);
+                expect(state.isSidebarOpen).toBe(false);
+            });
+
+            it.each([
+                ['a string', 'SEO'],
+                ['an object without an identifier', { title: 'SEO', index: 1 }],
+                ['a negative index', { identifier: 'first-blog', title: 'SEO', index: -1 }],
+                ['a non-numeric index', { identifier: 'first-blog', title: 'SEO', index: '1' }],
+                ['a missing title', { identifier: 'first-blog', index: 1 }]
+            ])('should forget a malformed lastTab (%s)', (_label, lastTab) => {
+                sessionStorage.setItem(UI_STORAGE_KEY, JSON.stringify({ lastTab }));
+
+                expect(getStoredUIState().lastTab).toBe(null);
+            });
+
             it('should return default state and warn when sessionStorage has invalid JSON', () => {
                 sessionStorage.setItem(UI_STORAGE_KEY, 'invalid-json');
 
                 const state = getStoredUIState();
                 expect(state).toEqual({
                     view: 'form',
-                    activeTab: 0,
+                    lastTab: null,
                     isSidebarOpen: true,
                     activeSidebarTab: 0,
                     isBetaMessageVisible: true,
@@ -1086,7 +1113,7 @@ describe('Utils Functions', () => {
                 const state = getStoredUIState();
                 expect(state).toEqual({
                     view: 'form',
-                    activeTab: 0,
+                    lastTab: null,
                     isSidebarOpen: true,
                     activeSidebarTab: 0,
                     isBetaMessageVisible: true,

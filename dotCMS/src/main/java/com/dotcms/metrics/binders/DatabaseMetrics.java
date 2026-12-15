@@ -146,7 +146,7 @@ public class DatabaseMetrics implements MeterBinder {
                         }
                     }
                 } catch (Exception e) {
-                    Logger.debug(this, "Pattern " + pattern + " failed: " + e.getMessage());
+                    Logger.debug(this, () -> "Pattern " + pattern + " failed: " + e.getMessage());
                 }
             }
             
@@ -171,7 +171,7 @@ public class DatabaseMetrics implements MeterBinder {
                         }
                     }
                 } catch (Exception e) {
-                    Logger.debug(this, "Pattern " + pattern + " failed: " + e.getMessage());
+                    Logger.debug(this, () -> "Pattern " + pattern + " failed: " + e.getMessage());
                 }
             }
             
@@ -185,7 +185,7 @@ public class DatabaseMetrics implements MeterBinder {
                     Logger.debug(this, () -> "  MBean: " + mbean.toString() + " [type=" + type + ", pool=" + pool + "]");
                 }
             } catch (Exception e) {
-                Logger.debug(this, "Error listing all HikariCP MBeans: " + e.getMessage());
+                Logger.debug(this, () -> "Error listing all HikariCP MBeans: " + e.getMessage());
             }
             
             // Register Pool metrics if found
@@ -242,7 +242,7 @@ public class DatabaseMetrics implements MeterBinder {
                 Logger.info(this, "Registered HikariCP configuration metrics for " + configMBeans.size() + " pool(s)");
             }
         } catch (Exception e) {
-            Logger.debug(this, "Failed to register HikariCP config metrics: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to register HikariCP config metrics: " + e.getMessage());
         }
     }
     
@@ -367,11 +367,11 @@ public class DatabaseMetrics implements MeterBinder {
             if (mBeanServer.isRegistered(poolConfigMBean)) {
                 return poolConfigMBean;
             } else {
-                Logger.debug(this, "PoolConfig MBean not found: " + poolConfigName);
+                Logger.debug(this, () -> "PoolConfig MBean not found: " + poolConfigName);
                 return null;
             }
         } catch (Exception e) {
-            Logger.debug(this, "Error finding PoolConfig MBean: " + e.getMessage());
+            Logger.debug(this, () -> "Error finding PoolConfig MBean: " + e.getMessage());
             return null;
         }
     }
@@ -384,7 +384,7 @@ public class DatabaseMetrics implements MeterBinder {
             var result = healthCheck.check();
             return result.status() == HealthStatus.UP ? 1.0 : 0.0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get database health status: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get database health status: " + e.getMessage());
             return 0.0;
         }
     }
@@ -396,7 +396,7 @@ public class DatabaseMetrics implements MeterBinder {
         try {
             return poolProxy != null ? poolProxy.getActiveConnections() : 0.0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get active connections: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get active connections: " + e.getMessage());
             return 0.0;
         }
     }
@@ -408,7 +408,7 @@ public class DatabaseMetrics implements MeterBinder {
         try {
             return poolProxy != null ? poolProxy.getIdleConnections() : 0.0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get idle connections: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get idle connections: " + e.getMessage());
             return 0.0;
         }
     }
@@ -420,7 +420,7 @@ public class DatabaseMetrics implements MeterBinder {
         try {
             return poolProxy != null ? poolProxy.getTotalConnections() : 0.0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get total connections: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get total connections: " + e.getMessage());
             return 0.0;
         }
     }
@@ -432,7 +432,7 @@ public class DatabaseMetrics implements MeterBinder {
         try {
             return poolProxy != null ? poolProxy.getThreadsAwaitingConnection() : 0.0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get threads awaiting connection: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get threads awaiting connection: " + e.getMessage());
             return 0.0;
         }
     }
@@ -453,7 +453,7 @@ public class DatabaseMetrics implements MeterBinder {
             }
             return 0.0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get HikariCP attribute " + attributeName + ": " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get HikariCP attribute " + attributeName + ": " + e.getMessage());
             return 0.0;
         }
     }

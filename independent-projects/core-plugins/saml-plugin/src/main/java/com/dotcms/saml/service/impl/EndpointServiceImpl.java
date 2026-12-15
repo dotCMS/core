@@ -5,7 +5,7 @@ import com.dotcms.saml.SamlConfigurationService;
 import com.dotcms.saml.SamlName;
 import com.dotcms.saml.service.internal.EndpointService;
 import com.dotcms.saml.service.external.SamlConstants;
-import com.dotmarketing.util.Config;
+import com.dotcms.saml.utils.IdpConfigIdentifier;
 import org.apache.commons.lang.StringUtils;
 
 /**
@@ -16,9 +16,6 @@ import org.apache.commons.lang.StringUtils;
  * @author jsanca
  */
 public class EndpointServiceImpl implements EndpointService {
-
-	private static final String DOTCMS_SAML_USE_IDP_CONFIG_ID = "dotcms.saml.use.idp.config.id";
-	private static final String IDP_CONFIG_IDENTIFIER = "idp.config.identifier";
 
 	private final SamlConfigurationService samlConfigurationService;
 
@@ -131,18 +128,17 @@ public class EndpointServiceImpl implements EndpointService {
 		return spHostName;
 	}
 
-	/*
-	 * Utility to get the IDP config ID. If the config flag `dotcms.saml.use.idp.config.id`
-	 * is set, use the IDP config identifier set in the IDP property `idp.config.identifier`.
-	 * Otherwise, use the IDP config ID that is set to the host id.
+	/**
+	 * Returns the id at the end of the assertion consumer and logout URLs: the IdP property
+	 * `idp.config.identifier` when the flag `dotcms.saml.use.idp.config.id` is on and the property is set,
+	 * otherwise the host id. The request-binding cookie is named with the same id ({@link IdpConfigIdentifier}).
+	 *
+	 * @param identityProviderConfiguration {@link IdentityProviderConfiguration}
+	 * @return String
 	 */
 	private String getIDPConfigId(final IdentityProviderConfiguration identityProviderConfiguration) {
-		if (Config.getBooleanProperty(DOTCMS_SAML_USE_IDP_CONFIG_ID, false)) {
-			if (identityProviderConfiguration.containsOptionalProperty(IDP_CONFIG_IDENTIFIER)) {
-				return (String) identityProviderConfiguration.getOptionalProperty(IDP_CONFIG_IDENTIFIER);
-			}
-		}
-		return identityProviderConfiguration.getId();
+
+		return IdpConfigIdentifier.of(identityProviderConfiguration);
 	}
 
 }

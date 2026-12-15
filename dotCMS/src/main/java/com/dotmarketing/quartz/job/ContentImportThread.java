@@ -115,7 +115,7 @@ public class ContentImportThread implements Job{
 	@SuppressWarnings("deprecation")
 	@CloseDBIfOpened
 	public void execute(JobExecutionContext context) throws JobExecutionException {
-		Logger.debug(this, "Running ContentImportThread - " + new Date());
+		Logger.debug(this, () -> "Running ContentImportThread - " + new Date());
 
 		try {
 			String structureName = (String)context.getMergedJobDataMap().get("structure");
@@ -156,7 +156,7 @@ public class ContentImportThread implements Job{
 						/**
 						 * Get only the csv files in the directory
 						 */
-						Logger.debug(this, "Reading File:"+filename);
+						Logger.debug(this, () -> "Reading File:"+filename);
 						if(filename.endsWith(fileExtension)){
 
 							if(!path.endsWith(java.io.File.separator)){

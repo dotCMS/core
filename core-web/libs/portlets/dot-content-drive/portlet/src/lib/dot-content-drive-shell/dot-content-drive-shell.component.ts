@@ -106,6 +106,7 @@ import { DotFolderListViewContextMenuComponent } from '../components/dot-folder-
 import {
     ACTION_CENTER_DIALOG_CONTENT_STYLE,
     ACTION_CENTER_DIALOG_CLASS,
+    CONTENT_TYPE_SELECTOR_DIALOG_CLASS,
     IMPORT_DIALOG_CLASS,
     CONTENT_DRIVE_EDIT_CODE_PARAM,
     CONTENT_DRIVE_URL_PARAM,
@@ -136,6 +137,7 @@ import {
     DOT_CONTENT_DRIVE_VIEW_TYPE
 } from '../shared/models';
 import {
+    DotContentDriveExportStateService,
     DotContentDriveNavigationService,
     provideContentDriveNavigationOverride
 } from '../shared/services';
@@ -244,6 +246,8 @@ type DotFolderUserAccess = { canEdit: boolean; canEditPermissions: boolean };
 })
 export class DotContentDriveShellComponent implements OnDestroy {
     readonly #store = inject(DotContentDriveStore);
+    /** Whether an export is running (#37900), reported in the same status toast as a run. */
+    readonly #exportState = inject(DotContentDriveExportStateService);
 
     readonly #route = inject(ActivatedRoute);
 
@@ -595,10 +599,9 @@ export class DotContentDriveShellComponent implements OnDestroy {
      */
     readonly $dialogContentClass = computed(() => {
         switch (this.$activeDialog()?.type) {
+            // These size themselves through `$dialogRootClass` / `$dialogContentStyle` and pad
+            // their own scrolling body and pinned footer.
             case DIALOG_TYPE.CONTENT_TYPE_SELECTOR:
-                return 'w-152 max-w-[92vw] px-0! pt-0 pb-4';
-            // Action Center sizes itself through `$dialogStyle` / `$dialogContentStyle` instead,
-            // and Import pads its own scrolling body and pinned footer.
             case DIALOG_TYPE.ACTION_CENTER:
             case DIALOG_TYPE.IMPORT:
                 return '';
@@ -616,6 +619,8 @@ export class DotContentDriveShellComponent implements OnDestroy {
                 return ACTION_CENTER_DIALOG_CLASS;
             case DIALOG_TYPE.IMPORT:
                 return IMPORT_DIALOG_CLASS;
+            case DIALOG_TYPE.CONTENT_TYPE_SELECTOR:
+                return CONTENT_TYPE_SELECTOR_DIALOG_CLASS;
             default:
                 return '';
         }
@@ -627,8 +632,11 @@ export class DotContentDriveShellComponent implements OnDestroy {
     readonly $dialogContentStyle = computed(() => {
         const type = this.$activeDialog()?.type;
 
-        // Import shares the layout: one scrolling body with its buttons pinned below.
-        return type === DIALOG_TYPE.ACTION_CENTER || type === DIALOG_TYPE.IMPORT
+        // Import and the content type selector share the layout: one scrolling body with its
+        // buttons pinned below.
+        return type === DIALOG_TYPE.ACTION_CENTER ||
+            type === DIALOG_TYPE.IMPORT ||
+            type === DIALOG_TYPE.CONTENT_TYPE_SELECTOR
             ? ACTION_CENTER_DIALOG_CONTENT_STYLE
             : undefined;
     });
@@ -891,6 +899,19 @@ export class DotContentDriveShellComponent implements OnDestroy {
      * and holding the route would contradict the message that just said so.
      */
     canLeaveRoute(): boolean {
+        // An export's file comes back in its own response, and leaving would lose the toasts that
+        // report its result, an error included (#37900)
+        if (this.#exportState.$exporting()) {
+            this.#messageService.add({
+                severity: 'warn',
+                summary: this.#dotMessageService.get('content-drive.export.button'),
+                detail: this.#dotMessageService.get('content-drive.export.leave-in-progress'),
+                life: WARNING_MESSAGE_LIFE
+            });
+
+            return false;
+        }
+
         if (!this.#uploadsInFlight()) {
             return true;
         }
@@ -906,7 +927,8 @@ export class DotContentDriveShellComponent implements OnDestroy {
     }
 
     /**
-     * Asks before the page is unloaded while a batch still has bytes in flight.
+     * Asks before the page is unloaded while a batch still has bytes in flight, or while an
+     * export is being built.
      *
      * The one moment the interface can intervene. Until the handle comes back there is no run: if
      * the page goes, the request dies with it, nothing is recorded and nobody is notified, so there
@@ -918,7 +940,8 @@ export class DotContentDriveShellComponent implements OnDestroy {
      * the legacy assignment is what older ones read.
      */
     protected onBeforeUnload(event: BeforeUnloadEvent): void {
-        if (!this.#uploadsInFlight()) {
+        // An export is a single request whose response is the file: a reload loses it (#37900)
+        if (!this.#uploadsInFlight() && !this.#exportState.$exporting()) {
             return;
         }
 
@@ -1040,7 +1063,7 @@ export class DotContentDriveShellComponent implements OnDestroy {
     #shownRunLabel: string | undefined;
 
     /**
-     * Mirrors the run in flight into the status toast.
+     * Mirrors the run in flight, or an export being built, into the status toast.
      *
      * The toolbar used to draw this itself, at the end of the filter row. It moved because the row
      * is where the user works — filter chips come and go beside it — and a status that appears and
@@ -1056,8 +1079,13 @@ export class DotContentDriveShellComponent implements OnDestroy {
      * the app's HTTP backend does not report upload progress either.
      */
     readonly runToastSync = effect(() => {
-        const running = this.$hasRunInFlight();
-        const label = this.$actionExecutionLabel();
+        const exporting = this.#exportState.$exporting();
+        const running = this.$hasRunInFlight() || exporting;
+        // A run names itself; an export, which builds its whole file before the download starts,
+        // is reported only when no run is saying anything (#37900).
+        const label =
+            this.$actionExecutionLabel() ||
+            (exporting ? this.#dotMessageService.get('content-drive.export.toast.running') : '');
 
         untracked(() => {
             if (!running) {

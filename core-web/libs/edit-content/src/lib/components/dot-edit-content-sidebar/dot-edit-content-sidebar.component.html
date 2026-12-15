@@ -215,10 +215,9 @@
                             data-testId="information" />
                     </dot-edit-content-sidebar-section>
 
-                    <!-- The Workflow section shows while it loads or once a scheme is current; without
-                         it, Locales is the last section and drops the bottom border instead. -->
-                    @let showWorkflowSection =
-                        $store.isLoadingWorkflow() || !!$store.currentSchemeId();
+                    <!-- The Workflow section shows once a scheme is current; without it, Locales is
+                         the last section and drops the bottom border instead. -->
+                    @let showWorkflowSection = !!$store.currentSchemeId();
                     <dot-edit-content-sidebar-section
                         key="actions.locales"
                         [title]="'edit.content.sidebar.locales' | dm"
@@ -250,7 +249,6 @@
                                 [resetWorkflowAction]="$store.getResetWorkflowAction()"
                                 (onResetWorkflow)="fireResetWorkflowAction($event)"
                                 [workflow]="$workflow()"
-                                [isLoading]="$store.isLoadingWorkflow()"
                                 data-testId="workflow" />
                         </dot-edit-content-sidebar-section>
                     }

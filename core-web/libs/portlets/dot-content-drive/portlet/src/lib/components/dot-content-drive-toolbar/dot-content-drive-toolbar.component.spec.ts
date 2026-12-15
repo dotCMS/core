@@ -5,7 +5,7 @@ import {
     createComponentFactory,
     mockProvider
 } from '@openng/spectator/vitest';
-import { of } from 'rxjs';
+import { EMPTY, of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
@@ -18,13 +18,20 @@ import { Tooltip } from 'primeng/tooltip';
 import {
     DotCategoriesService,
     DotContentTypeService,
+    DotContentDriveExportService,
     DotContentletService,
     DotHttpErrorManagerService,
     DotLanguagesService,
     DotMessageService,
+    DotPropertiesService,
     DotTagsService
 } from '@dotcms/data-access';
-import { DotCMSContentTypeField, DotContentDriveItem } from '@dotcms/dotcms-models';
+import {
+    DotCMSContentTypeField,
+    DotContentDriveExportResult,
+    DotContentDriveItem,
+    FEATURE_FLAG_NOT_FOUND
+} from '@dotcms/dotcms-models';
 import { DotUVEPaletteListTypes } from '@dotcms/portlets/dot-ema/ui';
 import {
     DOT_FIELD_FILTER_HOST,
@@ -40,14 +47,18 @@ import { createFakeTextField, mockLocales, MockDotMessageService } from '@dotcms
 
 import { DotContentDriveToolbarComponent } from './dot-content-drive-toolbar.component';
 
-import { DIALOG_TYPE } from '../../shared/constants';
+import { DEFAULT_PAGE, DIALOG_TYPE } from '../../shared/constants';
 import { MOCK_BASE_TYPES, MOCK_CONTENT_TYPES, MOCK_ITEMS } from '../../shared/mocks';
 import {
     DotContentDriveActionExecution,
     DotContentDriveFilters,
+    DotContentDriveStatus,
     DotContentDriveViewType
 } from '../../shared/models';
-import { DotContentDriveNavigationService } from '../../shared/services';
+import {
+    DotContentDriveExportStateService,
+    DotContentDriveNavigationService
+} from '../../shared/services';
 import { DotContentDriveStore } from '../../store/dot-content-drive.store';
 import { hasNonDefaultFilters } from '../../utils/functions';
 
@@ -188,7 +199,15 @@ describe('DotContentDriveToolbarComponent', () => {
                 languages: signal(mockLocales),
                 defaultLanguageId: vi.fn().mockReturnValue(1),
                 viewType: viewTypeSignal,
-                setViewType: vi.fn()
+                setViewType: vi.fn(),
+                // Read by the Export button this toolbar renders (#37900): whether the listing has
+                // anything to export, and the request it exports.
+                status: signal(DotContentDriveStatus.LOADED),
+                items: signal<DotContentDriveItem[]>([]),
+                pages: signal([DEFAULT_PAGE]),
+                $request: signal({ assetPath: '//demo.dotcms.com/' }),
+                // Selection mode sends the browsed site's identifier as `siteId`.
+                currentSite: signal({ identifier: 'site-001', hostname: 'demo.dotcms.com' })
             }),
             mockProvider(DotContentTypeService, {
                 getContentTypes: vi.fn().mockReturnValue(of(MOCK_CONTENT_TYPES)),
@@ -202,7 +221,21 @@ describe('DotContentDriveToolbarComponent', () => {
                         }
                     })
                 ),
-                getAllContentTypes: vi.fn().mockReturnValue(of(MOCK_BASE_TYPES))
+                getAllContentTypes: vi.fn().mockReturnValue(of(MOCK_BASE_TYPES)),
+                // The Export button fetches the one filtered type to rule out Forms.
+                getContentType: vi.fn().mockReturnValue(of(MOCK_CONTENT_TYPES[0]))
+            }),
+            mockProvider(DotContentDriveExportService, {
+                export: vi.fn().mockReturnValue(EMPTY)
+            }),
+            // The real flag both Export buttons share, provided per test so an export a test leaves
+            // running cannot disable the next test's buttons.
+            DotContentDriveExportStateService,
+            // That service reads the export selection limit (FR-004a). The testing backend never
+            // answers, and a configuration read that never answers keeps the fixture unstable, so
+            // `whenStable()` would hang: answer it with nothing configured.
+            mockProvider(DotPropertiesService, {
+                getKey: vi.fn().mockReturnValue(of(FEATURE_FLAG_NOT_FOUND))
             }),
             // The shared DotLanguageFilterComponent fetches the language list on init, so without
             // this the toolbar's render reaches for /api/v2/languages and the spec fails on a
@@ -249,6 +282,9 @@ describe('DotContentDriveToolbarComponent', () => {
         messageServiceSpy.clear.mockClear();
         spectator = createComponent();
         store = spectator.inject(DotContentDriveStore, true);
+        // The mock is shared by every test and clearAllMocks keeps a return value a test set, so
+        // reset it here: otherwise a test's never-answering export leaks into the tests after it.
+        spectator.inject(DotContentDriveExportService).export.mockReturnValue(EMPTY);
         spectator.detectChanges();
     });
 
@@ -682,6 +718,158 @@ describe('DotContentDriveToolbarComponent', () => {
             await settleToolbarAnimation(spectator);
 
             expect(spectator.query(byTestId('upload-asset-button'))).toBeTruthy();
+        });
+    });
+
+    describe('Export button (#37900)', () => {
+        it('should sit in the Upload / Add New block when nothing is selected', async () => {
+            await settleToolbarAnimation(spectator);
+
+            // The block is the row Upload and Add New share: the parent of the Upload button and the Add New wrapper.
+            const block = spectator.query(byTestId('upload-asset-button'))?.parentElement;
+            const exportButton = spectator.query(byTestId('export-button'));
+
+            expect(block).toBeTruthy();
+            expect(block?.contains(spectator.query(byTestId('add-new-tooltip')))).toBe(true);
+            expect(exportButton).toBeTruthy();
+            expect(block?.contains(exportButton)).toBe(true);
+            // FR-035: first in the block, right before Upload, as it is in selection mode.
+            expect(block?.firstElementChild).toBe(exportButton);
+            expect(exportButton?.nextElementSibling).toBe(
+                spectator.query(byTestId('upload-asset-button'))
+            );
+        });
+
+        // Selection mode (US2, FR-035): Upload and Add New are hidden while anything is selected,
+        // so the button moves to the selection block, and it is first there as it is in the
+        // creation block: before the workflow actions and the Workflow Center button.
+        it('should be the first element of the selection block, before the workflow actions', async () => {
+            selectedItemsSignal.set([MOCK_ITEMS[0], MOCK_ITEMS[1]]);
+            await settleToolbarAnimation(spectator);
+
+            // The block is the row the workflow actions sit in.
+            const block = spectator.query(byTestId('workflow-actions'))?.parentElement;
+            const actionCenterButton = spectator.query(byTestId('action-center-button'));
+            const exportButtons = spectator.queryAll(byTestId('export-button'));
+            const exportButton = exportButtons[0];
+
+            expect(block).toBeTruthy();
+            expect(actionCenterButton).toBeTruthy();
+            expect(exportButtons).toHaveLength(1);
+            expect(exportButton.parentElement).toBe(block);
+            expect(block?.firstElementChild).toBe(exportButton);
+            expect(exportButton.nextElementSibling).toBe(
+                spectator.query(byTestId('workflow-actions'))
+            );
+            expect(block?.lastElementChild).toBe(actionCenterButton);
+            // The creation block is gone, so the button cannot be sitting in it.
+            expect(spectator.query(byTestId('upload-asset-button'))).toBeNull();
+        });
+
+        it('should stay first in the selection block when the Workflow Center button is not shown', async () => {
+            await settleToolbarAnimation(spectator);
+            // The Workflow Center button shows whenever anything is selected, so the selection
+            // block without it is reached by showing the block over an empty selection. This
+            // catches an Export button placed inside the Workflow Center button's `@if`.
+            spectator.component.$animationState.set({
+                addNewButton: false,
+                workflowActions: true
+            });
+            spectator.detectChanges();
+
+            const workflowActions = spectator.query(byTestId('workflow-actions'));
+            const block = workflowActions?.parentElement;
+            const exportButtons = spectator.queryAll(byTestId('export-button'));
+            const exportButton = exportButtons[0];
+
+            expect(block).toBeTruthy();
+            expect(spectator.query(byTestId('action-center-button'))).toBeNull();
+            expect(exportButtons).toHaveLength(1);
+            expect(exportButton.parentElement).toBe(block);
+            expect(block?.firstElementChild).toBe(exportButton);
+            expect(exportButton.nextElementSibling).toBe(workflowActions);
+        });
+
+        // Changing the selection switches the one Export button between its modes while an export
+        // may still be running; it must not start a second export until the first ends (#37900
+        // T106, FR-036, US1 scenario 10).
+        describe('while an export runs and the selection changes', () => {
+            let answer: Subject<DotContentDriveExportResult>;
+            let exportService: SpyObject<DotContentDriveExportService>;
+
+            /** The native button of the Export button showing now: the toolbar shows one at a time. */
+            const exportButton = () =>
+                spectator
+                    .query(byTestId('content-drive-export-button'))
+                    ?.querySelector('button') as HTMLButtonElement | null;
+
+            /** Settles the toolbar and lets the Export button's content type fetch answer. */
+            const settle = async () => {
+                await settleToolbarAnimation(spectator);
+                await spectator.fixture.whenStable();
+                spectator.detectChanges();
+            };
+
+            /** Checks the Export button showing now knows an export runs: it cannot be clicked. */
+            const expectExportBlocked = () => {
+                expect(exportButton()).toBeTruthy();
+                expect(exportButton()?.disabled).toBe(true);
+            };
+
+            beforeEach(() => {
+                // Filtered to one non-Form type, so the button shows with nothing selected too.
+                filtersSignal.set({ contentType: [MOCK_CONTENT_TYPES[0].variable] });
+                exportService = spectator.inject(DotContentDriveExportService);
+                answer = new Subject<DotContentDriveExportResult>();
+                exportService.export.mockReturnValue(answer);
+            });
+
+            it('should block the button beside the workflow actions when something is selected', async () => {
+                await settle();
+                expect(exportButton()?.disabled).toBe(false);
+                spectator.click(exportButton() as HTMLElement);
+
+                selectedItemsSignal.set([MOCK_ITEMS[0]]);
+                await settle();
+
+                expect(spectator.query(byTestId('workflow-actions'))).toBeTruthy();
+                expectExportBlocked();
+
+                spectator.click(exportButton() as HTMLElement);
+
+                expect(exportService.export).toHaveBeenCalledTimes(1);
+            });
+
+            it('should block the button in the Upload / Add New block when the selection is cleared', async () => {
+                selectedItemsSignal.set([MOCK_ITEMS[0]]);
+                await settle();
+                expect(exportButton()?.disabled).toBe(false);
+                spectator.click(exportButton() as HTMLElement);
+
+                selectedItemsSignal.set([]);
+                await settle();
+
+                expect(spectator.query(byTestId('upload-asset-button'))).toBeTruthy();
+                expectExportBlocked();
+
+                spectator.click(exportButton() as HTMLElement);
+
+                expect(exportService.export).toHaveBeenCalledTimes(1);
+            });
+
+            it('should enable the button again once the export ends', async () => {
+                await settle();
+                spectator.click(exportButton() as HTMLElement);
+                selectedItemsSignal.set([MOCK_ITEMS[0]]);
+                await settle();
+                expectExportBlocked();
+
+                answer.next({ kind: 'empty' });
+                answer.complete();
+                spectator.detectChanges();
+
+                expect(exportButton()?.disabled).toBe(false);
+            });
         });
     });
 

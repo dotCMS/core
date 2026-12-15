@@ -856,7 +856,7 @@ public class BayesianAPIImpl implements BayesianAPI, EventSubscriber<SystemTable
         } catch (final DotDataException e) {
             Logger.debug(
                 this,
-                String.format("Cannot calculate probability with zero interactions for input: %s", input), e);
+                e, () -> String.format("Cannot calculate probability with zero interactions for input: %s", input));
             return Optional.of(NOOP_RESULT);
         }
     }

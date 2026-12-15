@@ -184,7 +184,15 @@ public class WorkflowCacheImpl extends WorkflowCache {
 		return task;
 	 }
 
-	 protected List<WorkflowStep> getSteps(Contentlet contentlet){
+	/**
+	 * Returns the workflow steps cached for the content's identifier and language, without
+	 * querying the database or adding an entry.
+	 *
+	 * @param contentlet the content, identified by its identifier and language
+	 * @return the cached steps, or null when none are cached
+	 */
+	 @Override
+	 public List<WorkflowStep> getSteps(final Contentlet contentlet){
 			
 		 List<WorkflowStep> steps = null;
 			try {

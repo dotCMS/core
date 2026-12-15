@@ -3,7 +3,8 @@ import {
     Component,
     CUSTOM_ELEMENTS_SCHEMA,
     inject,
-    input
+    input,
+    viewChild
 } from '@angular/core';
 import { ControlContainer, ReactiveFormsModule } from '@angular/forms';
 
@@ -17,6 +18,7 @@ import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-ca
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
 import { BaseWrapperField } from '../shared/base-wrapper-field';
+import { loadingOf } from '../shared/field-loading.util';
 
 @Component({
     selector: 'dot-edit-content-relationship-field',
@@ -53,4 +55,8 @@ export class DotEditContentRelationshipFieldComponent extends BaseWrapperField<C
      * @memberof DotEditContentRelationshipFieldComponent
      */
     $contentlet = input.required<DotCMSContentlet>({ alias: 'contentlet' });
+
+    protected readonly $relationshipField = viewChild(DotRelationshipFieldComponent);
+
+    protected override readonly $isLoading = loadingOf(this.$relationshipField);
 }

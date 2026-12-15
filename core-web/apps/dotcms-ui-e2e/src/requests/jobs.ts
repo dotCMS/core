@@ -74,3 +74,32 @@ export async function waitForFolderJobsToSettle(
     // Fails rather than returning quietly, and names what was still running when it gave up.
     expect(await inFlight(), `jobs still in flight for ${folderPath}`).toEqual([]);
 }
+
+/**
+ * Waits until one job has reached a state it does not leave, and answers that state.
+ *
+ * For a test that needs a run to have truly ended before it acts, such as reloading a page so it
+ * finds the run finished rather than still going. Reads the same status endpoint the page uses.
+ *
+ * @param jobId the job's id, as its submission answered it
+ * @param timeoutMs how long the run may take
+ */
+export async function waitForJobToSettle(
+    request: APIRequestContext,
+    jobId: string,
+    timeoutMs = 60000
+): Promise<string> {
+    const state = async (): Promise<string> => {
+        const response = await request.get(`/api/v1/jobs/${jobId}/status`, {
+            headers: authHeaders()
+        });
+
+        return String((await response.json())?.entity?.state);
+    };
+
+    await expect
+        .poll(state, { timeout: timeoutMs, intervals: [250, 500, 1000] })
+        .toMatch(new RegExp(`^(${TERMINAL.join('|')})$`));
+
+    return state();
+}

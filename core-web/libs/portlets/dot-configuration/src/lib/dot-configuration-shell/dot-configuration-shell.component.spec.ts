@@ -50,6 +50,7 @@ interface StoreSignals {
     draft: WritableSignal<DotConfigurationDraft | null>;
     dirty: WritableSignal<boolean>;
     failedSection: WritableSignal<DotConfigurationSection | null>;
+    accessDenied: WritableSignal<boolean>;
 }
 
 describe('DotConfigurationShellComponent', () => {
@@ -60,7 +61,8 @@ describe('DotConfigurationShellComponent', () => {
         status: signal<ComponentStatus>(ComponentStatus.LOADED),
         draft: signal<DotConfigurationDraft | null>(null),
         dirty: signal(false),
-        failedSection: signal<DotConfigurationSection | null>(null)
+        failedSection: signal<DotConfigurationSection | null>(null),
+        accessDenied: signal(false)
     };
 
     const createComponent = createComponentFactory({
@@ -69,7 +71,11 @@ describe('DotConfigurationShellComponent', () => {
             {
                 provide: DotMessageService,
                 useValue: new MockDotMessageService({
-                    'configuration.test-mail.queued': 'A test email from {0} is on its way.'
+                    'configuration.test-mail.queued': 'A test email from {0} is on its way.',
+                    'configuration.access-denied.title':
+                        'You do not have access to the configuration.',
+                    'configuration.access-denied.subtitle':
+                        'It requires the CMS Administrator role. Ask an administrator for access.'
                 })
             },
             mockProvider(DotMessageDisplayService, { push: vi.fn() }),
@@ -115,6 +121,7 @@ describe('DotConfigurationShellComponent', () => {
         signals.draft.set(toDraft(createFakeCompanyConfiguration()));
         signals.dirty.set(false);
         signals.failedSection.set(null);
+        signals.accessDenied.set(false);
         spectator = createComponent();
         spectator.detectChanges();
     });
@@ -145,6 +152,29 @@ describe('DotConfigurationShellComponent', () => {
             );
 
             expect(store().load).toHaveBeenCalled();
+            expect(spectator.query(byTestId('configuration-access-denied'))).not.toExist();
+        });
+
+        it('says the user has no access, with no retry, when the server refuses the configuration', () => {
+            signals.status.set(ComponentStatus.ERROR);
+            signals.accessDenied.set(true);
+            spectator.detectChanges();
+
+            const accessDenied = spectator.query(byTestId('configuration-access-denied'));
+
+            expect(accessDenied).toExist();
+            expect(accessDenied?.tagName.toLowerCase()).toBe('dot-empty-container');
+            expect(spectator.query(byTestId('message-title'))).toHaveText(
+                'You do not have access to the configuration.'
+            );
+            expect(spectator.query(byTestId('message-subtitle'))).toHaveText(
+                'It requires the CMS Administrator role. Ask an administrator for access.'
+            );
+            expect(spectator.query(byTestId('message-contact-link'))).not.toExist();
+            expect(spectator.query(byTestId('message-button'))).not.toExist();
+            expect(spectator.query(byTestId('configuration-error'))).not.toExist();
+            expect(spectator.query(byTestId('configuration-retry-btn'))).not.toExist();
+            expect(spectator.query(byTestId('configuration-page'))).not.toExist();
         });
 
         it('shows the page and the action bar once loaded', () => {

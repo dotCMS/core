@@ -48,7 +48,7 @@ public class InfrastructureManagementFilter implements Filter {
 
         // Only process management requests - let everything else pass through
         if (requestURI != null && requestURI.startsWith(InfrastructureConstants.MANAGEMENT_PATH_PREFIX)) {
-            Logger.debug(this, "Management endpoint detected: " + requestURI);
+            Logger.debug(this, () -> "Management endpoint detected: " + requestURI);
             
             if (isManagementAccessAuthorized(httpRequest)) {
                 Logger.debug(this, "Port validation passed - forwarding directly to servlet (bypassing remaining filters)");
@@ -175,7 +175,7 @@ public class InfrastructureManagementFilter implements Filter {
         
         // Forward directly to the servlet, bypassing remaining filter chain
         try {
-            Logger.debug(this, "Forwarding " + requestURI + " directly to servlet at " + servletPath);
+            Logger.debug(this, () -> "Forwarding " + requestURI + " directly to servlet at " + servletPath);
             request.getRequestDispatcher(servletPath).forward(request, response);
         } catch (Exception e) {
             Logger.error(this, "Failed to forward management request to servlet: " + e.getMessage(), e);

@@ -3,7 +3,7 @@ import { of } from 'rxjs';
 import { vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
@@ -18,7 +18,10 @@ import { DotLanguageVariableSelectorComponent } from '@dotcms/ui';
 import { DotMessagePipe, mockMatchMedia, monacoMock } from '@dotcms/utils-testing';
 
 import { DotWysiwygTinymceComponent } from './components/dot-wysiwyg-tinymce/dot-wysiwyg-tinymce.component';
-import { DotWysiwygTinymceService } from './components/dot-wysiwyg-tinymce/service/dot-wysiwyg-tinymce.service';
+import {
+    CONFIG_PATH,
+    DotWysiwygTinymceService
+} from './components/dot-wysiwyg-tinymce/service/dot-wysiwyg-tinymce.service';
 import { DotEditContentWYSIWYGFieldComponent } from './dot-edit-content-wysiwyg-field.component';
 import {
     AvailableEditor,
@@ -34,6 +37,8 @@ import {
 
 import { DotEditContentMonacoEditorControlComponent } from '../../shared/dot-edit-content-monaco-editor-control/dot-edit-content-monaco-editor-control.component';
 import { DotEditContentStore } from '../../store/edit-content.store';
+import { FormReadOnlyReason } from '../../store/features/form-editability/form-editability.feature';
+import { expectFieldLoading, mockAnimationFrames } from '../shared/testing/field-loading.testing';
 
 const mockScrollIntoView = () => {
     Element.prototype.scrollIntoView = vi.fn();
@@ -190,12 +195,17 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
         });
     });
 
-    describe('read-only user (R4 #38724)', () => {
+    describe('editable state (#38724 R4, #38858)', () => {
         /**
-         * Driven by the store's `isReadOnly`, not by the control's `disabled` flag: the form
-         * is also disabled (silently) during every save, which is not a read-only user.
+         * The dropdown follows the store's `isFormEditable` (no permission, permission pending,
+         * loading or saving). The language-variable selector is hidden only for a user without
+         * permission (`readOnlyReason` 'no-permission'), so it doesn't flicker on every save.
          */
-        const render = (isReadOnly: boolean, controlDisabled = false) => {
+        const render = (
+            isFormEditable: boolean,
+            readOnlyReason: FormReadOnlyReason | null,
+            controlDisabled = !isFormEditable
+        ) => {
             spectator = createHost(
                 `<form [formGroup]="formGroup">
                     <dot-edit-content-wysiwyg-field [field]="field" [contentlet]="contentlet" />
@@ -216,7 +226,9 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
                         {
                             provide: DotEditContentStore,
                             useValue: {
-                                isReadOnly: signal(isReadOnly),
+                                setFieldLoading: vi.fn(),
+                                isFormEditable: signal(isFormEditable),
+                                readOnlyReason: signal(readOnlyReason),
                                 hasAttemptedSubmit: signal(false)
                             }
                         }
@@ -226,25 +238,116 @@ describe('DotEditContentWYSIWYGFieldComponent', () => {
             spectator.detectChanges();
         };
 
-        it('should disable the editor-mode dropdown so the user cannot switch to an editable editor', () => {
-            // The dropdown is a standalone ngModel, outside the FormGroup that form.disable()
-            // reaches; switching to Code would open a Monaco the user could type into.
-            render(true);
+        it('should disable the dropdown and hide the language-variable selector without permission', () => {
+            render(false, 'no-permission');
 
             expect(spectator.query(Select)?.disabled()).toBe(true);
-        });
-
-        it('should hide the language-variable selector, which only inserts text', () => {
-            render(true);
-
             expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeNull();
         });
 
-        it('should keep both while an editable form is only disabled for a save (#38724 review)', () => {
-            render(false, true);
+        it('should disable the dropdown but keep the selector while saving', () => {
+            render(false, null);
+
+            expect(spectator.query(Select)?.disabled()).toBe(true);
+            expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeTruthy();
+        });
+
+        it('should disable the dropdown but keep the selector while permission is pending', () => {
+            render(false, 'permissions-pending');
+
+            expect(spectator.query(Select)?.disabled()).toBe(true);
+            expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeTruthy();
+        });
+
+        /**
+         * Answers `/api/vtl/tinymceprops` (the editor's own service makes the request) and, since
+         * TinyMCE never loads in jsdom, reports the editor ready as `onInit` would.
+         */
+        const initEditor = () => {
+            spectator
+                .inject(HttpTestingController)
+                .match(`${CONFIG_PATH}/tinymceprops`)
+                .forEach((request) => request.flush(mockSystemWideConfig));
+            spectator.detectChanges();
+            // The editor is ready once TinyMCE has initialised and painted (two frames later).
+            const frames = mockAnimationFrames();
+            try {
+                spectator.query(DotWysiwygTinymceComponent)?.handleEditorInit({
+                    editor: {
+                        on: vi.fn(),
+                        getDoc: () => document.implementation.createHTMLDocument('tinymce'),
+                        execCommand: vi.fn(),
+                        remove: vi.fn()
+                    }
+                });
+                frames.run(2);
+            } finally {
+                frames.restore();
+            }
+            spectator.detectChanges();
+        };
+
+        it('should enable the dropdown and show the selector when the form is editable', () => {
+            render(true, null);
+            initEditor();
 
             expect(spectator.query(Select)?.disabled()).toBe(false);
             expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeTruthy();
+        });
+
+        // #38884: the mode switch and the language variables wait for the editor's settings too.
+        /** The `disabled` the field binds on the language variable selector. */
+        const languageVariablesDisabled = () =>
+            spectator.query(DotLanguageVariableSelectorComponent)?.$disabled();
+
+        describe('while the editor loads its settings', () => {
+            beforeEach(() => render(true, null));
+
+            it('should disable the dropdown and the language variables', () => {
+                expect(spectator.query(Select)?.disabled()).toBe(true);
+                expect(languageVariablesDisabled()).toBe(true);
+            });
+
+            it('should mark the field busy', () => {
+                expectFieldLoading(spectator, { busy: true, overlay: true });
+            });
+
+            it('should enable both, and stop being busy, once the editor is ready', () => {
+                initEditor();
+
+                expect(spectator.query(Select)?.disabled()).toBe(false);
+                expect(languageVariablesDisabled()).toBe(false);
+                expectFieldLoading(spectator, { busy: false, overlay: true });
+            });
+        });
+
+        // #38884 AC7: a failed settings request never blocks the author.
+        it('should say the default editor is in use, and stay usable, when its settings fail to load', () => {
+            render(true, null);
+            expect(spectator.query(byTestId('field-load-error'))).toBeNull();
+
+            spectator
+                .inject(HttpTestingController)
+                .match(`${CONFIG_PATH}/tinymceprops`)
+                .forEach((request) =>
+                    request.flush(null, { status: 500, statusText: 'Server Error' })
+                );
+            spectator.detectChanges();
+            initEditor();
+
+            expect(spectator.query(byTestId('field-load-error'))).toHaveText(
+                'dot.edit.content.field.loading.wysiwyg.error'
+            );
+            expectFieldLoading(spectator, { busy: false, overlay: true });
+            expect(spectator.query(Select)?.disabled()).toBe(false);
+        });
+
+        it('should look like today when the editor is ready and the form is disabled', () => {
+            render(false, null);
+            initEditor();
+
+            expect(spectator.query(Select)?.disabled()).toBe(true);
+            expectFieldLoading(spectator, { busy: false, overlay: true });
         });
     });
 

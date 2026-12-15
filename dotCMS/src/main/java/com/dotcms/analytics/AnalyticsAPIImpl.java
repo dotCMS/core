@@ -123,7 +123,7 @@ public class AnalyticsAPIImpl implements AnalyticsAPI, EventSubscriber<SystemTab
 
             Logger.debug(
                 this,
-                String.format(
+                () -> String.format(
                     "Ignoring to get ACCESS_TOKEN from backend for clientId %s, returning null",
                     analyticsApp.getAnalyticsProperties().clientId()));
             return null;
@@ -249,7 +249,7 @@ public class AnalyticsAPIImpl implements AnalyticsAPI, EventSubscriber<SystemTab
                             return null;
                     }))
                 .orElseThrow(() -> new AnalyticsException("Could not fetch ANALYTICS_KEY"));
-            Logger.debug(this, String.format("Analytics key reset [%s]", analyticsKey.jsKey()));
+            Logger.debug(this, () -> String.format("Analytics key reset [%s]", analyticsKey.jsKey()));
         } catch (ProcessingException | JsonProcessingException e) {
             throw new AnalyticsException("Could not request ANALYTICS_KEY", e);
         }

@@ -329,7 +329,7 @@ public class OAuthWebInterceptor implements WebInterceptor {
         } catch (final Exception e) {
             Logger.error(this, "OAuth callback failed: " + e.getMessage(), e);
             Try.run(() -> APILocator.getLoginServiceAPI().doActionLogout(request, response))
-                    .onFailure(ex -> Logger.debug(this, "cleanup logout failed: " + ex.getMessage()));
+                    .onFailure(ex -> Logger.debug(this, () -> "cleanup logout failed: " + ex.getMessage()));
             final HttpSession staleSession = request.getSession(false);
             if (staleSession != null) {
                 Try.run(staleSession::invalidate);

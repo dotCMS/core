@@ -72,7 +72,7 @@ public class Task260505AddPluginsPortletToMenu implements StartupTask {
         final String layoutId = resolveTargetLayout();
         if (UtilMethods.isNotSet(layoutId)) {
             Logger.error(this, "No suitable layout found to host the 'plugins' portlet. " +
-                    "Please add it manually via Roles & Tools.");
+                    "Please add it manually from the Tools portlet.");
             return;
         }
 

@@ -14,7 +14,7 @@ import { take } from 'rxjs/operators';
 
 import { DotMessageDisplayService, DotMessageService } from '@dotcms/data-access';
 import { ComponentStatus, DotMessageSeverity, DotMessageType } from '@dotcms/dotcms-models';
-import { DotMessagePipe } from '@dotcms/ui';
+import { DotEmptyContainerComponent, DotMessagePipe, PrincipalConfiguration } from '@dotcms/ui';
 
 import { DotConfigurationActionBarComponent } from '../components/dot-configuration-action-bar/dot-configuration-action-bar.component';
 import { DotConfigurationBackgroundDialogComponent } from '../dialogs/dot-configuration-background-dialog/dot-configuration-background-dialog.component';
@@ -65,6 +65,7 @@ const SECTION_NAME_KEYS: Record<DotConfigurationSection, string> = {
         MessageModule,
         SkeletonModule,
         DotMessagePipe,
+        DotEmptyContainerComponent,
         DotConfigurationActionBarComponent,
         DotConfigurationBrandingComponent,
         DotConfigurationLocaleComponent,
@@ -95,6 +96,13 @@ export class DotConfigurationShellComponent implements DotConfigurationUnsavedWo
     protected readonly isEnterprise = !!this.#route.snapshot.data['isEnterprise'];
     /** One placeholder per section card while the configuration loads. */
     protected readonly skeletonSections = [1, 2, 3, 4];
+    /** Shown instead of the page when the server refuses the configuration to this user. */
+    protected readonly accessDeniedConfig: PrincipalConfiguration = {
+        title: this.#dotMessageService.get('configuration.access-denied.title'),
+        subtitle: this.#dotMessageService.get('configuration.access-denied.subtitle'),
+        icon: 'lock',
+        iconStyle: 'material-symbols-rounded'
+    };
 
     protected readonly $failedSectionKey = computed(() => {
         const section = this.store.failedSection();

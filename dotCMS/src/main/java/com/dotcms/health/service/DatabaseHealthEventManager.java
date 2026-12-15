@@ -174,7 +174,7 @@ public class DatabaseHealthEventManager implements HealthEventManager {
             } else {
                 // Reset failure counter when pool looks healthy
                 if (emptyPoolConsecutiveCount > 0) {
-                    Logger.debug(this, String.format(
+                    Logger.debug(this, () -> String.format(
                         "Pool appears healthy: active=%d, total=%d, idle=%d - resetting failure count from %d", 
                         activeConnections, totalConnections, idleConnections, emptyPoolConsecutiveCount
                     ));
@@ -184,7 +184,7 @@ public class DatabaseHealthEventManager implements HealthEventManager {
                     // Pool metrics can be misleading when database is down but connections are cached
                     // Let the exponential backoff recovery tester handle recovery detection
                     if (currentStatus.get() == HealthStatus.DOWN) {
-                        Logger.debug(this, String.format(
+                        Logger.debug(this, () -> String.format(
                             "Pool monitoring shows apparent health (active=%d, total=%d, idle=%d) but status is DOWN - letting exponential backoff recovery tester handle verification", 
                             activeConnections, totalConnections, idleConnections
                         ));
@@ -193,7 +193,7 @@ public class DatabaseHealthEventManager implements HealthEventManager {
             }
             
         } catch (Exception e) {
-            Logger.debug(this, "Error monitoring connection pool health: " + e.getMessage());
+            Logger.debug(this, () -> "Error monitoring connection pool health: " + e.getMessage());
             // Don't consider this a database failure - just monitoring failure
         }
     }

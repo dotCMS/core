@@ -94,7 +94,7 @@ public class ImportContentletsAction extends DotPortletAction {
 		
 		String cmd = req.getParameter(Constants.CMD);
 		
-		Logger.debug(this, "ImportContentletsAction cmd=" + cmd);
+		Logger.debug(this, () -> "ImportContentletsAction cmd=" + cmd);
 		
 		User user = _getUser(req);
 		

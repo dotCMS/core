@@ -51,6 +51,7 @@ import {
     hasNonDefaultFilters,
     withDefaultLanguage,
     withDefaultSharedAssets,
+    toPositiveInteger,
     withFilterDefaults,
     workflowEntryToToken
 } from './functions';
@@ -381,7 +382,18 @@ describe('Utility Functions', () => {
             // The scope is written only when it differs from the default, so a decoded scope is
             // always a real filter — but a dropped one must not leave a trace either.
             expect(hasNonDefaultFilters(decodeFilters('searchScope:BANANA'))).toBe(false);
-            expect(hasNonDefaultFilters(decodeFilters('searchScope:TITLE'))).toBe(true);
+            expect(hasNonDefaultFilters(decodeFilters('searchScope:TITLE;title:pricing'))).toBe(
+                true
+            );
+        });
+
+        it('should not count a scope kept with no term as a filter', () => {
+            // The scope outlives a cleared box, but filters nothing until a term is typed, so it
+            // must not offer "Clear all" on its own.
+            expect(hasNonDefaultFilters({ searchScope: 'ALL_FIELDS' })).toBe(false);
+            expect(hasNonDefaultFilters({ searchScope: 'ALL_FIELDS', title: 'pricing' })).toBe(
+                true
+            );
         });
     });
 
@@ -2331,5 +2343,25 @@ describe('resolveContentDriveUrlIntent', () => {
                 resolveContentDriveUrlIntent({ editContent: 'new', createContent: 'Banner' })
             ).toEqual({ kind: 'refused', reason: 'malformed' });
         });
+    });
+});
+
+describe('toPositiveInteger', () => {
+    it.each(['1', '60', ' 7 '])('reads "%s" as a positive whole number', (value) => {
+        expect(toPositiveInteger(value)).toBe(Number(value));
+    });
+
+    it.each([
+        ['missing', undefined],
+        ['null', null],
+        ['empty', ''],
+        ['blank', '   '],
+        ['zero', '0'],
+        ['negative', '-5'],
+        ['a fraction', '2.5'],
+        ['not a number', 'sixty'],
+        ['a boolean', true]
+    ])('gives null for a value that is %s', (_label, value) => {
+        expect(toPositiveInteger(value)).toBeNull();
     });
 });

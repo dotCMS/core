@@ -18,6 +18,7 @@
             [id]="inputId()"
             [ngModel]="value()"
             (ngModelChange)="onInputChange($event)"
+            (blur)="onInputBlur()"
             [invalid]="!!errorKey()"
             [disabled]="disabled()"
             [attr.aria-invalid]="!!errorKey()"

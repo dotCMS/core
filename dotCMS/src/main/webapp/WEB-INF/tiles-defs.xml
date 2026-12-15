@@ -980,24 +980,6 @@
 
 	<!-- End User Manager Manager -->
 
-	<!-- User Admin  -->
-
-	<definition name="portlet.ext.useradmin.view_users" extends="portal">
-		<put name="portlet_sub_nav" value="/portlet/ext/useradmin/sub_nav.jsp" />
-		<put name="content" value="/portlet/ext/useradmin/view_users.jsp" />
-	</definition>
-
-	<!-- END User Admin -->
-
-	<!-- User Admin  -->
-
-	<definition name="portlet.ext.roleadmin.view_roles" extends="portal">
-		<put name="portlet_sub_nav" value="/portlet/ext/roleadmin/sub_nav.jsp" />
-		<put name="content" value="/portlet/ext/roleadmin/view_roles.jsp" />
-	</definition>
-
-	<!-- END User Admin -->
-
 	<!-- Begin User Filter Manager -->
 	<definition name="portlet.ext.userfilter" extends="portal">
 		<put name="portlet_sub_nav" value="/portlet/ext/userfilter/sub_nav.jsp" />

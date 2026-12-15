@@ -169,7 +169,7 @@ public class ASTSetDirective extends SimpleNode
 
                     if (doit && Logger.isDebugEnabled(this.getClass()))
                     {
-                        Logger.debug(this,"RHS of #set statement is null. Context will not be modified. "
+                        Logger.debug(this,() -> "RHS of #set statement is null. Context will not be modified. "
                                       + VelocityException.formatFileString(this));
                     }
                 }

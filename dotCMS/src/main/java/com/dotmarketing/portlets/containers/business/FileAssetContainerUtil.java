@@ -437,7 +437,7 @@ public class FileAssetContainerUtil {
                 }
             }
         } catch(ParseErrorException e) {
-            Logger.error(this, "Parsing error, setting the meta data of the container: " + container.getName() +
+            Logger.warnAndDebug(this.getClass(), "Parsing error, setting the meta data of the container: " + container.getName() +
                     ", velocity code: " + metaInfoVTLContent, e);
         }
     }

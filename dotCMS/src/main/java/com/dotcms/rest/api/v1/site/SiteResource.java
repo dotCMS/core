@@ -433,7 +433,7 @@ public class SiteResource implements Serializable {
             return Response.ok(new ResponseEntityView<>(host)).build();
 
         } catch (DotSecurityException e) {
-            Logger.error(this.getClass(), "Exception on switch site exception message: " + e.getMessage(), e);
+            Logger.warnAndDebug(this.getClass(), "Exception on switch site exception message: " + e.getMessage(), e);
             throw new ForbiddenException(e);
         } catch (Exception e) {
             Logger.error(this.getClass(), "Exception on switch site exception message: " + e.getMessage(), e);

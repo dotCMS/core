@@ -55,7 +55,7 @@ public class ThreadLocalCleanupShutdownTask implements ShutdownTask {
                 Logger.debug(this, "Cleaned up ThreadContextUtil ThreadLocal");
             }
         } catch (Exception e) {
-            Logger.debug(this, "Could not cleanup ThreadContextUtil ThreadLocal: " + e.getMessage());
+            Logger.debug(this, () -> "Could not cleanup ThreadContextUtil ThreadLocal: " + e.getMessage());
         }
     }
 
@@ -86,7 +86,7 @@ public class ThreadLocalCleanupShutdownTask implements ShutdownTask {
                 Logger.debug(this, "Cleaned up RegEX localP5Sub ThreadLocal");
             }
         } catch (Exception e) {
-            Logger.debug(this, "Could not cleanup RegEX ThreadLocals: " + e.getMessage());
+            Logger.debug(this, () -> "Could not cleanup RegEX ThreadLocals: " + e.getMessage());
         }
     }
 
@@ -101,7 +101,7 @@ public class ThreadLocalCleanupShutdownTask implements ShutdownTask {
                 Logger.debug(this, "Cleaned up HibernateUtil sessionHolder ThreadLocal");
             }
         } catch (Exception e) {
-            Logger.debug(this, "Could not cleanup HibernateUtil ThreadLocal: " + e.getMessage());
+            Logger.debug(this, () -> "Could not cleanup HibernateUtil ThreadLocal: " + e.getMessage());
         }
     }
 
@@ -118,7 +118,7 @@ public class ThreadLocalCleanupShutdownTask implements ShutdownTask {
                 Logger.debug(this, "Cleaned up DbConnectionFactory connectionsHolder ThreadLocal");
             }
         } catch (Exception e) {
-            Logger.debug(this, "Could not cleanup DbConnectionFactory ThreadLocal: " + e.getMessage());
+            Logger.debug(this, () -> "Could not cleanup DbConnectionFactory ThreadLocal: " + e.getMessage());
         }
         
         // Add cleanup for any other known ThreadLocal leaks as they are discovered

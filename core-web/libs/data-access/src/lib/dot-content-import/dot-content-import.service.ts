@@ -15,6 +15,8 @@ import {
     DotJobState
 } from '@dotcms/dotcms-models';
 
+import { toActiveImport } from './dot-content-import.job-mappers';
+
 import { DotJobQueueService } from '../dot-job-queue/dot-job-queue.service';
 import { DotEventsSocket } from '../dot-websocket/dot-events-socket.service';
 import { DotSystemEventType } from '../dot-websocket/dot-system-event-type.model';
@@ -123,17 +125,10 @@ export class DotContentImportService {
      */
     readActiveImports(): Observable<DotActiveImport[]> {
         return this.#jobQueue
-            .readActiveJobs<DotImportJobParameters, DotActiveImport | null>(
-                'importContentlets',
-                (job) =>
-                    job.parameters?.cmd === 'publish'
-                        ? {
-                              id: job.id,
-                              userId: job.parameters.userId,
-                              fileName: job.parameters.fileName ?? job.parameters.contentType
-                          }
-                        : null
-            )
+            .readActiveJobs<
+                DotImportJobParameters,
+                DotActiveImport | null
+            >('importContentlets', toActiveImport)
             .pipe(map((runs) => runs.filter((run): run is DotActiveImport => run !== null)));
     }
 

@@ -86,6 +86,7 @@ import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
@@ -93,7 +94,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -647,13 +650,52 @@ public class BrowserAPIImpl implements BrowserAPI {
     private List<Contentlet> getContentFilteredByRole(final BrowserQuery browserQuery,
             final List<String> collectedInodes) throws DotDataException, DotSecurityException {
 
-        final List<Contentlet> contentlets = findContentletsInParallel(collectedInodes);
-        final List<Contentlet> filtered = permissionAPI.filterCollection(
-                contentlets, PERMISSION_READ, browserQuery.respectFrontEndRoles, browserQuery.user);
+        final List<Contentlet> filtered = loadReadableContentlets(collectedInodes,
+                browserQuery.user, browserQuery.respectFrontEndRoles);
 
         Logger.debug(this, () -> String.format("Content fetched %d → %d passed permission filter.",
                 collectedInodes.size(), filtered.size()));
         return filtered;
+    }
+
+    /**
+     * The listing's permission step: loads the contentlets in parallel and keeps the ones the user
+     * can {@code READ}, with {@link PermissionAPI#filterCollection}. The Content Drive export uses
+     * it too, through {@link ReadableRowFilter}, so an export keeps exactly what the listing shows.
+     *
+     * @param inodes               the contentlet versions to check, in the order to keep
+     * @param user                 the {@link User} reading them
+     * @param respectFrontEndRoles whether front-end roles apply
+     * @return the readable contentlets, in input order; missing inodes are skipped
+     * @throws DotDataException     if a permission lookup fails at the data layer
+     * @throws DotSecurityException if a security boundary is violated during filtering
+     */
+    List<Contentlet> loadReadableContentlets(final List<String> inodes, final User user,
+            final boolean respectFrontEndRoles) throws DotDataException, DotSecurityException {
+        return loadReadableContentlets(inodes, user, respectFrontEndRoles, false);
+    }
+
+    /**
+     * {@link #loadReadableContentlets(List, User, boolean)}, choosing what a batch that fails to
+     * load does. The listing skips it and shows the rest of the page; the export passes
+     * {@code failOnError} so a database failure fails the export instead of leaving rows out of a
+     * file reported as complete (FR-020a).
+     *
+     * @param inodes               the contentlet versions to check, in the order to keep
+     * @param user                 the {@link User} reading them
+     * @param respectFrontEndRoles whether front-end roles apply
+     * @param failOnError          {@code true} to throw when a batch fails or times out
+     * @return the readable contentlets, in input order; missing inodes are skipped
+     * @throws DotDataException     if a batch fails with {@code failOnError}, or a permission
+     *                              lookup fails at the data layer
+     * @throws DotSecurityException if a security boundary is violated during filtering
+     */
+    @Override
+    public List<Contentlet> loadReadableContentlets(final List<String> inodes, final User user,
+            final boolean respectFrontEndRoles, final boolean failOnError)
+            throws DotDataException, DotSecurityException {
+        return permissionAPI.filterCollection(findContentletsInParallel(inodes, failOnError),
+                PERMISSION_READ, respectFrontEndRoles, user);
     }
 
     /**
@@ -1607,6 +1649,25 @@ public class BrowserAPIImpl implements BrowserAPI {
      * @return List of loaded contentlets in the same order as inodesOrdered; missing inodes are skipped
      */
     private List<Contentlet> findContentletsInParallel(List<String> inodesOrdered) {
+        try {
+            return findContentletsInParallel(inodesOrdered, false);
+        } catch (final DotDataException e) {
+            // Unreachable: without failOnError a failed batch is skipped, never thrown
+            throw new DotRuntimeException(e.getMessage(), e);
+        }
+    }
+
+    /**
+     * {@link #findContentletsInParallel(List)}, choosing what a batch that fails to load does.
+     *
+     * @param inodesOrdered the inodes in the desired result order
+     * @param failOnError   {@code true} to throw when a batch fails or times out; {@code false} to
+     *                      skip it, as the listing does
+     * @return the loaded contentlets, in input order; missing inodes are skipped
+     * @throws DotDataException if a batch fails or times out with {@code failOnError}
+     */
+    private List<Contentlet> findContentletsInParallel(final List<String> inodesOrdered,
+            final boolean failOnError) throws DotDataException {
         if (inodesOrdered == null || inodesOrdered.isEmpty()) {
             return new ArrayList<>();
         }
@@ -1622,9 +1683,10 @@ public class BrowserAPIImpl implements BrowserAPI {
 
         final List<Contentlet> raw;
         if (totalInodes <= chunkSize) {
-            raw = loadContentletsSingle(inodesOrdered, startTime);
+            raw = loadContentletsSingle(inodesOrdered, startTime, failOnError);
         } else {
-            raw = loadContentletsParallel(new LinkedHashSet<>(inodesOrdered), chunkSize, startTime);
+            raw = loadContentletsParallel(new LinkedHashSet<>(inodesOrdered), chunkSize, startTime,
+                    failOnError);
         }
 
         // Reorder to match inodesOrdered; does not depend on API return order
@@ -1658,25 +1720,50 @@ public class BrowserAPIImpl implements BrowserAPI {
     }
 
     /**
-     * Loads contentlets in a single request (for small sets).
+     * Loads one batch of contentlets. Every load of the listing and the export goes through here,
+     * so tests can make a batch fail.
+     *
+     * @param inodes the contentlet versions to load
+     * @return the contentlets found
+     * @throws DotDataException     if they cannot be read
+     * @throws DotSecurityException if a security boundary is violated
      */
-    private List<Contentlet> loadContentletsSingle(List<String> inodes, long startTime) {
+    List<Contentlet> findContentlets(final List<String> inodes)
+            throws DotDataException, DotSecurityException {
+        return APILocator.getContentletAPI().findContentlets(inodes);
+    }
+
+    /**
+     * Loads contentlets in a single request (for small sets).
+     *
+     * @param failOnError {@code true} to throw when the load fails instead of returning nothing
+     * @throws DotDataException if the load fails with {@code failOnError}
+     */
+    private List<Contentlet> loadContentletsSingle(List<String> inodes, long startTime,
+            final boolean failOnError) throws DotDataException {
         try {
-            final List<Contentlet> contentlets = APILocator.getContentletAPI().findContentlets(inodes);
+            final List<Contentlet> contentlets = findContentlets(inodes);
             final long duration = System.currentTimeMillis() - startTime;
             Logger.debug(this, () -> String.format("Single contentlet load: %d inodes → %d contentlets in %d ms",
                 inodes.size(), contentlets.size(), duration));
             return contentlets;
         } catch (Exception e) {
             Logger.error(this, String.format("Failed to load %d contentlets: %s", inodes.size(), e.getMessage()), e);
+            if (failOnError) {
+                throw new DotDataException(e.getMessage(), e);
+            }
             return new ArrayList<>();
         }
     }
 
     /**
      * Loads contentlets in parallel chunks for better performance and reliability.
+     *
+     * @param failOnError {@code true} to throw when a chunk fails or times out instead of skipping it
+     * @throws DotDataException if a chunk fails or times out with {@code failOnError}
      */
-    private List<Contentlet> loadContentletsParallel(Set<String> inodes, int chunkSize, long startTime) {
+    private List<Contentlet> loadContentletsParallel(Set<String> inodes, int chunkSize, long startTime,
+            final boolean failOnError) throws DotDataException {
         final List<String> inodesList = new ArrayList<>(inodes);
         final int totalInodes = inodesList.size();
 
@@ -1689,7 +1776,6 @@ public class BrowserAPIImpl implements BrowserAPI {
         // Process chunks in parallel using CompletableFuture
         final DotSubmitter submitter = DotConcurrentFactory.getInstance().getSubmitter();
         final CompletableFuture<List<Contentlet>>[] futures = new CompletableFuture[chunkCount];
-        final ContentletAPI contentletAPI = APILocator.getContentletAPI();
         for (int i = 0; i < chunkCount; i++) {
             final List<String> chunk = chunks.get(i);
             final int chunkIndex = i + 1;
@@ -1701,7 +1787,7 @@ public class BrowserAPIImpl implements BrowserAPI {
                         chunkIndex, chunkCount, chunk.size()));
 
                     try {
-                        final List<Contentlet> chunkContentlets = contentletAPI.findContentlets(chunk);
+                        final List<Contentlet> chunkContentlets = findContentlets(chunk);
                         final long chunkDuration = System.currentTimeMillis() - chunkStartTime;
                         Logger.debug(BrowserAPIImpl.this, () -> String.format(
                             "Contentlet chunk %d/%d completed: %d inodes → %d contentlets in %d ms",
@@ -1710,6 +1796,9 @@ public class BrowserAPIImpl implements BrowserAPI {
                     } catch (Exception e) {
                         Logger.error(BrowserAPIImpl.this, String.format("Contentlet chunk %d failed: %s",
                             chunkIndex, e.getMessage()), e);
+                        if (failOnError) {
+                            throw new CompletionException(e);
+                        }
                         return new ArrayList<Contentlet>();
                     }
                 }, submitter)
@@ -1717,6 +1806,11 @@ public class BrowserAPIImpl implements BrowserAPI {
                 .exceptionally(throwable -> {
                     Logger.error(BrowserAPIImpl.this, String.format("Contentlet chunk %d timed out or failed: %s",
                         chunkIndex, throwable.getMessage()), throwable);
+                    if (failOnError) {
+                        throw throwable instanceof CompletionException
+                                ? (CompletionException) throwable
+                                : new CompletionException(throwable);
+                    }
                     return new ArrayList<>();
                 });
         }
@@ -1729,11 +1823,15 @@ public class BrowserAPIImpl implements BrowserAPI {
 
             for (CompletableFuture<List<Contentlet>> future : futures) {
                 try {
-                    List<Contentlet> chunkContentlets = future.get();
-                    allContentlets.addAll(chunkContentlets);
-                } catch (Exception e) {
+                    allContentlets.addAll(future.get());
+                } catch (final ExecutionException | CancellationException e) {
+                    // A failed chunk does not flag the thread as interrupted; a real interrupt
+                    // reaches the InterruptedException branch below
                     Logger.warn(this, "Failed to get result from contentlet chunk future: " + e.getMessage());
-                    Thread.currentThread().interrupt();
+                    if (failOnError) {
+                        cancelOutstanding(futures);
+                        throw new DotDataException(e.getMessage(), e);
+                    }
                 }
             }
 
@@ -1745,10 +1843,22 @@ public class BrowserAPIImpl implements BrowserAPI {
         } catch (InterruptedException e) {
             Logger.error(this, "Parallel contentlet loading interrupted: " + e.getMessage(), e);
             Thread.currentThread().interrupt();
+            cancelOutstanding(futures);
+            if (failOnError) {
+                throw new DotDataException(e.getMessage(), e);
+            }
         } catch (ExecutionException e) {
             Logger.error(this, "Parallel contentlet loading execution error: " + e.getMessage(), e);
+            cancelOutstanding(futures);
+            if (failOnError) {
+                throw new DotDataException(e.getMessage(), e);
+            }
         } catch (TimeoutException e) {
             Logger.error(this, "Parallel contentlet loading timed out: " + e.getMessage(), e);
+            cancelOutstanding(futures);
+            if (failOnError) {
+                throw new DotDataException(e.getMessage(), e);
+            }
         }
 
         return allContentlets;
@@ -2636,6 +2746,88 @@ public class BrowserAPIImpl implements BrowserAPI {
         return returnMap;
     }
 
+    @CloseDBIfOpened
+    @Override
+    public ExportCandidates getContentForExport(final BrowserQuery browserQuery, final int maxRows)
+            throws DotSecurityException, DotDataException {
+        // The listing's budgets (scan rows, scan time, heuristic) are deliberately not read here:
+        // an export must hold every matching row, not as many as a page can afford (FR-011).
+        final SelectQuery sqlQuery = selectQuery(browserQuery, Projection.EXPORT);
+        final boolean narrowThroughIndex = isUseElasticSearchForFiltering(browserQuery);
+        final int chunkSize = Math.max(1,
+                Config.getIntProperty(BROWSER_CONTENT_CHUNK_SIZE_KEY, BROWSER_CONTENT_CHUNK_SIZE_DEFAULT));
+        final ReadableRowFilter readableRowFilter = new ReadableRowFilter(this);
+
+        final Map<String, ExportRow> rows = new LinkedHashMap<>();
+        ExportRow last = null;
+        while (true) {
+            final List<ExportRow> chunk = readExportChunk(sqlQuery, last, chunkSize);
+            if (chunk.isEmpty()) {
+                break;
+            }
+            last = chunk.get(chunk.size() - 1);
+
+            List<ExportRow> candidates = chunk;
+            if (narrowThroughIndex) {
+                final Set<String> matched = processESDirectly(browserQuery,
+                        chunk.stream().map(ExportRow::inode)
+                                .collect(Collectors.toCollection(LinkedHashSet::new)));
+                candidates = chunk.stream().filter(row -> matched.contains(row.inode()))
+                        .collect(Collectors.toList());
+            }
+            for (final ExportRow row : readableRowFilter.filter(candidates, browserQuery.user)) {
+                rows.putIfAbsent(row.key(), row);
+                if (rows.size() > maxRows) {
+                    return new ExportCandidates(new ArrayList<>(rows.values()), true);
+                }
+            }
+            if (chunk.size() < chunkSize) {
+                break;
+            }
+        }
+        return new ExportCandidates(new ArrayList<>(rows.values()), false);
+    }
+
+    /**
+     * Reads the next chunk of export rows in {@code (identifier, language)} order, starting right
+     * after {@code after}. Keyset paging keeps every chunk as cheap as the first, however deep
+     * the export goes. Package-visible so tests can count the chunks an export reads.
+     *
+     * @param sqlQuery  the export select, built with {@link Projection#EXPORT}
+     * @param after     the last row of the previous chunk, or {@code null} for the first chunk
+     * @param chunkSize the most rows to read
+     * @return the rows, in order
+     * @throws DotDataException if the query fails
+     */
+    List<ExportRow> readExportChunk(final SelectQuery sqlQuery, final ExportRow after,
+            final int chunkSize) throws DotDataException {
+        final StringBuilder sql = new StringBuilder(sqlQuery.selectQuery);
+        if (after != null) {
+            // Spelled out rather than as the row comparison (cvi.identifier, cvi.lang) > (?, ?),
+            // which means the same but which PostgreSQL could not use to seek: every chunk read
+            // and sorted every row of the export again, about 1s per chunk at 20,000 rows. This
+            // form keeps each chunk as cheap as the first (about 50ms there).
+            sql.append(" and (cvi.identifier > ? or (cvi.identifier = ? and cvi.lang > ?)) ");
+        }
+        sql.append(" order by cvi.identifier, cvi.lang limit ?");
+
+        final DotConnect dotConnect = new DotConnect().setSQL(sql.toString());
+        sqlQuery.params.forEach(dotConnect::addParam);
+        if (after != null) {
+            dotConnect.addParam(after.identifier());
+            dotConnect.addParam(after.identifier());
+            dotConnect.addParam(after.languageId());
+        }
+        dotConnect.addParam(chunkSize);
+
+        final List<ExportRow> chunk = new ArrayList<>();
+        for (final Map<String, Object> row : dotConnect.loadObjectResults()) {
+            chunk.add(new ExportRow((String) row.get("inode"), (String) row.get("identifier"),
+                    ((Number) row.get("lang")).longValue(), (String) row.get("structure_inode")));
+        }
+        return chunk;
+    }
+
     @Override
     @CloseDBIfOpened
     public PaginatedContents getPaginatedContents(final BrowserQuery browserQuery)
@@ -2955,6 +3147,35 @@ public class BrowserAPIImpl implements BrowserAPI {
      * @return The {@link SelectQuery} object containing the select query string and its bound parameters.
      */
     private SelectQuery selectQuery(final BrowserQuery browserQuery) {
+        return selectQuery(browserQuery, Projection.LISTING);
+    }
+
+    /**
+     * What a select built by {@link #selectQuery(BrowserQuery, Projection)} returns. The WHERE
+     * clause is the same for both; only the selected columns, the ORDER BY and the export's
+     * exclusions differ.
+     */
+    enum Projection {
+        /** The listing: one {@code inode} column, ordered as the request asks. */
+        LISTING,
+        /**
+         * A Content Drive export: the working inode, identifier, language and content type of each
+         * row, with no ORDER BY (the caller adds its keyset order) and Form and Host content
+         * excluded.
+         */
+        EXPORT
+    }
+
+    /**
+     * Builds the SQL select for a {@link BrowserQuery} with the given projection. The structural
+     * predicates — site, folder, scope, languages, types, workflow, status, filters — are shared,
+     * so an export reads exactly the rows the listing reads.
+     *
+     * @param browserQuery The filtering criteria set via the {@link BrowserQuery}.
+     * @param projection   What the select returns.
+     * @return The {@link SelectQuery} object containing the select query string and its bound parameters.
+     */
+    private SelectQuery selectQuery(final BrowserQuery browserQuery, final Projection projection) {
         final String workingLiveInode = browserQuery.showWorking || browserQuery.showArchived ?
                 "working_inode" : "live_inode";
 
@@ -3005,7 +3226,7 @@ public class BrowserAPIImpl implements BrowserAPI {
         }
 
         final StringBuilder selectQuery = new StringBuilder(
-                buildSelectBaseQuery(browserQuery, workingLiveInode, candidatesCte));
+                buildSelectBaseQuery(browserQuery, workingLiveInode, candidatesCte, projection));
 
         if (!browserQuery.languageIds.isEmpty()) {
             appendLanguageQuery(selectQuery, browserQuery.languageIds,
@@ -3083,7 +3304,7 @@ public class BrowserAPIImpl implements BrowserAPI {
         if (UtilMethods.isSet(browserQuery.mimeTypes)) {
             appendMIMETypeQuery(selectQuery, browserQuery.mimeTypes, parameters);
         }
-        if (null != browserQuery.sortBy) {
+        if (Projection.LISTING == projection && null != browserQuery.sortBy) {
             appendOrderByQuery(selectQuery, browserQuery.sortByDesc, useFolderCte);
         }
 
@@ -3116,10 +3337,11 @@ public class BrowserAPIImpl implements BrowserAPI {
      *                         {@code contentlet} -- see {@link #selectQuery(BrowserQuery)}. When
      *                         blank, the query joins directly against {@code identifier} exactly
      *                         as before this fix (every non-folder-scoped caller is unaffected).
+     * @param projection       What the select returns; see {@link Projection}.
      * @return The base SQL SELECT query string.
      */
     private String buildSelectBaseQuery(final BrowserQuery browserQuery, final String workingLiveInode,
-            final String candidatesCte) {
+            final String candidatesCte, final Projection projection) {
 
         final String identifierSource = UtilMethods.isSet(candidatesCte) ? "candidates" : "identifier";
 
@@ -3129,8 +3351,19 @@ public class BrowserAPIImpl implements BrowserAPI {
                 + " c.inode = cvi." + workingLiveInode + " and cvi.variant_id='"
                 + DEFAULT_VARIANT.name() + "' ";
 
-        final StringBuilder baseQuery = new StringBuilder(candidatesCte)
-                .append("select cvi.").append(workingLiveInode).append(" as inode ").append(baseClause);
+        final StringBuilder baseQuery = new StringBuilder(candidatesCte);
+        if (Projection.EXPORT == projection) {
+            baseQuery.append("select cvi.").append(workingLiveInode).append(" as inode, ")
+                    .append("cvi.identifier as identifier, cvi.lang as lang, ")
+                    .append("struc.inode as structure_inode ").append(baseClause)
+                    // Forms and sites are never exported (FR-007); both are constants, not input
+                    .append(" and struc.structuretype <> ").append(BaseContentType.FORM.getType())
+                    .append(" and struc.velocity_var_name <> '").append(Host.HOST_VELOCITY_VAR_NAME)
+                    .append("' ");
+        } else {
+            baseQuery.append("select cvi.").append(workingLiveInode).append(" as inode ")
+                    .append(baseClause);
+        }
 
         final boolean showAllBaseTypes = browserQuery.baseTypes.contains(BaseContentType.ANY);
         if (!showAllBaseTypes) {
@@ -3746,7 +3979,7 @@ public class BrowserAPIImpl implements BrowserAPI {
      * </ul>
      * The match on the synthetic value is exact on purpose. A MIME Type that merely starts with it -- say,
      * {@code application/dotpage-foo} -- must still go through the metadata check.
-     * <p>The {@code struc} table is already joined by {@link #buildSelectBaseQuery(BrowserQuery, String)}, so the
+     * <p>The {@code struc} table is already joined by {@link #buildSelectBaseQuery(BrowserQuery, String, String, Projection)}, so the
      * base type condition needs no extra join and no bound parameter.
      *
      * @param sqlQuery  The main SQL query.

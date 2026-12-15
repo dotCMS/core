@@ -118,7 +118,7 @@ public class ManagementMetricsServlet extends AbstractManagementServlet {
             String metricsContent = prometheusRegistry.scrape();
             writer.print(metricsContent);
             
-            Logger.debug(this, "Served Prometheus metrics via management servlet (" + 
+            Logger.debug(this, () -> "Served Prometheus metrics via management servlet (" + 
                         metricsContent.length() + " characters) to " + 
                         request.getRemoteAddr());
                         

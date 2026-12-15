@@ -187,7 +187,7 @@ public class TagResourceIntegrationTest extends IntegrationTestBase {
 
             // Verify tag is still visible in list
             final ResponseEntityPaginatedDataView listResult = resource.list(
-                    request, response, tagName, false, Host.SYSTEM_HOST,
+                    request, response, tagName, false, Host.SYSTEM_HOST, false,
                     1, 25, "tagname", "ASC");
 
             assertNotNull(listResult);
@@ -236,7 +236,7 @@ public class TagResourceIntegrationTest extends IntegrationTestBase {
 
             // Verify visible when listing site B
             final ResponseEntityPaginatedDataView listResult = resource.list(
-                    request, response, tagName, false, siteB.getIdentifier(),
+                    request, response, tagName, false, siteB.getIdentifier(), false,
                     1, 25, "tagname", "ASC");
 
             assertNotNull(listResult);
@@ -268,7 +268,7 @@ public class TagResourceIntegrationTest extends IntegrationTestBase {
 
             // GET with siteId (whose tagStorage=SYSTEM_HOST) and global=true
             final ResponseEntityPaginatedDataView listResult = resource.list(
-                    request, response, tagName, true, site.getIdentifier(),
+                    request, response, tagName, true, site.getIdentifier(), false,
                     1, 25, "tagname", "ASC");
 
             assertNotNull(listResult);
@@ -321,7 +321,7 @@ public class TagResourceIntegrationTest extends IntegrationTestBase {
 
             // Verify visible in list
             final ResponseEntityPaginatedDataView listResult = resource.list(
-                    request, response, renamedName, false, Host.SYSTEM_HOST,
+                    request, response, renamedName, false, Host.SYSTEM_HOST, false,
                     1, 25, "tagname", "ASC");
 
             final List<?> items = (List<?>) listResult.getEntity();
@@ -429,7 +429,7 @@ public class TagResourceIntegrationTest extends IntegrationTestBase {
 
             // Verify Chinese tag is searchable
             final ResponseEntityPaginatedDataView listResult = resource.list(
-                    request, response, "百度", false, Host.SYSTEM_HOST, 1, 25, "tagname", "ASC");
+                    request, response, "百度", false, Host.SYSTEM_HOST, false, 1, 25, "tagname", "ASC");
             assertFalse("Chinese tag should be findable via search",
                     ((List<?>) listResult.getEntity()).isEmpty());
         } finally {
@@ -465,7 +465,7 @@ public class TagResourceIntegrationTest extends IntegrationTestBase {
             assertEquals(renamedName.toLowerCase(), result.getEntity().label);
 
             final ResponseEntityPaginatedDataView listResult = resource.list(
-                    request, response, "谷歌", false, Host.SYSTEM_HOST, 1, 25, "tagname", "ASC");
+                    request, response, "谷歌", false, Host.SYSTEM_HOST, false, 1, 25, "tagname", "ASC");
             assertFalse("Renamed UTF-8 tag should be findable",
                     ((List<?>) listResult.getEntity()).isEmpty());
         } finally {

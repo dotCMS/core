@@ -7,7 +7,7 @@ import { Component, DestroyRef, computed, inject, input, output } from '@angular
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 
-import { ConfirmationService, ConfirmEventType } from 'primeng/api';
+import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { MessageModule } from 'primeng/message';
@@ -29,6 +29,7 @@ import {
 import { DotSourceEditorService, DotSourceEditorUploadError } from './dot-source-editor.service';
 
 import { DotSourceEditorRequest } from '../../models/dot-source-editor.model';
+import { unsavedChangesConfirmation } from '../../utils/unsaved-changes-confirmation';
 
 /** The minimal Monaco editor surface this panel uses. */
 interface DotSourceEditorInstance {
@@ -240,22 +241,15 @@ export class DotSourceEditorSidePanelComponent implements DotSidePanelContent {
             return;
         }
 
-        this.#confirmation.confirm({
-            header: this.#messages.get('edit.content.unsaved.changes.title'),
-            message: this.#messages.get('edit.content.unsaved.changes.message'),
-            acceptLabel: this.#messages.get('edit.content.unsaved.changes.keep'),
-            rejectLabel: this.#messages.get('edit.content.unsaved.changes.discard'),
-            acceptIcon: 'hidden',
-            rejectIcon: 'hidden',
-            rejectButtonStyleClass: 'p-button-outlined',
-            // "Keep editing", or X / ESC on the prompt itself: stay open with the edits.
-            accept: () => undefined,
-            reject: (type?: ConfirmEventType) => {
-                if (type === ConfirmEventType.REJECT) {
+        this.#confirmation.confirm(
+            // "Keep editing", X or Escape: stay open with the edits.
+            unsavedChangesConfirmation(this.#messages, {
+                onDiscard: () => {
                     this.#panel.close();
-                }
-            }
-        });
+                },
+                onKeep: () => undefined
+            })
+        );
     }
 
     /**

@@ -2917,7 +2917,7 @@ public class ImportUtil {
                 }
             } catch (DotDataValidationException e) {
                 if (null != relationship) {
-                    Logger.warn(ImportUtil.class,
+                    Logger.warnAndDebug(ImportUtil.class,
                             String.format("A validation error occurred with Relationship " +
                                             "'%s'[%s]: %s", relationship.getRelationTypeValue(),
                                     relationship.getInode(), e

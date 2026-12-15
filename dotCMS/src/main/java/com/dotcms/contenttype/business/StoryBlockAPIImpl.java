@@ -1264,7 +1264,7 @@ public class StoryBlockAPIImpl implements StoryBlockAPI {
                 }
             }
         } catch (final JsonProcessingException e) {
-            Logger.error(this, String.format("An error occurred when transforming JSON data in contentlet with Inode " +
+            Logger.warnAndDebug(this.getClass(), String.format("An error occurred when transforming JSON data in contentlet with Inode " +
                     "'%s': %s", inode, ExceptionUtil.getErrorMessage(e)), e);
         } catch (final DotSecurityException e) {
             Logger.debug(this, () -> String.format("Contentlet with Inode '%s' is not readable by the requesting " +

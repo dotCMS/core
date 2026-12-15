@@ -75,7 +75,7 @@ public class ViewUserClicksAction extends DotPortletAction {
 		//gets the session object for the messages
 		HttpSession session = httpReq.getSession();
 
-		Logger.debug(this, "########## req.getParameter(\"user_click_id\") " + req.getParameter("user_click_id"));
+		Logger.debug(this, () -> "########## req.getParameter(\"user_click_id\") " + req.getParameter("user_click_id"));
 
 		String userClickId = req.getParameter("user_click_id");
 		
@@ -98,7 +98,7 @@ public class ViewUserClicksAction extends DotPortletAction {
 		}
 		req.setAttribute("viewUser",viewUser);
 		
-		Logger.debug(this, "Inside ViewUserClicksAction user_id=" + req.getParameter("user_click_id"));
+		Logger.debug(this, () -> "Inside ViewUserClicksAction user_id=" + req.getParameter("user_click_id"));
 
 		try{
 			numrows = UserClickFactory.countUserClicks(userClickId);
@@ -125,7 +125,7 @@ public class ViewUserClicksAction extends DotPortletAction {
 		//gets the session object for the messages
 		HttpSession session = httpReq.getSession();
 		
-		Logger.debug(this, "########## req.getParameter(\"user_click_id\") " + req.getParameter("user_click_id"));
+		Logger.debug(this, () -> "########## req.getParameter(\"user_click_id\") " + req.getParameter("user_click_id"));
 
 		String clickstreamId = req.getParameter("clickstreamId");
 		String userClickId = req.getParameter("user_click_id");
@@ -140,7 +140,7 @@ public class ViewUserClicksAction extends DotPortletAction {
 		req.setAttribute("viewUser",viewUser);
 		Clickstream clickstream = null;
 
-		Logger.debug(this, "Inside _detail ViewUserClicksAction user_id=" + req.getParameter("user_click_id"));
+		Logger.debug(this, () -> "Inside _detail ViewUserClicksAction user_id=" + req.getParameter("user_click_id"));
 
 		try{
 			clickstream = (Clickstream) ClickstreamFactory.getClickstream(clickstreamId);

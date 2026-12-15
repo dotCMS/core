@@ -13,8 +13,9 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
-import { ConfirmationService, ConfirmEventType } from 'primeng/api';
+import { ConfirmationService, MenuItem } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
+import { MessageModule } from 'primeng/message';
 
 import { take } from 'rxjs/operators';
 
@@ -33,12 +34,19 @@ import {
     DotFunctionInfo,
     DotPushPublishDialogData
 } from '@dotcms/dotcms-models';
-import { DotSidePanelContent, DotSidePanelRef, DotSidePanelService } from '@dotcms/ui';
+import {
+    DotCollapseBreadcrumbComponent,
+    DotMessagePipe,
+    DotSidePanelContent,
+    DotSidePanelRef,
+    DotSidePanelService
+} from '@dotcms/ui';
 
 import { DotPageEditorRequest } from '../../models/dot-edit-content-panel-events.model';
 import { DotEditContentRequest, withoutUnset } from '../../models/dot-edit-content-request.model';
 import { DotLegacyScreenEvent, DotLegacyScreenRequest } from '../../models/dot-legacy-screen.model';
 import { DotOpenContentEvent } from '../../models/dot-open-content-event.model';
+import { unsavedChangesConfirmation } from '../../utils/unsaved-changes-confirmation';
 import { DotLegacyScreenSidePanelComponent } from '../dot-legacy-screen-side-panel/dot-legacy-screen-side-panel.component';
 
 /** The admin route every legacy portlet screen is served from. */
@@ -70,9 +78,15 @@ interface DotLegacyEditorHook {
  */
 @Component({
     selector: 'dot-legacy-editor-side-panel',
-    imports: [ConfirmDialogModule, DotLegacyScreenSidePanelComponent],
-    // Fills the drawer, so the iframe can take its whole height.
-    host: { class: 'flex flex-1' },
+    imports: [
+        ConfirmDialogModule,
+        DotCollapseBreadcrumbComponent,
+        DotLegacyScreenSidePanelComponent,
+        DotMessagePipe,
+        MessageModule
+    ],
+    // Fills the drawer, so the iframe can take the height the breadcrumb leaves.
+    host: { class: 'flex flex-1 flex-col' },
     // Its own instance, so the prompt renders in this panel's `<p-confirmDialog>` and never in
     // another one mounted elsewhere on the page.
     providers: [ConfirmationService],
@@ -165,6 +179,33 @@ export class DotLegacyEditorSidePanelComponent implements DotSidePanelContent {
     });
 
     /**
+     * The "Relating content" breadcrumb, when the panel was stacked from related content in a new
+     * editor panel (#38664). The content shown here is the last crumb, a plain label. The crumb
+     * before it is the panel underneath, so clicking it closes this one, with the unsaved-changes
+     * prompt. Older crumbs are labels only: this panel cannot move the one underneath.
+     */
+    protected readonly $relatedNavItems = computed<MenuItem[]>(() => {
+        const trail = this.request()?.relatedTrail ?? [];
+
+        if (trail.length < 2) {
+            return [];
+        }
+
+        return trail.map((crumb, index) =>
+            index === trail.length - 2
+                ? {
+                      label: crumb.title,
+                      styleClass: 'cursor-pointer',
+                      command: () => this.requestClose()
+                  }
+                : { label: crumb.title }
+        );
+    });
+
+    /** The breadcrumb banner's look: flush with the panel edges, like the new editor's. */
+    protected readonly bannerTokens = { root: { borderWidth: '0', borderRadius: '0' } };
+
+    /**
      * A Bring Back is under way: the editor was asked for `getVersionBack` and will reload with the
      * restored version. Reported as a save once that reload lands.
      */
@@ -210,23 +251,16 @@ export class DotLegacyEditorSidePanelComponent implements DotSidePanelContent {
             return;
         }
 
-        this.#confirmation.confirm({
-            header: this.#messages.get('edit.content.unsaved.changes.title'),
-            message: this.#messages.get('edit.content.unsaved.changes.message'),
-            acceptLabel: this.#messages.get('edit.content.unsaved.changes.keep'),
-            rejectLabel: this.#messages.get('edit.content.unsaved.changes.discard'),
-            acceptIcon: 'hidden',
-            rejectIcon: 'hidden',
-            rejectButtonStyleClass: 'p-button-outlined',
-            // "Keep editing", or X / ESC on the prompt itself: stay open with the edits.
-            accept: () => undefined,
-            reject: (type?: ConfirmEventType) => {
-                if (type === ConfirmEventType.REJECT) {
+        this.#confirmation.confirm(
+            // "Keep editing", X or Escape: stay open with the edits.
+            unsavedChangesConfirmation(this.#messages, {
+                onDiscard: () => {
                     this.#dirty.set(false);
                     this.#panel.close();
-                }
-            }
-        });
+                },
+                onKeep: () => undefined
+            })
+        );
     }
 
     /**

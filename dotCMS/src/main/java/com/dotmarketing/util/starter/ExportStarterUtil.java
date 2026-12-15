@@ -65,10 +65,12 @@ import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileFilter;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Serializable;
+import java.io.UncheckedIOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -90,6 +92,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.Future;
 import java.util.stream.Collectors;
+import java.util.zip.ZipException;
 import java.util.zip.ZipOutputStream;
 
 /**
@@ -257,7 +260,7 @@ public class ExportStarterUtil {
             Logger.error(this, e.getMessage(), e);
             Thread.currentThread().interrupt();
         } catch (final Exception e) {
-            Logger.error(this, e.getMessage(), e);
+            // Logged once, by streamCompressedData
             throw new DotRuntimeException(e);
         }
     }
@@ -294,24 +297,45 @@ public class ExportStarterUtil {
     }
 
     /**
-     * Adds the specified list of file entries to the resulting Starter ZIP file.
+     * Adds the specified list of file entries to the resulting Starter ZIP file. Nothing is logged here: the caller
+     * that handles the exception logs it. A failure to read a file and a failure to write into the ZIP are told apart
+     * by reading each file through a {@link SourceReadGuard}.
      *
      * @param fileEntries The list of {@link FileEntry} objects containing the information of the files being added
      *                    to the ZIP.
      * @param zip         The {@link ZipOutputStream} that will take the entry.
+     *
+     * @throws DotRuntimeException  A file could not be opened or read, or the ZIP refused its entry (for instance a
+     *                              duplicate name). If the read failed part-way, the ZIP keeps the part of the entry
+     *                              written so far, which is closed when the next entry starts or when the ZIP is
+     *                              finished.
+     * @throws UncheckedIOException A file could not be written into the ZIP, for instance because the client of the
+     *                              download has gone away. No later write can succeed, so the export must stop.
      */
     private void addFilesToZip(final List<FileEntry> fileEntries, final ZipOutputStream zip) {
-        fileEntries.stream().forEach(entry -> {
-
+        for (final FileEntry entry : fileEntries) {
+            final InputStream input;
             try {
-                ZipUtil.addZipEntry(zip, entry.fileName(), entry.getInputStream(), true);
+                input = new SourceReadGuard(entry.getInputStream());
             } catch (final IOException e) {
-                Logger.error(this, String.format("An error occurred when streaming file '%s' into starter file: " +
-                                                         "%s", entry.fileName(), e.getMessage()), e);
-                throw new DotRuntimeException(e);
+                throw new DotRuntimeException(String.format("Could not read file '%s' for the starter file: %s",
+                        entry.fileName(), e.getMessage()), e);
             }
-
-        });
+            try (input) {
+                ZipUtil.addZipEntry(zip, entry.fileName(), input, true);
+            } catch (final SourceReadException e) {
+                throw new DotRuntimeException(String.format("Could not read file '%s' for the starter file: %s",
+                        entry.fileName(), e.getMessage()), e.getCause());
+            } catch (final ZipException e) {
+                // ZipOutputStream rejects the entry itself (a duplicate name, for instance) with a ZipException;
+                // a failure of the output it writes to is a plain IOException.
+                throw new DotRuntimeException(String.format("Could not add file '%s' to the starter file: %s",
+                        entry.fileName(), e.getMessage()), e);
+            } catch (final IOException e) {
+                throw new UncheckedIOException(String.format("An error occurred when streaming file '%s' into " +
+                        "starter file: %s", entry.fileName(), e.getMessage()), e);
+            }
+        }
     }
 
     /**
@@ -547,9 +571,20 @@ public class ExportStarterUtil {
         addFolderToZip(zip, fileFilter, source);
     }
 
+    /**
+     * Adds every file under the given asset folder to the Starter ZIP file. A file that cannot be opened or read, or
+     * whose entry the ZIP refuses, is logged and skipped, and the export goes on. A failure to write into the ZIP
+     * stops the export, since the output can take nothing more.
+     *
+     * @param zip        The {@link ZipOutputStream} which receives the files.
+     * @param fileFilter The {@link FileFilter} that selects the asset files.
+     * @param source     The asset folder.
+     *
+     * @throws UncheckedIOException A file could not be written into the ZIP.
+     */
     private void addFolderToZip(final ZipOutputStream zip, final FileFilter fileFilter, final File source){
         if(!source.exists() || ! source.isDirectory() || Files.isSymbolicLink(source.toPath())){
-            Logger.warn(this, String.format("-> Not a directory: %s", source));
+            Logger.debug(this, () -> String.format("-> Not a directory: %s", source));
             return;
         }
         FileUtil.listFilesRecursively(source, fileFilter).stream().filter(File::isFile).forEach(file -> {
@@ -571,9 +606,11 @@ public class ExportStarterUtil {
                 final FileEntry entry = new FileEntry(filePath, file);
                 this.addFileToZip(entry, zip);
 
+            } catch (final UncheckedIOException e) {
+                throw e;
             } catch (Exception e) {
                 Logger.error(this, String.format("Error processing file path for %s: %s",
-                        file.getPath(), e.getMessage()));
+                        file.getPath(), e.getMessage()), e);
             }
         });
 
@@ -703,6 +740,55 @@ public class ExportStarterUtil {
                 Try.of(() -> APILocator.getHostAPI().findDefaultHost(APILocator.systemUser(), false).getHostname()).getOrElse("dotcms");
         return String.format(ASSETS_FILE_NAME.get(), StringUtils.sanitizeFileName(siteName),
                 DateUtil.EXPORTING_DATE_FORMAT.format(new Date()));
+    }
+
+    /**
+     * Reads a source file for the Starter ZIP and reports every failure of that file as a {@link SourceReadException},
+     * so that {@link #addFilesToZip(List, ZipOutputStream)} can tell a file that could not be read from a ZIP that
+     * could not be written.
+     */
+    private static final class SourceReadGuard extends FilterInputStream {
+
+        private SourceReadGuard(final InputStream source) {
+            super(source);
+        }
+
+        @Override
+        public int read() throws IOException {
+            try {
+                return super.read();
+            } catch (final IOException e) {
+                throw new SourceReadException(e);
+            }
+        }
+
+        @Override
+        public int read(final byte[] buffer, final int offset, final int length) throws IOException {
+            try {
+                return super.read(buffer, offset, length);
+            } catch (final IOException e) {
+                throw new SourceReadException(e);
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            try {
+                super.close();
+            } catch (final IOException e) {
+                throw new SourceReadException(e);
+            }
+        }
+    }
+
+    /** A source file of the Starter ZIP could not be read; the cause is the original failure. */
+    private static final class SourceReadException extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        private SourceReadException(final IOException cause) {
+            super(cause.getMessage(), cause);
+        }
     }
 
     /**

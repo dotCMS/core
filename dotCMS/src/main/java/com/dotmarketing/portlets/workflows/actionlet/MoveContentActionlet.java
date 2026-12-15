@@ -73,7 +73,7 @@ public class MoveContentActionlet extends WorkFlowActionlet {
         final String pathParam      = params.get(PATH_KEY).getValue();
         final String path           = findFolderIdByPath(pathParam, contentlet, processor);
 
-        Logger.debug(this, "Moving the contentlet to: " + path);
+        Logger.debug(this, () -> "Moving the contentlet to: " + path);
 
         processor.setContentlet(Try.of(()->APILocator.getContentletAPI().move(contentlet, user, path, false))
                 .getOrElseThrow(e -> new WorkflowActionFailureException(e.getMessage(), (Exception) e)));

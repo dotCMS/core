@@ -39,6 +39,20 @@ public class ContentSearchResults<T> implements List<T>, Serializable {
         this.contentlets = new ArrayList<>(contentlets);
     }
 
+    /**
+     * These results as {@code $estool.esSearch} hands them to templates: the same contentlets and
+     * query details over {@link ContentSearchResponse#withLegacyBucketKeys()} (#38914).
+     *
+     * @return a copy of these results with the legacy view of the aggregations
+     */
+    public ContentSearchResults<T> withLegacyBucketKeys() {
+        final ContentSearchResults<T> legacy = new ContentSearchResults<>(response.withLegacyBucketKeys(), contentlets);
+        legacy.query = query;
+        legacy.rewrittenQuery = rewrittenQuery;
+        legacy.populationTook = populationTook;
+        return legacy;
+    }
+
     // -------------------------------------------------------------------------
     // Domain accessors
     // -------------------------------------------------------------------------
@@ -70,8 +84,28 @@ public class ContentSearchResults<T> implements List<T>, Serializable {
      * / {@code getAggregations()} keep working. For the flat first-level terms map, use
      * {@link #getResponse()}.{@link ContentSearchResponse#aggregations() aggregations()}.
      */
-    public Map<String, Aggregation> getAggregations() {
-        return response.aggregationTree();
+    public AggregationMap getAggregations() {
+        return AggregationMap.of(response.aggregationTree());
+    }
+
+    /**
+     * The number of hits the search returned (not the total that matched), as Elasticsearch's
+     * {@code ESSearchResults.getCount()} computed it (#38914).
+     *
+     * @return the hits returned
+     */
+    public long getCount() {
+        return response.hits().getHits().size();
+    }
+
+    /**
+     * The suggestions, as Elasticsearch's {@code ESSearchResults.getSuggestions()} returned them
+     * (#38914).
+     *
+     * @return the suggestions by suggester name
+     */
+    public SuggestMap getSuggestions() {
+        return response.getSuggest();
     }
 
     public List<T> getContentlets() {
@@ -86,6 +120,13 @@ public class ContentSearchResults<T> implements List<T>, Serializable {
         this.query = query;
     }
 
+    /**
+     * Returns the query as it was sent to the search engine: lowercased, except for the Lucene
+     * reserved words (AND, OR, NOT, TO). It does not include the permission filter, which is added
+     * later and is not kept here.
+     *
+     * @return the lowercased query
+     */
     public String getRewrittenQuery() {
         return rewrittenQuery;
     }

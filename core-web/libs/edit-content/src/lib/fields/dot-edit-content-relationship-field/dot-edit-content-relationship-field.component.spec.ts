@@ -1,5 +1,5 @@
 import { byTestId, createHostFactory, mockProvider, SpectatorHost } from '@openng/spectator/vitest';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { MockInstance, vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
@@ -33,6 +33,7 @@ import { EDIT_CONTENT_HOST } from '../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../store/edit-content.store';
 import { DotCardFieldContentComponent } from '../dot-card-field/components/dot-card-field-content.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
+import { expectFieldLoading } from '../shared/testing/field-loading.testing';
 
 const RELATIONSHIP_FIELD_MOCK = createFakeRelationshipField({
     relationships: {
@@ -138,6 +139,7 @@ describe('DotEditContentRelationshipFieldComponent', () => {
             }),
             mockProvider(DotCurrentUserService),
             mockProvider(DotEditContentStore, {
+                setFieldLoading: vi.fn(),
                 // BaseWrapperField gates required errors on this.
                 hasAttemptedSubmit: submitAttempted,
                 contentType: vi.fn().mockReturnValue(null),
@@ -626,6 +628,7 @@ describe('DotEditContentRelationshipFieldComponent', () => {
         }),
         mockProvider(DotCurrentUserService),
         mockProvider(DotEditContentStore, {
+            setFieldLoading: vi.fn(),
             // BaseWrapperField gates required errors on this.
             hasAttemptedSubmit: submitAttempted,
             contentType: vi.fn().mockReturnValue(null),
@@ -795,6 +798,90 @@ describe('DotEditContentRelationshipFieldComponent', () => {
             // so BaseWrapperField.$hasError (invalid && touched) stays false on init.
             expect(control.invalid).toBe(true);
             expect(control.touched).toBe(false);
+        });
+    });
+    // #38884: the field shows its loading state, from the table up to the card, while the stored
+    // related items load, and leaves it when they arrive or the request fails.
+    describe('Loading state (#38884)', () => {
+        let contentType$: Subject<DotCMSContentType>;
+
+        const createLoadingHost = createHostFactory({
+            component: DotEditContentRelationshipFieldComponent,
+            host: MockFormComponent,
+            imports: [ReactiveFormsModule],
+            detectChanges: false,
+            providers: [
+                ...FOOTER_PROVIDERS,
+                mockProvider(DotContentTypeService, {
+                    getContentType: vi.fn(() => contentType$)
+                })
+            ]
+        });
+
+        let loadingSpectator: SpectatorHost<
+            DotEditContentRelationshipFieldComponent,
+            MockFormComponent
+        >;
+
+        const render = (contentlet: DotCMSContentlet) => {
+            loadingSpectator = createLoadingHost(
+                `<form [formGroup]="formGroup">
+                    <dot-edit-content-relationship-field [field]="field" [contentlet]="contentlet" />
+                </form>`,
+                {
+                    hostProps: {
+                        formGroup: new FormGroup({
+                            [RELATIONSHIP_FIELD_MOCK.variable]: new FormControl()
+                        }),
+                        field: RELATIONSHIP_FIELD_MOCK,
+                        contentlet
+                    }
+                }
+            );
+            loadingSpectator.detectChanges();
+            loadingSpectator.flushEffects();
+            loadingSpectator.detectChanges();
+        };
+
+        /** The Relationship loading state: skeleton rows, announced. */
+        const SKELETON = { status: true, skeleton: 'relationship-skeleton-row' } as const;
+
+        beforeEach(() => {
+            contentType$ = new Subject<DotCMSContentType>();
+        });
+
+        it('should show the loading state while the stored related items load', () => {
+            render(mockContentlet);
+
+            expectFieldLoading(loadingSpectator, { ...SKELETON, busy: true });
+            expect(loadingSpectator.queryAll(byTestId('relationship-skeleton-row'))).toHaveLength(
+                3
+            );
+        });
+
+        it('should leave the loading state once the related items arrive', () => {
+            render(mockContentlet);
+
+            contentType$.next(mockContentType);
+            loadingSpectator.detectChanges();
+
+            expectFieldLoading(loadingSpectator, { ...SKELETON, busy: false });
+        });
+
+        it('should leave the loading state when the request fails', () => {
+            render(mockContentlet);
+
+            contentType$.error(new Error('boom'));
+            loadingSpectator.detectChanges();
+
+            expectFieldLoading(loadingSpectator, { ...SKELETON, busy: false });
+        });
+
+        it('should not show a loading state for new content, which has nothing to load', () => {
+            render(createFakeContentlet({ inode: 'new-content' }));
+
+            expectFieldLoading(loadingSpectator, { ...SKELETON, busy: false });
+            expect(loadingSpectator.query(byTestId('relationship-field-empty'))).toBeTruthy();
         });
     });
 });
