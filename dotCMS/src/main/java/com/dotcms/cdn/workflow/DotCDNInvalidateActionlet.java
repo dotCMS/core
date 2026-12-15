@@ -95,14 +95,18 @@ public class DotCDNInvalidateActionlet extends WorkFlowActionlet {
                 return;
             }
 
-            HibernateUtil.addCommitListenerNoThrow(() ->
-                    DotConcurrentFactory.getInstance().getSubmitter().submit(() -> {
-                        Try.run(() -> purge(contentlet, purgeUrls, purgeContentlet,
-                                        FailureMode.CONTINUE))
-                                .onFailure(e -> Logger.warn(
-                                        DotCDNInvalidateActionlet.class.getName(),
-                                        "CDN purge failed; workflow is unaffected", e));
-                    }));
+            final Runnable purgeTask = () -> Try.run(() -> purge(contentlet, purgeUrls,
+                    purgeContentlet, FailureMode.CONTINUE))
+                    .onFailure(e -> Logger.warn(this, "CDN purge failed; workflow is unaffected", e));
+
+            HibernateUtil.addCommitListenerNoThrow(() -> {
+                // Submission happens after executeAction returns, outside its catch block.
+                try {
+                    DotConcurrentFactory.getInstance().getSubmitter().submit(purgeTask);
+                } catch (final RuntimeException e) {
+                    Logger.warn(this, "Unable to schedule CDN purge after commit", e);
+                }
+            });
         } catch (Exception e) {
             if (blockOnFailure) {
                 throw new WorkflowActionFailureException("CDN purge failed", e);

@@ -39,12 +39,15 @@ public class DotCDNTool implements ViewTool {
      * @return the absolute url of the file on the CDN, or {@code fileUrl} unchanged
      */
     public String cdnify(final String fileUrl) {
-        if (!appSecrets.get().isPresent() || fileUrl == null
-                || fileUrl.contains("//") || !fileUrl.startsWith("/")) {
+        if (fileUrl == null || fileUrl.contains("//") || !fileUrl.startsWith("/")) {
             return fileUrl;
         }
 
-        return DotCDNAPI.baseUrl(appSecrets.get().get().getSecrets()
-                .get(CDNConstants.DOT_CDN_DOMAIN).getString()) + fileUrl;
+        return appSecrets.get()
+                .map(config -> config.getSecrets().get(CDNConstants.DOT_CDN_DOMAIN))
+                .map(secret -> secret.getString())
+                .filter(domain -> !domain.isBlank())
+                .map(domain -> DotCDNAPI.baseUrl(domain) + fileUrl)
+                .orElse(fileUrl);
     }
 }

@@ -49,6 +49,13 @@ matching can save incoming content under a different identifier and a new inode,
 while the end event retains sender metadata. The follow-up must carry authoritative
 receiver purge targets for remapped content as well as deleted content.
 
+## URL-mapped detail pages
+
+A mapped response carries the content item's tag, not the rendering page's tag.
+Publishing the item purges its mapped response. Changing only the detail page
+does not enumerate every item that uses it. For a template-wide change, include
+the affected URL prefix (for example, `/products/*`) in **Additional Url(s) to Purge**.
+
 ## Cross-site related content
 
 Invalidation retains the legacy plugin's configured-site scope: related content

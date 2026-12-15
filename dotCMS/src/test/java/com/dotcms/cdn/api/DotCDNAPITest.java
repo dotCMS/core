@@ -12,6 +12,7 @@ import com.dotcms.security.apps.Type;
 import com.dotcms.uuid.shorty.ShortyIdAPI;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Identifier;
+import com.dotmarketing.beans.MultiTree;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.IdentifierAPI;
 import com.dotmarketing.exception.DotDataException;
@@ -20,6 +21,7 @@ import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.util.json.JSONObject;
 import com.dotmarketing.exception.DotSecurityException;
+import org.glassfish.jersey.client.ClientProperties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -340,6 +342,11 @@ class DotCDNAPITest {
     @Test
     void test_invalidate_Should_Build_One_Well_Formed_Url_For_Every_Domain_And_Path_Form()
             throws DotDataException, DotSecurityException {
+        final String prefix = "https://demo.dotcms.com/assets";
+        assertEquals(List.of(prefix), purgedUrlsFor(prefix, prefix));
+        assertEquals(List.of(prefix + "?v=1"), purgedUrlsFor(prefix, prefix + "?v=1"));
+        assertEquals(List.of(prefix + "/"), purgedUrlsFor(prefix, prefix + "/"));
+
         for (final String domain : List.of("demo.dotcms.com", "demo.dotcms.com/",
                 "https://demo.dotcms.com", "https://demo.dotcms.com/", "http://demo.dotcms.com//")) {
             for (final String path : List.of("/page", "page")) {
@@ -422,6 +429,52 @@ class DotCDNAPITest {
         }
     }
 
+    /** A failed lookup must not discard earlier targets or skip later ones. */
+    @Test
+    void keepsResolvedPages() throws Exception {
+        try (var locator = mockStatic(APILocator.class);
+                var requests = mockConstruction(CircuitBreakerUrlBuilder.class,
+                        (builder, context) -> setCircuitBreakerUrlBuilderMock(builder))) {
+            setupAppsAPIMock(locator);
+            setupCDNSecrets();
+            when(host.getIdentifier()).thenReturn(TEST_HOST_IDENTIFIER);
+            final var trees = org.mockito.Mockito.mock(MultiTreeAPI.class);
+            final var content = org.mockito.Mockito.mock(ContentletAPI.class);
+            final var identifiers = org.mockito.Mockito.mock(IdentifierAPI.class);
+            final var shorties = org.mockito.Mockito.mock(ShortyIdAPI.class);
+            locator.when(APILocator::getIdentifierAPI).thenReturn(identifiers);
+            locator.when(APILocator::getShortyAPI).thenReturn(shorties);
+            when(shorties.shortify(anyString())).thenReturn("short-id");
+            locator.when(APILocator::getMultiTreeAPI).thenReturn(trees);
+            locator.when(APILocator::getContentletAPI).thenReturn(content);
+            final var item = org.mockito.Mockito.mock(Contentlet.class);
+            when(item.getIdentifier()).thenReturn("item");
+            when(trees.getMultiTreesByChild("item")).thenReturn(List.of(
+                    new MultiTree("first", "container", "item"),
+                    new MultiTree("missing", "container", "item"),
+                    new MultiTree("last", "container", "item")));
+            when(content.findContentletByIdentifierAnyLanguage("missing"))
+                    .thenThrow(new DotDataException("lookup failed"));
+            for (final String id : List.of("first", "last")) {
+                final var page = org.mockito.Mockito.mock(Contentlet.class);
+                when(page.getIdentifier()).thenReturn(id);
+                when(page.getInode()).thenReturn(id + "-inode");
+                when(content.findContentletByIdentifierAnyLanguage(id)).thenReturn(page);
+                final Identifier identifier = new Identifier();
+                identifier.setId(id);
+                identifier.setParentPath("/");
+                identifier.setAssetName(id);
+                when(identifiers.find(id)).thenReturn(identifier);
+            }
+            final var response = okResponse();
+            when(circuitBreakerUrl.doResponse()).thenReturn(response);
+
+            assertFalse(DotCDNAPI.api(host).invalidateRelatedPages(item, List.of()));
+            verify(requests.constructed().get(0)).setRawData("{\"CacheTag\":\"first\"}");
+            verify(requests.constructed().get(1)).setRawData("{\"CacheTag\":\"last\"}");
+        }
+    }
+
     /** A valid identifier permits purging; an empty lookup must report incomplete invalidation. */
     @Test
     void test_requiresValidIdentifier()
@@ -472,7 +525,7 @@ class DotCDNAPITest {
         try (MockedStatic<APILocator> apiLocator = mockStatic(APILocator.class)) {
 
             setupAppsAPIMock(apiLocator);
-            setupCDNSecrets("demo.dotcms.com");
+            setupCDNSecrets(" demo.dotcms.com/ ");
             when(host.getIdentifier()).thenReturn(TEST_HOST_IDENTIFIER);
             final DotCDNAPI dotCDNAPI = DotCDNAPI.api(host);
 
@@ -528,6 +581,8 @@ class DotCDNAPITest {
                 final boolean result = dotCDNAPI.invalidateAll();
 
                 assertTrue(result);
+                verify(webTarget).property(ClientProperties.CONNECT_TIMEOUT, 10_000);
+                verify(webTarget).property(ClientProperties.READ_TIMEOUT, 10_000);
                 verify(restClient).close();
             }
         }
@@ -655,6 +710,7 @@ class DotCDNAPITest {
     private void setupRestClientMock(MockedStatic<RestClientBuilder> restClientBuilder) {
         restClientBuilder.when(RestClientBuilder::newClient).thenReturn(restClient);
         when(restClient.target(anyString())).thenReturn(webTarget);
+        when(webTarget.property(anyString(), any())).thenReturn(webTarget);
         when(webTarget.request(any(MediaType.class))).thenReturn(invocationBuilder);
         when(invocationBuilder.header(anyString(), anyString())).thenReturn(invocationBuilder);
         when(invocationBuilder.post(any())).thenReturn(restResponse);

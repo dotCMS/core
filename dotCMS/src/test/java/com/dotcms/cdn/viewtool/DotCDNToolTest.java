@@ -35,15 +35,17 @@ class DotCDNToolTest {
     }
 
     @Test
-    void cdnify_urlThatIsNotALocalPath_isReturnedUnchanged() throws Exception {
+    void skipsUnusableDomainOrUrl() throws Exception {
         assertEquals("https://other.example/a.png",
                 cdnify("cdn.example.com", "https://other.example/a.png"));
         assertEquals("a.png", cdnify("cdn.example.com", "a.png"));
+        assertEquals("/a.png", cdnify(null, "/a.png"));
+        assertEquals("/a.png", cdnify("  ", "/a.png"));
     }
 
     private static String cdnify(final String cdnDomain, final String fileUrl) throws Exception {
         final AppSecrets appSecrets = mock(AppSecrets.class);
-        when(appSecrets.getSecrets()).thenReturn(Map.of(CDNConstants.DOT_CDN_DOMAIN,
+        when(appSecrets.getSecrets()).thenReturn(cdnDomain == null ? Map.of() : Map.of(CDNConstants.DOT_CDN_DOMAIN,
                 Secret.builder().withValue(cdnDomain).withHidden(false).withType(Type.STRING)
                         .build()));
         final AppsAPI appsAPI = mock(AppsAPI.class);

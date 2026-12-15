@@ -48,7 +48,7 @@ export const CDN_TIME_PRESETS: CdnFilterOption[] = [
                 <p-datepicker
                     [(ngModel)]="$customRange"
                     selectionMode="range"
-                    [readonlyInput]="false"
+                    [readonlyInput]="true"
                     [showIcon]="true"
                     [iconDisplay]="'input'"
                     placeholder="Pick start and end date"

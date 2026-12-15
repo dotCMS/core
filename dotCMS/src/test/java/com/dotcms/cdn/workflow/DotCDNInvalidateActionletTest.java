@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.dotcms.cdn.api.DotCDNAPI;
+import com.dotcms.concurrent.DotConcurrentException;
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.dotcms.concurrent.DotSubmitter;
 import com.dotmarketing.beans.Host;
@@ -44,6 +45,7 @@ class DotCDNInvalidateActionletTest {
     private MockedStatic<DotCDNAPI> dotCdnApi;
     private MockedStatic<DotConcurrentFactory> concurrentFactory;
 
+    private final DotSubmitter submitter = mock(DotSubmitter.class);
     private final List<Runnable> commitListeners = new ArrayList<>();
     private final List<Runnable> submittedTasks = new ArrayList<>();
     private final DotCDNAPI cdnApi = mock(DotCDNAPI.class);
@@ -65,7 +67,6 @@ class DotCDNInvalidateActionletTest {
         dotCdnApi.when(() -> DotCDNAPI.isConfigured(host)).thenReturn(true);
         dotCdnApi.when(() -> DotCDNAPI.api(host)).thenReturn(cdnApi);
 
-        final DotSubmitter submitter = mock(DotSubmitter.class);
         doAnswer(invocation -> {
             submittedTasks.add(invocation.getArgument(0));
             return null;
@@ -123,6 +124,17 @@ class DotCDNInvalidateActionletTest {
 
         verify(cdnApi, never()).invalidateContentlet(any(), anyList());
         assertEquals(1, submittedTasks.size());
+    }
+
+    /** A full executor must not fail an already committed workflow. */
+    @Test
+    void toleratesRejectedSubmission() {
+        org.mockito.Mockito.doThrow(new DotConcurrentException("queue full"))
+                .when(submitter).submit(any(Runnable.class));
+        execute("true");
+
+        assertDoesNotThrow(this::runCommitListenersAndTasks);
+        verify(submitter).submit(any(Runnable.class));
     }
 
     @Test

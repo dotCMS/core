@@ -209,7 +209,7 @@ public class DotCDNResource {
         final List<String> paths = new ArrayList<>();
         for (final String url : normalizedUrls) {
             final String path = cdnApi.toCdnPath(url).orElse(null);
-            if (path == null || !isValidPurgeUrl(path)) {
+            if (path == null || !isValidPurgeUrl(url, path)) {
                 throw new BadRequestException("Invalid purge URL: " + url);
             }
             paths.add(path);
@@ -218,12 +218,13 @@ public class DotCDNResource {
         return paths;
     }
 
-    private boolean isValidPurgeUrl(final String url) {
-        if (url.length() > MAX_PURGE_URL_LENGTH || containsControlCharacter(url)) {
+    /** Only a full URL matching the configured prefix can reduce to an empty or query-only suffix. */
+    private boolean isValidPurgeUrl(final String url, final String path) {
+        if (path.length() > MAX_PURGE_URL_LENGTH || containsControlCharacter(url)) {
             return false;
         }
 
-        return url.startsWith("/");
+        return path.startsWith("/") || (!path.equals(url) && (path.isEmpty() || path.startsWith("?")));
     }
 
     private boolean containsControlCharacter(final String url) {
