@@ -190,6 +190,32 @@ public record Aggregation(
     }
 
     /**
+     * This aggregation as {@code $json.generate} printed Elasticsearch's aggregation, for the legacy
+     * view of {@link AggregationMap} (#39024): name, type, metadata and {@code "fragment": true},
+     * plus the hits of a {@code top_hits}, the value and formatted value of a metric, or else the
+     * buckets (each printing as Elasticsearch's bucket, see {@link AggregationBucket#toJSONShape()}).
+     * The error bounds Elasticsearch printed for terms aggregations are not captured and not printed.
+     *
+     * @return the Elasticsearch-shaped value to print
+     */
+    Map<String, Object> legacyJsonShape() {
+        final Map<String, Object> shape = new LinkedHashMap<>();
+        shape.put("name", getName);
+        shape.put("type", getType);
+        shape.put("metadata", getMetadata);
+        if (getHits != null) {
+            shape.put("hits", getHits);
+        } else if (getMetric != null) {
+            shape.put("value", getValue());
+            shape.put("valueAsString", getValueAsString());
+        } else {
+            shape.put("buckets", getBuckets);
+        }
+        shape.put("fragment", true);
+        return shape;
+    }
+
+    /**
      * Applies {@link #withLegacyBucketKeys()} to every aggregation of a tree, keeping the order and
      * the names. The given map is not changed.
      *
