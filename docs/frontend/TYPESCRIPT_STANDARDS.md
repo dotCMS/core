@@ -87,15 +87,20 @@ const MyEnum = {
 ### One shared set per runtime value set
 
 A status, mode, kind or key that code compares, renders or passes around at runtime is defined
-once, as an `as const` object with its derived type. Templates, comparisons and specs use the
-constant, never the string. Before adding a set, search for one that already exists and reuse
-it:
+once, as an `as const` object with its derived type. Comparisons and specs use the constant,
+never the string; a template binds to a `computed()` in the component instead of comparing (see
+[ANGULAR_STANDARDS → Template Rules](./ANGULAR_STANDARDS.md#template-rules)).
 
-- `ComponentStatus` in `@dotcms/dotcms-models` for loading states;
-- `DotCMSBaseTypesContentTypes` for base types;
-- the feature's own `constants.ts` for its keys.
+Before adding a set, search `libs/` for one that already means the same thing, even under
+another spelling, and reuse it. Shared sets are exported from `@dotcms/dotcms-models`, for
+example:
 
-A shared enum that predates this rule is still reused, not copied into a new `as const`.
+- `ComponentStatus` for loading states;
+- `DotCMSBaseTypesContentTypes` for content base types;
+- `UserPermissions` for permission levels.
+
+A feature's own sets live in its `constants.ts`. A shared enum that predates this rule (such as
+the last two above) is still reused, not copied into a new `as const`.
 
 **Bad:**
 ```typescript
@@ -104,18 +109,28 @@ status: 'idle' | 'loading' | 'loaded';
 if (store.status() === 'loading') { ... }
 ```
 
-**Good:**
+**Good** (reuse the shared set):
 ```typescript
+import { ComponentStatus } from '@dotcms/dotcms-models';
+
 status: ComponentStatus;
 // ...elsewhere
 if (store.status() === ComponentStatus.LOADING) { ... }
 ```
 
+**Good** (no shared set has this meaning, so the feature declares one in its `constants.ts`):
+```typescript
+export const ExportMode = { CSV: 'csv', JSON: 'json' } as const;
+export type ExportMode = (typeof ExportMode)[keyof typeof ExportMode];
+
+if (mode === ExportMode.CSV) { ... }
+```
+
 This applies whether or not a set exists yet. When none does, the change adds one to the
-feature's `constants.ts` or `models.ts`. When an existing set already means the same thing in a
-different spelling (`'loading'` vs `ComponentStatus.LOADING`), switch to the existing set rather
-than keep a second one. The tag of a discriminated union counts as well, as soon as code or a
-template compares it.
+feature's `constants.ts`, with its derived type right below it. When an existing set already
+means the same thing in a different spelling (`'loading'` vs `ComponentStatus.LOADING`), switch to the
+existing set rather than keep a second one. The tag of a discriminated union counts as well, as
+soon as code compares it.
 
 A plain union type is enough only when its values never appear as literals in code, templates or
 specs.
@@ -123,12 +138,13 @@ specs.
 ## Where Types Live
 
 - **A feature's types belong in its `models.ts`.** Don't declare an `interface` or `type` in a
-  component, store or service file. A type that more than one library uses belongs in
-  `libs/dotcms-models`.
+  component, store, service or directive file. A type that more than one library uses belongs in
+  `@dotcms/dotcms-models`. The one exception is the type derived from an `as const` set, which
+  stays next to its set in `constants.ts`.
 - **Name a repeated inline shape.** An object type written out in two places becomes one named
   type.
 - **Reuse an existing type before writing a new one.** That includes using it in place of a bare
-  `string`, such as `DotContentEditor` for an editor name.
+  `string` when a type for that value already exists. Search `libs/` before declaring one.
 
 ## Private Properties: Use `#` Prefix
 
@@ -161,7 +177,7 @@ class MyService {
 | Use `unknown` when type is uncertain | Use `any` |
 | Use `as const` for constant sets | Use `enum` |
 | Reuse the existing set (`ComponentStatus`, ...) | Compare runtime values as raw strings |
-| Declare types in the feature's `models.ts` | Declare `interface`/`type` in a component or store |
+| Declare types in the feature's `models.ts` | Declare `interface`/`type` in a component, store, service or directive |
 | Use `#` for private fields | Use `private` for instance properties |
 
 ## See also

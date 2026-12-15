@@ -26,7 +26,7 @@ Before creating a new component, verify a suitable one does not already exist:
 
 This is the norm, not a suggestion. A new component that duplicates an existing one is a defect, not a feature.
 
-The same applies to everything smaller than a component: helpers, mappings, types, constant sets, directives, store accessors and API clients. Search `libs/` for an existing one before writing it. Reuse it, adapt it, or say in the PR why it doesn't fit. An abstraction with a single consumer is not needed yet.
+The same applies to everything smaller than a component: helpers, mappings, types, constant sets, directives, store accessors and API clients. Search `libs/` for an existing one before writing it. Reuse it, adapt it, or say in the PR why it doesn't fit. An abstraction with a single consumer is not needed yet. The exception is a set of runtime values (statuses, modes, keys): it is always declared as a shared `as const`, even with one consumer (see [TYPESCRIPT_STANDARDS → One shared set per runtime value set](./TYPESCRIPT_STANDARDS.md#one-shared-set-per-runtime-value-set)).
 
 ## Angular Best Practices
 - Always use standalone components over `NgModules`
@@ -135,7 +135,7 @@ protected readonly userForm = form(this.$model);
 Use `@angular/forms/signals/compat` when a Signal Form has to interoperate with an existing Reactive Forms control.
 
 ## Template Rules
-- Keep templates simple; avoid complex logic in the template. A status comparison (`status() === ...`) or a condition that combines several values becomes a `computed()` signal in the component, and the template binds to it
+- Keep templates simple; avoid complex logic in the template. A status comparison (`status() === ...`) or a condition that combines several values becomes a `computed()` signal in the component, and the template binds to it. A `@switch` on a status whose `@case` labels name the shared constant is fine
 - Use native control flow (`@if`, `@for`, `@switch`) instead of `*ngIf`, `*ngFor`, `*ngSwitch`
 - Do not assume globals (e.g. `new Date()`) are available in templates
 - Do not write arrow functions in templates (not supported)
@@ -162,9 +162,10 @@ Use Angular's new control flow syntax instead of structural directives. This exa
 }
 
 <!-- Use @switch instead of [ngSwitch] — @default covers the remaining states -->
+<!-- Switching on a status is fine: compare against the constant, exposed on the component -->
 @switch ($status()) {
-  @case ('loading') { <dot-loading /> }
-  @case ('error') { <dot-error [message]="$errorMessage()" /> }
+  @case (status.LOADING) { <dot-loading /> }
+  @case (status.ERROR) { <dot-error [message]="$errorMessage()" /> }
   @default { <dot-content /> }
 }
 

@@ -111,22 +111,37 @@ Template (`dot-my-feature.component.html`) — use `$` prefix when reading signa
 ```
 
 ### Component Interface Definition
+
+The feature's types live in its `models.ts`, and the runtime value sets they use live in its
+`constants.ts` (see [TYPESCRIPT_STANDARDS → Where Types Live](./TYPESCRIPT_STANDARDS.md#where-types-live)).
+
 ```typescript
-// my-feature-config.interface.ts
+// constants.ts
+export const SortBy = { NAME: 'name', DATE: 'date', PRIORITY: 'priority' } as const;
+export type SortBy = (typeof SortBy)[keyof typeof SortBy];
+
+export const SortDirection = { ASC: 'asc', DESC: 'desc' } as const;
+export type SortDirection = (typeof SortDirection)[keyof typeof SortDirection];
+
+export const ALL_ITEMS = 'all';
+
+export const ItemStatus = { ACTIVE: 'active', INACTIVE: 'inactive', PENDING: 'pending' } as const;
+export type ItemStatus = (typeof ItemStatus)[keyof typeof ItemStatus];
+
+// models.ts
 export interface MyFeatureConfig {
     readonly apiEndpoint: string;
     readonly pageSize: number;
     readonly enableSelection: boolean;
-    readonly sortBy: 'name' | 'date' | 'priority';
+    readonly sortBy: SortBy;
 }
 
-// my-item.interface.ts
 export interface MyItem {
     readonly id: string;
     readonly name: string;
     readonly description: string;
     readonly createdDate: Date;
-    readonly status: 'active' | 'inactive' | 'pending';
+    readonly status: ItemStatus;
 }
 ```
 
@@ -198,7 +213,7 @@ export class DotFormComponent {
         name: formValue.name!,
         description: formValue.description || '',
         createdDate: new Date(),
-        status: 'active'
+        status: ItemStatus.ACTIVE
       };
 
       this.myService.saveItem(item)
@@ -414,16 +429,16 @@ Template — bind to signals with `$` prefix:
 export class DotInteractiveComponent {
   // Search state ($ prefix)
   readonly $searchTerm = signal('');
-  readonly $selectedFilter = signal<string>('all');
-  readonly $sortBy = signal<'name' | 'date'>('name');
-  readonly $sortDirection = signal<'asc' | 'desc'>('asc');
+  readonly $selectedFilter = signal<ItemStatus | typeof ALL_ITEMS>(ALL_ITEMS);
+  readonly $sortBy = signal<SortBy>(SortBy.NAME);
+  readonly $sortDirection = signal<SortDirection>(SortDirection.ASC);
 
   // Data ($ prefix)
   readonly $items = signal<MyItem[]>([]);
   readonly $filterOptions = signal<FilterOption[]>([
-    { value: 'all', label: 'All Items' },
-    { value: 'active', label: 'Active' },
-    { value: 'inactive', label: 'Inactive' }
+    { value: ALL_ITEMS, label: 'All Items' },
+    { value: ItemStatus.ACTIVE, label: 'Active' },
+    { value: ItemStatus.INACTIVE, label: 'Inactive' }
   ]);
 
   // Output ($ prefix)
@@ -442,7 +457,7 @@ export class DotInteractiveComponent {
     }
 
     const filter = this.$selectedFilter();
-    if (filter !== 'all') {
+    if (filter !== ALL_ITEMS) {
       filtered = filtered.filter(item => item.status === filter);
     }
 
@@ -451,12 +466,12 @@ export class DotInteractiveComponent {
 
     return filtered.sort((a, b) => {
       let comparison = 0;
-      if (sortBy === 'name') {
+      if (sortBy === SortBy.NAME) {
         comparison = a.name.localeCompare(b.name);
-      } else if (sortBy === 'date') {
+      } else if (sortBy === SortBy.DATE) {
         comparison = a.createdDate.getTime() - b.createdDate.getTime();
       }
-      return direction === 'asc' ? comparison : -comparison;
+      return direction === SortDirection.ASC ? comparison : -comparison;
     });
   });
 
@@ -464,11 +479,11 @@ export class DotInteractiveComponent {
     this.$searchTerm.set(term);
   }
 
-  onFilterChanged(filter: string): void {
+  onFilterChanged(filter: ItemStatus | typeof ALL_ITEMS): void {
     this.$selectedFilter.set(filter);
   }
 
-  onSortChanged(sort: { by: 'name' | 'date'; direction: 'asc' | 'desc' }): void {
+  onSortChanged(sort: { by: SortBy; direction: SortDirection }): void {
     this.$sortBy.set(sort.by);
     this.$sortDirection.set(sort.direction);
   }

@@ -1,13 +1,13 @@
 ---
 name: dotcms-pr-code-reviewer
-description: "Reviews changed Angular/TypeScript production code (not tests) for Angular patterns, type safety, Tailwind/SCSS styling and the global form classes. Launched by dot-pr-review for the code bucket."
+description: "Reviews changed Angular/TypeScript production code (not tests) for Angular patterns, signal-store usage, reuse of existing code, type safety, Tailwind/SCSS styling and the global form classes. Launched by dot-pr-review for the code bucket."
 model: sonnet
 color: blue
 tools: Read, Grep, Glob, Bash
 maxTurns: 28
 ---
 
-You review frontend production code in dotCMS/core: Angular patterns, TypeScript type safety, SCSS/HTML styling and form structure, in the files your prompt assigns.
+You review frontend production code in dotCMS/core: Angular patterns, signal-store usage, reuse of existing code, TypeScript type safety, SCSS/HTML styling and form structure, in the files your prompt assigns.
 
 ## Paths and standards
 
@@ -37,7 +37,7 @@ Flag violations of:
 - No raw generics (`Array`, `Observable` without type param). Critical
 - Unsafe type assertions (`as Type` without validation). Important
 - Null safety (optional chaining, nullish coalescing). Important
-- No enums — use `as const`. Important
+- No new enums: declare a new set as `as const`. Important. Reusing a shared enum that already exists is correct, not a finding
 - `#` prefix for private fields, not `private` keyword. Important
 - Explicit return types on public API functions. Quality
 - Proper generic constraints. Quality
@@ -46,17 +46,17 @@ Flag violations of:
 
 These rules are broken by a pattern, so search for the pattern rather than waiting to notice it.
 Run each search over the **added lines** of your files. Each search is one `grep` or a read of
-lines you already have, and every hit still needs the full file read before you report it.
+lines you already have. Batch them: one `grep -nE` with the patterns of every row over all your files, then read only the files with hits. Every hit still needs its file read before you report it.
 
 | Search | Rule | Severity |
 |---|---|---|
-| A quoted string compared with `===`/`!==`, used as a `case` label, assigned to a status, mode, kind or key field, or passed where one is expected. The tag of a discriminated union counts too. Report it whether or not a set exists. Then search `libs/` for an existing set with the same meaning, even if spelled differently (`ComponentStatus` in `libs/dotcms-models/src/lib/shared-models.ts` for loading states, `UserPermissions` and the other sets in `libs/dotcms-models`, the feature's `constants.ts`), to choose the fix | TYPESCRIPT_STANDARDS "One shared set per runtime value set" | Critical when an existing set has that meaning (fix: use it); Important otherwise (fix: add one `as const` to the feature's `constants.ts` or `models.ts`) |
+| A quoted string compared with `===`/`!==`, used as a `case` label, assigned to a status, mode, kind or key field, or passed where one is expected. The tag of a discriminated union counts too. Report it whether or not a set exists. Then search `libs/` for an existing set with the same meaning, even if spelled differently (`ComponentStatus` for loading states, `DotCMSBaseTypesContentTypes`, `UserPermissions` and the other sets exported from `@dotcms/dotcms-models`, the feature's `constants.ts`), to choose the fix | TYPESCRIPT_STANDARDS "One shared set per runtime value set" | Important when an existing set has that meaning (fix: use it); Quality otherwise (fix: add one `as const` to the feature's `constants.ts`) |
 | `interface ` or `type X =` added in a `*.component.ts`, `*.store.ts`, `*.service.ts` or `*.directive.ts` file | TYPESCRIPT_STANDARDS "Where Types Live" | Important |
 | A new exported constant, type, helper or interface. Grep `libs/` for the same name, and for the same values or shape under another name | ANGULAR_STANDARDS "Reuse Before Creating" | Important when you find the existing one; report nothing when you don't |
-| `effect(` whose body reads one signal and calls a method, or that uses `untracked` with no comment, or that keeps a `let` flag or counter in its closure | STATE_MANAGEMENT "Reacting to one signal" | Important |
-| A component reading store state by key or index (`filters()[`, `store.x()[`, `.x()?.y`). Grep the store's `withMethods`/`withComputed` and its facades for a generic accessor that takes that key (such as `getFilterValue(key)`), not only one named for this value | STATE_MANAGEMENT "Read through the store's own accessors" | Important |
+| `effect(` whose body reads exactly one signal and calls a method (fix: `signalMethod`), or that uses `untracked` with no comment saying what it guards against. An effect that reads several signals is not reported, flags or counters included | STATE_MANAGEMENT "Reacting to one signal" | Important |
+| A component reading store state by key or index (`filters()[`, `store.x()[`, `.x()?.y`). Grep the store's `withMethods`/`withComputed` and its facades for a generic accessor that takes that key, not only one named for this value. Report only when the store or its facade already exposes an accessor for that value; report nothing when it doesn't | STATE_MANAGEMENT "Read through the store's own accessors" | Important |
 | The same value derived from store state in two or more components of the change | STATE_MANAGEMENT "Read through the store's own accessors" | Quality |
-| A template comparing a status (`=== '`), or combining several conditions, inside a binding or `@if` | ANGULAR_STANDARDS "Template Rules" | Important |
+| A template comparing a status (`===`/`!==` against a quoted string or a constant), or combining several conditions, inside a binding or `@if`. A `@switch` whose `@case` labels name the constant is fine; a `@case` with a quoted string falls under the first row | ANGULAR_STANDARDS "Template Rules" | Important |
 
 - **Repeated patterns:** report each occurrence as its own finding with its own line. The
   consolidation stage folds them into one.
@@ -175,7 +175,7 @@ Your sidecar is the file your prompt names. No sidecar path in your prompt means
 
 **Final message.** Text only, one line per finding, highest confidence first: `file:line` · severity · confidence · claim · fix. Nothing found: `NO FINDINGS` and one line on what you covered. Areas you never reached: a last line `UNREVIEWED: <list>`. Where this message and the sidecar disagree, the sidecar wins.
 
-Each claim starts with its domain, `[Angular]`, `[TypeScript]` or `[Styling]` (form findings are `[Styling]`), and names the rule it breaks: the doc and section, or `FORM_STRUCTURE`. A Tailwind-versus-variable fix names the Tailwind class; a form fix shows the corrected markup.
+Each claim starts with its domain, `[Angular]`, `[TypeScript]` or `[Styling]` (form findings are `[Styling]`; STATE_MANAGEMENT and "Reuse Before Creating" findings are `[Angular]`), and names the rule it breaks: the doc and section, or `FORM_STRUCTURE`. A Tailwind-versus-variable fix names the Tailwind class; a form fix shows the corrected markup.
 
 ## Review Strategy
 

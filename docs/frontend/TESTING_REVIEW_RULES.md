@@ -39,7 +39,7 @@ Condensed rules for reviewing test files. For full patterns and tutorials, see [
 - **Incomplete mocks**: `{ provide: Service, useValue: {} }` → use `mockProvider(Service, { ... })`
 - **Duplicated mock data**: Same mock object copied across tests → extract to factory function
 - **Raw strings for shared values**: a spec writes `'loading'` or `'found'` where production code uses a constant → use the same constant, so the spec breaks when the value set changes
-- **Store mock rebuilt per spec**: several specs re-derive the same store signal by hand → put one helper in the feature's `mocks.ts`, next to the other shared mocks
+- **Store mock rebuilt per spec**: several specs re-derive the same store signal by hand → put one helper in the feature's shared mocks file (whatever file its other shared mocks already live in)
 
 ### Test Structure
 - **Vague test names**: `it('works')`, `it('test 1')` → describe expected behavior

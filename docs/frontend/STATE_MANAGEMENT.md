@@ -21,18 +21,23 @@ import {
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { tapResponse } from '@ngrx/operators';
 import { BooksService } from './books-service';
-import { Book } from './book';
+import { SortOrder } from './constants';
+import { BookSearchState } from './models';
 
-type BookSearchState = {
-  books: Book[];
-  isLoading: boolean;
-  filter: { query: string; order: 'asc' | 'desc' };
-};
+// constants.ts holds the `as const` set and its derived type:
+//   export const SortOrder = { ASC: 'asc', DESC: 'desc' } as const;
+//   export type SortOrder = (typeof SortOrder)[keyof typeof SortOrder];
+// models.ts holds the state type:
+//   export type BookSearchState = {
+//     books: Book[];
+//     isLoading: boolean;
+//     filter: { query: string; order: SortOrder };
+//   };
 
 const initialState: BookSearchState = {
   books: [],
   isLoading: false,
-  filter: { query: '', order: 'asc' },
+  filter: { query: '', order: SortOrder.ASC },
 };
 
 export const BookSearchStore = signalStore(
@@ -40,7 +45,7 @@ export const BookSearchStore = signalStore(
   withComputed(({ books, filter }) => ({
     booksCount: computed(() => books().length),
     sortedBooks: computed(() => {
-      const direction = filter().order === 'asc' ? 1 : -1;
+      const direction = filter().order === SortOrder.ASC ? 1 : -1;
       return books().toSorted((a, b) =>
         direction * a.title.localeCompare(b.title)
       );
@@ -50,7 +55,7 @@ export const BookSearchStore = signalStore(
     updateQuery(query: string): void {
       patchState(store, (state) => ({ filter: { ...state.filter, query } }));
     },
-    updateOrder(order: 'asc' | 'desc'): void {
+    updateOrder(order: SortOrder): void {
       patchState(store, (state) => ({ filter: { ...state.filter, order } }));
     },
     loadByQuery: rxMethod<string>(
@@ -95,7 +100,7 @@ export class BookSearchComponent {
     this.store.loadByQuery(query);
   }
 
-  onOrderChange(order: 'asc' | 'desc'): void {
+  onOrderChange(order: SortOrder): void {
     this.store.updateOrder(order);
   }
 }
@@ -189,12 +194,7 @@ loadByQuery: rxMethod<string>(
 
 ### Typed state with `as const` (TypeScript)
 
-Use [TYPESCRIPT_STANDARDS.md](./TYPESCRIPT_STANDARDS.md): strict types, `as const` for constant shapes (e.g. filter order).
-
-```typescript
-const FilterOrder = { asc: 'asc', desc: 'desc' } as const;
-type FilterOrder = (typeof FilterOrder)[keyof typeof FilterOrder];
-```
+Use [TYPESCRIPT_STANDARDS.md](./TYPESCRIPT_STANDARDS.md): strict types, and an `as const` set in the feature's `constants.ts` for any runtime value set, as `SortOrder` does in the feature store example above.
 
 ### Private store references
 
@@ -209,25 +209,26 @@ export class SomeFacade {
 ### Reacting to one signal: `signalMethod`, not `effect`
 
 When code only needs to call something each time one signal changes, use `signalMethod` from
-`@ngrx/signals` instead of an `effect`. It runs only when its own input changes, so it needs no
-`untracked`, no "first run" guard and no counter kept in a closure.
+`@ngrx/signals` instead of an `effect`. It tracks only the signal you pass it, so it needs no
+`untracked` and no counter kept in a closure. Like an `effect`, it also runs once with the
+signal's current value; if that first call must not happen, the processor still has to skip it.
 
 **Avoid:**
 ```typescript
 constructor() {
     effect(() => {
-        const count = this.#store.siteSwitchCount();
-        untracked(() => this.#menu()?.hide());
+        this.#store.selectedSite(); // read only to subscribe
+        untracked(() => this.#$menu()?.hide());
     });
 }
 ```
 
 **Prefer:**
 ```typescript
-readonly #onSiteSwitch = signalMethod<number>(() => this.#menu()?.hide());
+readonly #onSiteChange = signalMethod<string>(() => this.#$menu()?.hide());
 
 constructor() {
-    this.#onSiteSwitch(this.#store.siteSwitchCount);
+    this.#onSiteChange(this.#store.selectedSite);
 }
 ```
 
@@ -238,9 +239,9 @@ constructor() {
 
 ### Read through the store's own accessors
 
-- **Use the store's accessor.** If the store exposes a method or a computed for a value (for
-  example `getFilterValue(key)`), a component reads it through that accessor, not by indexing raw
-  state.
+- **Use the store's accessor.** If the store exposes a method or a computed for a value,
+  including a generic one that takes a key, a component reads it through that accessor, not by
+  indexing raw state.
 - **Compute shared values once.** When two components derive the same value from store state
   the same way, that value becomes one computed in the store.
 
