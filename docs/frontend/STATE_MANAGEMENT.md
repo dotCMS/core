@@ -206,6 +206,44 @@ export class SomeFacade {
 }
 ```
 
+### Reacting to one signal: `signalMethod`, not `effect`
+
+When code only needs to call something each time one signal changes, use `signalMethod` from
+`@ngrx/signals` instead of an `effect`. It runs only when its own input changes, so it needs no
+`untracked`, no "first run" guard and no counter kept in a closure.
+
+**Avoid:**
+```typescript
+constructor() {
+    effect(() => {
+        const count = this.#store.siteSwitchCount();
+        untracked(() => this.#menu()?.hide());
+    });
+}
+```
+
+**Prefer:**
+```typescript
+readonly #onSiteSwitch = signalMethod<number>(() => this.#menu()?.hide());
+
+constructor() {
+    this.#onSiteSwitch(this.#store.siteSwitchCount);
+}
+```
+
+- Keep `effect` for reactions that read several signals.
+- Add `untracked` only with a comment that says what it guards against.
+- An effect that needs several `untracked` calls, flags or counters is a sign that it should be a
+  `signalMethod`, or a computed in the store.
+
+### Read through the store's own accessors
+
+- **Use the store's accessor.** If the store exposes a method or a computed for a value (for
+  example `getFilterValue(key)`), a component reads it through that accessor, not by indexing raw
+  state.
+- **Compute shared values once.** When two components derive the same value from store state
+  the same way, that value becomes one computed in the store.
+
 ## Persistence (localStorage / sessionStorage)
 
 Don't read or write browser storage from a store yourself. Declare the value in `DOT_STORAGE` (`@dotcms/data-access`), then map the state field to it with `withStoredState`. On init the field takes the stored value; after that, `patchState` saves it, and a change made in another tab or by a change of user patches the field.
@@ -280,6 +318,8 @@ it('shows loading then books when query is entered', () => {
 - **Use `patchState`** for all store updates; keep updates immutable.
 - **Use `rxMethod` + `tapResponse`** for async/HTTP so loading and error state stay consistent.
 - **Keep components thin**: inject the store, call methods, bind to store signals in the template.
+- **Use `signalMethod`** for a reaction to one signal; keep `effect` for reactions that read several signals.
+- **Read through the store's accessors**: use the method or computed the store exposes for a value rather than raw state.
 - **Apply ANGULAR_STANDARDS**: `$` prefix for signals declared in the component; `inject()`; always three separate files (`.ts` + `.html` + `.scss`); no explicit `changeDetection` — `OnPush` is the Angular framework default as of v22.
 - **Apply TYPESCRIPT_STANDARDS**: strict types, no `any`, `#` for private fields, `as const` instead of enums.
 

@@ -13,7 +13,7 @@ You review frontend production code in dotCMS/core: Angular patterns, TypeScript
 
 **Paths.** Read code from the checkout your prompt names (`<HEAD_DIR>/<path>`), else from the repo root, and cite repo-relative `path:line`.
 
-**Standards.** Your prompt names a bundle holding `ANGULAR_STANDARDS.md`, `TYPESCRIPT_STANDARDS.md` and `STYLING_STANDARDS.md` in full: read it once, first, and leave `docs/frontend/` unread. Launched without one, read those three docs.
+**Standards.** Your prompt names a bundle holding `ANGULAR_STANDARDS.md`, `TYPESCRIPT_STANDARDS.md`, `STYLING_STANDARDS.md` and `STATE_MANAGEMENT.md` in full: read it once, first, and leave `docs/frontend/` unread. Launched without one, read those four docs.
 
 ## Review Scope
 
@@ -41,6 +41,32 @@ Flag violations of:
 - `#` prefix for private fields, not `private` keyword. Important
 - Explicit return types on public API functions. Quality
 - Proper generic constraints. Quality
+
+### Searches over the diff (TYPESCRIPT, STATE_MANAGEMENT, ANGULAR standards)
+
+These rules are broken by a pattern, so search for the pattern rather than waiting to notice it.
+Run each search over the **added lines** of your files. Each search is one `grep` or a read of
+lines you already have, and every hit still needs the full file read before you report it.
+
+| Search | Rule | Severity |
+|---|---|---|
+| A quoted string compared with `===`/`!==`, used as a `case` label, assigned to a status, mode, kind or key field, or passed where one is expected. The tag of a discriminated union counts too. Report it whether or not a set exists. Then search `libs/` for an existing set with the same meaning, even if spelled differently (`ComponentStatus` in `libs/dotcms-models/src/lib/shared-models.ts` for loading states, `UserPermissions` and the other sets in `libs/dotcms-models`, the feature's `constants.ts`), to choose the fix | TYPESCRIPT_STANDARDS "One shared set per runtime value set" | Critical when an existing set has that meaning (fix: use it); Important otherwise (fix: add one `as const` to the feature's `constants.ts` or `models.ts`) |
+| `interface ` or `type X =` added in a `*.component.ts`, `*.store.ts`, `*.service.ts` or `*.directive.ts` file | TYPESCRIPT_STANDARDS "Where Types Live" | Important |
+| A new exported constant, type, helper or interface. Grep `libs/` for the same name, and for the same values or shape under another name | ANGULAR_STANDARDS "Reuse Before Creating" | Important when you find the existing one; report nothing when you don't |
+| `effect(` whose body reads one signal and calls a method, or that uses `untracked` with no comment, or that keeps a `let` flag or counter in its closure | STATE_MANAGEMENT "Reacting to one signal" | Important |
+| A component reading store state by key or index (`filters()[`, `store.x()[`, `.x()?.y`). Grep the store's `withMethods`/`withComputed` and its facades for a generic accessor that takes that key (such as `getFilterValue(key)`), not only one named for this value | STATE_MANAGEMENT "Read through the store's own accessors" | Important |
+| The same value derived from store state in two or more components of the change | STATE_MANAGEMENT "Read through the store's own accessors" | Quality |
+| A template comparing a status (`=== '`), or combining several conditions, inside a binding or `@if` | ANGULAR_STANDARDS "Template Rules" | Important |
+
+- **Repeated patterns:** report each occurrence as its own finding with its own line. The
+  consolidation stage folds them into one.
+- **Ask, don't block:** these points are often contested, so don't report them as findings:
+  - whether state belongs in the store or the component;
+  - whether a field should be a signal or an `rxMethod`;
+  - whether to use PrimeNG instead of custom markup.
+
+  Report one only when the diff contradicts a written rule in your bundle. Then make it Quality,
+  phrased as a question.
 
 ### SCSS/HTML Styling (from STYLING_STANDARDS.md)
 
@@ -154,5 +180,6 @@ Each claim starts with its domain, `[Angular]`, `[TypeScript]` or `[Styling]` (f
 ## Review Strategy
 
 1. For each file in your list, review the diff; `Read` the full file when the diff cannot show the impact.
-2. Cross-reference SCSS classes with the HTML templates of the same component.
-3. **If any assigned `.html` file contains a `<form>` (or a label + control group)**, run the Form Structure checklist end to end, and `Read` the paired component `.ts` to resolve which `FormControl`s declare `Validators.required`: that is the only way to judge a missing `dotFieldRequired`.
+2. Run the searches in "Searches over the diff" over your files' added lines.
+3. Cross-reference SCSS classes with the HTML templates of the same component.
+4. **If any assigned `.html` file contains a `<form>` (or a label + control group)**, run the Form Structure checklist end to end, and `Read` the paired component `.ts` to resolve which `FormControl`s declare `Validators.required`: that is the only way to judge a missing `dotFieldRequired`.

@@ -26,6 +26,8 @@ Before creating a new component, verify a suitable one does not already exist:
 
 This is the norm, not a suggestion. A new component that duplicates an existing one is a defect, not a feature.
 
+The same applies to everything smaller than a component: helpers, mappings, types, constant sets, directives, store accessors and API clients. Search `libs/` for an existing one before writing it. Reuse it, adapt it, or say in the PR why it doesn't fit. An abstraction with a single consumer is not needed yet.
+
 ## Angular Best Practices
 - Always use standalone components over `NgModules`
 - Do NOT set `standalone: true` inside the `@Component`, `@Directive` and `@Pipe` decorators (it is implied by default)
@@ -133,7 +135,7 @@ protected readonly userForm = form(this.$model);
 Use `@angular/forms/signals/compat` when a Signal Form has to interoperate with an existing Reactive Forms control.
 
 ## Template Rules
-- Keep templates simple; avoid complex logic in the template
+- Keep templates simple; avoid complex logic in the template. A status comparison (`status() === ...`) or a condition that combines several values becomes a `computed()` signal in the component, and the template binds to it
 - Use native control flow (`@if`, `@for`, `@switch`) instead of `*ngIf`, `*ngFor`, `*ngSwitch`
 - Do not assume globals (e.g. `new Date()`) are available in templates
 - Do not write arrow functions in templates (not supported)

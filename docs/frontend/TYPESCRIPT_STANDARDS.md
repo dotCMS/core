@@ -84,6 +84,52 @@ const MyEnum = {
 } as const;
 ```
 
+### One shared set per runtime value set
+
+A status, mode, kind or key that code compares, renders or passes around at runtime is defined
+once, as an `as const` object with its derived type. Templates, comparisons and specs use the
+constant, never the string. Before adding a set, search for one that already exists and reuse
+it:
+
+- `ComponentStatus` in `@dotcms/dotcms-models` for loading states;
+- `DotCMSBaseTypesContentTypes` for base types;
+- the feature's own `constants.ts` for its keys.
+
+A shared enum that predates this rule is still reused, not copied into a new `as const`.
+
+**Bad:**
+```typescript
+status: 'idle' | 'loading' | 'loaded';
+// ...elsewhere
+if (store.status() === 'loading') { ... }
+```
+
+**Good:**
+```typescript
+status: ComponentStatus;
+// ...elsewhere
+if (store.status() === ComponentStatus.LOADING) { ... }
+```
+
+This applies whether or not a set exists yet. When none does, the change adds one to the
+feature's `constants.ts` or `models.ts`. When an existing set already means the same thing in a
+different spelling (`'loading'` vs `ComponentStatus.LOADING`), switch to the existing set rather
+than keep a second one. The tag of a discriminated union counts as well, as soon as code or a
+template compares it.
+
+A plain union type is enough only when its values never appear as literals in code, templates or
+specs.
+
+## Where Types Live
+
+- **A feature's types belong in its `models.ts`.** Don't declare an `interface` or `type` in a
+  component, store or service file. A type that more than one library uses belongs in
+  `libs/dotcms-models`.
+- **Name a repeated inline shape.** An object type written out in two places becomes one named
+  type.
+- **Reuse an existing type before writing a new one.** That includes using it in place of a bare
+  `string`, such as `DotContentEditor` for an editor name.
+
 ## Private Properties: Use `#` Prefix
 
 Use the **`#`** prefix for private class fields (ECMAScript private). Do not use the `private` keyword for instance properties.
@@ -114,6 +160,8 @@ class MyService {
 | Let TS infer when obvious | Redundant annotations like `let x: string = 'a'` |
 | Use `unknown` when type is uncertain | Use `any` |
 | Use `as const` for constant sets | Use `enum` |
+| Reuse the existing set (`ComponentStatus`, ...) | Compare runtime values as raw strings |
+| Declare types in the feature's `models.ts` | Declare `interface`/`type` in a component or store |
 | Use `#` for private fields | Use `private` for instance properties |
 
 ## See also

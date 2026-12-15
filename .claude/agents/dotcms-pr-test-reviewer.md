@@ -66,6 +66,7 @@ For each new or changed `it(...)` in the diff, `Read` the production file it cov
    - `setInput()` for setting component inputs
    - `mockProvider` from `@openng/spectator/vitest`
    - Correct `detectChanges` usage
+   - Shared constants instead of raw strings for values production code takes from a constant, and one shared mock helper instead of a store signal re-derived in each spec (TESTING_REVIEW_RULES "Mock Quality")
 2. If context is insufficient, `Read` the full test file
 
 ### Phase 2: Coverage (BEST-EFFORT — only if turns remain)
