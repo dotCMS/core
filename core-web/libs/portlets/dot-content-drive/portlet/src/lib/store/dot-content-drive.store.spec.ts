@@ -5,7 +5,7 @@ import {
     SpyObject
 } from '@openng/spectator/vitest';
 import { BehaviorSubject, NEVER, Observable, of, Subject, throwError } from 'rxjs';
-import { Mock, Mocked, beforeEach, describe, expect, vi } from 'vitest';
+import { Mock, MockInstance, Mocked, afterEach, beforeEach, describe, expect, vi } from 'vitest';
 
 import { Location } from '@angular/common';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
@@ -1840,12 +1840,14 @@ describe('DotContentDriveStore - content types in the address that do not exist'
             expect(search).toHaveBeenCalledTimes(1);
         });
 
-        it('should keep the filter and still search when the schemes fail to load', () => {
-            getAllSchemes.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+        it('should keep the filter, report the error and still search when the schemes fail to load', () => {
+            const error = new HttpErrorResponse({ status: 500 });
+            getAllSchemes.mockReturnValue(throwError(() => error));
 
             openWith('workflow:scheme-1');
 
             expect(store.filters().workflow).toEqual(['scheme-1']);
+            expect(spectator.inject(DotHttpErrorManagerService).handle).toHaveBeenCalledWith(error);
             expect(search).toHaveBeenCalledTimes(1);
         });
 
@@ -1864,16 +1866,24 @@ describe('DotContentDriveStore - content types in the address that do not exist'
             expect(search).toHaveBeenCalledTimes(1);
         });
 
-        it('should log any other error loading the schemes and keep the filter', () => {
-            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-            const error = new Error('Unexpected answer');
-            getSchemesByContentTypes.mockReturnValue(throwError(() => error));
+        describe('an error that is not an HTTP error', () => {
+            let consoleError: MockInstance<typeof console.error>;
 
-            openWith('contentType:Blog;workflow:scheme-1');
+            beforeEach(() => {
+                consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            });
 
-            expect(store.filters().workflow).toEqual(['scheme-1']);
-            expect(consoleError).toHaveBeenCalledWith(expect.any(String), error);
-            consoleError.mockRestore();
+            afterEach(() => consoleError.mockRestore());
+
+            it('should log it and keep the filter', () => {
+                const error = new Error('Unexpected answer');
+                getSchemesByContentTypes.mockReturnValue(throwError(() => error));
+
+                openWith('contentType:Blog;workflow:scheme-1');
+
+                expect(store.filters().workflow).toEqual(['scheme-1']);
+                expect(consoleError).toHaveBeenCalledWith(expect.any(String), error);
+            });
         });
     });
 });

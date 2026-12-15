@@ -390,7 +390,8 @@ export const DotContentDriveStore = signalStore(
                     ).pipe(
                         take(1),
                         catchError((error) => {
-                            // An incomplete list only keeps the filter; any other error is reported.
+                            // An incomplete list only keeps the filter. An HTTP error goes to the error manager,
+                            // which reads only its status and body; any other error is logged.
                             if (error instanceof HttpErrorResponse) {
                                 httpErrorManager.handle(error);
                             } else if (!(error instanceof DotWorkflowSchemesPartialError)) {
