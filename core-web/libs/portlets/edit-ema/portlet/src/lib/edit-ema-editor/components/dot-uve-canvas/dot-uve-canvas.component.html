@@ -27,6 +27,7 @@
                 <dot-uve-missing-language-banner
                     class="-mr-2 block"
                     [language]="missingLanguage.language"
+                    [canCreate]="!!uveStore.pageAsset()?.page?.canEdit"
                     (createVersion)="createMissingLanguageVersion(missingLanguage)"
                     data-testid="uve-missing-language-banner" />
             </div>
