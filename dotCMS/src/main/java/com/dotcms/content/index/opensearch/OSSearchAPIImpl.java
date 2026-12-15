@@ -84,6 +84,18 @@ public class OSSearchAPIImpl implements SearchAPI {
     // SearchAPI implementation
     // -------------------------------------------------------------------------
 
+    /**
+     * Runs the JSON query on OpenSearch and loads the matching contentlets from the database. The
+     * query is lowercased first ({@link #normalizeQuery(String)}).
+     *
+     * @param query                the JSON search query
+     * @param live                 whether to search the live index rather than the working one
+     * @param user                 the {@link User} running the search, for permissions
+     * @param respectFrontendRoles whether front-end roles apply to the permission check
+     * @return the response, with the contentlets it matched
+     * @throws DotSecurityException if the user cannot run the search
+     * @throws DotDataException     if the search fails
+     */
     @Override
     public ContentSearchResults<Contentlet> search(
             final String query,
@@ -92,10 +104,7 @@ public class OSSearchAPIImpl implements SearchAPI {
             final boolean respectFrontendRoles)
             throws DotSecurityException, DotDataException {
 
-        final String normalized = query != null
-                ? StringUtils.lowercaseStringExceptMatchingTokens(
-                        query, com.dotcms.content.elasticsearch.business.ESContentFactoryImpl.LUCENE_RESERVED_KEYWORDS_REGEX)
-                : query;
+        final String normalized = query != null ? normalizeQuery(query) : query;
 
         final ContentSearchResponse resp = searchRaw(normalized, live, user, respectFrontendRoles);
         final ContentSearchResults<Contentlet> results = new ContentSearchResults<>(resp, new ArrayList<>());
@@ -139,6 +148,18 @@ public class OSSearchAPIImpl implements SearchAPI {
         return results;
     }
 
+    /**
+     * Runs the JSON query on OpenSearch and returns the index response without loading
+     * contentlets. The query is lowercased first ({@link #normalizeQuery(String)}).
+     *
+     * @param query                the JSON search query
+     * @param live                 whether to search the live index rather than the working one
+     * @param user                 the {@link User} running the search, for permissions
+     * @param respectFrontendRoles whether front-end roles apply to the permission check
+     * @return the index response
+     * @throws DotSecurityException if the user cannot run the search
+     * @throws DotDataException     if the query is missing or invalid, or the search fails
+     */
     @Override
     public ContentSearchResponse searchRaw(
             final String query,
@@ -153,10 +174,9 @@ public class OSSearchAPIImpl implements SearchAPI {
 
         // Normalize the query the same way search() does, so the raw path resolves mixed-case
         // field names (e.g. "contentType" -> the physical lower-case index field "contenttype").
-        // Reuses the existing lowercasing helper for parity; idempotent when the caller already
-        // lowercased (search() delegates here after lowercasing). Symmetric with the ES raw path.
-        final String normalizedQuery = StringUtils.lowercaseStringExceptMatchingTokens(
-                query, com.dotcms.content.elasticsearch.business.ESContentFactoryImpl.LUCENE_RESERVED_KEYWORDS_REGEX);
+        // Idempotent when the caller already lowercased (search() delegates here after
+        // lowercasing). Symmetric with the ES raw path.
+        final String normalizedQuery = normalizeQuery(query);
 
         final JSONObject completeQueryJSON;
         try {
@@ -355,6 +375,20 @@ public class OSSearchAPIImpl implements SearchAPI {
     private static final Set<String> MALFORMED_REQUEST_ERRORS = Set.of(
             "parsing_exception", "x_content_parse_exception", "json_parse_exception",
             "json_e_o_f_exception");
+
+    /**
+     * The query as {@link #search} and {@link #searchRaw} run it: lowercased so mixed-case field
+     * names match the lowercased index, except the Lucene operators ({@code AND}, {@code OR},
+     * {@code NOT}, {@code TO}) and the values of {@code "format"} members, whose case is meaning
+     * ({@code yyyy-MM} is not {@code yyyy-mm}). The Elasticsearch search does the same.
+     *
+     * @param query the JSON search query
+     * @return the query to run
+     */
+    static String normalizeQuery(final String query) {
+        return StringUtils.lowercaseJsonQueryExceptFormats(query,
+                com.dotcms.content.elasticsearch.business.ESContentFactoryImpl.LUCENE_RESERVED_KEYWORDS_REGEX);
+    }
 
     /**
      * The exception for a search OpenSearch answered with a non-2xx status.

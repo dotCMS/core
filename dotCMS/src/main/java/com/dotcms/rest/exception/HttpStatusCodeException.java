@@ -3,7 +3,6 @@ package com.dotcms.rest.exception;
 import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
-import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.json.JSONException;
 import com.dotmarketing.util.json.JSONObject;
 
@@ -34,24 +33,32 @@ public abstract class HttpStatusCodeException extends WebApplicationException {
         this(null, status, key, message, messageArgs);
     }
 
+    /**
+     * Builds the exception and the JSON response it carries. Nothing is logged here: the exception
+     * mapper or the resource that handles the exception logs it once.
+     *
+     * @param cause       the underlying failure, or {@code null}
+     * @param status      the status of the response
+     * @param key         the error key sent in the {@code error-key} header
+     * @param message     the message, optionally a format string
+     * @param messageArgs the format arguments, possibly none
+     */
     HttpStatusCodeException(Throwable cause, Response.Status status, String key, String message, String... messageArgs) {
         super(cause, toResponse(status, key, getFormattedMessage( message, messageArgs )));
-        if(Response.Status.NOT_FOUND == status ){
-        	Logger.getLogger(this.getClass()).debug(this.getResponse().getEntity().toString(),this);
-        }
-        else{
-        	Logger.getLogger(this.getClass()).warn(this.getResponse().getEntity().toString(), this);
-        }
     }
 
+    /**
+     * Builds the exception with a response that carries the given entity. Nothing is logged here:
+     * the exception mapper or the resource that handles the exception logs it once.
+     *
+     * @param cause   the underlying failure, or {@code null}
+     * @param status  the status of the response
+     * @param key     the error key sent in the {@code error-key} header
+     * @param entity  the body of the response
+     * @param message the message sent in the {@code error-message} header
+     */
     HttpStatusCodeException(final Throwable cause, final Response.Status status, String key, final Object entity, final String message) {
         super(cause, toResponse(status, entity, key, message));
-        if(Response.Status.NOT_FOUND == status ){
-            Logger.getLogger(this.getClass()).debug(this.getResponse().getEntity().toString(),this);
-        }
-        else{
-            Logger.getLogger(this.getClass()).warn(this.getResponse().getEntity().toString(), this);
-        }
     }
 
     /**
