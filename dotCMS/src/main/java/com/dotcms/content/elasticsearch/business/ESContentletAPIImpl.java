@@ -10330,8 +10330,9 @@ public class ESContentletAPIImpl implements ContentletAPI {
      * Copies every version of a contentlet, with its permissions, relationships and categories,
      * into the given site or folder, and returns the copy of the version that was passed. A copy
      * of a favorite page is saved without the source's resolved permissions and then given the
-     * source's own permission rows; when the favorite page content type would not let the owner
-     * read, edit and publish it, the copy keeps an owner-only row, as any saved favorite does (see
+     * source's own permission rows; when the copy has no rows of its own and the favorite page
+     * content type would not let the owner read, edit and publish it, the copy gets an owner-only
+     * row, as any saved favorite does (see
      * {@link #keepFavoriteOwnerOnly(Contentlet, boolean)}).
      *
      * @param sourceContentlet    the contentlet to copy
@@ -10539,7 +10540,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
 
             // A favorite is not given the source's resolved permissions: the commit listener the
             // checkin would queue for them rewrites the copy's rows after the commit, and a source
-            // without rows of its own resolves them from the System Host
+            // without rows of its own may resolve them from the System Host
             final boolean copyingFavorite = isFavoritePage(contentlet);
             newContentlet = checkin(newContentlet, rels, parentCats,
                     copyingFavorite ? List.<Permission>of() : permissionAPI.getPermissions(contentlet), user,
@@ -10550,7 +10551,7 @@ public class ESContentletAPIImpl implements ContentletAPI {
 
             permissionAPI.copyPermissions(contentlet, newContentlet);
             if (copyingFavorite) {
-                // copyPermissions removed the copy's own row written by the checkin
+                // copyPermissions may have removed the owner-only row written by the checkin
                 keepFavoriteOwnerOnly(newContentlet, false);
             }
 
