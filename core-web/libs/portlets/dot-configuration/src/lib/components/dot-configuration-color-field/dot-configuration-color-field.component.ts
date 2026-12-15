@@ -56,6 +56,14 @@ export class DotConfigurationColorFieldComponent {
         computation: (value, previous) => toPickerHex(value) ?? previous?.value ?? null
     });
     protected readonly $errorId = computed(() => `${this.inputId()}-error`);
+    protected readonly $labelId = computed(() => `${this.inputId()}-label`);
+    /**
+     * PrimeNG names every swatch "Select a color" and offers no input to change it, so the
+     * swatch is named by this field's label instead; `aria-labelledby` wins over `aria-label`.
+     */
+    protected readonly $swatchPt = computed(() => ({
+        preview: { 'aria-labelledby': this.$labelId() }
+    }));
 
     onPickerChange(event: ColorPickerChangeEvent): void {
         if (typeof event.value === 'string') {
