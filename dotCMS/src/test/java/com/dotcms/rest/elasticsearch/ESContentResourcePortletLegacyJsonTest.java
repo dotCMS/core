@@ -143,11 +143,11 @@ public class ESContentResourcePortletLegacyJsonTest {
      * Method to test: {@code ESContentResourcePortlet#toLegacyEsJson}
      * Given Scenario: a {@code date_histogram} bucket that now carries the engine-formatted key
      *          ({@code 2024-01-15}) for Velocity.
-     * ExpectedResult: this endpoint keeps writing the epoch-millis in both {@code key} and
-     *          {@code key_as_string}, as it did before (#38766: no change to this JSON).
+     * ExpectedResult: {@code key} stays the epoch-millis and {@code key_as_string} is the formatted
+     *          date, as Elasticsearch's own response printed it (#39024).
      */
     @Test
-    public void toLegacyEsJson_dateHistogramKeys_areWrittenAsBefore() throws Exception {
+    public void toLegacyEsJson_dateHistogramKeys_matchElasticsearch() throws Exception {
         final long epochMillis = 1705276800000L;
         final Aggregation histogram = Aggregation.builder().name("by_day").type("date_histogram")
                 .buckets(List.of(AggregationBucket.fromOS(
@@ -162,7 +162,7 @@ public class ESContentResourcePortletLegacyJsonTest {
         final JSONObject bucket = toLegacyEsJson(response).getJSONObject("aggregations")
                 .getJSONObject("date_histogram#by_day").getJSONArray("buckets").getJSONObject(0);
         assertEquals(String.valueOf(epochMillis), bucket.get("key"));
-        assertEquals(String.valueOf(epochMillis), bucket.get("key_as_string"));
+        assertEquals("2024-01-15", bucket.get("key_as_string"));
     }
 
     /**
