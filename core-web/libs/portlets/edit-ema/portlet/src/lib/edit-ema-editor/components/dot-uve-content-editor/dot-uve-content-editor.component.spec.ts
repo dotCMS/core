@@ -15,7 +15,10 @@ import { Router } from '@angular/router';
 
 import { ConfirmationService, MessageService } from 'primeng/api';
 
+import { take } from 'rxjs/operators';
+
 import {
+    DotContentEditorChoice,
     DotContentletEditUrlService,
     DotContentletService,
     DotCopyContentService,
@@ -1238,12 +1241,56 @@ describe('DotUveContentEditorComponent', () => {
                 expect(store.pageReload).not.toHaveBeenCalled();
             });
         });
+
+        // The banner's link sends a request per click. The editor choice is read from the server
+        // on every open, so a second click can land before the panel and its mask are up.
+        describe.each(['legacy', 'new'] as const)(
+            'one translation at a time, on the %s editor',
+            (editor) => {
+                let choice: Subject<DotContentEditorChoice>;
+
+                beforeEach(() => {
+                    choice = new Subject<DotContentEditorChoice>();
+                    resolveEditor.mockReturnValue(choice.pipe(take(1)));
+                });
+
+                it('should open one panel for requests sent while the first is still opening', () => {
+                    translatePage(TRANSLATE_TO_SPANISH);
+                    translatePage(TRANSLATE_TO_SPANISH);
+                    choice.next({ editor, contentType: null });
+
+                    expect(resolveEditor).toHaveBeenCalledTimes(1);
+                    expect(opener.opened).toHaveLength(1);
+                });
+
+                it('should open no second panel while the first is open', () => {
+                    translatePage(TRANSLATE_TO_SPANISH);
+                    choice.next({ editor, contentType: null });
+
+                    translatePage(TRANSLATE_TO_SPANISH);
+                    choice.next({ editor, contentType: null });
+
+                    expect(opener.opened).toHaveLength(1);
+                });
+
+                it('should open the translation again once the first panel closed', () => {
+                    translatePage(TRANSLATE_TO_SPANISH);
+                    choice.next({ editor, contentType: null });
+                    editPanel().ref.close();
+
+                    translatePage(TRANSLATE_TO_SPANISH);
+                    choice.next({ editor, contentType: null });
+
+                    expect(opener.opened).toHaveLength(2);
+                });
+            }
+        );
     });
 
     // A page can load in a language it has no version in: from the toolbar's language selector,
     // a link, a typed URL or the Edit Content panel's language switch. dotCMS renders it through
     // language fallback, so the editor shows it as it is; creating that version is offered by the
-    // shell's banner, not forced here.
+    // canvas's banner, not forced here.
     describe('a page loaded in a language it has no version in', () => {
         beforeEach(() => {
             store.pageLanguages.set([ENGLISH, SPANISH]);
