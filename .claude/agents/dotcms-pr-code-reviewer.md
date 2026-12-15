@@ -58,8 +58,10 @@ lines you already have. Batch them: one `grep -nE` with the patterns of every ro
 | The same value derived from store state in two or more components of the change | STATE_MANAGEMENT "Read through the store's own accessors" | Quality |
 | A template comparing a status (`===`/`!==` against a quoted string or a constant), or combining several conditions, inside a binding or `@if`. A `@switch` whose `@case` labels name the constant is fine; a `@case` with a quoted string falls under the first row | ANGULAR_STANDARDS "Template Rules" | Important |
 
-- **Repeated patterns:** report each occurrence as its own finding with its own line. The
-  consolidation stage folds them into one.
+- **Repeated patterns:** report one finding per pattern, anchored on its first occurrence (that
+  line and its evidence), and name the other occurrences in the claim ("also at
+  `path:line`, `path:line`"). Consolidation only merges findings on the same line, so one
+  finding per occurrence becomes one validation and one comment each.
 - **Ask, don't block:** these points are often contested, so don't report them as findings:
   - whether state belongs in the store or the component;
   - whether a field should be a signal or an `rxMethod`;

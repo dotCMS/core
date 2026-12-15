@@ -109,11 +109,15 @@ example:
 A feature's own sets live in its `constants.ts`. A shared enum that predates this rule (such as
 the last two above) is still reused, not copied into a new `as const`.
 
+Switching to a set spelled differently (`'loading'` to `ComponentStatus.LOADING`) changes the
+runtime value. That is safe while the value stays in the frontend. When it also leaves it (an API
+payload, a URL, stored data), keep the value the other side expects and map it at that boundary.
+
 **Bad:**
 ```typescript
-status: 'idle' | 'loading' | 'loaded';
+status: 'IDLE' | 'LOADING' | 'LOADED';
 // ...elsewhere
-if (store.status() === 'loading') { ... }
+if (store.status() === 'LOADING') { ... }
 ```
 
 **Good** (reuse the shared set):
