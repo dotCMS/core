@@ -199,7 +199,7 @@ public class TomcatMetrics implements MeterBinder {
             Object value = mBeanServer.getAttribute(objectName, attributeName);
             return value instanceof Number ? ((Number) value).doubleValue() : 0.0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get thread pool attribute " + attributeName + ": " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get thread pool attribute " + attributeName + ": " + e.getMessage());
             return 0.0;
         }
     }
@@ -209,7 +209,7 @@ public class TomcatMetrics implements MeterBinder {
             Object value = mBeanServer.getAttribute(objectName, attributeName);
             return value instanceof Number ? ((Number) value).doubleValue() : 0.0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get connector attribute " + attributeName + ": " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get connector attribute " + attributeName + ": " + e.getMessage());
             return 0.0;
         }
     }
@@ -219,7 +219,7 @@ public class TomcatMetrics implements MeterBinder {
             Object value = mBeanServer.getAttribute(objectName, attributeName);
             return value instanceof Number ? ((Number) value).doubleValue() : 0.0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get request processor attribute " + attributeName + ": " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get request processor attribute " + attributeName + ": " + e.getMessage());
             return 0.0;
         }
     }
@@ -229,7 +229,7 @@ public class TomcatMetrics implements MeterBinder {
             Object value = mBeanServer.getAttribute(objectName, attributeName);
             return value instanceof Number ? ((Number) value).doubleValue() : 0.0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get session manager attribute " + attributeName + ": " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get session manager attribute " + attributeName + ": " + e.getMessage());
             return 0.0;
         }
     }

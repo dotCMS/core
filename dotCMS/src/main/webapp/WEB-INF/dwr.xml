@@ -16,9 +16,6 @@
     <create creator="new" javascript="BrowserAjax" scope="application">
       <param name="class" value="com.dotmarketing.portlets.browser.ajax.BrowserAjax"/>
     </create>
-    <create creator="new" javascript="TagAjax" scope="application">
-      <param name="class" value="com.dotmarketing.tag.ajax.TagAjax"/>
-    </create>
     <create creator="new" javascript="CMSMaintenanceAjax" scope="application">
       <param name="class" value="com.dotmarketing.portlets.cmsmaintenance.ajax.CMSMaintenanceAjax"/>
     </create>
@@ -82,10 +79,6 @@
 	<!-- END PLUGINS -->
 	<convert converter="bean" match="com.dotmarketing.beans.Inode"/>
 	<convert converter="bean" match="com.dotmarketing.portlets.categories.model.Category"/>
-	<convert converter="bean" match="com.dotmarketing.tag.model.Tag">
-		<param name="exclude" value="userId"/>
-	</convert>
-	<convert converter="bean" match="com.dotmarketing.tag.model.TagInode"/>
 	<convert converter="bean" match="com.dotmarketing.portlets.htmlpageviews.factories.HTMLPageViewFactory$StatisticBetweenDates"/>
 	<convert converter="bean" match="com.dotmarketing.portlets.dashboard.model.DashboardSummaryVisits"/>
 	<convert converter="bean" match="com.dotmarketing.portlets.dashboard.model.DashboardSummaryPeriod"/>

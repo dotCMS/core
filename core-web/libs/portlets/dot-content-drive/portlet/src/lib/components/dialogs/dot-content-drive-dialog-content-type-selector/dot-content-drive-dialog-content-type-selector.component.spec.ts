@@ -10,9 +10,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { signal } from '@angular/core';
 
-import { DotMessageService } from '@dotcms/data-access';
+import { DotESContentService, DotMessageService } from '@dotcms/data-access';
 import {
-    DOT_PALETTE_PERSIST_PREFERENCES,
+    DotPaletteListStore,
     DotUvePaletteListComponent,
     DotUVEPaletteListTypes
 } from '@dotcms/portlets/dot-ema/ui';
@@ -84,8 +84,17 @@ describe('DotContentDriveDialogContentTypeSelectorComponent', () => {
     });
 
     describe('palette preferences', () => {
-        it('should disable palette preference persistence so it never touches the UVE keys', () => {
-            expect(spectator.inject(DOT_PALETTE_PERSIST_PREFERENCES, true)).toBe(false);
+        // The picker shares the UVE palette's saved sort and favorites (spec FR-020): it provides
+        // the palette store and its search service, and nothing that turns saving off.
+        it('should provide only the palette store and the content search service', () => {
+            const providedTokens = spectator.debugElement.providerTokens.filter(
+                (token) => token !== DotContentDriveDialogContentTypeSelectorComponent
+            );
+
+            expect(providedTokens).toHaveLength(2);
+            expect(providedTokens).toEqual(
+                expect.arrayContaining([DotPaletteListStore, DotESContentService])
+            );
         });
     });
 

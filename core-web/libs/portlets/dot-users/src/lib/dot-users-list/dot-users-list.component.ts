@@ -6,7 +6,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 
-import { MenuItem } from 'primeng/api';
+import { MenuItem, MessageService } from 'primeng/api';
 import { AvatarModule } from 'primeng/avatar';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
@@ -29,6 +29,7 @@ import {
     DIALOG_SIZE_TRANSITION,
     DotAddToBundleComponent,
     DotMessagePipe,
+    DotToastComponent,
     prefersReducedMotion
 } from '@dotcms/ui';
 
@@ -73,13 +74,15 @@ const USER_ASSET_PREFIX = 'user_';
         ToolbarModule,
         DotAddToBundleComponent,
         DotMessagePipe,
+        DotToastComponent,
         DotUsersFilterByComponent,
         DotUsersFilterStatusComponent,
         DotUsersReplacementPickerComponent
     ],
     templateUrl: './dot-users-list.component.html',
     styleUrl: './dot-users-list.component.scss',
-    providers: [DotUsersListStore, DialogService],
+    // MessageService is the list's own toast stream (rendered by `<dot-toast>`), as Content Drive does
+    providers: [DotUsersListStore, DialogService, MessageService],
     host: { class: 'flex flex-col h-full min-h-0' }
 })
 export class DotUsersListComponent {

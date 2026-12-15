@@ -223,7 +223,7 @@ public class LoginFactory {
                 return true;
             }
         } catch (NoSuchUserException e) {
-            Logger.error(LoginFactory.class, "User " + userName + " does not exist.", e);
+            Logger.debug(LoginFactory.class, e, () -> "User " + userName + " does not exist.");
 			SecurityLogger.logInfo(LoginFactory.class,"An invalid attempt to login as " + userName + " has been made from IP: " + request.getRemoteAddr());
         	throw e;
         } catch (Exception e) {

@@ -27,6 +27,7 @@ import {
     FOLDER_TREE_HIERARCHY_PAGE_SIZE,
     FOLDER_TREE_PAGE_SIZE,
     ROOT_PATH,
+    SEARCH_SCOPE_FILTER_KEY,
     SHARED_ASSETS_ENABLED_VALUE,
     SHARED_ASSETS_FILTER_KEY,
     SYSTEM_HOST,
@@ -353,7 +354,8 @@ export function withDefaultSharedAssets(filters: DotContentDriveFilters): DotCon
  *
  * A filter explicitly set to its default value counts as default, which is deliberate: selecting the
  * default language by hand is indistinguishable from the seeded state, and clearing it would just
- * re-select the same thing.
+ * re-select the same thing. A search scope with no term counts as default too: it filters nothing
+ * until a term is typed.
  *
  * @param {DotContentDriveFilters} filters The filters to inspect.
  * @param {number} [defaultLanguageId] The environment's default language id, when known.
@@ -366,6 +368,11 @@ export function hasNonDefaultFilters(
     return Object.entries(filters ?? {}).some(([key, value]) => {
         if (key === SHARED_ASSETS_FILTER_KEY) {
             return value !== SHARED_ASSETS_ENABLED_VALUE;
+        }
+
+        // The scope only qualifies a term: kept with the box cleared, it filters nothing.
+        if (key === SEARCH_SCOPE_FILTER_KEY) {
+            return !!filters.title;
         }
 
         if (key === 'languageId') {
@@ -1148,4 +1155,21 @@ export function toActionableFolder(
             ...(access.canEditPermissions ? [PERMISSIONS_TYPE.EDIT_PERMISSIONS] : [])
         ]
     };
+}
+
+/**
+ * Reads a configuration value as a positive whole number.
+ *
+ * @param value the value as the configuration endpoint returns it
+ * @returns the number, or `null` when the value is missing, not a whole number, or not positive
+ */
+export function toPositiveInteger(value: string | boolean | null | undefined): number | null {
+    const parsed = Number(value);
+
+    return typeof value === 'string' &&
+        value.trim() !== '' &&
+        Number.isInteger(parsed) &&
+        parsed > 0
+        ? parsed
+        : null;
 }

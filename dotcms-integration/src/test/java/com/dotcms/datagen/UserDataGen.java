@@ -183,6 +183,26 @@ public class UserDataGen extends AbstractDataGen<User> {
         remove(user, true);
     }
 
+    /**
+     * Deletes a user and hands what it owns to the admin user. Unlike {@link #remove(User)}, which
+     * hands it to the system user, this works in the test database, where the system user has no
+     * user role. A failure is logged, not thrown, so one leftover does not fail the test class.
+     *
+     * @param user the user to delete; {@code null} is ignored
+     */
+    @WrapInTransaction
+    public static void removeReplacingWithAdmin(final User user) {
+        if (null == user) {
+            return;
+        }
+        try {
+            APILocator.getUserAPI().delete(user, TestUserUtils.getAdminUser(),
+                    APILocator.systemUser(), false);
+        } catch (final Exception e) {
+            Logger.error(UserDataGen.class, "Unable to remove User " + user.getUserId(), e);
+        }
+    }
+
     @WrapInTransaction
     public static void remove(final User user, final Boolean failSilently) {
         try {

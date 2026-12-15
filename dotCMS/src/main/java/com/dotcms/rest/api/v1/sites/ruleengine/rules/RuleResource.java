@@ -226,6 +226,16 @@ public class RuleResource {
         return initData.getUser();
     }
 
+    /**
+     * Loads the rules of a site or page and converts each to its REST form. A rule that cannot be
+     * converted is left out of the list and logged at ERROR with its stack trace.
+     *
+     * @param parentId the identifier of the site or page that owns the rules
+     * @param user     the user loading the rules
+     * @return the rules that could be converted
+     * @throws DotSecurityException if the user may not read the rules
+     * @throws DotDataException     if the rules cannot be loaded
+     */
     private List<RestRule> getRulesInternal(
             final String parentId,
             final User user) throws DotSecurityException, DotDataException {
@@ -238,7 +248,7 @@ public class RuleResource {
                 restRules.add(ruleTransform.appToRest(rule, user));
             } catch (Exception transEx) {
                 String ruleName = UtilMethods.isSet(rule.getName()) ? rule.getName() : "N/A";
-                Logger.error(this, "Error parsing Rule named: " + ruleName + " to ReST: " + transEx.getMessage());
+                Logger.error(this, "Error parsing Rule named: " + ruleName + " to ReST: " + transEx.getMessage(), transEx);
             }
         }
         return restRules;

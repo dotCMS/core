@@ -78,7 +78,7 @@ public class UploadMultipleFilesAction extends DotPortletAction {
 		if ((referer!=null) && (referer.length()!=0)) {
 			referer = URLDecoder.decode(referer,"UTF-8");
 		}
-		Logger.debug(this, "UploadMultipleFilesAction cmd=" + cmd);
+		Logger.debug(this, () -> "UploadMultipleFilesAction cmd=" + cmd);
 
 		User user = _getUser(req);
 		if(cmd != null && cmd.equals(Constants.EDIT)) {

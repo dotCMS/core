@@ -92,6 +92,21 @@ describe('DotLanguageVariableSelectorComponent', () => {
         expect(spectator.component).toBeTruthy();
     });
 
+    it('should take input by default', async () => {
+        spectator.detectChanges();
+        await spectator.fixture.whenStable();
+
+        expect(spectator.query<HTMLInputElement>('input')?.disabled).toBe(false);
+    });
+
+    it('should disable its input when disabled', async () => {
+        spectator.setInput('disabled', true);
+        spectator.detectChanges();
+        await spectator.fixture.whenStable();
+
+        expect(spectator.query<HTMLInputElement>('input')?.disabled).toBe(true);
+    });
+
     it('should call loadSuggestions when user interacts with autocomplete', () => {
         // Directly trigger the method that Angular would call
         const loadSuggestionsSpy = vi.spyOn(spectator.component, 'loadSuggestions');

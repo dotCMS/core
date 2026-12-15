@@ -28,11 +28,16 @@ import { Menu } from 'primeng/menu';
 import {
     DotESContentService,
     DotFavoriteContentTypeService,
-    DotLocalstorageService,
     DotMessageService,
     DotPageContentTypeService
 } from '@dotcms/data-access';
-import { DEFAULT_VARIANT_ID, DotCMSContentlet, DotCMSContentType } from '@dotcms/dotcms-models';
+import {
+    DEFAULT_PALETTE_SORT,
+    DEFAULT_VARIANT_ID,
+    DotCMSContentlet,
+    DotCMSContentType,
+    DotPaletteSortOption
+} from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
@@ -54,20 +59,15 @@ const mockStore = {
     searchParams: {
         selectedContentType: signal(''),
         filter: signal(''),
-        listType: signal(DotUVEPaletteListTypes.CONTENT),
-        orderby: signal('name' as 'name' | 'usage'),
-        direction: signal('ASC' as 'ASC' | 'DESC')
+        listType: signal(DotUVEPaletteListTypes.CONTENT)
     },
     currentView: signal(DotUVEPaletteListView.CONTENT_TYPES),
     status: signal(DotPaletteListStatus.LOADING),
     layoutMode: signal('grid' as 'grid' | 'list'),
+    sort: signal<DotPaletteSortOption>(DEFAULT_PALETTE_SORT),
     $isLoading: signal(false),
     $isEmpty: signal(false),
     $showListLayout: signal(false),
-    $currentSort: signal({
-        orderby: 'name' as 'name' | 'usage',
-        direction: 'ASC' as 'ASC' | 'DESC'
-    }),
     $isContentletsView: signal(false),
     $isContentTypesView: signal(true),
     $isFavoritesList: signal(false),
@@ -75,6 +75,7 @@ const mockStore = {
     getContentTypes: vi.fn(),
     getContentlets: vi.fn(),
     setLayoutMode: vi.fn(),
+    setSort: vi.fn(),
     addFavorite: vi.fn().mockImplementation((contentType: DotCMSContentType) => {
         const current = mockStore.contenttypes();
         mockStore.contenttypes.set([...current, contentType]);
@@ -236,7 +237,6 @@ describe('DotUvePaletteListComponent', () => {
                     set: vi.fn().mockReturnValue([])
                 }
             },
-            DotLocalstorageService,
             {
                 provide: DotESContentService,
                 useValue: {
@@ -264,6 +264,9 @@ describe('DotUvePaletteListComponent', () => {
         vi.useFakeTimers();
         // Reset mockGlobalStore signal
         mockGlobalStore.currentSiteId.set('demo.dotcms.com');
+        // Reset the saved view and sort, which some tests change
+        mockStore.layoutMode.set('grid');
+        mockStore.sort.set(DEFAULT_PALETTE_SORT);
 
         spectator = createComponent({
             providers: [mockProvider(DotPaletteListStore, mockStore)],
@@ -784,7 +787,7 @@ describe('DotUvePaletteListComponent', () => {
             );
         });
 
-        it('should include host parameter when sorting content types', () => {
+        it('should save the sort, then reload content types from page 1', () => {
             setLoadedContentTypes();
             spectator.detectChanges();
 
@@ -794,13 +797,12 @@ describe('DotUvePaletteListComponent', () => {
             // Trigger sort
             spectator.component['onSortSelect']({ orderby: 'usage', direction: 'DESC' });
 
-            expect(store.getContentTypes).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    orderby: 'usage',
-                    direction: 'DESC',
-                    page: 1
-                })
-            );
+            expect(store.setSort).toHaveBeenCalledWith({ orderby: 'usage', direction: 'DESC' });
+            expect(store.getContentTypes).toHaveBeenCalledWith({ page: 1 });
+
+            const setSortOrder = (store.setSort as Mock).mock.invocationCallOrder[0];
+            const reloadOrder = (store.getContentTypes as Mock).mock.invocationCallOrder[0];
+            expect(setSortOrder).toBeLessThan(reloadOrder);
         });
 
         it('should pass host parameter with other store changes (languageId from UVEStore)', () => {
@@ -869,6 +871,42 @@ describe('DotUvePaletteListComponent', () => {
                     allowedContentTypes: undefined
                 })
             );
+        });
+    });
+
+    describe('saved view and sort', () => {
+        /** The sort menu items, with whether each is marked as the current sort. */
+        const sortMenuState = () =>
+            (spectator.component['$menuItems']()[0].items ?? []).map((item) => ({
+                label: item.label,
+                isActive: item['isActive']
+            }));
+
+        it('should mark the store sort as current in the sort menu', () => {
+            mockStore.sort.set({ orderby: 'usage', direction: 'DESC' });
+            setLoadedContentTypes();
+            spectator.detectChanges();
+
+            expect(sortMenuState()).toEqual([
+                { label: 'uve.palette.menu.sort.option.popular', isActive: true },
+                { label: 'uve.palette.menu.sort.option.a-to-z', isActive: false },
+                { label: 'uve.palette.menu.sort.option.z-to-a', isActive: false }
+            ]);
+        });
+
+        it('should expose the saved view on the list container', () => {
+            mockStore.layoutMode.set('list');
+            setLoadedContentTypes();
+            spectator.detectChanges();
+
+            expect(spectator.query('[data-view]')?.getAttribute('data-view')).toBe('list');
+        });
+
+        it('should expose grid on the list container by default', () => {
+            setLoadedContentTypes();
+            spectator.detectChanges();
+
+            expect(spectator.query('[data-view]')?.getAttribute('data-view')).toBe('grid');
         });
     });
 
@@ -988,6 +1026,15 @@ describe('DotUvePaletteListComponent', () => {
             spectator.detectChanges();
 
             expect(spectator.component['$layoutMode']()).toBe('grid');
+        });
+
+        it('should expose grid as the list view in selection mode, even when list is saved', () => {
+            spectator.fixture.componentRef.setInput('selectionMode', true);
+            mockStore.layoutMode.set('list');
+            setLoadedContentTypes();
+            spectator.detectChanges();
+
+            expect(spectator.query('[data-view]')?.getAttribute('data-view')).toBe('grid');
         });
 
         it('should not show the context menu on card right-click in selection mode', () => {

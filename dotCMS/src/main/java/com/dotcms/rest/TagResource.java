@@ -5,6 +5,7 @@ import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.tag.RestTag;
 import com.dotcms.rest.tag.TagForm;
+import com.dotcms.rest.tag.TagImportFileSchema;
 import com.dotcms.rest.tag.TagsResourceHelper;
 import com.dotcms.rest.tag.UpdateTagForm;
 import com.dotmarketing.business.APILocator;
@@ -27,6 +28,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.vavr.control.Try;
@@ -789,6 +791,14 @@ public class TagResource {
 
     }
 
+    /**
+     * Imports tags from a CSV file. Prefer the v2 import, which reports each failed row.
+     *
+     * @param request the current request
+     * @param response the current response
+     * @param form multipart form whose {@code file} part is the CSV
+     * @return a success marker when the file is imported
+     */
     @POST
     @Path("/import")
     @JSONP
@@ -820,6 +830,12 @@ public class TagResource {
     public final Response importTags(
             @Context final HttpServletRequest request,
             @Context final HttpServletResponse response,
+            @RequestBody(
+                    description = TagImportFileSchema.DESCRIPTION,
+                    required = true,
+                    content = @Content(
+                            mediaType = MediaType.MULTIPART_FORM_DATA,
+                            schema = @Schema(implementation = TagImportFileSchema.class)))
             final FormDataMultiPart form
     ) {
         final InitDataObject initDataObject =

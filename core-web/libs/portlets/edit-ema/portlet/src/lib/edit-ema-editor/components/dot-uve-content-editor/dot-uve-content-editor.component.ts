@@ -243,16 +243,40 @@ export class DotUveContentEditorComponent {
     }));
 
     /**
-     * A page can load in a language it has no version in; the user is then offered to create it.
-     * Only a page that finished loading counts: while one loads, the language may still be the
-     * previous page's. The confirm dialog reads PrimeNG-internal signals, which `signalMethod`
-     * leaves untracked: tracking them would ask again every time it opens or closes.
+     * The page and language the user was last asked to create a version for, as
+     * `identifier:languageId`; null once the page shows in a language it has, or once a
+     * translation editor closes with nothing saved.
+     */
+    #askedToTranslate: string | null = null;
+
+    /**
+     * A page can load in a language it has no version in; the user is then offered to create it,
+     * once for that page and language. The page in the iframe reloads it as soon as it is ready
+     * (`CLIENT_READY`), and asking again on that reload would open a second prompt over the editor
+     * the first one opened. Only a page that finished loading counts: while one loads, the
+     * language may still be the previous page's. The confirm dialog reads PrimeNG-internal
+     * signals, which `signalMethod` leaves untracked: tracking them would ask again every time it
+     * opens or closes.
      */
     readonly #handlePageLanguage = signalMethod<TranslateProps & { status: UVE_STATUS }>(
         ({ page, currentLanguage, status }) => {
-            if (status === UVE_STATUS.LOADED && currentLanguage && !currentLanguage.translated) {
-                this.#askToTranslate(currentLanguage, page);
+            if (status !== UVE_STATUS.LOADED || !currentLanguage) {
+                return;
             }
+
+            if (currentLanguage.translated) {
+                this.#askedToTranslate = null;
+
+                return;
+            }
+
+            const asked = `${page?.identifier}:${currentLanguage.id}`;
+            if (asked === this.#askedToTranslate) {
+                return;
+            }
+
+            this.#askedToTranslate = asked;
+            this.#askToTranslate(currentLanguage, page);
         }
     );
 
@@ -733,7 +757,7 @@ export class DotUveContentEditorComponent {
      * translation: copied from the page, or from scratch; its first save creates it.
      *
      * A save loads the translation and keeps the panel open. Closing reloads the page only once
-     * something was saved. Not written to the URL: the page editor keeps its panels out of it.
+     * something was saved (see {@link #onTranslationClosed}). Not written to the URL: the page editor keeps its panels out of it.
      *
      * @param page The page to translate.
      * @param newLanguage The language to translate it into.
@@ -761,11 +785,7 @@ export class DotUveContentEditorComponent {
                 saved = true;
                 this.#loadTranslation(contentlet);
             },
-            closed: () => {
-                if (saved) {
-                    this.uveStore.pageReload();
-                }
-            }
+            closed: () => this.#onTranslationClosed(saved)
         });
     }
 
@@ -778,7 +798,8 @@ export class DotUveContentEditorComponent {
      * any panel, at the right depth and with its saves notified.
      *
      * A save loads the translation and keeps the panel open; the editor's redirect after a first
-     * save closes it and loads that page. Closing reloads the page only once something was saved.
+     * save closes it and loads that page. Closing reloads the page only once something was saved
+     * (see {@link #onTranslationClosed}).
      *
      * @param page The page to translate.
      * @param newLanguage The language to translate it into.
@@ -818,12 +839,23 @@ export class DotUveContentEditorComponent {
             },
             // A delete is always followed by the panel closing, and only a saved translation can
             // be deleted, so this one reload covers it too.
-            closed: () => {
-                if (saved) {
-                    this.uveStore.pageReload();
-                }
-            }
+            closed: () => this.#onTranslationClosed(saved)
         });
+    }
+
+    /**
+     * A translation editor closed: reload the page once something was saved. With nothing saved
+     * the page is still untranslated, so forget that the user was asked about it, and its next
+     * load offers the translation again.
+     *
+     * @param saved Whether the editor saved the translation.
+     */
+    #onTranslationClosed(saved: boolean): void {
+        if (saved) {
+            this.uveStore.pageReload();
+        } else {
+            this.#askedToTranslate = null;
+        }
     }
 
     /**

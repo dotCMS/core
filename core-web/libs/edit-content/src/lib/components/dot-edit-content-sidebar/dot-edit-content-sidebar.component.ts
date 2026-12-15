@@ -70,8 +70,10 @@ export class DotEditContentSidebarComponent {
     readonly #confirmationService = inject(ConfirmationService);
     readonly #dotMessageService = inject(DotMessageService);
 
-    readonly $identifier = this.$store.getCurrentContentIdentifier;
-    readonly $formValues = this.$store.formValues;
+    /** Identifier of the contentlet shown; undefined for new content. */
+    readonly $identifier = computed(() => this.$store.contentlet()?.identifier);
+    /** The form's current values, as the store holds them. */
+    readonly $formValues = computed(() => this.$store.form().values);
     readonly $contentType = this.$store.contentType;
     readonly $contentlet = this.$store.contentlet;
 
@@ -114,6 +116,9 @@ export class DotEditContentSidebarComponent {
      * push-publish environment checks, wizard) because the reset action doesn't need them.
      * Every OTHER workflow action must go through the `workflowActionFired` output so the form
      * validates it — do NOT route non-reset actions here, or validation is silently skipped.
+     *
+     * Sends the form's full current values from the store (seeded when the form is built), like
+     * every other workflow action, not only the fields changed since the editor opened.
      *
      * @param actionId - The ID of the reset workflow action to fire.
      */

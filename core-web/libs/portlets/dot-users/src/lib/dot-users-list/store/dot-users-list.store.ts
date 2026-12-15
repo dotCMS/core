@@ -5,25 +5,21 @@ import { EMPTY, forkJoin, Observable, of, pipe } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
 
+import { MessageService } from 'primeng/api';
+
 import { catchError, map, switchMap, take, tap } from 'rxjs/operators';
 
-import {
-    DotHttpErrorManagerService,
-    DotMessageDisplayService,
-    DotMessageService
-} from '@dotcms/data-access';
-import {
-    ComponentStatus,
-    DotCMSAPIResponse,
-    DotMessageSeverity,
-    DotMessageType
-} from '@dotcms/dotcms-models';
+import { DotHttpErrorManagerService, DotMessageService } from '@dotcms/data-access';
+import { ComponentStatus, DotCMSAPIResponse } from '@dotcms/dotcms-models';
 
 import {
     DotUserFormPayload,
     DotUserListItem,
     DotUsersService
 } from '../../services/dot-users.service';
+
+/** How long a success toast stays up, matching Content Drive's `SUCCESS_MESSAGE_LIFE`. */
+const SUCCESS_TOAST_LIFE = 4500;
 
 export type DotUsersListSortDirection = 'ASC' | 'DESC';
 
@@ -168,7 +164,8 @@ export const DotUsersListStore = signalStore(
     withMethods((store) => {
         const usersService = inject(DotUsersService);
         const httpErrorManager = inject(DotHttpErrorManagerService);
-        const messageDisplayService = inject(DotMessageDisplayService);
+        // The list's own toast stream, rendered by its `<dot-toast>` (same outlet as Content Drive)
+        const toastService = inject(MessageService);
         const messageService = inject(DotMessageService);
 
         /**
@@ -339,11 +336,11 @@ export const DotUsersListStore = signalStore(
                                 );
                             }),
                             tap(() => {
-                                messageDisplayService.push({
-                                    life: 5000,
-                                    severity: DotMessageSeverity.SUCCESS,
-                                    message: messageService.get('users.create.success'),
-                                    type: DotMessageType.SIMPLE_MESSAGE
+                                toastService.add({
+                                    severity: 'success',
+                                    summary: messageService.get('users.create.success'),
+                                    detail: messageService.get('users.create.success.detail'),
+                                    life: SUCCESS_TOAST_LIFE
                                 });
                                 loadUsers();
                             }),
@@ -392,11 +389,11 @@ export const DotUsersListStore = signalStore(
                                     );
                             }),
                             tap(() => {
-                                messageDisplayService.push({
-                                    life: 5000,
-                                    severity: DotMessageSeverity.SUCCESS,
-                                    message: messageService.get('users.update.success'),
-                                    type: DotMessageType.SIMPLE_MESSAGE
+                                toastService.add({
+                                    severity: 'success',
+                                    summary: messageService.get('users.update.success'),
+                                    detail: messageService.get('users.update.success.detail'),
+                                    life: SUCCESS_TOAST_LIFE
                                 });
                                 loadUsers();
                             }),
@@ -425,11 +422,11 @@ export const DotUsersListStore = signalStore(
                     switchMap(({ userId, replacementUserId }) =>
                         usersService.deleteUser(userId, replacementUserId).pipe(
                             tap(() => {
-                                messageDisplayService.push({
-                                    life: 5000,
-                                    severity: DotMessageSeverity.SUCCESS,
-                                    message: messageService.get('users.delete.success.one'),
-                                    type: DotMessageType.SIMPLE_MESSAGE
+                                toastService.add({
+                                    severity: 'success',
+                                    summary: messageService.get('users.delete.success.one'),
+                                    detail: messageService.get('users.delete.success.one.detail'),
+                                    life: SUCCESS_TOAST_LIFE
                                 });
                                 loadUsers();
                             }),
@@ -471,28 +468,23 @@ export const DotUsersListStore = signalStore(
                         const failureCount = total - successCount;
 
                         if (successCount > 0) {
-                            const successKey =
-                                successCount === 1
-                                    ? 'users.delete.success.one'
-                                    : 'users.delete.success.many';
-                            const message =
-                                failureCount === 0
-                                    ? messageService.get(successKey, `${successCount}`)
-                                    : messageService.get(
-                                          'users.delete.partial-success',
-                                          `${successCount}`,
-                                          `${total}`,
-                                          `${failureCount}`
-                                      );
+                            const key =
+                                failureCount > 0
+                                    ? 'users.delete.partial-success'
+                                    : successCount === 1
+                                      ? 'users.delete.success.one'
+                                      : 'users.delete.success.many';
 
-                            messageDisplayService.push({
-                                life: 5000,
-                                severity:
-                                    failureCount === 0
-                                        ? DotMessageSeverity.SUCCESS
-                                        : DotMessageSeverity.WARNING,
-                                message,
-                                type: DotMessageType.SIMPLE_MESSAGE
+                            toastService.add({
+                                severity: failureCount === 0 ? 'success' : 'warn',
+                                summary: messageService.get(key),
+                                detail: messageService.get(
+                                    `${key}.detail`,
+                                    `${successCount}`,
+                                    `${total}`,
+                                    `${failureCount}`
+                                ),
+                                life: SUCCESS_TOAST_LIFE
                             });
                         }
 

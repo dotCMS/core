@@ -37,7 +37,7 @@ Your assigned files:
 PR diff for your files: <slice>
 
 <standards>
-Bundle: <RUN_DIR>/bundles/frontend-standards.md, the full text of ANGULAR_STANDARDS.md, TYPESCRIPT_STANDARDS.md and STYLING_STANDARDS.md. Read it once, first.
+Bundle: <RUN_DIR>/bundles/frontend-standards.md, the full text of ANGULAR_STANDARDS.md, TYPESCRIPT_STANDARDS.md, STYLING_STANDARDS.md and STATE_MANAGEMENT.md. Read it once, first.
 </standards>
 
 Review these files until your agent definition's rules hold.

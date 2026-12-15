@@ -40,9 +40,17 @@ test.describe('Users delete', () => {
 
         await usersList.openUser(target.email);
         await dialog.waitForReady();
+        // The list reloads on its own after the delete, keeping the search. Listen for that reload
+        // before confirming: typing the same search again sends no request, and on a fast server
+        // the reload can land before a listener added after the delete would see it.
+        const reloaded = page.waitForResponse(
+            (response) =>
+                response.url().includes('/api/v1/users/filter') &&
+                response.request().method() === 'GET'
+        );
         await dialog.deleteUser(target.email, admin1.username);
+        await reloaded;
 
-        await usersList.search(target.firstName);
         await expect(usersList.rows()).toHaveCount(0);
         await expect(page.getByTestId('users-empty-state')).toBeVisible();
     });

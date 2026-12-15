@@ -7,6 +7,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { DotMessagePipe } from '@dotcms/ui';
 
 const HEX_COLOR = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const HEX_WITHOUT_HASH = /^([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 /**
  * The six-digit form of a color the server accepts, which is the only form PrimeNG's picker
@@ -64,5 +65,18 @@ export class DotConfigurationColorFieldComponent {
 
     onInputChange(value: string): void {
         this.valueChange.emit(value.trim());
+    }
+
+    /**
+     * Adds the missing `#` to a color typed or pasted as bare hex digits (`4e65f1`), once the
+     * user leaves the input. Done on blur rather than while typing, so the value does not change
+     * under the cursor.
+     */
+    onInputBlur(): void {
+        const value = this.value();
+
+        if (HEX_WITHOUT_HASH.test(value)) {
+            this.valueChange.emit(`#${value}`);
+        }
     }
 }

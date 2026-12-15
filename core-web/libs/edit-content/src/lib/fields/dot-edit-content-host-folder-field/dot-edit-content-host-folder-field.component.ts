@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, viewChild } from '@angular/core';
 import { ReactiveFormsModule, FormsModule, ControlContainer } from '@angular/forms';
 
 import { TreeSelectModule } from 'primeng/treeselect';
@@ -13,6 +13,7 @@ import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-ca
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
 import { BaseWrapperField } from '../shared/base-wrapper-field';
+import { loadingOf } from '../shared/field-loading.util';
 
 /**
  * Component for editing content site or folder field.
@@ -53,4 +54,9 @@ export class DotEditContentHostFolderFieldComponent extends BaseWrapperField {
      * It is used to display the contentlet in the component.
      */
     $contentlet = input.required<DotCMSContentlet>({ alias: 'contentlet' });
+
+    protected readonly $hostFolderField = viewChild(DotHostFolderFieldComponent);
+
+    /** Applies to new content too: a required field preselects the current site. */
+    protected override readonly $isLoading = loadingOf(this.$hostFolderField);
 }

@@ -1069,7 +1069,7 @@ public class FolderFactoryImpl extends FolderFactory {
     }
 
     Logger.debug(FolderFactoryImpl.class,
-        "Evicted " + rows.size() + " contentlet cache entries under path '" + rootPath + "'");
+        () -> "Evicted " + rows.size() + " contentlet cache entries under path '" + rootPath + "'");
   }
 
   /**

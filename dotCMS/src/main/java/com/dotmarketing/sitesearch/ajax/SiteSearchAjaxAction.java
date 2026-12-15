@@ -166,7 +166,9 @@ public class SiteSearchAjaxAction extends AjaxAction {
 		        def=Boolean.parseBoolean(map.get("default"));
 		}
 		catch(Exception e){
-			Logger.warn(this, e.getMessage(), e);
+			// a parameter in the request does not parse; the index is created with the defaults
+			Logger.warnAndDebug(this.getClass(),
+					"Invalid site search index parameter, using the defaults: " + e.getMessage(), e);
 		}
 
 		String indexName = SiteSearchAPI.ES_SITE_SEARCH_NAME + "_" + IndexTimestamp.now();

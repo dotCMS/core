@@ -37,6 +37,12 @@
             </p-selectbutton>
 
             <div class="col-start-4 flex items-center gap-2 justify-self-end">
+                <!-- One Export button for both modes (#37900), first in the row: with nothing
+                     selected it exports the listing (filter mode), with a selection it exports the
+                     selection. It decides for itself whether to show, so it renders nothing when
+                     there is nothing it can export. -->
+                <dot-content-drive-export-button data-testid="export-button" />
+
                 @if ($displayButton()) {
                     <!-- Upload is always offered (#37896): it also holds Import CSV, which places
                          rows by its CSV rather than in this folder. Which upload types it lists is
@@ -72,7 +78,7 @@
                 }
 
                 @if ($displayActions()) {
-                    <!-- Workflow actions stay first in the row and remain visible for any
+                    <!-- Workflow actions come right after Export and remain visible for any
                          selection; the Action Center is offered alongside them, not instead, from
                          the first selected contentlet. -->
                     <dot-content-drive-workflow-actions

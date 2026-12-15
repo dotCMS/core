@@ -304,7 +304,7 @@ public class BrowserAjax {
 					!showFolders, false, showShorties, this.lastSortBy, this.lastSortDirectionDesc, languageId);
             listToReturn = (List<Map<String, Object>>) resultsMap.get("list");
 		} catch (final NotFoundInDbException e){
-			Logger.error(this, String.format(
+			Logger.warnAndDebug(this.getClass(), String.format(
 					"Folder with ID '%s' does not exist. Please refresh the screen you opened the Folder from: %s",
 					parentId, e.getMessage()), e);
     		listToReturn = new ArrayList<>();
@@ -1892,7 +1892,7 @@ public class BrowserAjax {
 		try {
 			folder = APILocator.getFolderAPI().find(inode, user, false);
 		} catch (DotSecurityException e) {
-			Logger.error(this, "Error trying to get info for folder with inode: " + inode, e);
+			Logger.warnAndDebug(this.getClass(), "Error trying to get info for folder with inode: " + inode, e);
 			throw new DotRuntimeException ("Error changing asset menu order.");
 		}
 

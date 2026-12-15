@@ -30,15 +30,17 @@ export class DotLoginPageComponent implements OnInit {
                 map((x) => x?.entity)
             )
             .subscribe((dotLoginUserSystemInformation: DotLoginUserSystemInformation) => {
-                document.body.style.backgroundColor =
-                    dotLoginUserSystemInformation.backgroundColor || '';
-                document.body.style.backgroundImage =
-                    dotLoginUserSystemInformation.backgroundPicture
-                        ? `url('${dotLoginUserSystemInformation.backgroundPicture}')`
-                        : '';
-                document.body.style.backgroundPosition = 'top center';
-                document.body.style.backgroundRepeat = 'no-repeat';
-                document.body.style.backgroundSize = 'cover';
+                // On the root element, not on body: the app stylesheet gives html an opaque
+                // background, and a body background would stop at the body box and leave the
+                // rest of a scrolled login page white.
+                const rootStyle = document.documentElement.style;
+                rootStyle.backgroundColor = dotLoginUserSystemInformation.backgroundColor || '';
+                rootStyle.backgroundImage = dotLoginUserSystemInformation.backgroundPicture
+                    ? `url('${dotLoginUserSystemInformation.backgroundPicture}')`
+                    : '';
+                rootStyle.backgroundPosition = 'top center';
+                rootStyle.backgroundRepeat = 'no-repeat';
+                rootStyle.backgroundSize = 'cover';
             });
     }
 }

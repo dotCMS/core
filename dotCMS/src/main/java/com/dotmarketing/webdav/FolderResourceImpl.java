@@ -78,7 +78,7 @@ public class FolderResourceImpl extends BasicFolderResourceImpl implements Locka
 				Logger.error(DotWebdavHelper.class, e.getMessage(), e);
 				throw new DotRuntimeException(e.getMessage(), e);
 			} catch (DotSecurityException e) {
-				Logger.error(DotWebdavHelper.class, e.getMessage(), e);
+				Logger.warnAndDebug(DotWebdavHelper.class, "Permission denied reading the site '" + folder.getHostId() + "' of a WebDAV folder", e);
 				throw new DotRuntimeException(e.getMessage(), e);
 			}
 
@@ -329,7 +329,7 @@ public class FolderResourceImpl extends BasicFolderResourceImpl implements Locka
 					Logger.error(FolderResourceImpl.class, e.getMessage(), e);
 					throw new DotRuntimeException(e.getMessage(), e);
 				} catch (DotSecurityException e) {
-					Logger.error(FolderResourceImpl.class, e.getMessage(), e);
+					Logger.warnAndDebug(FolderResourceImpl.class, "Permission denied reading the site '" + fr.getFolder().getHostId() + "' of a WebDAV folder", e);
 					throw new DotRuntimeException(e.getMessage(), e);
 				}
 				dotDavHelper.createTempFolder(File.separator + host.getHostname() + folderPath + name);

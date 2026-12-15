@@ -434,6 +434,7 @@ export class DotEditContentOpenerService {
                     {
                         injector: event.injector ?? options.injector,
                         saved: event.onSaved,
+                        resolved: event.resolved,
                         url: options.url && {}
                     },
                     depth + 1

@@ -139,7 +139,7 @@ public class OAuthHelper {
         if (loggedIn) {
             Try.run(() -> request.changeSessionId())
                     .onFailure(e -> Logger.debug(OAuthHelper.class,
-                            "changeSessionId() unsupported or failed: " + e.getMessage()));
+                            () -> "changeSessionId() unsupported or failed: " + e.getMessage()));
             final HttpSession session = request.getSession(false);
             if (session != null) {
                 session.setAttribute(com.liferay.portal.util.WebKeys.USER_ID, user.getUserId());

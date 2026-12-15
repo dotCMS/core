@@ -154,7 +154,7 @@ public class SAMLHelper {
                         (String) session.getAttribute(SamlWebInterceptor.ORIGINAL_REQUEST):
                         request.getRequestURI();
 
-                Logger.debug(this,"SAML, uri: " + uri);
+                Logger.debug(this,() -> "SAML, uri: " + uri);
 
                 session.removeAttribute(SamlWebInterceptor.ORIGINAL_REQUEST);
 

@@ -138,7 +138,7 @@ public class AWSS3EndPointPublisher implements EndPointPublisher {
             //We want to ignore these extensions because they weren't pushed.
             if (awss3FileFilter.accept(new File(filePath))) {
                 final String filePathInBucket = getCompleteFileKey(bucketRootPrefix, filePath);
-                Logger.debug(this, "Deleting file named: " + filePathInBucket + " from bucket: " + bucketName);
+                Logger.debug(this, () -> "Deleting file named: " + filePathInBucket + " from bucket: " + bucketName);
                 this.storage.deleteFile(bucketName, filePathInBucket);
             }
 
@@ -213,7 +213,7 @@ public class AWSS3EndPointPublisher implements EndPointPublisher {
             return;
         }
 
-        Logger.debug(this, "Pushing explicit File: " + file);
+        Logger.debug(this, () -> "Pushing explicit File: " + file);
 
         final String completeFileKey = getCompleteFileKey(bucketRootPrefix, filePath);
         ObjectMetadata objectMetadata = new ObjectMetadata();
@@ -226,7 +226,7 @@ public class AWSS3EndPointPublisher implements EndPointPublisher {
 
             if (null != upload && this.isWaitForCompletionNeeded()) {
                 final UploadResult result = upload.waitForUploadResult();
-                Logger.debug(this, "File: " + file + " has been uploaded, result: " + result);
+                Logger.debug(this, () -> "File: " + file + " has been uploaded, result: " + result);
             }
         }
     }
@@ -257,7 +257,7 @@ public class AWSS3EndPointPublisher implements EndPointPublisher {
                             eachFilePath = eachFilePath.substring(1);
                         }
                         eachFilePath = eachFolderName + eachFilePath;
-                        Logger.debug(this, "Pushing File: " + eachFile.getAbsolutePath());
+                        Logger.debug(this, () -> "Pushing File: " + eachFile.getAbsolutePath());
                         this.pushSingleFile(bucketName, bucketRootPrefix, eachFilePath, eachFile);
                     } catch (Exception e) {
                         Logger.error(this, "Can't push File: " + eachFile.getAbsolutePath(), e);
@@ -313,7 +313,7 @@ public class AWSS3EndPointPublisher implements EndPointPublisher {
 
         //We want to filter these extensions.
         if (awss3FileFilter.accept(file)) {
-            Logger.debug(this, "Pushing File: " + file);
+            Logger.debug(this, () -> "Pushing File: " + file);
 
             String folderPath = this.getFolderPath(bucketRootPrefix, filePath, file);
             final String
@@ -336,7 +336,7 @@ public class AWSS3EndPointPublisher implements EndPointPublisher {
                     if (this.isWaitForCompletionNeeded()) {
 
                         result = upload.waitForUploadResult();
-                        Logger.debug(this, "File: " + file + " has been uploaded, result: " + result);
+                        Logger.debug(this, () -> "File: " + file + " has been uploaded, result: " + result);
                     }
                 }
             }
@@ -352,7 +352,7 @@ public class AWSS3EndPointPublisher implements EndPointPublisher {
         AWSS3ObjectMetadataProvider awss3ObjectMetadataProvider = new AWSS3ObjectMetadataProvider();
         FilteredFile filteredFile = new FilteredFile(file, awss3FileFilter);
 
-        Logger.debug(this, "Updating the Directory: " + filteredFile);
+        Logger.debug(this, () -> "Updating the Directory: " + filteredFile);
 
         final MultipleFileUpload multipleFileUpload =
                 this.storage.uploadFolder(bucketName,

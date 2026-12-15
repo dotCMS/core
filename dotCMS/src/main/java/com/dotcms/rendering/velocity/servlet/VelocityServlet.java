@@ -13,6 +13,7 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.web.UserWebAPI;
 import com.dotmarketing.business.web.UserWebAPIImpl;
 import com.dotmarketing.business.web.WebAPILocator;
+import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.filters.CMSUrlUtil;
 import com.dotmarketing.filters.Constants;
@@ -186,10 +187,17 @@ public class VelocityServlet extends HttpServlet {
             }
             response.getOutputStream().write(pageHtml.getBytes());
         } catch (ResourceNotFoundException rnfe) {
-            Logger.warnAndDebug(this.getClass(), "ResourceNotFoundException" + rnfe.toString(), rnfe);
+            if (rnfe.getCause() instanceof DotDataException) {
+                // VariantWebAPIImpl wraps a failed lookup as not found. The Class and Object forms of
+                // warn and error append the thread name (client IP, referrer, query string) for Velocity
+                // classes; warnAndDebug does not, and is what this catch wrote before
+                Logger.warnAndDebug(VelocityServlet.class, "Page lookup failed for URI '" + uri + "': " + rnfe.getMessage(), rnfe);
+            } else {
+                Logger.debug(this, rnfe, () -> "Page not found for URI '" + uri + "': " + rnfe.getMessage());
+            }
             response.sendError(HttpServletResponse.SC_NOT_FOUND);
         } catch (DotSecurityException dse) {
-            Logger.warnAndDebug(this.getClass(), dse.getMessage(),dse);
+            Logger.debug(this, dse, () -> "Access denied to URI '" + uri + "': " + dse.getMessage());
             handleSecurityException(user, request, response);
             return;
         } catch (HTMLPageAssetNotFoundException hpnfe) {

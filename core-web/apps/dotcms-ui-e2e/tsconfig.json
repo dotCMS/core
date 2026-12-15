@@ -18,7 +18,8 @@
             "@data/*": ["./src/data/*"],
             "@models/*": ["./src/models/*"],
             "@requests/*": ["./src/requests/*"],
-            "@components/*": ["./src/components/*"]
+            "@components/*": ["./src/components/*"],
+            "@dotcms/dotcms-models": ["../../libs/dotcms-models/src/index.ts"]
         }
     },
     "include": [

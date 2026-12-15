@@ -17,6 +17,7 @@ import com.liferay.portal.model.User;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.vavr.control.Try;
@@ -102,6 +103,14 @@ public class ReportIssueResource {
         this.objectMapper = DotObjectMapperProvider.getInstance().getDefaultObjectMapper();
     }
 
+    /**
+     * Sends a UI issue report, with an optional screenshot, to the configured reporting instance.
+     *
+     * @param request the current request
+     * @param response the current response
+     * @param multipart the report fields and optional screenshot
+     * @return the upstream reporting result, or an error response when the report cannot be sent
+     */
     @POST
     @NoCache
     @Consumes(MediaType.MULTIPART_FORM_DATA)
@@ -125,6 +134,12 @@ public class ReportIssueResource {
     public Response reportIssue(
             @Context final HttpServletRequest request,
             @Context final HttpServletResponse response,
+            @RequestBody(
+                    description = ReportIssueFormSchema.DESCRIPTION,
+                    required = true,
+                    content = @Content(
+                            mediaType = MediaType.MULTIPART_FORM_DATA,
+                            schema = @Schema(implementation = ReportIssueFormSchema.class)))
             final FormDataMultiPart multipart) {
 
         final InitDataObject initDataObject = new WebResource.InitBuilder(this.webResource)

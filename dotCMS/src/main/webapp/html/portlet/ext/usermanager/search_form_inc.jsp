@@ -540,82 +540,8 @@
 	
 	<dt><%= LanguageUtil.get(pageContext, "Tag") %> <a href="#" onmouseover="showHint('hintTag')" onmouseout="hideHint('hintTag')">?</a></dt>
 	
-	<script>
-    dojo.require("dojo.data.ItemFileReadStore");
-    var richData;
-	var suggestedTag;
-	
-	function fillSuggestedTagsForSearch() {
-		suggestedTag = document.getElementById("tagName").value;
-		suggestedTag = RTrim(suggestedTag);
-		suggestedTag = LTrim(suggestedTag);
-		if ((suggestedTag != "")) {
-			TagAjax.getSuggestedTag(suggestedTag, "", fillTagsForSearch);
-		}
-		else {
-			TagAjax.getUsersTags(fillTagsForSearch);
-		}
-	}
-
-	function fillTagsForSearch(result) {
-		DWRUtil.setValues(result);
-
-		if (0 < result.length) {
-			var temp = 'richData = {';
-			temp += 'identifier: "name",';
-			temp += 'label: "label",';
-			temp += 'items: [';
-			
-			var count = 0;
-			for (var i = 0; i < result.length; i++) {
-				var tagName = result[i]["tagName"];
-				tagName = RTrim(tagName);
-				tagName = LTrim(tagName);
-				if(count>0){
-					temp += ', {name: "' + tagName + '", label:"' + tagName + '"}';
-				}else{
-					temp += '{name: "' + tagName + '", label:"' + tagName + '"}';
-				}
-				count++;
-			}
-
-			temp += ']';
-			temp += '};';
-			eval(temp);
-
-			updateSuggestTagsForSearch();
-		}
-		else {
-			clearFilledSuggestTagsForSearch();
-		}
-	}
-
-	function clearFilledSuggestTagsForSearch() {
-		if ((suggestedTag != null) && (suggestedTag != "")) {
-			suggestedTag = "";
-			var temp = 'richData = {';
-			temp += 'identifier: "name",';
-			temp += 'label: "label",';
-			temp += 'items: [';
-			temp += ']';
-			temp += '};';
-			eval(temp);
-
-			updateSuggestTagsForSearch();
-		}
-		
-	}
-
-	function updateSuggestTagsForSearch() {
-		var dojoStore = new dojo.data.ItemFileReadStore({
-            data: richData
-        });
-        
-		dijit.byId("tagName").attr('store', dojoStore);
-	}
-	</script>
 	<dd>
-		<select name="tagName" id="tagName" dojoType="dijit.form.FilteringSelect" autocomplete="false" onkeyup="fillSuggestedTagsForSearch();">
+		<select name="tagName" id="tagName" dojoType="dijit.form.FilteringSelect" autocomplete="false">
 			<option <%= UtilMethods.isSet(tagName)? "selected" : "" %> value="<%= tagName %>"><%= tagName %></option>
 		</select>
 	</dd>
@@ -831,7 +757,3 @@
 </div>
 
 <div style="position: absolute; top:0px;left:0px; display: none;" id="tag_div"></div>
-
-<script language="javascript">
-dojo.addOnLoad(	function () {TagAjax.getUsersTags(fillTagsForSearch);});
-</script>

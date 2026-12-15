@@ -173,6 +173,11 @@ public class MaintenanceResourceIntegrationTest extends IntegrationTestBase {
         new SearchAndReplaceForm(null, "replace");
     }
 
+    @Test(expected = ValidationException.class)
+    public void test_searchAndReplace_nullReplaceString_throwsValidation() {
+        new SearchAndReplaceForm("search", null);
+    }
+
     @Test
     public void test_searchAndReplace_emptyReplaceString_isValid() {
         final HttpServletRequest request = createAdminRequest();

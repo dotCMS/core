@@ -11,6 +11,7 @@ import { formatDate } from '@angular/common';
 import { signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 
+import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 
 import { DotMessageService } from '@dotcms/data-access';
@@ -138,6 +139,7 @@ describe('DotUsersListComponent', () => {
         component: DotUsersListComponent,
         detectChanges: false,
         componentProviders: [
+            MessageService,
             mockProvider(DotUsersListStore, {
                 users: vi.fn().mockReturnValue(MOCK_USERS),
                 userRoles: vi.fn().mockReturnValue({}),
@@ -194,6 +196,10 @@ describe('DotUsersListComponent', () => {
     beforeEach(() => {
         spectator = createComponent();
         spectator.detectChanges();
+    });
+
+    it('should render the toast outlet for the list messages', () => {
+        expect(spectator.query(byTestId('dot-toast'))).toBeTruthy();
     });
 
     it('should render the search input', () => {
@@ -535,6 +541,7 @@ describe('DotUsersListComponent — non-enterprise instance', () => {
         component: DotUsersListComponent,
         detectChanges: false,
         componentProviders: [
+            MessageService,
             mockProvider(DotUsersListStore, {
                 users: vi.fn().mockReturnValue(MOCK_USERS),
                 userRoles: vi.fn().mockReturnValue({}),
@@ -630,6 +637,7 @@ describe('DotUsersListComponent — loading states', () => {
         component: DotUsersListComponent,
         detectChanges: false,
         componentProviders: [
+            MessageService,
             mockProvider(DotUsersListStore, {
                 users,
                 status,

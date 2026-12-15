@@ -30,9 +30,7 @@ public class StrutsPathAccessTest {
 
     private static final String SCHEDULER_PATH = "/ext/scheduler/edit_scheduler";
     private static final String MAINTENANCE_PATH = "/ext/cmsmaintenance/view_cms_maintenance";
-    private static final String USERADMIN_PATH = "/ext/useradmin/view_users";
     private static final String USERFILTER_PATH = "/ext/userfilter/edit_userfilter";
-    private static final String ROLEADMIN_PATH = "/ext/roleadmin/view_roles";
     private static final String SITES_PATH = "/ext/hostadmin/view_hosts";
     private static final String UNRESTRICTED_PATH = "/ext/contentlet/edit_contentlet";
     private static final String LINKS_PATH = "/ext/links/edit_link";
@@ -46,11 +44,8 @@ public class StrutsPathAccessTest {
     private static User adminUser;
     private static User jobsPortletUser;
     private static User usersPortletUser;
-    private static User rolesPortletUser;
     private static User contentPortletUser;
     private static User usersBetaPortletUser;
-    private static User usersLegacyPortletUser;
-    private static User rolesLegacyPortletUser;
     private static User siteSearchPortletUser;
 
     @BeforeClass
@@ -60,13 +55,8 @@ public class StrutsPathAccessTest {
         adminUser = TestUserUtils.getAdminUser();
         jobsPortletUser = backendUserWithPortlet("jobs-portlet", PortletID.JOBS.toString());
         usersPortletUser = backendUserWithPortlet("users-portlet", PortletID.USERS.toString());
-        rolesPortletUser = backendUserWithPortlet("roles-portlet", PortletID.ROLES.toString());
         contentPortletUser = backendUserWithPortlet("content-portlet", PortletID.CONTENT.toString());
         usersBetaPortletUser = backendUserWithPortlet("users-beta-portlet", USERS_BETA_PORTLET);
-        usersLegacyPortletUser = backendUserWithPortlet("users-legacy-portlet",
-                PortletID.USERS_LEGACY.toString());
-        rolesLegacyPortletUser = backendUserWithPortlet("roles-legacy-portlet",
-                PortletID.ROLES_LEGACY.toString());
         siteSearchPortletUser = backendUserWithPortlet("site-search-portlet",
                 PortletID.SITE_SEARCH.toString());
 
@@ -81,8 +71,7 @@ public class StrutsPathAccessTest {
         // that role would grant one of these and turn the refusals into silent passes. Assert the
         // precondition here, where the failure names the cause instead of looking like a gate bug.
         for (final PortletID administrativePortlet : new PortletID[]{PortletID.JOBS,
-                PortletID.MAINTENANCE, PortletID.SITES, PortletID.USERS, PortletID.ROLES,
-                PortletID.USERS_LEGACY, PortletID.ROLES_LEGACY}) {
+                PortletID.MAINTENANCE, PortletID.SITES, PortletID.USERS, PortletID.ROLES}) {
             assertFalse("The Back-end User role grants '" + administrativePortlet
                             + "', so this test cannot tell a refusal from a pass. Another test "
                             + "attached a layout holding it to the shared role.",
@@ -126,21 +115,7 @@ public class StrutsPathAccessTest {
     @Test
     public void canAccess_restrictedDirectory_allowsOwningPortletHolder() {
         assertTrue(StrutsPathAccess.canAccess(SCHEDULER_PATH, jobsPortletUser));
-        assertTrue(StrutsPathAccess.canAccess(USERADMIN_PATH, usersPortletUser));
         assertTrue(StrutsPathAccess.canAccess(USERFILTER_PATH, usersPortletUser));
-    }
-
-    /**
-     * Method to test: {@link StrutsPathAccess#canAccess(String, User)}
-     * Given: a directory owned by two portlets — roles are administered from both the Users and
-     * the Roles screens
-     * Expected: either portlet opens it, and a portlet outside the pair does not
-     */
-    @Test
-    public void canAccess_directoryOwnedByTwoPortlets_allowsEither() {
-        assertTrue(StrutsPathAccess.canAccess(ROLEADMIN_PATH, usersPortletUser));
-        assertTrue(StrutsPathAccess.canAccess(ROLEADMIN_PATH, rolesPortletUser));
-        assertFalse(StrutsPathAccess.canAccess(ROLEADMIN_PATH, contentPortletUser));
     }
 
     /**
@@ -152,48 +127,18 @@ public class StrutsPathAccessTest {
     public void canAccess_oneAdministrativePortlet_doesNotOpenTheOthers() {
         assertFalse(StrutsPathAccess.canAccess(MAINTENANCE_PATH, jobsPortletUser));
         assertFalse(StrutsPathAccess.canAccess(SITES_PATH, jobsPortletUser));
-        assertFalse(StrutsPathAccess.canAccess(SCHEDULER_PATH, rolesPortletUser));
-    }
-
-    /**
-     * Method to test: {@link StrutsPathAccess#canAccess(String, User)}
-     * Given: a back-end user whose only portlet is the old Users screen, kept as
-     * {@code users-legacy} after the Angular portlet took over {@code users}
-     * Expected: the user and role directories that screen opens are allowed, and an unrelated
-     * administrative directory is not
-     */
-    @Test
-    public void canAccess_usersLegacyPortletHolder_allowsTheUsersScreenDirectories() {
-        assertTrue(StrutsPathAccess.canAccess(USERADMIN_PATH, usersLegacyPortletUser));
-        assertTrue(StrutsPathAccess.canAccess(USERFILTER_PATH, usersLegacyPortletUser));
-        assertTrue(StrutsPathAccess.canAccess(ROLEADMIN_PATH, usersLegacyPortletUser));
-        assertFalse(StrutsPathAccess.canAccess(SCHEDULER_PATH, usersLegacyPortletUser));
-    }
-
-    /**
-     * Method to test: {@link StrutsPathAccess#canAccess(String, User)}
-     * Given: a back-end user whose only portlet is the old Roles &amp; Tools screen, kept as
-     * {@code roles-legacy}
-     * Expected: the role directory is allowed, the user directories are not, exactly as for
-     * {@code roles}
-     */
-    @Test
-    public void canAccess_rolesLegacyPortletHolder_allowsTheRolesDirectoryOnly() {
-        assertTrue(StrutsPathAccess.canAccess(ROLEADMIN_PATH, rolesLegacyPortletUser));
-        assertFalse(StrutsPathAccess.canAccess(USERADMIN_PATH, rolesLegacyPortletUser));
-        assertFalse(StrutsPathAccess.canAccess(USERFILTER_PATH, rolesLegacyPortletUser));
+        assertFalse(StrutsPathAccess.canAccess(SCHEDULER_PATH, usersPortletUser));
     }
 
     /**
      * Method to test: {@link StrutsPathAccess#canAccess(String, User)}
      * Given: a back-end user whose only portlet is the retired {@code users-beta} id, which no
      * longer names any portlet
-     * Expected: the user and role directories are refused
+     * Expected: the user filter directory is refused
      */
     @Test
     public void canAccess_retiredBetaPortletHolder_isRefused() {
-        assertFalse(StrutsPathAccess.canAccess(USERADMIN_PATH, usersBetaPortletUser));
-        assertFalse(StrutsPathAccess.canAccess(ROLEADMIN_PATH, usersBetaPortletUser));
+        assertFalse(StrutsPathAccess.canAccess(USERFILTER_PATH, usersBetaPortletUser));
     }
 
     /**
@@ -206,9 +151,7 @@ public class StrutsPathAccessTest {
         assertFalse(StrutsPathAccess.canAccess(SCHEDULER_PATH, contentPortletUser));
         assertFalse(StrutsPathAccess.canAccess(SCHEDULER_PATH, siteSearchPortletUser));
         assertFalse(StrutsPathAccess.canAccess(MAINTENANCE_PATH, contentPortletUser));
-        assertFalse(StrutsPathAccess.canAccess(USERADMIN_PATH, contentPortletUser));
         assertFalse(StrutsPathAccess.canAccess(USERFILTER_PATH, contentPortletUser));
-        assertFalse(StrutsPathAccess.canAccess(ROLEADMIN_PATH, contentPortletUser));
         assertFalse(StrutsPathAccess.canAccess(SITES_PATH, contentPortletUser));
     }
 
@@ -221,9 +164,7 @@ public class StrutsPathAccessTest {
     public void canAccess_restrictedDirectory_allowsAdministrator() {
         assertTrue(StrutsPathAccess.canAccess(SCHEDULER_PATH, adminUser));
         assertTrue(StrutsPathAccess.canAccess(MAINTENANCE_PATH, adminUser));
-        assertTrue(StrutsPathAccess.canAccess(USERADMIN_PATH, adminUser));
         assertTrue(StrutsPathAccess.canAccess(USERFILTER_PATH, adminUser));
-        assertTrue(StrutsPathAccess.canAccess(ROLEADMIN_PATH, adminUser));
         assertTrue(StrutsPathAccess.canAccess(SITES_PATH, adminUser));
     }
 
