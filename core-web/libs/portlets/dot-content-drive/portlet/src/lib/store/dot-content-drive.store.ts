@@ -34,6 +34,7 @@ import {
     dotStorage
 } from '@dotcms/data-access';
 import {
+    ComponentStatus,
     DotBulkUploadActiveRun,
     DotCMSContentlet,
     DotCMSContentTypeField,
@@ -76,6 +77,7 @@ import {
     USER_SEARCHABLE_PREFIX
 } from '../shared/constants';
 import {
+    DOT_CONTENT_TYPE_CHECK_STATUS,
     DotContentDriveFilters,
     DotContentDriveInit,
     DotContentDrivePagination,
@@ -116,7 +118,7 @@ const initialState: DotContentDriveState = {
     contentTypeChecks: {},
     contentTypesChecked: true,
     workflowSchemes: [],
-    workflowSchemesStatus: 'idle',
+    workflowSchemesStatus: ComponentStatus.INIT,
     workflowSchemesKey: null,
     workflowChecked: true,
     pages: [DEFAULT_PAGE],
@@ -326,7 +328,7 @@ export const DotContentDriveStore = signalStore(
             const request = dotContentTypeService.getContentTypeWithPermissions(variable).pipe(
                 map(
                     ({ contentType, permissions }): DotContentTypeCheck => ({
-                        status: 'found',
+                        status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
                         contentType,
                         permissions
                     })
@@ -334,12 +336,12 @@ export const DotContentDriveStore = signalStore(
                 catchError((error: unknown) =>
                     of<DotContentTypeCheck>(
                         error instanceof HttpErrorResponse && error.status === 404
-                            ? { status: 'missing' }
-                            : { status: 'failed' }
+                            ? { status: DOT_CONTENT_TYPE_CHECK_STATUS.MISSING }
+                            : { status: DOT_CONTENT_TYPE_CHECK_STATUS.FAILED }
                     )
                 ),
                 tap((check) => {
-                    if (check.status === 'failed') {
+                    if (check.status === DOT_CONTENT_TYPE_CHECK_STATUS.FAILED) {
                         contentTypeRequests.delete(variable);
                     }
 
@@ -393,7 +395,10 @@ export const DotContentDriveStore = signalStore(
             .subscribe((schemes) => {
                 if (!schemes) {
                     // Keep the filter: an empty answer from a failed load would drop it all.
-                    patchState(store, { workflowSchemesStatus: 'failed', workflowChecked: true });
+                    patchState(store, {
+                        workflowSchemesStatus: ComponentStatus.ERROR,
+                        workflowChecked: true
+                    });
 
                     return;
                 }
@@ -405,7 +410,7 @@ export const DotContentDriveStore = signalStore(
 
                 patchState(store, {
                     workflowSchemes: schemes,
-                    workflowSchemesStatus: 'loaded',
+                    workflowSchemesStatus: ComponentStatus.LOADED,
                     workflowChecked: true,
                     ...(kept.length === tokens.length
                         ? {}
@@ -448,7 +453,8 @@ export const DotContentDriveStore = signalStore(
                 forkJoin(variables.map((variable) => checkContentType(variable))).subscribe(
                     (checks) => {
                         const missing = variables.filter(
-                            (_, index) => checks[index].status === 'missing'
+                            (_, index) =>
+                                checks[index].status === DOT_CONTENT_TYPE_CHECK_STATUS.MISSING
                         );
 
                         patchState(store, {
@@ -469,7 +475,7 @@ export const DotContentDriveStore = signalStore(
                 const hasWorkflowFilter = toFilterList(store.filters()['workflow']).length > 0;
 
                 patchState(store, {
-                    workflowSchemesStatus: 'loading',
+                    workflowSchemesStatus: ComponentStatus.LOADING,
                     workflowSchemesKey: contentTypes.join(','),
                     workflowChecked: hasWorkflowFilter ? false : store.workflowChecked()
                 });
@@ -481,7 +487,7 @@ export const DotContentDriveStore = signalStore(
                 const checks = store.contentTypeChecks();
                 const contentTypes = toFilterList(filters['contentType']);
                 const keptContentTypes = contentTypes.filter(
-                    (variable) => checks[variable]?.status !== 'missing'
+                    (variable) => checks[variable]?.status !== DOT_CONTENT_TYPE_CHECK_STATUS.MISSING
                 );
                 const knownFilters: DotContentDriveFilters = { ...filters };
                 if (keptContentTypes.length !== contentTypes.length) {
@@ -494,7 +500,7 @@ export const DotContentDriveStore = signalStore(
                 // of these content types are already loaded (as when the address is applied again
                 // once the site loads), otherwise when they load.
                 const schemesLoaded =
-                    store.workflowSchemesStatus() === 'loaded' &&
+                    store.workflowSchemesStatus() === ComponentStatus.LOADED &&
                     store.workflowSchemesKey() === keptContentTypes.join(',');
                 const workflowTokens = toFilterList(knownFilters['workflow']);
                 if (schemesLoaded && workflowTokens.length) {
@@ -510,7 +516,7 @@ export const DotContentDriveStore = signalStore(
                 const workflowChecked =
                     !workflowTokens.length ||
                     schemesLoaded ||
-                    (store.workflowSchemesStatus() === 'failed' &&
+                    (store.workflowSchemesStatus() === ComponentStatus.ERROR &&
                         store.workflowSchemesKey() === keptContentTypes.join(','));
 
                 patchState(store, {
@@ -1278,13 +1284,26 @@ export const DotContentDriveStore = signalStore(
     // naturally be: `signalStore`'s typings overload to fifteen features, and this store is at
     // that ceiling. Split it again and every `store.x` in the file silently degrades to `object`.
     withComputed(
-        ({ path, currentSite, selectedNode, siteCanAddChildren, systemHostCanAddChildren }) => {
+        ({
+            path,
+            currentSite,
+            selectedNode,
+            siteCanAddChildren,
+            systemHostCanAddChildren,
+            filters,
+            contentTypeChecks
+        }) => {
             const globalStore = inject(GlobalStore);
 
             // Named locally as well as returned, because the two below read them. A sibling computed
             // is not on the object yet while that object is being built.
             const $allSiteContentSelected = computed(() => !path());
             const $systemHostSelected = computed(() => path() === SYSTEM_HOST_PATH);
+            const $singleContentType = computed(() => {
+                const contentTypes = toFilterList(filters()['contentType']);
+
+                return contentTypes.length === 1 ? contentTypes[0] : undefined;
+            });
 
             /**
              * Whether the browsed folder accepts new children.
@@ -1333,6 +1352,21 @@ export const DotContentDriveStore = signalStore(
             });
 
             return {
+                /**
+                 * The one content type the filters name, or `undefined` when they name none or
+                 * several. A string, so a filter change that keeps the same single type is not a
+                 * change for its readers (#38089).
+                 */
+                $singleContentType,
+                /**
+                 * The store's answer about {@link $singleContentType}: whether it exists, with the
+                 * user's permissions on it. `undefined` until the answer arrives (#38089, FR-008c).
+                 */
+                $singleContentTypeCheck: computed(() => {
+                    const variable = $singleContentType();
+
+                    return variable ? contentTypeChecks()[variable] : undefined;
+                }),
                 /**
                  * The bulk-upload ceilings the server advertises, or `null` when it advertises none.
                  *

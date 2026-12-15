@@ -33,6 +33,7 @@ import {
     DotContentChange,
     DotContentChangeKind,
     DotContentChangeService,
+    DOT_CONTENT_EDITOR,
     DotContentEditor,
     DotCurrentUserService,
     DotFolderBulkDeleteRefusalKind,
@@ -111,6 +112,7 @@ import { DotFolderListViewContextMenuComponent } from '../components/dot-folder-
 import {
     ACTION_CENTER_DIALOG_CONTENT_STYLE,
     ACTION_CENTER_DIALOG_CLASS,
+    CONTENT_STATUS,
     CONTENT_TYPE_SELECTOR_DIALOG_CLASS,
     IMPORT_DIALOG_CLASS,
     CONTENT_DRIVE_EDIT_CODE_PARAM,
@@ -126,6 +128,7 @@ import {
     ROOT_PATH,
     SHARED_ASSETS_DISABLED_VALUE,
     SHARED_ASSETS_FILTER_KEY,
+    STATUS_FILTER_KEY,
     SYSTEM_FOLDER_ID,
     SYSTEM_HOST,
     SYSTEM_HOST_PATH
@@ -137,6 +140,7 @@ import {
     DotContentDriveOutcomeKind,
     DotContentDriveOutcomeReading,
     DotContentDriveSortOrder,
+    DotContentDriveState,
     DotContentDriveStatus,
     DotContentDriveUploadBaseType,
     DotContentDriveUploadSelection,
@@ -469,8 +473,8 @@ export class DotContentDriveShellComponent implements OnDestroy {
             pageEditorRequested: (page) => this.onEditPanelPageEditor(page),
             editorResolved: (editor) => (this.#editPanelEditor = editor),
             closed: () => this.onEditPanelClosed(),
-            get editor(): 'legacy' | undefined {
-                return forceLegacyEditor() ? 'legacy' : undefined;
+            get editor(): typeof DOT_CONTENT_EDITOR.LEGACY | undefined {
+                return forceLegacyEditor() ? DOT_CONTENT_EDITOR.LEGACY : undefined;
             },
             get url(): DotEditContentUrlOption {
                 return forceLegacyEditor() ? { inPlace: true } : {};
@@ -737,6 +741,8 @@ export class DotContentDriveShellComponent implements OnDestroy {
         this.#registerShortcuts();
 
         this.#syncDialog(this.#store.dialog);
+        this.#onSiteSwitch(this.#store.siteSwitchCount);
+        this.#reportMissingFolder(this.#store.missingFolder);
         // Each of these reacts to its one signal only; whatever else it reads is a snapshot.
         this.#reportActionExecutionResult(this.#store.actionExecutionResult);
         this.#reportFolderDeleteRefusal(this.#store.folderDeleteRefusal);
@@ -1731,55 +1737,48 @@ export class DotContentDriveShellComponent implements OnDestroy {
     });
 
     /** The site switch the shell last reacted to, so each one closes things once. */
-    #handledSiteSwitch = 0;
 
     /**
      * Closes what Content Drive has open when the user switches site: they belong to the old
      * site's content (#38089, FR-007). Each through the way the user would close it, so a panel
      * with unsaved changes asks first; declining keeps it open while the list moves to the new site.
+     * The count starts at 0 with the store, so the first value is no switch.
      */
-    readonly siteSwitchEffect = effect(() => {
-        const switchCount = this.#store.siteSwitchCount();
+    readonly #onSiteSwitch = signalMethod<number>((switchCount) => {
+        if (!switchCount) {
+            return;
+        }
 
-        untracked(() => {
-            if (switchCount === this.#handledSiteSwitch) {
-                return;
-            }
-            this.#handledSiteSwitch = switchCount;
-
-            // The store already moved to all of the new site's content; this also clears the tree
-            // highlight with it, so `setPathEffect` cannot put the old site's folder back.
-            this.#store.selectAllSiteContent();
-            this.#editPanel.requestClose();
-            this.#sourceEditorPanel.requestClose();
-            // Every dialog this shell opened through its own `DialogService`: Edit Permissions,
-            // which clears the store dialog from its own close, and the relationship picker of a
-            // field filter.
-            for (const ref of [...(this.#dialogService.dialogComponentRefMap?.keys() ?? [])]) {
-                ref.close();
-            }
-            this.#store.closeDialog();
-            this.#store.resetContextMenu();
-            this.#store.setShowAddToBundle(false);
-            // The upload menu was opened for a folder of the old site: choosing a type now would
-            // upload there. Both close through the paths a user's dismissal takes.
-            this.$uploadSelectorPopover()?.hide();
-            this.onUploadModalVisibleChange(false);
-        });
+        // The store already moved to all of the new site's content; this also clears the tree
+        // highlight with it, so `setPathEffect` cannot put the old site's folder back.
+        this.#store.selectAllSiteContent();
+        this.#editPanel.requestClose();
+        this.#sourceEditorPanel.requestClose();
+        // Every dialog this shell opened through its own `DialogService`: Edit Permissions,
+        // which clears the store dialog from its own close, and the relationship picker of a
+        // field filter.
+        for (const ref of [...(this.#dialogService.dialogComponentRefMap?.keys() ?? [])]) {
+            ref.close();
+        }
+        this.#store.closeDialog();
+        this.#store.resetContextMenu();
+        this.#store.setShowAddToBundle(false);
+        // The upload menu was opened for a folder of the old site: choosing a type now would
+        // upload there. Both close through the paths a user's dismissal takes.
+        this.$uploadSelectorPopover()?.hide();
+        this.onUploadModalVisibleChange(false);
     });
 
     /**
      * Tells the user when the folder Content Drive was showing does not exist on the site, so it
      * shows all of the site's content instead (#38089, FR-008b).
      */
-    readonly missingFolderEffect = effect(() => {
-        const missingFolder = this.#store.missingFolder();
+    readonly #reportMissingFolder = signalMethod<DotContentDriveState['missingFolder']>(
+        (missingFolder) => {
+            if (!missingFolder) {
+                return;
+            }
 
-        if (!missingFolder) {
-            return;
-        }
-
-        untracked(() =>
             this.#messageService.add({
                 severity: 'warn',
                 summary: this.#dotMessageService.get('content-drive.folder-not-found.title'),
@@ -1788,9 +1787,9 @@ export class DotContentDriveShellComponent implements OnDestroy {
                     missingFolder.path
                 ),
                 life: WARNING_MESSAGE_LIFE
-            })
-        );
-    });
+            });
+        }
+    );
 
     /**
      * Writes Content Drive's own params to the URL: the browsing ones (`path`, `filters`,
@@ -2302,7 +2301,7 @@ export class DotContentDriveShellComponent implements OnDestroy {
             this.#store.updateItemLock(change.contentlet);
 
             // Under a Locked status filter the lock decides which rows belong in the list.
-            if (this.#store.filters()?.status?.includes('LOCKED')) {
+            if (this.#store.getFilterValue(STATUS_FILTER_KEY)?.includes(CONTENT_STATUS.LOCKED)) {
                 this.#store.reloadContentDrive({ quiet: true });
             }
 
@@ -2310,10 +2309,9 @@ export class DotContentDriveShellComponent implements OnDestroy {
         }
 
         const createdInNewEditor =
-            change.kind === DotContentChangeKind.SAVED &&
-            !!change.created &&
+            change.kind === DotContentChangeKind.CREATED &&
             change.depth === 0 &&
-            this.#editPanelEditor === 'new';
+            this.#editPanelEditor === DOT_CONTENT_EDITOR.NEW;
 
         // A new page is built in the page editor, which the legacy editor opens on its own first
         // save; the new editor leaves it to the surface (#38089, FR-020).
@@ -2350,7 +2348,7 @@ export class DotContentDriveShellComponent implements OnDestroy {
         const { host, hostName, folder } = contentlet;
         const onSystemHost = host === SYSTEM_HOST.identifier;
         const listsSystemHost =
-            this.#store.filters()?.[SHARED_ASSETS_FILTER_KEY] !== SHARED_ASSETS_DISABLED_VALUE;
+            this.#store.getFilterValue(SHARED_ASSETS_FILTER_KEY) !== SHARED_ASSETS_DISABLED_VALUE;
 
         // All site content lists the whole site, and System Host content with Include System Host
         // on; System Host lists System Host content. Neither needs the folder to decide.

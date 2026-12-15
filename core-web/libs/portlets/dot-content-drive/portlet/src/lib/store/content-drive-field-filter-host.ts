@@ -7,6 +7,8 @@ import { DOT_FIELD_FILTER_HOST, DotFieldFilterHost } from '@dotcms/ui';
 
 import { DotContentDriveStore } from './dot-content-drive.store';
 
+import { DOT_CONTENT_TYPE_CHECK_STATUS } from '../shared/models';
+
 type ContentDriveStore = InstanceType<typeof DotContentDriveStore>;
 
 /**
@@ -39,11 +41,11 @@ export function createContentDriveFieldFilterHost(store: ContentDriveStore): Dot
         getContentType: (variable: string): Observable<DotCMSContentType> =>
             store.checkContentType(variable).pipe(
                 map((check) => {
-                    if (check.status === 'missing') {
+                    if (check.status === DOT_CONTENT_TYPE_CHECK_STATUS.MISSING) {
                         return { variable, fields: [] } as unknown as DotCMSContentType;
                     }
 
-                    if (check.status === 'failed') {
+                    if (check.status === DOT_CONTENT_TYPE_CHECK_STATUS.FAILED) {
                         throw new Error(`Content type ${variable} could not be checked`);
                     }
 

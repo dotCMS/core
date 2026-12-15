@@ -75,13 +75,9 @@
                             animate.enter="toolbar-enter"
                             animate.leave="toolbar-leave"
                             [label]="$addNewLabel()"
-                            [icon]="
-                                $createType()?.status === 'ready' || $singleEntry()
-                                    ? ''
-                                    : 'pi pi-chevron-down'
-                            "
+                            [icon]="$addNewIcon()"
                             iconPos="right"
-                            [loading]="$createType()?.status === 'loading'"
+                            [loading]="$addNewLoading()"
                             [disabled]="$addNewDisabled()"
                             data-testid="add-new-button"
                             (click)="onAddNew($event, menu)"

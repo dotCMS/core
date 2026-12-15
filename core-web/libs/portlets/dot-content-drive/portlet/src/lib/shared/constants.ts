@@ -3,12 +3,14 @@ import {
     DotCMSBaseTypesContentTypes,
     DotSite
 } from '@dotcms/dotcms-models';
+import { DotUVEPaletteListTypes } from '@dotcms/portlets/dot-ema/ui';
 import { CHIP_FILTER_SCROLL_HEIGHT, SYSTEM_HOST_ID } from '@dotcms/ui';
 import { DOT_PANEL_URL_PARAM } from '@dotcms/utils';
 
 import {
     DOT_CONTENT_DRIVE_SEARCH_SCOPE,
     DOT_CONTENT_DRIVE_VIEW_TYPE,
+    DotContentDriveBaseTypeMenuOption,
     DotContentDrivePage,
     DotContentDrivePagination,
     DotContentDriveSearchScope,
@@ -434,3 +436,51 @@ export const MAX_FOLDER_NAMES = 8;
  */
 export const DELETE_FOLDER_OPERATION = 'DELETE_FOLDER';
 export const DUPLICATE_FOLDER_OPERATION = 'DUPLICATE_FOLDER';
+
+/**
+ * Base-type options in the "New" menu (all base types except FORM, which is deprecated).
+ * Each maps to a palette list type, whose base type `LIST_TYPE_BASE_TYPES` gives, and a Material
+ * Symbols icon (rendered by the menu's custom item template, following the design's icon pattern).
+ */
+export const BASE_TYPE_MENU_OPTIONS: DotContentDriveBaseTypeMenuOption[] = [
+    {
+        labelKey: 'content-drive.base-type.content',
+        icon: 'description',
+        listType: DotUVEPaletteListTypes.ALL_CONTENT
+    },
+    {
+        labelKey: 'content-drive.base-type.widget',
+        icon: 'widgets',
+        listType: DotUVEPaletteListTypes.ALL_WIDGET
+    },
+    {
+        labelKey: 'content-drive.base-type.fileasset',
+        icon: 'draft',
+        listType: DotUVEPaletteListTypes.ALL_FILEASSET
+    },
+    {
+        labelKey: 'content-drive.base-type.dotasset',
+        icon: 'deployed_code',
+        listType: DotUVEPaletteListTypes.ALL_DOTASSET
+    },
+    {
+        labelKey: 'content-drive.base-type.persona',
+        icon: 'person',
+        listType: DotUVEPaletteListTypes.ALL_PERSONA
+    },
+    {
+        labelKey: 'content-drive.base-type.vanity_url',
+        icon: 'link',
+        listType: DotUVEPaletteListTypes.ALL_VANITY_URL
+    },
+    {
+        labelKey: 'content-drive.base-type.key_value',
+        icon: 'key',
+        listType: DotUVEPaletteListTypes.ALL_KEY_VALUE
+    },
+    {
+        labelKey: 'content-drive.base-type.htmlpage',
+        icon: 'article',
+        listType: DotUVEPaletteListTypes.ALL_HTMLPAGE
+    }
+];

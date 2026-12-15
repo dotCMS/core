@@ -1,4 +1,4 @@
-import { patchState, signalState } from '@ngrx/signals';
+import { patchState, signalMethod, signalState } from '@ngrx/signals';
 import { EMPTY } from 'rxjs';
 
 import {
@@ -6,11 +6,9 @@ import {
     Component,
     DestroyRef,
     computed,
-    effect,
     inject,
     linkedSignal,
-    signal,
-    untracked
+    signal
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -23,7 +21,7 @@ import { RadioButtonModule } from 'primeng/radiobutton';
 import { catchError, take } from 'rxjs/operators';
 
 import { DotHttpErrorManagerService, DotWorkflowService } from '@dotcms/data-access';
-import { DotCMSWorkflow, WorkflowStep } from '@dotcms/dotcms-models';
+import { ComponentStatus, DotCMSWorkflow, WorkflowStep } from '@dotcms/dotcms-models';
 import {
     CHIP_FILTER_LISTBOX_PT,
     CHIP_FILTER_POPOVER_PT,
@@ -117,7 +115,7 @@ export class DotContentDriveWorkflowFilterComponent {
     protected readonly $loadingSchemes = computed(() => {
         const status = this.#store.workflowSchemesStatus();
 
-        return status === 'idle' || status === 'loading';
+        return status === ComponentStatus.INIT || status === ComponentStatus.LOADING;
     });
 
     /** Monotonic id→scheme cache so the chip can resolve names across refetches. */
@@ -152,25 +150,13 @@ export class DotContentDriveWorkflowFilterComponent {
     });
 
     /**
-     * Content-type filter value, read reactively. Returns the raw value (possibly
-     * `undefined`) rather than normalizing to `[]`, so the equality check below
-     * stays stable — normalizing would mint a new array on every unrelated filter
-     * change and re-trigger the scheme reload effect in a loop.
-     */
-    readonly #contentTypeFilter = computed(() => {
-        // Keep the raw array reference (stable identity) or undefined — never mint a
-        // fresh `[]`, which would re-trigger the reload effect on every filter change.
-        const raw = this.#filters.getFilterValue('contentType');
-        return Array.isArray(raw) ? raw : undefined;
-    });
-
-    /**
      * Empty-schemes message key. With content type(s) selected, the schemes came
      * up empty because those types have no workflows (singular vs plural by
      * count). With none selected, it's the unfiltered "no schemes at all" case.
      */
     protected readonly $noSchemesMessageKey = computed(() => {
-        const count = this.#contentTypeFilter()?.length ?? 0;
+        const contentTypes = this.#filters.getFilterValue('contentType');
+        const count = Array.isArray(contentTypes) ? contentTypes.length : 0;
         if (count === 0) return 'content-drive.workflow-filter.no-schemes';
         return count === 1
             ? 'content-drive.workflow-filter.no-workflows'
@@ -192,21 +178,28 @@ export class DotContentDriveWorkflowFilterComponent {
         });
     });
 
+    /** The schemes once the store has loaded them, `null` while it has not. */
+    readonly #loadedSchemes = computed(() =>
+        this.#store.workflowSchemesStatus() === ComponentStatus.LOADED
+            ? this.#store.workflowSchemes()
+            : null
+    );
+
+    /**
+     * Each time the store loads the schemes: caches them for the chip's names, and focuses a
+     * selected scheme so its steps show.
+     */
+    readonly #onSchemesLoaded = signalMethod<DotCMSWorkflow[] | null>((schemes) => {
+        if (!schemes) {
+            return;
+        }
+
+        this.#cacheSchemes(schemes);
+        this.#reconcileFocus(schemes);
+    });
+
     constructor() {
-        // Each time the store loads the schemes: cache them for the chip's names, and focus a
-        // selected scheme so its steps show.
-        effect(() => {
-            const schemes = this.#store.workflowSchemes();
-
-            if (this.#store.workflowSchemesStatus() !== 'loaded') {
-                return;
-            }
-
-            untracked(() => {
-                this.#cacheSchemes(schemes);
-                this.#reconcileFocus(schemes);
-            });
-        });
+        this.#onSchemesLoaded(this.#loadedSchemes);
     }
 
     protected isSchemeSelected(schemeId: string): boolean {

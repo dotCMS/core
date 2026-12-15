@@ -490,7 +490,7 @@ describe('DotContentDriveShellComponent', () => {
                     // Tree collapsed at start to render the toggle button on toolbar
                     isTreeExpanded: vi.fn().mockReturnValue(false),
                     removeFilter: vi.fn(),
-                    getFilterValue: vi.fn(),
+                    getFilterValue: vi.fn((key: string) => filtersSignal()[key]),
                     $request: vi.fn(),
                     items: vi.fn().mockReturnValue(MOCK_ITEMS),
                     pagination: vi.fn().mockReturnValue(DEFAULT_PAGINATION),
@@ -5096,13 +5096,16 @@ describe('DotContentDriveShellComponent', () => {
                     return content;
                 };
 
-                /** Announces a save, by default the one that created content at depth 0. */
+                /** Announces a save, by default the one that created content (`created`) at depth 0. */
                 const save = (
                     contentlet: Partial<DotCMSContentlet>,
                     change: { depth?: number; created?: boolean } = {}
                 ) =>
                     spectator.inject(DotContentChangeService).notify({
-                        kind: DotContentChangeKind.SAVED,
+                        kind:
+                            (change.created ?? true)
+                                ? DotContentChangeKind.CREATED
+                                : DotContentChangeKind.SAVED,
                         contentlet: {
                             identifier: 'new-id',
                             inode: 'new-inode',
@@ -5110,8 +5113,7 @@ describe('DotContentDriveShellComponent', () => {
                             languageId: 1,
                             ...contentlet
                         } as DotCMSContentlet,
-                        depth: change.depth ?? 0,
-                        ...((change.created ?? true) ? { created: true } : {})
+                        depth: change.depth ?? 0
                     });
 
                 const SAVED_LOCATION = expect.objectContaining({

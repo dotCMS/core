@@ -14,7 +14,12 @@ import {
     SUCCESS_MESSAGE_LIFE,
     WARNING_MESSAGE_LIFE
 } from '../../../../shared/constants';
-import { DotContentDriveStatus } from '../../../../shared/models';
+import {
+    DOT_CONTENT_DRIVE_EXPORT_MODE,
+    DOT_CONTENT_TYPE_CHECK_STATUS,
+    DotContentDriveExportMode,
+    DotContentDriveStatus
+} from '../../../../shared/models';
 import { DotContentDriveExportStateService } from '../../../../shared/services';
 import { DotContentDriveStore } from '../../../../store/dot-content-drive.store';
 import { excludeFolders, toFolderAssetPaths } from '../../../../utils/action-center';
@@ -53,7 +58,7 @@ export class DotContentDriveExportButtonComponent {
      * The mode the toolbar shows the button in, so the button changes mode together with the
      * buttons around it rather than ahead of them (#38089). Left out, the selection decides.
      */
-    readonly $mode = input<'filter' | 'selection' | undefined>(undefined, { alias: 'mode' });
+    readonly $mode = input<DotContentDriveExportMode | undefined>(undefined, { alias: 'mode' });
 
     /**
      * Selection mode applies whenever anything is selected, whatever the listing is filtered to:
@@ -62,7 +67,9 @@ export class DotContentDriveExportButtonComponent {
     protected readonly $selectionMode = computed<boolean>(() => {
         const mode = this.$mode();
 
-        return mode ? mode === 'selection' : this.#store.selectedItems().length > 0;
+        return mode
+            ? mode === DOT_CONTENT_DRIVE_EXPORT_MODE.SELECTION
+            : this.#store.selectedItems().length > 0;
     });
 
     /**
@@ -76,29 +83,17 @@ export class DotContentDriveExportButtonComponent {
         () => this.#store.selectedItems().length > this.#maxSelectedItems()
     );
 
-    /** The one content type variable the listing is filtered to, or `undefined` for none or many. */
-    readonly #filteredVariable = computed<string | undefined>(() => {
-        const contentTypes = this.#store.filters()?.contentType ?? [];
-
-        return contentTypes.length === 1 ? contentTypes[0] : undefined;
-    });
-
     /**
      * Filter mode is offered when nothing is selected and the listing is filtered to exactly one
      * type that is not a Form: Forms export through the Forms portlet, not here. It stays hidden
      * until the store has the type's answer, which it asks for every filtered type (#38089).
      */
     protected readonly $filterModeVisible = computed<boolean>(() => {
-        const variable = this.#filteredVariable();
-
-        if (this.$selectionMode() || !variable) {
-            return false;
-        }
-
-        const check = this.#store.contentTypeChecks()[variable];
+        const check = this.#store.$singleContentTypeCheck();
 
         return (
-            check?.status === 'found' &&
+            !this.$selectionMode() &&
+            check?.status === DOT_CONTENT_TYPE_CHECK_STATUS.FOUND &&
             check.contentType.baseType !== DotCMSBaseTypesContentTypes.FORM
         );
     });

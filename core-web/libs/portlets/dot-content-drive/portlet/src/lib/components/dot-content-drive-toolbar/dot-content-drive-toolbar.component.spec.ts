@@ -29,6 +29,7 @@ import {
     DotWorkflowService
 } from '@dotcms/data-access';
 import {
+    ComponentStatus,
     DotCMSContentType,
     DotCMSContentTypeField,
     DotContentDriveExportResult,
@@ -51,8 +52,14 @@ import { createFakeTextField, mockLocales, MockDotMessageService } from '@dotcms
 import { DotContentDriveToolbarComponent } from './dot-content-drive-toolbar.component';
 
 import { DEFAULT_PAGE, DIALOG_TYPE } from '../../shared/constants';
-import { MOCK_BASE_TYPES, MOCK_CONTENT_TYPES, MOCK_ITEMS } from '../../shared/mocks';
 import {
+    MOCK_BASE_TYPES,
+    MOCK_CONTENT_TYPES,
+    MOCK_ITEMS,
+    mockSingleContentTypeSignals
+} from '../../shared/mocks';
+import {
+    DOT_CONTENT_TYPE_CHECK_STATUS,
     DotContentDriveActionExecution,
     DotContentDriveFilters,
     DotContentDriveStatus,
@@ -178,15 +185,16 @@ describe('DotContentDriveToolbarComponent', () => {
                 // The toggler disables itself while the side panel holds the tree collapsed.
                 isTreeForceCollapsed: vi.fn().mockReturnValue(false),
                 setIsTreeExpanded: vi.fn(),
-                getFilterValue: vi.fn().mockReturnValue(undefined),
+                getFilterValue: vi.fn((key: string) => filtersSignal()[key]),
                 patchFilters: vi.fn(),
                 removeFilter: vi.fn(),
                 clearFilters: vi.fn(),
                 filters: filtersSignal,
                 contentTypeChecks: contentTypeChecksSignal,
+                ...mockSingleContentTypeSignals(filtersSignal, contentTypeChecksSignal),
                 // The workflow filter chip renders for real and shows the store's schemes.
                 workflowSchemes: signal([]),
-                workflowSchemesStatus: signal('loaded'),
+                workflowSchemesStatus: signal(ComponentStatus.LOADED),
                 setDialog: vi.fn(),
                 selectedItems: selectedItemsSignal,
                 selectedNode: selectedNodeSignal,
@@ -888,7 +896,7 @@ describe('DotContentDriveToolbarComponent', () => {
                 filtersSignal.set({ contentType: [MOCK_CONTENT_TYPES[0].variable] });
                 contentTypeChecksSignal.set({
                     [MOCK_CONTENT_TYPES[0].variable]: {
-                        status: 'found',
+                        status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
                         contentType: MOCK_CONTENT_TYPES[0],
                         permissions: []
                     }
@@ -1311,7 +1319,11 @@ describe('DotContentDriveToolbarComponent', () => {
 
         const answer = async (permissions: string[]) => {
             contentTypeChecksSignal.set({
-                blog: { status: 'found', contentType: BLOG, permissions }
+                blog: {
+                    status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
+                    contentType: BLOG,
+                    permissions
+                }
             });
             await settleToolbarAnimation(spectator);
         };
@@ -1374,7 +1386,7 @@ describe('DotContentDriveToolbarComponent', () => {
 
         it('should fall back to an enabled New button and its menu when the check fails', async () => {
             await selectOneType();
-            contentTypeChecksSignal.set({ blog: { status: 'failed' } });
+            contentTypeChecksSignal.set({ blog: { status: DOT_CONTENT_TYPE_CHECK_STATUS.FAILED } });
             await settleToolbarAnimation(spectator);
 
             const button = addNewButton(spectator) as HTMLButtonElement;
@@ -1666,7 +1678,7 @@ describe('DotContentDriveToolbarComponent', () => {
             await settleToolbarAnimation(spectator);
             contentTypeChecksSignal.set({
                 blog: {
-                    status: 'found',
+                    status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
                     contentType: {
                         id: 'ct-blog',
                         variable: 'blog',

@@ -18,10 +18,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { MessageService } from 'primeng/api';
 
-import {
-    DotContentDriveExportService,
-    DotMessageService
-} from '@dotcms/data-access';
+import { DotContentDriveExportService, DotMessageService } from '@dotcms/data-access';
 import {
     DotCMSBaseTypesContentTypes,
     DotContentDriveExportResult,
@@ -45,7 +42,9 @@ import {
     SUCCESS_MESSAGE_LIFE,
     WARNING_MESSAGE_LIFE
 } from '../../../../shared/constants';
+import { mockSingleContentTypeSignals } from '../../../../shared/mocks';
 import {
+    DOT_CONTENT_TYPE_CHECK_STATUS,
     DotContentDriveFilters,
     DotContentDrivePage,
     DotContentDriveStatus,
@@ -177,7 +176,7 @@ describe('DotContentDriveExportButtonComponent', () => {
             (filtersSignal().contentType ?? []).map((variable) => [
                 variable,
                 {
-                    status: 'found',
+                    status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
                     permissions: [],
                     contentType: createFakeContentType({
                         variable,
@@ -212,7 +211,8 @@ describe('DotContentDriveExportButtonComponent', () => {
                 $request: requestSignal,
                 currentSite: currentSiteSignal,
                 // The store's answer for each filtered type, which says whether it is a Form.
-                contentTypeChecks: contentTypeChecksSignal
+                contentTypeChecks: contentTypeChecksSignal,
+                ...mockSingleContentTypeSignals(filtersSignal, contentTypeChecksSignal)
             }),
             mockProvider(DotContentDriveExportService, {
                 export: vi.fn().mockReturnValue(of(FILE_RESULT))

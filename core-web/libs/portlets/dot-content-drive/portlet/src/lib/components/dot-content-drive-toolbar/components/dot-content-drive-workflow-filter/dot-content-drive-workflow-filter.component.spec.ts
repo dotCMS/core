@@ -19,7 +19,7 @@ import {
     DotMessageService,
     DotWorkflowService
 } from '@dotcms/data-access';
-import { DotCMSWorkflow, WorkflowStep } from '@dotcms/dotcms-models';
+import { ComponentStatus, DotCMSWorkflow, WorkflowStep } from '@dotcms/dotcms-models';
 import { DOT_FILTER_FACADE, DotFilterFacade } from '@dotcms/ui';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
@@ -54,7 +54,9 @@ const messageServiceMock = new MockDotMessageService({
 
 /** The schemes the store loaded, and where that load stands (#38089, FR-008c). */
 const schemesSignal = signal<DotCMSWorkflow[]>(MOCK_SCHEMES);
-const schemesStatusSignal = signal<DotContentDriveState['workflowSchemesStatus']>('loaded');
+const schemesStatusSignal = signal<DotContentDriveState['workflowSchemesStatus']>(
+    ComponentStatus.LOADED
+);
 
 /** Bumped to ask the panel, like every filter overlay, to close. */
 const closeOverlays = signal(0);
@@ -137,7 +139,7 @@ describe('DotContentDriveWorkflowFilterComponent', () => {
         // Re-establish defaults each test — vi.clearAllMocks() clears call history
         // but not return values, so a per-test override would otherwise leak.
         schemesSignal.set(MOCK_SCHEMES);
-        schemesStatusSignal.set('loaded');
+        schemesStatusSignal.set(ComponentStatus.LOADED);
         (workflowService.getSteps as Mock).mockImplementation((schemeId: string) =>
             of(STEPS_BY_SCHEME[schemeId] ?? [])
         );
@@ -161,7 +163,7 @@ describe('DotContentDriveWorkflowFilterComponent', () => {
         });
 
         it('should show loading while the store loads the schemes', () => {
-            schemesStatusSignal.set('loading');
+            schemesStatusSignal.set(ComponentStatus.LOADING);
             spectator.detectChanges();
             openPanel();
 
@@ -175,10 +177,10 @@ describe('DotContentDriveWorkflowFilterComponent', () => {
 
         it('should focus the selected scheme once the schemes load', () => {
             stubFilters({ workflow: ['b'] });
-            schemesStatusSignal.set('loading');
+            schemesStatusSignal.set(ComponentStatus.LOADING);
             spectator.detectChanges();
 
-            schemesStatusSignal.set('loaded');
+            schemesStatusSignal.set(ComponentStatus.LOADED);
             spectator.detectChanges();
 
             expect(spectator.component.$focusedScheme()).toBe('b');

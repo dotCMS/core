@@ -1,5 +1,13 @@
 import type { DotRelatedContentCrumb } from '../store/dot-related-content-navigation.store';
 
+/** Whether a request edits an existing contentlet or creates one. */
+export const DOT_EDIT_CONTENT_MODE = {
+    EDIT: 'edit',
+    NEW: 'new'
+} as const;
+
+export type DotEditContentMode = (typeof DOT_EDIT_CONTENT_MODE)[keyof typeof DOT_EDIT_CONTENT_MODE];
+
 /**
  * What a surface asks to open (#38303). It names content, never an editor: the opener
  * (`DotEditContentOpenerService`) picks the editor from the content type. It carries no callbacks
@@ -8,7 +16,7 @@ import type { DotRelatedContentCrumb } from '../store/dot-related-content-naviga
  */
 export interface DotEditContentRequest {
     /** Edit an existing contentlet, or create one of a content type. */
-    mode: 'edit' | 'new';
+    mode: DotEditContentMode;
 
     /**
      * The working version to edit. An `edit` names it, or names `identifier` instead (a URL names

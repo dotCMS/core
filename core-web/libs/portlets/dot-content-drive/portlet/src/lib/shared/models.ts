@@ -1,4 +1,7 @@
+import { MenuItem } from 'primeng/api';
+
 import {
+    ComponentStatus,
     DotBatchItemResult,
     DotBulkUploadFailureReason,
     DotCMSContentType,
@@ -508,7 +511,7 @@ export interface DotContentDriveState extends DotContentDriveInit {
     /** The workflow schemes of the selected content types, or of every type when none is selected. */
     workflowSchemes: DotCMSWorkflow[];
     /** Where loading {@link workflowSchemes} stands. */
-    workflowSchemesStatus: 'idle' | 'loading' | 'loaded' | 'failed';
+    workflowSchemesStatus: ComponentStatus;
     /** The content types {@link workflowSchemes} were last asked for, joined with commas. */
     workflowSchemesKey: string | null;
     /**
@@ -722,7 +725,70 @@ export type DotContentDriveViewType =
  * The server's answer about one content type (#38089, FR-008c): it exists, with the user's
  * permissions on it; it does not exist; or the server could not say.
  */
+export const DOT_CONTENT_TYPE_CHECK_STATUS = {
+    FOUND: 'found',
+    MISSING: 'missing',
+    FAILED: 'failed'
+} as const;
+
 export type DotContentTypeCheck =
-    | { status: 'found'; contentType: DotCMSContentType; permissions: string[] }
-    | { status: 'missing' }
-    | { status: 'failed' };
+    | {
+          status: typeof DOT_CONTENT_TYPE_CHECK_STATUS.FOUND;
+          contentType: DotCMSContentType;
+          permissions: string[];
+      }
+    | { status: typeof DOT_CONTENT_TYPE_CHECK_STATUS.MISSING }
+    | { status: typeof DOT_CONTENT_TYPE_CHECK_STATUS.FAILED };
+
+/**
+ * What the Export button exports (#38089): the results of the filters, or the selected items.
+ */
+export const DOT_CONTENT_DRIVE_EXPORT_MODE = {
+    FILTER: 'filter',
+    SELECTION: 'selection'
+} as const;
+
+export type DotContentDriveExportMode =
+    (typeof DOT_CONTENT_DRIVE_EXPORT_MODE)[keyof typeof DOT_CONTENT_DRIVE_EXPORT_MODE];
+
+/** A base type option of the New menu, with the palette list it opens (#38089). */
+export interface DotContentDriveBaseTypeMenuOption {
+    labelKey: string;
+    /** Material Symbols icon, rendered by the menu's item template. */
+    icon: string;
+    listType: DotUVEPaletteListTypes;
+}
+
+/**
+ * What the New menu knows about the base types the user has content types of (#38089, FR-012):
+ * not asked yet (every base type, as before), asking, or the answer.
+ */
+export type DotContentDriveAvailableBaseTypes =
+    | { status: typeof ComponentStatus.INIT }
+    | { status: typeof ComponentStatus.LOADING }
+    | { status: typeof ComponentStatus.LOADED; baseTypes: string[] };
+
+/**
+ * What the toolbar knows about the one content type the filter names (#38089, FR-009): still
+ * asking, or the type's name and whether the user may create content of it. `null` when the
+ * filter names none or several types, or when the question failed: the button is then the New
+ * button (FR-010).
+ */
+/**
+ * A New menu entry the button can run on its own (#38089, FR-013a): every entry the menu builds
+ * has a label, and a usable one has a command.
+ */
+export type DotContentDriveSingleMenuEntry = MenuItem & {
+    label: string;
+    command: NonNullable<MenuItem['command']>;
+};
+
+export type DotContentDriveCreateTypeState =
+    | { status: typeof ComponentStatus.LOADING }
+    | {
+          status: typeof ComponentStatus.LOADED;
+          variable: string;
+          name: string;
+          canCreate: boolean;
+      }
+    | null;

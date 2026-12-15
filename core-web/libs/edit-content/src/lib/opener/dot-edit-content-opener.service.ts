@@ -35,7 +35,10 @@ import { DotPanelUrlStateService } from './url/dot-panel-url-state.service';
 import { loadDotEditContentSidePanel } from '../components/dot-edit-content-side-panel/load-dot-edit-content-side-panel';
 import { loadDotLegacyEditorSidePanel } from '../components/dot-legacy-editor-side-panel/load-dot-legacy-editor-side-panel';
 import { DotEditContentPanelHandlers } from '../models/dot-edit-content-panel-events.model';
-import { DotEditContentRequest } from '../models/dot-edit-content-request.model';
+import {
+    DOT_EDIT_CONTENT_MODE,
+    DotEditContentRequest
+} from '../models/dot-edit-content-request.model';
 import { DotOpenContentEvent } from '../models/dot-open-content-event.model';
 
 /** How to open a panel: the opener's injector, and handlers for any of the panel events. */
@@ -431,7 +434,7 @@ export class DotEditContentOpenerService {
     ): Record<string, (value: never) => void> {
         let lastSaved: DotCMSContentlet | null = null;
         // Until the first save of a create, which is the save that made the content (#38089).
-        let creating = mode === 'new';
+        let creating = mode === DOT_EDIT_CONTENT_MODE.NEW;
 
         const outputs: Record<string, (value: never) => void> = {
             openContent: (event: DotOpenContentEvent) =>
@@ -470,10 +473,9 @@ export class DotEditContentOpenerService {
             url?.saved(contentlet);
             options.saved?.(contentlet);
             this.#changes.notify({
-                kind: DotContentChangeKind.SAVED,
+                kind: creating ? DotContentChangeKind.CREATED : DotContentChangeKind.SAVED,
                 contentlet,
-                depth,
-                ...(creating ? { created: true } : {})
+                depth
             });
             creating = false;
         };

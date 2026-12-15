@@ -1,3 +1,5 @@
+import { ComponentStatus } from '@dotcms/dotcms-models';
+
 import {
     DEFAULT_PAGE,
     DEFAULT_PAGINATION,
@@ -59,7 +61,7 @@ export function buildContentDriveState(
         contentTypeChecks: {},
         contentTypesChecked: true,
         workflowSchemes: [],
-        workflowSchemesStatus: 'idle',
+        workflowSchemesStatus: ComponentStatus.INIT,
         workflowSchemesKey: null,
         workflowChecked: true,
         ...overrides

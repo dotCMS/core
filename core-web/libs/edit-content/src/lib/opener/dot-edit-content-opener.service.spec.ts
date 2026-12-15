@@ -819,9 +819,7 @@ describe('DotEditContentOpenerService', () => {
             config.outputs?.['saved'](contentlet as never);
 
             expect(component === loaded.legacy).toBe(true);
-            expect(changes).toEqual([
-                { kind: DotContentChangeKind.SAVED, contentlet, depth: 0, created: true }
-            ]);
+            expect(changes).toEqual([{ kind: DotContentChangeKind.CREATED, contentlet, depth: 0 }]);
         });
 
         // A surface tells the save that made new content from the saves after it, to say where it
@@ -837,7 +835,7 @@ describe('DotEditContentOpenerService', () => {
             config.outputs?.['saved'](second as never);
 
             expect(changes).toEqual([
-                { kind: DotContentChangeKind.SAVED, contentlet: first, depth: 0, created: true },
+                { kind: DotContentChangeKind.CREATED, contentlet: first, depth: 0 },
                 { kind: DotContentChangeKind.SAVED, contentlet: second, depth: 0 }
             ]);
         });

@@ -1,3 +1,4 @@
+import { signalMethod } from '@ngrx/signals';
 import { Subscription } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
@@ -27,12 +28,17 @@ import {
     DotHttpErrorManagerService,
     DotMessageService
 } from '@dotcms/data-access';
-import { DotCMSBaseTypesContentTypes, DotCMSContentTypeField } from '@dotcms/dotcms-models';
+import {
+    ComponentStatus,
+    DotCMSBaseTypesContentTypes,
+    DotCMSContentTypeField,
+    UserPermissions
+} from '@dotcms/dotcms-models';
 import {
     DotFolderTreeNodeContentData,
     LOAD_MORE_NODE_TYPE
 } from '@dotcms/portlets/content-drive/ui';
-import { DotUVEPaletteListTypes } from '@dotcms/portlets/dot-ema/ui';
+import { DotUVEPaletteListTypes, LIST_TYPE_BASE_TYPES } from '@dotcms/portlets/dot-ema/ui';
 import {
     DotContentTypeFilterChipComponent,
     DotFieldFilterComponent,
@@ -51,8 +57,17 @@ import { DotContentDriveTreeTogglerComponent } from './components/dot-content-dr
 import { DotContentDriveWorkflowActionsComponent } from './components/dot-content-drive-workflow-actions/dot-content-drive-workflow-actions.component';
 import { DotContentDriveWorkflowFilterComponent } from './components/dot-content-drive-workflow-filter/dot-content-drive-workflow-filter.component';
 
-import { DIALOG_TYPE } from '../../shared/constants';
-import { DOT_CONTENT_DRIVE_VIEW_TYPE, DotContentDriveViewType } from '../../shared/models';
+import { BASE_TYPE_MENU_OPTIONS, DIALOG_TYPE } from '../../shared/constants';
+import {
+    DOT_CONTENT_DRIVE_EXPORT_MODE,
+    DOT_CONTENT_DRIVE_VIEW_TYPE,
+    DOT_CONTENT_TYPE_CHECK_STATUS,
+    DotContentDriveAvailableBaseTypes,
+    DotContentDriveCreateTypeState,
+    DotContentDriveExportMode,
+    DotContentDriveSingleMenuEntry,
+    DotContentDriveViewType
+} from '../../shared/models';
 import { DotContentDriveNavigationService } from '../../shared/services/dot-content-drive-navigation.service';
 import { DotContentDriveStore } from '../../store/dot-content-drive.store';
 
@@ -62,103 +77,12 @@ import { DotContentDriveStore } from '../../store/dot-content-drive.store';
 const ANIMATION_DELAY = 135;
 
 /**
- * Base-type options in the "New" menu (all base types except FORM, which is deprecated).
- * Each maps to a precise palette list type and a Material Symbols icon (rendered via the
- * menu's custom item template, following the design's icon pattern).
- */
-const BASE_TYPE_MENU_OPTIONS: {
-    labelKey: string;
-    icon: string;
-    listType: DotUVEPaletteListTypes;
-    /** The base type's name as `GET /api/v1/contenttype/basetypes/_available` answers it. */
-    baseType: string;
-}[] = [
-    {
-        labelKey: 'content-drive.base-type.content',
-        icon: 'description',
-        listType: DotUVEPaletteListTypes.ALL_CONTENT,
-        baseType: 'CONTENT'
-    },
-    {
-        labelKey: 'content-drive.base-type.widget',
-        icon: 'widgets',
-        listType: DotUVEPaletteListTypes.ALL_WIDGET,
-        baseType: 'WIDGET'
-    },
-    {
-        labelKey: 'content-drive.base-type.fileasset',
-        icon: 'draft',
-        listType: DotUVEPaletteListTypes.ALL_FILEASSET,
-        baseType: 'FILEASSET'
-    },
-    {
-        labelKey: 'content-drive.base-type.dotasset',
-        icon: 'deployed_code',
-        listType: DotUVEPaletteListTypes.ALL_DOTASSET,
-        baseType: 'DOTASSET'
-    },
-    {
-        labelKey: 'content-drive.base-type.persona',
-        icon: 'person',
-        listType: DotUVEPaletteListTypes.ALL_PERSONA,
-        baseType: 'PERSONA'
-    },
-    {
-        labelKey: 'content-drive.base-type.vanity_url',
-        icon: 'link',
-        listType: DotUVEPaletteListTypes.ALL_VANITY_URL,
-        baseType: 'VANITY_URL'
-    },
-    {
-        labelKey: 'content-drive.base-type.key_value',
-        icon: 'key',
-        listType: DotUVEPaletteListTypes.ALL_KEY_VALUE,
-        baseType: 'KEY_VALUE'
-    },
-    {
-        labelKey: 'content-drive.base-type.htmlpage',
-        icon: 'article',
-        listType: DotUVEPaletteListTypes.ALL_HTMLPAGE,
-        baseType: 'HTMLPAGE'
-    }
-];
-
-/**
  * Interface for managing animation states of toolbar elements
  */
 interface ToolbarAnimationState {
     addNewButton: boolean;
     workflowActions: boolean;
 }
-
-/**
- * What the New menu knows about the base types the user has content types of (#38089, FR-012):
- * not asked (every base type, as before), asking, or the answer.
- */
-type DotAvailableBaseTypes =
-    | { status: 'unknown' }
-    | { status: 'loading' }
-    | { status: 'ready'; baseTypes: string[] };
-
-/**
- * What the toolbar knows about the one content type the filter names (#38089, FR-009): still
- * asking, or the type's name and whether the user may create content of it. `null` when the
- * filter names none or several types, or when the question failed: the button is then the New
- * button, as today (FR-010).
- */
-type DotCreateTypeState =
-    | { status: 'loading' }
-    | { status: 'ready'; variable: string; name: string; canCreate: boolean }
-    | null;
-
-/**
- * A New menu entry the button can run on its own (#38089, FR-013a): every entry the menu builds
- * has a label, and a usable one has a command.
- */
-type SingleMenuEntry = MenuItem & {
-    label: string;
-    command: NonNullable<MenuItem['command']>;
-};
 
 @Component({
     selector: 'dot-content-drive-toolbar',
@@ -320,7 +244,7 @@ export class DotContentDriveToolbarComponent {
 
             // The location accepts content, but the user cannot create the selected type. The
             // location's reason is checked first, so it wins when both apply (FR-009).
-            if (createType?.status === 'ready') {
+            if (createType?.status === ComponentStatus.LOADED) {
                 return createType.canCreate ? '' : 'content-drive.add-new.no-create-permission';
             }
 
@@ -333,42 +257,31 @@ export class DotContentDriveToolbarComponent {
     });
 
     /**
-     * The one content type the filter names, or `undefined` when it names none or several. A
-     * string, so a filter change that keeps the same single type (a site switch, another filter)
-     * is not a change here and asks nothing again.
-     */
-    readonly #singleContentType = computed(() => {
-        const value = this.#store.filters()['contentType'];
-
-        return Array.isArray(value) && value.length === 1 ? value[0] : undefined;
-    });
-
-    /**
      * The selected type's name and whether the user may create content of it (#38089, FR-009),
      * from the answer the store keeps for each type in the filter, so the toolbar asks nothing
      * itself. Creating needs `WRITE`, the rule the server's list of writable content types uses.
      * A failed or missing answer leaves the New button as it is: the editor, or the save, refuses
      * if the user really cannot create.
      */
-    protected readonly $createType = computed<DotCreateTypeState>(() => {
-        const variable = this.#singleContentType();
+    protected readonly $createType = computed<DotContentDriveCreateTypeState>(() => {
+        const variable = this.#store.$singleContentType();
 
         if (!variable) {
             return null;
         }
 
-        const check = this.#store.contentTypeChecks()[variable];
+        const check = this.#store.$singleContentTypeCheck();
 
         if (!check) {
-            return { status: 'loading' };
+            return { status: ComponentStatus.LOADING };
         }
 
-        return check.status === 'found'
+        return check.status === DOT_CONTENT_TYPE_CHECK_STATUS.FOUND
             ? {
-                  status: 'ready',
+                  status: ComponentStatus.LOADED,
                   variable,
                   name: check.contentType.name,
-                  canCreate: check.permissions.includes('WRITE')
+                  canCreate: check.permissions.includes(UserPermissions.WRITE)
               }
             : null;
     });
@@ -381,7 +294,7 @@ export class DotContentDriveToolbarComponent {
         const createType = this.$createType();
         const singleEntry = this.$singleEntry();
 
-        if (createType?.status === 'ready') {
+        if (createType?.status === ComponentStatus.LOADED) {
             return this.#dotMessageService.get(
                 'content-drive.add-new.create-type',
                 createType.name
@@ -399,13 +312,14 @@ export class DotContentDriveToolbarComponent {
      * (FR-013a). Not before the answer arrives, nor after it fails: the menu then lists every base
      * type.
      */
-    readonly $singleEntry = computed<SingleMenuEntry | null>(() => {
-        if (this.#availableBaseTypes().status !== 'ready') {
+    readonly $singleEntry = computed<DotContentDriveSingleMenuEntry | null>(() => {
+        if (this.#availableBaseTypes().status !== ComponentStatus.LOADED) {
             return null;
         }
 
         const usable = this.$items().filter(
-            (item): item is SingleMenuEntry => !item.separator && !item.disabled && !!item.command
+            (item): item is DotContentDriveSingleMenuEntry =>
+                !item.separator && !item.disabled && !!item.command
         );
 
         return usable.length === 1 ? usable[0] : null;
@@ -418,8 +332,8 @@ export class DotContentDriveToolbarComponent {
      */
     readonly $nothingToCreate = computed(
         () =>
-            this.#availableBaseTypes().status === 'ready' &&
-            this.$createType()?.status !== 'ready' &&
+            this.#availableBaseTypes().status === ComponentStatus.LOADED &&
+            this.$createType()?.status !== ComponentStatus.LOADED &&
             this.$items().every((item) => item.separator || item.disabled || !item.command)
     );
 
@@ -427,13 +341,25 @@ export class DotContentDriveToolbarComponent {
      * The New button's rule, plus the selected type's: not while its check is pending, and not
      * when the user cannot create content of it. Also off when there is nothing to create (FR-013).
      */
+    /** Whether the New button waits on the answer for the content type the filter names. */
+    protected readonly $addNewLoading = computed(
+        () => this.$createType()?.status === ComponentStatus.LOADING
+    );
+
+    /** The New button opens a menu, and shows its chevron, unless it runs one thing directly. */
+    protected readonly $addNewIcon = computed(() =>
+        this.$createType()?.status === ComponentStatus.LOADED || this.$singleEntry()
+            ? ''
+            : 'pi pi-chevron-down'
+    );
+
     protected readonly $addNewDisabled = computed(() => {
         const createType = this.$createType();
 
         return (
             !this.$canAddChildren() ||
-            createType?.status === 'loading' ||
-            (createType?.status === 'ready' && !createType.canCreate) ||
+            createType?.status === ComponentStatus.LOADING ||
+            (createType?.status === ComponentStatus.LOADED && !createType.canCreate) ||
             this.$nothingToCreate()
         );
     });
@@ -448,7 +374,7 @@ export class DotContentDriveToolbarComponent {
     protected onAddNew(event: Event, menu: Menu): void {
         const createType = this.$createType();
 
-        if (createType?.status === 'ready') {
+        if (createType?.status === ComponentStatus.LOADED) {
             this.#navigationService.createContent(createType.variable);
 
             return;
@@ -469,7 +395,9 @@ export class DotContentDriveToolbarComponent {
      * The base types the New menu offers, asked for when the toolbar opens and again on each site
      * switch, so the button's label is right before anyone clicks (FR-013).
      */
-    readonly #availableBaseTypes = signal<DotAvailableBaseTypes>({ status: 'unknown' });
+    readonly #availableBaseTypes = signal<DotContentDriveAvailableBaseTypes>({
+        status: ComponentStatus.INIT
+    });
 
     /** The question in flight, cancelled when the site changes or the toolbar goes away. */
     #availableBaseTypesRequest: Subscription | undefined;
@@ -480,12 +408,13 @@ export class DotContentDriveToolbarComponent {
      */
     #loadAvailableBaseTypes(): void {
         this.#cancelAvailableBaseTypes();
-        this.#availableBaseTypes.set({ status: 'loading' });
+        this.#availableBaseTypes.set({ status: ComponentStatus.LOADING });
         this.#availableBaseTypesRequest = this.#contentTypeService
             .getAvailableBaseTypes()
             .subscribe({
-                next: (baseTypes) => this.#availableBaseTypes.set({ status: 'ready', baseTypes }),
-                error: () => this.#availableBaseTypes.set({ status: 'unknown' })
+                next: (baseTypes) =>
+                    this.#availableBaseTypes.set({ status: ComponentStatus.LOADED, baseTypes }),
+                error: () => this.#availableBaseTypes.set({ status: ComponentStatus.INIT })
             });
     }
 
@@ -536,7 +465,7 @@ export class DotContentDriveToolbarComponent {
                   }
               ];
 
-        if (available.status === 'loading') {
+        if (available.status === ComponentStatus.LOADING) {
             return [
                 {
                     label: this.#dotMessageService.get('content-drive.add-new.loading'),
@@ -550,9 +479,11 @@ export class DotContentDriveToolbarComponent {
         // Only the base types the answer lists; one it lists that the menu does not offer (Form)
         // is ignored. Not asked yet, or the question failed: all of them, as before.
         const options =
-            available.status === 'ready'
+            available.status === ComponentStatus.LOADED
                 ? BASE_TYPE_MENU_OPTIONS.filter((option) =>
-                      available.baseTypes.includes(option.baseType)
+                      LIST_TYPE_BASE_TYPES[option.listType]?.some((baseType) =>
+                          available.baseTypes.includes(baseType)
+                      )
                   )
                 : BASE_TYPE_MENU_OPTIONS;
 
@@ -700,12 +631,12 @@ export class DotContentDriveToolbarComponent {
      * selection mode with the workflow actions, and none between the two, so it leaves and comes
      * back with them (#38089).
      */
-    readonly $exportMode = computed<'filter' | 'selection' | null>(() => {
+    readonly $exportMode = computed<DotContentDriveExportMode | null>(() => {
         if (this.$displayActions()) {
-            return 'selection';
+            return DOT_CONTENT_DRIVE_EXPORT_MODE.SELECTION;
         }
 
-        return this.$displayButton() ? 'filter' : null;
+        return this.$displayButton() ? DOT_CONTENT_DRIVE_EXPORT_MODE.FILTER : null;
     });
 
     /**
@@ -760,6 +691,16 @@ export class DotContentDriveToolbarComponent {
     /** Pending animation-sequencing timer; cleared on each transition so rapid toggles don't race. */
     #animationTimeout: ReturnType<typeof setTimeout> | undefined;
 
+    /**
+     * Asks which base types the New menu offers when the toolbar opens, and again on each site
+     * switch (FR-013). A switch also closes the New menu: its entries were worked out for the old
+     * site's location (#38089, FR-007). Closing a menu that is not open does nothing.
+     */
+    readonly #onSiteSwitch = signalMethod<number>(() => {
+        this.$menu()?.hide();
+        this.#loadAvailableBaseTypes();
+    });
+
     constructor() {
         // Watch for changes in workflow actions state and handle animation sequencing
         effect(() => {
@@ -767,27 +708,7 @@ export class DotContentDriveToolbarComponent {
             untracked(() => this.#handleAnimationSequence(shouldShowActions));
         });
 
-        // Asks which base types the New menu offers when the toolbar opens, and again on each site
-        // switch (FR-013). A switch also closes the New menu: its entries were worked out for the
-        // old site's location (#38089, FR-007). The menu itself is read only to close it, so a
-        // menu that renders later asks nothing again.
-        let handledSiteSwitch: number | undefined;
-        effect(() => {
-            const switchCount = this.#store.siteSwitchCount();
-
-            untracked(() => {
-                if (switchCount === handledSiteSwitch) {
-                    return;
-                }
-
-                if (handledSiteSwitch !== undefined) {
-                    this.$menu()?.hide();
-                }
-
-                handledSiteSwitch = switchCount;
-                this.#loadAvailableBaseTypes();
-            });
-        });
+        this.#onSiteSwitch(this.#store.siteSwitchCount);
 
         // Cancel a pending transition timer if the toolbar is destroyed mid-animation,
         // so the callback can't mutate a signal on a torn-down component.
