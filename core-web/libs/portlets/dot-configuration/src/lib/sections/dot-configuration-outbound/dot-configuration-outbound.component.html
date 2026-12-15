@@ -21,6 +21,7 @@
                 [invalid]="!!errors.portalURL"
                 [disabled]="store.saving()"
                 [attr.aria-invalid]="!!errors.portalURL"
+                aria-required="true"
                 data-testid="configuration-portal-url" />
             <small class="p-field-hint">{{ 'configuration.outbound.portal-url.hint' | dm }}</small>
             @if (errors.portalURL; as key) {
@@ -44,6 +45,7 @@
                     [invalid]="!!errors.emailAddress"
                     [disabled]="store.saving()"
                     [attr.aria-invalid]="!!errors.emailAddress"
+                    aria-required="true"
                     [placeholder]="'configuration.outbound.email.placeholder' | dm"
                     data-testid="configuration-email" />
                 <p-button

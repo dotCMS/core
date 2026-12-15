@@ -40,6 +40,13 @@ describe('DotConfigurationOutboundComponent', () => {
         spectator.detectChanges();
     });
 
+    it.each(['configuration-portal-url', 'configuration-email'])(
+        'tells screen readers that %s is required, as its label asterisk shows',
+        (testId) => {
+            expect(spectator.query(byTestId(testId))).toHaveAttribute('aria-required', 'true');
+        }
+    );
+
     it('writes the portal URL to the store', () => {
         spectator.typeInElement('demo.dotcms.com', byTestId('configuration-portal-url'));
 
