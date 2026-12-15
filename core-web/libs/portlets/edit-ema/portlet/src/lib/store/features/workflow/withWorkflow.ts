@@ -219,7 +219,7 @@ export function withWorkflow() {
                                         tap((languages) => {
                                             // Both writes land in the same synchronous tap.
                                             // Angular batches them before flushing effects, so
-                                            // `$pageMissingLanguage` (the shell's banner) always
+                                            // `$pageMissingLanguage` (the canvas's banner) always
                                             // reads a consistent state.
                                             patchState(store, {
                                                 pageLanguages: languages,

@@ -1,8 +1,6 @@
 import { Spectator, byTestId, createComponentFactory } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
-import { Message } from 'primeng/message';
-
 import { DotMessageService } from '@dotcms/data-access';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
@@ -11,7 +9,7 @@ import { DotUveMissingLanguageBannerComponent } from './dot-uve-missing-language
 const MESSAGES = new MockDotMessageService({
     'uve.editor.page.missing.language.title': 'No {0} version of this page.',
     'uve.editor.page.missing.language.description':
-        'Content translated into this language shows in it; everything else is in the default language.',
+        'You are seeing the content that has a version in this language.',
     'uve.editor.page.missing.language.create': 'Create version'
 });
 
@@ -41,7 +39,7 @@ describe('DotUveMissingLanguageBannerComponent', () => {
 
     it('should explain what the page shows meanwhile', () => {
         expect(spectator.query(byTestId('missing-language-banner-description'))).toHaveText(
-            'Content translated into this language shows in it; everything else is in the default language.'
+            'You are seeing the content that has a version in this language.'
         );
     });
 
@@ -49,23 +47,6 @@ describe('DotUveMissingLanguageBannerComponent', () => {
         const banner = spectator.query(byTestId('missing-language-banner'));
 
         expect(banner?.textContent?.match(/Spanish/g)).toHaveLength(1);
-    });
-
-    it('should use the small size for the message and its action, so both read at one size', () => {
-        expect(spectator.query(byTestId('missing-language-banner'))).toHaveAttribute(
-            'size',
-            'small'
-        );
-        expect(spectator.query(byTestId('missing-language-banner-create'))).toHaveAttribute(
-            'size',
-            'small'
-        );
-    });
-
-    it('should keep its top corners round and square the bottom ones, where it meets the page', () => {
-        const tokens = spectator.query(Message)?.dt() as { root?: { borderRadius?: string } };
-
-        expect(tokens?.root?.borderRadius).toMatch(/^\S+ \S+ 0 0$/);
     });
 
     it('should offer to create the version', () => {

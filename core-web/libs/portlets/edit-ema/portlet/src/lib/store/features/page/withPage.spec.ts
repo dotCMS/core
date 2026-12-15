@@ -9,6 +9,7 @@ import { DotPropertiesService } from '@dotcms/data-access';
 import { DotLanguage } from '@dotcms/dotcms-models';
 import { withFlags } from '@dotcms/store';
 import { UVE_MODE } from '@dotcms/types';
+import { createFakeLanguage } from '@dotcms/utils-testing';
 
 import { withPage } from './withPage';
 
@@ -384,12 +385,7 @@ describe('withPage', () => {
     // fallback. The editor says so, and offers to create that version.
     describe('$pageMissingLanguage', () => {
         /** `MOCK_RESPONSE_HEADLESS` is shown in English, id 1. */
-        const ENGLISH_WITHOUT_VERSION = {
-            id: 1,
-            language: 'English',
-            languageCode: 'en',
-            translated: false
-        } as DotLanguage;
+        const ENGLISH_WITHOUT_VERSION = createFakeLanguage({ id: 1, translated: false });
 
         const showPageIn = (language: DotLanguage, uveStatus = UVE_STATUS.LOADED) => {
             store.setPageAsset({ pageAsset: MOCK_RESPONSE_HEADLESS });

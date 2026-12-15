@@ -48,6 +48,7 @@ import {
     DotLanguagesServiceMock,
     DotLicenseServiceMock,
     createFakeContentlet,
+    createFakeLanguage,
     getRunningExperimentMock,
     mockDotDevices
 } from '@dotcms/utils-testing';
@@ -925,13 +926,7 @@ describe('DotUveToolbarComponent', () => {
                 ['the page has no version in', MOCK_PAGE_LANGUAGES[1]], // Spanish, translated: false
                 [
                     'the page languages do not list yet',
-                    {
-                        id: 4,
-                        language: 'German',
-                        languageCode: 'de',
-                        countryCode: 'DE',
-                        country: 'Germany'
-                    } as DotLanguage
+                    createFakeLanguage({ id: 4, language: 'German', languageCode: 'de' })
                 ]
             ])(
                 'should load the page in a language %s, without asking anything',

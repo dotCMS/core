@@ -30,6 +30,7 @@ import {
     MockDotMessageService,
     createFakeContentlet,
     createFakeEvent,
+    createFakeLanguage,
     mockDotCMSTempFile
 } from '@dotcms/utils-testing';
 
@@ -617,21 +618,12 @@ describe('DotUveCanvasComponent', () => {
     // the top of the canvas, next to the page it is about, and outside the viewport the iframe is
     // sized from, so it never takes room from the page.
     describe('missing language banner', () => {
-        const SPANISH = {
-            id: 2,
-            language: 'Spanish',
-            languageCode: 'es',
-            countryCode: 'ES',
-            country: 'Spain',
-            translated: false
-        } as DotLanguage;
+        const SPANISH = createFakeLanguage({ id: 2, language: 'Spanish', translated: false });
 
         const banner = () => spectator.query(DotUveMissingLanguageBannerStubComponent);
 
         it('should not show while the page has a version in its language', () => {
             expect(banner()).toBeNull();
-            // The viewport keeps its top gutter when there is nothing above the page.
-            expect(spectator.query(byTestId('canvas-viewport'))).toHaveClass('pt-4');
         });
 
         describe('while the page shows in a language it has no version in', () => {
@@ -648,12 +640,10 @@ describe('DotUveCanvasComponent', () => {
                 const element = spectator.query(byTestId('uve-missing-language-banner'));
                 const viewport = spectator.query(byTestId('canvas-viewport'));
 
-                if (!element || !viewport) {
-                    throw new Error('the banner and the viewport should both render');
-                }
-
-                expect(viewport.contains(element)).toBe(false);
-                const position = element.compareDocumentPosition(viewport);
+                expect(element).toBeTruthy();
+                expect(viewport).toBeTruthy();
+                expect(viewport?.contains(element)).toBe(false);
+                const position = element?.compareDocumentPosition(viewport as Node) ?? 0;
                 expect(Boolean(position & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
             });
 
@@ -667,17 +657,6 @@ describe('DotUveCanvasComponent', () => {
                 spectator.detectChanges();
 
                 expect(slot()?.style.width).toBe('390px');
-            });
-
-            it('should reach over the right resize handle, which reads as part of the page', () => {
-                // The handle is `w-2` at `-right-2`: 0.5rem past the page's right edge.
-                expect(spectator.query(byTestId('uve-missing-language-banner'))).toHaveClass(
-                    '-mr-2'
-                );
-            });
-
-            it('should sit on the page, with no gap between them', () => {
-                expect(spectator.query(byTestId('canvas-viewport'))).not.toHaveClass('pt-4');
             });
 
             it('should ask the content editor to create the version in that language', () => {

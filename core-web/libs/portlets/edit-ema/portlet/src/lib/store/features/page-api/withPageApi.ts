@@ -388,7 +388,7 @@ export function withPageApi(deps: WithPageApiDeps) {
 
                                             // Both writes land in the same synchronous tap.
                                             // Angular batches them before flushing effects, so
-                                            // `$pageMissingLanguage` (the shell's banner) always
+                                            // `$pageMissingLanguage` (the canvas's banner) always
                                             // reads a consistent state.
                                             // uveCurrentUser is synced reactively from GlobalStore in withUve onInit effect
                                             patchState(store, {
@@ -471,7 +471,7 @@ export function withPageApi(deps: WithPageApiDeps) {
                                             tap((languages) => {
                                                 // Both writes land in the same synchronous tap.
                                                 // Angular batches them before flushing effects, so
-                                                // `$pageMissingLanguage` (the shell's banner)
+                                                // `$pageMissingLanguage` (the canvas's banner)
                                                 // always reads a consistent state.
                                                 patchState(store, {
                                                     pageLanguages: languages,
