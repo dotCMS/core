@@ -28,6 +28,7 @@ import {
     DotCurrentUserService,
     DotFolderService,
     DotHttpErrorManagerService,
+    DotWorkflowSchemesPartialError,
     DotPropertiesService,
     DotRouterService,
     DotSessionStorageService,
@@ -1851,17 +1852,26 @@ describe('DotContentDriveStore - content types in the address that do not exist'
         // The server answers 200 when it could not read the schemes of some content types. That
         // list is incomplete, so it checks nothing and drops nothing (FR-008c).
         it('should keep the filter when the schemes of some content types could not be read', () => {
-            getSchemesByContentTypes.mockImplementation((_types, options) =>
-                options?.failOnPartial
-                    ? throwError(() => new Error('Some schemes could not be read'))
-                    : of([{ id: 'scheme-1' }])
+            getSchemesByContentTypes.mockReturnValue(
+                throwError(() => new DotWorkflowSchemesPartialError(['news-id']))
             );
 
             openWith('contentType:Blog;workflow:scheme-1,scheme-of-unread-type');
 
             expect(store.filters().workflow).toEqual(['scheme-1', 'scheme-of-unread-type']);
             expect(store.workflowSchemesStatus()).toBe(ComponentStatus.ERROR);
+            expect(spectator.inject(DotHttpErrorManagerService).handle).not.toHaveBeenCalled();
             expect(search).toHaveBeenCalledTimes(1);
+        });
+
+        it('should report any other error loading the schemes and keep the filter', () => {
+            const error = new Error('Unexpected answer');
+            getSchemesByContentTypes.mockReturnValue(throwError(() => error));
+
+            openWith('contentType:Blog;workflow:scheme-1');
+
+            expect(store.filters().workflow).toEqual(['scheme-1']);
+            expect(spectator.inject(DotHttpErrorManagerService).handle).toHaveBeenCalledWith(error);
         });
     });
 });

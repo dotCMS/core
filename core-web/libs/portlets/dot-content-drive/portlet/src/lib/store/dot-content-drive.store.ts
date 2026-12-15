@@ -22,6 +22,7 @@ import {
     DotContentTypeService,
     DotCurrentUserService,
     DotHttpErrorManagerService,
+    DotWorkflowSchemesPartialError,
     DotFolderBulkDeleteService,
     DotFolderBulkDuplicateService,
     DotLanguagesService,
@@ -389,8 +390,8 @@ export const DotContentDriveStore = signalStore(
                     ).pipe(
                         take(1),
                         catchError((error) => {
-                            // An incomplete answer is not a request that failed: nothing to report.
-                            if (error instanceof HttpErrorResponse) {
+                            // An incomplete list only keeps the filter; any other error is reported.
+                            if (!(error instanceof DotWorkflowSchemesPartialError)) {
                                 httpErrorManager.handle(error);
                             }
 

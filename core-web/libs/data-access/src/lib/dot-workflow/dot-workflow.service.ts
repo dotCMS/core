@@ -6,14 +6,25 @@ import { Injectable, inject } from '@angular/core';
 import { map, switchMap, take } from 'rxjs/operators';
 
 import {
+    ContentTypeWorkflowSchemesError,
     ContentTypeWorkflowSchemesView,
     DotCMSWorkflow,
     DotCMSWorkflowStatus,
+    DotWorkflowSchemesOptions,
     WorkflowStep
 } from '@dotcms/dotcms-models';
 
-/** The error the server lists for a content type whose schemes it could not read. */
-const SCHEMES_FETCH_FAILED = 'SCHEMES_FETCH_FAILED';
+/**
+ * The schemes of some content types could not be read, so the list is incomplete. Raised only for
+ * a caller that asks with `failOnPartial`.
+ */
+export class DotWorkflowSchemesPartialError extends Error {
+    /** @param contentTypeIds The content types whose schemes could not be read. */
+    constructor(readonly contentTypeIds: string[]) {
+        super(`Could not read the workflow schemes of: ${contentTypeIds.join(', ')}`);
+        this.name = 'DotWorkflowSchemesPartialError';
+    }
+}
 
 /**
  * Provide util methods to get Workflows.
@@ -81,13 +92,13 @@ export class DotWorkflowService {
      * passes `failOnPartial`, and such an answer errors instead.
      *
      * @param {string[]} contentTypeIds
-     * @param {{ failOnPartial?: boolean }} options
+     * @param {DotWorkflowSchemesOptions} options
      * @return {*}  {Observable<DotCMSWorkflow[]>}
      * @memberof DotWorkflowService
      */
     getSchemesByContentTypes(
         contentTypeIds: string[],
-        { failOnPartial = false }: { failOnPartial?: boolean } = {}
+        { failOnPartial = false }: DotWorkflowSchemesOptions = {}
     ): Observable<DotCMSWorkflow[]> {
         if (!contentTypeIds.length) {
             return of([]);
@@ -101,18 +112,16 @@ export class DotWorkflowService {
         return this.httpClient
             .get<{
                 entity: ContentTypeWorkflowSchemesView[];
-                errors?: { errorCode?: string; fieldName?: string }[];
+                errors?: ContentTypeWorkflowSchemesError[];
             }>(`${this.WORKFLOW_URL}/contenttypes/schemes`, { params })
             .pipe(
                 map((response) => {
-                    const unread = (response?.errors ?? []).filter(
-                        (error) => error.errorCode === SCHEMES_FETCH_FAILED
-                    );
+                    const unread = (response?.errors ?? [])
+                        .filter((error) => error.errorCode === 'SCHEMES_FETCH_FAILED')
+                        .map((error) => error.fieldName);
 
                     if (failOnPartial && unread.length) {
-                        throw new Error(
-                            `Could not read the workflow schemes of: ${unread.map((error) => error.fieldName).join(', ')}`
-                        );
+                        throw new DotWorkflowSchemesPartialError(unread);
                     }
 
                     const schemesById = new Map<string, DotCMSWorkflow>();

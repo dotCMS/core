@@ -2,7 +2,7 @@ import { createHttpFactory, HttpMethod, SpectatorHttp } from '@openng/spectator/
 
 import { mockWorkflows } from '@dotcms/utils-testing';
 
-import { DotWorkflowService } from './dot-workflow.service';
+import { DotWorkflowSchemesPartialError, DotWorkflowService } from './dot-workflow.service';
 import { DotCMSWorkflowMock, mockWorkflowstatus } from './utils/mocks';
 
 describe('DotWorkflowService', () => {
@@ -49,7 +49,7 @@ describe('DotWorkflowService', () => {
     });
 
     describe('getSchemesByContentTypes', () => {
-        const URL = '/api/v1/workflow/contenttypes/schemes';
+        const SCHEMES_URL = '/api/v1/workflow/contenttypes/schemes';
         const scheme = { ...DotCMSWorkflowMock[0], id: 'scheme-1' };
         // A 200 answer for two types where the server could not read the second one's schemes.
         const partialAnswer = {
@@ -64,7 +64,7 @@ describe('DotWorkflowService', () => {
         };
 
         const answer = (body: object) =>
-            spectator.controller.expectOne((request) => request.url === URL).flush(body);
+            spectator.controller.expectOne((request) => request.url === SCHEMES_URL).flush(body);
 
         it('should return the schemes it could read when some could not be', () => {
             const next = vi.fn();
@@ -85,7 +85,9 @@ describe('DotWorkflowService', () => {
             answer(partialAnswer);
 
             expect(next).not.toHaveBeenCalled();
-            expect(error).toHaveBeenCalled();
+            const [thrown] = error.mock.calls[0];
+            expect(thrown).toBeInstanceOf(DotWorkflowSchemesPartialError);
+            expect(thrown.contentTypeIds).toEqual(['news-id']);
         });
 
         it('should not error, when asked, for a content type that does not exist', () => {
