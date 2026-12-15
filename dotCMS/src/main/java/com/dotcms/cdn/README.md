@@ -26,6 +26,16 @@ Push-publish receiver invalidations also send identifier-tag purges. Configuring
 App secrets alone does not attach invalidation to every local publish; local
 publishing must execute the workflow actionlet.
 
+## Upgrading from the OSGi plugin
+
+Back up the database. **Upgrade dotCMS before uninstalling the plugin.**
+Startup task `261215` moves saved purge steps to the core actionlet without
+changing their IDs, order, or parameters. Verify those steps, then uninstall
+the plugin before resuming publishing. Uninstalling first can delete the steps.
+
+Older versions cannot load the core actionlet. A rollback requires the previous
+plugin and the pre-upgrade workflow data.
+
 ## Push-unpublish limitation
 
 The receiver's end event runs after explicit push-unpublish has destroyed content.

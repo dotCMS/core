@@ -281,6 +281,7 @@ import com.dotmarketing.startup.runonce.Task261110PromoteUsersRolesToolsPortlets
 import com.dotmarketing.startup.runonce.Task261112WidenSiteSearchAuditTextColumns;
 import com.dotmarketing.startup.runonce.Task261201RemoveRetiredAdminToolPortletsFromLayouts;
 import com.dotmarketing.startup.runonce.Task261202ReplaceLanguagesPortletWithLocalesInLayouts;
+import com.dotmarketing.startup.runonce.Task261215MigrateDotCDNActionlets;
 import com.google.common.collect.ImmutableList;
 
 import java.util.ArrayList;
@@ -633,6 +634,7 @@ public class TaskLocatorUtil {
         .add(Task261112WidenSiteSearchAuditTextColumns.class)
         .add(Task261201RemoveRetiredAdminToolPortletsFromLayouts.class)
         .add(Task261202ReplaceLanguagesPortletWithLocalesInLayouts.class)
+        .add(Task261215MigrateDotCDNActionlets.class)
         .build();
 
         return ret.stream().sorted(classNameComparator).collect(Collectors.toList());
