@@ -39,10 +39,38 @@ public class BinaryMap {
 	private final Field field;
 
 	private final boolean includeLanguageInLink;
-	
+
+	/**
+	 * What {@link #toString()} prints when this map stands for the asset an image or file field points to: the
+	 * identifier the field stores. {@code null} for a binary field's own file.
+	 */
+	private final String storedValue;
+
+	/**
+	 * Wraps a binary field of a content.
+	 *
+	 * @param content the {@link Contentlet} that holds the file
+	 * @param field the binary field
+	 * @param context the Velocity context of the render, used to tell whether links carry the language
+	 */
 	public BinaryMap(Contentlet content, Field field, Context context) {
+		this(content, field, context, null);
+	}
+
+	/**
+	 * Wraps the file of the asset an image or file field points to. Printed in a template, the map gives the
+	 * identifier the field stores, as the raw {@link Contentlet} prints that field, so {@code /dA/$content.image}
+	 * keeps working on the content maps {@code $estool.search} and {@code $dotcontent} return.
+	 *
+	 * @param content the asset's {@link Contentlet}
+	 * @param field the asset's binary field
+	 * @param context the Velocity context of the render
+	 * @param storedValue the identifier the image or file field stores, printed by {@link #toString()}
+	 */
+	BinaryMap(final Contentlet content, final Field field, final Context context, final String storedValue) {
 		this.content = content;
 		this.field = field;
+		this.storedValue = storedValue;
 		// don't include language in the URL if the request has the request attribute User-Agent set for PP
 		HttpServletRequest request = null;
 		if (context instanceof ViewContext) {
@@ -82,8 +110,17 @@ public class BinaryMap {
 	
 	
 	
+	/**
+	 * Prints the identifier the image or file field stores when this map was resolved from one, and otherwise a
+	 * description of the file (name, size and links), meant for debugging a template.
+	 *
+	 * @return the stored identifier, or the file's description
+	 */
 	@Override
 	public String toString() {
+		if (this.storedValue != null) {
+			return this.storedValue;
+		}
 		return new ToStringBuilder(this).
 	       append("name", getName()).
 	       append("size", getSize()).

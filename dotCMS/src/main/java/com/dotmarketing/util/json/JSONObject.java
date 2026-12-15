@@ -256,7 +256,10 @@ public class JSONObject implements Serializable, Map {
 
     /**
      * Fills this object from the value a {@link JSONOverride} source prints in its place: the entries
-     * when that value is a map, its bean getters otherwise.
+     * when that value is a map, its bean getters otherwise. A source that hands over a ready-made
+     * {@link JSONObject} is not used here: only {@link #wrap(Object)} and {@code JSONTool.generate}
+     * can return that object itself, and a constructor cannot, so the constructor fills this object
+     * from the source as it did before the source had an override.
      *
      * @param source the object being turned into JSON
      * @return {@code true} when {@code source} supplied another value and this object was filled
@@ -267,7 +270,7 @@ public class JSONObject implements Serializable, Map {
             return false;
         }
         final Object override = ((JSONOverride) source).toJSONOverride();
-        if (override == source) {
+        if (override == source || override instanceof JSONObject) {
             return false;
         }
         if (override instanceof Map) {

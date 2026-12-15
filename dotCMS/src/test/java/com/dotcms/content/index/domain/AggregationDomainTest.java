@@ -298,13 +298,13 @@ public class AggregationDomainTest {
      *          {@link AggregationBucket#withLegacyKeyAsString()}
      * Given Scenario: an Elasticsearch {@code date_histogram} bucket whose engine-formatted key is
      *          {@code 2024-01-15} (the query's {@code format}, or the mapping's default).
-     * ExpectedResult: the neutral {@code getKeyAsString()} stays epoch-millis (Site Search and
-     *          {@code $estool.raw} print it, as on main); the legacy view that {@code esSearch}/
-     *          {@code esRaw} hand to templates prints the formatted date, as Elasticsearch did
-     *          (#38914). {@code key()} and {@code getKeyAsNumber()} stay epoch-millis in both.
+     * ExpectedResult: {@code getKeyAsString()} prints the formatted date, as Elasticsearch did, both
+     *          in the neutral view ({@code search}/{@code raw}, Site Search) and in the legacy view
+     *          that {@code esSearch}/{@code esRaw} hand to templates (#39024). {@code key()} and
+     *          {@code getKeyAsNumber()} stay epoch-millis in both.
      */
     @Test
-    public void esFactory_dateHistogram_formattedKeyOnlyInTheLegacyView() {
+    public void esFactory_dateHistogram_formattedKeyInEveryView() {
         final ZonedDateTime day = ZonedDateTime.of(2024, 1, 15, 0, 0, 0, 0, ZoneOffset.UTC);
         final String epochMillis = String.valueOf(day.toInstant().toEpochMilli());
 
@@ -316,7 +316,7 @@ public class AggregationDomainTest {
         when(bucket.getAggregations()).thenReturn(emptySubAggs);
 
         final AggregationBucket neutral = AggregationBucket.fromHistogram(bucket);
-        assertEquals("the neutral key text stays epoch-millis", epochMillis, neutral.getKeyAsString());
+        assertEquals("the neutral view prints the formatted date", "2024-01-15", neutral.getKeyAsString());
 
         final AggregationBucket legacy = neutral.withLegacyKeyAsString();
         assertEquals("the legacy view prints the formatted date", "2024-01-15", legacy.getKeyAsString());
@@ -329,18 +329,16 @@ public class AggregationDomainTest {
      * Method to test: {@link AggregationBucket#fromOS(DateHistogramBucket)} and
      *          {@link AggregationBucket#withLegacyKeyAsString()}
      * Given Scenario: an OpenSearch {@code date_histogram} bucket carrying {@code key_as_string}.
-     * ExpectedResult: same split as the Elasticsearch factory: epoch-millis in the neutral
-     *          {@code getKeyAsString()}, the formatted date in the legacy view (#38914).
+     * ExpectedResult: same as the Elasticsearch factory: the formatted date in both views (#39024).
      */
     @Test
-    public void osFactory_dateHistogram_formattedKeyOnlyInTheLegacyView() {
+    public void osFactory_dateHistogram_formattedKeyInEveryView() {
         final long epochMillis =
                 ZonedDateTime.of(2024, 1, 15, 0, 0, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli();
 
         final AggregationBucket neutral = AggregationBucket.fromOS(DateHistogramBucket.of(
                 bk -> bk.key(epochMillis).keyAsString("2024-01-15").docCount(4L)));
-        assertEquals("the neutral key text stays epoch-millis",
-                String.valueOf(epochMillis), neutral.getKeyAsString());
+        assertEquals("the neutral view prints the formatted date", "2024-01-15", neutral.getKeyAsString());
         assertEquals("the legacy view prints the formatted date",
                 "2024-01-15", neutral.withLegacyKeyAsString().getKeyAsString());
     }
@@ -349,9 +347,9 @@ public class AggregationDomainTest {
      * Method to test: {@link ContentSearchResponse#withLegacyBucketKeys()}
      * Given Scenario: a terms aggregation whose bucket nests a {@code date_histogram} with an
      *          engine-formatted key.
-     * ExpectedResult: the returned response prints the formatted date at the nested level; the
-     *          original response is left as it was (epoch-millis), so the neutral callers sharing it
-     *          are unaffected.
+     * ExpectedResult: the returned response marks the nested bucket for the legacy view and prints
+     *          the formatted date; the original response is left unmarked, so the neutral callers
+     *          sharing it keep the neutral JSON shape.
      */
     @Test
     public void withLegacyBucketKeys_reachesNestedBuckets_andLeavesTheOriginalAlone() {
@@ -373,8 +371,10 @@ public class AggregationDomainTest {
 
         assertEquals("2024-01-15", legacy.getAggregations().get("types").getBuckets().get(0)
                 .getAggregations().get("by_day").getBuckets().get(0).getKeyAsString());
-        assertEquals(String.valueOf(epochMillis), original.getAggregations().get("types").getBuckets().get(0)
-                .getAggregations().get("by_day").getBuckets().get(0).getKeyAsString());
+        assertTrue(legacy.getAggregations().get("types").getBuckets().get(0)
+                .getAggregations().get("by_day").getBuckets().get(0).legacyKeyAsString());
+        assertFalse(original.getAggregations().get("types").getBuckets().get(0)
+                .getAggregations().get("by_day").getBuckets().get(0).legacyKeyAsString());
     }
 
     /**

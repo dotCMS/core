@@ -2,6 +2,7 @@ package com.dotmarketing.sitesearch.viewtool;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -418,9 +419,10 @@ public class SiteSearchWebAPITest extends IntegrationTestBase {
      * Given scenario: a {@code date_histogram} on the {@code modified} date field.
      * Expected: each bucket key is normalized to a numeric epoch-millis timestamp (the ES
      * {@code date_histogram} key is a {@code ZonedDateTime} under the hood), so
-     * {@link AggregationBucket#getKeyAsNumber()} returns a real timestamp and {@code getKeyAsString}
-     * mirrors it — covering the date-histogram key path, which is distinct from the numeric-histogram
-     * one and was otherwise untested end-to-end.
+     * {@link AggregationBucket#getKeyAsNumber()} returns a real timestamp, while {@code getKeyAsString}
+     * carries the date the engine formatted, as Elasticsearch's own bucket did (#39024) — covering the
+     * date-histogram key path, which is distinct from the numeric-histogram one and was otherwise
+     * untested end-to-end.
      */
     @Test
     public void getAggregations_dateHistogram_keyAsEpochMillis() throws Exception {
@@ -441,7 +443,8 @@ public class SiteSearchWebAPITest extends IntegrationTestBase {
             assertNotNull("a date-histogram bucket key must be numeric (epoch-millis)", key);
             assertTrue("the key must be a real epoch-millis timestamp (>= the base UTC day)",
                     key.longValue() >= BASE_MODIFIED);
-            assertEquals("getKeyAsString must mirror the numeric epoch-millis",
+            assertNotNull("getKeyAsString must carry the engine-formatted date", bucket.getKeyAsString());
+            assertNotEquals("getKeyAsString must be the formatted date, not the epoch-millis",
                     String.valueOf(key.longValue()), bucket.getKeyAsString());
             totalDocs += bucket.getDocCount();
         }

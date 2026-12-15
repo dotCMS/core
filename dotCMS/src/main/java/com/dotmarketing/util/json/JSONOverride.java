@@ -11,6 +11,10 @@ package com.dotmarketing.util.json;
  * <p>It is read by {@code JSONObject.wrap(Object)} (values reached while printing),
  * {@link JSONObject#JSONObject(java.util.Map)} and {@link JSONObject#JSONObject(Object)}. Jackson does
  * not read it, so it never changes REST output.</p>
+ *
+ * <p>The value may be a ready-made {@link JSONObject}, for example one that answers more keys than it
+ * prints. {@code JSONObject.wrap(Object)} and {@code JSONTool.generate(Map)} then return that object
+ * itself; the two constructors ignore it and build from this object as if it had no override.</p>
  */
 public interface JSONOverride {
 
