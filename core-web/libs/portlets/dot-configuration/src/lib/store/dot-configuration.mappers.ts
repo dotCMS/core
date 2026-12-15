@@ -90,6 +90,18 @@ export const DOT_CONFIGURATION_DEFAULTS: Pick<
     backgroundImage: '/html/images/backgrounds/bg-11.jpg'
 };
 
+/**
+ * Language, time zone and sign-in method Restore Defaults puts back in the form: what a fresh
+ * install runs with. The portal URL and the system email address have no such default (the
+ * starter data holds placeholders), so Restore Defaults leaves them as they are.
+ */
+export const DOT_CONFIGURATION_LOCALE_DEFAULTS: DotConfigurationLocale = {
+    languageId: 'en_US',
+    timeZoneId: 'UTC'
+};
+
+export const DOT_CONFIGURATION_AUTH_TYPE_DEFAULT = DotCompanyAuthType.EMAIL_ADDRESS;
+
 /** The login backgrounds dotCMS ships, in the order the gallery shows them. */
 export const BUNDLED_BACKGROUNDS: readonly string[] = Array.from(
     { length: 11 },

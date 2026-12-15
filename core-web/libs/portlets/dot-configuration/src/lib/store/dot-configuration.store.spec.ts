@@ -299,6 +299,35 @@ describe('DotConfigurationStore', () => {
         describe('restore defaults', () => {
             const STOCK_LOGO = '/dA/stock-id/asset/dotcms-logo.png';
 
+            it('puts the default language, time zone and authentication type in the form', () => {
+                service.getDotcmsLogo.mockReturnValue(of(STOCK_LOGO));
+                store.patchLocale({ languageId: 'es_ES', timeZoneId: 'Europe/Madrid' });
+                store.setAuthType(DotCompanyAuthType.USER_ID);
+
+                store.restoreDefaults();
+
+                expect(store.draft()?.locale).toEqual({ languageId: 'en_US', timeZoneId: 'UTC' });
+                expect(store.draft()?.authType).toBe(DotCompanyAuthType.EMAIL_ADDRESS);
+                expect(service.saveLocale).not.toHaveBeenCalled();
+            });
+
+            it("keeps the portal URL and the system email address, which are the instance's own", () => {
+                service.getDotcmsLogo.mockReturnValue(of(STOCK_LOGO));
+                store.patchBranding({
+                    portalURL: 'https://cms.example.com',
+                    emailAddress: 'CMS <cms@example.com>'
+                });
+
+                store.restoreDefaults();
+
+                expect(store.draft()?.branding).toEqual(
+                    expect.objectContaining({
+                        portalURL: 'https://cms.example.com',
+                        emailAddress: 'CMS <cms@example.com>'
+                    })
+                );
+            });
+
             it('puts the default colors, background and both logos in the form', () => {
                 service.getDotcmsLogo.mockReturnValue(of(STOCK_LOGO));
                 store.patchBranding({ navBarLogo: '/dA/nav-id/asset/nav.png' });
