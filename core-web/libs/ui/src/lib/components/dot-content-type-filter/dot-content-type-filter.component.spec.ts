@@ -6,7 +6,7 @@ import {
     Spectator,
     SpyObject
 } from '@openng/spectator/vitest';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
@@ -340,11 +340,47 @@ describe('DotContentTypeFilterComponent', () => {
             expect(selections).toEqual([]);
         });
 
-        it('should drop the content types the server does not return', () => {
+        // Dropping a type is not a pick, so it adds no base type the kept ones imply: the host
+        // would otherwise gain a base type filter nobody chose (#38089).
+        it('should drop the content types the server does not return, and imply no base type', () => {
             spectator.setInput('selectedContentTypes', ['blog', 'deletedType']);
             spectator.detectChanges();
 
-            expect(lastSelection()).toEqual({ baseTypes: ['CONTENT'], contentTypes: ['blog'] });
+            expect(lastSelection()).toEqual({ baseTypes: [], contentTypes: ['blog'] });
+        });
+
+        it('should keep the base types the host selected when it drops a content type', () => {
+            spectator.setInput({
+                selectedBaseTypes: ['HTMLPAGE'],
+                selectedContentTypes: ['blog', 'deletedType']
+            });
+            spectator.detectChanges();
+
+            expect(lastSelection()).toEqual({ baseTypes: ['HTMLPAGE'], contentTypes: ['blog'] });
+        });
+
+        it('should not emit when the host dropped the missing type before the list loaded', () => {
+            const page$ = new Subject<{
+                contentTypes: DotCMSContentType[];
+                pagination: {
+                    currentPage: number;
+                    perPage: number;
+                    totalEntries: number;
+                    totalPages: number;
+                };
+            }>();
+            contentTypeService.getContentTypesWithPagination.mockReturnValue(page$);
+            spectator.setInput('selectedContentTypes', ['blog', 'deletedType']);
+            spectator.detectChanges();
+
+            spectator.setInput('selectedContentTypes', ['blog']);
+            page$.next({
+                contentTypes: CONTENT_TYPES,
+                pagination: { currentPage: 1, perPage: 10, totalEntries: 1, totalPages: 1 }
+            });
+            spectator.detectChanges();
+
+            expect(selections).toEqual([]);
         });
 
         it('should clear the selection when none of the content types is found', () => {

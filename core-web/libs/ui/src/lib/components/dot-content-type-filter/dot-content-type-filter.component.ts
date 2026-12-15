@@ -584,6 +584,17 @@ export class DotContentTypeFilterComponent implements OnInit {
         this.#emitSelection();
     }
 
+    /**
+     * Hands the host its selection without the content types that do not exist. A drop is not a
+     * pick, so it carries only the base types the host chose, not those the kept types imply.
+     */
+    #emitDroppedContentTypes(): void {
+        this.selectionChange.emit({
+            baseTypes: this.$baseTypes() ?? [],
+            contentTypes: this.#hostContentTypes().map((ct) => ct.variable)
+        });
+    }
+
     #emitSelection(): void {
         this.selectionChange.emit({
             baseTypes: this.$selectedBaseTypes(),
@@ -652,9 +663,10 @@ export class DotContentTypeFilterComponent implements OnInit {
                 // `ensure` returns every host-selected content type that exists. The ones missing
                 // (deleted, or a typo in an old link) would keep filtering the list with nothing in
                 // the chip to clear, so they are dropped from the host's selection. Only after a
-                // successful load: a failed one returns nothing and would drop them all.
-                if (loaded && this.#hostContentTypes().length < variables.length) {
-                    this.#emitSelection();
+                // successful load: a failed one returns nothing and would drop them all. Checked
+                // against the host's selection now, which may already have dropped them.
+                if (loaded && this.#hostContentTypes().length < this.$contentTypes().length) {
+                    this.#emitDroppedContentTypes();
                 }
             });
     }

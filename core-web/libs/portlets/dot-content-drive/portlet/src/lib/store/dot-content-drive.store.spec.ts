@@ -1694,6 +1694,20 @@ describe('DotContentDriveStore - content types in the address that do not exist'
         expect(store.filters().contentType).toEqual(['Blog']);
     });
 
+    // The field menu loads the kept type's fields once the stale one is dropped, after the
+    // first search. With no field filter that changes nothing to search for (TC-050).
+    it('should search once, with the kept types and no base type, when their fields load', () => {
+        openWith('contentType:Blog,DoesNotExist;sharedAssets:true;languageId:1');
+
+        store.setUserSearchableFields([createFakeTextField({ variable: 'body' })], true);
+        spectator.flushEffects();
+
+        expect(search).toHaveBeenCalledTimes(1);
+        expect(search).toHaveBeenCalledWith(
+            expect.objectContaining({ contentTypes: ['Blog'], baseTypes: undefined })
+        );
+    });
+
     it('should ask nothing when the address names no content type', () => {
         openWith('baseType:4');
 

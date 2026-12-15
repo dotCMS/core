@@ -958,17 +958,17 @@ export const DotContentDriveStore = signalStore(
                 // payload builder can only shape values it has a field for, so searching now would
                 // drop them and briefly show unfiltered results.
                 //
-                // `userSearchableFieldsLoaded` is read TRACKED so the effect re-runs the moment
-                // field metadata arrives — even when the resulting `$request` is structurally
-                // identical and its dedupe guard would otherwise suppress the re-run (e.g. a
-                // restored `us.*` key for an ineligible/removed field yields no payload either
-                // way, which would otherwise leave the portlet stuck in LOADING). It flips
-                // false→true exactly once per content-type field load and is never touched by
-                // adding a chip. `userSearchableActive` stays untracked so adding an empty chip
-                // (which changes it but not `loaded`) does not re-fire a search.
-                const fieldsLoaded = store.userSearchableFieldsLoaded();
+                // `userSearchableFieldsLoaded` is read TRACKED, only while a field filter is
+                // active, so the effect re-runs the moment field metadata arrives — even when the
+                // resulting `$request` is structurally identical and its dedupe guard would
+                // otherwise suppress the re-run (e.g. a restored `us.*` key for an
+                // ineligible/removed field yields no payload either way, which would otherwise
+                // leave the portlet stuck in LOADING). With no field filter the fields change
+                // nothing to search for, so their arrival must not search again (#38089, TC-050).
+                // `userSearchableActive` stays untracked so adding an empty chip (which changes it
+                // but not `loaded`) does not re-fire a search.
                 const hasActiveFields = untracked(() => store.userSearchableActive().length > 0);
-                if (hasActiveFields && !fieldsLoaded) {
+                if (hasActiveFields && !store.userSearchableFieldsLoaded()) {
                     return;
                 }
 
