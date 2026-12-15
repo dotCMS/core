@@ -68,6 +68,9 @@ export VIPS_CONCURRENCY="${VIPS_CONCURRENCY-2}"
 export DOT_FELIX_FELIX_UNDEPLOYED_DIR=${DOT_FELIX_FELIX_UNDEPLOYED_DIR:-"/data/shared/felix/undeployed"}
 export DOT_FELIX_FELIX_FILEINSTALL_DIR=${DOT_FELIX_FELIX_FILEINSTALL_DIR:-"/data/shared/felix/load"}
 export DOT_FELIX_FELIX_UPLOAD_DIR=${DOT_FELIX_FELIX_UPLOAD_DIR:-"/data/shared/felix/upload"}
+# Keep bundle caches writable when the webapp is read-only.
+export DOT_ORG_OSGI_FRAMEWORK_STORAGE=${DOT_ORG_OSGI_FRAMEWORK_STORAGE:-"/data/local/felix-cache"}
+export DOT_SYSTEM_ORG_OSGI_FRAMEWORK_STORAGE=${DOT_SYSTEM_ORG_OSGI_FRAMEWORK_STORAGE:-"/data/local/felix-system-cache"}
 
 # Database Configuration
 export DOT_DATASOURCE_PROVIDER_STRATEGY_CLASS="com.dotmarketing.db.SystemEnvDataSourceStrategy"
