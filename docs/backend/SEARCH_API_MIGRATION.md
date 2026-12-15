@@ -177,7 +177,7 @@ Aggregations, with a nested one, using `raw`:
   "aggs": {
     "by_type": {
       "terms": { "field": "contenttype_dotraw", "size": 10 },
-      "aggs": { "by_month": { "date_histogram": { "field": "moddate", "calendar_interval": "month", "min_doc_count": 1 } } }
+      "aggs": { "by_month": { "date_histogram": { "field": "moddate", "calendar_interval": "month", "format": "yyyy-MM", "min_doc_count": 1 } } }
     }
   }
 }')
@@ -185,7 +185,7 @@ Aggregations, with a nested one, using `raw`:
 #foreach($type in $r.aggregations.by_type.buckets)
   $type.key: $type.docCount
   #foreach($month in $type.aggregations.by_month.buckets)
-    $date.format('yyyy-MM', $date.toDate($month.keyAsNumber)): $month.docCount
+    $month.keyAsString: $month.docCount
   #end
 #end
 ```
@@ -196,11 +196,13 @@ Things that surprise people:
   a field, use `search`, or load the content: `$dotcontent.find($hit.sourceAsMap.identifier).title`.
 - **The query is lowercased before it runs.** Name aggregations in lower case (`by_type`, not
   `byType`): an aggregation declared `byType` comes back as `bytype`, and `$r.aggregations.byType`
-  is empty. The same applies to any text in the query, including a `date_histogram` `format`:
-  `"yyyy-MM"` runs as `"yyyy-mm"` (minutes, not months).
-- **Format dates in the template.** On a `date_histogram` bucket, `$bucket.key` and
-  `$bucket.keyAsString` are the date in epoch milliseconds. Format them with the `$date` tool, as
-  in the example above, rather than with the query's `format`.
+  is empty. Field names and values are lowercased too. The one exception is a date or number
+  `format` (in an aggregation, `docvalue_fields` or a `range` query), which keeps its case, so
+  `"yyyy-MM"` still means year and month.
+- **Date buckets.** On a `date_histogram` bucket, `$bucket.keyAsString` is the date as the query's
+  `format` printed it (`2024-01`), or in the index's default date format when the query sets none.
+  `$bucket.key` and `$bucket.keyAsNumber` are the same date in epoch milliseconds, for when the
+  template formats it itself: `$date.format('MMMM yyyy', $date.toDate($bucket.keyAsNumber))`.
 - **A missing name renders nothing.** A `#foreach` over a name that does not exist produces no
   output and no error. When a loop renders empty, check the spelling and the case first.
 
@@ -209,30 +211,28 @@ Things that surprise people:
 ### Moving from `esSearch` to `search`
 
 `$estool.esSearch` / `$estool.esRaw` are deprecated. Their replacements are `search` and `raw`,
-in that pairing. Most templates move by changing the call name alone. These do not:
+in that pairing. Most templates move by changing the call name alone; these read the same with
+both calls:
 
-| Template reads | With `esSearch` / `esRaw` | With `search` / `raw` | Change it to |
-|----------------|---------------------------|-----------------------|--------------|
-| `$json.generate($r.response).aggregations.get("asMap").<name>` | The aggregation | Nothing: the loop renders empty | `$json.generate($r.response).aggregations.<name>` |
-| `$bucket.aggregations.get("asMap").<name>` inside `$json.generate` output | The sub-aggregation | Nothing | `$bucket.aggregations.<name>` |
-| `$bucket.keyAsString` of a `date_histogram` | The date, formatted by the query's `format` | Epoch milliseconds | `$date.format('<pattern>', $date.toDate($bucket.keyAsNumber))` |
-| Items of `esSearch`: `$c.getStringProperty("title")`, other contentlet methods | The stored value | Nothing: items are content maps | `$c.title` |
-| Items of `esSearch`: a binary, image, file or relationship field (`$c.image`) | The stored value | The resolved object | Read what the template needs from it, for example `$c.image.shortyUrl` or `$c.image.name` |
+- the response, directly or through `$json.generate`, including `.aggregations.get("asMap").<name>`
+  at any level, `totalHits`, `$hit.sourceAsMap` and every bucket's `key`, `keyAsString` and
+  `docCount`, date buckets included;
+- on each item, `$c.getStringProperty("x")` and the other typed getters (`getLongProperty`,
+  `getBoolProperty`, `getDateProperty`, `getFloatProperty`), `$c.getIdentifier()`, `$c.getInode()`,
+  `$c.getLanguageId()` and `$c.getModDate()`;
+- an image or file field printed as text, as in `/dA/$c.image`: the stored identifier.
 
-For example, a sitemap built from an aggregation:
+What still differs is the item itself. `esSearch` returns the stored content, while `search` returns
+content maps, the objects `$dotcontent` returns, which resolve some fields into objects:
 
-```velocity
-## esSearch
-#set($r = $estool.esSearch($query))
-#foreach($f in $json.generate($r.response).aggregations.get("asMap").by_folder.buckets)
-## search
-#set($r = $estool.search($query))
-#foreach($f in $json.generate($r.response).aggregations.by_folder.buckets)
-```
+| Template reads, on an item | With `esSearch` | With `search` | Change it to |
+|----------------------------|-----------------|---------------|--------------|
+| A select, radio, multi-select or checkbox field (`$c.color`) | The stored value, so `#if($c.color == "blue")` matches | A helper object, so `==` against a string does not match | `$c.color.selectValue` (select, radio) or `$c.colors.selectedValues` (multi-select, checkbox), or `$c.contentObject.getStringProperty("color")` for the stored value |
+| A binary field printed as text (`$c.file`) | The stored value | A description of the file | Read what the template needs from it, for example `$c.file.rawUri` or `$c.file.name` |
+| A relationship or category field | Not resolved | The related content (content maps) or the categories, as objects | Loop over the objects |
 
-Reading the response without `$json.generate` (`$r.response.aggregations.by_folder.buckets`,
-`$r.response.hits.totalHits`, `$hit.sourceAsMap`, `$bucket.keyAsString` on a terms aggregation)
-works the same with both calls.
+`$c.contentObject` is the stored content behind a content map, for any value a template needs
+exactly as `esSearch` returned it.
 
 The subsections below are the reference for what changed in each call.
 
@@ -371,10 +371,9 @@ On each `SearchHit`: `$hit.id`, `$hit.index`, `$hit.score`, `$hit.sourceAsMap`,
 > whole tree; each value exposes `.buckets`, and each bucket exposes `.key`,
 > `.keyAsString`, `.keyAsNumber`, `.docCount` and its own nested `.aggregations`.
 
-> **Aggregation names come back lowercased.** Both `search` and `raw` fold the whole query
-> to lower case before running it (`StringUtils.lowercaseStringExceptMatchingTokens`, the
-> same call the deprecated methods made), so an aggregation declared as `"tagAgg"` is keyed
-> `tagagg` in the response. Looking it up by the name you wrote returns `null`, and a
+> **Aggregation names come back lowercased.** Both `search` and `raw` fold the query to
+> lower case before running it, as the deprecated methods do, so an aggregation declared as
+> `"tagAgg"` is keyed `tagagg` in the response. Only a date or number `format` keeps its case. Looking it up by the name you wrote returns `null`, and a
 > `#foreach` over `null` renders nothing rather than failing.
 
 <a id="json-output-replacing-tostring"></a>
