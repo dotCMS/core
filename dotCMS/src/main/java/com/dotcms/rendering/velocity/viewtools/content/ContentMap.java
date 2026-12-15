@@ -280,15 +280,17 @@ public class ContentMap implements Serializable {
                 if (asset == null || UtilMethods.isEmpty(asset.getInode())) {
                     return null;
                 }
+                // Printed in a template, the resolved asset gives the identifier the field stores, as the raw
+                // contentlet prints it, so "/dA/$content.image" renders the same on both
                 if (asset.isFileAsset()) {
-                    FileAssetMap fam = FileAssetMap.of(asset);
+                    FileAssetMap fam = FileAssetMap.of(asset).printingStoredValue(fid);
                     // Store file asset map into fieldValueMap
                     addFieldValue(f, fam);
                     return fam;
                 }
                 if (asset.isDotAsset()) {
                     BinaryMap binmap = new BinaryMap(asset,
-							asset.getContentType().fieldMap().get("asset"), context);
+							asset.getContentType().fieldMap().get("asset"), context, fid);
                     // Store file asset map into fieldValueMap
                     addFieldValue(f, binmap);
                     return binmap;

@@ -26,8 +26,35 @@ public class FileAssetMap extends FileAsset {
         super(contentlet);
     }
 
+    /**
+     * What {@link #toString()} prints when this map stands for the file an image or file field points to: the
+     * identifier the field stores. {@code null} otherwise.
+     */
+    private String storedValue;
+
+    /**
+     * Makes this map print the identifier an image or file field stores, as the raw {@link Contentlet} prints that
+     * field, so {@code /dA/$content.image} keeps working on content maps. Not public: templates cannot call it.
+     *
+     * @param storedValue the identifier the field stores
+     * @return this map
+     */
+    FileAssetMap printingStoredValue(final String storedValue) {
+        this.storedValue = storedValue;
+        return this;
+    }
+
+    /**
+     * Prints the identifier the image or file field stores when this map was resolved from one, and otherwise every
+     * property of the file, meant for debugging a template.
+     *
+     * @return the stored identifier, or the file's properties
+     */
     @Override
     public String toString() {
+        if (this.storedValue != null) {
+            return this.storedValue;
+        }
         return ToStringBuilder.reflectionToString(this);
     }
 

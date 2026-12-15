@@ -5,7 +5,6 @@ import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.structure.model.Field;
 import java.util.ArrayList;
 import java.util.List;
-import org.apache.commons.lang.builder.ToStringBuilder;
 
 /**
  * The class helps get at the values and options of a Checkbox Field belonging to a piece of content. 
@@ -21,6 +20,8 @@ public class CheckboxMap {
 	private List<String> options = new ArrayList<>();
 	private List<String> values = new ArrayList<>();
 	private List<String> selectedValues = new ArrayList<>();
+	/** The value the field stores, printed by {@link #toString()}. */
+	private final Object storedValue;
 	
 	public CheckboxMap(Field field, Contentlet content) {
 		String[] pairs = (field.getValues()!=null?field.getValues():"").split("\r\n");
@@ -32,6 +33,7 @@ public class CheckboxMap {
 		    values.add(tokens.length > 1 ? tokens[1].trim() : name.trim());
 		}
 		Object vals = APILocator.getContentletAPI().getFieldValue(content, field);
+		storedValue = vals;
 		if(vals != null && vals.toString().trim().length()>0){
 			if(!vals.toString().contains(",")){
 				selectedValues.add(vals.toString());
@@ -67,9 +69,16 @@ public class CheckboxMap {
 		return values;
 	}
 
+	/**
+	 * Prints the value the field stores (the selected values, comma separated), as the raw {@link Contentlet} prints
+	 * it, so a template moved from {@code $estool.esSearch} to {@code $estool.search} renders the same text. The
+	 * options and the selected values stay available through the getters.
+	 *
+	 * @return the stored value, or an empty string if there is none
+	 */
 	@Override
 	public String toString() {
-		return ToStringBuilder.reflectionToString(this);
+		return storedValue == null ? "" : storedValue.toString();
 	}
 
 	/**

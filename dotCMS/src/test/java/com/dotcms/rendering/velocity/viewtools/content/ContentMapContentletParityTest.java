@@ -1,13 +1,24 @@
 package com.dotcms.rendering.velocity.viewtools.content;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.dotcms.content.index.domain.NeutralSearchFixtures;
+import com.dotcms.contenttype.model.type.ContentType;
+import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.IdentifierAPI;
+import com.dotmarketing.business.UserAPI;
+import com.dotmarketing.business.VersionableAPI;
+import com.dotmarketing.portlets.contentlet.model.ContentletVersionInfo;
+import com.dotmarketing.portlets.fileassets.business.FileAsset;
+import com.dotmarketing.portlets.fileassets.business.FileAssetAPI;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.cache.FieldsCache;
 import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
@@ -17,6 +28,7 @@ import com.dotmarketing.util.PageMode;
 import java.sql.Timestamp;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import org.apache.velocity.VelocityContext;
 import org.apache.velocity.app.VelocityEngine;
@@ -57,7 +69,12 @@ public class ContentMapContentletParityTest {
                 field("stringProperty", Field.FieldType.TEXT),
                 field("contentTypeId", Field.FieldType.TEXT),
                 field("count", Field.FieldType.TEXT),
-                field("image", Field.FieldType.IMAGE)));
+                field("image", Field.FieldType.IMAGE),
+                field("file", Field.FieldType.FILE),
+                options(field("color", Field.FieldType.SELECT)),
+                options(field("size", Field.FieldType.RADIO)),
+                options(field("colors", Field.FieldType.MULTI_SELECT)),
+                options(field("flags", Field.FieldType.CHECKBOX))));
         // A text field resolves to its stored value, as ContentletAPI.getFieldValue does for it
         when(contentletAPI.getFieldValue(any(Contentlet.class), any(Field.class))).thenAnswer(call ->
                 ((Contentlet) call.getArgument(0)).getMap().get(((Field) call.getArgument(1)).getVelocityVarName()));
@@ -142,6 +159,107 @@ public class ContentMapContentletParityTest {
     }
 
     /**
+     * Method to test: {@link BinaryMap#toString()} for the asset an image field points to
+     * When: a template prints an image field that points to a dotAsset, alone or inside a link
+     * Should: print the identifier the field stores, as the content does, while the content map still hands out the
+     *         resolved asset for {@code $c.image.shortyUrl} and the rest
+     */
+    @Test
+    public void imageFieldPointingToADotAsset_printsTheStoredIdentifier() throws Exception {
+        final Contentlet asset = assetFound(IMAGE_ID);
+        when(asset.isDotAsset()).thenReturn(true);
+        final ContentType dotAssetType = mock(ContentType.class);
+        when(dotAssetType.fieldMap()).thenReturn(Map.of("asset",
+                mock(com.dotcms.contenttype.model.field.Field.class)));
+        when(asset.getContentType()).thenReturn(dotAssetType);
+        final String vtl = "[$c.image][/dA/$c.image][$c.getStringProperty(\"image\")]";
+        final Contentlet content = blog();
+        final ContentMap contentMap = contentMap(content);
+
+        final String onContent = render(vtl, content);
+
+        assertEquals("[" + IMAGE_ID + "][/dA/" + IMAGE_ID + "][" + IMAGE_ID + "]", onContent);
+        assertEquals(onContent, render(vtl, contentMap));
+        assertTrue("The content map still resolves the asset", contentMap.get("image") instanceof BinaryMap);
+    }
+
+    /**
+     * Method to test: {@link FileAssetMap#toString()} for the file asset a file field points to
+     * When: a template prints a file field that points to a file asset
+     * Should: print the identifier the field stores, as the content does, while the content map still hands out the
+     *         resolved file asset
+     */
+    @Test
+    public void fileFieldPointingToAFileAsset_printsTheStoredIdentifier() throws Exception {
+        final String fileId = "f00dfeed";
+        final Contentlet asset = assetFound(fileId);
+        when(asset.isFileAsset()).thenReturn(true);
+        final FileAssetAPI fileAssetAPI = mock(FileAssetAPI.class);
+        apiLocator.when(APILocator::getFileAssetAPI).thenReturn(fileAssetAPI);
+        when(fileAssetAPI.fromContentlet(asset)).thenReturn(mock(FileAsset.class));
+        when(fileAssetAPI.fromFileAsset(any(FileAsset.class))).thenAnswer(call -> new FileAssetMap());
+        final Contentlet content = blog();
+        content.getMap().put("file", fileId);
+        final ContentMap contentMap = contentMap(content);
+
+        final String onContent = render("[$c.file][/dA/$c.file]", content);
+
+        assertEquals("[" + fileId + "][/dA/" + fileId + "]", onContent);
+        assertEquals(onContent, render("[$c.file][/dA/$c.file]", contentMap));
+        assertTrue("The content map still resolves the file asset", contentMap.get("file") instanceof FileAssetMap);
+    }
+
+    /**
+     * Method to test: {@link SelectMap#toString()}, {@link RadioMap#toString()}, {@link MultiSelectMap#toString()}
+     * and {@link CheckboxMap#toString()}
+     * When: a template prints option fields, or compares them with a value
+     * Should: print the stored value and compare equal to it, as on the content, while the option helpers keep
+     *         working. The comparison is the visible change for existing content-map templates: it matched nothing
+     *         before, because the map printed a description of itself
+     */
+    @Test
+    public void optionFields_printAndCompareAsTheStoredValue() {
+        final String vtl = "[$c.color][$c.size][$c.colors][$c.flags]"
+                + "#if($c.color == \"blue\")[blue selected]#end";
+        final Contentlet content = blog();
+        final ContentMap contentMap = contentMap(content);
+
+        final String onContent = render(vtl, content);
+
+        assertEquals("[blue][s][red,blue][a,b][blue selected]", onContent);
+        assertEquals(onContent, render(vtl, contentMap));
+        assertEquals("[blue][s][[red, blue]][[a, b]]",
+                render("[$c.color.selectValue][$c.size.selectValue][$c.colors.selectedValues][$c.flags.selectedValues]",
+                        contentMap));
+    }
+
+    /**
+     * Mocks the lookups that lead an image or file field from the identifier it stores to the live version of
+     * the asset, and returns that asset.
+     *
+     * @param assetId the identifier the field stores
+     * @return the asset, for the test to say what kind it is
+     */
+    private Contentlet assetFound(final String assetId) throws Exception {
+        final IdentifierAPI identifierAPI = mock(IdentifierAPI.class);
+        final Identifier identifier = new Identifier();
+        identifier.setId(assetId);
+        when(identifierAPI.find(assetId)).thenReturn(identifier);
+        apiLocator.when(APILocator::getIdentifierAPI).thenReturn(identifierAPI);
+        final ContentletVersionInfo versionInfo = new ContentletVersionInfo();
+        versionInfo.setLiveInode("asset-inode");
+        final VersionableAPI versionableAPI = mock(VersionableAPI.class);
+        when(versionableAPI.getContentletVersionInfo(eq(assetId), anyLong())).thenReturn(Optional.of(versionInfo));
+        apiLocator.when(APILocator::getVersionableAPI).thenReturn(versionableAPI);
+        apiLocator.when(APILocator::getUserAPI).thenReturn(mock(UserAPI.class));
+        final Contentlet asset = mock(Contentlet.class);
+        when(asset.getInode()).thenReturn("asset-inode");
+        when(asset.getIdentifier()).thenReturn(assetId);
+        when(contentletAPI.find(eq("asset-inode"), any(), eq(true))).thenReturn(asset);
+        return asset;
+    }
+
+    /**
      * @return a blog post, as the index returns it, with the stored values the tests print
      */
     private static Contentlet blog() {
@@ -157,6 +275,10 @@ public class ContentMapContentletParityTest {
         map.put("count", 42L);
         map.put("featured", true);
         map.put("image", IMAGE_ID);
+        map.put("color", "blue");
+        map.put("size", "s");
+        map.put("colors", "red,blue");
+        map.put("flags", "a,b");
         return content;
     }
 
@@ -177,6 +299,16 @@ public class ContentMapContentletParityTest {
         field.setVelocityVarName(variable);
         field.setFieldType(type.toString());
         field.setInode("field-" + variable);
+        return field;
+    }
+
+    /**
+     * Gives an option field a list of choices, as the content type editor stores it.
+     *
+     * @return the same field
+     */
+    private static Field options(final Field field) {
+        field.setValues("Red|red\r\nBlue|blue");
         return field;
     }
 
