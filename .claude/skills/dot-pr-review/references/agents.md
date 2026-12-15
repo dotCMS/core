@@ -7,7 +7,7 @@ Before writing any prompt, also read `sidecar-and-budget.md` (each reviewer's si
 Each reviewer gets its standards, its diff slice, the existing-feedback digest and the ACs as **files in `<RUN_DIR>`**, which it reads once at the start of its run. Copy each doc into its bundle with `cat`, from the core checkout (one Bash call per bundle); a doc retyped into a prompt costs output tokens and drifts from the source, and a reviewer left to find its own docs spends its turns exploring.
 
 ```
-<RUN_DIR>/bundles/frontend-standards.md     = docs/frontend/ANGULAR_STANDARDS.md + TYPESCRIPT_STANDARDS.md + STYLING_STANDARDS.md   # code bucket non-empty
+<RUN_DIR>/bundles/frontend-standards.md     = docs/frontend/ANGULAR_STANDARDS.md + TYPESCRIPT_STANDARDS.md + STYLING_STANDARDS.md + STATE_MANAGEMENT.md   # code bucket non-empty
 <RUN_DIR>/bundles/testing-rules.md          = docs/frontend/TESTING_REVIEW_RULES.md + .claude/skills/dot-pr-review/references/right-test.md       # test bucket non-empty
 <RUN_DIR>/bundles/java-code-standards.md    = docs/backend/JAVA_STANDARDS.md + CONFIGURATION_PATTERNS.md + VIRTUAL_THREADS.md + docs/core/PROGRESSIVE_ENHANCEMENT.md   # java or jsp bucket non-empty
 <RUN_DIR>/bundles/java-api-standards.md     = docs/backend/REST_API_PATTERNS.md + dotCMS/src/main/java/com/dotcms/rest/README.md + dotCMS/src/main/java/com/dotcms/rest/CLAUDE.md   # only if RUN_JAVA_API
