@@ -117,7 +117,7 @@ The feature's types live in its `models.ts`, and the runtime value sets they use
 
 ```typescript
 // constants.ts
-export const SortBy = { NAME: 'name', DATE: 'date', PRIORITY: 'priority' } as const;
+export const SortBy = { NAME: 'name', DATE: 'date' } as const;
 export type SortBy = (typeof SortBy)[keyof typeof SortBy];
 
 export const SortDirection = { ASC: 'asc', DESC: 'desc' } as const;
