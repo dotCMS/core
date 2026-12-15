@@ -108,9 +108,18 @@ export function backgroundThumbnail(path: string): string {
 
 const HEX_COLOR = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
-// Either `Name <address>` or a bare address. Written without nested quantifiers so it runs in
-// linear time; the server's own parser is the final word.
-const SENDER_EMAIL = /^(?:[^<>]*<[^\s<>@]+@[^\s<>@]+>|[^\s<>@]+@[^\s<>@]+)$/;
+// Either `Name <address>` or a bare address, whose domain has at least one dot. Written without
+// nested quantifiers so it runs in linear time; the server's own parser is the final word.
+const SENDER_EMAIL =
+    /^(?:[^<>]*<[^\s<>@]+@[^\s<>@.]+(?:\.[^\s<>@.]+)+>|[^\s<>@]+@[^\s<>@.]+(?:\.[^\s<>@.]+)+)$/;
+
+// A host name or IPv4 address, optionally with an http(s) scheme, a port and a path. The server
+// adds https:// to a portal URL without a scheme, so `localhost` and `demo.dotcms.com` are valid.
+const PORTAL_URL =
+    /^(?:https?:\/\/)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::\d{1,5})?(?:\/\S*)?$/i;
+
+/** Longest portal URL or sender the server stores: the Company columns are varchar(100). */
+const MAX_COMPANY_FIELD_LENGTH = 100;
 
 const ASSET_PATH = /^\/dA\//;
 
@@ -227,13 +236,20 @@ export function validate(
         errors.secondaryColor = 'configuration.validation.color';
     }
 
-    if (!branding.portalURL.trim()) {
+    const portalURL = branding.portalURL.trim();
+    if (!portalURL) {
         errors.portalURL = 'configuration.validation.required';
-    } else if (/[<>]/.test(branding.portalURL)) {
+    } else if (/[<>]/.test(portalURL)) {
         errors.portalURL = 'configuration.validation.portal-url';
+    } else if (portalURL.length > MAX_COMPANY_FIELD_LENGTH) {
+        errors.portalURL = 'configuration.validation.max-length';
+    } else if (!PORTAL_URL.test(portalURL)) {
+        errors.portalURL = 'configuration.validation.portal-url-format';
     }
 
-    if (!isValidSender(branding.emailAddress)) {
+    if (branding.emailAddress.trim().length > MAX_COMPANY_FIELD_LENGTH) {
+        errors.emailAddress = 'configuration.validation.max-length';
+    } else if (!isValidSender(branding.emailAddress)) {
         errors.emailAddress = 'configuration.validation.email';
     }
 

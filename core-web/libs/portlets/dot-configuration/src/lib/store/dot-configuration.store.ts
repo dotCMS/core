@@ -78,6 +78,11 @@ interface DotConfigurationState {
      */
     navBarLogoOverride: boolean;
     /**
+     * The navbar logo the last untick of the override cleared, put back if the override is ticked
+     * again before anything else replaces it. Forgotten on load, Cancel and Restore Defaults.
+     */
+    clearedNavBarLogo: string;
+    /**
      * The server refused the configuration to this user (no CMS Administrator role or no
      * Configuration portlet). Retrying cannot help, so the page says so instead of offering it.
      */
@@ -96,6 +101,7 @@ const initialState: DotConfigurationState = {
     adminLocales: [],
     failedSection: null,
     navBarLogoOverride: false,
+    clearedNavBarLogo: '',
     accessDenied: false
 };
 
@@ -302,6 +308,7 @@ export const DotConfigurationStore = signalStore(
                             original: draft,
                             draft,
                             navBarLogoOverride: false,
+                            clearedNavBarLogo: '',
                             keyDigest: configuration.keyDigest ?? '',
                             adminLocales
                         });
@@ -315,15 +322,31 @@ export const DotConfigurationStore = signalStore(
 
             /**
              * Ticks or unticks the navbar logo override. Unticking clears the navbar logo, so
-             * the admin top bar goes back to the dotCMS logo on save. Nothing is saved.
+             * the admin top bar goes back to the dotCMS logo on save; ticking it again puts back
+             * the logo the untick cleared. Nothing is saved.
              */
             setNavBarLogoOverride(override: boolean): void {
-                patchState(store, { navBarLogoOverride: override });
+                const navBarLogo = store.draft()?.branding.navBarLogo ?? '';
 
                 if (!override) {
+                    patchState(store, {
+                        navBarLogoOverride: false,
+                        clearedNavBarLogo: navBarLogo || store.clearedNavBarLogo()
+                    });
                     updateDraft((draft) => ({
                         ...draft,
                         branding: { ...draft.branding, navBarLogo: '' }
+                    }));
+
+                    return;
+                }
+
+                const cleared = store.clearedNavBarLogo();
+                patchState(store, { navBarLogoOverride: true, clearedNavBarLogo: '' });
+                if (!navBarLogo && cleared) {
+                    updateDraft((draft) => ({
+                        ...draft,
+                        branding: { ...draft.branding, navBarLogo: cleared }
                     }));
                 }
             },
@@ -344,7 +367,8 @@ export const DotConfigurationStore = signalStore(
                 patchState(store, {
                     draft: store.original(),
                     failedSection: null,
-                    navBarLogoOverride: false
+                    navBarLogoOverride: false,
+                    clearedNavBarLogo: ''
                 });
             },
 
@@ -360,7 +384,7 @@ export const DotConfigurationStore = signalStore(
             restoreDefaults(): void {
                 const version = ++formVersion;
 
-                patchState(store, { navBarLogoOverride: false });
+                patchState(store, { navBarLogoOverride: false, clearedNavBarLogo: '' });
                 updateDraft((draft) => ({
                     ...draft,
                     branding: { ...draft.branding, ...DOT_CONFIGURATION_DEFAULTS, navBarLogo: '' }

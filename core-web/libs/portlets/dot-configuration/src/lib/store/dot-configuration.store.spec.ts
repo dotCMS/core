@@ -232,6 +232,51 @@ describe('DotConfigurationStore', () => {
             expect(store.draft()?.branding.navBarLogo).toBe('');
         });
 
+        it('ticking the override again brings back the logo it cleared', () => {
+            store.patchBranding({ navBarLogo: '/dA/nav-id/asset/nav.png' });
+            store.setNavBarLogoOverride(true);
+            store.setNavBarLogoOverride(false);
+
+            store.setNavBarLogoOverride(true);
+
+            expect(store.draft()?.branding.navBarLogo).toBe('/dA/nav-id/asset/nav.png');
+            expect(store.dirtyBySection().branding).toBe(true);
+        });
+
+        it('a logo picked after unticking wins over the one the untick cleared', () => {
+            store.patchBranding({ navBarLogo: '/dA/old-id/asset/old.png' });
+            store.setNavBarLogoOverride(false);
+            store.setNavBarLogoOverride(true);
+            store.patchBranding({ navBarLogo: '/dA/new-id/asset/new.png' });
+
+            store.setNavBarLogoOverride(false);
+            store.setNavBarLogoOverride(true);
+
+            expect(store.draft()?.branding.navBarLogo).toBe('/dA/new-id/asset/new.png');
+        });
+
+        it('discard forgets the logo an untick cleared', () => {
+            store.patchBranding({ navBarLogo: '/dA/nav-id/asset/nav.png' });
+            store.setNavBarLogoOverride(false);
+
+            store.discard();
+            store.setNavBarLogoOverride(true);
+
+            expect(store.draft()?.branding.navBarLogo).toBe('');
+            expect(store.dirty()).toBe(false);
+        });
+
+        it('restore defaults forgets the logo an untick cleared', () => {
+            service.getDotcmsLogo.mockReturnValue(of('/dA/stock-id/asset/dotcms-logo.png'));
+            store.patchBranding({ navBarLogo: '/dA/nav-id/asset/nav.png' });
+            store.setNavBarLogoOverride(false);
+
+            store.restoreDefaults();
+            store.setNavBarLogoOverride(true);
+
+            expect(store.draft()?.branding.navBarLogo).toBe('');
+        });
+
         it('discard also unticks a navbar logo override with no logo chosen', () => {
             store.setNavBarLogoOverride(true);
             store.patchBranding({ primaryColor: '#111111' });

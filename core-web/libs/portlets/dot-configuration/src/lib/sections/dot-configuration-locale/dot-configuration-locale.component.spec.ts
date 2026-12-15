@@ -96,14 +96,92 @@ describe('DotConfigurationLocaleComponent', () => {
     });
 
     describe('time zone', () => {
-        it('lists the server time zones and lets the user filter them', () => {
+        it('lists the server time zones with their UTC offset and lets the user filter them', () => {
             const [, timezone] = selects();
 
             expect(timezone.options).toEqual([
-                { label: 'Coordinated Universal Time (UTC)', value: 'UTC' },
-                { label: 'Central European Time (Europe/Madrid)', value: 'Europe/Madrid' }
+                { label: '(UTC+00:00) Coordinated Universal Time (UTC)', value: 'UTC' },
+                {
+                    label: '(UTC+01:00) Central European Time (Europe/Madrid)',
+                    value: 'Europe/Madrid'
+                }
             ]);
             expect(timezone.filter).toBe(true);
+        });
+
+        it('sorts the time zones by offset, then by name', () => {
+            store.timezones.set([
+                {
+                    id: 'Europe/Madrid',
+                    label: 'Central European Time (Europe/Madrid)',
+                    offset: 3600000
+                },
+                {
+                    id: 'America/New_York',
+                    label: 'Eastern Standard Time (America/New_York)',
+                    offset: -18000000
+                },
+                {
+                    id: 'Asia/Kolkata',
+                    label: 'India Standard Time (Asia/Kolkata)',
+                    offset: 19800000
+                },
+                { id: 'Africa/Lagos', label: 'West Africa Time (Africa/Lagos)', offset: 3600000 },
+                { id: 'UTC', label: 'Coordinated Universal Time (UTC)', offset: 0 }
+            ]);
+            spectator.detectChanges();
+
+            expect(selects()[1].options?.map((option) => option.label)).toEqual([
+                '(UTC-05:00) Eastern Standard Time (America/New_York)',
+                '(UTC+00:00) Coordinated Universal Time (UTC)',
+                '(UTC+01:00) Central European Time (Europe/Madrid)',
+                '(UTC+01:00) West Africa Time (Africa/Lagos)',
+                '(UTC+05:30) India Standard Time (Asia/Kolkata)'
+            ]);
+        });
+
+        it('leaves out the legacy short codes and the aliases of UTC', () => {
+            store.timezones.set([
+                { id: 'ACT', label: 'Australian Central Standard Time (ACT)', offset: 34200000 },
+                {
+                    id: 'US/Mountain',
+                    label: 'Mountain Standard Time (US/Mountain)',
+                    offset: -25200000
+                },
+                { id: 'Etc/UTC', label: 'Coordinated Universal Time (Etc/UTC)', offset: 0 },
+                { id: 'Universal', label: 'Coordinated Universal Time (Universal)', offset: 0 },
+                { id: 'Zulu', label: 'Coordinated Universal Time (Zulu)', offset: 0 },
+                { id: 'UTC', label: 'Coordinated Universal Time (UTC)', offset: 0 },
+                {
+                    id: 'America/Denver',
+                    label: 'Mountain Standard Time (America/Denver)',
+                    offset: -25200000
+                }
+            ]);
+            spectator.detectChanges();
+
+            expect(
+                selects()[1].options?.map((option) => (option as { value: string }).value)
+            ).toEqual(['America/Denver', 'UTC']);
+        });
+
+        it('keeps the saved time zone in the list even when it is a legacy code', () => {
+            store.timezones.set([
+                {
+                    id: 'US/Mountain',
+                    label: 'Mountain Standard Time (US/Mountain)',
+                    offset: -25200000
+                },
+                { id: 'UTC', label: 'Coordinated Universal Time (UTC)', offset: 0 }
+            ]);
+            store.draft.update((draft) =>
+                draft ? { ...draft, locale: { ...draft.locale, timeZoneId: 'US/Mountain' } } : draft
+            );
+            spectator.detectChanges();
+
+            expect(
+                selects()[1].options?.map((option) => (option as { value: string }).value)
+            ).toEqual(['US/Mountain', 'UTC']);
         });
 
         it('writes the chosen time zone to the store', () => {
