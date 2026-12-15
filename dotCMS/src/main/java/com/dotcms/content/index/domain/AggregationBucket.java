@@ -1,6 +1,6 @@
 package com.dotcms.content.index.domain;
 
-import com.dotmarketing.util.json.JSONShaped;
+import com.dotmarketing.util.json.JSONOverride;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -33,14 +33,14 @@ import javax.annotation.Nullable;
  *                        {@code esRaw} hand to templates sets it ({@link #withLegacyKeyAsString()});
  *                        everywhere else (Site Search, {@code $estool.raw}) the key text stays
  *                        {@code key}. It also makes {@code $json.generate} print the bucket as
- *                        Elasticsearch's did ({@link #toJSONShape()}). Kept out of the neutral JSON.
+ *                        Elasticsearch's did ({@link #toJSONOverride()}). Kept out of the neutral JSON.
  */
 public record AggregationBucket(
         String key,
         long docCount,
         Map<String, Aggregation> subAggregations,
         @com.fasterxml.jackson.annotation.JsonIgnore @Nullable String formattedKey,
-        @com.fasterxml.jackson.annotation.JsonIgnore boolean legacyKeyAsString) implements JSONShaped {
+        @com.fasterxml.jackson.annotation.JsonIgnore boolean legacyKeyAsString) implements JSONOverride {
 
     /**
      * Canonical constructor. {@code subAggregations} defaults to an empty map when {@code null}
@@ -86,7 +86,7 @@ public record AggregationBucket(
      * @return the Elasticsearch-shaped value in the legacy view, otherwise this bucket
      */
     @Override
-    public Object toJSONShape() {
+    public Object toJSONOverride() {
         if (!legacyKeyAsString) {
             return this;
         }

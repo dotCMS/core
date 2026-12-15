@@ -193,7 +193,7 @@ public record Aggregation(
      * This aggregation as {@code $json.generate} printed Elasticsearch's aggregation, for the legacy
      * view of {@link AggregationMap} (#39024): name, type, metadata and {@code "fragment": true},
      * plus the hits of a {@code top_hits}, the value and formatted value of a metric, or else the
-     * buckets (each printing as Elasticsearch's bucket, see {@link AggregationBucket#toJSONShape()}).
+     * buckets (each printing as Elasticsearch's bucket, see {@link AggregationBucket#toJSONOverride()}).
      * The error bounds Elasticsearch printed for terms aggregations are not captured and not printed.
      *
      * @return the Elasticsearch-shaped value to print

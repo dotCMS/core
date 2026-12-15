@@ -10,12 +10,12 @@ import java.util.Set;
 import org.junit.Test;
 
 /**
- * Unit tests for {@link JSONShaped}: an object that {@link JSONObject} prints as another value.
+ * Unit tests for {@link JSONOverride}: an object that {@link JSONObject} prints as another value.
  */
-public class JSONShapedTest {
+public class JSONOverrideTest {
 
     /** A map that prints either as itself or as a single {@code shaped} entry. */
-    private static final class ShapedMap extends AbstractMap<String, Object> implements JSONShaped {
+    private static final class ShapedMap extends AbstractMap<String, Object> implements JSONOverride {
 
         private final boolean reshape;
 
@@ -34,7 +34,7 @@ public class JSONShapedTest {
 
         /** @return {@code {"shaped": true}} when reshaping, otherwise this map */
         @Override
-        public Object toJSONShape() {
+        public Object toJSONOverride() {
             if (!reshape) {
                 return this;
             }
@@ -45,7 +45,7 @@ public class JSONShapedTest {
     }
 
     /** A bean that prints as a map. */
-    public static final class ShapedBean implements JSONShaped {
+    public static final class ShapedBean implements JSONOverride {
 
         /** @return a getter the shape replaces */
         public String getName() {
@@ -54,7 +54,7 @@ public class JSONShapedTest {
 
         /** @return {@code {"shaped": "bean"}} */
         @Override
-        public Object toJSONShape() {
+        public Object toJSONOverride() {
             return Map.of("shaped", "bean");
         }
     }

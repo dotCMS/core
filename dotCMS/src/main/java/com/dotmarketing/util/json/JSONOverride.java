@@ -12,13 +12,15 @@ package com.dotmarketing.util.json;
  * {@link JSONObject#JSONObject(java.util.Map)} and {@link JSONObject#JSONObject(Object)}. Jackson does
  * not read it, so it never changes REST output.</p>
  */
-public interface JSONShaped {
+public interface JSONOverride {
 
     /**
      * The value to print in place of this object: a map, a collection, a bean or a plain value.
      * Returning this object itself prints it as it would print without this interface.
      *
-     * @return the value to print; must not lead back to this object, or printing never ends
+     * @return the value to print; must not lead back to this object, or printing never ends. Return
+     *         plain maps, collections, beans or values, not another {@code JSONOverride} that answers a
+     *         new object on every call: {@code JSONObject.wrap(Object)} follows overrides recursively.
      */
-    Object toJSONShape();
+    Object toJSONOverride();
 }

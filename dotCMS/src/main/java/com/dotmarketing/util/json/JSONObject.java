@@ -222,7 +222,7 @@ public class JSONObject implements Serializable, Map {
 
 
     /**
-     * Construct a JSONObject from a Map. A map that is a {@link JSONShaped}
+     * Construct a JSONObject from a Map. A map that is a {@link JSONOverride}
      * is replaced by the value it prints in its place.
      *
      * @param map A map object that can be used to initialize the contents of
@@ -233,7 +233,7 @@ public class JSONObject implements Serializable, Map {
     public JSONObject(Map incomingMap) {
 
         this();
-        if (populateFromShape(incomingMap)) {
+        if (populateFromOverride(incomingMap)) {
             return;
         }
         putEntries(incomingMap);
@@ -255,25 +255,25 @@ public class JSONObject implements Serializable, Map {
     }
 
     /**
-     * Fills this object from the value a {@link JSONShaped} source prints in its place: the entries
+     * Fills this object from the value a {@link JSONOverride} source prints in its place: the entries
      * when that value is a map, its bean getters otherwise.
      *
      * @param source the object being turned into JSON
      * @return {@code true} when {@code source} supplied another value and this object was filled
      *         from it; {@code false} when the caller must fill it the usual way
      */
-    private boolean populateFromShape(final Object source) {
-        if (!(source instanceof JSONShaped)) {
+    private boolean populateFromOverride(final Object source) {
+        if (!(source instanceof JSONOverride)) {
             return false;
         }
-        final Object shape = ((JSONShaped) source).toJSONShape();
-        if (shape == source) {
+        final Object override = ((JSONOverride) source).toJSONOverride();
+        if (override == source) {
             return false;
         }
-        if (shape instanceof Map) {
-            putEntries((Map) shape);
+        if (override instanceof Map) {
+            putEntries((Map) override);
         } else {
-            populateMap(shape);
+            populateMap(override);
         }
         return true;
     }
@@ -295,7 +295,7 @@ public class JSONObject implements Serializable, Map {
      * if the result of calling <code>object.getName()</code> is <code>"Larry Fine"</code>,
      * then the JSONObject will contain <code>"name": "Larry Fine"</code>.
      *
-     * A bean that is a {@link JSONShaped} is replaced by the value it prints
+     * A bean that is a {@link JSONOverride} is replaced by the value it prints
      * in its place: the entries of that value when it is a map, its getters
      * otherwise.
      *
@@ -304,7 +304,7 @@ public class JSONObject implements Serializable, Map {
      */
     public JSONObject(Object bean) {
         this();
-        if (populateFromShape(bean)) {
+        if (populateFromOverride(bean)) {
             return;
         }
         populateMap(bean);
@@ -1593,7 +1593,7 @@ public class JSONObject implements Serializable, Map {
 
      /**
       * Wrap an object, if necessary. If the object is null, return the NULL 
-      * object. If it is a {@link JSONShaped}, wrap the value it prints in its
+      * object. If it is a {@link JSONOverride}, wrap the value it prints in its
       * place instead. If it is an array or collection, wrap it in a JSONArray. If
       * it is a map, wrap it in a JSONObject. If it is a standard property 
       * (Double, String, et al) then it is already wrapped. Otherwise, if it 
@@ -1609,10 +1609,10 @@ public class JSONObject implements Serializable, Map {
              if (object == null) {
                  return NULL;
              }
-             if (object instanceof JSONShaped) {
-                 final Object shape = ((JSONShaped) object).toJSONShape();
-                 if (shape != object) {
-                     return wrap(shape);
+             if (object instanceof JSONOverride) {
+                 final Object override = ((JSONOverride) object).toJSONOverride();
+                 if (override != object) {
+                     return wrap(override);
                  }
              }
              if (object instanceof JSONObject || object instanceof JSONArray || 

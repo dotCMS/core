@@ -1,6 +1,6 @@
 package com.dotcms.content.index.domain;
 
-import com.dotmarketing.util.json.JSONShaped;
+import com.dotmarketing.util.json.JSONOverride;
 import java.util.AbstractMap;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -24,7 +24,7 @@ import java.util.Set;
  * {@code .aggregations.get("asMap")} keep working (#39024). Every other map prints its entries, keyed
  * by aggregation name, as before (#36435). Jackson and Velocity see the same map in both cases.</p>
  */
-public final class AggregationMap extends AbstractMap<String, Aggregation> implements JSONShaped {
+public final class AggregationMap extends AbstractMap<String, Aggregation> implements JSONOverride {
 
     private final Map<String, Aggregation> aggregations;
     private final boolean legacyJson;
@@ -74,7 +74,7 @@ public final class AggregationMap extends AbstractMap<String, Aggregation> imple
      * @return the Elasticsearch-shaped value for the legacy view, otherwise this map
      */
     @Override
-    public Object toJSONShape() {
+    public Object toJSONOverride() {
         if (!legacyJson) {
             return this;
         }
