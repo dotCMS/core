@@ -198,7 +198,7 @@ public record Aggregation(
      *
      * @return the Elasticsearch-shaped value to print
      */
-    Map<String, Object> legacyJsonShape() {
+    Map<String, Object> legacyJsonOverride() {
         final Map<String, Object> shape = new LinkedHashMap<>();
         shape.put("name", getName);
         shape.put("type", getType);

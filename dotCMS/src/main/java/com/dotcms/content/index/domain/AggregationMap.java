@@ -79,7 +79,7 @@ public final class AggregationMap extends AbstractMap<String, Aggregation> imple
             return this;
         }
         final Map<String, Object> asMap = new LinkedHashMap<>();
-        aggregations.forEach((name, aggregation) -> asMap.put(name, aggregation.legacyJsonShape()));
+        aggregations.forEach((name, aggregation) -> asMap.put(name, aggregation.legacyJsonOverride()));
         final Map<String, Object> shape = new LinkedHashMap<>();
         shape.put("asMap", asMap);
         shape.put("fragment", true);
