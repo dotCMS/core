@@ -1,5 +1,5 @@
 <div class="flex flex-col gap-4" data-testid="pq-detail-dialog">
-    @if (store.detailStatus() === 'loading') {
+    @if ($detailLoading()) {
         <p-skeleton height="2rem" width="60%" />
         <p-skeleton height="1.5rem" width="40%" />
         <p-skeleton height="6rem" width="100%" />
@@ -163,7 +163,7 @@
                 (onClick)="closeDialog()"
                 data-testid="pq-detail-close-btn" />
         </div>
-    } @else if (store.detailStatus() === 'error') {
+    } @else if ($detailFailed()) {
         <div class="text-color-secondary p-4 text-center" data-testid="pq-detail-error">
             {{ 'publishing-queue.detail.load-error' | dm }}
         </div>

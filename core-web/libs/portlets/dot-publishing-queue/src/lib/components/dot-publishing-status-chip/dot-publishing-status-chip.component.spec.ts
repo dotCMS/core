@@ -8,9 +8,10 @@ import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import {
     DotPublishingStatusChipComponent,
-    NEW_BUNDLE_STATUS,
     publishingStatusBucket
 } from './dot-publishing-status-chip.component';
+
+import { NEW_BUNDLE_STATUS } from '../../dot-publishing-queue.constants';
 
 describe('publishingStatusBucket (pure fn)', () => {
     const cases: Array<[PublishAuditStatus, 'success' | 'danger' | 'warn' | 'info']> = [

@@ -4,10 +4,16 @@ import { Mock, vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
 
-import { DotLicenseService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
+import {
+    DotHttpErrorManagerService,
+    DotLicenseService,
+    DotPublishingEnvironmentsService
+} from '@dotcms/data-access';
 import { DotPublishingEnvironmentsListing } from '@dotcms/dotcms-models';
 
 import { DotPublishingEnvironmentsStore } from './dot-publishing-environments.store';
+
+import { DotEnvironmentsDialogStatus } from '../dot-publishing-environments.constants';
 
 const LISTING: DotPublishingEnvironmentsListing = {
     canRequestToken: true,
@@ -23,6 +29,8 @@ describe('DotPublishingEnvironmentsStore', () => {
 
     const getEnvironments = vi.fn();
     const isProfessional = vi.fn();
+    const isPlatform = vi.fn();
+    const httpErrorHandle = vi.fn();
 
     const createService = createServiceFactory({
         service: DotPublishingEnvironmentsStore,
@@ -32,13 +40,16 @@ describe('DotPublishingEnvironmentsStore', () => {
                 getEndpointStatus: vi.fn(() => of([])),
                 integrityStatus: vi.fn(() => of({ status: 'nopresent', message: '' }))
             }),
-            mockProvider(DotLicenseService, { isProfessional, isPlatform: vi.fn(() => of(false)) })
+            mockProvider(DotLicenseService, { isProfessional, isPlatform }),
+            mockProvider(DotHttpErrorManagerService, { handle: httpErrorHandle })
         ]
     });
 
     beforeEach(() => {
         getEnvironments.mockReset().mockReturnValue(of(LISTING));
         isProfessional.mockReset().mockReturnValue(of(true));
+        isPlatform.mockReset().mockReturnValue(of(false));
+        httpErrorHandle.mockReset();
     });
 
     /** Creates the store and loads it, as the dialog does when it opens. */
@@ -52,7 +63,7 @@ describe('DotPublishingEnvironmentsStore', () => {
         createAndLoad();
 
         expect(getEnvironments).toHaveBeenCalledTimes(1);
-        expect(store.status()).toBe('ready');
+        expect(store.status()).toBe(DotEnvironmentsDialogStatus.LOADED);
         // The working copy adds what is pending to each endpoint.
         expect(store.environments()).toMatchObject(LISTING.environments);
         expect(store.canRequestToken()).toBe(true);
@@ -60,12 +71,23 @@ describe('DotPublishingEnvironmentsStore', () => {
         expect(store.selectedEnvironment()?.name).toBe('Production');
     });
 
+    it('reports a failed license check instead of hiding the static endpoint types silently', () => {
+        const error = new HttpErrorResponse({ status: 500 });
+        isPlatform.mockReturnValue(throwError(() => error));
+
+        createAndLoad();
+
+        expect(httpErrorHandle).toHaveBeenCalledWith(error);
+        expect(store.platform()).toBe(false);
+        expect(store.status()).toBe(DotEnvironmentsDialogStatus.LOADED);
+    });
+
     it('selects nothing when there are no environments', () => {
         getEnvironments.mockReturnValue(of({ canRequestToken: false, environments: [] }));
 
         createAndLoad();
 
-        expect(store.status()).toBe('ready');
+        expect(store.status()).toBe(DotEnvironmentsDialogStatus.LOADED);
         expect(store.selectedId()).toBeNull();
     });
 
@@ -82,7 +104,7 @@ describe('DotPublishingEnvironmentsStore', () => {
 
         createAndLoad();
 
-        expect(store.status()).toBe('error');
+        expect(store.status()).toBe(DotEnvironmentsDialogStatus.ERROR);
         expect(store.errorMessage()).toBe('Environments are unavailable');
     });
 
@@ -92,7 +114,7 @@ describe('DotPublishingEnvironmentsStore', () => {
 
         createAndLoad();
 
-        expect(store.status()).toBe('unlicensed');
+        expect(store.status()).toBe(DotEnvironmentsDialogStatus.UNLICENSED);
         expect(getEnvironments).not.toHaveBeenCalled();
     });
 
@@ -106,7 +128,7 @@ describe('DotPublishingEnvironmentsStore', () => {
 
     it('starts loading', () => {
         spectator = createService();
-        expect(spectator.service.status()).toBe('loading');
+        expect(spectator.service.status()).toBe(DotEnvironmentsDialogStatus.LOADING);
         expect((getEnvironments as Mock).mock.calls.length).toBe(0);
     });
 });

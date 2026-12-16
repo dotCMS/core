@@ -2,7 +2,11 @@ import { createServiceFactory, mockProvider, SpectatorService } from '@openng/sp
 import { of, Subject } from 'rxjs';
 import { vi } from 'vitest';
 
-import { DotLicenseService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
+import {
+    DotHttpErrorManagerService,
+    DotLicenseService,
+    DotPublishingEnvironmentsService
+} from '@dotcms/data-access';
 import {
     DotEndpointStatus,
     DotPublishingEndpoint,
@@ -75,6 +79,7 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
         service: DotPublishingEnvironmentsStore,
         providers: [
             mockProvider(DotPublishingEnvironmentsService, service),
+            mockProvider(DotHttpErrorManagerService),
             mockProvider(DotLicenseService, {
                 isProfessional: vi.fn(() => of(true)),
                 isPlatform: vi.fn(() => of(true))
@@ -115,6 +120,11 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
 
         expect(service.getEndpointStatus).toHaveBeenCalledTimes(2);
         expect(service.getEndpointStatus).toHaveBeenLastCalledWith('env-b');
+    });
+
+    it('shows the neutral dash, not Checking…, for a static endpoint while the answer is pending', () => {
+        expect(store.endpointStatus('env-a', 'a1')).toEqual({ kind: 'checking' });
+        expect(store.endpointStatus('env-a', 's3')).toEqual({ kind: 'none' });
     });
 
     it('shows Checking… until the answer arrives, then each outcome', () => {

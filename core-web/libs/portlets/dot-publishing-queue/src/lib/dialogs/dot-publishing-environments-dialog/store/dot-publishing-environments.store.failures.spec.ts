@@ -4,7 +4,11 @@ import { vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
 
-import { DotLicenseService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
+import {
+    DotHttpErrorManagerService,
+    DotLicenseService,
+    DotPublishingEnvironmentsService
+} from '@dotcms/data-access';
 import { DotPublishingEnvironmentsListing } from '@dotcms/dotcms-models';
 
 import { DotPublishingEnvironmentsStore } from './dot-publishing-environments.store';
@@ -79,6 +83,7 @@ describe('DotPublishingEnvironmentsStore — a Save that partly fails (US6)', ()
         service: DotPublishingEnvironmentsStore,
         providers: [
             mockProvider(DotPublishingEnvironmentsService, service),
+            mockProvider(DotHttpErrorManagerService),
             mockProvider(DotLicenseService, {
                 isProfessional: vi.fn(() => of(true)),
                 isPlatform: vi.fn(() => of(false))
@@ -203,6 +208,34 @@ describe('DotPublishingEnvironmentsStore — a Save that partly fails (US6)', ()
             id: 'ep-a',
             environmentId: 'env-prod'
         });
+    });
+
+    it('keeps trying to reload what is saved until the server answers (FR-029)', () => {
+        vi.useFakeTimers();
+        try {
+            service.updateEndpoint.mockReturnValue(lost());
+            threeChanges();
+            service.getEnvironments
+                .mockClear()
+                .mockReturnValueOnce(lost())
+                .mockReturnValueOnce(lost())
+                .mockReturnValue(
+                    of({
+                        ...structuredClone(LISTING),
+                        environments: structuredClone(LISTING).environments.filter(
+                            (env) => env.id !== 'env-staging'
+                        )
+                    })
+                );
+
+            store.save();
+            vi.advanceTimersByTime(30_000);
+
+            expect(service.getEnvironments).toHaveBeenCalledTimes(3);
+            expect(store.saved().map((env) => env.id)).not.toContain('env-staging');
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     // Names are unique on the server, so an environment with the same name after the reload is the

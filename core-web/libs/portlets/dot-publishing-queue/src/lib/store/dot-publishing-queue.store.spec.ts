@@ -11,6 +11,7 @@ import {
 } from '@dotcms/data-access';
 import {
     BundleAssetView,
+    ComponentStatus,
     DotMessageSeverity,
     DotMessageType,
     PublishAuditStatus,
@@ -23,6 +24,8 @@ import {
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotPublishingQueueStore } from './dot-publishing-queue.store';
+
+import { NEW_BUNDLE_STATUS } from '../dot-publishing-queue.constants';
 
 const buildJob = (overrides: Partial<PublishingJobView> = {}): PublishingJobView => ({
     bundleId: 'bundle-1',
@@ -168,7 +171,7 @@ describe('DotPublishingQueueStore', () => {
             expect(service.listPublishingJobs).toHaveBeenCalledWith(
                 expect.objectContaining({ statuses: undefined })
             );
-            expect(store.bundlesStatus()).toBe('loaded');
+            expect(store.bundlesStatus()).toBe(ComponentStatus.LOADED);
             expect(store.bundlesRows().length).toBe(2);
         });
 
@@ -291,7 +294,7 @@ describe('DotPublishingQueueStore', () => {
 
             store.refresh();
 
-            expect(store.bundlesStatus()).toBe('loaded');
+            expect(store.bundlesStatus()).toBe(ComponentStatus.LOADED);
             expect(store.bundlesRows()).toBe(rowsBefore);
             expect(store.bundlesRefreshing()).toBe(true);
 
@@ -308,7 +311,7 @@ describe('DotPublishingQueueStore', () => {
             store.refresh();
 
             expect(httpErrorManager.handle).toHaveBeenCalledWith(error);
-            expect(store.bundlesStatus()).toBe('error');
+            expect(store.bundlesStatus()).toBe(ComponentStatus.ERROR);
             expect(store.bundlesRefreshing()).toBe(false);
         });
 
@@ -373,7 +376,8 @@ describe('DotPublishingQueueStore', () => {
                     bundleId: 'draft-1',
                     bundleName: 'Draft One',
                     status: null,
-                    isNew: true
+                    isNew: true,
+                    rowStatus: NEW_BUNDLE_STATUS
                 })
             );
         });
@@ -554,7 +558,7 @@ describe('DotPublishingQueueStore', () => {
             expect(store.selectedBundleId()).toBe('B-X');
             expect(service.getBundleAssets).toHaveBeenCalledWith('B-X');
             expect(store.selectedAssets()).toEqual(MOCK_ASSETS);
-            expect(store.assetListStatus()).toBe('loaded');
+            expect(store.assetListStatus()).toBe(ComponentStatus.LOADED);
         });
 
         it('closes clears state', () => {
@@ -602,7 +606,7 @@ describe('DotPublishingQueueStore', () => {
             // must NOT eagerly fetch assets.
             expect(service.getBundleAssets).not.toHaveBeenCalled();
             expect(store.detail()).toEqual(MOCK_DETAIL);
-            expect(store.detailStatus()).toBe('loaded');
+            expect(store.detailStatus()).toBe(ComponentStatus.LOADED);
         });
 
         it('closeDetail clears detail state', () => {
@@ -610,7 +614,7 @@ describe('DotPublishingQueueStore', () => {
             store.closeDetail();
             expect(store.detailBundleId()).toBeNull();
             expect(store.detail()).toBeNull();
-            expect(store.detailStatus()).toBe('init');
+            expect(store.detailStatus()).toBe(ComponentStatus.INIT);
         });
     });
 
@@ -916,7 +920,7 @@ describe('DotPublishingQueueStore', () => {
             (service.listPublishingJobs as Mock).mockReturnValueOnce(throwError(() => error));
             store.loadBundles();
             expect(httpErrorManager.handle).toHaveBeenCalledWith(error);
-            expect(store.bundlesStatus()).toBe('error');
+            expect(store.bundlesStatus()).toBe(ComponentStatus.ERROR);
         });
 
         it('loadDetail error → handle + status=error', () => {
@@ -924,7 +928,7 @@ describe('DotPublishingQueueStore', () => {
             (service.getPublishingJobDetails as Mock).mockReturnValueOnce(throwError(() => error));
             store.openDetail('y');
             expect(httpErrorManager.handle).toHaveBeenCalledWith(error);
-            expect(store.detailStatus()).toBe('error');
+            expect(store.detailStatus()).toBe(ComponentStatus.ERROR);
         });
     });
 });

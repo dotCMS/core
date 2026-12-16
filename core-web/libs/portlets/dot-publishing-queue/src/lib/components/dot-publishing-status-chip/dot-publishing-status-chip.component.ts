@@ -5,6 +5,9 @@ import { TagModule } from 'primeng/tag';
 import { PublishAuditStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
+import { NEW_BUNDLE_STATUS } from '../../dot-publishing-queue.constants';
+import { PublishingRowStatus } from '../../dot-publishing-queue.models';
+
 /** `warn` (not `warning`) is PrimeNG's spelling — any other value produces no
  * `p-tag-*` class and the tag falls back to the solid primary fill. */
 type StatusBucket = 'success' | 'danger' | 'warn' | 'info';
@@ -41,12 +44,6 @@ const BUCKETS: Record<PublishAuditStatus, StatusBucket> = {
     [PublishAuditStatus.PUBLISHING_BUNDLE]: 'warn',
     [PublishAuditStatus.RECEIVED_BUNDLE]: 'warn'
 };
-
-/** Pseudo-status of an unsent bundle. It has no `publish_audit` row, so it has
- * no `PublishAuditStatus`; the table passes this value instead. */
-export const NEW_BUNDLE_STATUS = 'NEW';
-
-export type PublishingRowStatus = PublishAuditStatus | typeof NEW_BUNDLE_STATUS;
 
 /** Pure mapping function — exported for direct testing without component instantiation. */
 export function publishingStatusBucket(status: PublishAuditStatus): StatusBucket {

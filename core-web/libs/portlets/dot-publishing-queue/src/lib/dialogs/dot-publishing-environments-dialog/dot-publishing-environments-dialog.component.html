@@ -17,14 +17,14 @@
 
 <div class="flex min-h-0 flex-1" data-testid="pe-dialog">
     @switch (store.status()) {
-        @case ('loading') {
+        @case (DialogStatus.LOADING) {
             <div class="flex flex-1 flex-col gap-3 p-6" data-testid="pe-loading">
                 @for (row of skeletonRows; track row) {
                     <p-skeleton height="3rem" />
                 }
             </div>
         }
-        @case ('unlicensed') {
+        @case (DialogStatus.UNLICENSED) {
             <div
                 class="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center"
                 data-testid="pe-unlicensed">
@@ -32,7 +32,7 @@
                 <p class="m-0">{{ 'publishing-environments.unlicensed' | dm }}</p>
             </div>
         }
-        @case ('error') {
+        @case (DialogStatus.ERROR) {
             <div
                 class="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center"
                 data-testid="pe-load-error">
@@ -227,20 +227,13 @@
                         @if (store.banner(); as banner) {
                             @if (banner.environmentId === environment.id) {
                                 <p-message
-                                    [severity]="
-                                        banner.kind === 'checking'
-                                            ? 'info'
-                                            : banner.kind === 'inSync' ||
-                                                banner.kind === 'historyDeleted'
-                                              ? 'success'
-                                              : 'error'
-                                    "
+                                    [severity]="$bannerSeverity()"
                                     role="status"
                                     data-testid="pe-integrity-banner">
                                     <div class="flex w-full items-start gap-3">
                                         <div class="flex flex-1 flex-col gap-1">
                                             @switch (banner.kind) {
-                                                @case ('checking') {
+                                                @case (BannerKind.CHECKING) {
                                                     <span class="font-semibold">
                                                         {{
                                                             'publishing-environments.integrity.checking'
@@ -254,7 +247,7 @@
                                                         }}
                                                     </span>
                                                 }
-                                                @case ('inSync') {
+                                                @case (BannerKind.IN_SYNC) {
                                                     <span>
                                                         {{
                                                             'publishing-environments.integrity.in-sync'
@@ -262,7 +255,7 @@
                                                         }}
                                                     </span>
                                                 }
-                                                @case ('couldNotStart') {
+                                                @case (BannerKind.COULD_NOT_START) {
                                                     <span class="font-semibold">
                                                         {{
                                                             'publishing-environments.integrity.could-not-start'
@@ -271,7 +264,7 @@
                                                     </span>
                                                     <span>{{ banner.message }}</span>
                                                 }
-                                                @case ('checkFailed') {
+                                                @case (BannerKind.CHECK_FAILED) {
                                                     <span class="font-semibold">
                                                         {{
                                                             'publishing-environments.integrity.failed'
@@ -280,7 +273,7 @@
                                                     </span>
                                                     <span>{{ banner.message }}</span>
                                                 }
-                                                @case ('historyDeleted') {
+                                                @case (BannerKind.HISTORY_DELETED) {
                                                     <span>
                                                         {{
                                                             'publishing-environments.push-history.deleted'
@@ -288,13 +281,16 @@
                                                         }}
                                                     </span>
                                                 }
-                                                @case ('historyNotDeleted') {
+                                                @case (BannerKind.HISTORY_NOT_DELETED) {
                                                     <span>
                                                         {{
                                                             'publishing-environments.push-history.not-deleted'
                                                                 | dm
                                                         }}
                                                     </span>
+                                                    @if (banner.message) {
+                                                        <span>{{ banner.message }}</span>
+                                                    }
                                                 }
                                             }
                                         </div>
@@ -393,13 +389,13 @@
                                                         endpoint.id
                                                     );
                                                 @switch (status.kind) {
-                                                    @case ('checking') {
+                                                    @case (StatusKind.CHECKING) {
                                                         {{
                                                             'publishing-environments.status.checking'
                                                                 | dm
                                                         }}
                                                     }
-                                                    @case ('success') {
+                                                    @case (StatusKind.SUCCESS) {
                                                         <p-tag
                                                             severity="success"
                                                             [value]="
@@ -407,8 +403,8 @@
                                                                     | dm
                                                             " />
                                                     }
-                                                    @case ('failed') {
-                                                        @if (status.kind === 'failed') {
+                                                    @case (StatusKind.FAILED) {
+                                                        @if (status.kind === StatusKind.FAILED) {
                                                             <p-tag
                                                                 severity="danger"
                                                                 tabindex="0"
@@ -423,7 +419,7 @@
                                                                 data-testid="pe-endpoint-status-failed" />
                                                         }
                                                     }
-                                                    @case ('unsaved') {
+                                                    @case (StatusKind.UNSAVED) {
                                                         <!-- What the server would check is not what the row shows (FR-035). -->
                                                         —
                                                         <span class="text-gray-500">
@@ -433,7 +429,7 @@
                                                             }}
                                                         </span>
                                                     }
-                                                    @case ('notAvailable') {
+                                                    @case (StatusKind.NOT_AVAILABLE) {
                                                         <span
                                                             tabindex="0"
                                                             [pTooltip]="
@@ -578,6 +574,10 @@
 -->
 @if ($environmentForm(); as form) {
     <p-dialog
+        [pt]="{
+            root: { 'data-testid': 'pe-env-form-dialog' },
+            mask: { 'data-testid': 'pe-env-form-mask' }
+        }"
         maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
         [visible]="true"
         [modal]="true"
@@ -603,6 +603,11 @@
 }
 @if ($endpointForm(); as form) {
     <p-dialog
+        [pt]="{
+            root: { 'data-testid': 'pe-endpoint-form-dialog' },
+            header: { 'data-testid': 'pe-endpoint-form-header' },
+            pcCloseButton: { root: { 'data-testid': 'pe-endpoint-form-close' } }
+        }"
         maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
         [visible]="true"
         [modal]="true"
@@ -655,10 +660,7 @@
         (visibleChange)="$event || closeConflicts()">
         <div class="flex flex-col gap-4" data-testid="pe-integrity-results">
             @if (store.conflictMessage(); as message) {
-                <p-message
-                    [severity]="message.kind === 'success' ? 'success' : 'error'"
-                    variant="simple"
-                    role="status">
+                <p-message [severity]="message.kind" variant="simple" role="status">
                     {{ message.message }}
                 </p-message>
             }
@@ -712,6 +714,7 @@
 }
 @if ($confirm(); as confirm) {
     <p-dialog
+        [pt]="{ root: { 'data-testid': 'pe-confirm-dialog' } }"
         maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
         [visible]="true"
         [modal]="true"
@@ -741,6 +744,7 @@
 }
 @if ($discardOpen()) {
     <p-dialog
+        [pt]="{ root: { 'data-testid': 'pe-discard-dialog' } }"
         maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
         [visible]="true"
         [modal]="true"

@@ -1,3 +1,4 @@
+import { patchState, signalState } from '@ngrx/signals';
 import { EMPTY } from 'rxjs';
 
 import { Component, DestroyRef, Injector, OnInit, computed, inject, signal } from '@angular/core';
@@ -30,6 +31,7 @@ import {
 } from '@dotcms/data-access';
 import {
     BundleAssetView,
+    ComponentStatus,
     DotPushPublishData,
     DotPushPublishDialogData,
     PushBundleForm,
@@ -43,16 +45,12 @@ import {
     DotDownloadBundleFormComponent,
     DotDownloadBundleFormValue
 } from '../../components/dot-download-bundle-form/dot-download-bundle-form.component';
+import {
+    DotSetupBundleAssetsState,
+    DotSetupBundleDialogData
+} from '../../dot-publishing-queue.models';
 import { injectAssetRowFocusReturn } from '../../util/asset-row-focus.util';
 import { isEditableContentlet } from '../../util/editable-asset.util';
-
-type LoadStatus = 'init' | 'loading' | 'loaded' | 'error';
-
-/** `DynamicDialogConfig.data` the shell opens this dialog with. */
-export interface DotSetupBundleDialogData {
-    bundleId: string;
-    bundleName: string;
-}
 
 /** Map asset `type` string (lowercase, comes from `PusheableAsset.getType()`)
  * to a Material Symbols Rounded ligature name. Unknown types fall back to a
@@ -132,13 +130,26 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
     readonly bundleId = this.#data.bundleId;
     readonly bundleName = this.#data.bundleName || this.#data.bundleId;
 
-    readonly $assets = signal<BundleAssetView[]>([]);
-    readonly $assetsStatus = signal<LoadStatus>('init');
-    readonly $assetsPage = signal(1);
+    /** The bundle's items, how their load went, and the page on screen. */
+    readonly $assetsState = signalState<DotSetupBundleAssetsState>({
+        assets: [],
+        status: ComponentStatus.INIT,
+        page: 1
+    });
+
+    protected readonly $assetsLoading = computed(
+        () => this.$assetsState.status() === ComponentStatus.LOADING
+    );
+    protected readonly $assetsLoaded = computed(
+        () => this.$assetsState.status() === ComponentStatus.LOADED
+    );
+    protected readonly $assetsFailed = computed(
+        () => this.$assetsState.status() === ComponentStatus.ERROR
+    );
 
     /** Puts focus back on a row once the assets have reloaded after its panel closed (FR-039). */
     readonly #focusRowAfterReload = injectAssetRowFocusReturn(
-        computed(() => this.$assetsStatus() !== 'loading')
+        computed(() => !this.$assetsLoading())
     );
 
     readonly assetsPerPage = ASSETS_PER_PAGE;
@@ -184,11 +195,21 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
     };
 
     readonly $pagedAssets = computed(() => {
-        const start = (this.$assetsPage() - 1) * ASSETS_PER_PAGE;
-        return this.$assets().slice(start, start + ASSETS_PER_PAGE);
+        const start = (this.$assetsState.page() - 1) * ASSETS_PER_PAGE;
+        return this.$assetsState.assets().slice(start, start + ASSETS_PER_PAGE);
     });
 
-    readonly $assetsTotal = computed(() => this.$assets().length);
+    readonly $assetsTotal = computed(() => this.$assetsState.assets().length);
+
+    /** What the items table shows: placeholder rows while loading, else the page's items. */
+    protected readonly $tableRows = computed(() =>
+        this.$assetsLoading() ? this.assetsSkeleton : this.$pagedAssets()
+    );
+
+    protected readonly $isFirstAssetsPage = computed(() => this.$assetsState.page() <= 1);
+    protected readonly $isLastAssetsPage = computed(
+        () => this.$assetsState.page() * ASSETS_PER_PAGE >= this.$assetsTotal()
+    );
 
     ngOnInit(): void {
         this.#loadAssets();
@@ -201,15 +222,17 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
     }
 
     onAssetsPagePrev(): void {
-        if (this.$assetsPage() > 1) {
-            this.$assetsPage.update((p) => p - 1);
+        const page = this.$assetsState.page();
+        if (page > 1) {
+            patchState(this.$assetsState, { page: page - 1 });
         }
     }
 
     onAssetsPageNext(): void {
         const maxPage = Math.max(1, Math.ceil(this.$assetsTotal() / ASSETS_PER_PAGE));
-        if (this.$assetsPage() < maxPage) {
-            this.$assetsPage.update((p) => p + 1);
+        const page = this.$assetsState.page();
+        if (page < maxPage) {
+            patchState(this.$assetsState, { page: page + 1 });
         }
     }
 
@@ -386,26 +409,25 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
     }
 
     #loadAssets(): void {
-        this.$assets.set([]);
-        this.$assetsStatus.set('loading');
+        patchState(this.$assetsState, { assets: [], status: ComponentStatus.LOADING });
         this.#publishingService
             .getBundleAssets(this.bundleId)
             .pipe(
                 take(1),
                 catchError((error) => {
                     this.#httpErrorManager.handle(error);
-                    this.$assetsStatus.set('error');
+                    patchState(this.$assetsState, { status: ComponentStatus.ERROR });
                     return EMPTY;
                 })
             )
             .subscribe((assets) => {
-                this.$assets.set(assets);
                 // Removing the last asset of the last page would leave an empty page.
                 const maxPage = Math.max(1, Math.ceil(assets.length / ASSETS_PER_PAGE));
-                if (this.$assetsPage() > maxPage) {
-                    this.$assetsPage.set(maxPage);
-                }
-                this.$assetsStatus.set('loaded');
+                patchState(this.$assetsState, {
+                    assets,
+                    page: Math.min(this.$assetsState.page(), maxPage),
+                    status: ComponentStatus.LOADED
+                });
             });
     }
 

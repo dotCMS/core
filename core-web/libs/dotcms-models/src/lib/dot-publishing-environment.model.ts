@@ -2,17 +2,28 @@
  * How an environment distributes a bundle across its endpoints.
  * `PUSH_TO_ONE` sends each bundle to a single endpoint; `PUSH_TO_ALL` sends it to every endpoint.
  */
-export type DotPushMode = 'PUSH_TO_ONE' | 'PUSH_TO_ALL';
+export const DotPushMode = { PUSH_TO_ONE: 'PUSH_TO_ONE', PUSH_TO_ALL: 'PUSH_TO_ALL' } as const;
+export type DotPushMode = (typeof DotPushMode)[keyof typeof DotPushMode];
 
 /** Protocol of a push-publishing endpoint. `awss3` and `static` need a Platform license. */
-export type DotEndpointProtocol = 'http' | 'https' | 'awss3' | 'static';
+export const DotEndpointProtocol = {
+    HTTP: 'http',
+    HTTPS: 'https',
+    AWS_S3: 'awss3',
+    STATIC: 'static'
+} as const;
+export type DotEndpointProtocol = (typeof DotEndpointProtocol)[keyof typeof DotEndpointProtocol];
 
 /** A user or role allowed to send to an environment. `id` is the role id the write form expects. */
 export interface DotWhoCanSend {
     id: string;
     name: string;
-    type: 'USER' | 'ROLE';
+    type: DotWhoCanSendType;
 }
+
+/** Whether who can send is a single user or a role. */
+export const DotWhoCanSendType = { USER: 'USER', ROLE: 'ROLE' } as const;
+export type DotWhoCanSendType = (typeof DotWhoCanSendType)[keyof typeof DotWhoCanSendType];
 
 /**
  * An endpoint as `GET /api/v1/environments` returns it for management.
@@ -47,7 +58,14 @@ export interface DotPublishingEnvironmentsListing {
 }
 
 /** Outcome of an endpoint status check. `NOT_APPLICABLE` is for static types. */
-export type DotEndpointStatusValue = 'SUCCESS' | 'FAILED' | 'NOT_AVAILABLE' | 'NOT_APPLICABLE';
+export const DotEndpointStatusValue = {
+    SUCCESS: 'SUCCESS',
+    FAILED: 'FAILED',
+    NOT_AVAILABLE: 'NOT_AVAILABLE',
+    NOT_APPLICABLE: 'NOT_APPLICABLE'
+} as const;
+export type DotEndpointStatusValue =
+    (typeof DotEndpointStatusValue)[keyof typeof DotEndpointStatusValue];
 
 /** Why an endpoint status check failed. */
 export type DotEndpointStatusReason = 'UNREACHABLE' | 'TOKEN_INVALID' | 'TOKEN_EXPIRED' | 'NO_KEY';
@@ -93,12 +111,15 @@ export interface DotRemoteTokenRequest {
 }
 
 /** Where an integrity check against an endpoint stands, as the server reports it. */
+export const DotIntegrityProcessStatus = {
+    NOT_PRESENT: 'nopresent',
+    PROCESSING: 'processing',
+    FINISHED: 'finished',
+    NO_CONFLICTS: 'noConflicts',
+    ERROR: 'error'
+} as const;
 export type DotIntegrityProcessStatus =
-    | 'nopresent'
-    | 'processing'
-    | 'finished'
-    | 'noConflicts'
-    | 'error';
+    (typeof DotIntegrityProcessStatus)[keyof typeof DotIntegrityProcessStatus];
 
 /** The kinds of conflict an integrity check reports. */
 export type DotIntegrityType =

@@ -13,10 +13,8 @@ import { DotPublishingEnvironment } from '@dotcms/dotcms-models';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotPublishingEnvironmentsDialogComponent } from './dot-publishing-environments-dialog.component';
-import {
-    DotPublishingEnvironmentsStatus,
-    DotPublishingEnvironmentsStore
-} from './store/dot-publishing-environments.store';
+import { DotEnvironmentsDialogStatus } from './dot-publishing-environments.constants';
+import { DotPublishingEnvironmentsStore } from './store/dot-publishing-environments.store';
 
 const MESSAGES = {
     'publishing-environments.title': 'Publishing Environments',
@@ -75,7 +73,7 @@ const STAGING: DotPublishingEnvironment = {
 describe('DotPublishingEnvironmentsDialogComponent', () => {
     let spectator: Spectator<DotPublishingEnvironmentsDialogComponent>;
 
-    const status = signal<DotPublishingEnvironmentsStatus>('ready');
+    const status = signal<DotEnvironmentsDialogStatus>(DotEnvironmentsDialogStatus.LOADED);
     const errorMessage = signal<string | null>(null);
     const environments = signal<DotPublishingEnvironment[]>([PRODUCTION, STAGING]);
     const selectedId = signal<string | null>('env-1');
@@ -113,7 +111,7 @@ describe('DotPublishingEnvironmentsDialogComponent', () => {
     });
 
     beforeEach(() => {
-        status.set('ready');
+        status.set(DotEnvironmentsDialogStatus.LOADED);
         errorMessage.set(null);
         environments.set([PRODUCTION, STAGING]);
         selectedId.set('env-1');
@@ -216,7 +214,7 @@ describe('DotPublishingEnvironmentsDialogComponent', () => {
         });
 
         it('shows the server message when the listing failed to load', () => {
-            status.set('error');
+            status.set(DotEnvironmentsDialogStatus.ERROR);
             errorMessage.set('Environments are unavailable');
             spectator.detectChanges();
 
@@ -227,7 +225,7 @@ describe('DotPublishingEnvironmentsDialogComponent', () => {
         });
 
         it('shows the unlicensed state below Professional', () => {
-            status.set('unlicensed');
+            status.set(DotEnvironmentsDialogStatus.UNLICENSED);
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('pe-unlicensed'))).toBeTruthy();

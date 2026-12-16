@@ -19,7 +19,7 @@ import {
     DotContentletEditUrlService,
     DotMessageService
 } from '@dotcms/data-access';
-import { BundleAssetView, DotCMSContentlet } from '@dotcms/dotcms-models';
+import { BundleAssetView, ComponentStatus, DotCMSContentlet } from '@dotcms/dotcms-models';
 import { DotEditContentOpenerService, DotEditContentOpenOptions } from '@dotcms/edit-content';
 import { DotSidePanelRef } from '@dotcms/ui';
 import { MockDotMessageService } from '@dotcms/utils-testing';
@@ -52,7 +52,7 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
     let dialogRef: Mocked<DynamicDialogRef>;
 
     const selectedAssets = signal<BundleAssetView[]>([]);
-    const assetListStatus = signal<'init' | 'loading' | 'loaded' | 'error'>('loading');
+    const assetListStatus = signal<ComponentStatus>(ComponentStatus.LOADING);
     const selectedBundleId = signal<string | null>(null);
 
     function storeStub() {
@@ -112,7 +112,7 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
     beforeEach(() => {
         editUrlServiceInjected = false;
         selectedAssets.set([]);
-        assetListStatus.set('loading');
+        assetListStatus.set(ComponentStatus.LOADING);
         selectedBundleId.set(null);
         spectator = createComponent();
         store = spectator.inject(DotPublishingQueueStore, true) as unknown as ReturnType<
@@ -144,7 +144,7 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
     });
 
     it('shows empty state inside the table when loaded with no assets', () => {
-        assetListStatus.set('loaded');
+        assetListStatus.set(ComponentStatus.LOADED);
         spectator.detectChanges();
         expect(spectator.query(byTestId('pq-asset-list-empty'))).toBeTruthy();
         expect(spectator.query(byTestId('pq-asset-list-row'))).toBeFalsy();
@@ -152,7 +152,7 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
 
     it('renders rows when assets are present', () => {
         selectedAssets.set(ASSETS);
-        assetListStatus.set('loaded');
+        assetListStatus.set(ComponentStatus.LOADED);
         spectator.detectChanges();
         const rows = spectator.queryAll(byTestId('pq-asset-list-row'));
         expect(rows.length).toBe(2);
@@ -161,7 +161,7 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
 
     it('renders Name + Type columns plus an action column for the trash button', () => {
         selectedAssets.set(ASSETS);
-        assetListStatus.set('loaded');
+        assetListStatus.set(ComponentStatus.LOADED);
         spectator.detectChanges();
         const headers = spectator.queryAll('th');
         // 2 visible (Name, Type) + 1 empty (action column for the trash icon) = 3
@@ -193,7 +193,7 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
         beforeEach(() => {
             windowOpen = vi.spyOn(window, 'open').mockReturnValue(null);
             selectedAssets.set(ASSETS);
-            assetListStatus.set('loaded');
+            assetListStatus.set(ComponentStatus.LOADED);
             spectator.detectChanges();
         });
 
@@ -214,10 +214,10 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
             openOptions().closed?.();
             // The reload, as the store runs it: the list empties, then the assets come back.
             selectedAssets.set([]);
-            assetListStatus.set('loading');
+            assetListStatus.set(ComponentStatus.LOADING);
             spectator.detectChanges();
             selectedAssets.set(ASSETS.map((asset) => ({ ...asset })));
-            assetListStatus.set('loaded');
+            assetListStatus.set(ComponentStatus.LOADED);
             spectator.detectChanges();
 
             const row = spectator.queryAll<HTMLElement>(byTestId('pq-asset-list-row'))[0];
@@ -366,7 +366,7 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
     describe('close button', () => {
         it('renders a Close button in the footer', () => {
             selectedAssets.set(ASSETS);
-            assetListStatus.set('loaded');
+            assetListStatus.set(ComponentStatus.LOADED);
             spectator.detectChanges();
             expect(spectator.query(byTestId('pq-asset-list-close-btn'))).toBeTruthy();
         });
@@ -380,7 +380,7 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
     describe('per-row remove asset', () => {
         beforeEach(() => {
             selectedAssets.set(ASSETS);
-            assetListStatus.set('loaded');
+            assetListStatus.set(ComponentStatus.LOADED);
             spectator.detectChanges();
         });
 
@@ -425,7 +425,7 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
 
         it('hides the search input when there are 10 or fewer assets', () => {
             selectedAssets.set(ASSETS);
-            assetListStatus.set('loaded');
+            assetListStatus.set(ComponentStatus.LOADED);
             spectator.detectChanges();
             expect(spectator.query(byTestId('pq-asset-list-search'))).toBeFalsy();
             expect(spectator.query(byTestId('pq-asset-list-search-bar'))).toBeFalsy();
@@ -433,7 +433,7 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
 
         it('renders the search input when there are more than 10 assets', () => {
             selectedAssets.set(manyAssets);
-            assetListStatus.set('loaded');
+            assetListStatus.set(ComponentStatus.LOADED);
             spectator.detectChanges();
             expect(spectator.query(byTestId('pq-asset-list-search-bar'))).toBeTruthy();
             expect(spectator.query(byTestId('pq-asset-list-search'))).toBeTruthy();
@@ -443,7 +443,7 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
             vi.useFakeTimers();
             try {
                 selectedAssets.set(manyAssets);
-                assetListStatus.set('loaded');
+                assetListStatus.set(ComponentStatus.LOADED);
                 spectator.detectChanges();
                 expect(spectator.queryAll(byTestId('pq-asset-list-row')).length).toBe(15);
 
@@ -461,7 +461,7 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
 
         it('shows the "no matches" message when search returns zero but bundle has assets', () => {
             selectedAssets.set(manyAssets);
-            assetListStatus.set('loaded');
+            assetListStatus.set(ComponentStatus.LOADED);
             spectator.detectChanges();
 
             spectator.component.$assetSearch.set('something-that-doesnt-exist');
@@ -474,7 +474,7 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
         it('resets search when the dialog is reused for a different bundle', () => {
             selectedBundleId.set('A');
             selectedAssets.set(manyAssets);
-            assetListStatus.set('loaded');
+            assetListStatus.set(ComponentStatus.LOADED);
             spectator.detectChanges();
 
             spectator.component.$assetSearch.set('homepage');
@@ -492,7 +492,7 @@ describe('DotPublishingQueueAssetListDialogComponent — read-only (allowRemove=
     let spectator: Spectator<DotPublishingQueueAssetListDialogComponent>;
 
     const selectedAssets = signal<BundleAssetView[]>(ASSETS);
-    const assetListStatus = signal<'init' | 'loading' | 'loaded' | 'error'>('loaded');
+    const assetListStatus = signal<ComponentStatus>(ComponentStatus.LOADED);
     const selectedBundleId = signal<string | null>('B-1');
 
     const createComponent = createComponentFactory({
@@ -519,7 +519,7 @@ describe('DotPublishingQueueAssetListDialogComponent — read-only (allowRemove=
 
     beforeEach(() => {
         selectedAssets.set(ASSETS);
-        assetListStatus.set('loaded');
+        assetListStatus.set(ComponentStatus.LOADED);
         selectedBundleId.set('B-1');
         spectator = createComponent();
     });

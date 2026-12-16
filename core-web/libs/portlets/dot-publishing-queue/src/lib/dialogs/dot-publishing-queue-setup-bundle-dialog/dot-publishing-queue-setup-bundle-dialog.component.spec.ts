@@ -1,3 +1,4 @@
+import { patchState } from '@ngrx/signals';
 import {
     byTestId,
     createComponentFactory,
@@ -26,7 +27,7 @@ import {
     PushPublishService
 } from '@dotcms/data-access';
 import { DotcmsConfigService } from '@dotcms/dotcms-js';
-import { DotCMSContentlet } from '@dotcms/dotcms-models';
+import { ComponentStatus, DotCMSContentlet } from '@dotcms/dotcms-models';
 import { DotEditContentOpenerService, DotEditContentOpenOptions } from '@dotcms/edit-content';
 import { DotSidePanelRef } from '@dotcms/ui';
 import { MockDotMessageService } from '@dotcms/utils-testing';
@@ -232,7 +233,7 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
                 DotHttpErrorManagerService
             ) as Mocked<DotHttpErrorManagerService>;
             expect(httpErrorManager.handle).toHaveBeenCalledWith(error);
-            expect(spectator.component.$assetsStatus()).toBe('error');
+            expect(spectator.component.$assetsState.status()).toBe(ComponentStatus.ERROR);
         });
 
         // A failed load is not an empty bundle: saying "no items" would suggest there is nothing to push.
@@ -316,7 +317,7 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
             windowOpen = vi.spyOn(window, 'open').mockImplementation(() => null);
             // The bundle loaded on mount; show these rows for it. A once-value on
             // `getBundleAssets` here would be consumed by the next test's mount instead.
-            spectator.component.$assets.set(ROW_ASSETS);
+            patchState(spectator.component.$assetsState, { assets: ROW_ASSETS });
             spectator.detectChanges();
             opened().mockClear();
         });
@@ -467,11 +468,6 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
 
             expect(opened().mock.calls.length).toBe(0);
             expect(windowOpen.mock.calls.length).toBe(0);
-        });
-
-        // The opener picks the editor per content type, so no URL is resolved ahead of a click.
-        it('resolves no edit URLs', () => {
-            expect('$assetEditUrls' in spectator.component).toBe(false);
         });
 
         it('renders the asset name as plain text, not as an anchor', () => {

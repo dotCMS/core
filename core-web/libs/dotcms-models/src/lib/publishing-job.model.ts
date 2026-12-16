@@ -14,7 +14,8 @@ export interface AssetPreviewView {
  * Whether this server sent a bundle or received it from another server (or a manual upload).
  * Mirrors `com.dotcms.rest.api.v1.publishing.PublishingDirection`.
  */
-export type PublishingDirection = 'SENT' | 'RECEIVED';
+export const PublishingDirection = { SENT: 'SENT', RECEIVED: 'RECEIVED' } as const;
+export type PublishingDirection = (typeof PublishingDirection)[keyof typeof PublishingDirection];
 
 /**
  * Publishing job combining audit status and bundle metadata.

@@ -30,7 +30,7 @@
         data-testid="pq-asset-list-shell">
         <p-table
             [value]="$filteredAssets()"
-            [loading]="store.assetListStatus() === 'loading'"
+            [loading]="$assetsLoading()"
             [rowHover]="true"
             [scrollable]="true"
             scrollHeight="flex"

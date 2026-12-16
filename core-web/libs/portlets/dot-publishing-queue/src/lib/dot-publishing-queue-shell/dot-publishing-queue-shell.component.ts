@@ -1,3 +1,5 @@
+import { signalMethod } from '@ngrx/signals';
+
 import { Component, effect, inject, Injector, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
@@ -23,12 +25,10 @@ import { DotPublishingEnvironmentsDialogComponent } from '../dialogs/dot-publish
 import { DotPublishingQueueAssetListDialogHeaderComponent } from '../dialogs/dot-publishing-queue-asset-list-dialog/dot-publishing-queue-asset-list-dialog-header.component';
 import { DotPublishingQueueAssetListDialogComponent } from '../dialogs/dot-publishing-queue-asset-list-dialog/dot-publishing-queue-asset-list-dialog.component';
 import { DotPublishingQueueBundleDetailsDialogComponent } from '../dialogs/dot-publishing-queue-bundle-details-dialog/dot-publishing-queue-bundle-details-dialog.component';
-import {
-    DotPublishingQueueSetupBundleDialogComponent,
-    DotSetupBundleDialogData
-} from '../dialogs/dot-publishing-queue-setup-bundle-dialog/dot-publishing-queue-setup-bundle-dialog.component';
+import { DotPublishingQueueSetupBundleDialogComponent } from '../dialogs/dot-publishing-queue-setup-bundle-dialog/dot-publishing-queue-setup-bundle-dialog.component';
 import { DotPublishingQueueUploadDialogComponent } from '../dialogs/dot-publishing-queue-upload-dialog/dot-publishing-queue-upload-dialog.component';
 import { DotPublishingQueueTableComponent } from '../dot-publishing-queue-table/dot-publishing-queue-table.component';
+import { DotSetupBundleDialogData } from '../dot-publishing-queue.models';
 import { DotPublishingQueueStore } from '../store/dot-publishing-queue.store';
 
 /** Statuses for which the bundle hasn't yet been packed — assets can still be
@@ -82,6 +82,11 @@ export class DotPublishingQueueShellComponent {
     #assetListRef: DynamicDialogRef | null = null;
     #setupRef: DynamicDialogRef | null = null;
 
+    /** Opens or closes the Set Up dialog as the bundle it is for changes. */
+    readonly #onSetupBundleChange = signalMethod<string | null>((bundleId) =>
+        this.#syncSetup(bundleId)
+    );
+
     constructor() {
         effect(() => {
             const bundleId = this.#store.selectedBundleId();
@@ -93,10 +98,7 @@ export class DotPublishingQueueShellComponent {
             untracked(() => this.#syncDetail(bundleId));
         });
 
-        effect(() => {
-            const bundleId = this.#store.setupBundleId();
-            untracked(() => this.#syncSetup(bundleId));
-        });
+        this.#onSetupBundleChange(this.#store.setupBundleId);
 
         // Every save and delete in a side panel over the list, at any depth, reloads the list
         // (T174). Not while the asset list or the Set Up dialog is open: a content change moves

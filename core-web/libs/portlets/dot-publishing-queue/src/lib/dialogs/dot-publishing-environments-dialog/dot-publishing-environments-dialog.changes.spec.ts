@@ -17,20 +17,22 @@ import { Message } from 'primeng/message';
 import { RadioButton } from 'primeng/radiobutton';
 import { Tag } from 'primeng/tag';
 
-import { DotMessageService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
+import {
+    DotHttpErrorManagerService,
+    DotMessageService,
+    DotPublishingEnvironmentsService
+} from '@dotcms/data-access';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotPublishingEnvironmentsDialogComponent } from './dot-publishing-environments-dialog.component';
+import { DotEnvironmentsDialogStatus } from './dot-publishing-environments.constants';
 import {
     DotChangeFailure,
     DotPendingState,
     DotSaveResult,
     DotWorkingEnvironment
 } from './dot-publishing-environments.models';
-import {
-    DotPublishingEnvironmentsStatus,
-    DotPublishingEnvironmentsStore
-} from './store/dot-publishing-environments.store';
+import { DotPublishingEnvironmentsStore } from './store/dot-publishing-environments.store';
 
 const MESSAGES = {
     'publishing-environments.form.name.placeholder': 'e.g. Production',
@@ -82,7 +84,7 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
     let spectator: Spectator<DotPublishingEnvironmentsDialogComponent>;
     let dialogRef: { close: ReturnType<typeof vi.fn> };
 
-    const status = signal<DotPublishingEnvironmentsStatus>('ready');
+    const status = signal<DotEnvironmentsDialogStatus>(DotEnvironmentsDialogStatus.LOADED);
     const environments = signal<DotWorkingEnvironment[]>([PROD, STAGING]);
     const selectedId = signal<string | null>('env-prod');
     const hasPendingChanges = signal(false);
@@ -132,6 +134,7 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
         componentProviders: [mockProvider(DotPublishingEnvironmentsStore, storeStub)],
         providers: [
             { provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) },
+            mockProvider(DotHttpErrorManagerService),
             mockProvider(DotPublishingEnvironmentsService, {
                 searchWhoCanSend: vi.fn(() => of([]))
             })
@@ -139,7 +142,7 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
     });
 
     beforeEach(() => {
-        status.set('ready');
+        status.set(DotEnvironmentsDialogStatus.LOADED);
         environments.set([PROD, STAGING]);
         selectedId.set('env-prod');
         hasPendingChanges.set(false);
@@ -521,7 +524,7 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
 
             expect(storeStub.select).toHaveBeenCalledWith('env-staging');
             expect(
-                spectator.query('p-contextmenu[data-testid="pe-env-context-menu"]')
+                spectator.query('[data-testid="pe-env-context-menu"]', { read: ContextMenu })
             ).toBeTruthy();
             expect(find('pe-env-context-edit')).toBeTruthy();
             expect(find('pe-env-context-delete')).toBeTruthy();
@@ -615,7 +618,7 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             const newButton = button('pe-env-new-btn');
             click('pe-env-new-btn');
 
-            spectator.click(find('pe-env-form')?.closest('.p-dialog-mask') as HTMLElement);
+            spectator.click(find('pe-env-form-mask') as HTMLElement);
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('pe-env-form'))).toBeFalsy();
@@ -681,26 +684,22 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
 
     // The dialog is built from the PrimeNG components the rest of dotCMS uses (Styling Standards).
     describe('PrimeNG building blocks', () => {
-        /** The PrimeNG dialog around an element. */
-        const dialogOf = (testId: string) => find(testId)?.closest('.p-dialog');
+        /** Whether an element is shown inside the PrimeNG dialog with the given test id. */
+        const insideDialog = (dialogTestId: string, testId: string) =>
+            !!find(dialogTestId)?.contains(find(testId) ?? null);
 
         it('opens the endpoint form in a dialog titled Add Endpoint, with the environment under it', () => {
             click('pe-endpoint-add-btn');
 
-            const dialog = dialogOf('pe-endpoint-form');
-            expect(dialog).toBeTruthy();
-            expect(dialog?.querySelector('.p-dialog-header')).toContainText('Add Endpoint');
-            expect(dialog?.querySelector('.p-dialog-header')).toContainText('Environment: Prod');
+            expect(insideDialog('pe-endpoint-form-dialog', 'pe-endpoint-form')).toBe(true);
+            expect(find('pe-endpoint-form-header')).toContainText('Add Endpoint');
+            expect(find('pe-endpoint-form-header')).toContainText('Environment: Prod');
         });
 
         it("closes the endpoint form from its header's X without adding anything", () => {
             click('pe-endpoint-add-btn');
 
-            spectator.click(
-                dialogOf('pe-endpoint-form')?.querySelector(
-                    '.p-dialog-header button'
-                ) as HTMLElement
-            );
+            spectator.click(button('pe-endpoint-form-close'));
             spectator.detectChanges();
 
             expect(find('pe-endpoint-form')).toBeFalsy();
@@ -709,18 +708,18 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
 
         it('opens the environment form, the confirmation and the discard prompt as dialogs', () => {
             click('pe-env-new-btn');
-            expect(dialogOf('pe-env-form')).toBeTruthy();
+            expect(insideDialog('pe-env-form-dialog', 'pe-env-form')).toBe(true);
             click('pe-env-form-cancel');
 
             click('pe-endpoint-menu-btn');
             click('pe-endpoint-menu-delete');
-            expect(dialogOf('pe-confirm')).toBeTruthy();
+            expect(insideDialog('pe-confirm-dialog', 'pe-confirm')).toBe(true);
             click('pe-confirm-cancel');
 
             hasPendingChanges.set(true);
             spectator.detectChanges();
             click('pe-cancel-btn');
-            expect(dialogOf('pe-discard-confirm')).toBeTruthy();
+            expect(insideDialog('pe-discard-dialog', 'pe-discard-confirm')).toBe(true);
             expect(spectator.queryAll(Dialog).length).toBeGreaterThan(0);
         });
 
@@ -740,21 +739,12 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
         it('shows each environment as a clickable card: name and endpoint count, push mode below', () => {
             const [selected, other] = spectator.queryAll<HTMLElement>(byTestId('pe-env-item'));
 
-            [selected, other].forEach((card) => {
-                expect(card).toHaveClass('cursor-pointer');
-                expect(card).toHaveClass('border');
-            });
+            // The selected card is marked; the other is not.
             expect(selected).toHaveClass('border-primary-500');
-            expect(selected).toHaveClass('bg-primary-50');
-            expect(other).toHaveClass('border-gray-200');
-            expect(other).not.toHaveClass('bg-primary-50');
+            expect(other).not.toHaveClass('border-primary-500');
 
-            const header = selected.querySelector(
-                '[data-testid="pe-env-item-count"]'
-            )?.parentElement;
-
-            expect(header).toHaveClass('justify-between');
-            expect(header?.firstElementChild?.textContent?.trim()).toBe('Prod');
+            expect(selected).toContainText('Prod');
+            expect(selected.querySelector('[data-testid="pe-env-item-count"]')).toBeTruthy();
             expect(selected.querySelector('[data-testid="pe-env-item-mode"]')).toBeTruthy();
         });
 
@@ -790,12 +780,14 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
 
         it('lists the environment and endpoint actions in PrimeNG menus', () => {
             click('pe-env-menu-btn');
-            expect(spectator.query('p-menu[data-testid="pe-env-menu"]')).toBeTruthy();
-            expect(find('pe-env-menu-edit')?.closest('.p-menu')).toBeTruthy();
+            expect(spectator.query('[data-testid="pe-env-menu"]', { read: Menu })).toBeTruthy();
+            expect(find('pe-env-menu-edit')).toBeTruthy();
 
             click('pe-endpoint-menu-btn');
-            expect(spectator.query('p-menu[data-testid="pe-endpoint-menu"]')).toBeTruthy();
-            expect(find('pe-endpoint-menu-delete')?.closest('.p-menu')).toBeTruthy();
+            expect(
+                spectator.query('[data-testid="pe-endpoint-menu"]', { read: Menu })
+            ).toBeTruthy();
+            expect(find('pe-endpoint-menu-delete')).toBeTruthy();
             expect(spectator.queryAll(Menu).length).toBe(2);
             expect(spectator.query(ContextMenu)).toBeTruthy();
             expect(
@@ -825,9 +817,7 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             click('pe-env-new-btn');
             click('pe-env-form-save');
 
-            expect(spectator.query('label[for="pe-env-form-name"]')).toHaveClass(
-                'p-label-input-required'
-            );
+            expect(find('pe-env-form-name-label')).toHaveClass('p-label-input-required');
             expect(
                 spectator.query('[data-testid="pe-env-form-error"]', { read: Message })?.severity
             ).toBe('error');

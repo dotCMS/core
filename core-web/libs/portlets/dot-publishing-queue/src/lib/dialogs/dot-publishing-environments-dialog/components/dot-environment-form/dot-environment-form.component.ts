@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
@@ -9,7 +10,7 @@ import { RadioButtonModule } from 'primeng/radiobutton';
 
 import { take } from 'rxjs/operators';
 
-import { DotPublishingEnvironmentsService } from '@dotcms/data-access';
+import { DotHttpErrorManagerService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
 import { DotEnvironmentValues, DotPushMode, DotWhoCanSend } from '@dotcms/dotcms-models';
 import { DotFieldRequiredDirective, DotMessagePipe } from '@dotcms/ui';
 
@@ -33,6 +34,7 @@ import { DotFieldRequiredDirective, DotMessagePipe } from '@dotcms/ui';
 })
 export class DotEnvironmentFormComponent implements OnInit {
     readonly #service = inject(DotPublishingEnvironmentsService);
+    readonly #httpErrorManager = inject(DotHttpErrorManagerService);
 
     /** The environment being edited, or `null` to add one. */
     readonly $initial = input<DotEnvironmentValues | null>(null, { alias: 'initial' });
@@ -42,10 +44,10 @@ export class DotEnvironmentFormComponent implements OnInit {
     readonly $saved = output<DotEnvironmentValues>({ alias: 'saved' });
     readonly $cancelled = output<void>({ alias: 'cancelled' });
 
-    protected readonly pushModes: DotPushMode[] = ['PUSH_TO_ONE', 'PUSH_TO_ALL'];
+    protected readonly pushModes: DotPushMode[] = Object.values(DotPushMode);
 
     protected readonly $name = signal('');
-    protected readonly $pushMode = signal<DotPushMode>('PUSH_TO_ONE');
+    protected readonly $pushMode = signal<DotPushMode>(DotPushMode.PUSH_TO_ONE);
     protected readonly $whoCanSend = signal<DotWhoCanSend[]>([]);
     protected readonly $suggestions = signal<DotWhoCanSend[]>([]);
     /** Message key of the name error, or `null`. */
@@ -61,6 +63,16 @@ export class DotEnvironmentFormComponent implements OnInit {
     }
 
     /**
+     * Updates the name as it is typed, clearing the error it had.
+     *
+     * @param event the `input` event of the name field
+     */
+    protected onNameInput(event: Event): void {
+        this.$name.set((event.target as HTMLInputElement).value);
+        this.$error.set(null);
+    }
+
+    /**
      * Offers the users and roles whose name contains what was typed.
      *
      * @param event what was typed
@@ -69,7 +81,14 @@ export class DotEnvironmentFormComponent implements OnInit {
         this.#service
             .searchWhoCanSend(event.query)
             .pipe(take(1))
-            .subscribe((found) => this.$suggestions.set(found));
+            .subscribe({
+                next: (found) => this.$suggestions.set(found),
+                // Offer nothing rather than the last search's results, and say why.
+                error: (error: HttpErrorResponse) => {
+                    this.$suggestions.set([]);
+                    this.#httpErrorManager.handle(error);
+                }
+            });
     }
 
     /** Checks the name and hands the values to the dialog. */

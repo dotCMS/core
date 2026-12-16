@@ -4,7 +4,11 @@ import { vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
 
-import { DotLicenseService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
+import {
+    DotHttpErrorManagerService,
+    DotLicenseService,
+    DotPublishingEnvironmentsService
+} from '@dotcms/data-access';
 import { DotPublishingEndpoint, DotPublishingEnvironmentsListing } from '@dotcms/dotcms-models';
 
 import { DotPublishingEnvironmentsStore } from './dot-publishing-environments.store';
@@ -66,6 +70,7 @@ describe('DotPublishingEnvironmentsStore — push history and integrity (US5)', 
         service: DotPublishingEnvironmentsStore,
         providers: [
             mockProvider(DotPublishingEnvironmentsService, service),
+            mockProvider(DotHttpErrorManagerService),
             mockProvider(DotLicenseService, {
                 isProfessional: vi.fn(() => of(true)),
                 isPlatform: vi.fn(() => of(true))
@@ -227,6 +232,47 @@ describe('DotPublishingEnvironmentsStore — push history and integrity (US5)', 
             expect(store.integrity()['a']).toBeUndefined();
         });
 
+        it('shows the Checking integrity banner for a check already running when the dialog opens', () => {
+            service.integrityStatus.mockImplementation((id: string) =>
+                of({ status: id === 'a' ? 'processing' : 'nopresent', message: 'Success' })
+            );
+
+            spectator = createService();
+            store = spectator.service;
+            store.load();
+
+            expect(store.banner()).toEqual({
+                kind: 'checking',
+                environmentId: 'env-one',
+                endpointName: 'A'
+            });
+        });
+
+        it('reports a running check whose status could not be read instead of dropping it', () => {
+            service.integrityStatus.mockImplementation((id: string) =>
+                id === 'a'
+                    ? throwError(
+                          () =>
+                              new HttpErrorResponse({
+                                  status: 500,
+                                  error: { message: 'Receiver timed out' }
+                              })
+                      )
+                    : of({ status: 'nopresent', message: '' })
+            );
+
+            spectator = createService();
+            store = spectator.service;
+            store.load();
+
+            expect(store.banner()).toEqual({
+                kind: 'checkFailed',
+                environmentId: 'env-one',
+                endpointName: 'A',
+                message: 'Receiver timed out'
+            });
+        });
+
         it('clears the banner when another environment is selected', () => {
             store.checkIntegrity('env-one', 'a');
 
@@ -280,6 +326,26 @@ describe('DotPublishingEnvironmentsStore — push history and integrity (US5)', 
             store.deletePushHistory('env-one');
 
             expect(store.banner()).toEqual({ kind: 'historyNotDeleted', environmentId: 'env-one' });
+        });
+
+        it("shows the server's message when the request to delete it fails", () => {
+            service.deletePushHistory.mockReturnValue(
+                throwError(
+                    () =>
+                        new HttpErrorResponse({
+                            status: 403,
+                            error: { message: 'You do not have permission' }
+                        })
+                )
+            );
+
+            store.deletePushHistory('env-one');
+
+            expect(store.banner()).toEqual({
+                kind: 'historyNotDeleted',
+                environmentId: 'env-one',
+                message: 'You do not have permission'
+            });
         });
     });
 });

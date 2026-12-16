@@ -78,7 +78,7 @@
         </ng-template>
 
         <ng-template pTemplate="body" let-row>
-            @if (store.bundlesStatus() === 'loading') {
+            @if ($bundlesLoading()) {
                 <tr
                     data-testid="pq-bundles-skeleton"
                     class="h-17 cursor-default hover:bg-transparent!">
@@ -227,7 +227,7 @@
                         }
                     </td>
                     <td class="whitespace-nowrap" data-testid="pq-bundles-status">
-                        <dot-publishing-status-chip [status]="row.isNew ? 'NEW' : row.status" />
+                        <dot-publishing-status-chip [status]="row.rowStatus" />
                     </td>
                     <td
                         class="text-right"

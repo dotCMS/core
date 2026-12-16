@@ -1,5 +1,6 @@
 import {
     patchState,
+    signalMethod,
     signalStore,
     withComputed,
     withHooks,
@@ -24,6 +25,7 @@ import {
 } from '@dotcms/data-access';
 import {
     BundleAssetView,
+    ComponentStatus,
     DotMessageSeverity,
     DotMessageType,
     PublishAuditStatus,
@@ -32,9 +34,9 @@ import {
     RetryBundleResultView
 } from '@dotcms/dotcms-models';
 
+import { NEW_BUNDLE_STATUS } from '../dot-publishing-queue.constants';
+import { PublishingQueueRow } from '../dot-publishing-queue.models';
 import { ulidTimestamp } from '../util/ulid.util';
-
-type LoadStatus = 'init' | 'loading' | 'loaded' | 'error';
 
 /** Statuses targeted by the dialog's "SUCCESS" scope — matches legacy
  * `BundleResource#deleteAllSuccess`. */
@@ -61,22 +63,11 @@ const POLL_INTERVAL_MS = 15000;
  * any `maxRows <= 0` as "no limit" — see `loadNewBundles`. */
 const NEW_BUNDLES_UNBOUNDED = -1;
 
-/**
- * A row of the bundles table. Rows from `/api/v1/publishing` carry `isNew: false`;
- * unsent bundles from `/api/bundle/getunsendbundles` carry `isNew: true` and only
- * know their id, name and item count, so most other columns are empty.
- */
-export interface PublishingQueueRow extends Omit<PublishingJobView, 'assetCount'> {
-    /** `null` when the item count is unknown (a New row whose count the server didn't send). */
-    assetCount: number | null;
-    isNew: boolean;
-}
-
 interface DotPublishingQueueState {
     bundlesRows: PublishingJobView[];
     bundlesPage: number;
     bundlesTotal: number;
-    bundlesStatus: LoadStatus;
+    bundlesStatus: ComponentStatus;
     /** A Refresh is running while the current rows stay on screen. */
     bundlesRefreshing: boolean;
     bundlesSort: PublishingSortField | null;
@@ -105,11 +96,11 @@ interface DotPublishingQueueState {
 
     selectedBundleId: string | null;
     selectedAssets: BundleAssetView[];
-    assetListStatus: LoadStatus;
+    assetListStatus: ComponentStatus;
 
     detailBundleId: string | null;
     detail: PublishingJobDetailView | null;
-    detailStatus: LoadStatus;
+    detailStatus: ComponentStatus;
 
     /** File-on-disk probes for the detail dialog's two download buttons.
      *
@@ -129,7 +120,7 @@ const initialState: DotPublishingQueueState = {
     bundlesRows: [],
     bundlesPage: 1,
     bundlesTotal: 0,
-    bundlesStatus: 'init',
+    bundlesStatus: ComponentStatus.INIT,
     bundlesRefreshing: false,
     bundlesSort: null,
     bundlesSortDirection: 'desc',
@@ -146,11 +137,11 @@ const initialState: DotPublishingQueueState = {
 
     selectedBundleId: null,
     selectedAssets: [],
-    assetListStatus: 'init',
+    assetListStatus: ComponentStatus.INIT,
 
     detailBundleId: null,
     detail: null,
-    detailStatus: 'init',
+    detailStatus: ComponentStatus.INIT,
     canDownloadBundle: null,
     canDownloadManifest: null
 };
@@ -173,7 +164,9 @@ export const DotPublishingQueueStore = signalStore(
              * current page of `/api/v1/publishing`. */
             tableRows: computed<PublishingQueueRow[]>(() => {
                 const pinned = store.bundlesPage() === 1 && showNewRows() ? store.newBundles() : [];
-                const audit = store.bundlesRows().map((row) => ({ ...row, isNew: false }));
+                const audit = store
+                    .bundlesRows()
+                    .map((row) => ({ ...row, isNew: false, rowStatus: row.status }));
 
                 return pinned.length > 0 ? [...pinned, ...audit] : audit;
             })
@@ -199,7 +192,7 @@ export const DotPublishingQueueStore = signalStore(
          * Fetches the bundles list.
          *
          * `mode` controls what the user sees while it loads:
-         * - **'visible'** (default) — flips `bundlesStatus` to `'loading'` so the
+         * - **'visible'** (default) — flips `bundlesStatus` to LOADING so the
          *   table renders skeleton rows. Used for the first fetch and for search,
          *   filter, sort and page changes, where the rows on screen no longer
          *   answer what the user asked for.
@@ -212,15 +205,19 @@ export const DotPublishingQueueStore = signalStore(
          */
         function loadBundles(mode: 'visible' | 'refresh' | 'silent' = 'visible') {
             if (!store.showAuditRows()) {
-                patchState(store, { bundlesRows: [], bundlesTotal: 0, bundlesStatus: 'loaded' });
+                patchState(store, {
+                    bundlesRows: [],
+                    bundlesTotal: 0,
+                    bundlesStatus: ComponentStatus.LOADED
+                });
                 return;
             }
 
-            const keepRows = mode !== 'visible' && store.bundlesStatus() === 'loaded';
+            const keepRows = mode !== 'visible' && store.bundlesStatus() === ComponentStatus.LOADED;
             const silent = mode === 'silent';
 
             if (!keepRows && !silent) {
-                patchState(store, { bundlesStatus: 'loading' });
+                patchState(store, { bundlesStatus: ComponentStatus.LOADING });
             } else if (mode === 'refresh') {
                 patchState(store, { bundlesRefreshing: true });
             }
@@ -248,7 +245,10 @@ export const DotPublishingQueueStore = signalStore(
                         // worse UX than nothing.
                         if (!silent) {
                             httpErrorManager.handle(error);
-                            patchState(store, { bundlesStatus: 'error', bundlesRefreshing: false });
+                            patchState(store, {
+                                bundlesStatus: ComponentStatus.ERROR,
+                                bundlesRefreshing: false
+                            });
                         }
 
                         return EMPTY;
@@ -258,7 +258,7 @@ export const DotPublishingQueueStore = signalStore(
                     patchState(store, {
                         bundlesRows: response.entity,
                         bundlesTotal: response.pagination?.totalEntries ?? 0,
-                        bundlesStatus: 'loaded',
+                        bundlesStatus: ComponentStatus.LOADED,
                         bundlesRefreshing: false
                     });
                 });
@@ -331,14 +331,14 @@ export const DotPublishingQueueStore = signalStore(
                 return;
             }
 
-            patchState(store, { assetListStatus: 'loading', selectedAssets: [] });
+            patchState(store, { assetListStatus: ComponentStatus.LOADING, selectedAssets: [] });
             service
                 .getBundleAssets(bundleId)
                 .pipe(
                     take(1),
                     catchError((error) => {
                         httpErrorManager.handle(error);
-                        patchState(store, { assetListStatus: 'error' });
+                        patchState(store, { assetListStatus: ComponentStatus.ERROR });
 
                         return EMPTY;
                     })
@@ -346,7 +346,7 @@ export const DotPublishingQueueStore = signalStore(
                 .subscribe((assets) => {
                     patchState(store, {
                         selectedAssets: assets,
-                        assetListStatus: 'loaded'
+                        assetListStatus: ComponentStatus.LOADED
                     });
                 });
         }
@@ -357,20 +357,20 @@ export const DotPublishingQueueStore = signalStore(
                 return;
             }
 
-            patchState(store, { detailStatus: 'loading', detail: null });
+            patchState(store, { detailStatus: ComponentStatus.LOADING, detail: null });
             service
                 .getPublishingJobDetails(bundleId)
                 .pipe(
                     take(1),
                     catchError((error) => {
                         httpErrorManager.handle(error);
-                        patchState(store, { detailStatus: 'error' });
+                        patchState(store, { detailStatus: ComponentStatus.ERROR });
 
                         return EMPTY;
                     })
                 )
                 .subscribe((detail) => {
-                    patchState(store, { detail, detailStatus: 'loaded' });
+                    patchState(store, { detail, detailStatus: ComponentStatus.LOADED });
                 });
         }
 
@@ -563,7 +563,7 @@ export const DotPublishingQueueStore = signalStore(
                 patchState(store, {
                     selectedBundleId: bundleId,
                     selectedAssets: [],
-                    assetListStatus: 'init'
+                    assetListStatus: ComponentStatus.INIT
                 });
                 loadAssets();
             },
@@ -572,7 +572,7 @@ export const DotPublishingQueueStore = signalStore(
                 patchState(store, {
                     selectedBundleId: null,
                     selectedAssets: [],
-                    assetListStatus: 'init'
+                    assetListStatus: ComponentStatus.INIT
                 });
             },
 
@@ -615,7 +615,7 @@ export const DotPublishingQueueStore = signalStore(
                 patchState(store, {
                     detailBundleId: bundleId,
                     detail: null,
-                    detailStatus: 'init',
+                    detailStatus: ComponentStatus.INIT,
                     canDownloadBundle: null,
                     canDownloadManifest: null
                 });
@@ -627,7 +627,7 @@ export const DotPublishingQueueStore = signalStore(
                 patchState(store, {
                     detailBundleId: null,
                     detail: null,
-                    detailStatus: 'init',
+                    detailStatus: ComponentStatus.INIT,
                     canDownloadBundle: null,
                     canDownloadManifest: null
                 });
@@ -745,10 +745,7 @@ export const DotPublishingQueueStore = signalStore(
 
                 // Only the search narrows the unsent list; the status filter and
                 // the page decide whether it is shown, not what it contains.
-                effect(() => {
-                    store.search();
-                    untracked(() => store.loadNewBundles());
-                });
+                signalMethod<string>(() => store.loadNewBundles())(store.search);
 
                 store.loadEnvironmentsAccess();
                 store.startPolling();
@@ -791,7 +788,8 @@ function toNewRow(
         // An unsent bundle has been neither sent nor received.
         direction: null,
         originHost: null,
-        isNew: true
+        isNew: true,
+        rowStatus: NEW_BUNDLE_STATUS
     };
 }
 

@@ -20,14 +20,16 @@ import {
     DotMessageService
 } from '@dotcms/data-access';
 import { DotPushPublishDialogService } from '@dotcms/dotcms-js';
-import { PublishAuditStatus } from '@dotcms/dotcms-models';
+import { ComponentStatus, PublishAuditStatus } from '@dotcms/dotcms-models';
 import { DotClipboardUtil } from '@dotcms/ui';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 import { DotDownloadBundleDialogService } from '@services/dot-download-bundle-dialog/dot-download-bundle-dialog.service';
 
 import { DotPublishingQueueTableComponent } from './dot-publishing-queue-table.component';
 
-import { DotPublishingQueueStore, PublishingQueueRow } from '../store/dot-publishing-queue.store';
+import { NEW_BUNDLE_STATUS } from '../dot-publishing-queue.constants';
+import { PublishingQueueRow } from '../dot-publishing-queue.models';
+import { DotPublishingQueueStore } from '../store/dot-publishing-queue.store';
 
 const row = (
     bundleId: string,
@@ -48,7 +50,8 @@ const row = (
     createdBy: null,
     direction: null,
     originHost: null,
-    isNew: false
+    isNew: false,
+    rowStatus: status
 });
 
 /** An unsent bundle, as `loadNewBundles` maps it: only its id and name are known. */
@@ -68,7 +71,8 @@ const newRow = (bundleId: string): PublishingQueueRow => ({
     createdBy: null,
     direction: null,
     originHost: null,
-    isNew: true
+    isNew: true,
+    rowStatus: NEW_BUNDLE_STATUS
 });
 
 describe('DotPublishingQueueTableComponent', () => {
@@ -76,7 +80,7 @@ describe('DotPublishingQueueTableComponent', () => {
     let store: ReturnType<typeof makeStoreStub>;
 
     const tableRows = signal<PublishingQueueRow[]>([]);
-    const bundlesStatus = signal<'init' | 'loading' | 'loaded' | 'error'>('loaded');
+    const bundlesStatus = signal<ComponentStatus>(ComponentStatus.LOADED);
     const bundlesTotal = signal(0);
     const bundlesPage = signal(1);
     const bundlesSort = signal<string | null>(null);
@@ -146,7 +150,7 @@ describe('DotPublishingQueueTableComponent', () => {
 
     beforeEach(() => {
         tableRows.set([row('b1'), row('b2', PublishAuditStatus.FAILED_TO_PUBLISH)]);
-        bundlesStatus.set('loaded');
+        bundlesStatus.set(ComponentStatus.LOADED);
         bundlesTotal.set(2);
         bundlesPage.set(1);
         bundlesSelectedIds.set([]);
@@ -740,16 +744,15 @@ describe('DotPublishingQueueTableComponent', () => {
             expect(width('pq-bundles-col-items')).toBe('5rem');
         });
 
-        it('leaves the whole column to the id, and makes room for the copy button only on hover', () => {
+        it('shows the id with its copy button in the same cell', () => {
             tableRows.set([row('b1')]);
             spectator.detectChanges();
             const cell = spectator.query<HTMLElement>(byTestId('pq-bundles-bundle-id'));
-            const id = cell?.querySelector<HTMLElement>('span.truncate');
-            const copy = spectator.query<HTMLElement>(byTestId('pq-bundles-bundle-id-copy'));
 
-            expect(id).toHaveClass('group-hover:pr-7');
-            expect(copy?.parentElement).toHaveClass('relative');
-            expect(copy).toHaveClass('absolute');
+            expect(cell).toContainText('b1');
+            expect(cell?.contains(spectator.query(byTestId('pq-bundles-bundle-id-copy')))).toBe(
+                true
+            );
         });
     });
 
@@ -772,7 +775,7 @@ describe('DotPublishingQueueTableComponent', () => {
             // 72rem of fixed columns, 5rem for Name, and the actions column (just the kebab).
             expect(style['min-width']).toBe('calc(72rem + 5rem + 3rem)');
 
-            tableRows.set([{ ...row('n1'), isNew: true }]);
+            tableRows.set([{ ...row('n1'), isNew: true, rowStatus: NEW_BUNDLE_STATUS }]);
             spectator.detectChanges();
             const withNew = spectator.component.$ptConfig().table.style as Record<string, string>;
             expect(withNew['min-width']).toBe('calc(72rem + 5rem + 9.5rem)');

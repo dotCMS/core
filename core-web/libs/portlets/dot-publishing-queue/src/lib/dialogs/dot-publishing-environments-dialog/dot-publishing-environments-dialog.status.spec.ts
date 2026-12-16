@@ -13,10 +13,15 @@ import { DynamicDialogRef } from 'primeng/dynamicdialog';
 import { Tag } from 'primeng/tag';
 import { Tooltip } from 'primeng/tooltip';
 
-import { DotMessageService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
+import {
+    DotHttpErrorManagerService,
+    DotMessageService,
+    DotPublishingEnvironmentsService
+} from '@dotcms/data-access';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotPublishingEnvironmentsDialogComponent } from './dot-publishing-environments-dialog.component';
+import { DotEnvironmentsDialogStatus } from './dot-publishing-environments.constants';
 import {
     DotEndpointStatusDisplay,
     DotWorkingEndpoint,
@@ -62,7 +67,7 @@ describe('DotPublishingEnvironmentsDialogComponent — endpoint status (US7)', (
     const selectedId = signal<string | null>('env-a');
     const display = signal<DotEndpointStatusDisplay>({ kind: 'none' });
     const storeStub = {
-        status: signal('ready'),
+        status: signal<DotEnvironmentsDialogStatus>(DotEnvironmentsDialogStatus.LOADED),
         errorMessage: signal<string | null>(null),
         environments,
         selectedId,
@@ -94,6 +99,7 @@ describe('DotPublishingEnvironmentsDialogComponent — endpoint status (US7)', (
         componentProviders: [mockProvider(DotPublishingEnvironmentsStore, storeStub)],
         providers: [
             { provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) },
+            mockProvider(DotHttpErrorManagerService),
             mockProvider(DotPublishingEnvironmentsService, {
                 searchWhoCanSend: vi.fn(() => of([]))
             }),

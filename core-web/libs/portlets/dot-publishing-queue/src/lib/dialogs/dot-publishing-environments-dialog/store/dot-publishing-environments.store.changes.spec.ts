@@ -2,7 +2,11 @@ import { createServiceFactory, mockProvider, SpectatorService } from '@openng/sp
 import { of } from 'rxjs';
 import { vi } from 'vitest';
 
-import { DotLicenseService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
+import {
+    DotHttpErrorManagerService,
+    DotLicenseService,
+    DotPublishingEnvironmentsService
+} from '@dotcms/data-access';
 import { DotPublishingEnvironmentsListing } from '@dotcms/dotcms-models';
 
 import { DotPublishingEnvironmentsStore } from './dot-publishing-environments.store';
@@ -90,6 +94,7 @@ describe('DotPublishingEnvironmentsStore — pending changes and Save', () => {
         service: DotPublishingEnvironmentsStore,
         providers: [
             mockProvider(DotPublishingEnvironmentsService, service),
+            mockProvider(DotHttpErrorManagerService),
             mockProvider(DotLicenseService, {
                 isProfessional: vi.fn(() => of(true)),
                 isPlatform: vi.fn(() => of(false))

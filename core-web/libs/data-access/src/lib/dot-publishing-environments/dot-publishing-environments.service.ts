@@ -16,16 +16,10 @@ import {
     DotIntegrityType,
     DotPublishingEnvironmentsListing,
     DotRemoteTokenRequest,
-    DotWhoCanSend
+    DotRole,
+    DotWhoCanSend,
+    DotWhoCanSendType
 } from '@dotcms/dotcms-models';
-
-/** A role as `GET /api/v1/roles/_search` returns it. */
-interface DotSearchedRole {
-    id: string;
-    name: string;
-    roleKey: string;
-    user: boolean;
-}
 
 /**
  * The suffix `GET /api/v1/roles/_search` adds to a user's name, such as " (User)", in the
@@ -184,19 +178,17 @@ export class DotPublishingEnvironmentsService {
             .set('count', 20)
             .set('includeUserRoles', true);
 
-        return this.#http
-            .get<DotCMSResponse<DotSearchedRole[]>>('/api/v1/roles/_search', { params })
-            .pipe(
-                map((response) =>
-                    (response.entity ?? []).map((role) => ({
-                        id: role.id,
-                        // A user is named as GET /api/v1/environments names it, so the form and the
-                        // environment's summary agree.
-                        name: role.user ? role.name.replace(SEARCHED_USER_SUFFIX, '') : role.name,
-                        type: role.user ? ('USER' as const) : ('ROLE' as const)
-                    }))
-                )
-            );
+        return this.#http.get<DotCMSResponse<DotRole[]>>('/api/v1/roles/_search', { params }).pipe(
+            map((response) =>
+                (response.entity ?? []).map((role) => ({
+                    id: role.id,
+                    // A user is named as GET /api/v1/environments names it, so the form and the
+                    // environment's summary agree.
+                    name: role.user ? role.name.replace(SEARCHED_USER_SUFFIX, '') : role.name,
+                    type: role.user ? DotWhoCanSendType.USER : DotWhoCanSendType.ROLE
+                }))
+            )
+        );
     }
 
     /**

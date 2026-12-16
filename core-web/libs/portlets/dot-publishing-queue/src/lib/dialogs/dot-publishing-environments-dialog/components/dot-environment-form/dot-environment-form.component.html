@@ -1,6 +1,6 @@
 <form class="form" (ngSubmit)="save()" novalidate data-testid="pe-env-form">
     <div class="field">
-        <label for="pe-env-form-name" dotFieldRequired>
+        <label for="pe-env-form-name" dotFieldRequired data-testid="pe-env-form-name-label">
             {{ 'publishing-environments.form.name' | dm }}
         </label>
         <input
@@ -9,7 +9,7 @@
             name="name"
             [placeholder]="'publishing-environments.form.name.placeholder' | dm"
             [value]="$name()"
-            (input)="$name.set($any($event.target).value); $error.set(null)"
+            (input)="onNameInput($event)"
             aria-required="true"
             [attr.aria-invalid]="!!$error()"
             data-testid="pe-env-form-name" />

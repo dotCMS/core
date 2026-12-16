@@ -30,7 +30,7 @@ import { TooltipModule } from 'primeng/tooltip';
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 
 import { DotContentChangeService, DotContentEditor, DotMessageService } from '@dotcms/data-access';
-import { BundleAssetView } from '@dotcms/dotcms-models';
+import { BundleAssetView, ComponentStatus } from '@dotcms/dotcms-models';
 import { DotEditContentOpenerService } from '@dotcms/edit-content';
 import { DotMessagePipe } from '@dotcms/ui';
 
@@ -67,6 +67,11 @@ const ASSET_SEARCH_THRESHOLD = 10;
 export class DotPublishingQueueAssetListDialogComponent {
     protected readonly store = inject(DotPublishingQueueStore);
 
+    /** The bundle's items are loading. */
+    protected readonly $assetsLoading = computed(
+        () => this.store.assetListStatus() === ComponentStatus.LOADING
+    );
+
     readonly #confirmationService = inject(ConfirmationService);
     readonly #dotMessageService = inject(DotMessageService);
     readonly #destroyRef = inject(DestroyRef);
@@ -75,7 +80,7 @@ export class DotPublishingQueueAssetListDialogComponent {
     readonly #injector = inject(Injector);
     /** Puts focus back on a row once the list has reloaded after its panel closed (FR-039). */
     readonly #focusRowAfterReload = injectAssetRowFocusReturn(
-        computed(() => this.store.assetListStatus() !== 'loading')
+        computed(() => this.store.assetListStatus() !== ComponentStatus.LOADING)
     );
     /** Optional — present only when opened via DialogService. */
     readonly #dialogConfig = inject(DynamicDialogConfig, { optional: true });
@@ -114,7 +119,7 @@ export class DotPublishingQueueAssetListDialogComponent {
     readonly $hasNoMatches = computed(
         () =>
             this.$assetSearch().trim().length > 0 &&
-            this.store.assetListStatus() === 'loaded' &&
+            this.store.assetListStatus() === ComponentStatus.LOADED &&
             this.$filteredAssets().length === 0 &&
             this.store.selectedAssets().length > 0
     );

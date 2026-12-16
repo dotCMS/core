@@ -16,7 +16,7 @@ import { TooltipModule } from 'primeng/tooltip';
 
 import { DotGlobalMessageService, DotMessageService } from '@dotcms/data-access';
 import { DotPushPublishDialogService } from '@dotcms/dotcms-js';
-import { PublishAuditStatus } from '@dotcms/dotcms-models';
+import { ComponentStatus, PublishAuditStatus } from '@dotcms/dotcms-models';
 import {
     DotClipboardUtil,
     DotEmptyContainerComponent,
@@ -28,7 +28,8 @@ import { DotDownloadBundleDialogService } from '@services/dot-download-bundle-di
 
 import { DotPublishingPushedByComponent } from '../components/dot-publishing-pushed-by/dot-publishing-pushed-by.component';
 import { DotPublishingStatusChipComponent } from '../components/dot-publishing-status-chip/dot-publishing-status-chip.component';
-import { DotPublishingQueueStore, PublishingQueueRow } from '../store/dot-publishing-queue.store';
+import { PublishingQueueRow } from '../dot-publishing-queue.models';
+import { DotPublishingQueueStore } from '../store/dot-publishing-queue.store';
 
 /** Standard dotCMS bundle ids are 26-char ULIDs. Some are longer (custom
  * import/sync paths). Cap the visible length so the column doesn't stretch;
@@ -87,6 +88,11 @@ const ACTIVE_STATUSES = new Set<PublishAuditStatus>([
 })
 export class DotPublishingQueueTableComponent {
     protected readonly store = inject(DotPublishingQueueStore);
+
+    /** The rows are loading and none are on screen yet. */
+    protected readonly $bundlesLoading = computed(
+        () => this.store.bundlesStatus() === ComponentStatus.LOADING
+    );
     readonly #dotMessageService = inject(DotMessageService);
     readonly #confirmationService = inject(ConfirmationService);
     readonly #clipboard = inject(DotClipboardUtil);

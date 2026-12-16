@@ -11,10 +11,15 @@ import { computed, signal } from '@angular/core';
 
 import { DynamicDialogRef } from 'primeng/dynamicdialog';
 
-import { DotMessageService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
+import {
+    DotHttpErrorManagerService,
+    DotMessageService,
+    DotPublishingEnvironmentsService
+} from '@dotcms/data-access';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotPublishingEnvironmentsDialogComponent } from './dot-publishing-environments-dialog.component';
+import { DotEnvironmentsDialogStatus } from './dot-publishing-environments.constants';
 import {
     DotEnvironmentsBanner,
     DotIntegrityState,
@@ -69,7 +74,7 @@ describe('DotPublishingEnvironmentsDialogComponent — push history and integrit
     const canCheck = signal(true);
     const canDeleteHistory = signal(true);
     const storeStub = {
-        status: signal('ready'),
+        status: signal<DotEnvironmentsDialogStatus>(DotEnvironmentsDialogStatus.LOADED),
         errorMessage: signal<string | null>(null),
         environments,
         selectedId,
@@ -110,6 +115,7 @@ describe('DotPublishingEnvironmentsDialogComponent — push history and integrit
         componentProviders: [mockProvider(DotPublishingEnvironmentsStore, storeStub)],
         providers: [
             { provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) },
+            mockProvider(DotHttpErrorManagerService),
             mockProvider(DotPublishingEnvironmentsService, {
                 searchWhoCanSend: vi.fn(() => of([]))
             }),
@@ -229,6 +235,22 @@ describe('DotPublishingEnvironmentsDialogComponent — push history and integrit
 
             expect(spectator.query(byTestId('pe-integrity-banner'))).toContainText(
                 'The next push to this environment resends all content.'
+            );
+        });
+
+        it("shows the server's message when the push history could not be deleted", () => {
+            banner.set({
+                kind: 'historyNotDeleted',
+                environmentId: 'env-one',
+                message: 'You do not have permission'
+            });
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('pe-integrity-banner'))).toContainText(
+                'The push history could not be deleted.'
+            );
+            expect(spectator.query(byTestId('pe-integrity-banner'))).toContainText(
+                'You do not have permission'
             );
         });
 

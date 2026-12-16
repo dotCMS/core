@@ -15,7 +15,7 @@
                             data-testid="pq-setup-bundle-title">
                             {{ bundleName }}
                         </h2>
-                        @if ($assetsStatus() === 'loaded') {
+                        @if ($assetsLoaded()) {
                             <p-tag
                                 severity="secondary"
                                 [rounded]="true"
@@ -117,7 +117,7 @@
             <div class="flex min-h-0 flex-1 flex-col" data-testid="pq-setup-bundle-items">
                 <div class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
                     <p-table
-                        [value]="$assetsStatus() === 'loading' ? assetsSkeleton : $pagedAssets()"
+                        [value]="$tableRows()"
                         dataKey="asset"
                         [scrollable]="false"
                         [rowHover]="true"
@@ -137,7 +137,7 @@
                             </tr>
                         </ng-template>
                         <ng-template pTemplate="body" let-asset>
-                            @if ($assetsStatus() === 'loading') {
+                            @if ($assetsLoading()) {
                                 <tr class="cursor-default hover:bg-transparent!">
                                     <td><p-skeleton width="60%" height="1rem" /></td>
                                     <td><p-skeleton width="50%" height="1rem" /></td>
@@ -210,7 +210,7 @@
                         <ng-template pTemplate="emptymessage">
                             <tr class="hover:bg-transparent!">
                                 <td colspan="3" class="p-6">
-                                    @if ($assetsStatus() === 'error') {
+                                    @if ($assetsFailed()) {
                                         <div
                                             class="flex flex-col items-center justify-center gap-2 text-gray-500"
                                             role="alert"
@@ -260,14 +260,14 @@
                     <span
                         class="text-color-secondary text-sm"
                         data-testid="pq-setup-bundle-asset-page">
-                        {{ 'publishing-queue.setup-bundle.page' | dm }} {{ $assetsPage() }}
+                        {{ 'publishing-queue.setup-bundle.page' | dm }} {{ $assetsState.page() }}
                     </span>
                     <p-button
                         [text]="true"
                         [rounded]="true"
                         size="small"
                         severity="secondary"
-                        [disabled]="$assetsPage() <= 1"
+                        [disabled]="$isFirstAssetsPage()"
                         (onClick)="onAssetsPagePrev()"
                         [ariaLabel]="'publishing-queue.setup-bundle.prev-page' | dm"
                         data-testid="pq-setup-bundle-asset-prev">
@@ -282,7 +282,7 @@
                         [rounded]="true"
                         size="small"
                         severity="secondary"
-                        [disabled]="$assetsPage() * assetsPerPage >= $assetsTotal()"
+                        [disabled]="$isLastAssetsPage()"
                         (onClick)="onAssetsPageNext()"
                         [ariaLabel]="'publishing-queue.setup-bundle.next-page' | dm"
                         data-testid="pq-setup-bundle-asset-next">

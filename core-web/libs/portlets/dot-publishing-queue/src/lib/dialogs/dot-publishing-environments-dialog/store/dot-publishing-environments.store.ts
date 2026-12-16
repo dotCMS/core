@@ -1,72 +1,59 @@
 import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
-import { EMPTY, Observable, Subscription, from, of, timer } from 'rxjs';
+import { EMPTY, Observable, Subscription, defer, from, of, timer } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, computed, inject } from '@angular/core';
 
-import { catchError, concatMap, map, switchMap, take, takeWhile, toArray } from 'rxjs/operators';
-
-import { DotLicenseService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
 import {
-    DotEndpointStatus,
+    catchError,
+    concatMap,
+    map,
+    retry,
+    switchMap,
+    take,
+    takeWhile,
+    toArray
+} from 'rxjs/operators';
+
+import {
+    DotHttpErrorManagerService,
+    DotLicenseService,
+    DotPublishingEnvironmentsService
+} from '@dotcms/data-access';
+import {
+    DotEndpointStatusValue,
     DotIntegrityFixSide,
+    DotIntegrityProcessStatus,
     DotIntegrityType,
-    DotPublishingEnvironment
+    DotPublishingEnvironment,
+    DotPushMode
 } from '@dotcms/dotcms-models';
 
+import { isDotCMSReceiver } from '../../../util/endpoint-protocol.util';
+import { serverMessage } from '../../../util/server-message.util';
+import {
+    DotBannerKind,
+    DotEndpointStatusKind,
+    DotEnvironmentsDialogStatus,
+    DotIntegrityStateValue
+} from '../dot-publishing-environments.constants';
 import {
     DotChangeFailure,
+    DotChangeOutcome,
     DotEndpointStatusDisplay,
     DotEndpointValues,
-    DotEnvironmentsBanner,
     DotIntegrityState,
-    DotOpenConflicts,
     DotEnvironmentValues,
     DotPendingChange,
     DotPendingState,
-    DotSaveResult,
+    DotPublishingEnvironmentsState,
     DotWorkingEndpoint,
     DotWorkingEnvironment,
     TEMP_ID_PREFIX
 } from '../dot-publishing-environments.models';
 
-/** Where the dialog is: loading the listing, showing it, failed, or below the license level. */
-export type DotPublishingEnvironmentsStatus = 'loading' | 'ready' | 'error' | 'unlicensed';
-
-export interface DotPublishingEnvironmentsState {
-    status: DotPublishingEnvironmentsStatus;
-    /** The server's message when the listing could not be loaded. */
-    errorMessage: string | null;
-    /** The working copy: what is saved plus every change not saved yet. */
-    environments: DotWorkingEnvironment[];
-    /** What the server has, as of the last load or save. */
-    saved: DotWorkingEnvironment[];
-    saving: boolean;
-    /** How the last Save went; `null` before the first one. */
-    saveResult: DotSaveResult | null;
-    /** Why each change of the last Save did not save, by environment or endpoint id. */
-    failures: Record<string, DotChangeFailure>;
-    selectedId: string | null;
-    /** Whether the current user may request a token from a receiving server (Get Token). */
-    canRequestToken: boolean;
-    /** Whether the license is Platform, which the static endpoint types need (FR-019). */
-    platform: boolean;
-    /** Integrity checks by endpoint id. */
-    integrity: Record<string, DotIntegrityState>;
-    /** The banner over the selected environment. */
-    banner: DotEnvironmentsBanner | null;
-    /** Conflicts shown in the Integrity results dialog. */
-    conflicts: DotOpenConflicts | null;
-    /** Outcome of the last fix or discard in the Integrity results dialog. */
-    conflictMessage: { kind: 'success' | 'error'; message: string } | null;
-    /** The last status the server reported for each endpoint, by endpoint id. */
-    statuses: Record<string, DotEndpointStatus>;
-    /** The environment whose endpoint status is being asked for, if any. */
-    statusFor: string | null;
-}
-
 const initialState: DotPublishingEnvironmentsState = {
-    status: 'loading',
+    status: DotEnvironmentsDialogStatus.LOADING,
     errorMessage: null,
     environments: [],
     saved: [],
@@ -87,8 +74,8 @@ const initialState: DotPublishingEnvironmentsState = {
 /** How often a running integrity check is followed, as the legacy tab follows it. */
 const INTEGRITY_POLL_MS = 5000;
 
-/** Whether an endpoint type is a dotCMS receiver, the only kind an integrity check runs against. */
-const isDynamicProtocol = (protocol: string) => protocol === 'http' || protocol === 'https';
+/** How long to wait before asking again for what is saved after a reload failed (FR-029). */
+const RELOAD_RETRY_MS = 5000;
 
 /** The text of a failed request: the body when the server answered with text, else its message. */
 function requestMessage(error: unknown): string {
@@ -103,6 +90,13 @@ function requestMessage(error: unknown): string {
     return serverMessage(error);
 }
 
+/** How a change shows on its row, by what Save will do with it. */
+const PENDING_STATE: Record<DotPendingChange['action'], DotPendingState> = {
+    create: 'created',
+    update: 'updated',
+    delete: 'deleted'
+};
+
 /** Order Save sends changes in, so a name freed in the same Save can be reused (FR-027). */
 const SEND_ORDER: ReadonlyArray<Pick<DotPendingChange, 'kind' | 'action'>> = [
     { kind: 'endpoint', action: 'delete' },
@@ -112,28 +106,6 @@ const SEND_ORDER: ReadonlyArray<Pick<DotPendingChange, 'kind' | 'action'>> = [
     { kind: 'environment', action: 'create' },
     { kind: 'endpoint', action: 'create' }
 ];
-
-/** How a change Save sent turned out: saved, or why not. */
-interface DotChangeOutcome {
-    change: DotPendingChange;
-    failure: DotChangeFailure | null;
-}
-
-/**
- * The message to show for a failed request: the server's own message when it sent one.
- *
- * @param error what the request failed with
- * @returns the message
- */
-function serverMessage(error: unknown): string {
-    if (error instanceof HttpErrorResponse) {
-        const body = error.error as { message?: string; errors?: { message?: string }[] } | null;
-
-        return body?.message ?? body?.errors?.[0]?.message ?? error.message;
-    }
-
-    return error instanceof Error ? error.message : String(error);
-}
 
 /**
  * Turns the server's listing into the dialog's working copy: nothing typed, nothing deleted.
@@ -448,14 +420,7 @@ export const DotPublishingEnvironmentsStore = signalStore(
             /** How each changed environment or endpoint differs from what is saved. */
             pendingStates: computed<Record<string, DotPendingState>>(() =>
                 Object.fromEntries(
-                    pendingChanges().map((change) => [
-                        change.id,
-                        change.action === 'create'
-                            ? 'created'
-                            : change.action === 'update'
-                              ? 'updated'
-                              : 'deleted'
-                    ])
+                    pendingChanges().map((change) => [change.id, PENDING_STATE[change.action]])
                 )
             )
         };
@@ -467,9 +432,13 @@ export const DotPublishingEnvironmentsStore = signalStore(
         const polls = new Map<string, Subscription>();
         /** The status request in flight; only the selected environment's answer is kept. */
         let statusRequest: Subscription | null = null;
+        /** The reload after a Save with unknown outcomes, retried until the server answers. */
+        let reload: Subscription | null = null;
+        const httpErrorManager = inject(DotHttpErrorManagerService);
         inject(DestroyRef).onDestroy(() => {
             polls.forEach((poll) => poll.unsubscribe());
             statusRequest?.unsubscribe();
+            reload?.unsubscribe();
         });
         let nextTempId = 0;
 
@@ -568,11 +537,13 @@ export const DotPublishingEnvironmentsStore = signalStore(
             if (!saved || !endpoint || pending[endpointId] || pending[environmentId]) {
                 return false;
             }
-            if (!isDynamicProtocol(endpoint.protocol)) {
+            if (!isDotCMSReceiver(endpoint.protocol)) {
                 return false;
             }
 
-            return saved.pushMode === 'PUSH_TO_ALL' || saved.endpoints[0]?.id === endpointId;
+            return (
+                saved.pushMode === DotPushMode.PUSH_TO_ALL || saved.endpoints[0]?.id === endpointId
+            );
         }
 
         /** The name of a saved endpoint, for banners. */
@@ -606,27 +577,31 @@ export const DotPublishingEnvironmentsStore = signalStore(
             const poll = timer(INTEGRITY_POLL_MS, INTEGRITY_POLL_MS)
                 .pipe(
                     concatMap(() => service.integrityStatus(endpointId).pipe(take(1))),
-                    takeWhile(({ status }) => status === 'processing', true)
+                    takeWhile(({ status }) => status === DotIntegrityProcessStatus.PROCESSING, true)
                 )
                 .subscribe({
                     next: ({ status, message }) => {
-                        if (status === 'processing') {
+                        if (status === DotIntegrityProcessStatus.PROCESSING) {
                             return;
                         }
                         polls.delete(endpointId);
-                        if (status === 'noConflicts') {
-                            setIntegrity(endpointId, 'inSync');
+                        if (status === DotIntegrityProcessStatus.NO_CONFLICTS) {
+                            setIntegrity(endpointId, DotIntegrityStateValue.IN_SYNC);
                             patchState(store, {
-                                banner: { kind: 'inSync', environmentId, endpointName: name }
+                                banner: {
+                                    kind: DotBannerKind.IN_SYNC,
+                                    environmentId,
+                                    endpointName: name
+                                }
                             });
-                        } else if (status === 'finished') {
-                            setIntegrity(endpointId, 'conflicts');
+                        } else if (status === DotIntegrityProcessStatus.FINISHED) {
+                            setIntegrity(endpointId, DotIntegrityStateValue.CONFLICTS);
                             showConflicts(endpointId);
-                        } else if (status === 'error') {
+                        } else if (status === DotIntegrityProcessStatus.ERROR) {
                             setIntegrity(endpointId, null);
                             patchState(store, {
                                 banner: {
-                                    kind: 'checkFailed',
+                                    kind: DotBannerKind.CHECK_FAILED,
                                     environmentId,
                                     endpointName: name,
                                     message
@@ -641,7 +616,7 @@ export const DotPublishingEnvironmentsStore = signalStore(
                         setIntegrity(endpointId, null);
                         patchState(store, {
                             banner: {
-                                kind: 'checkFailed',
+                                kind: DotBannerKind.CHECK_FAILED,
                                 environmentId,
                                 endpointName: name,
                                 message: requestMessage(error)
@@ -723,15 +698,31 @@ export const DotPublishingEnvironmentsStore = signalStore(
                     }
                     service
                         .integrityStatus(endpoint.id)
-                        .pipe(
-                            take(1),
-                            catchError(() => EMPTY)
-                        )
-                        .subscribe(({ status }) => {
-                            if (status === 'processing') {
-                                setIntegrity(endpoint.id, 'checking');
+                        .pipe(take(1))
+                        .subscribe({
+                            next: ({ status }) => {
+                                if (status !== DotIntegrityProcessStatus.PROCESSING) {
+                                    return;
+                                }
+                                setIntegrity(endpoint.id, DotIntegrityStateValue.CHECKING);
+                                patchState(store, {
+                                    banner: {
+                                        kind: DotBannerKind.CHECKING,
+                                        environmentId: env.id,
+                                        endpointName: endpoint.name
+                                    }
+                                });
                                 follow(env.id, endpoint.id);
-                            }
+                            },
+                            error: (error: unknown) =>
+                                patchState(store, {
+                                    banner: {
+                                        kind: DotBannerKind.CHECK_FAILED,
+                                        environmentId: env.id,
+                                        endpointName: endpoint.name,
+                                        message: requestMessage(error)
+                                    }
+                                })
                         });
                 }
             }
@@ -779,12 +770,10 @@ export const DotPublishingEnvironmentsStore = signalStore(
          * @param unknownCreates the dialog's ids of the creates whose outcome is unknown
          */
         function reloadSaved(unknownCreates: Set<string>): void {
-            service
-                .getEnvironments()
-                .pipe(
-                    take(1),
-                    catchError(() => EMPTY)
-                )
+            reload?.unsubscribe();
+            // The connection is usually still down right after the Save, so keep asking.
+            reload = defer(() => service.getEnvironments())
+                .pipe(take(1), retry({ delay: () => timer(RELOAD_RETRY_MS) }))
                 .subscribe((listing) => {
                     const saved = toWorkingCopy(listing.environments);
                     const { working, adopted } = adoptCreated(
@@ -810,14 +799,19 @@ export const DotPublishingEnvironmentsStore = signalStore(
              * (FR-038).
              */
             load(): void {
-                patchState(store, { status: 'loading', errorMessage: null });
+                patchState(store, {
+                    status: DotEnvironmentsDialogStatus.LOADING,
+                    errorMessage: null
+                });
                 license
                     .isProfessional()
                     .pipe(
                         take(1),
                         switchMap((licensed) => {
                             if (!licensed) {
-                                patchState(store, { status: 'unlicensed' });
+                                patchState(store, {
+                                    status: DotEnvironmentsDialogStatus.UNLICENSED
+                                });
 
                                 return EMPTY;
                             }
@@ -825,13 +819,18 @@ export const DotPublishingEnvironmentsStore = signalStore(
                             license
                                 .isPlatform()
                                 .pipe(take(1))
-                                .subscribe((platform) => patchState(store, { platform }));
+                                .subscribe({
+                                    next: (platform) => patchState(store, { platform }),
+                                    // Without the answer the static types stay hidden (FR-019).
+                                    error: (error: HttpErrorResponse) =>
+                                        httpErrorManager.handle(error)
+                                });
 
                             return service.getEnvironments().pipe(take(1));
                         }),
                         catchError((error: unknown) => {
                             patchState(store, {
-                                status: 'error',
+                                status: DotEnvironmentsDialogStatus.ERROR,
                                 errorMessage: serverMessage(error)
                             });
 
@@ -841,7 +840,7 @@ export const DotPublishingEnvironmentsStore = signalStore(
                     .subscribe((listing) => {
                         const environments = toWorkingCopy(listing.environments);
                         patchState(store, {
-                            status: 'ready',
+                            status: DotEnvironmentsDialogStatus.LOADED,
                             environments,
                             saved: environments,
                             canRequestToken: listing.canRequestToken,
@@ -992,8 +991,8 @@ export const DotPublishingEnvironmentsStore = signalStore(
              * @returns what to show
              */
             endpointStatus(environmentId: string, endpointId: string): DotEndpointStatusDisplay {
-                if (store.integrity()[endpointId]?.state === 'checking') {
-                    return { kind: 'checking' };
+                if (store.integrity()[endpointId]?.state === DotIntegrityStateValue.CHECKING) {
+                    return { kind: DotEndpointStatusKind.CHECKING };
                 }
                 const working = store
                     .environments()
@@ -1011,23 +1010,27 @@ export const DotPublishingEnvironmentsStore = signalStore(
                     working.port !== saved.port ||
                     !!working.token
                 ) {
-                    return { kind: 'unsaved' };
+                    return { kind: DotEndpointStatusKind.UNSAVED };
+                }
+                // A static endpoint has no receiver to ask (FR-035).
+                if (!isDotCMSReceiver(working.protocol)) {
+                    return { kind: DotEndpointStatusKind.NONE };
                 }
                 if (store.statusFor() === environmentId) {
-                    return { kind: 'checking' };
+                    return { kind: DotEndpointStatusKind.CHECKING };
                 }
                 const reported = store.statuses()[endpointId];
-                if (reported?.status === 'SUCCESS') {
-                    return { kind: 'success' };
+                if (reported?.status === DotEndpointStatusValue.SUCCESS) {
+                    return { kind: DotEndpointStatusKind.SUCCESS };
                 }
-                if (reported?.status === 'FAILED' && reported.reason) {
-                    return { kind: 'failed', reason: reported.reason };
+                if (reported?.status === DotEndpointStatusValue.FAILED && reported.reason) {
+                    return { kind: DotEndpointStatusKind.FAILED, reason: reported.reason };
                 }
-                if (reported?.status === 'NOT_AVAILABLE') {
-                    return { kind: 'notAvailable' };
+                if (reported?.status === DotEndpointStatusValue.NOT_AVAILABLE) {
+                    return { kind: DotEndpointStatusKind.NOT_AVAILABLE };
                 }
 
-                return { kind: 'none' };
+                return { kind: DotEndpointStatusKind.NONE };
             },
 
             /**
@@ -1071,7 +1074,7 @@ export const DotPublishingEnvironmentsStore = signalStore(
                             if (!success) {
                                 patchState(store, {
                                     banner: {
-                                        kind: 'couldNotStart',
+                                        kind: DotBannerKind.COULD_NOT_START,
                                         environmentId,
                                         endpointName: name,
                                         message
@@ -1080,16 +1083,20 @@ export const DotPublishingEnvironmentsStore = signalStore(
 
                                 return;
                             }
-                            setIntegrity(endpointId, 'checking');
+                            setIntegrity(endpointId, DotIntegrityStateValue.CHECKING);
                             patchState(store, {
-                                banner: { kind: 'checking', environmentId, endpointName: name }
+                                banner: {
+                                    kind: DotBannerKind.CHECKING,
+                                    environmentId,
+                                    endpointName: name
+                                }
                             });
                             follow(environmentId, endpointId);
                         },
                         error: (error: unknown) =>
                             patchState(store, {
                                 banner: {
-                                    kind: 'couldNotStart',
+                                    kind: DotBannerKind.COULD_NOT_START,
                                     environmentId,
                                     endpointName: name,
                                     message: requestMessage(error)
@@ -1107,18 +1114,26 @@ export const DotPublishingEnvironmentsStore = signalStore(
             deletePushHistory(environmentId: string): void {
                 service
                     .deletePushHistory(environmentId)
-                    .pipe(
-                        take(1),
-                        catchError(() => of(false))
-                    )
-                    .subscribe((deleted) =>
-                        patchState(store, {
-                            banner: {
-                                kind: deleted ? 'historyDeleted' : 'historyNotDeleted',
-                                environmentId
-                            }
-                        })
-                    );
+                    .pipe(take(1))
+                    .subscribe({
+                        next: (deleted) =>
+                            patchState(store, {
+                                banner: {
+                                    kind: deleted
+                                        ? DotBannerKind.HISTORY_DELETED
+                                        : DotBannerKind.HISTORY_NOT_DELETED,
+                                    environmentId
+                                }
+                            }),
+                        error: (error: unknown) =>
+                            patchState(store, {
+                                banner: {
+                                    kind: DotBannerKind.HISTORY_NOT_DELETED,
+                                    environmentId,
+                                    message: requestMessage(error)
+                                }
+                            })
+                    });
             },
 
             /**

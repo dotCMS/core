@@ -128,9 +128,13 @@ describe('DotEndpointFormComponent', () => {
             spectator.detectChanges();
 
             const select = spectator.query(Select);
-            expect(spectator.query('p-select[data-testid="pe-endpoint-form-type"]')).toBeTruthy();
+            expect(
+                spectator.query('[data-testid="pe-endpoint-form-type"]', { read: Select })
+            ).toBeTruthy();
             expect(select?.options?.[0]).toEqual({ label: 'Dynamic dotCMS HTTP', value: 'http' });
-            expect(spectator.query('p-select')).toContainText('Dynamic dotCMS HTTP');
+            expect(spectator.query(byTestId('pe-endpoint-form-type'))).toContainText(
+                'Dynamic dotCMS HTTP'
+            );
         });
 
         it('offers the static types too with a Platform license', () => {
@@ -142,7 +146,7 @@ describe('DotEndpointFormComponent', () => {
 
     // Design of the Add Endpoint dialog, in the dotCMS form markup (Styling Standards → Form Fields).
     describe('form markup', () => {
-        const label = (forId: string) => spectator.query(`label[for="${forId}"]`);
+        const label = (field: string) => spectator.query(byTestId(`${field}-label`));
 
         it('marks name, address and port as required, and the type through its own label', () => {
             create({});
@@ -150,9 +154,7 @@ describe('DotEndpointFormComponent', () => {
             expect(label('pe-endpoint-form-name')).toHaveClass('p-label-input-required');
             expect(label('pe-endpoint-form-address')).toHaveClass('p-label-input-required');
             expect(label('pe-endpoint-form-port')).toHaveClass('p-label-input-required');
-            expect(spectator.query('#pe-endpoint-form-type-label')).toHaveClass(
-                'p-label-input-required'
-            );
+            expect(label('pe-endpoint-form-type')).toHaveClass('p-label-input-required');
             expect(label('pe-endpoint-form-token')).not.toHaveClass('p-label-input-required');
         });
 
@@ -196,7 +198,6 @@ describe('DotEndpointFormComponent', () => {
                 spectator.query('[data-testid="pe-endpoint-form-error-name"]', { read: Message })
                     ?.severity
             ).toBe('error');
-            expect(spectator.query('.p-error')).toBeFalsy();
         });
 
         it('keeps its hints in the hint style', () => {

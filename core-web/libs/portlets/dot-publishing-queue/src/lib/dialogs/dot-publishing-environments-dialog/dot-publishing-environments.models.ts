@@ -1,10 +1,20 @@
 import {
+    DotEndpointProtocol,
+    DotEndpointStatus,
     DotEndpointStatusReason,
     DotIntegrityConflicts,
     DotIntegrityType,
     DotPublishingEndpoint,
     DotPublishingEnvironment
 } from '@dotcms/dotcms-models';
+
+import {
+    DotBannerKind,
+    DotEndpointField,
+    DotEndpointStatusKind,
+    DotEnvironmentsDialogStatus,
+    DotIntegrityStateValue
+} from './dot-publishing-environments.constants';
 
 export type { DotEndpointValues, DotEnvironmentValues } from '@dotcms/dotcms-models';
 
@@ -61,7 +71,7 @@ export const TEMP_ID_PREFIX = 'tmp-';
 
 /** Where an integrity check against an endpoint stands in the dialog. */
 export interface DotIntegrityState {
-    state: 'checking' | 'inSync' | 'conflicts';
+    state: DotIntegrityStateValue;
 }
 
 /**
@@ -69,14 +79,20 @@ export interface DotIntegrityState {
  * deleting its push history (FR-031, FR-033). It belongs to that environment.
  */
 export type DotEnvironmentsBanner =
-    | { kind: 'checking' | 'inSync'; environmentId: string; endpointName: string }
     | {
-          kind: 'couldNotStart' | 'checkFailed';
+          kind: typeof DotBannerKind.CHECKING | typeof DotBannerKind.IN_SYNC;
+          environmentId: string;
+          endpointName: string;
+      }
+    | {
+          kind: typeof DotBannerKind.COULD_NOT_START | typeof DotBannerKind.CHECK_FAILED;
           environmentId: string;
           endpointName: string;
           message: string;
       }
-    | { kind: 'historyDeleted' | 'historyNotDeleted'; environmentId: string };
+    | { kind: typeof DotBannerKind.HISTORY_DELETED; environmentId: string }
+    /** `message` is the server's, when the request itself failed. */
+    | { kind: typeof DotBannerKind.HISTORY_NOT_DELETED; environmentId: string; message?: string };
 
 /** The conflicts an integrity check found, shown in the Integrity results dialog (FR-034). */
 export interface DotOpenConflicts {
@@ -91,9 +107,82 @@ export interface DotOpenConflicts {
  * is new or its address, port or key changed since it was saved.
  */
 export type DotEndpointStatusDisplay =
-    | { kind: 'checking' }
-    | { kind: 'success' }
-    | { kind: 'failed'; reason: DotEndpointStatusReason }
-    | { kind: 'none' }
-    | { kind: 'notAvailable' }
-    | { kind: 'unsaved' };
+    | { kind: typeof DotEndpointStatusKind.FAILED; reason: DotEndpointStatusReason }
+    | { kind: Exclude<DotEndpointStatusKind, typeof DotEndpointStatusKind.FAILED> };
+
+/** The state of the Publishing Environments dialog. */
+export interface DotPublishingEnvironmentsState {
+    status: DotEnvironmentsDialogStatus;
+    /** The server's message when the listing could not be loaded. */
+    errorMessage: string | null;
+    /** The working copy: what is saved plus every change not saved yet. */
+    environments: DotWorkingEnvironment[];
+    /** What the server has, as of the last load or save. */
+    saved: DotWorkingEnvironment[];
+    saving: boolean;
+    /** How the last Save went; `null` before the first one. */
+    saveResult: DotSaveResult | null;
+    /** Why each change of the last Save did not save, by environment or endpoint id. */
+    failures: Record<string, DotChangeFailure>;
+    selectedId: string | null;
+    /** Whether the current user may request a token from a receiving server (Get Token). */
+    canRequestToken: boolean;
+    /** Whether the license is Platform, which the static endpoint types need (FR-019). */
+    platform: boolean;
+    /** Integrity checks by endpoint id. */
+    integrity: Record<string, DotIntegrityState>;
+    /** The banner over the selected environment. */
+    banner: DotEnvironmentsBanner | null;
+    /** Conflicts shown in the Integrity results dialog. */
+    conflicts: DotOpenConflicts | null;
+    /** Outcome of the last fix or discard in the Integrity results dialog. */
+    conflictMessage: { kind: 'success' | 'error'; message: string } | null;
+    /** The last status the server reported for each endpoint, by endpoint id. */
+    statuses: Record<string, DotEndpointStatus>;
+    /** The environment whose endpoint status is being asked for, if any. */
+    statusFor: string | null;
+}
+
+/** How a change Save sent turned out: saved, or why not. */
+export interface DotChangeOutcome {
+    change: DotPendingChange;
+    failure: DotChangeFailure | null;
+}
+
+/** The environment form, when open: adding one, or editing the one with this id. */
+export type DotEnvironmentFormState = { mode: 'create' } | { mode: 'edit'; id: string };
+
+/** The endpoint form, when open: adding one to an environment, or editing one of its endpoints. */
+export type DotEndpointFormState =
+    | { mode: 'create'; environmentId: string }
+    | { mode: 'edit'; environmentId: string; id: string };
+
+/** Which actions menu is open: the selected environment's, an endpoint's, or the right-click one. */
+export type DotOpenMenu = 'environment' | 'endpoint' | 'context';
+
+/** A confirmation waiting for an answer. */
+export interface DotConfirmState {
+    messageKey: string;
+    args: string[];
+    acceptKey: string;
+    accept: () => void;
+}
+
+/** The fields the endpoint form edits, and the state of its Get Token sub-form. */
+export interface DotEndpointFormFields {
+    name: string;
+    protocol: DotEndpointProtocol;
+    address: string;
+    port: string;
+    token: string;
+    properties: string;
+    enabled: boolean;
+    /** Fields left empty on the last attempt to save. */
+    missing: DotEndpointField[];
+    getTokenOpen: boolean;
+    login: string;
+    password: string;
+    expirationDays: number;
+    requestingToken: boolean;
+    getTokenError: string | null;
+}

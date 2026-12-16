@@ -7,7 +7,7 @@ import { SkeletonModule } from 'primeng/skeleton';
 import { TableModule } from 'primeng/table';
 
 import { DotMessageService, DotPublishingQueueService } from '@dotcms/data-access';
-import { EndpointDetailView, PublishAuditStatus } from '@dotcms/dotcms-models';
+import { ComponentStatus, EndpointDetailView, PublishAuditStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { DotPublishingPushedByComponent } from '../../components/dot-publishing-pushed-by/dot-publishing-pushed-by.component';
@@ -59,6 +59,13 @@ export interface MetaRow {
 })
 export class DotPublishingQueueBundleDetailsDialogComponent {
     protected readonly store = inject(DotPublishingQueueStore);
+
+    protected readonly $detailLoading = computed(
+        () => this.store.detailStatus() === ComponentStatus.LOADING
+    );
+    protected readonly $detailFailed = computed(
+        () => this.store.detailStatus() === ComponentStatus.ERROR
+    );
 
     readonly #publishingService = inject(DotPublishingQueueService);
     readonly #dotMessageService = inject(DotMessageService);

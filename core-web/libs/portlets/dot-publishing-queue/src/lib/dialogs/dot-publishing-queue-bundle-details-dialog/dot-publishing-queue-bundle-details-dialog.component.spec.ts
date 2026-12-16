@@ -10,6 +10,7 @@ import { signal } from '@angular/core';
 
 import { DotMessageService, DotPublishingQueueService } from '@dotcms/data-access';
 import {
+    ComponentStatus,
     EndpointDetailView,
     PublishAuditStatus,
     PublishingJobDetailView
@@ -68,7 +69,7 @@ describe('DotPublishingQueueBundleDetailsDialogComponent', () => {
     let spectator: Spectator<DotPublishingQueueBundleDetailsDialogComponent>;
 
     const detail = signal<PublishingJobDetailView | null>(null);
-    const detailStatus = signal<'init' | 'loading' | 'loaded' | 'error'>('loading');
+    const detailStatus = signal<ComponentStatus>(ComponentStatus.LOADING);
     const canDownloadBundle = signal<boolean | null>(null);
     const canDownloadManifest = signal<boolean | null>(null);
 
@@ -99,7 +100,7 @@ describe('DotPublishingQueueBundleDetailsDialogComponent', () => {
 
     beforeEach(() => {
         detail.set(null);
-        detailStatus.set('loading');
+        detailStatus.set(ComponentStatus.LOADING);
         canDownloadBundle.set(null);
         canDownloadManifest.set(null);
         spectator = createComponent();
@@ -111,7 +112,7 @@ describe('DotPublishingQueueBundleDetailsDialogComponent', () => {
 
     it('renders metadata + endpoints once loaded', () => {
         detail.set(detailFixture());
-        detailStatus.set('loaded');
+        detailStatus.set(ComponentStatus.LOADED);
         spectator.detectChanges();
         expect(spectator.query(byTestId('pq-detail-meta'))).toBeTruthy();
         expect(spectator.queryAll(byTestId('pq-detail-endpoint-row')).length).toBe(1);
@@ -120,7 +121,7 @@ describe('DotPublishingQueueBundleDetailsDialogComponent', () => {
     describe('download buttons (probe-driven)', () => {
         beforeEach(() => {
             detail.set(detailFixture());
-            detailStatus.set('loaded');
+            detailStatus.set(ComponentStatus.LOADED);
         });
 
         it('hides both buttons while probes are in flight (null)', () => {
@@ -166,14 +167,14 @@ describe('DotPublishingQueueBundleDetailsDialogComponent', () => {
 
     it('shows empty-endpoints message when environments is empty', () => {
         detail.set(detailFixture({ environments: [] }));
-        detailStatus.set('loaded');
+        detailStatus.set(ComponentStatus.LOADED);
         spectator.detectChanges();
         expect(spectator.query(byTestId('pq-detail-endpoints-empty'))).toBeTruthy();
     });
 
     it('does NOT render the assets section (moved to View Contents dialog)', () => {
         detail.set(detailFixture());
-        detailStatus.set('loaded');
+        detailStatus.set(ComponentStatus.LOADED);
         spectator.detectChanges();
         expect(spectator.query(byTestId('pq-detail-assets-shell'))).toBeFalsy();
         expect(spectator.query(byTestId('pq-detail-assets-table'))).toBeFalsy();
@@ -218,7 +219,7 @@ describe('DotPublishingQueueBundleDetailsDialogComponent', () => {
                 ]
             })
         );
-        detailStatus.set('loaded');
+        detailStatus.set(ComponentStatus.LOADED);
         spectator.detectChanges();
 
         // One table for everything (not one-per-env), no subheader rows
@@ -251,7 +252,7 @@ describe('DotPublishingQueueBundleDetailsDialogComponent', () => {
 
         beforeEach(() => {
             detail.set(detailFixture());
-            detailStatus.set('loaded');
+            detailStatus.set(ComponentStatus.LOADED);
             spectator.detectChanges();
         });
 
@@ -297,7 +298,7 @@ describe('DotPublishingQueueBundleDetailsDialogComponent', () => {
                     scheduledPublishDate: '2026-09-15T14:30:00Z'
                 })
             );
-            detailStatus.set('loaded');
+            detailStatus.set(ComponentStatus.LOADED);
             spectator.detectChanges();
 
             const row = spectator.query('[data-key="scheduledFor"]');
@@ -314,7 +315,7 @@ describe('DotPublishingQueueBundleDetailsDialogComponent', () => {
                     scheduledPublishDate: '2026-09-15T14:30:00Z'
                 })
             );
-            detailStatus.set('loaded');
+            detailStatus.set(ComponentStatus.LOADED);
             spectator.detectChanges();
 
             expect(spectator.query('[data-key="scheduledFor"]')).toBeFalsy();
@@ -326,7 +327,7 @@ describe('DotPublishingQueueBundleDetailsDialogComponent', () => {
 
         it('shows who pushed the bundle and that it was sent', () => {
             detail.set(detailFixture({ pushedBy: 'Jane Pusher', direction: 'SENT' }));
-            detailStatus.set('loaded');
+            detailStatus.set(ComponentStatus.LOADED);
             spectator.detectChanges();
 
             expect(pushedBy()).toContainText('Jane Pusher');
@@ -335,7 +336,7 @@ describe('DotPublishingQueueBundleDetailsDialogComponent', () => {
 
         it('shows the server a received bundle came from', () => {
             detail.set(detailFixture({ direction: 'RECEIVED', originHost: 'sender.example.com' }));
-            detailStatus.set('loaded');
+            detailStatus.set(ComponentStatus.LOADED);
             spectator.detectChanges();
 
             expect(pushedBy()).toContainText('Received');
@@ -344,7 +345,7 @@ describe('DotPublishingQueueBundleDetailsDialogComponent', () => {
 
         it('falls back to the creator, and shows no direction when it is unknown', () => {
             detail.set(detailFixture({ createdBy: 'Joe Maker' }));
-            detailStatus.set('loaded');
+            detailStatus.set(ComponentStatus.LOADED);
             spectator.detectChanges();
 
             expect(pushedBy()).toContainText('Joe Maker');
@@ -355,7 +356,7 @@ describe('DotPublishingQueueBundleDetailsDialogComponent', () => {
 
     it('shows error state', () => {
         detail.set(null);
-        detailStatus.set('error');
+        detailStatus.set(ComponentStatus.ERROR);
         spectator.detectChanges();
         expect(spectator.query(byTestId('pq-detail-error'))).toBeTruthy();
     });

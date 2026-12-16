@@ -1,17 +1,12 @@
-import { Component, input } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 
 import { TagModule } from 'primeng/tag';
 
+import { DotMessageService } from '@dotcms/data-access';
 import { PublishingDirection } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
-/** Where a bundle came from, as the publishing list and details report it. */
-export interface DotPublishingOrigin {
-    pushedBy: string | null;
-    createdBy: string | null;
-    direction: PublishingDirection | null;
-    originHost: string | null;
-}
+import { DotPublishingOrigin } from '../../dot-publishing-queue.models';
 
 /**
  * Who pushed a bundle, and whether this server sent or received it (FR-045): a Sent tag with the
@@ -28,4 +23,21 @@ export interface DotPublishingOrigin {
 export class DotPublishingPushedByComponent {
     /** The bundle's origin. */
     readonly $origin = input.required<DotPublishingOrigin>({ alias: 'origin' });
+
+    readonly #messages = inject(DotMessageService);
+
+    /** A received bundle gets the info color; a sent one stays neutral. */
+    protected readonly $tagSeverity = computed(() =>
+        this.$origin().direction === PublishingDirection.RECEIVED ? 'info' : 'secondary'
+    );
+
+    /** "from {host}" for a bundle received from a server, otherwise who pushed or created it. */
+    protected readonly $text = computed(() => {
+        const { direction, originHost, pushedBy, createdBy } = this.$origin();
+        if (direction === PublishingDirection.RECEIVED && originHost) {
+            return this.#messages.get('publishing-queue.pushed-by.from', originHost);
+        }
+
+        return pushedBy || createdBy || '—';
+    });
 }

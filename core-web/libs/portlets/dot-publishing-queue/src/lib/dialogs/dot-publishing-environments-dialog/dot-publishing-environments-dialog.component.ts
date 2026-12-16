@@ -1,13 +1,6 @@
-import {
-    Component,
-    ElementRef,
-    OnInit,
-    computed,
-    effect,
-    inject,
-    signal,
-    viewChild
-} from '@angular/core';
+import { signalMethod } from '@ngrx/signals';
+
+import { Component, ElementRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { MenuItem } from 'primeng/api';
@@ -34,31 +27,34 @@ import { DotMessagePipe } from '@dotcms/ui';
 import { DotEndpointFormComponent } from './components/dot-endpoint-form/dot-endpoint-form.component';
 import { DotEnvironmentFormComponent } from './components/dot-environment-form/dot-environment-form.component';
 import {
+    DotBannerKind,
+    DotEndpointStatusKind,
+    DotEnvironmentsDialogStatus
+} from './dot-publishing-environments.constants';
+import {
     DotChangeFailure,
+    DotConfirmState,
+    DotEndpointFormState,
+    DotEnvironmentFormState,
     DotOpenConflicts,
+    DotOpenMenu,
+    DotSaveResult,
     DotWorkingEndpoint,
     DotWorkingEnvironment
 } from './dot-publishing-environments.models';
 import { DotPublishingEnvironmentsStore } from './store/dot-publishing-environments.store';
 
-/** The environment form, when open: adding one, or editing the one with this id. */
-type DotEnvironmentFormState = { mode: 'create' } | { mode: 'edit'; id: string };
+import { isDotCMSReceiver } from '../../util/endpoint-protocol.util';
 
-/** The endpoint form, when open: adding one to an environment, or editing one of its endpoints. */
-type DotEndpointFormState =
-    | { mode: 'create'; environmentId: string }
-    | { mode: 'edit'; environmentId: string; id: string };
-
-/** Which actions menu is open: the selected environment's, an endpoint's, or the right-click one. */
-type DotOpenMenu = 'environment' | 'endpoint' | 'context';
-
-/** A confirmation waiting for an answer. */
-interface DotConfirmState {
-    messageKey: string;
-    args: string[];
-    acceptKey: string;
-    accept: () => void;
-}
+/** The color of the banner for each thing it reports. */
+const BANNER_SEVERITY: Record<DotBannerKind, 'info' | 'success' | 'error'> = {
+    [DotBannerKind.CHECKING]: 'info',
+    [DotBannerKind.IN_SYNC]: 'success',
+    [DotBannerKind.HISTORY_DELETED]: 'success',
+    [DotBannerKind.COULD_NOT_START]: 'error',
+    [DotBannerKind.CHECK_FAILED]: 'error',
+    [DotBannerKind.HISTORY_NOT_DELETED]: 'error'
+};
 
 /**
  * The Publishing Environments dialog, opened from the Publishing Queue toolbar: environments on the
@@ -99,10 +95,21 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     readonly #dialogRef = inject(DynamicDialogRef, { optional: true });
     readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
     /** The open endpoint form, which may hold a layer of its own (Get Token). */
-    private readonly $endpointFormRef = viewChild(DotEndpointFormComponent);
-    private readonly $environmentMenu = viewChild<Menu>('environmentMenu');
-    private readonly $endpointMenu = viewChild<Menu>('endpointMenu');
-    private readonly $contextMenu = viewChild<ContextMenu>('environmentContextMenu');
+    protected readonly $endpointFormRef = viewChild(DotEndpointFormComponent);
+    protected readonly $environmentMenu = viewChild<Menu>('environmentMenu');
+    protected readonly $endpointMenu = viewChild<Menu>('endpointMenu');
+    protected readonly $contextMenu = viewChild<ContextMenu>('environmentContextMenu');
+
+    protected readonly DialogStatus = DotEnvironmentsDialogStatus;
+    protected readonly BannerKind = DotBannerKind;
+    protected readonly StatusKind = DotEndpointStatusKind;
+
+    /** The color of the banner over the selected environment. */
+    protected readonly $bannerSeverity = computed(() => {
+        const banner = this.store.banner();
+
+        return banner ? BANNER_SEVERITY[banner.kind] : null;
+    });
 
     /** Placeholder rows while the listing loads. */
     protected readonly skeletonRows = [1, 2, 3];
@@ -225,14 +232,15 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
             : null;
     });
 
+    /** A Save in which every change succeeded closes the dialog (FR-027). */
+    readonly #onSaveResult = signalMethod<DotSaveResult | null>((result) => {
+        if (result && result.failed === 0 && result.saved > 0) {
+            this.#dialogRef?.close({ saved: result.saved });
+        }
+    });
+
     constructor() {
-        // A Save in which every change succeeded closes the dialog (FR-027).
-        effect(() => {
-            const result = this.store.saveResult();
-            if (result && result.failed === 0 && result.saved > 0) {
-                this.#dialogRef?.close({ saved: result.saved });
-            }
-        });
+        this.#onSaveResult(this.store.saveResult);
     }
 
     ngOnInit(): void {
@@ -275,9 +283,7 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
      * @returns the address to display
      */
     endpointAddress(endpoint: DotWorkingEndpoint): string {
-        const isDynamic = endpoint.protocol === 'http' || endpoint.protocol === 'https';
-
-        return isDynamic
+        return isDotCMSReceiver(endpoint.protocol)
             ? `${endpoint.protocol}://${endpoint.address}:${endpoint.port}`
             : `${endpoint.protocol}://${endpoint.address}`;
     }
