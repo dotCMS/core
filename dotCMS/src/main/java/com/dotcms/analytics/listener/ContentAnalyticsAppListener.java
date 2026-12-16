@@ -47,6 +47,11 @@ public final class ContentAnalyticsAppListener
 
     private static final String GENERATE_READ_TOKEN = "generateReadToken";
     private static final String TOKEN_REQUEST_KEY = "DOT_ANALYTICS_TOKEN_REQUEST_KEY";
+    /**
+     * Server-only setting, default {@code false}, that lets the Read Token request use plain HTTP to any
+     * host. Meant for local Docker stacks that reach CAEM by service name; never read from app secrets.
+     */
+    private static final String TOKEN_REQUEST_ALLOW_HTTP = "DOT_ANALYTICS_TOKEN_REQUEST_ALLOW_HTTP";
     private static final int EXCHANGE_TIMEOUT_MS = 10_000;
     private static final int TOKEN_RESPONSE_MAX_BYTES = 4_096;
 
@@ -111,12 +116,14 @@ public final class ContentAnalyticsAppListener
 
             final String tenant = Config.getStringProperty(DOT_ANALYTICS_TENANT, "");
             final String baseUrl = Config.getStringProperty(DOT_ANALYTICS_BASE_URL, "");
-            if (StringUtils.isBlank(tenant) || !validKeyUrl(baseUrl)) {
-                notifyError(userId, "Set " + DOT_ANALYTICS_TENANT + " and a valid HTTPS "
+            final boolean allowHttp = Config.getBooleanProperty(TOKEN_REQUEST_ALLOW_HTTP, false);
+            if (StringUtils.isBlank(tenant) || !validKeyUrl(baseUrl, allowHttp)) {
+                notifyError(userId, "Set " + DOT_ANALYTICS_TENANT + " and a valid "
                         + DOT_ANALYTICS_BASE_URL + " before requesting a Read Token.");
                 return;
             }
 
+            warnIfPlainHttpToRemoteHost(baseUrl);
             final String token = exchangeToken(baseUrl, tenant, requestKey);
             if (token == null) {
                 notifyError(userId, "Read Token request failed. Verify the tenant, CAEM URL, and "
@@ -153,8 +160,16 @@ public final class ContentAnalyticsAppListener
                 .isPresent() || StringUtils.isNotBlank(Config.getStringProperty(DOT_ANALYTICS_BEARER_TOKEN, ""));
     }
 
-    /** Allows cleartext only for loopback development. */
-    private static boolean validKeyUrl(final String baseUrl) {
+    /**
+     * Checks that the CAEM base URL is safe to send the request key to. HTTPS is always accepted. Plain
+     * HTTP is accepted for loopback hosts, and for any host when {@code allowHttp} is on. URLs carrying
+     * user info, a query string or a fragment are always rejected.
+     *
+     * @param baseUrl   the configured {@code DOT_ANALYTICS_BASE_URL}
+     * @param allowHttp whether {@code DOT_ANALYTICS_TOKEN_REQUEST_ALLOW_HTTP} is enabled
+     * @return {@code true} if the token request may be sent to this URL
+     */
+    private static boolean validKeyUrl(final String baseUrl, final boolean allowHttp) {
         try {
             final URI uri = URI.create(baseUrl);
             final String host = uri.getHost();
@@ -162,10 +177,35 @@ public final class ContentAnalyticsAppListener
                     || uri.getRawFragment() != null) {
                 return false;
             }
-            return "https".equalsIgnoreCase(uri.getScheme()) || ("http".equalsIgnoreCase(uri.getScheme())
-                    && ("localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host) || "[::1]".equals(host)));
+            return "https".equalsIgnoreCase(uri.getScheme())
+                    || ("http".equalsIgnoreCase(uri.getScheme()) && (allowHttp || isLoopback(host)));
         } catch (final IllegalArgumentException e) {
             return false;
+        }
+    }
+
+    /**
+     * Tells whether a URL host is one of the loopback names that may always use plain HTTP.
+     *
+     * @param host the host part of the base URL, as {@link URI#getHost()} returns it
+     * @return {@code true} for {@code localhost}, {@code 127.0.0.1} and {@code [::1]}
+     */
+    private static boolean isLoopback(final String host) {
+        return "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host) || "[::1]".equals(host);
+    }
+
+    /**
+     * Logs a warning when the request key is about to travel in cleartext to a host other than loopback,
+     * which only happens with {@code DOT_ANALYTICS_TOKEN_REQUEST_ALLOW_HTTP} on. Names the host only:
+     * never the full URL, the request key or the token.
+     *
+     * @param baseUrl the already-validated {@code DOT_ANALYTICS_BASE_URL}
+     */
+    private void warnIfPlainHttpToRemoteHost(final String baseUrl) {
+        final URI uri = URI.create(baseUrl);
+        if ("http".equalsIgnoreCase(uri.getScheme()) && !isLoopback(uri.getHost())) {
+            Logger.warn(this, "Requesting a Read Token over plain HTTP from host '" + uri.getHost()
+                    + "'. Use plain HTTP only for local development.");
         }
     }
 
