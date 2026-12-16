@@ -1280,8 +1280,9 @@ export const LEGACY_LANGUAGE_PARAM = 'com.dotmarketing.htmlpage.language';
  * Turns the legacy language parameter into `language_id`, so the editor holds a single language.
  *
  * While the legacy parameter sat in the editor's params, every load rendered its language,
- * because the server reads it first: declining "Create New Language Version?" reloaded the same
- * untranslated language and asked again, forever (#38902). The id of a system language wins over
+ * because the server reads it first: switching to another language reloaded the legacy one instead
+ * (#38902, where declining the old "create a new language version" prompt asked again, forever).
+ * The id of a system language wins over
  * a `language_id` in the same params, as on the server, since it is what the site's language link
  * asked for. Any other value is dropped and the `language_id` of the params, if any, stays: the
  * server ignores a legacy id that is not a language, but answers the same id as `language_id` with

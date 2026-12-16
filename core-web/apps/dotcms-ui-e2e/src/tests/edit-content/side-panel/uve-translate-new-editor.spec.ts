@@ -8,7 +8,7 @@ import { uniqueSuffix } from '@utils/utils';
 import { SidePanel } from './helpers/side-panel';
 import { createUvePage, removeUvePage, type UvePage, uvePagePath } from './helpers/uve-page';
 
-/** The page-exists check: the UVE asks to create a version in any language it answers false for. */
+/** The page-exists check: the UVE offers to create a version in any language it answers false for. */
 const LANGUAGES_CHECK = /^\/api\/v1\/page\/[^/]+\/languages$/;
 
 /** What else moves the page between languages or versions: page loads, the save, locks. */
@@ -17,8 +17,8 @@ const PAGE_TRAFFIC =
 
 /**
  * Records, in order, the page's language checks with what each answered, the page loads, the save
- * and the main frame's URL changes, so a failure can show which answer opened the "Create New
- * Language Version?" dialog and when. The record is only read after a failure.
+ * and the main frame's URL changes, so a failure can show which answer showed or hid the
+ * missing-language banner and when. The record is only read after a failure.
  *
  * @param page - The page under test
  * @returns The record, filled while the test runs
@@ -118,12 +118,12 @@ test.describe('The UVE translates a page in the editor its type uses', () => {
         // attached: CI's console reporter cuts text attachments at 300 characters.
         let record: string | null = null;
         if (testInfo.status !== testInfo.expectedStatus) {
-            const dialogOpen = await page
-                .getByRole('alertdialog', { name: 'Create New Language Version?' })
+            const bannerShown = await page
+                .getByTestId('missing-language-banner')
                 .isVisible()
                 .catch((error: Error) => `(unreadable: ${error.message})`);
             record = [
-                `Translating into language ${otherLanguage?.id}. "Create New Language Version?" open at the end: ${dialogOpen}`,
+                `Translating into language ${otherLanguage?.id}. Missing-language banner shown at the end: ${bannerShown}`,
                 'Language checks (language id=has a version), page loads, the save and URL changes, oldest first:',
                 ...pageChecks.map((entry) => `  ${entry}`)
             ].join('\n');
@@ -153,13 +153,16 @@ test.describe('The UVE translates a page in the editor its type uses', () => {
         const created = uvePage as UvePage;
         pageChecks = trackPageChecks(page);
 
-        // The page has no version in this language: the UVE asks to create one.
-        await uve.open(uvePagePath(created), otherLanguage.id);
-        const createVersion = page.getByRole('alertdialog', {
-            name: 'Create New Language Version?'
-        });
-        await expect(createVersion).toBeVisible({ timeout: 20000 });
-        await createVersion.getByRole('button', { name: 'Yes' }).click();
+        // Picking a language the page has no version in loads the page in it, through language
+        // fallback, with a banner offering to create that version.
+        await uve.open(uvePagePath(created));
+        await expect(uve.canvas).toBeVisible({ timeout: 20000 });
+        await uve.pickLanguage(otherLanguage.language);
+        await expect(page).toHaveURL(new RegExp(`language_id=${otherLanguage.id}`));
+
+        const banner = page.getByTestId('missing-language-banner');
+        await expect(banner).toBeVisible({ timeout: 20000 });
+        await page.getByTestId('missing-language-banner-create').click();
 
         // The new editor, not the legacy one, offering to copy the page or start from scratch.
         await sidePanel.expectOpen();
@@ -193,6 +196,6 @@ test.describe('The UVE translates a page in the editor its type uses', () => {
             )
             .toBe(created.page.title);
         await expect(page).toHaveURL(new RegExp(`language_id=${otherLanguage.id}`));
-        await expect(createVersion).toBeHidden();
+        await expect(banner).toBeHidden();
     });
 });
