@@ -92,6 +92,12 @@ class ContentAnalyticsTokenExchangeTest {
     private AppSecrets inherited;
     private volatile int keyStatus = 200;
 
+    /**
+     * Starts a local stand-in for CAEM and mocks the dotCMS services the listener uses, so each
+     * test drives one app save as an administrator and inspects the saved secrets, the requests
+     * sent to CAEM and the messages shown to the administrator. Message texts are replaced by
+     * their language key, so a test can tell which message was shown.
+     */
     @BeforeEach
     void startFixture() throws Exception {
         caem = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -147,6 +153,9 @@ class ContentAnalyticsTokenExchangeTest {
         listener = new ContentAnalyticsAppListener(hosts);
     }
 
+    /**
+     * Releases the static mocks and stops the CAEM stand-in, so no test leaks into the next one.
+     */
     @AfterEach
     void stopFixture() {
         if (language != null) {
@@ -202,8 +211,12 @@ class ContentAnalyticsTokenExchangeTest {
         assertTrue(requests.isEmpty());
     }
 
+    /**
+     * When CAEM issues a token and it is saved, the administrator who asked for it gets exactly
+     * one success message, taken from the language file, and the token is not in it.
+     */
     @Test
-    void successfulExchangeIsConfirmedWithoutTheToken() {
+    void testNotify_WhenTokenIsSaved_ShouldConfirmSuccessToTheAdmin() {
         generate(Map.of());
 
         assertEquals(ISSUED_TOKEN, saved.getSecrets().get(BEARER_TOKEN_KEY).getString());
@@ -213,8 +226,13 @@ class ContentAnalyticsTokenExchangeTest {
         verify(notifications, times(1)).pushMessage(any(), anyList());
     }
 
+    /**
+     * When a token is already configured, whether saved on the site, inherited from System Host
+     * or set through DOT_ANALYTICS_BEARER_TOKEN, nothing is requested from CAEM and the
+     * administrator gets the same informational message each time, without the token.
+     */
     @Test
-    void existingTokenIsReportedWhateverItsSource() {
+    void testNotify_WhenTokenAlreadyConfigured_ShouldReportItWithoutRequestingOne() {
         final Map<String, Secret> existing = Map.of(BEARER_TOKEN_KEY, secret(SAVED_TOKEN, Type.STRING));
         generate(existing);
 
@@ -233,8 +251,12 @@ class ContentAnalyticsTokenExchangeTest {
         verify(notifications, times(3)).pushMessage(any(), anyList());
     }
 
+    /**
+     * The success and already-configured messages exist in Language.properties with their
+     * English text, so the administrator never sees a bare key.
+     */
     @Test
-    void outcomeMessagesAreInTheLanguageFile() throws IOException {
+    void testLanguageFile_WhenLoaded_ShouldContainTheOutcomeMessages() throws IOException {
         final Properties messages = new Properties();
         try (final InputStream in = Files.newInputStream(LANGUAGE_FILE)) {
             messages.load(in);
@@ -245,8 +267,12 @@ class ContentAnalyticsTokenExchangeTest {
                 messages.getProperty(EXISTS_KEY));
     }
 
+    /**
+     * Saving the app without clicking Generate Read Token neither requests a token nor shows a
+     * message, whether or not a token is already saved.
+     */
     @Test
-    void ordinarySaveShowsNoMessage() {
+    void testNotify_WhenOrdinarySave_ShouldShowNoMessage() {
         saveAsAdmin(Map.of(BEARER_TOKEN_KEY, secret(SAVED_TOKEN, Type.STRING)));
         saveAsAdmin(Map.of());
 
@@ -264,6 +290,10 @@ class ContentAnalyticsTokenExchangeTest {
                 message.getMessage().toString().contains(KEY_ENV)), anyList());
     }
 
+    /**
+     * When CAEM rejects the request, no token is saved, the administrator gets a single error
+     * message, and the response body, which may echo the request key, is not logged.
+     */
     @Test
     void failedExchangeDoesNotLogTheBody() {
         keyStatus = UNAUTHORIZED;
