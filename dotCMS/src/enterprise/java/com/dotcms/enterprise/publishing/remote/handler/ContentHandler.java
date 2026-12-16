@@ -18,6 +18,8 @@ import com.dotcms.business.WrapInTransaction;
 import com.dotcms.content.elasticsearch.util.ESUtils;
 import com.dotcms.contenttype.exception.NotFoundInDbException;
 import com.dotcms.contenttype.model.field.BinaryField;
+import com.dotcms.contenttype.model.field.CategoryField;
+import com.dotcms.contenttype.model.field.TagField;
 import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.contenttype.transform.field.LegacyFieldTransformer;
@@ -402,32 +404,182 @@ public class ContentHandler implements IHandler {
 		WORKFLOW_FIRED.remove(bundleId);
 	}
 
-	private String versionKeyOf(final String identifier, final long languageId, final String variantId) {
-		return identifier + "_" + languageId + "_" + variantId;
+	/**
+	 * A default action that saves content (the System Workflow's does) leaves the receiver pointing
+	 * at a version of its own. When that version holds the same field values as the bundled one, the
+	 * bundle's working and live inodes are put back, so the receiver mirrors the sender's again and
+	 * the next delivery compares like with like. When an actionlet changed the content (for example
+	 * generated tags or descriptions) the receiver keeps the version the workflow saved, since
+	 * pointing back at the bundled one would drop those changes; that item is then not recognized as
+	 * already delivered, and the action runs again on a redelivery.
+	 *
+	 * @param info    the version info in the bundle
+	 * @param content the receiver's content that was just published
+	 * @return {@code true} if the receiver keeps the version the workflow saved, so later files of
+	 *         the same item must not point it back at the bundled one
+	 * @throws DotDataException     an error occurred when interacting with the database
+	 * @throws DotSecurityException the system user cannot read a version
+	 */
+	private boolean restoreBundledInodes(final ContentletVersionInfo info, final Contentlet content)
+			throws DotDataException, DotSecurityException {
+		final Optional<ContentletVersionInfo> received = this.versionableAPI.getContentletVersionInfo(
+				content.getIdentifier(), content.getLanguageId(), content.getVariantId());
+		if (received.isEmpty() || !InodeUtils.isSet(received.get().getLiveInode())
+				|| received.get().getLiveInode().equals(info.getLiveInode())) {
+			return false;
+		}
+		final User user = APILocator.systemUser();
+		final Contentlet saved = this.contentletAPI.find(received.get().getLiveInode(), user, false);
+		final Contentlet bundled = this.contentletAPI.find(info.getLiveInode(), user, false);
+		// a version that cannot be read is not known to be the same, so the workflow's version stays
+		if (null != saved && null != bundled && this.hasSameFieldValues(saved, bundled)) {
+			this.versionableAPI.saveContentletVersionInfo(info);
+			return false;
+		}
+		Logger.debug(this, () -> "The workflow changed the content " + content.getIdentifier()
+				+ ", so the receiver keeps the version it saved");
+		this.restoreBundledWorkingInode(info);
+		return true;
 	}
 
 	/**
-	 * Tells whether the bundle delivers a version the receiver already took in: both the working and
-	 * the live inode of the bundle exist as stored versions on the receiver, and the receiver holds
-	 * the item live. The receiver's own live inode can differ from the bundle's, because the default
-	 * action of a workflow such as the System Workflow saves a new version when it fires, so the
-	 * inodes cannot be compared with the receiver's current ones.
+	 * Tells whether two versions hold the same value in every field of their content type. Binary
+	 * fields are compared by file name, size and bytes, because each version keeps its own copy;
+	 * tag fields by the names of the tags linked to each version; and category fields by the
+	 * categories each version is filed under. Any other field, including hidden fields and layout
+	 * fields (which hold no value), is compared by its value. Relationships are kept in another table
+	 * and are not compared.
+	 *
+	 * @param a one version
+	 * @param b the other version
+	 * @return {@code true} if no compared field differs
+	 * @throws DotDataException     an error occurred when reading the tags or categories
+	 * @throws DotSecurityException the system user cannot read the categories
+	 */
+	boolean hasSameFieldValues(final Contentlet a, final Contentlet b)
+			throws DotDataException, DotSecurityException {
+		for (final com.dotcms.contenttype.model.field.Field field : a.getContentType().fields()) {
+			final String var = field.variable();
+			final boolean same;
+			if (field instanceof BinaryField) {
+				same = this.hasSameBinary(a, b, var);
+			} else if (field instanceof TagField) {
+				same = this.tagNamesOf(a, var).equals(this.tagNamesOf(b, var));
+			} else if (field instanceof CategoryField) {
+				same = this.categoryIdsOf(a).equals(this.categoryIdsOf(b));
+			} else if (field instanceof com.dotcms.contenttype.model.field.RelationshipField) {
+				continue;
+			} else {
+				final Object valueA = a.getMap().get(var);
+				final Object valueB = b.getMap().get(var);
+				same = null == valueA || null == valueB ? valueA == valueB
+						: String.valueOf(valueA).equals(String.valueOf(valueB));
+			}
+			if (!same) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Points the receiver's working version at the bundle's when the bundle has a draft apart from
+	 * its live version, leaving the live version as it is.
+	 *
+	 * @param info the version info in the bundle
+	 * @throws DotDataException an error occurred when interacting with the database
+	 */
+	private void restoreBundledWorkingInode(final ContentletVersionInfo info) throws DotDataException {
+		if (!InodeUtils.isSet(info.getWorkingInode()) || info.getWorkingInode().equals(info.getLiveInode())) {
+			return;
+		}
+		final Optional<ContentletVersionInfo> received = this.versionableAPI.getContentletVersionInfo(
+				info.getIdentifier(), info.getLang(), info.getVariant());
+		if (received.isPresent() && !info.getWorkingInode().equals(received.get().getWorkingInode())) {
+			received.get().setWorkingInode(info.getWorkingInode());
+			this.versionableAPI.saveContentletVersionInfo(received.get());
+		}
+	}
+
+	private boolean hasSameBinary(final Contentlet a, final Contentlet b, final String var) {
+		final Try<File> readA = Try.of(() -> a.getBinary(var));
+		final Try<File> readB = Try.of(() -> b.getBinary(var));
+		if (readA.isFailure() || readB.isFailure()) {
+			// an unreadable binary is not known to be the same, so the workflow's version is kept
+			return false;
+		}
+		final File fileA = readA.get();
+		final File fileB = readB.get();
+		if (null == fileA || null == fileB) {
+			return fileA == fileB;
+		}
+		if (!fileA.getName().equals(fileB.getName()) || fileA.length() != fileB.length()) {
+			return false;
+		}
+		try {
+			return org.apache.commons.io.FileUtils.contentEquals(fileA, fileB);
+		} catch (final IOException e) {
+			Logger.debug(this, () -> "Could not compare the binaries of " + a.getIdentifier() + ": " + e.getMessage());
+			return false;
+		}
+	}
+
+	private Set<String> categoryIdsOf(final Contentlet content) throws DotDataException, DotSecurityException {
+		return APILocator.getCategoryAPI().getParents(content, APILocator.systemUser(), false).stream()
+				.map(Category::getInode).collect(Collectors.toSet());
+	}
+
+	private Set<String> tagNamesOf(final Contentlet content, final String var) throws DotDataException {
+		return this.tagAPI.getTagsByInodeAndFieldVarName(content.getInode(), var).stream()
+				.map(Tag::getTagName).collect(Collectors.toSet());
+	}
+
+	/**
+	 * Tells whether the bundle brings a live version the receiver does not hold as live yet.
 	 *
 	 * @param info       the version info in the bundle
 	 * @param identifier the receiver's content identifier
 	 * @param languageId the receiver's language of the content
 	 * @param variantId  the content's variant
-	 * @return {@code true} if delivering this version again changes nothing on the receiver
+	 * @return {@code true} if the receiver has to publish the item
+	 * @throws DotDataException an error occurred when interacting with the database
+	 */
+	private boolean isPublishDue(final ContentletVersionInfo info, final String identifier,
+			final long languageId, final String variantId) throws DotDataException {
+		if (!InodeUtils.isSet(info.getLiveInode())) {
+			return false;
+		}
+		final Optional<ContentletVersionInfo> received = this.versionableAPI.getContentletVersionInfo(
+				identifier, languageId, variantId);
+		return received.isEmpty() || !InodeUtils.isSet(received.get().getLiveInode())
+				|| !received.get().getLiveInode().equals(info.getLiveInode());
+	}
+
+	private String versionKeyOf(final String identifier, final long languageId, final String variantId) {
+		return identifier + "_" + languageId + "_" + variantId;
+	}
+
+	/**
+	 * Tells whether the receiver already points at the very versions the bundle delivers: its
+	 * working and live inodes are the bundle's, and it holds the item live. The receiver restores the
+	 * bundle's inodes after every delivery, so this holds when the same state is delivered again,
+	 * and not for a newer draft or a draft that gets published later.
+	 *
+	 * @param info       the version info in the bundle
+	 * @param identifier the receiver's content identifier
+	 * @param languageId the receiver's language of the content
+	 * @param variantId  the content's variant
+	 * @return {@code true} if delivering this state again changes nothing on the receiver
 	 */
 	private boolean isRedelivery(final ContentletVersionInfo info, final String identifier,
-			final long languageId, final String variantId) throws DotDataException {
-		if (!InodeUtils.isSet(info.getLiveInode()) || !InodeUtils.isSet(info.getWorkingInode())
-				|| !this.contentletAPI.isContentlet(info.getWorkingInode())
-				|| !this.contentletAPI.isContentlet(info.getLiveInode())) {
+			final long languageId, final String variantId) {
+		if (!InodeUtils.isSet(info.getLiveInode()) || !InodeUtils.isSet(info.getWorkingInode())) {
 			return false;
 		}
 		return this.versionableAPI.getContentletVersionInfo(identifier, languageId, variantId)
-				.map(v -> InodeUtils.isSet(v.getLiveInode())).orElse(false);
+				.map(v -> info.getLiveInode().equals(v.getLiveInode())
+						&& info.getWorkingInode().equals(v.getWorkingInode()))
+				.orElse(false);
 	}
 
 	/**
@@ -515,9 +667,14 @@ public class ContentHandler implements IHandler {
     	try{
 	        final XStream xstream = XStreamHandler.newXStreamInstance();
 			final Set<Pair<String,Long>> pushedIdsToIgnore = new HashSet<>();
-			// items whose bundled versions the receiver already held before the first pass saved them, so
-			// the second pass can tell a redelivery from a new version (flag on only)
+			// items whose working and live inodes the receiver already pointed at before the first pass
+			// saved the bundled content (saving moves the working pointer), flag on only
 			final Set<String> redeliveries = new HashSet<>();
+			// items whose live version the receiver does not hold yet, decided before any file is saved
+			final Set<String> publishesDue = new HashSet<>();
+			final Set<String> decidedBeforeSaving = new HashSet<>();
+			// items whose receiver version the default workflow changed, and which later files must not undo
+			final Set<String> workflowVersionsKept = new HashSet<>();
             for (final File contentFile : contents) {
                 workingOn=contentFile;
 
@@ -597,9 +754,14 @@ public class ContentHandler implements IHandler {
 					final String contentInode = content.getInode();
 					final long languageId = content.getLanguageId();
 					if(wrapper.getOperation().equals(PushPublisherConfig.Operation.PUBLISH) && !isPushedContentArchived) {
-						if (this.useDefaultWorkflow && this.isRedelivery(wrapper.getInfo(), contentId,
-								languageId, content.getVariantId())) {
-							redeliveries.add(this.versionKeyOf(contentId, languageId, content.getVariantId()));
+						final String itemKey = this.versionKeyOf(contentId, languageId, content.getVariantId());
+						// only the first file of an item is judged: saving it moves the receiver's pointers
+						if (this.useDefaultWorkflow && decidedBeforeSaving.add(itemKey)) {
+							if (this.isRedelivery(wrapper.getInfo(), contentId, languageId, content.getVariantId())) {
+								redeliveries.add(itemKey);
+							} else if (this.isPublishDue(wrapper.getInfo(), contentId, languageId, content.getVariantId())) {
+								publishesDue.add(itemKey);
+							}
 						}
 						// This operation (PUBLISH) publishes/un-publishes a Content that is NOT archived. The un-publishing
 						// is taken care of at the end of this handleContents() method
@@ -761,12 +923,25 @@ public class ContentHandler implements IHandler {
                                 ((!InodeUtils.isSet(local.get().getLiveInode()) && InodeUtils.isSet(info.getLiveInode())) ||
                                         (InodeUtils.isSet(local.get().getLiveInode()) && InodeUtils.isSet(info.getLiveInode())
                                                 && !local.get().getLiveInode().equals(info.getLiveInode())));
-                        // the receiver already took in this very version, working and live, so nothing is
-                        // published and no action fires: the step it holds stays, as after the first delivery
+                        // the receiver already points at this very version, working and live (it restores the
+                        // bundle's inodes after every delivery), so nothing is published and no action fires:
+                        // the step it holds stays, as after the first delivery
                         if (this.useDefaultWorkflow && redeliveries.contains(this.versionKeyOf(
                                 content.getIdentifier(), info.getLang(), info.getVariant()))) {
                             implicitPublish = false;
                             this.markWorkflowFired(content);
+                        }
+                        // the draft file of an item may be saved before its live file, which leaves the receiver
+                        // pointing at the bundle's live inode: the live file still has to publish it
+                        if (this.useDefaultWorkflow && content.getInode().equals(info.getLiveInode())
+                                && publishesDue.remove(this.versionKeyOf(
+                                content.getIdentifier(), info.getLang(), info.getVariant()))) {
+                            implicitPublish = true;
+                        }
+                        // a file that came earlier already ran the workflow and the receiver kept its version
+                        if (this.useDefaultWorkflow && workflowVersionsKept.contains(this.versionKeyOf(
+                                content.getIdentifier(), info.getLang(), info.getVariant()))) {
+                            implicitPublish = false;
                         }
                     }
 
@@ -833,7 +1008,14 @@ public class ContentHandler implements IHandler {
 
 
 					info.setIdentifier(localIdentifier);
-                    APILocator.getVersionableAPI().saveContentletVersionInfo(info);
+                    if (this.useDefaultWorkflow && workflowVersionsKept.contains(this.versionKeyOf(
+                            content.getIdentifier(), info.getLang(), info.getVariant()))) {
+                        // the receiver keeps the live version its workflow saved; only a distinct
+                        // working draft of the bundle is taken from this file
+                        this.restoreBundledWorkingInode(info);
+                    } else {
+                        APILocator.getVersionableAPI().saveContentletVersionInfo(info);
+                    }
 
 	                if(isHost) {
                     	final String hostIdentifier = content.getIdentifier();
@@ -855,11 +1037,29 @@ public class ContentHandler implements IHandler {
 	                // pushing live content requires some cleanup we have on contentletAPI.publish
 	                if(implicitPublish) {
 	                    // with the flag on the received variant is the one to publish; off keeps the previous lookup
+	                    // a newer draft is the working version, but the bundle's live version is the one to publish:
+	                    // the receiver works on the live version while the default action runs
+	                    final String bundledWorking = info.getWorkingInode();
+	                    final boolean draftApartFromLive = this.useDefaultWorkflow && !updateExisting
+	                            && InodeUtils.isSet(info.getLiveInode()) && !info.getLiveInode().equals(bundledWorking);
+	                    if (draftApartFromLive) {
+	                        info.setWorkingInode(info.getLiveInode());
+	                        APILocator.getVersionableAPI().saveContentletVersionInfo(info);
+	                        info.setWorkingInode(bundledWorking);
+	                    }
 	                    content = this.useDefaultWorkflow
 	                            ? contentletAPI.findContentletByIdentifier(content.getIdentifier(), false, content.getLanguageId(), content.getVariantId(), systemUser, false)
 	                            : contentletAPI.findContentletByIdentifier(content.getIdentifier(), false, content.getLanguageId(), systemUser, false);
 						content.setProperty(Contentlet.DISABLE_WORKFLOW, true);
 	                    withDefaultWorkflow(content, SystemAction.PUBLISH, c -> contentletAPI.publish(c, systemUser, false));
+						if (this.useDefaultWorkflow && !updateExisting
+								&& this.restoreBundledInodes(info, content)) {
+							workflowVersionsKept.add(this.versionKeyOf(
+									content.getIdentifier(), info.getLang(), info.getVariant()));
+						}
+						if (draftApartFromLive) {
+							this.restoreBundledWorkingInode(info);
+						}
 						Logger.debug(this, () -> "Content published: " + contentId
 								+ ", inode: " + contentInode + ", language: " + languageId);
 	                }

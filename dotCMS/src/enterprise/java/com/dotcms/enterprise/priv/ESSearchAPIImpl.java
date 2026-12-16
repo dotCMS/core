@@ -70,10 +70,23 @@ public class ESSearchAPIImpl implements ESSeachAPI {
 			+ "$estool.esSearch()/$estool.esRaw() are not affected: they are served by the vendor-neutral "
 			+ "search in this phase.";
 
+	/**
+	 * Runs the JSON query on Elasticsearch and loads the matching contentlets from the database. The
+	 * query is lowercased first, except the Lucene operators and the values of {@code "format"}
+	 * members ({@link StringUtils#lowercaseJsonQueryExceptFormats}).
+	 *
+	 * @param esQuery              the JSON search query
+	 * @param live                 whether to search the live index rather than the working one
+	 * @param user                 the {@link User} running the search, for permissions
+	 * @param respectFrontendRoles whether front-end roles apply to the permission check
+	 * @return the Elasticsearch response, with the contentlets it matched
+	 * @throws DotSecurityException if the user cannot run the search
+	 * @throws DotDataException     if the search fails
+	 */
 	@Override
 	public ESSearchResults esSearch(String esQuery, boolean live, User user, boolean respectFrontendRoles)
 			throws DotSecurityException, DotDataException {
-		esQuery = (esQuery != null) ? StringUtils.lowercaseStringExceptMatchingTokens(esQuery,ESContentFactoryImpl.LUCENE_RESERVED_KEYWORDS_REGEX) : esQuery;
+		esQuery = (esQuery != null) ? StringUtils.lowercaseJsonQueryExceptFormats(esQuery, ESContentFactoryImpl.LUCENE_RESERVED_KEYWORDS_REGEX) : esQuery;
 		StringBuilder rewrittenESQuery = new StringBuilder(esQuery);
 		SearchResponse resp = esSearchRaw(esQuery, live, user, respectFrontendRoles);
 		ESSearchResults contents = new ESSearchResults(resp, new ArrayList());
@@ -113,6 +126,18 @@ public class ESSearchAPIImpl implements ESSeachAPI {
 		return contents;
 	}
 
+	/**
+	 * Runs the JSON query on Elasticsearch and returns its response without loading contentlets.
+	 * The query is lowercased first, as in {@link #esSearch}.
+	 *
+	 * @param esQuery              the JSON search query
+	 * @param live                 whether to search the live index rather than the working one
+	 * @param user                 the {@link User} running the search, for permissions
+	 * @param respectFrontendRoles whether front-end roles apply to the permission check
+	 * @return the Elasticsearch response
+	 * @throws DotSecurityException if the user cannot run the search
+	 * @throws DotDataException     if the search fails
+	 */
 	@Override
 	public SearchResponse esSearchRaw(String esQuery, boolean live, User user, boolean respectFrontendRoles)
 			throws DotSecurityException, DotDataException {
@@ -123,9 +148,9 @@ public class ESSearchAPIImpl implements ESSeachAPI {
 
         // Normalize the query the same way esSearch() does, so the raw path resolves mixed-case
         // field names (e.g. "contentType" -> the physical lower-case index field "contenttype").
-        // Reuses the existing lowercasing helper for parity with esSearch(); idempotent when the
-        // caller already lowercased (esSearch delegates here after lowercasing).
-        esQuery = StringUtils.lowercaseStringExceptMatchingTokens(
+        // Same helper as esSearch(); idempotent when the caller already lowercased (esSearch
+        // delegates here after lowercasing). Date/number "format" values keep their case.
+        esQuery = StringUtils.lowercaseJsonQueryExceptFormats(
                 esQuery, ESContentFactoryImpl.LUCENE_RESERVED_KEYWORDS_REGEX);
 
         JSONObject completeQueryJSON;

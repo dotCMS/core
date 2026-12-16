@@ -199,7 +199,7 @@ On yes, for each file with 2+ Quality findings, read it and write proposals inli
     **Location**: `<file>:L<start>-L<end>`
     **Current**: <code fence with the code as it is today>
     **Proposed**: <code fence with the simplified version>
-    **Why**: One-line rationale tied to a project standard (ANGULAR_STANDARDS / TYPESCRIPT_STANDARDS / STYLING_STANDARDS / FORM_STRUCTURE).
+    **Why**: One-line rationale tied to a project standard (ANGULAR_STANDARDS / TYPESCRIPT_STANDARDS / STYLING_STANDARDS / STATE_MANAGEMENT / FORM_STRUCTURE).
 
 Proposals only, never edits; each keeps behavior the same and cites a specific rule from the standards docs, and a change no rule backs is not proposed. On no, move on.
 
