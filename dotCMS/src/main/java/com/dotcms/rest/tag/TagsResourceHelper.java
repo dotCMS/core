@@ -73,6 +73,11 @@ public class TagsResourceHelper {
         }
     }
 
+    /**
+     * First characters that make a CSV cell open as text, with a leading single quote.
+     */
+    private static final String CSV_TEXT_PREFIXED_CHARS = "=+-@\t\r";
+
     private final TagAPI tagAPI;
     private final HostAPI hostAPI;
     private final FolderAPI folderAPI;
@@ -294,8 +299,8 @@ public class TagsResourceHelper {
                     continue;
                 }
                 
-                tagName = tagName.replaceAll("['\"]", "");
-                siteId = siteId.replaceAll("['\"]", "");
+                tagName = removeQuotes(tagName);
+                siteId = removeQuotes(siteId);
                 
                 // Validate tag name using TagValidationHelper
                 try {
@@ -567,7 +572,7 @@ public class TagsResourceHelper {
             // Write tag data
             for (final Tag tag : tags) {
                 writer.printf("\"%s\",\"%s\"%n",
-                    escapeCsvValue(tag.getTagName()),
+                    toCsvCell(tag.getTagName()),
                     tag.getHostId()
                 );
             }
@@ -641,17 +646,33 @@ public class TagsResourceHelper {
     }
 
     /**
-     * Escapes special characters in CSV values.
+     * Returns the text of one quoted CSV cell for the given value. Each double quote is doubled,
+     * and a value whose first character is one a spreadsheet reads as the start of an operation
+     * ({@code =}, {@code +}, {@code -}, {@code @}, a tab or a carriage return) is prefixed with a
+     * single quote, so the cell opens as text. The import removes that quote again, so an
+     * exported file imports back to the same names.
      *
-     * @param value The value to escape
-     * @return The escaped value
+     * @param value The cell value, may be {@code null}
+     * @return The cell text, or an empty string when the value is {@code null}
      */
-    private String escapeCsvValue(final String value) {
+    static String toCsvCell(final String value) {
         if (value == null) {
             return "";
         }
-        // Escape quotes by doubling them
-        return value.replace("\"", "\"\"");
+        final String quoted = value.replace("\"", "\"\"");
+        return !value.isEmpty() && CSV_TEXT_PREFIXED_CHARS.indexOf(value.charAt(0)) >= 0
+                ? "'" + quoted
+                : quoted;
+    }
+
+    /**
+     * Removes every single and double quote from a value read from an imported CSV line.
+     *
+     * @param value A cell value read from the import file
+     * @return The value without quote characters
+     */
+    static String removeQuotes(final String value) {
+        return value.replaceAll("['\"]", "");
     }
 
 }
