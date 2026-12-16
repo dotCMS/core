@@ -1884,7 +1884,7 @@ export class DotContentDriveShellComponent implements OnDestroy {
             // presses to leave the portlet. Folder navigation still pushes, so Back walks back up the
             // tree as it did before.
             //
-            // The first write never pushes (`#urlWritten`), so the URL the portlet opens with
+            // The first run never pushes (`#urlWritten`), so the URL the portlet opens with
             // replaces rather than stacking on top of the referring page.
             const isOpeningFolderDialog = folderDialogOpen && !this.#folderDialogUrlWasSet;
             //

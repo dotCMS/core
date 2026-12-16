@@ -205,6 +205,14 @@ export class DotContentTypeFilterComponent implements OnInit {
     /** Emits the full selection on every change. */
     readonly selectionChange = output<DotContentTypeFilterSelection>();
 
+    /**
+     * The selected content types the server does not have, once the first list loads (#38089,
+     * FR-008c). Names only, not a selection: by then the host may hold another one (after Back
+     * then Forward, say) that its inputs here do not show yet, so it takes these out of what it
+     * holds itself.
+     */
+    readonly contentTypesMissing = output<string[]>();
+
     protected readonly ALL_CONTENT = ALL_CONTENT;
     protected readonly ITEMS_PER_PAGE = ITEMS_PER_PAGE;
     protected readonly LISTBOX_ITEM_HEIGHT = LISTBOX_ITEM_HEIGHT;
@@ -585,14 +593,21 @@ export class DotContentTypeFilterComponent implements OnInit {
     }
 
     /**
-     * Hands the host its selection without the content types that do not exist. A drop is not a
-     * pick, so it carries only the base types the host chose, not those the kept types imply.
+     * Tells the host which of the content types it asked for the server does not have. Only the
+     * ones still selected here: a host that already dropped them hears nothing.
+     *
+     * @param requested The content types the first list was asked to include.
      */
-    #emitDroppedContentTypes(): void {
-        this.selectionChange.emit({
-            baseTypes: this.$baseTypes() ?? [],
-            contentTypes: this.#hostContentTypes().map((ct) => ct.variable)
-        });
+    #emitMissingContentTypes(requested: string[]): void {
+        const known = new Set(this.#contentTypeCache().map((ct) => ct.variable));
+        const selected = this.$contentTypes() ?? [];
+        const missing = requested.filter(
+            (variable) => !known.has(variable) && selected.includes(variable)
+        );
+
+        if (missing.length) {
+            this.contentTypesMissing.emit(missing);
+        }
     }
 
     #emitSelection(): void {
@@ -662,11 +677,10 @@ export class DotContentTypeFilterComponent implements OnInit {
 
                 // `ensure` returns every host-selected content type that exists. The ones missing
                 // (deleted, or a typo in an old link) would keep filtering the list with nothing in
-                // the chip to clear, so they are dropped from the host's selection. Only after a
-                // successful load: a failed one returns nothing and would drop them all. Checked
-                // against the host's selection now, which may already have dropped them.
-                if (loaded && this.#hostContentTypes().length < this.$contentTypes().length) {
-                    this.#emitDroppedContentTypes();
+                // the chip to clear, so the host is told to drop them. Only after a successful
+                // load: a failed one returns nothing and would drop them all.
+                if (loaded) {
+                    this.#emitMissingContentTypes(variables);
                 }
             });
     }

@@ -97,6 +97,7 @@ describe('DotContentTypeFilterComponent', () => {
     let spectator: Spectator<DotContentTypeFilterComponent>;
     let contentTypeService: SpyObject<DotContentTypeService>;
     let selections: DotContentTypeFilterSelection[];
+    let missingReports: string[][];
 
     /** Last selection handed to the host, or `undefined` if nothing was emitted. */
     const lastSelection = () => selections[selections.length - 1];
@@ -227,6 +228,10 @@ describe('DotContentTypeFilterComponent', () => {
         spectator
             .output<DotContentTypeFilterSelection>('selectionChange')
             .subscribe((selection) => selections.push(selection));
+        missingReports = [];
+        spectator
+            .output<string[]>('contentTypesMissing')
+            .subscribe((missing) => missingReports.push(missing));
 
         // Reset implementations so per-test mockImplementation calls don't leak.
         contentTypeService.getAllContentTypes.mockReset().mockReturnValue(of(BASE_TYPES));
@@ -339,28 +344,22 @@ describe('DotContentTypeFilterComponent', () => {
             spectator.detectChanges();
 
             expect(selections).toEqual([]);
+            expect(missingReports).toEqual([]);
         });
 
-        // Dropping a type is not a pick, so it adds no base type the kept ones imply: the host
-        // would otherwise gain a base type filter nobody chose (#38089).
-        it('should drop the content types the server does not return, and imply no base type', () => {
-            spectator.setInput('selectedContentTypes', ['blog', 'deletedType']);
-            spectator.detectChanges();
-
-            expect(lastSelection()).toEqual({ baseTypes: [], contentTypes: ['blog'] });
-        });
-
-        it('should keep the base types the host selected when it drops a content type', () => {
+        // Only the missing types are reported, not a selection: the host may hold another one by
+        // the time the list loads, as after Back then Forward, and a selection built from what
+        // was asked would put the older one back. Dropping a type is not a pick either, so no
+        // base type the kept ones imply reaches the host (#38089).
+        it('should report the content types the server does not return, and hand over no selection', () => {
             spectator.setInput({
                 selectedBaseTypes: [DotCMSBaseTypesContentTypes.HTMLPAGE],
                 selectedContentTypes: ['blog', 'deletedType']
             });
             spectator.detectChanges();
 
-            expect(lastSelection()).toEqual({
-                baseTypes: [DotCMSBaseTypesContentTypes.HTMLPAGE],
-                contentTypes: ['blog']
-            });
+            expect(missingReports).toEqual([['deletedType']]);
+            expect(selections).toEqual([]);
         });
 
         it('should not emit when the host dropped the missing type before the list loaded', () => {
@@ -380,13 +379,14 @@ describe('DotContentTypeFilterComponent', () => {
             spectator.detectChanges();
 
             expect(selections).toEqual([]);
+            expect(missingReports).toEqual([]);
         });
 
-        it('should clear the selection when none of the content types is found', () => {
+        it('should report the only content type when it is not found', () => {
             spectator.setInput('selectedContentTypes', ['deletedType']);
             spectator.detectChanges();
 
-            expect(lastSelection()).toEqual({ baseTypes: [], contentTypes: [] });
+            expect(missingReports).toEqual([['deletedType']]);
         });
 
         it('should keep the selection when the content types cannot be loaded', () => {
@@ -397,6 +397,7 @@ describe('DotContentTypeFilterComponent', () => {
             spectator.detectChanges();
 
             expect(selections).toEqual([]);
+            expect(missingReports).toEqual([]);
         });
     });
 

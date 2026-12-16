@@ -1781,6 +1781,25 @@ describe('DotContentDriveStore - content types in the address that do not exist'
         expect(search).toHaveBeenCalledWith(expect.objectContaining({ contentTypes: ['News'] }));
     });
 
+    // With the site loaded, Forward right after the older address's check dropped its missing
+    // type applies the newer address: its type is checked and searched for, and the older one is
+    // not put back (#38089, FR-008c).
+    it('should apply the address Forward restores right after an older check drops a type', () => {
+        openWith('contentType:Blog,DoesNotExist');
+
+        restoreAddress('/content-drive?filters=contentType:News');
+        spectator.flushEffects();
+
+        expect(store.filters().contentType).toEqual(['News']);
+        expect(getContentTypeWithPermissions).toHaveBeenCalledWith('News');
+        expect(search).toHaveBeenLastCalledWith(
+            expect.objectContaining({ contentTypes: ['News'] })
+        );
+        expect(search).not.toHaveBeenCalledWith(
+            expect.objectContaining({ contentTypes: ['Blog', 'DoesNotExist'] })
+        );
+    });
+
     // The older check found a type missing that the filter no longer names: there is nothing to
     // drop, so the listing it would reset stays where the user is (FR-008c).
     it('should change nothing when an older check finds missing a type the filter no longer names', () => {

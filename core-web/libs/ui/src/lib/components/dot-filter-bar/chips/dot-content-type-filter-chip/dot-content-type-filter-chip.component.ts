@@ -76,4 +76,24 @@ export class DotContentTypeFilterChipComponent {
             this.#filters.removeFilter('contentType');
         }
     }
+
+    /**
+     * Takes the content types the server does not have out of the stored selection, as it is now
+     * rather than as the selector last saw it: the surface may have moved on (#38089, FR-008c).
+     * The base types stay, since dropping a type picks none.
+     */
+    protected onContentTypesMissing(missing: string[]): void {
+        const selected = this.$contentTypes();
+        const kept = selected.filter((variable) => !missing.includes(variable));
+
+        if (kept.length === selected.length) {
+            return;
+        }
+
+        if (kept.length) {
+            this.#filters.patchFilters({ contentType: kept });
+        } else {
+            this.#filters.removeFilter('contentType');
+        }
+    }
 }
