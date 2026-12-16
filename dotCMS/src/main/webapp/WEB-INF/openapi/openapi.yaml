@@ -8910,6 +8910,37 @@ paths:
       summary: Retrieves base content types
       tags:
       - Content Type
+  /v1/contenttype/basetypes/_available:
+    get:
+      description: "Returns the names of the base types that have at least one non-system\
+        \ content type the current user can read: the same content types the general\
+        \ listing would show for that base type. Base types are in the order `GET\
+        \ /basetypes` lists them, and only those offered on this license. Empty when\
+        \ the user can read no content type."
+      operationId: getAvailableBaseTypes
+      responses:
+        "200":
+          content:
+            application/json:
+              example:
+                entity:
+                - CONTENT
+                - FILEASSET
+                - HTMLPAGE
+                errors: []
+                i18nMessagesMap: {}
+                messages: []
+                permissions: []
+              schema:
+                $ref: "#/components/schemas/ResponseEntityListStringView"
+          description: The base types the user has content types of (possibly empty).
+        "401":
+          description: "Unauthorized: Invalid or missing user authentication."
+        "500":
+          description: "Internal Server Error: The content types could not be read."
+      summary: Lists the base types the user has content types of
+      tags:
+      - Content Type
   /v1/contenttype/id/{idOrVar}:
     delete:
       description: |-
@@ -11149,12 +11180,26 @@ paths:
       - Search Index
   /v1/esindex/cluster:
     get:
+      description: "Returns the cluster name and the stats of the master node (or\
+        \ the first node listed when none is flagged as master): name, master flag,\
+        \ host, transport address, index size and document count. Requires the CMS\
+        \ Administrator role and access to the Maintenance portlet."
       operationId: getClusterStats
       responses:
-        default:
+        "200":
           content:
-            application/json: {}
-          description: default response
+            application/json:
+              schema:
+                type: object
+                description: "ResponseEntityView whose entity holds clusterName, name,\
+                  \ master, host, address, size and count"
+          description: Cluster name and one node's stats
+        "401":
+          description: Unauthorized - not authenticated
+        "403":
+          description: Forbidden - not a CMS Administrator or no access to the Maintenance
+            portlet
+      summary: Get search cluster stats
       tags:
       - Search Index
   /v1/esindex/create/{params}:

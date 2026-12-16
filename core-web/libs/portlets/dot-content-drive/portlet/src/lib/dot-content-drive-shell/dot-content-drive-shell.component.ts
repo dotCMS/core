@@ -7,6 +7,7 @@ import {
     ChangeDetectionStrategy,
     Component,
     computed,
+    DestroyRef,
     effect,
     ElementRef,
     inject,
@@ -15,8 +16,15 @@ import {
     untracked,
     viewChild
 } from '@angular/core';
-import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Params, UrlSerializer, UrlTree } from '@angular/router';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import {
+    ActivatedRoute,
+    NavigationEnd,
+    Params,
+    Router,
+    UrlSerializer,
+    UrlTree
+} from '@angular/router';
 
 import { MessageService, SortEvent, ToastMessageOptions } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
@@ -25,13 +33,15 @@ import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { MessageModule } from 'primeng/message';
 import { Popover, PopoverModule } from 'primeng/popover';
 
-import { catchError, filter, take } from 'rxjs/operators';
+import { catchError, filter, map, take } from 'rxjs/operators';
 
 import {
     AddToBundleService,
     DotContentChange,
     DotContentChangeKind,
     DotContentChangeService,
+    DOT_CONTENT_EDITOR,
+    DotContentEditor,
     DotCurrentUserService,
     DotFolderBulkDeleteRefusalKind,
     DotFolderBulkDuplicateRefusalKind,
@@ -40,7 +50,9 @@ import {
     DotWorkflowsActionsService,
     DotMessageService,
     DotRouterService,
+    DotSiteService,
     DotWorkflowActionsFireService,
+    DotWorkflowService,
     DotHttpErrorManagerService,
     DotPermissionsService
 } from '@dotcms/data-access';
@@ -48,6 +60,7 @@ import {
     ContextMenuData,
     DotBulkUploadForm,
     DotCMSBaseTypesContentTypes,
+    DotCMSContentlet,
     DotCMSContentTypeField,
     DotCMSDataTypes,
     DotCMSFieldTypes,
@@ -106,6 +119,7 @@ import { DotFolderListViewContextMenuComponent } from '../components/dot-folder-
 import {
     ACTION_CENTER_DIALOG_CONTENT_STYLE,
     ACTION_CENTER_DIALOG_CLASS,
+    CONTENT_STATUS,
     CONTENT_TYPE_SELECTOR_DIALOG_CLASS,
     IMPORT_DIALOG_CLASS,
     CONTENT_DRIVE_EDIT_CODE_PARAM,
@@ -119,7 +133,12 @@ import {
     MOVE_TO_FOLDER_WORKFLOW_ACTION_ID,
     UPLOAD_BATCH_OPERATION,
     ROOT_PATH,
-    SYSTEM_HOST
+    SHARED_ASSETS_DISABLED_VALUE,
+    SHARED_ASSETS_FILTER_KEY,
+    STATUS_FILTER_KEY,
+    SYSTEM_FOLDER_ID,
+    SYSTEM_HOST,
+    SYSTEM_HOST_PATH
 } from '../shared/constants';
 import {
     DotContentDriveActionExecutionResult,
@@ -128,6 +147,7 @@ import {
     DotContentDriveOutcomeKind,
     DotContentDriveOutcomeReading,
     DotContentDriveSortOrder,
+    DotContentDriveState,
     DotContentDriveStatus,
     DotContentDriveUploadBaseType,
     DotContentDriveUploadSelection,
@@ -204,6 +224,8 @@ type DotFolderUserAccess = { canEdit: boolean; canEditPermissions: boolean };
     ],
     providers: [
         DotContentDriveStore,
+        // The store loads the workflow schemes the toolbar's workflow filter shows (#38089).
+        DotWorkflowService,
         // Exposes the store to the shared filter chips through a store-agnostic seam, so a chip
         // written once serves this toolbar and the AssetPicker's. Must sit alongside the store, not
         // in `root`: the facade closes over whichever store instance this shell owns.
@@ -253,6 +275,14 @@ export class DotContentDriveShellComponent implements OnDestroy {
 
     readonly #location = inject(Location);
     readonly #urlSerializer = inject(UrlSerializer);
+    /**
+     * The router's last finished navigation. A Back, Forward or typed address makes the router
+     * navigate, and it writes the address it navigated to once it is done, over anything written
+     * meanwhile (see `updateQueryParamsEffect`).
+     */
+    readonly #lastNavigation = toSignal(
+        inject(Router).events.pipe(filter((event) => event instanceof NavigationEnd))
+    );
     readonly #navigationService = inject(DotContentDriveNavigationService);
 
     /**
@@ -278,6 +308,8 @@ export class DotContentDriveShellComponent implements OnDestroy {
     readonly #dotRouterService = inject(DotRouterService);
     readonly #dialogService = inject(DialogService);
     readonly #folderService = inject(DotFolderService);
+    readonly #siteService = inject(DotSiteService);
+    readonly #destroyRef = inject(DestroyRef);
     readonly #permissionsService = inject(DotPermissionsService);
     readonly #httpErrorManager = inject(DotHttpErrorManagerService);
 
@@ -376,7 +408,6 @@ export class DotContentDriveShellComponent implements OnDestroy {
      * both editors, and loads each editor on its first open. It also writes the panel to the URL
      * and closes it on Back, so nothing here reads the panel itself.
      */
-    // eslint-disable-next-line no-unused-private-class-members -- the helper keeps the panel open for as long as the request is set; the field only holds its handle
     readonly #editPanel = injectEditContentPanel(this.$editPanelRequest, this.#editPanelBinding());
 
     /** The file open in the Edit Code panel, from the store. */
@@ -388,7 +419,6 @@ export class DotContentDriveShellComponent implements OnDestroy {
      * service as it opens, so its file is in the URL and browser Back routes its close through the
      * panel's unsaved-changes prompt (#37965, #38303).
      */
-    // eslint-disable-next-line no-unused-private-class-members -- the helper keeps the panel open for as long as the request is set; the field only holds its handle
     readonly #sourceEditorPanel = injectSidePanel(this.$sourceEditorRequest, {
         component: loadDotSourceEditorSidePanel,
         heading: (request) => request.title,
@@ -411,11 +441,32 @@ export class DotContentDriveShellComponent implements OnDestroy {
     #leavingForPageEditor = false;
 
     /**
-     * The folder path the URL was last written with, so a genuine folder navigation can be told apart
-     * from a filter-only write. `undefined` until the first write, which is what keeps the very first
-     * URL from pushing an entry on top of the one the user arrived on.
+     * The editor the open Edit Content panel shows, once the opener knows it. Telling where new
+     * content was saved, and opening a new page in the page editor on its first save, are the new
+     * editor's: the legacy editor names its page itself (#38089, FR-017, FR-020).
+     */
+    #editPanelEditor: DotContentEditor | null = null;
+
+    /**
+     * The folder path the URL showed after the last run, so a genuine folder navigation can be told
+     * apart from a filter-only write. `undefined` is the root, a place like any folder.
      */
     #lastWrittenPath: string | undefined = undefined;
+
+    /**
+     * Whether the URL has been through a run yet. The first one never pushes, so the URL Content
+     * Drive opens with replaces the entry the user arrived on instead of stacking on top of it.
+     */
+    #urlWritten = false;
+
+    /** The site switch the last URL write saw; a new one means the write follows a switch. */
+    #lastWrittenSiteSwitch = 0;
+
+    /**
+     * The missing folder answer the last URL write saw; a new one means the write drops a folder
+     * that does not exist (#38089, FR-008b).
+     */
+    #lastWrittenMissingFolder = 0;
 
     /**
      * The Edit Content panel's handlers, for either editor. A close refreshes the list quietly: a
@@ -440,9 +491,10 @@ export class DotContentDriveShellComponent implements OnDestroy {
 
         return {
             pageEditorRequested: (page) => this.onEditPanelPageEditor(page),
+            editorResolved: (editor) => (this.#editPanelEditor = editor),
             closed: () => this.onEditPanelClosed(),
-            get editor(): 'legacy' | undefined {
-                return forceLegacyEditor() ? 'legacy' : undefined;
+            get editor(): typeof DOT_CONTENT_EDITOR.LEGACY | undefined {
+                return forceLegacyEditor() ? DOT_CONTENT_EDITOR.LEGACY : undefined;
             },
             get url(): DotEditContentUrlOption {
                 return forceLegacyEditor() ? { inPlace: true } : {};
@@ -632,8 +684,8 @@ export class DotContentDriveShellComponent implements OnDestroy {
     readonly $dialogContentStyle = computed(() => {
         const type = this.$activeDialog()?.type;
 
-        // Import and the content type selector share the layout: one scrolling body with its
-        // buttons pinned below.
+        // Import and the content type selector share the layout: one scrolling body (Import pins
+        // its buttons below it).
         return type === DIALOG_TYPE.ACTION_CENTER ||
             type === DIALOG_TYPE.IMPORT ||
             type === DIALOG_TYPE.CONTENT_TYPE_SELECTOR
@@ -709,6 +761,8 @@ export class DotContentDriveShellComponent implements OnDestroy {
         this.#registerShortcuts();
 
         this.#syncDialog(this.#store.dialog);
+        this.#onSiteSwitch(this.#store.siteSwitchCount);
+        this.#reportMissingFolder(this.#store.missingFolder);
         // Each of these reacts to its one signal only; whatever else it reads is a snapshot.
         this.#reportActionExecutionResult(this.#store.actionExecutionResult);
         this.#reportFolderDeleteRefusal(this.#store.folderDeleteRefusal);
@@ -1703,6 +1757,59 @@ export class DotContentDriveShellComponent implements OnDestroy {
     });
 
     /**
+     * Closes what Content Drive has open when the user switches site: they belong to the old
+     * site's content (#38089, FR-007). Each through the way the user would close it, so a panel
+     * with unsaved changes asks first; declining keeps it open while the list moves to the new site.
+     * The count starts at 0 with the store, so the first value is no switch.
+     */
+    readonly #onSiteSwitch = signalMethod<number>((switchCount) => {
+        if (!switchCount) {
+            return;
+        }
+
+        // The store already moved to all of the new site's content; this also clears the tree
+        // highlight with it, so `setPathEffect` cannot put the old site's folder back.
+        this.#store.selectAllSiteContent();
+        this.#editPanel.requestClose();
+        this.#sourceEditorPanel.requestClose();
+        // Every dialog this shell opened through its own `DialogService`: Edit Permissions,
+        // which clears the store dialog from its own close, and the relationship picker of a
+        // field filter.
+        for (const ref of [...(this.#dialogService.dialogComponentRefMap?.keys() ?? [])]) {
+            ref.close();
+        }
+        this.#store.closeDialog();
+        this.#store.resetContextMenu();
+        this.#store.setShowAddToBundle(false);
+        // The upload menu was opened for a folder of the old site: choosing a type now would
+        // upload there. Both close through the paths a user's dismissal takes.
+        this.$uploadSelectorPopover()?.hide();
+        this.onUploadModalVisibleChange(false);
+    });
+
+    /**
+     * Tells the user when the folder Content Drive was showing does not exist on the site, so it
+     * shows all of the site's content instead (#38089, FR-008b).
+     */
+    readonly #reportMissingFolder = signalMethod<DotContentDriveState['missingFolder']>(
+        (missingFolder) => {
+            if (!missingFolder) {
+                return;
+            }
+
+            this.#messageService.add({
+                severity: 'warn',
+                summary: this.#dotMessageService.get('content-drive.folder-not-found.title'),
+                detail: this.#dotMessageService.get(
+                    'content-drive.folder-not-found',
+                    missingFolder.path
+                ),
+                life: WARNING_MESSAGE_LIFE
+            });
+        }
+    );
+
+    /**
      * Writes Content Drive's own params to the URL: the browsing ones (`path`, `filters`,
      * `isTreeExpanded`, `viewType`) and the open folder dialog's. Every other param is left as it
      * is: the open side panel's, which the opener writes through `DotPanelUrlStateService`, and the
@@ -1714,6 +1821,19 @@ export class DotContentDriveShellComponent implements OnDestroy {
         const isTreeExpanded = this.#store.isTreeExpanded();
         const path = this.#store.path();
         const filters = this.#store.filters();
+        // Read so the address is written again once the router has written the one it navigated
+        // to: the store may have corrected it meanwhile, as by dropping a content type already
+        // known not to exist, which the router's write would undo (#38089, FR-008c).
+        this.#lastNavigation();
+        // Read here so the effect runs on every switch, even one that leaves the address as it was.
+        const siteSwitchCount = this.#store.siteSwitchCount();
+        const isSiteSwitch = siteSwitchCount !== this.#lastWrittenSiteSwitch;
+        this.#lastWrittenSiteSwitch = siteSwitchCount;
+        // Dropping a folder that does not exist is a correction, not navigation: it replaces the
+        // address that named it, so Back does not return to it (#38089, FR-008b).
+        const missingFolderCount = this.#store.missingFolder()?.count ?? 0;
+        const isMissingFolder = missingFolderCount !== this.#lastWrittenMissingFolder;
+        this.#lastWrittenMissingFolder = missingFolderCount;
 
         // A `null` value takes the param out.
         const owned: Record<string, string | null> = {};
@@ -1764,16 +1884,22 @@ export class DotContentDriveShellComponent implements OnDestroy {
             // presses to leave the portlet. Folder navigation still pushes, so Back walks back up the
             // tree as it did before.
             //
-            // The first write never pushes: `#lastWrittenPath` is undefined until then, so the URL the
-            // portlet opens with replaces rather than stacking on top of the referring page.
+            // The first run never pushes (`#urlWritten`), so the URL the portlet opens with
+            // replaces rather than stacking on top of the referring page.
             const isOpeningFolderDialog = folderDialogOpen && !this.#folderDialogUrlWasSet;
             //
             // A folder the URL already names is not navigation: Back put it there. The write that
             // follows only corrects `viewType`, which Back leaves as the user last picked it
             // (#37930); pushing it would cut off Forward.
             const urlPath = current.queryParams['path'] ?? null;
+            //
+            // A site switch is not folder navigation either: it replaces the entry, so Back leaves
+            // the portlet instead of returning to the old site's address with the new site
+            // selected (#38089, FR-008a).
             const isFolderNavigation =
-                this.#lastWrittenPath !== undefined &&
+                !isSiteSwitch &&
+                !isMissingFolder &&
+                this.#urlWritten &&
                 path !== this.#lastWrittenPath &&
                 (path || null) !== urlPath;
 
@@ -1782,8 +1908,11 @@ export class DotContentDriveShellComponent implements OnDestroy {
             } else {
                 this.#location.replaceState(newUrl);
             }
-            this.#lastWrittenPath = path;
         }
+        // Recorded on every run, written or not: the address shows this path either way, as after
+        // Back, or when Content Drive opens at an address that already says what it shows.
+        this.#lastWrittenPath = path;
+        this.#urlWritten = true;
         this.#folderDialogUrlWasSet = folderDialogOpen;
     });
 
@@ -2197,27 +2326,151 @@ export class DotContentDriveShellComponent implements OnDestroy {
             this.#store.updateItemLock(change.contentlet);
 
             // Under a Locked status filter the lock decides which rows belong in the list.
-            if (this.#store.filters()?.status?.includes('LOCKED')) {
+            if (this.#store.getFilterValue(STATUS_FILTER_KEY)?.includes(CONTENT_STATUS.LOCKED)) {
                 this.#store.reloadContentDrive({ quiet: true });
             }
 
             return;
         }
 
+        const createdInNewEditor =
+            change.kind === DotContentChangeKind.CREATED &&
+            change.depth === 0 &&
+            this.#editPanelEditor === DOT_CONTENT_EDITOR.NEW;
+
+        // A new page is built in the page editor, which the legacy editor opens on its own first
+        // save; the new editor leaves it to the surface (#38089, FR-020).
+        if (
+            createdInNewEditor &&
+            change.contentlet.baseType === DotCMSBaseTypesContentTypes.HTMLPAGE
+        ) {
+            // On the site it was saved to, which need not be the one being browsed.
+            const { urlMap, url, languageId, host } = change.contentlet;
+            this.onEditPanelPageEditor({ url: urlMap || url, languageId, hostId: host });
+
+            return;
+        }
+
+        if (createdInNewEditor) {
+            this.#tellWhereNewContentWent(change.contentlet);
+        }
+
         this.#store.reloadContentDrive({ quiet: true });
     }
 
     /**
-     * The first save of a new page in the legacy editor: close the panel and open the page in the
+     * Tells the user where new content went when it was saved outside what Content Drive shows: a
+     * type that picks its own site and folder files the item there, not in the folder being browsed
+     * (#38089, FR-017 to FR-019). Decided by location only, never by the filters. The site and
+     * folder are the saved item's own; a site's root reads as the root, and a folder that cannot
+     * be looked up leaves the site alone in the message.
+     *
+     * @param contentlet The content as its first save returned it.
+     */
+    #tellWhereNewContentWent(contentlet: DotCMSContentlet) {
+        const path = this.#store.path();
+        const siteId = this.#store.currentSite()?.identifier;
+        const { host, hostName, folder } = contentlet;
+        const onSystemHost = host === SYSTEM_HOST.identifier;
+        const listsSystemHost =
+            this.#store.getFilterValue(SHARED_ASSETS_FILTER_KEY) !== SHARED_ASSETS_DISABLED_VALUE;
+
+        // All site content lists the whole site, and System Host content with Include System Host
+        // on; System Host lists System Host content. Neither needs the folder to decide.
+        const inViewWherever = !path
+            ? host === siteId || (onSystemHost && listsSystemHost)
+            : path === SYSTEM_HOST_PATH && onSystemHost;
+
+        if (inViewWherever) {
+            return;
+        }
+
+        // The site's name, from its id: a type may declare its own `hostName` field, and the item's
+        // `hostName` is then that field's value. The item's own value is only the fallback.
+        const siteName$: Observable<string> =
+            host === siteId
+                ? of(this.#store.currentSite()?.hostname ?? hostName)
+                : this.#siteService.getSiteById(host).pipe(
+                      map((site) => site?.hostname || hostName),
+                      catchError(() => of(hostName))
+                  );
+
+        const folderPath$: Observable<string | null> =
+            folder === SYSTEM_FOLDER_ID
+                ? of(ROOT_PATH)
+                : this.#folderService.getFolderById(folder).pipe(
+                      map(({ path: folderPath }) => folderPath),
+                      catchError(() => of(null))
+                  );
+
+        forkJoin([folderPath$.pipe(take(1)), siteName$.pipe(take(1))])
+            .pipe(takeUntilDestroyed(this.#destroyRef))
+            .subscribe(([folderPath, siteName]) => {
+                // A folder or the site's root lists what is saved in it, on the browsed site.
+                const inBrowsedFolder =
+                    !!path &&
+                    path !== SYSTEM_HOST_PATH &&
+                    host === siteId &&
+                    folderPath !== null &&
+                    normalizeFolderRef(folderPath) === normalizeFolderRef(path);
+
+                if (inBrowsedFolder) {
+                    return;
+                }
+
+                this.#messageService.add({
+                    severity: 'info',
+                    summary: this.#dotMessageService.get('content-drive.saved-location.summary'),
+                    detail: this.#savedLocationDetail(siteName, folderPath),
+                    life: WARNING_MESSAGE_LIFE
+                });
+            });
+    }
+
+    /**
+     * Where new content was saved, as the message words it: the site and folder, the site's root,
+     * or the site alone when the folder could not be looked up.
+     *
+     * @param hostName The site's name.
+     * @param folderPath The folder's path, `/` for the site's root, `null` when unknown.
+     */
+    #savedLocationDetail(hostName: string, folderPath: string | null): string {
+        if (folderPath === null) {
+            return this.#dotMessageService.get(
+                'content-drive.saved-location.detail-site',
+                hostName
+            );
+        }
+
+        if (folderPath === ROOT_PATH) {
+            return this.#dotMessageService.get(
+                'content-drive.saved-location.detail-root',
+                hostName
+            );
+        }
+
+        return this.#dotMessageService.get(
+            'content-drive.saved-location.detail',
+            hostName,
+            folderPath
+        );
+    }
+
+    /**
+     * The first save of a new page, from either editor: close the panel and open the page in the
      * page editor in the language the editor named, as Content Search does (#37759, FR-008). The
      * list is not refreshed, here or on the close the editor sends next: the route leaves it.
      *
-     * @param request The page to open and its language.
+     * @param request The page to open, its language, and the site it is on when known.
      */
-    protected onEditPanelPageEditor({ url, languageId }: DotPageEditorRequest) {
+    protected onEditPanelPageEditor({ url, languageId, hostId }: DotPageEditorRequest) {
         this.#leavingForPageEditor = true;
         this.#navigationService.closeEditPanel();
-        this.#dotRouterService.goToEditPage({ url, language_id: languageId });
+        this.#dotRouterService.goToEditPage({
+            url,
+            language_id: languageId,
+            ...(hostId ? { host_id: hostId } : {})
+        });
     }
 
     /**

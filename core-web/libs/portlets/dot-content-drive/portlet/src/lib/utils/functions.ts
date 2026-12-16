@@ -26,8 +26,10 @@ import {
     FOLDER_NAME_FILTER_MIN_LENGTH,
     FOLDER_TREE_HIERARCHY_PAGE_SIZE,
     FOLDER_TREE_PAGE_SIZE,
+    MAP_NUMBERS_TO_BASE_TYPES,
     ROOT_PATH,
     SEARCH_SCOPE_FILTER_KEY,
+    SHARED_ASSETS_DISABLED_VALUE,
     SHARED_ASSETS_ENABLED_VALUE,
     SHARED_ASSETS_FILTER_KEY,
     SYSTEM_HOST,
@@ -134,8 +136,12 @@ export const decodeByFilterKey: Record<
     keyof DotKnownContentDriveFilters,
     DotContentDriveDecodeFunction
 > = {
-    // Should always return an array
-    baseType: multiSelector,
+    // Should always return an array. Only the base types Content Drive knows (#38089, FR-008c):
+    // an unknown number would reach the request and match nothing.
+    baseType: (value) =>
+        multiSelector(value).filter((baseType) =>
+            Object.hasOwn(MAP_NUMBERS_TO_BASE_TYPES, baseType)
+        ),
     // Should always return an array
     contentType: multiSelector,
     title: singleSelector,
@@ -154,7 +160,12 @@ export const decodeByFilterKey: Record<
     // filter", which is how the other filters already behave — an unknown contentType id is
     // dropped server-side rather than failing the request.
     status: (value) => multiSelector(value).filter(isContentStatus),
-    sharedAssets: singleSelector,
+    // Only the toggle's two values (#38089, FR-008c); anything else is dropped, and the default
+    // seeds back in.
+    sharedAssets: (value) =>
+        value === SHARED_ASSETS_ENABLED_VALUE || value === SHARED_ASSETS_DISABLED_VALUE
+            ? value
+            : '',
     // MUST be listed explicitly, for the same reason `status` is: an unrecognized value has to be
     // dropped here rather than passed on. The endpoint rejects an unknown search scope with a 400
     // — it will not silently widen or narrow the results — and that 400 would surface as a stopped

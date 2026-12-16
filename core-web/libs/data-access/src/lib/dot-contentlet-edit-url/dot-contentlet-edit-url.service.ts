@@ -14,7 +14,12 @@ import {
 import { DotContentTypeService } from '../dot-content-type/dot-content-type.service';
 
 /** The two content editors: the new Angular editor, or the legacy (JSP) one. */
-export type DotContentEditor = 'new' | 'legacy';
+export const DOT_CONTENT_EDITOR = {
+    NEW: 'new',
+    LEGACY: 'legacy'
+} as const;
+
+export type DotContentEditor = (typeof DOT_CONTENT_EDITOR)[keyof typeof DOT_CONTENT_EDITOR];
 
 /** Which editor a content type uses, and the content type the decision was read from. */
 export interface DotContentEditorChoice {

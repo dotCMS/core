@@ -14,7 +14,13 @@ import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { isSignal, Signal, signal, WritableSignal } from '@angular/core';
 import { By } from '@angular/platform-browser';
-import { ActivatedRoute, DefaultUrlSerializer } from '@angular/router';
+import {
+    ActivatedRoute,
+    DefaultUrlSerializer,
+    Event as RouterEvent,
+    NavigationEnd,
+    Router
+} from '@angular/router';
 
 import { MessageService } from 'primeng/api';
 import { Dialog } from 'primeng/dialog';
@@ -24,9 +30,11 @@ import { ZIndexUtils } from 'primeng/utils';
 
 import {
     AddToBundleService,
+    DOT_CONTENT_EDITOR,
     DotAlertConfirmService,
     DotContentChangeKind,
     DotContentChangeService,
+    DotContentEditor,
     DotContentSearchService,
     DotContentTypeService,
     DotCurrentUserService,
@@ -43,10 +51,12 @@ import {
     DotWorkflowActionsFireService,
     DotWorkflowEventHandlerService,
     DotWorkflowsActionsService,
-    PushPublishService
+    PushPublishService,
+    DotWorkflowService
 } from '@dotcms/data-access';
 import { LoggerService, StringUtils } from '@dotcms/dotcms-js';
 import {
+    DotCMSBaseTypesContentTypes,
     DotCMSContentlet,
     DotCMSContentTypeField,
     DotContentDriveFolder,
@@ -55,6 +65,7 @@ import {
     PERMISSIONS_TYPE
 } from '@dotcms/dotcms-models';
 import {
+    DOT_EDIT_CONTENT_MODE,
     DotEditContentOpenerService,
     DotEditContentOpenOptions,
     DotEditContentRequest,
@@ -92,6 +103,7 @@ import {
     DIALOG_TYPE,
     ERROR_MESSAGE_LIFE,
     SYSTEM_HOST,
+    SYSTEM_FOLDER_ID,
     SYSTEM_HOST_PATH,
     MOVE_TO_FOLDER_WORKFLOW_ACTION_ID
 } from '../shared/constants';
@@ -107,6 +119,7 @@ import {
     DotContentDriveActionExecution,
     DotContentDriveActionExecutionResult,
     DotContentDriveDialogDrillDown,
+    DotContentDriveFilters,
     DotContentDriveSortOrder,
     DotContentDriveStatus
 } from '../shared/models';
@@ -140,6 +153,8 @@ const editPanelRequestSignal: WritableSignal<DotEditContentRequest | null> = sig
  * does. Reset per test.
  */
 let currentUrl = '';
+/** The router's events, which the shell follows to write its address after a navigation. */
+const routerEvents = new Subject<RouterEvent>();
 /** The panel params, which the opener and `DotPanelUrlStateService` own, never the shell (#38303). */
 const PANEL_PARAM_KEYS = ['editContent', 'editContentLang', 'createContent', 'editCode'];
 // Backs the mock's `$forceLegacyEditor`: "switch to the old editor" forces the legacy editor, and the
@@ -157,6 +172,13 @@ const permissionsDialogRef = {
     close: vi.fn(() => permissionsDialogClose$.next(undefined))
 };
 const dialogServiceOpen = vi.fn(() => permissionsDialogRef);
+/** The dialogs open through the shell's `DialogService`, as PrimeNG keeps them. */
+const dialogRefMap = new Map<unknown, unknown>();
+
+// Backs the mock's `siteSwitchCount`: the store bumps it when the user switches site (#38089).
+const siteSwitchCountSignal: WritableSignal<number> = signal(0);
+// Backs the mock's `missingFolder`: the folder the server said does not exist (#38089, FR-008b).
+const missingFolderSignal: WritableSignal<{ path: string; count: number } | null> = signal(null);
 
 // Backs the mock's `sourceEditor`: the file the Edit Code panel shows.
 const sourceEditorSignal: WritableSignal<DotSourceEditorRequest | null> = signal(null);
@@ -289,7 +311,7 @@ describe('DotContentDriveShellComponent', () => {
     let messageService: SpyObject<MessageService>;
     let uploadService: SpyObject<DotUploadFileService>;
     let navigationService: SpyObject<DotContentDriveNavigationService>;
-    let filtersSignal: ReturnType<typeof signal>;
+    let filtersSignal: WritableSignal<DotContentDriveFilters>;
     let statusSignal: ReturnType<typeof signal<DotContentDriveStatus>>;
     // Reactive so the shell's syncDialogEffect reacts (mirrors the real SignalStore signal).
     let dialogSignal: WritableSignal<DotContentDriveDialog | undefined>;
@@ -315,16 +337,25 @@ describe('DotContentDriveShellComponent', () => {
         providers: [
             GlobalStore,
             mockProvider(DotSiteService, {
-                getCurrentSite: vi.fn().mockReturnValue(of(MOCK_SITES[0]))
+                getCurrentSite: vi.fn().mockReturnValue(of(MOCK_SITES[0])),
+                // Names the site new content was saved to (#38089, FR-018).
+                getSiteById: vi.fn((siteId: string) =>
+                    of(MOCK_SITES.find((site) => site.identifier === siteId) ?? MOCK_SITES[0])
+                )
             }),
             mockProvider(DotContentSearchService, {
                 get: vi.fn().mockReturnValue(of(MOCK_SEARCH_RESPONSE))
             }),
             mockProvider(ActivatedRoute, MOCK_ROUTE),
+            mockProvider(Router, { events: routerEvents }),
             mockProvider(DotSystemConfigService, DOT_SYSTEM_CONFIG_SERVICE_MOCK),
             // The folder context menu confirms folder deletes through this.
             mockProvider(DotAlertConfirmService, { confirm: vi.fn() }),
             mockProvider(DotContentTypeService, {
+                // The toolbar asks which base types the New menu offers as soon as it opens.
+                getAvailableBaseTypes: vi
+                    .fn()
+                    .mockReturnValue(of(['CONTENT', 'WIDGET', 'HTMLPAGE'])),
                 getAllContentTypes: vi.fn().mockReturnValue(of(MOCK_BASE_TYPES)),
                 getContentTypes: vi.fn().mockImplementation(() => of([]))
             }),
@@ -332,7 +363,8 @@ describe('DotContentDriveShellComponent', () => {
                 get: vi.fn().mockReturnValue(of())
             }),
             mockProvider(DotFolderService, {
-                getFolders: vi.fn().mockReturnValue(of([]))
+                getFolders: vi.fn().mockReturnValue(of([])),
+                getFolderById: vi.fn().mockReturnValue(of({ path: '/news/' }))
             }),
             mockProvider(DotUploadFileService, {
                 uploadFileByBaseType: vi.fn().mockReturnValue(of({})),
@@ -385,8 +417,13 @@ describe('DotContentDriveShellComponent', () => {
             { provide: DotEditContentOpenerService, useFactory: () => opener }
         ],
         componentProviders: [
+            // The shell provides it for the store, which loads the workflow filter's schemes.
+            mockProvider(DotWorkflowService, { getSteps: vi.fn(() => of([])) }),
             DotContentDriveStore,
-            mockProvider(DialogService, { open: dialogServiceOpen }),
+            mockProvider(DialogService, {
+                open: dialogServiceOpen,
+                dialogComponentRefMap: dialogRefMap
+            }),
             provideContentDriveFilterFacade(),
             // The toolbar renders for real here, "More" overflow included, so its own seam has to
             // be provided the same way the shell provides it in production.
@@ -435,6 +472,9 @@ describe('DotContentDriveShellComponent', () => {
         permissionsDialogClose$ = new Subject<unknown>();
         dialogServiceOpen.mockClear();
         permissionsDialogRef.close.mockClear();
+        dialogRefMap.clear();
+        siteSwitchCountSignal.set(0);
+        missingFolderSignal.set(null);
 
         const currentSiteMock = vi.fn().mockReturnValue(MOCK_SITES[0]);
         const systemHostSelectedMock = vi.fn().mockReturnValue(false);
@@ -465,7 +505,7 @@ describe('DotContentDriveShellComponent', () => {
                     // Tree collapsed at start to render the toggle button on toolbar
                     isTreeExpanded: vi.fn().mockReturnValue(false),
                     removeFilter: vi.fn(),
-                    getFilterValue: vi.fn(),
+                    getFilterValue: vi.fn((key: string) => filtersSignal()[key]),
                     $request: vi.fn(),
                     items: vi.fn().mockReturnValue(MOCK_ITEMS),
                     pagination: vi.fn().mockReturnValue(DEFAULT_PAGINATION),
@@ -558,7 +598,12 @@ describe('DotContentDriveShellComponent', () => {
                     addUserSearchableField: vi.fn(),
                     clearUserSearchableFilters: vi.fn(),
                     viewType: viewTypeSignal,
-                    setViewType: vi.fn()
+                    setViewType: vi.fn(),
+                    siteSwitchCount: siteSwitchCountSignal,
+                    missingFolder: missingFolderSignal,
+                    contentTypeChecks: signal({}),
+                    workflowSchemes: signal([]),
+                    workflowSchemesStatus: signal('loaded')
                 }),
                 // Keeps the URL the last write left, as the browser does, so a write that keeps
                 // params the shell does not own can be told from one that drops them.
@@ -571,6 +616,10 @@ describe('DotContentDriveShellComponent', () => {
                     subscribe: vi.fn().mockReturnValue({ unsubscribe: vi.fn() })
                 }),
                 mockProvider(DotContentTypeService, {
+                    // The toolbar asks which base types the New menu offers as soon as it opens.
+                    getAvailableBaseTypes: vi
+                        .fn()
+                        .mockReturnValue(of(['CONTENT', 'WIDGET', 'HTMLPAGE'])),
                     getAllContentTypes: vi.fn().mockReturnValue(of(MOCK_BASE_TYPES)),
                     getContentTypes: vi.fn().mockReturnValue(of(MOCK_BASE_TYPES)),
                     // The Import dialog's content type picker loads its first page on open.
@@ -989,6 +1038,104 @@ describe('DotContentDriveShellComponent', () => {
             );
         });
 
+        // The root has no path, which is also how the address reads before the first write. It is
+        // a place all the same, so Back from a first-level folder returns to it (#38089).
+        describe('from the root', () => {
+            /** Writes the address at the root, as Content Drive does when it opens. */
+            const openAtRoot = () => {
+                store.isTreeExpanded.mockReturnValue(false);
+                store.path.mockReturnValue(undefined);
+                filtersSignal.set({ sharedAssets: 'true' });
+                spectator.detectChanges();
+                spectator.detectChanges();
+            };
+
+            /** Opens a first-level folder, after clearing the writes made so far. */
+            const openBlogFolder = () => {
+                (location.go as Mock).mockClear();
+                (location.replaceState as Mock).mockClear();
+                store.path.mockReturnValue('/blog/');
+                filtersSignal.set({ sharedAssets: 'true' });
+                spectator.detectChanges();
+                spectator.detectChanges();
+            };
+
+            it('replaces the address Content Drive opens with', () => {
+                openAtRoot();
+
+                expect(location.go).not.toHaveBeenCalled();
+                expect(location.replaceState).toHaveBeenCalled();
+            });
+
+            it('pushes a history entry when the user opens a first-level folder', () => {
+                openAtRoot();
+
+                openBlogFolder();
+
+                expect(urlWrites(location)).toEqual([
+                    { url: expect.stringContaining('path=%2Fblog%2F'), push: true }
+                ]);
+            });
+
+            it('pushes a history entry when the user opens a first-level folder on System Host', () => {
+                store.currentSite.mockReturnValue(SYSTEM_HOST);
+                openAtRoot();
+
+                openBlogFolder();
+
+                expect(urlWrites(location)).toEqual([
+                    { url: expect.stringContaining('path=%2Fblog%2F'), push: true }
+                ]);
+            });
+
+            // Back to the root leaves the address as Content Drive would write it, so nothing is
+            // written; the root is still where the user is when they open the folder again.
+            it('pushes a history entry when the user opens the folder again after Back', () => {
+                openAtRoot();
+                const rootUrl = currentUrl;
+                openBlogFolder();
+
+                currentUrl = rootUrl;
+                store.path.mockReturnValue(undefined);
+                filtersSignal.set({ sharedAssets: 'true' });
+                spectator.detectChanges();
+                spectator.detectChanges();
+                openBlogFolder();
+
+                expect(urlWrites(location)).toEqual([
+                    { url: expect.stringContaining('path=%2Fblog%2F'), push: true }
+                ]);
+            });
+
+            // A copied link or Forward can open Content Drive at an address that already says what
+            // it shows, so there is nothing to write when it opens.
+            it('pushes a history entry when the user opens a folder from an address already written', () => {
+                currentUrl =
+                    '/content-drive?isTreeExpanded=false&viewType=list&filters=sharedAssets:true';
+                openAtRoot();
+                expect(urlWrites(location), 'the address needed no write').toEqual([]);
+
+                openBlogFolder();
+
+                expect(urlWrites(location)).toEqual([
+                    { url: expect.stringContaining('path=%2Fblog%2F'), push: true }
+                ]);
+            });
+
+            it('replaces the address when a filter changes at the root', () => {
+                openAtRoot();
+                (location.go as Mock).mockClear();
+                (location.replaceState as Mock).mockClear();
+
+                filtersSignal.set({ sharedAssets: 'true', contentType: ['Blog'] });
+                spectator.detectChanges();
+                spectator.detectChanges();
+
+                expect(location.go).not.toHaveBeenCalled();
+                expect(location.replaceState).toHaveBeenCalled();
+            });
+        });
+
         it('does not push a history entry when the default filters are seeded', () => {
             // The seed is not a user action, and it lands twice on a cold load: once for the
             // sharedAssets default and again when the default language resolves. Pushing either would
@@ -1009,6 +1156,27 @@ describe('DotContentDriveShellComponent', () => {
 
             expect(location.go).not.toHaveBeenCalled();
             expect(location.replaceState).toHaveBeenCalled();
+        });
+
+        // A Back, Forward or typed address makes the router navigate, and it writes the address it
+        // navigated to after the store corrected it, as by dropping a content type already known
+        // not to exist (#38089, FR-008c). The shell writes its own again.
+        it('writes the corrected filters again after the router navigates to the typed address', () => {
+            store.isTreeExpanded.mockReturnValue(false);
+            store.path.mockReturnValue('/');
+            filtersSignal.set({ contentType: ['Blog'] });
+            spectator.detectChanges();
+            spectator.detectChanges();
+            (location.go as Mock).mockClear();
+            (location.replaceState as Mock).mockClear();
+
+            const typed = '/content-drive?filters=contentType:Blog,NoSuchType&isTreeExpanded=false';
+            currentUrl = typed;
+            routerEvents.next(new NavigationEnd(1, typed, typed));
+            spectator.detectChanges();
+            spectator.detectChanges();
+
+            expect(lastWrittenParams(location)['filters']).toBe('contentType:Blog');
         });
 
         it('should not include filters in query params when filters are empty', () => {
@@ -1035,6 +1203,147 @@ describe('DotContentDriveShellComponent', () => {
                 viewType: 'list',
                 path: '/another/path'
             });
+        });
+    });
+
+    /**
+     * Switching site closes what Content Drive has open, through the same paths the user would
+     * close each by, and writes the new address without adding a history entry (#38089, spec
+     * FR-007 and FR-008a).
+     */
+    describe('site switch', () => {
+        const switchSite = () => {
+            siteSwitchCountSignal.update((count) => count + 1);
+            spectator.detectChanges();
+        };
+
+        it('asks the open edit panel to close through its unsaved-changes guard', () => {
+            editPanelRequestSignal.set({
+                mode: DOT_EDIT_CONTENT_MODE.EDIT,
+                inode: 'inode-1',
+                identifier: 'id-1',
+                contentType: 'Blog',
+                languageId: 1,
+                title: 'My content',
+                portletId: 'content-drive'
+            });
+            spectator.detectChanges();
+            const panel = opener.opened.at(-1);
+            expect(panel).toBeDefined();
+
+            switchSite();
+
+            expect(panel?.ref.requestClose).toHaveBeenCalledTimes(1);
+            // Clearing the request would close the panel without asking about unsaved changes.
+            expect(navigationService.closeEditPanel).not.toHaveBeenCalled();
+        });
+
+        it('asks the open Edit Code panel to close', () => {
+            sourceEditorSignal.set({
+                inode: 'vtl-inode',
+                title: 'header.vtl',
+                language: 'velocity'
+            });
+            spectator.detectChanges();
+            const panel = sidePanels.opened.at(-1);
+            expect(panel).toBeDefined();
+
+            switchSite();
+
+            expect(panel?.ref.requestClose).toHaveBeenCalledTimes(1);
+        });
+
+        it('clears the tree highlight with the location', () => {
+            switchSite();
+
+            expect(store.selectAllSiteContent).toHaveBeenCalledTimes(1);
+        });
+
+        it('closes its dialogs, context menu and Add to Bundle', () => {
+            switchSite();
+
+            expect(store.closeDialog).toHaveBeenCalled();
+            expect(store.resetContextMenu).toHaveBeenCalled();
+            expect(store.setShowAddToBundle).toHaveBeenCalledWith(false);
+        });
+
+        it('closes the dialogs it opened through the dialog service', () => {
+            dialogRefMap.set(permissionsDialogRef, {});
+
+            switchSite();
+
+            expect(permissionsDialogRef.close).toHaveBeenCalledTimes(1);
+        });
+
+        it('closes nothing while the site has not changed', () => {
+            editPanelRequestSignal.set({
+                mode: DOT_EDIT_CONTENT_MODE.NEW,
+                contentType: 'ct-1',
+                portletId: 'content-drive'
+            });
+            spectator.detectChanges();
+            spectator.detectChanges();
+
+            expect(opener.opened.at(-1)?.ref.requestClose).not.toHaveBeenCalled();
+        });
+
+        it('replaces the address instead of adding a history entry when the switch leaves a folder', () => {
+            store.isTreeExpanded.mockReturnValue(false);
+            store.path.mockReturnValue('/first');
+            filtersSignal.set({ sharedAssets: 'true' });
+            spectator.detectChanges();
+            spectator.detectChanges();
+            (location.go as Mock).mockClear();
+            (location.replaceState as Mock).mockClear();
+
+            // The switch resets the location and bumps the counter in one store update.
+            store.path.mockReturnValue(undefined);
+            switchSite();
+            spectator.detectChanges();
+
+            expect(location.go).not.toHaveBeenCalled();
+            expect(location.replaceState).toHaveBeenCalled();
+            expect(lastWrittenParams(location)['path']).toBeUndefined();
+        });
+    });
+
+    /**
+     * The folder Content Drive was showing does not exist (#38089, FR-008b): the store moved to all
+     * of the site's content, and the shell says so and replaces the address.
+     */
+    describe('a folder that does not exist', () => {
+        const folderNotFound = () => {
+            store.path.mockReturnValue(undefined);
+            missingFolderSignal.set({ path: '/does-not-exist/', count: 1 });
+            spectator.detectChanges();
+            spectator.detectChanges();
+        };
+
+        beforeEach(() => {
+            store.path.mockReturnValue('/does-not-exist/');
+            spectator.detectChanges();
+            spectator.detectChanges();
+            (location.go as Mock).mockClear();
+            (location.replaceState as Mock).mockClear();
+        });
+
+        it('replaces the address without the folder instead of adding a history entry', () => {
+            folderNotFound();
+
+            expect(location.go).not.toHaveBeenCalled();
+            expect(location.replaceState).toHaveBeenCalled();
+            expect(lastWrittenParams(location)['path']).toBeUndefined();
+        });
+
+        it('says the folder was not found', () => {
+            folderNotFound();
+
+            expect(messageService.add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    severity: 'warn',
+                    detail: 'content-drive.folder-not-found'
+                })
+            );
         });
     });
 
@@ -1831,6 +2140,34 @@ describe('DotContentDriveShellComponent', () => {
             expect(selector).toBeTruthy();
             expect(selector?.$files()).toBe(files);
             expect(uploadService.uploadFilesByBaseType).not.toHaveBeenCalled();
+        });
+
+        // The upload menu carries the folder it was opened for: after a site switch, choosing a type
+        // would upload into the old site (#38089, FR-007).
+        it('closes the upload popover on a site switch', () => {
+            openViaButton(TARGET_FOLDER_DATA);
+            expect(spectator.component.$uploadSelectorPopover()?.overlayVisible).toBe(true);
+
+            siteSwitchCountSignal.update((count) => count + 1);
+            spectator.detectChanges();
+
+            expect(spectator.component.$uploadSelectorPopover()?.overlayVisible).toBe(false);
+        });
+
+        it('closes the dropped files upload dialog on a site switch, forgetting its files', () => {
+            const dropzone = spectator.debugElement.query(By.css('[data-testid="dropzone"]'));
+            spectator.triggerEventHandler(dropzone, 'uploadFiles', {
+                files: createFileList([createFile()]),
+                targetFolder: TARGET_FOLDER_DATA
+            });
+            spectator.detectChanges();
+            expect(spectator.component.$uploadModalVisible()).toBe(true);
+
+            siteSwitchCountSignal.update((count) => count + 1);
+            spectator.detectChanges();
+
+            expect(spectator.component.$uploadModalVisible()).toBe(false);
+            expect(spectator.query(DotUploadTypeSelectorComponent)).toBeNull();
         });
 
         it('should render both option menu items when opened', () => {
@@ -4623,7 +4960,7 @@ describe('DotContentDriveShellComponent', () => {
         };
 
         const CREATE_REQUEST: DotEditContentRequest = {
-            mode: 'new',
+            mode: DOT_EDIT_CONTENT_MODE.NEW,
             contentType: 'ct-1',
             portletId: 'content-drive'
         };
@@ -4733,7 +5070,7 @@ describe('DotContentDriveShellComponent', () => {
             expect(navigationService.closeEditPanel).not.toHaveBeenCalled();
             expect(opener.open).toHaveBeenCalledTimes(2);
             expect(first.options.editor).toBeUndefined();
-            expect(openedContent().options.editor).toBe('legacy');
+            expect(openedContent().options.editor).toBe(DOT_CONTENT_EDITOR.LEGACY);
             expect(requestOf(openedContent())).toEqual(EDIT_REQUEST);
             // The reopened panel takes the history entry of the one it replaces, so Back still
             // leaves it in one step, as before the opener wrote the URL.
@@ -4868,6 +5205,355 @@ describe('DotContentDriveShellComponent', () => {
 
                 expect(store.reloadContentDrive).toHaveBeenCalledTimes(1);
                 expect(store.reloadContentDrive).toHaveBeenCalledWith({ quiet: true });
+            });
+
+            /**
+             * The save that creates new content in the new editor (#38089). A new item whose type
+             * picks its own location can land outside what Content Drive shows: the user is told
+             * where it went (FR-017 to FR-019). A new page opens in the page editor instead
+             * (FR-020), as it does from the legacy editor.
+             */
+            describe('the save that creates new content', () => {
+                const getFolderById = () =>
+                    spectator.inject(DotFolderService).getFolderById as Mock;
+                const messageGet = () => spectator.inject(DotMessageService).get as Mock;
+
+                beforeEach(() => {
+                    getFolderById().mockReturnValue(of({ path: '/news/' }));
+                });
+
+                /** Opens a create, shown in the given editor. */
+                const openCreate = (
+                    editor: DotContentEditor = DOT_CONTENT_EDITOR.NEW
+                ): OpenedContent => {
+                    const content = openOn(CREATE_REQUEST);
+                    content.options.editorResolved?.(editor);
+
+                    return content;
+                };
+
+                /** Announces a save, by default the one that created content (`created`) at depth 0. */
+                const save = (
+                    contentlet: Partial<DotCMSContentlet>,
+                    change: { depth?: number; created?: boolean } = {}
+                ) =>
+                    spectator.inject(DotContentChangeService).notify({
+                        kind:
+                            (change.created ?? true)
+                                ? DotContentChangeKind.CREATED
+                                : DotContentChangeKind.SAVED,
+                        contentlet: {
+                            identifier: 'new-id',
+                            inode: 'new-inode',
+                            baseType: 'CONTENT',
+                            languageId: 1,
+                            ...contentlet
+                        } as DotCMSContentlet,
+                        depth: change.depth ?? 0
+                    });
+
+                const SAVED_LOCATION = expect.objectContaining({
+                    severity: 'info',
+                    summary: 'content-drive.saved-location.summary'
+                });
+
+                const ON_OTHER_SITE = {
+                    host: 'site-002',
+                    hostName: 'marketing.example.com',
+                    folder: 'folder-9'
+                };
+                const ON_THIS_SITE_IN_BLOG = {
+                    host: 'site-001',
+                    hostName: 'demo.com',
+                    folder: 'folder-blog'
+                };
+                const ON_SYSTEM_HOST = {
+                    host: SYSTEM_HOST.identifier,
+                    hostName: 'System Host',
+                    folder: SYSTEM_FOLDER_ID
+                };
+
+                describe('saved outside the location being browsed', () => {
+                    it('names the site and folder the item was saved to, from the item itself', () => {
+                        store.path.mockReturnValue('/blog/');
+                        openCreate();
+
+                        save(ON_OTHER_SITE);
+
+                        expect(getFolderById()).toHaveBeenCalledWith('folder-9');
+                        expect(messageGet()).toHaveBeenCalledWith(
+                            'content-drive.saved-location.detail',
+                            'marketing.example.com',
+                            '/news/'
+                        );
+                        expect(messageService.add).toHaveBeenCalledWith(SAVED_LOCATION);
+                        expect(messageService.add).toHaveBeenCalledWith(
+                            expect.objectContaining({
+                                detail: 'content-drive.saved-location.detail'
+                            })
+                        );
+                    });
+
+                    // A type may declare its own `hostName` field, and the item's `hostName` is then
+                    // that field's value, not the site's name.
+                    it("names the site from its id, not from the item's hostName", () => {
+                        store.path.mockReturnValue('/blog/');
+                        openCreate();
+
+                        save({ ...ON_OTHER_SITE, hostName: 'a field value' });
+
+                        expect(spectator.inject(DotSiteService).getSiteById).toHaveBeenCalledWith(
+                            'site-002'
+                        );
+                        expect(messageGet()).toHaveBeenCalledWith(
+                            'content-drive.saved-location.detail',
+                            'marketing.example.com',
+                            '/news/'
+                        );
+                    });
+
+                    it('names the site the user is on without looking it up', () => {
+                        store.path.mockReturnValue('/blog/');
+                        openCreate();
+
+                        save({ ...ON_THIS_SITE_IN_BLOG, hostName: 'a field value' });
+
+                        expect(spectator.inject(DotSiteService).getSiteById).not.toHaveBeenCalled();
+                        expect(messageGet()).toHaveBeenCalledWith(
+                            'content-drive.saved-location.detail',
+                            'demo.com',
+                            '/news/'
+                        );
+                    });
+
+                    it("names a site's root as the root, without looking a folder up", () => {
+                        store.path.mockReturnValue('/blog/');
+                        openCreate();
+
+                        save({ ...ON_THIS_SITE_IN_BLOG, folder: SYSTEM_FOLDER_ID });
+
+                        expect(getFolderById()).not.toHaveBeenCalled();
+                        expect(messageGet()).toHaveBeenCalledWith(
+                            'content-drive.saved-location.detail-root',
+                            'demo.com'
+                        );
+                        expect(messageService.add).toHaveBeenCalledWith(SAVED_LOCATION);
+                    });
+
+                    it('names the site only when the folder cannot be looked up', () => {
+                        store.path.mockReturnValue('/blog/');
+                        getFolderById().mockReturnValue(throwError(() => new Error('404')));
+                        openCreate();
+
+                        save(ON_OTHER_SITE);
+
+                        expect(messageGet()).toHaveBeenCalledWith(
+                            'content-drive.saved-location.detail-site',
+                            'marketing.example.com'
+                        );
+                        expect(messageService.add).toHaveBeenCalledWith(SAVED_LOCATION);
+                    });
+
+                    it.each([
+                        ['a folder', '/blog/'],
+                        ["the site's root", '/']
+                    ])(
+                        'tells the user about System Host content saved while browsing %s',
+                        (_label, path) => {
+                            store.path.mockReturnValue(path);
+                            openCreate();
+
+                            save(ON_SYSTEM_HOST);
+
+                            expect(messageService.add).toHaveBeenCalledWith(SAVED_LOCATION);
+                        }
+                    );
+
+                    it('tells the user about System Host content while all site content leaves System Host out', () => {
+                        store.path.mockReturnValue(undefined);
+                        filtersSignal.set({ sharedAssets: 'false' });
+                        openCreate();
+
+                        save(ON_SYSTEM_HOST);
+
+                        expect(messageService.add).toHaveBeenCalledWith(SAVED_LOCATION);
+                    });
+                });
+
+                describe('saved where the user is looking', () => {
+                    it('says nothing for an item saved in the folder being browsed, whatever the filters show', () => {
+                        store.path.mockReturnValue('/blog/');
+                        filtersSignal.set({ contentType: ['SomethingElse'] });
+                        getFolderById().mockReturnValue(of({ path: '/blog/' }));
+                        openCreate();
+
+                        save(ON_THIS_SITE_IN_BLOG);
+
+                        expect(messageService.add).not.toHaveBeenCalledWith(SAVED_LOCATION);
+                    });
+
+                    it('says nothing for an item saved anywhere on the site while all its content is browsed', () => {
+                        store.path.mockReturnValue(undefined);
+                        openCreate();
+
+                        save(ON_THIS_SITE_IN_BLOG);
+
+                        expect(getFolderById()).not.toHaveBeenCalled();
+                        expect(messageService.add).not.toHaveBeenCalledWith(SAVED_LOCATION);
+                    });
+
+                    it('says nothing for System Host content while System Host is browsed', () => {
+                        store.path.mockReturnValue(SYSTEM_HOST_PATH);
+                        openCreate();
+
+                        save(ON_SYSTEM_HOST);
+
+                        expect(messageService.add).not.toHaveBeenCalledWith(SAVED_LOCATION);
+                    });
+
+                    it('says nothing for System Host content while all site content includes it', () => {
+                        store.path.mockReturnValue(undefined);
+                        filtersSignal.set({ sharedAssets: 'true' });
+                        openCreate();
+
+                        save(ON_SYSTEM_HOST);
+
+                        expect(messageService.add).not.toHaveBeenCalledWith(SAVED_LOCATION);
+                    });
+                });
+
+                describe('saves that never tell where the item went', () => {
+                    it.each([
+                        ['a later save of the item', { created: false }],
+                        [
+                            'a save from a panel stacked inside the one Content Drive opened',
+                            { depth: 1 }
+                        ]
+                    ])('says nothing for %s', (_label, change) => {
+                        store.path.mockReturnValue('/blog/');
+                        openCreate();
+
+                        save(ON_OTHER_SITE, change);
+
+                        expect(messageService.add).not.toHaveBeenCalledWith(SAVED_LOCATION);
+                    });
+
+                    it('says nothing for a save in the legacy editor', () => {
+                        store.path.mockReturnValue('/blog/');
+                        openCreate(DOT_CONTENT_EDITOR.LEGACY);
+
+                        save(ON_OTHER_SITE);
+
+                        expect(messageService.add).not.toHaveBeenCalledWith(SAVED_LOCATION);
+                    });
+
+                    it('says nothing for a new page, which opens in the page editor instead', () => {
+                        store.path.mockReturnValue('/blog/');
+                        openCreate();
+
+                        save({
+                            ...ON_OTHER_SITE,
+                            baseType: DotCMSBaseTypesContentTypes.HTMLPAGE,
+                            url: '/news/page'
+                        });
+
+                        expect(messageService.add).not.toHaveBeenCalledWith(SAVED_LOCATION);
+                    });
+                });
+
+                describe('a new page', () => {
+                    it('closes the panel and opens the page editor on it, in the saved language, refreshing nothing', () => {
+                        openCreate();
+
+                        save({
+                            baseType: DotCMSBaseTypesContentTypes.HTMLPAGE,
+                            urlMap: '/blog/new-page',
+                            languageId: 2
+                        });
+
+                        expect(navigationService.closeEditPanel).toHaveBeenCalledTimes(1);
+                        expect(routerService.goToEditPage).toHaveBeenCalledWith({
+                            url: '/blog/new-page',
+                            language_id: 2
+                        });
+                        expect(store.reloadContentDrive).not.toHaveBeenCalled();
+                    });
+
+                    // The page editor opens a URL on the site the user is on unless told otherwise,
+                    // and the page may have been saved to another site.
+                    it('opens the page on the site it was saved to', () => {
+                        openCreate();
+
+                        save({
+                            baseType: DotCMSBaseTypesContentTypes.HTMLPAGE,
+                            urlMap: '/news/new-page',
+                            languageId: 1,
+                            host: 'site-002'
+                        });
+
+                        expect(routerService.goToEditPage).toHaveBeenCalledWith({
+                            url: '/news/new-page',
+                            language_id: 1,
+                            host_id: 'site-002'
+                        });
+                    });
+
+                    it('opens the page by its URL when it has no URL map', () => {
+                        openCreate();
+
+                        save({
+                            baseType: DotCMSBaseTypesContentTypes.HTMLPAGE,
+                            url: '/blog/other-page',
+                            languageId: 1
+                        });
+
+                        expect(routerService.goToEditPage).toHaveBeenCalledWith({
+                            url: '/blog/other-page',
+                            language_id: 1
+                        });
+                    });
+
+                    it.each([
+                        ['a later save of the page', { created: false }],
+                        ['a page saved from a stacked panel', { depth: 1 }]
+                    ])('stays in Content Drive for %s', (_label, change) => {
+                        openCreate();
+
+                        save(
+                            { baseType: DotCMSBaseTypesContentTypes.HTMLPAGE, url: '/blog/page' },
+                            change
+                        );
+
+                        expect(routerService.goToEditPage).not.toHaveBeenCalled();
+                        expect(store.reloadContentDrive).toHaveBeenCalledWith({ quiet: true });
+                    });
+
+                    it('stays in Content Drive for new content that is not a page', () => {
+                        store.path.mockReturnValue(undefined);
+                        openCreate();
+
+                        save({ ...ON_THIS_SITE_IN_BLOG, url: '/blog/item' });
+
+                        expect(routerService.goToEditPage).not.toHaveBeenCalled();
+                        expect(store.reloadContentDrive).toHaveBeenCalledWith({ quiet: true });
+                    });
+
+                    it('opens the page editor once for a page created in the legacy editor', () => {
+                        const content = openCreate(DOT_CONTENT_EDITOR.LEGACY);
+
+                        save({
+                            baseType: DotCMSBaseTypesContentTypes.HTMLPAGE,
+                            url: '/blog/legacy-page',
+                            languageId: 1
+                        });
+                        content.options.pageEditorRequested?.({
+                            url: '/blog/legacy-page',
+                            languageId: 1
+                        });
+
+                        expect(routerService.goToEditPage).toHaveBeenCalledTimes(1);
+                    });
+                });
             });
 
             // The editor closes right after a delete, and that close refreshes the list.

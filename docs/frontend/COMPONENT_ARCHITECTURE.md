@@ -15,8 +15,8 @@ All code examples in this document follow [ANGULAR_STANDARDS.md](./ANGULAR_STAND
   styleUrls: ['./dot-my-feature.component.scss']
 })
 export class DotMyFeatureComponent {
-  private readonly myService = inject(MyService);
-  private readonly destroyRef = inject(DestroyRef);
+  readonly #myService = inject(MyService);
+  readonly #destroyRef = inject(DestroyRef);
 
   // Input signals ($ prefix per ANGULAR_STANDARDS)
   readonly $config = input<MyFeatureConfig>();
@@ -59,8 +59,8 @@ export class DotMyFeatureComponent {
     this.$loading.set(true);
     this.$error.set(null);
 
-    this.myService.getItems(this.$config()!)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+    this.#myService.getItems(this.$config()!)
+      .pipe(takeUntilDestroyed(this.#destroyRef))
       .subscribe({
         next: (items) => {
           this.$items.set(items);
@@ -111,22 +111,37 @@ Template (`dot-my-feature.component.html`) — use `$` prefix when reading signa
 ```
 
 ### Component Interface Definition
+
+The feature's types live in its `models.ts`, and the runtime value sets they use live in its
+`constants.ts` (see [TYPESCRIPT_STANDARDS → Where Types Live](./TYPESCRIPT_STANDARDS.md#where-types-live)).
+
 ```typescript
-// my-feature-config.interface.ts
+// constants.ts
+export const SortBy = { NAME: 'name', DATE: 'date' } as const;
+export type SortBy = (typeof SortBy)[keyof typeof SortBy];
+
+export const SortDirection = { ASC: 'asc', DESC: 'desc' } as const;
+export type SortDirection = (typeof SortDirection)[keyof typeof SortDirection];
+
+export const ALL_ITEMS = 'all';
+
+export const ItemStatus = { ACTIVE: 'active', INACTIVE: 'inactive', PENDING: 'pending' } as const;
+export type ItemStatus = (typeof ItemStatus)[keyof typeof ItemStatus];
+
+// models.ts
 export interface MyFeatureConfig {
     readonly apiEndpoint: string;
     readonly pageSize: number;
     readonly enableSelection: boolean;
-    readonly sortBy: 'name' | 'date' | 'priority';
+    readonly sortBy: SortBy;
 }
 
-// my-item.interface.ts
 export interface MyItem {
     readonly id: string;
     readonly name: string;
     readonly description: string;
     readonly createdDate: Date;
-    readonly status: 'active' | 'inactive' | 'pending';
+    readonly status: ItemStatus;
 }
 ```
 
@@ -140,16 +155,16 @@ export interface MyItem {
   templateUrl: './dot-form-component.component.html'
 })
 export class DotFormComponent {
-  private readonly fb = inject(FormBuilder);
-  private readonly myService = inject(MyService);
-  private readonly destroyRef = inject(DestroyRef);
+  readonly #fb = inject(FormBuilder);
+  readonly #myService = inject(MyService);
+  readonly #destroyRef = inject(DestroyRef);
 
   readonly $data = input<MyItem | null>(null);
   readonly $saved = output<MyItem>();
   readonly $cancelled = output<void>();
 
   // Form state
-  readonly formGroup = this.fb.group({
+  readonly formGroup = this.#fb.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
     description: ['', [Validators.maxLength(1000)]]
   });
@@ -198,11 +213,11 @@ export class DotFormComponent {
         name: formValue.name!,
         description: formValue.description || '',
         createdDate: new Date(),
-        status: 'active'
+        status: ItemStatus.ACTIVE
       };
 
-      this.myService.saveItem(item)
-        .pipe(takeUntilDestroyed(this.destroyRef))
+      this.#myService.saveItem(item)
+        .pipe(takeUntilDestroyed(this.#destroyRef))
         .subscribe({
           next: (savedItem) => {
             this.$saving.set(false);
@@ -262,7 +277,7 @@ Template (`dot-form-component.component.html`):
   providedIn: 'root'
 })
 export class MyService {
-  private readonly http = inject(HttpClient);
+  readonly #http = inject(HttpClient);
 
   // State signals ($ prefix per ANGULAR_STANDARDS)
   readonly $items = signal<MyItem[]>([]);
@@ -274,7 +289,7 @@ export class MyService {
   readonly $hasItems = computed(() => this.$items().length > 0);
 
   getItems(config: MyFeatureConfig): Observable<MyItem[]> {
-    return this.http.get<MyItem[]>(`${config.apiEndpoint}/items`).pipe(
+    return this.#http.get<MyItem[]>(`${config.apiEndpoint}/items`).pipe(
       tap(items => this.$items.set(items)),
       catchError(() => {
         this.$error.set('Failed to load items');
@@ -285,8 +300,8 @@ export class MyService {
 
   saveItem(item: MyItem): Observable<MyItem> {
     const request = item.id
-      ? this.http.put<MyItem>(`/api/v1/items/${item.id}`, item)
-      : this.http.post<MyItem>('/api/v1/items', item);
+      ? this.#http.put<MyItem>(`/api/v1/items/${item.id}`, item)
+      : this.#http.post<MyItem>('/api/v1/items', item);
 
     return request.pipe(
       tap(savedItem => {
@@ -306,7 +321,7 @@ export class MyService {
   }
 
   deleteItem(id: string): Observable<void> {
-    return this.http.delete<void>(`/api/v1/items/${id}`).pipe(
+    return this.#http.delete<void>(`/api/v1/items/${id}`).pipe(
       tap(() => {
         this.$items.update(items => items.filter(i => i.id !== id));
       }),
@@ -330,7 +345,7 @@ export class MyService {
   templateUrl: './dot-feature-container.component.html'
 })
 export class DotFeatureContainerComponent {
-  private readonly featureService = inject(FeatureService);
+  readonly #featureService = inject(FeatureService);
 
   // State signals ($ prefix)
   readonly $items = signal<MyItem[]>([]);
@@ -338,7 +353,12 @@ export class DotFeatureContainerComponent {
   readonly $selectedId = signal<string | null>(null);
 
   // Computed signals ($ prefix)
-  readonly $title = computed(() => `My Feature (${this.$items().length})`);
+  readonly #dotMessageService = inject(DotMessageService);
+  readonly #httpErrorManager = inject(DotHttpErrorManagerService);
+
+  readonly $title = computed(() =>
+    this.#dotMessageService.get('my-feature.title', String(this.$items().length))
+  );
   readonly $showActions = computed(() => this.$items().length > 0);
   readonly $selectedItem = computed(() =>
     this.$items().find(item => item.id === this.$selectedId()) ?? null
@@ -350,26 +370,33 @@ export class DotFeatureContainerComponent {
   }
 
   onItemDeleted(id: string): void {
-    this.featureService.deleteItem(id).subscribe();
-    if (this.$selectedId() === id) {
-      this.$selectedId.set(null);
-    }
+    this.#featureService.deleteItem(id).subscribe({
+      next: () => {
+        if (this.$selectedId() === id) {
+          this.$selectedId.set(null);
+        }
+      },
+      error: (error: HttpErrorResponse) => this.#httpErrorManager.handle(error)
+    });
   }
 
   onItemUpdated(item: MyItem): void {
-    this.featureService.saveItem(item).subscribe();
+    this.#featureService.saveItem(item).subscribe({
+      error: (error: HttpErrorResponse) => this.#httpErrorManager.handle(error)
+    });
   }
 
   onDetailsClosed(): void {
     this.$selectedId.set(null);
   }
 
-  handleAction(action: string): void {
+  // FeatureAction = { REFRESH: 'refresh', ADD: 'add' } as const, in the feature's constants.ts
+  handleAction(action: FeatureAction): void {
     switch (action) {
-      case 'refresh':
+      case FeatureAction.REFRESH:
         this.loadItems();
         break;
-      case 'add':
+      case FeatureAction.ADD:
         this.addNewItem();
         break;
     }
@@ -414,16 +441,16 @@ Template — bind to signals with `$` prefix:
 export class DotInteractiveComponent {
   // Search state ($ prefix)
   readonly $searchTerm = signal('');
-  readonly $selectedFilter = signal<string>('all');
-  readonly $sortBy = signal<'name' | 'date'>('name');
-  readonly $sortDirection = signal<'asc' | 'desc'>('asc');
+  readonly $selectedFilter = signal<ItemStatus | typeof ALL_ITEMS>(ALL_ITEMS);
+  readonly $sortBy = signal<SortBy>(SortBy.NAME);
+  readonly $sortDirection = signal<SortDirection>(SortDirection.ASC);
 
   // Data ($ prefix)
   readonly $items = signal<MyItem[]>([]);
   readonly $filterOptions = signal<FilterOption[]>([
-    { value: 'all', label: 'All Items' },
-    { value: 'active', label: 'Active' },
-    { value: 'inactive', label: 'Inactive' }
+    { value: ALL_ITEMS, label: 'All Items' },
+    { value: ItemStatus.ACTIVE, label: 'Active' },
+    { value: ItemStatus.INACTIVE, label: 'Inactive' }
   ]);
 
   // Output ($ prefix)
@@ -442,7 +469,7 @@ export class DotInteractiveComponent {
     }
 
     const filter = this.$selectedFilter();
-    if (filter !== 'all') {
+    if (filter !== ALL_ITEMS) {
       filtered = filtered.filter(item => item.status === filter);
     }
 
@@ -451,12 +478,12 @@ export class DotInteractiveComponent {
 
     return filtered.sort((a, b) => {
       let comparison = 0;
-      if (sortBy === 'name') {
+      if (sortBy === SortBy.NAME) {
         comparison = a.name.localeCompare(b.name);
-      } else if (sortBy === 'date') {
+      } else if (sortBy === SortBy.DATE) {
         comparison = a.createdDate.getTime() - b.createdDate.getTime();
       }
-      return direction === 'asc' ? comparison : -comparison;
+      return direction === SortDirection.ASC ? comparison : -comparison;
     });
   });
 
@@ -464,11 +491,11 @@ export class DotInteractiveComponent {
     this.$searchTerm.set(term);
   }
 
-  onFilterChanged(filter: string): void {
+  onFilterChanged(filter: ItemStatus | typeof ALL_ITEMS): void {
     this.$selectedFilter.set(filter);
   }
 
-  onSortChanged(sort: { by: 'name' | 'date'; direction: 'asc' | 'desc' }): void {
+  onSortChanged(sort: { by: SortBy; direction: SortDirection }): void {
     this.$sortBy.set(sort.by);
     this.$sortDirection.set(sort.direction);
   }
@@ -730,6 +757,8 @@ export interface DotFilterFacade {
     removeFilter(key: string): void;
     clearFilters(): void;
     readonly $hasNonDefaultFilters: Signal<boolean>;
+    // Optional: changes when the surface wants every open filter overlay closed.
+    readonly $closeOverlays?: Signal<number>;
 }
 
 export const DOT_FILTER_FACADE = new InjectionToken<DotFilterFacade>('DOT_FILTER_FACADE');
@@ -759,6 +788,12 @@ Three rules make it work in practice:
 `data-filter-chip="<id>"`, one id in `dot-filter-bar/constants.ts`, and one element in each
 toolbar that opts in. Ordering is asserted per toolbar against `DOT_CANONICAL_FILTER_ORDER` rather
 than enforced by machinery, so a surface may omit a chip but not reorder one.
+
+**A chip with a popover puts `dotCloseOnFilterRequest` on its `<p-popover>`.** The directive hides
+the popover whenever the surface's `$closeOverlays` changes (Content Drive bumps it on a site
+switch, when an open panel would describe the old site) and does nothing on a surface that leaves
+`$closeOverlays` out. It calls the popover's own `hide()`, so the chip's `onHide` handlers still
+run.
 
 ## See also
 - [ANGULAR_STANDARDS.md](./ANGULAR_STANDARDS.md) — Syntax, signals, change detection defaults

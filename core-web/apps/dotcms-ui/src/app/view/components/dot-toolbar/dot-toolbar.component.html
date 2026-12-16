@@ -10,6 +10,7 @@
                     [placeholder]="'Select a site'"
                     [showSystemHost]="false"
                     class="w-64"
+                    data-testid="toolbar-site-selector"
                     (onChange)="siteChange($event)"
                     (onShow)="iframeOverlayService.show()"
                     (onHide)="iframeOverlayService.hide()" />
