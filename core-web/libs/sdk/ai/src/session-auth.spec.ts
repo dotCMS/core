@@ -75,8 +75,8 @@ describe('session auth', () => {
 
         await dotcms.request({ path: '/api/v1/site' });
 
-        expect(init().headers.Authorization).toBe('Bearer tok');
-        expect(init().headers.Origin).toBe(URL_);
+        expect(init().headers['Authorization']).toBe('Bearer tok');
+        expect(init().headers['Origin']).toBe(URL_);
         expect(init().credentials).toBeUndefined();
     });
 

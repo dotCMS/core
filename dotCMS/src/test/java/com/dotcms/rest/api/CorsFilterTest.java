@@ -5,26 +5,32 @@ import com.dotcms.inference.rest.EmbeddingsResource;
 import com.dotcms.inference.rest.ImagesResource;
 import com.dotcms.inference.rest.ModelsResource;
 import com.dotcms.rest.annotation.NoCors;
-import org.glassfish.jersey.internal.MapPropertiesDelegate;
-import org.glassfish.jersey.server.ApplicationHandler;
-import org.glassfish.jersey.server.ContainerRequest;
-import org.glassfish.jersey.server.ContainerResponse;
+import com.dotcms.mock.request.DotCMSMockRequest;
+import com.dotcms.mock.response.DotCMSMockResponse;
 import org.glassfish.jersey.server.ResourceConfig;
+import org.glassfish.jersey.servlet.ServletContainer;
 import org.junit.Test;
 
+import javax.servlet.ServletConfig;
+import javax.servlet.ServletContext;
+import javax.servlet.ServletException;
 import javax.ws.rs.GET;
 import javax.ws.rs.HttpMethod;
 import javax.ws.rs.Path;
 import javax.ws.rs.Produces;
 import javax.ws.rs.core.MediaType;
-import java.net.URI;
+import java.io.IOException;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
-import java.util.concurrent.ExecutionException;
+import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Covers the {@link NoCors} opt-out, which is the only thing standing between the
@@ -108,11 +114,11 @@ public class CorsFilterTest {
      */
     @Test
     public void test_preflightToOptedOutResource_getsNoCorsHeaders() {
-        final ContainerResponse response = send(HttpMethod.OPTIONS, "/opted-out/action");
+        final RecordingResponse response = send(HttpMethod.OPTIONS, "/opted-out/action");
 
         assertEquals(200, response.getStatus());
         assertNull("A preflight to a @NoCors resource must not be told cross-origin is allowed",
-                response.getHeaderString(ALLOW_ORIGIN));
+                response.getHeader(ALLOW_ORIGIN));
     }
 
     /**
@@ -122,10 +128,10 @@ public class CorsFilterTest {
      */
     @Test
     public void test_requestToOptedOutResource_getsNoCorsHeaders() {
-        final ContainerResponse response = send(HttpMethod.GET, "/opted-out/action");
+        final RecordingResponse response = send(HttpMethod.GET, "/opted-out/action");
 
         assertEquals(200, response.getStatus());
-        assertNull(response.getHeaderString(ALLOW_ORIGIN));
+        assertNull(response.getHeader(ALLOW_ORIGIN));
     }
 
     /**
@@ -139,9 +145,9 @@ public class CorsFilterTest {
     @Test
     public void test_preflightAndRequestToOrdinaryResource_keepCorsHeaders() {
         assertEquals("*", send(HttpMethod.OPTIONS, "/ordinary/action")
-                .getHeaderString(ALLOW_ORIGIN));
+                .getHeader(ALLOW_ORIGIN));
         assertEquals("*", send(HttpMethod.GET, "/ordinary/action")
-                .getHeaderString(ALLOW_ORIGIN));
+                .getHeader(ALLOW_ORIGIN));
     }
 
     private static final String ALLOW_ORIGIN = "Access-Control-Allow-Origin";
@@ -195,31 +201,124 @@ public class CorsFilterTest {
 
     /**
      * Sends one request from another origin through an in-memory Jersey application holding the
-     * two test resources and the CORS filter.
+     * two test resources and the CORS filter, served by Jersey's own servlet container as dotCMS
+     * serves its REST API.
      *
      * @param method the HTTP method
      * @param path   the request path
-     * @return the response Jersey produced, after every response filter ran
+     * @return the response as the servlet container received it, after every response filter ran
      */
-    private static ContainerResponse send(final String method, final String path) {
-        final ApplicationHandler application = new ApplicationHandler(
+    private static RecordingResponse send(final String method, final String path) {
+        final ServletContainer container = new ServletContainer(
                 new ResourceConfig(OrdinaryEndpoint.class, OptedOutEndpoint.class)
                         .register(new DefaultHeadersCorsFilter()));
-        final ContainerRequest request = new ContainerRequest(
-                URI.create("http://localhost/"),
-                URI.create("http://localhost" + path),
-                method,
-                null,
-                new MapPropertiesDelegate(),
-                application.getConfiguration());
-        request.header("Origin", "https://other-origin.example");
+        final DotCMSMockRequest request = new DotCMSMockRequest() {
+            @Override
+            public String getContextPath() {
+                return "";
+            }
+        };
+        request.setMethod(method);
+        request.setServerName("localhost");
+        request.setRequestURI(path);
+        request.setRequestURL(new StringBuffer("http://localhost" + path));
+        request.setServletPath("");
+        request.setContent("");
+        request.addHeader("Origin", "https://other-origin.example");
         if (HttpMethod.OPTIONS.equals(method)) {
-            request.header("Access-Control-Request-Method", HttpMethod.GET);
+            request.addHeader("Access-Control-Request-Method", HttpMethod.GET);
         }
+        final RecordingResponse response = new RecordingResponse();
         try {
-            return application.apply(request).get();
-        } catch (final InterruptedException | ExecutionException e) {
+            container.init(servletConfig());
+            try {
+                container.service(request, response);
+            } finally {
+                container.destroy();
+            }
+        } catch (final ServletException | IOException e) {
             throw new IllegalStateException("The in-memory request failed", e);
+        }
+        return response;
+    }
+
+    /**
+     * @return the configuration of a servlet with no init parameters, in a context with none
+     */
+    private static ServletConfig servletConfig() {
+        final ServletContext context = mock(ServletContext.class);
+        when(context.getInitParameterNames()).thenReturn(Collections.emptyEnumeration());
+        final ServletConfig config = mock(ServletConfig.class);
+        when(config.getServletContext()).thenReturn(context);
+        when(config.getInitParameterNames()).thenReturn(Collections.emptyEnumeration());
+        return config;
+    }
+
+    /** Plays the servlet container: keeps the status and the headers Jersey sets. */
+    private static final class RecordingResponse extends DotCMSMockResponse {
+
+        private final Map<String, String> headers = new HashMap<>();
+        private int status;
+
+        /**
+         * @param status the status Jersey sets
+         */
+        @Override
+        public void setStatus(final int status) {
+            this.status = status;
+        }
+
+        /**
+         * @param status the status Jersey sets
+         * @param reason ignored
+         */
+        @Override
+        public void setStatus(final int status, final String reason) {
+            this.status = status;
+        }
+
+        /**
+         * @return the status Jersey set
+         */
+        @Override
+        public int getStatus() {
+            return status;
+        }
+
+        /**
+         * @param name  the header name
+         * @param value its value
+         */
+        @Override
+        public void setHeader(final String name, final String value) {
+            headers.put(name, value);
+        }
+
+        /**
+         * @param name  the header name
+         * @param value its value
+         */
+        @Override
+        public void addHeader(final String name, final String value) {
+            headers.put(name, value);
+        }
+
+        /**
+         * @param name the header name
+         * @return whether Jersey set it
+         */
+        @Override
+        public boolean containsHeader(final String name) {
+            return headers.containsKey(name);
+        }
+
+        /**
+         * @param name the header name
+         * @return the value Jersey set, or null when it set none
+         */
+        @Override
+        public String getHeader(final String name) {
+            return headers.get(name);
         }
     }
 }

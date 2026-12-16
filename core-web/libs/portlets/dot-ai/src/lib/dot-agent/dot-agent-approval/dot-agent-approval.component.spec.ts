@@ -19,10 +19,8 @@ describe('DotAgentApprovalComponent', () => {
         detectChanges: false
     });
 
-    const clickButton = (testId: string) => {
-        const button = spectator.query(byTestId(testId))?.querySelector('button');
-        spectator.click(button);
-    };
+    /** Clicks the native button inside the PrimeNG `p-button` carrying this test id. */
+    const clickButton = (testId: string) => spectator.click(`[data-testid="${testId}"] button`);
 
     beforeEach(() => {
         spectator = createComponent();
@@ -105,7 +103,7 @@ describe('DotAgentApprovalComponent', () => {
         });
 
         it('should expand to the query and the pretty-printed body, and collapse again', () => {
-            spectator.click(toggle());
+            spectator.click(byTestId('dot-agent-approval-toggle'));
 
             expect(toggle()).toHaveAttribute('aria-expanded', 'true');
             expect(toggle()).toHaveText('dot-agent.approval.details.hide');
@@ -119,7 +117,7 @@ describe('DotAgentApprovalComponent', () => {
             expect(details()).toHaveText('dot-agent.approval.query');
             expect(details()).toHaveText('dot-agent.approval.body');
 
-            spectator.click(toggle());
+            spectator.click(byTestId('dot-agent-approval-toggle'));
 
             expect(toggle()).toHaveAttribute('aria-expanded', 'false');
             expect(details()).toHaveAttribute('hidden');
@@ -136,7 +134,7 @@ describe('DotAgentApprovalComponent', () => {
                 }
             });
             spectator.detectChanges();
-            spectator.click(toggle());
+            spectator.click(byTestId('dot-agent-approval-toggle'));
 
             expect(spectator.query(byTestId('dot-agent-approval-body'))?.textContent).toBe(
                 JSON.stringify({ file: { file: 'logo.png', type: 'image/png', size: 7 } }, null, 2)
@@ -151,7 +149,7 @@ describe('DotAgentApprovalComponent', () => {
                 body: { type: 'json', value: { title: script } }
             });
             spectator.detectChanges();
-            spectator.click(toggle());
+            spectator.click(byTestId('dot-agent-approval-toggle'));
 
             const body = spectator.query(byTestId('dot-agent-approval-body'));
             expect(body?.textContent).toContain(script);
@@ -159,7 +157,7 @@ describe('DotAgentApprovalComponent', () => {
         });
 
         it('should collapse again for the next request', () => {
-            spectator.click(toggle());
+            spectator.click(byTestId('dot-agent-approval-toggle'));
 
             spectator.setInput('approval', { ...WRITE, id: 7 });
             spectator.detectChanges();

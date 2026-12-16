@@ -49,15 +49,10 @@ describe('DotAgentComponent', () => {
         spectator.detectChanges();
     };
 
-    const type = (text: string) => {
-        const textarea = spectator.query<HTMLTextAreaElement>(byTestId('ai-prompt-input'));
-        spectator.typeInElement(text, textarea);
-    };
+    const type = (text: string) => spectator.typeInElement(text, byTestId('ai-prompt-input'));
 
-    const clickButton = (testId: string) => {
-        const button = spectator.query(byTestId(testId))?.querySelector('button');
-        spectator.click(button);
-    };
+    /** Clicks the native button inside the PrimeNG `p-button` carrying this test id. */
+    const clickButton = (testId: string) => spectator.click(`[data-testid="${testId}"] button`);
 
     /** Re-renders until the assertion holds: the agent loop runs on real promises. */
     const eventually = (assertion: () => void) =>

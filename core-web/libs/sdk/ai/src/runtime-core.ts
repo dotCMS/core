@@ -252,19 +252,21 @@ export function createRuntimeCore(
             stopLoadDeadline();
         }
 
+        let spec: OpenApiSpec | undefined;
+        if (config.spec !== undefined) {
+            spec = await resolveSpec(config.spec);
+        } else if (config.includeSpec && platform.defaultSpec) {
+            // The platform loads it, so only an environment that has a bundled spec (Node)
+            // pulls one in, and only when a caller opts into it.
+            spec = await platform.defaultSpec();
+        }
         const variables: Record<string, unknown> = {
             contentTypes: context.contentTypes,
             sites: context.sites,
             languages: context.languages,
-            currentUser: context.currentUser
+            currentUser: context.currentUser,
+            ...(spec === undefined ? {} : { spec })
         };
-        if (config.spec !== undefined) {
-            variables.spec = await resolveSpec(config.spec);
-        } else if (config.includeSpec && platform.defaultSpec) {
-            // The platform loads it, so only an environment that has a bundled spec (Node)
-            // pulls one in, and only when a caller opts into it.
-            variables.spec = await platform.defaultSpec();
-        }
 
         const executor = new ExecutorCore({
             sandboxFactory: platform.createSandbox,

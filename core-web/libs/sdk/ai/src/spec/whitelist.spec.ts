@@ -54,7 +54,7 @@ describe('the spec whitelist', () => {
             paths: Object.fromEntries(SAMPLES.map(([path]) => [path, { get: { summary: path } }]))
         };
 
-        const kept = Object.keys(transformSpec(raw).spec.paths as object).sort();
+        const kept = Object.keys(transformSpec(raw).spec['paths'] as object).sort();
         const callable = SAMPLES.map(([path]) => path)
             .filter((path) => allows('GET', path))
             .sort();
@@ -101,7 +101,7 @@ describe('loadLiveSpec', () => {
         const spec = await loadLiveSpec(fetchJson);
 
         expect(fetchJson).toHaveBeenCalledWith('/api/openapi.json');
-        expect(Object.keys(spec.paths as object).sort()).toEqual([
+        expect(Object.keys(spec['paths'] as object).sort()).toEqual([
             '/api/v1/contenttype',
             '/api/v2/tags'
         ]);

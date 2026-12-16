@@ -1,31 +1,33 @@
 package com.dotcms.inference.rest;
 
-import org.glassfish.jersey.internal.MapPropertiesDelegate;
-import org.glassfish.jersey.server.ApplicationHandler;
-import org.glassfish.jersey.server.ContainerRequest;
-import org.glassfish.jersey.server.ContainerResponse;
+import com.dotcms.mock.request.DotCMSMockRequest;
+import com.dotcms.mock.response.DotCMSMockResponse;
 import org.glassfish.jersey.server.ResourceConfig;
-import org.glassfish.jersey.server.spi.ContainerResponseWriter;
+import org.glassfish.jersey.servlet.ServletContainer;
 import org.junit.Before;
 import org.junit.Test;
 
+import javax.servlet.ServletConfig;
+import javax.servlet.ServletContext;
+import javax.servlet.ServletException;
+import javax.servlet.ServletOutputStream;
+import javax.servlet.WriteListener;
+import javax.servlet.http.HttpServletRequest;
 import javax.ws.rs.GET;
 import javax.ws.rs.HttpMethod;
 import javax.ws.rs.Path;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
-import javax.ws.rs.core.SecurityContext;
 import javax.ws.rs.core.StreamingOutput;
 import java.io.ByteArrayOutputStream;
-import java.io.OutputStream;
-import java.net.URI;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.Collections;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.assertEquals;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Specifies that a streamed answer from {@code /api/inference/v1} leaves dotCMS as each event is
@@ -127,82 +129,114 @@ public class EventStreamCommitInterceptorTest {
 
     /**
      * Sends a GET through an in-memory Jersey application holding the test endpoint and the
-     * interceptor under test. The response goes to a container writer that records what Jersey
-     * hands a servlet container: the declared length and the bytes, written into {@link #SOCKET}.
+     * interceptor under test, served by Jersey's own servlet container as dotCMS serves its REST
+     * API. The response goes to a servlet response that records what Jersey hands the servlet
+     * container: the declared length and the bytes, written into {@link #SOCKET}.
      *
      * @param path the request path
      * @return the content length Jersey declared, or -1 when it declared none
      */
     private static long send(final String path) {
-        final ApplicationHandler application = new ApplicationHandler(
+        final ServletContainer container = new ServletContainer(
                 new ResourceConfig(InferenceStyleEndpoint.class)
                         .register(EventStreamCommitInterceptor.class));
-        final ContainerRequest request = new ContainerRequest(
-                URI.create("http://localhost/"),
-                URI.create("http://localhost" + path),
-                HttpMethod.GET,
-                mock(SecurityContext.class),
-                new MapPropertiesDelegate(),
-                application.getConfiguration());
-        final RecordingContainerWriter writer = new RecordingContainerWriter();
-        request.setWriter(writer);
-        application.handle(request);
-        return writer.declaredLength.get();
+        final RecordingResponse response = new RecordingResponse();
+        try {
+            container.init(servletConfig());
+            try {
+                container.service(request(path), response);
+            } finally {
+                container.destroy();
+            }
+        } catch (final ServletException | IOException e) {
+            throw new IllegalStateException("The in-memory request failed", e);
+        }
+        return response.declaredLength;
+    }
+
+    /**
+     * @return the configuration of a servlet with no init parameters, in a context with none
+     */
+    private static ServletConfig servletConfig() {
+        final ServletContext context = mock(ServletContext.class);
+        when(context.getInitParameterNames()).thenReturn(Collections.emptyEnumeration());
+        final ServletConfig config = mock(ServletConfig.class);
+        when(config.getServletContext()).thenReturn(context);
+        when(config.getInitParameterNames()).thenReturn(Collections.emptyEnumeration());
+        return config;
+    }
+
+    /**
+     * @param path the request path
+     * @return a GET for {@code path} on a servlet mapped at the root of the root context
+     */
+    private static HttpServletRequest request(final String path) {
+        final DotCMSMockRequest request = new DotCMSMockRequest() {
+            @Override
+            public String getContextPath() {
+                return "";
+            }
+        };
+        request.setMethod(HttpMethod.GET);
+        request.setServerName("localhost");
+        request.setRequestURI(path);
+        request.setRequestURL(new StringBuffer("http://localhost" + path));
+        request.setServletPath("");
+        request.setContent("");
+        return request;
     }
 
     /**
      * Plays the servlet container: records the length Jersey declares when it commits the
      * response, and gives it {@link #SOCKET} to write the body into.
      */
-    private static final class RecordingContainerWriter implements ContainerResponseWriter {
+    private static final class RecordingResponse extends DotCMSMockResponse {
 
-        private final AtomicLong declaredLength = new AtomicLong(Long.MIN_VALUE);
+        /** Jersey sets no length for a response it cannot measure, so none means -1. */
+        private long declaredLength = -1;
 
         /**
-         * @param contentLength the length Jersey declares, or -1 when unknown
-         * @param response      the response being committed
-         * @return the stream standing in for the socket
+         * @param length the length Jersey declares
          */
         @Override
-        public OutputStream writeResponseStatusAndHeaders(final long contentLength,
-                                                          final ContainerResponse response) {
-            declaredLength.set(contentLength);
-            return SOCKET;
+        public void setContentLength(final int length) {
+            declaredLength = length;
         }
 
         /**
-         * @return false: the test resources never suspend
+         * @param length the length Jersey declares
          */
         @Override
-        public boolean suspend(final long timeOut, final TimeUnit timeUnit,
-                               final TimeoutHandler timeoutHandler) {
-            return false;
-        }
-
-        /** Not used: the test resources never suspend. */
-        @Override
-        public void setSuspendTimeout(final long timeOut, final TimeUnit timeUnit) {
-        }
-
-        /** Nothing to release. */
-        @Override
-        public void commit() {
+        public void setContentLengthLong(final long length) {
+            declaredLength = length;
         }
 
         /**
-         * @param error the failure Jersey reports, rethrown so the test sees it
+         * @return a stream writing and flushing straight into {@link #SOCKET}
          */
         @Override
-        public void failure(final Throwable error) {
-            throw new IllegalStateException("The in-memory request failed", error);
-        }
+        public ServletOutputStream getOutputStream() {
+            return new ServletOutputStream() {
+                @Override
+                public void write(final int b) {
+                    SOCKET.write(b);
+                }
 
-        /**
-         * @return true, as Tomcat's Jersey servlet does, so the content-length buffer is active
-         */
-        @Override
-        public boolean enableResponseBuffering() {
-            return true;
+                @Override
+                public void write(final byte[] bytes, final int offset, final int length) {
+                    SOCKET.write(bytes, offset, length);
+                }
+
+                @Override
+                public boolean isReady() {
+                    return true;
+                }
+
+                @Override
+                public void setWriteListener(final WriteListener listener) {
+                    // Blocking writes only.
+                }
+            };
         }
     }
 }

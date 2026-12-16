@@ -222,15 +222,13 @@ export interface RequestCallEvent {
 }
 
 function isFileDescriptor(value: unknown): value is FileFieldDescriptor {
-    const obj = value as Record<string, unknown>;
+    const obj = value as Partial<Record<keyof FileFieldDescriptor, unknown>>;
     return (
         typeof value === 'object' &&
         value !== null &&
         typeof obj.name === 'string' &&
         typeof obj.type === 'string' &&
-        (typeof obj['data'] === 'string' ||
-            typeof obj['url'] === 'string' ||
-            obj['blob'] instanceof Blob)
+        (typeof obj.data === 'string' || typeof obj.url === 'string' || obj.blob instanceof Blob)
     );
 }
 
@@ -267,7 +265,7 @@ export function isBinaryResponseEnvelope(value: unknown): value is BinaryRespons
     if (typeof value !== 'object' || value === null) {
         return false;
     }
-    const obj = value as Record<string, unknown>;
+    const obj = value as Partial<Record<keyof BinaryResponseEnvelope, unknown>>;
     return (
         obj.__dotcmsBinary === true &&
         typeof obj.base64 === 'string' &&
