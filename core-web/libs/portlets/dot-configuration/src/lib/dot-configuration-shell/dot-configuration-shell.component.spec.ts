@@ -261,6 +261,23 @@ describe('DotConfigurationShellComponent', () => {
 
             expect(store().restoreDefaults).not.toHaveBeenCalled();
         });
+
+        it('shows Cancel as a text button, like the other confirmation dialogs', () => {
+            const confirmationService = spectator.inject(ConfirmationService, true);
+            const confirm = vi
+                .spyOn(confirmationService, 'confirm')
+                .mockReturnValue(confirmationService);
+
+            spectator.triggerEventHandler(
+                DotConfigurationActionBarComponent,
+                'restoreDefaults',
+                undefined
+            );
+
+            expect(confirm).toHaveBeenCalledWith(
+                expect.objectContaining({ rejectButtonStyleClass: 'p-button-text' })
+            );
+        });
     });
 
     describe('dialogs', () => {

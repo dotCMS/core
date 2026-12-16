@@ -117,7 +117,7 @@ export class DotConfigurationShellComponent implements DotConfigurationUnsavedWo
         return section ? SECTION_NAME_KEYS[section] : null;
     });
 
-    /** Asks before putting the dotCMS defaults (colors, background, logos) back in the form. */
+    /** Asks before putting the dotCMS defaults back in the form, for every setting of the portlet. */
     onRestoreDefaults(): void {
         this.confirmationService.confirm({
             key: this.confirmKey,
@@ -127,7 +127,7 @@ export class DotConfigurationShellComponent implements DotConfigurationUnsavedWo
             rejectLabel: this.#dotMessageService.get('configuration.action-bar.cancel'),
             acceptIcon: 'hidden',
             rejectIcon: 'hidden',
-            rejectButtonStyleClass: 'p-button-outlined',
+            rejectButtonStyleClass: 'p-button-text',
             closable: true,
             closeOnEscape: true,
             accept: () => this.store.restoreDefaults()
