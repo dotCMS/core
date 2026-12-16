@@ -48,12 +48,14 @@
                     aria-required="true"
                     [placeholder]="'configuration.outbound.email.placeholder' | dm"
                     data-testid="configuration-email" />
-                <p-button
-                    severity="secondary"
-                    [label]="'configuration.outbound.send-test-mail' | dm"
-                    [disabled]="!$canSendTestMail()"
-                    (onClick)="onSendTestMail()"
-                    data-testid="configuration-send-test-mail-btn" />
+                <p-inputgroup-addon>
+                    <p-button
+                        severity="secondary"
+                        [label]="'configuration.outbound.send-test-mail' | dm"
+                        [disabled]="!$canSendTestMail()"
+                        (onClick)="onSendTestMail()"
+                        data-testid="configuration-send-test-mail-btn" />
+                </p-inputgroup-addon>
             </p-inputgroup>
             <small class="p-field-hint">{{ 'configuration.outbound.email.hint' | dm }}</small>
             @if (errors.emailAddress; as key) {

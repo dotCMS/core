@@ -40,6 +40,12 @@ describe('DotConfigurationOutboundComponent', () => {
         spectator.detectChanges();
     });
 
+    it('puts Send Test Email in an input group addon, so PrimeNG squares the corners it shares with the email field', () => {
+        const button = spectator.query(byTestId('configuration-send-test-mail-btn'));
+
+        expect(button?.parentElement?.tagName).toBe('P-INPUTGROUP-ADDON');
+    });
+
     it.each(['configuration-portal-url', 'configuration-email'])(
         'tells screen readers that %s is required, as its label asterisk shows',
         (testId) => {
