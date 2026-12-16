@@ -786,6 +786,37 @@ runs:
           sleep "$POLL_SECONDS"
         done
 
+    # The trusted default-branch workflow saves public images only. A fork,
+    # Java override or cache miss keeps the normal anonymous Docker build.
+    - name: Restore prepared Docker bases
+      id: pr-bases
+      if: >-
+        github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        inputs.generate-docker == 'true' && inputs.generate-test-image == 'true' &&
+        inputs.java-version == ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/pr-bases.tar
+        key: pr-bases-v1-${{ runner.arch }}-${{ hashFiles('.sdkmanrc', 'dotCMS/src/main/docker/original/Dockerfile') }}-latest
+        restore-keys: |
+          pr-bases-v1-${{ runner.arch }}-${{ hashFiles('.sdkmanrc', 'dotCMS/src/main/docker/original/Dockerfile') }}-
+
+    - name: Load prepared Docker bases
+      if: steps.pr-bases.outputs.cache-matched-key != ''
+      shell: bash
+      run: |
+        archive="$RUNNER_TEMP/pr-bases.tar"
+        # Don't keep using mutable tags indefinitely if daily refresh stops.
+        if [[ -n "$(find "$archive" -mtime +1 -print)" ]]; then
+          echo 'Prepared Docker bases are over two days old; using normal pulls.'
+        else
+          docker load -i "$archive"
+          ubuntu=$(awk '$1 == "FROM" && $2 ~ /^ubuntu:/ {print $2}' dotCMS/src/main/docker/original/Dockerfile)
+          docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "dotcms/java-base:$SDKMAN_JAVA_VERSION" "$ubuntu"
+        fi
+        rm -f "$archive"
+
     # The test image is built and saved in the background while the artifacts below
     # upload: the build and `docker save` are CPU and disk work, the uploads are
     # network work, and they used to run one after another. The Wait step reports
