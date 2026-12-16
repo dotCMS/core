@@ -87,7 +87,7 @@ export class DotConfigurationLogoDialogComponent implements OnInit {
     protected readonly offerDotcmsLogo = !!this.#config.data?.offerDotcmsLogo;
 
     /** The logo path the dialog opened with. */
-    readonly #initialPath: string = this.#config.data?.current ?? '';
+    readonly #initialPath = this.#config.data?.current ?? '';
     protected readonly $path = signal(this.#initialPath);
     /**
      * The preview of the current path failed to load: no image is published at that path, so

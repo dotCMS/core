@@ -139,7 +139,7 @@ const SENDER_EMAIL =
 // A host name or IPv4 address, optionally with an http(s) scheme, a port and a path. The server
 // adds https:// to a portal URL without a scheme, so `localhost` and `demo.dotcms.com` are valid.
 const PORTAL_URL =
-    /^(?:https?:\/\/)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::\d{1,5})?(?:\/\S*)?$/i;
+    /^(?:https?:\/\/)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::(?:6553[0-5]|655[0-2]\d|65[0-4]\d{2}|6[0-4]\d{3}|[1-5]\d{4}|[1-9]\d{0,3}))?(?:\/\S*)?$/i;
 
 /** Longest portal URL or sender the server stores: the Company columns are varchar(100). */
 const MAX_COMPANY_FIELD_LENGTH = 100;

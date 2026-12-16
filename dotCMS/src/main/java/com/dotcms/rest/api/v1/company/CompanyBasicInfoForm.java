@@ -39,14 +39,16 @@ public class CompanyBasicInfoForm extends Validated {
             Pattern.compile("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$");
 
     /**
-     * A host name or an http(s) address, with an optional port and path: {@code localhost},
-     * {@code demo.dotcms.com:8080}, {@code https://demo.dotcms.com/dotcms}. A bare host is
-     * accepted because the server adds {@code https://} when it builds links. The Configuration
-     * portlet applies the same rule before Save.
+     * A host name or an http(s) address, with an optional port (1 to 65535) and path:
+     * {@code localhost}, {@code demo.dotcms.com:8080}, {@code https://demo.dotcms.com/dotcms}.
+     * A bare host is accepted because the server adds {@code https://} when it builds links. The
+     * Configuration portlet applies the same rule before Save.
      */
     private static final Pattern PORTAL_URL_PATTERN = Pattern.compile(
             "^(?:https?://)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*"
-                    + "(?::\\d{1,5})?(?:/\\S*)?$",
+                    + "(?::(?:6553[0-5]|655[0-2]\\d|65[0-4]\\d{2}|6[0-4]\\d{3}"
+                    + "|[1-5]\\d{4}|[1-9]\\d{0,3}))?"
+                    + "(?:/\\S*)?$",
             Pattern.CASE_INSENSITIVE);
 
     /**

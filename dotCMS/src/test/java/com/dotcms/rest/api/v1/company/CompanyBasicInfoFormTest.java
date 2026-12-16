@@ -125,7 +125,8 @@ class CompanyBasicInfoFormTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"localhost", "localhost:8080", "demo.dotcms.com",
-            "https://demo.dotcms.com", "http://127.0.0.1:8080", "https://www.example.com/dotcms"})
+            "https://demo.dotcms.com", "http://127.0.0.1:8080", "https://www.example.com/dotcms",
+            "localhost:1", "localhost:65535"})
     void portalURL_hostOrWebAddress_isAccepted(final String portalURL) {
         assertDoesNotThrow(outboundForm(portalURL, "admin@dotcms.com")::checkValid);
     }
@@ -133,7 +134,7 @@ class CompanyBasicInfoFormTest {
     /** Any other portal URL is rejected, naming the field. */
     @ParameterizedTest
     @ValueSource(strings = {"not a url", "ftp://x", "https://", "demo.dotcms.com:port",
-            "http:/demo"})
+            "http:/demo", "localhost:0", "localhost:65536", "localhost:99999"})
     void portalURL_notAHostOrWebAddress_isRejected(final String portalURL) {
         final BadRequestException error = assertThrows(BadRequestException.class,
                 outboundForm(portalURL, "admin@dotcms.com")::checkValid);
@@ -141,7 +142,10 @@ class CompanyBasicInfoFormTest {
         assertTrue(body.contains("portalURL"), body);
     }
 
-    /** A plain address or a display name with an address, both with a dotted domain, are accepted. */
+    /**
+     * A plain address or a display name with an address, both with a dotted domain, are
+     * accepted.
+     */
     @ParameterizedTest
     @ValueSource(strings = {"admin@dotcms.com", "dotCMS Website <website@dotcms.com>",
             "<website@dotcms.com>"})
@@ -157,6 +161,27 @@ class CompanyBasicInfoFormTest {
                 outboundForm("localhost", emailAddress)::checkValid);
         final String body = String.valueOf(error.getResponse().getEntity());
         assertTrue(body.contains("emailAddress"), body);
+    }
+
+    /** A portal URL and a sender of exactly 100 characters, the column length, are accepted. */
+    @Test
+    void portalURLAndEmailAddress_ofExactlyTheColumnLength_areAccepted() {
+        final String portalURL = "a".repeat(CompanyBasicInfoForm.MAX_FIELD_LENGTH);
+        final String emailAddress = "a".repeat(88) + "@example.com";
+
+        assertEquals(CompanyBasicInfoForm.MAX_FIELD_LENGTH, emailAddress.length());
+        assertDoesNotThrow(outboundForm(portalURL, emailAddress)::checkValid);
+    }
+
+    /** A portal URL or a sender one character longer than the column is rejected. */
+    @Test
+    void portalURLAndEmailAddress_oneCharacterTooLong_areRejected() {
+        final String tooLong = "a".repeat(CompanyBasicInfoForm.MAX_FIELD_LENGTH + 1);
+
+        assertThrows(BadRequestException.class,
+                outboundForm(tooLong, "admin@dotcms.com")::checkValid);
+        assertThrows(BadRequestException.class,
+                outboundForm("localhost", "a".repeat(89) + "@example.com")::checkValid);
     }
 
     private static CompanyBasicInfoForm outboundForm(final String portalURL,

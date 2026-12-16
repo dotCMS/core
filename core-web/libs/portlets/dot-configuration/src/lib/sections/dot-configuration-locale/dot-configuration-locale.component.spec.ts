@@ -165,6 +165,97 @@ describe('DotConfigurationLocaleComponent', () => {
             ).toEqual(['America/Denver', 'UTC']);
         });
 
+        it('leaves out the old names IANA keeps only for backward compatibility', () => {
+            store.timezones.set([
+                {
+                    id: 'Asia/Calcutta',
+                    label: 'India Standard Time (Asia/Calcutta)',
+                    offset: 19800000
+                },
+                {
+                    id: 'Asia/Kolkata',
+                    label: 'India Standard Time (Asia/Kolkata)',
+                    offset: 19800000
+                },
+                {
+                    id: 'Europe/Kiev',
+                    label: 'Eastern European Time (Europe/Kiev)',
+                    offset: 7200000
+                },
+                {
+                    id: 'Europe/Kyiv',
+                    label: 'Eastern European Time (Europe/Kyiv)',
+                    offset: 7200000
+                },
+                {
+                    id: 'America/Buenos_Aires',
+                    label: 'Argentina Time (America/Buenos_Aires)',
+                    offset: -10800000
+                },
+                {
+                    id: 'America/Argentina/Buenos_Aires',
+                    label: 'Argentina Time (America/Argentina/Buenos_Aires)',
+                    offset: -10800000
+                },
+                {
+                    id: 'Australia/NSW',
+                    label: 'Australian Eastern Time (Australia/NSW)',
+                    offset: 36000000
+                },
+                {
+                    id: 'America/Montreal',
+                    label: 'Eastern Standard Time (America/Montreal)',
+                    offset: -18000000
+                },
+                {
+                    id: 'Pacific/Samoa',
+                    label: 'Samoa Standard Time (Pacific/Samoa)',
+                    offset: -39600000
+                }
+            ]);
+            spectator.detectChanges();
+
+            expect(
+                selects()[1].options?.map((option) => (option as { value: string }).value)
+            ).toEqual(['America/Argentina/Buenos_Aires', 'Europe/Kyiv', 'Asia/Kolkata']);
+        });
+
+        it('keeps the zones IANA merged but that still name their own country', () => {
+            store.timezones.set([
+                {
+                    id: 'Europe/Oslo',
+                    label: 'Central European Time (Europe/Oslo)',
+                    offset: 3600000
+                },
+                { id: 'Asia/Kuwait', label: 'Arabia Standard Time (Asia/Kuwait)', offset: 10800000 }
+            ]);
+            spectator.detectChanges();
+
+            expect(
+                selects()[1].options?.map((option) => (option as { value: string }).value)
+            ).toEqual(['Europe/Oslo', 'Asia/Kuwait']);
+        });
+
+        it('keeps the saved time zone in the list even when it is an old IANA name', () => {
+            store.timezones.set([
+                {
+                    id: 'Asia/Calcutta',
+                    label: 'India Standard Time (Asia/Calcutta)',
+                    offset: 19800000
+                }
+            ]);
+            store.draft.update((draft) =>
+                draft
+                    ? { ...draft, locale: { ...draft.locale, timeZoneId: 'Asia/Calcutta' } }
+                    : draft
+            );
+            spectator.detectChanges();
+
+            expect(
+                selects()[1].options?.map((option) => (option as { value: string }).value)
+            ).toEqual(['Asia/Calcutta']);
+        });
+
         it('keeps the saved time zone in the list even when it is a legacy code', () => {
             store.timezones.set([
                 {

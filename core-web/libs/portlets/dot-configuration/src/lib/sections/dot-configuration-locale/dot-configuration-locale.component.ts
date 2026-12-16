@@ -12,6 +12,8 @@ import { map, startWith } from 'rxjs/operators';
 import { DotSystemTimezone } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
+import { LEGACY_TIME_ZONES } from './legacy-time-zones';
+
 import { DotConfigurationCardComponent } from '../../components/dot-configuration-card/dot-configuration-card.component';
 import { DotConfigurationStore } from '../../store/dot-configuration.store';
 
@@ -50,9 +52,10 @@ export function formatUtcOffset(offset: number): string {
 }
 
 /**
- * The time zones offered in the Time zone list: one entry per IANA zone plus `UTC`, sorted by
- * offset and then by name, each labelled with its offset. The zone in the form is always kept,
- * even when it is a legacy code, so a configuration saved with one still shows its value.
+ * The time zones offered in the Time zone list: one entry per IANA zone plus `UTC`, without the
+ * old names IANA keeps for backward compatibility, sorted by offset and then by name, each
+ * labelled with its offset. The zone in the form is always kept, even when it is a legacy code or
+ * an old name, so a configuration saved with one still shows its value.
  *
  * @param timezones - Every zone the server accepts.
  * @param selectedId - The zone in the form.
@@ -64,7 +67,10 @@ export function toTimeZoneOptions(
 ): SelectOption[] {
     return timezones
         .filter(
-            ({ id }) => CANONICAL_ZONE.test(id) || id === FALLBACK_TIME_ZONE || id === selectedId
+            ({ id }) =>
+                (CANONICAL_ZONE.test(id) && !LEGACY_TIME_ZONES.has(id)) ||
+                id === FALLBACK_TIME_ZONE ||
+                id === selectedId
         )
         .sort((a, b) => a.offset - b.offset || a.label.localeCompare(b.label))
         .map(({ id, label, offset }) => ({
