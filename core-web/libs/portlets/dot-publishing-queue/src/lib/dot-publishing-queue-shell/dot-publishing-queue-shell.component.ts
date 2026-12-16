@@ -7,7 +7,6 @@ import { ActivatedRoute } from '@angular/router';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { ToastModule } from 'primeng/toast';
 
 import { take } from 'rxjs/operators';
 
@@ -19,6 +18,7 @@ import {
     DotPanelUrlStateService,
     readPanelUrlIntent
 } from '@dotcms/edit-content';
+import { DotToastComponent } from '@dotcms/ui';
 
 import { DotPublishingQueueToolbarComponent } from '../components/dot-publishing-queue-toolbar/dot-publishing-queue-toolbar.component';
 import { DotPublishingEnvironmentsDialogComponent } from '../dialogs/dot-publishing-environments-dialog/dot-publishing-environments-dialog.component';
@@ -47,7 +47,7 @@ const EDITABLE_ASSET_STATUSES = new Set<PublishAuditStatus | null>([
     selector: 'dot-publishing-queue-shell',
     imports: [
         ConfirmDialogModule,
-        ToastModule,
+        DotToastComponent,
         DotPublishingQueueToolbarComponent,
         DotPublishingQueueTableComponent
     ],

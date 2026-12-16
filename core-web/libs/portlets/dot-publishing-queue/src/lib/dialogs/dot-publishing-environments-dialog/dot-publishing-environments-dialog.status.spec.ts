@@ -9,6 +9,7 @@ import { vi } from 'vitest';
 
 import { signal } from '@angular/core';
 
+import { MessageService } from 'primeng/api';
 import { DynamicDialogRef } from 'primeng/dynamicdialog';
 import { Tag } from 'primeng/tag';
 import { Tooltip } from 'primeng/tooltip';
@@ -74,7 +75,10 @@ describe('DotPublishingEnvironmentsDialogComponent — endpoint status (US7)', (
 
     const createComponent = createComponentFactory({
         component: DotPublishingEnvironmentsDialogComponent,
-        componentProviders: [mockProvider(DotPublishingEnvironmentsStore, storeStub)],
+        componentProviders: [
+            mockProvider(DotPublishingEnvironmentsStore, storeStub),
+            MessageService
+        ],
         providers: [
             { provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) },
             mockProvider(DotHttpErrorManagerService),

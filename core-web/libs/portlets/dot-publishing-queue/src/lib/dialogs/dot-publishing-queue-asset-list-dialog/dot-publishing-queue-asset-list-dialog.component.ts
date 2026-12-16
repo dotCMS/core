@@ -24,7 +24,6 @@ import { InputTextModule } from 'primeng/inputtext';
 import { SkeletonModule } from 'primeng/skeleton';
 import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
-import { ToastModule } from 'primeng/toast';
 import { TooltipModule } from 'primeng/tooltip';
 
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
@@ -32,7 +31,7 @@ import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 import { DotContentChangeService, DotContentEditor, DotMessageService } from '@dotcms/data-access';
 import { BundleAssetView, ComponentStatus } from '@dotcms/dotcms-models';
 import { DotEditContentOpenerService } from '@dotcms/edit-content';
-import { DotMessagePipe } from '@dotcms/ui';
+import { DotMessagePipe, DotToastComponent } from '@dotcms/ui';
 
 import { DotPublishingQueueStore } from '../../store/dot-publishing-queue.store';
 import { injectAssetRowFocusReturn } from '../../util/asset-row-focus.util';
@@ -53,7 +52,7 @@ const ASSET_SEARCH_THRESHOLD = 10;
         SkeletonModule,
         TableModule,
         TagModule,
-        ToastModule,
+        DotToastComponent,
         TooltipModule,
         DotMessagePipe
     ],

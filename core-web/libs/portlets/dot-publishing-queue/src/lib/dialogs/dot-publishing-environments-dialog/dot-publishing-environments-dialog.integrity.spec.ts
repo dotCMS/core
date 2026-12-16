@@ -9,6 +9,7 @@ import { vi } from 'vitest';
 
 import { signal } from '@angular/core';
 
+import { MessageService } from 'primeng/api';
 import { DynamicDialogRef } from 'primeng/dynamicdialog';
 
 import {
@@ -16,6 +17,7 @@ import {
     DotMessageService,
     DotPublishingEnvironmentsService
 } from '@dotcms/data-access';
+import { DotToastComponent } from '@dotcms/ui';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotPublishingEnvironmentsDialogComponent } from './dot-publishing-environments-dialog.component';
@@ -90,7 +92,10 @@ describe('DotPublishingEnvironmentsDialogComponent — push history and integrit
 
     const createComponent = createComponentFactory({
         component: DotPublishingEnvironmentsDialogComponent,
-        componentProviders: [mockProvider(DotPublishingEnvironmentsStore, storeStub)],
+        componentProviders: [
+            mockProvider(DotPublishingEnvironmentsStore, storeStub),
+            MessageService
+        ],
         providers: [
             { provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) },
             mockProvider(DotHttpErrorManagerService),
@@ -168,20 +173,60 @@ describe('DotPublishingEnvironmentsDialogComponent — push history and integrit
         });
     });
 
-    describe('banner (FR-031, FR-033)', () => {
-        it('shows a running check, which can be dismissed', () => {
+    describe('toasts and error banner (FR-031, FR-033)', () => {
+        /** The dialog's own toast stream, the one its `dot-toast` shows. */
+        const toasts = () => {
+            const service = spectator.inject(MessageService, true);
+            vi.spyOn(service, 'add');
+
+            return service.add as ReturnType<typeof vi.fn>;
+        };
+
+        it('says a check is running in the shared dot-toast, then lets the store forget it', () => {
+            const add = toasts();
             banner.set({ kind: 'checking', environmentId: 'env-one', endpointName: 'A' });
             spectator.detectChanges();
 
-            expect(spectator.query(byTestId('pe-integrity-banner'))).toContainText(
-                'Checking integrity…'
+            expect(spectator.query(DotToastComponent)).toBeTruthy();
+            expect(add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    severity: 'info',
+                    summary: 'Checking integrity…',
+                    detail: 'Comparing A with this environment.'
+                })
             );
-            expect(spectator.query(byTestId('pe-integrity-banner'))).toContainText('Comparing A');
-            click('pe-integrity-banner-dismiss');
             expect(storeStub.dismissBanner).toHaveBeenCalled();
         });
 
-        it("shows a check that could not start, with the server's message", () => {
+        it('says the endpoint is in sync in a toast', () => {
+            const add = toasts();
+            banner.set({ kind: 'inSync', environmentId: 'env-one', endpointName: 'A' });
+            spectator.detectChanges();
+
+            expect(add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    severity: 'success',
+                    summary: 'A is in sync with this environment.'
+                })
+            );
+        });
+
+        it('says the next push resends everything after the push history is deleted, in a toast', () => {
+            const add = toasts();
+            banner.set({ kind: 'historyDeleted', environmentId: 'env-one' });
+            spectator.detectChanges();
+
+            expect(add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    severity: 'success',
+                    summary:
+                        'Push history deleted. The next push to this environment resends all content.'
+                })
+            );
+        });
+
+        it("keeps a check that could not start in the red banner, with the server's message", () => {
+            const add = toasts();
             banner.set({
                 kind: 'couldNotStart',
                 environmentId: 'env-one',
@@ -190,33 +235,38 @@ describe('DotPublishingEnvironmentsDialogComponent — push history and integrit
             });
             spectator.detectChanges();
 
+            expect(add).not.toHaveBeenCalled();
             expect(spectator.query(byTestId('pe-integrity-banner'))).toContainText(
                 'Integrity check could not start'
             );
             expect(spectator.query(byTestId('pe-integrity-banner'))).toContainText(
                 'Receiver unreachable'
             );
+            click('pe-integrity-banner-dismiss');
+            expect(storeStub.dismissBanner).toHaveBeenCalled();
         });
 
-        it('says the endpoint is in sync', () => {
-            banner.set({ kind: 'inSync', environmentId: 'env-one', endpointName: 'A' });
+        it("keeps a failed check in the red banner, with the server's message", () => {
+            const add = toasts();
+            banner.set({
+                kind: 'checkFailed',
+                environmentId: 'env-one',
+                endpointName: 'A',
+                message: 'Bundle missing'
+            });
             spectator.detectChanges();
 
+            expect(add).not.toHaveBeenCalled();
             expect(spectator.query(byTestId('pe-integrity-banner'))).toContainText(
-                'A is in sync with this environment.'
+                'Integrity check failed'
+            );
+            expect(spectator.query(byTestId('pe-integrity-banner'))).toContainText(
+                'Bundle missing'
             );
         });
 
-        it('says the next push resends everything after the push history is deleted', () => {
-            banner.set({ kind: 'historyDeleted', environmentId: 'env-one' });
-            spectator.detectChanges();
-
-            expect(spectator.query(byTestId('pe-integrity-banner'))).toContainText(
-                'The next push to this environment resends all content.'
-            );
-        });
-
-        it("shows the server's message when the push history could not be deleted", () => {
+        it("keeps a push history that could not be deleted in the red banner, with the server's message", () => {
+            const add = toasts();
             banner.set({
                 kind: 'historyNotDeleted',
                 environmentId: 'env-one',
@@ -224,6 +274,7 @@ describe('DotPublishingEnvironmentsDialogComponent — push history and integrit
             });
             spectator.detectChanges();
 
+            expect(add).not.toHaveBeenCalled();
             expect(spectator.query(byTestId('pe-integrity-banner'))).toContainText(
                 'The push history could not be deleted.'
             );
@@ -232,8 +283,13 @@ describe('DotPublishingEnvironmentsDialogComponent — push history and integrit
             );
         });
 
-        it('only shows the banner of the selected environment', () => {
-            banner.set({ kind: 'inSync', environmentId: 'env-other', endpointName: 'X' });
+        it('only shows the error banner of the selected environment', () => {
+            banner.set({
+                kind: 'checkFailed',
+                environmentId: 'env-other',
+                endpointName: 'X',
+                message: 'Bundle missing'
+            });
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('pe-integrity-banner'))).toBeFalsy();

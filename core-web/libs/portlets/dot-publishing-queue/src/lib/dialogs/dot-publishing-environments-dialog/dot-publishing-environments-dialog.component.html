@@ -226,34 +226,12 @@
                         @if (store.banner(); as banner) {
                             @if (banner.environmentId === environment.id) {
                                 <p-message
-                                    [severity]="$bannerSeverity()"
+                                    severity="error"
                                     role="status"
                                     data-testid="pe-integrity-banner">
                                     <div class="flex w-full items-start gap-3">
                                         <div class="flex flex-1 flex-col gap-1">
                                             @switch (banner.kind) {
-                                                @case (BannerKind.CHECKING) {
-                                                    <span class="font-semibold">
-                                                        {{
-                                                            'publishing-environments.integrity.checking'
-                                                                | dm
-                                                        }}
-                                                    </span>
-                                                    <span>
-                                                        {{
-                                                            'publishing-environments.integrity.checking.body'
-                                                                | dm: [banner.endpointName]
-                                                        }}
-                                                    </span>
-                                                }
-                                                @case (BannerKind.IN_SYNC) {
-                                                    <span>
-                                                        {{
-                                                            'publishing-environments.integrity.in-sync'
-                                                                | dm: [banner.endpointName]
-                                                        }}
-                                                    </span>
-                                                }
                                                 @case (BannerKind.COULD_NOT_START) {
                                                     <span class="font-semibold">
                                                         {{
@@ -271,14 +249,6 @@
                                                         }}
                                                     </span>
                                                     <span>{{ banner.message }}</span>
-                                                }
-                                                @case (BannerKind.HISTORY_DELETED) {
-                                                    <span>
-                                                        {{
-                                                            'publishing-environments.push-history.deleted'
-                                                                | dm
-                                                        }}
-                                                    </span>
                                                 }
                                                 @case (BannerKind.HISTORY_NOT_DELETED) {
                                                     <span>
@@ -780,3 +750,7 @@
         </a>
     </ng-template>
 </p-contextMenu>
+
+<!-- Integrity check and push history outcomes that are not errors, on this dialog's own
+     MessageService. Errors stay in the banner over the environment. -->
+<dot-toast position="top-right" />

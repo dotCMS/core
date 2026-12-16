@@ -3,7 +3,7 @@ import { signalMethod } from '@ngrx/signals';
 import { Component, ElementRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
-import { MenuItem } from 'primeng/api';
+import { MenuItem, MessageService, ToastMessageOptions } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { ContextMenu, ContextMenuModule } from 'primeng/contextmenu';
 import { DialogModule } from 'primeng/dialog';
@@ -23,7 +23,7 @@ import {
     DotIntegrityFixSide,
     DotIntegrityType
 } from '@dotcms/dotcms-models';
-import { DotMessagePipe } from '@dotcms/ui';
+import { DotMessagePipe, DotToastComponent } from '@dotcms/ui';
 
 import { DotEndpointFormComponent } from './components/dot-endpoint-form/dot-endpoint-form.component';
 import { DotEnvironmentFormComponent } from './components/dot-environment-form/dot-environment-form.component';
@@ -40,6 +40,7 @@ import {
     DotConfirmState,
     DotEndpointFormState,
     DotEnvironmentFormState,
+    DotEnvironmentsBanner,
     DotOpenConflicts,
     DotSaveResult,
     DotWorkingEndpoint,
@@ -51,15 +52,27 @@ import { MENU_ITEM_DANGER_CLASS } from '../../dot-publishing-queue.constants';
 import { isDotCMSReceiver } from '../../util/endpoint-protocol.util';
 import { isDangerMenuItem } from '../../util/menu-item.util';
 
-/** The color of the banner for each thing it reports. */
-const BANNER_SEVERITY: Record<DotBannerKind, 'info' | 'success' | 'error'> = {
-    [DotBannerKind.CHECKING]: 'info',
-    [DotBannerKind.IN_SYNC]: 'success',
-    [DotBannerKind.HISTORY_DELETED]: 'success',
-    [DotBannerKind.COULD_NOT_START]: 'error',
-    [DotBannerKind.CHECK_FAILED]: 'error',
-    [DotBannerKind.HISTORY_NOT_DELETED]: 'error'
-};
+/** How long a toast stays, as in the other portlets. */
+const TOAST_LIFE = 4500;
+
+/** What the store reports that is not an error, shown as a toast; errors stay in the banner. */
+type DotToastOutcome = Extract<
+    DotEnvironmentsBanner,
+    {
+        kind:
+            | typeof DotBannerKind.CHECKING
+            | typeof DotBannerKind.IN_SYNC
+            | typeof DotBannerKind.HISTORY_DELETED;
+    }
+>;
+
+function isToastOutcome(outcome: DotEnvironmentsBanner): outcome is DotToastOutcome {
+    return (
+        outcome.kind === DotBannerKind.CHECKING ||
+        outcome.kind === DotBannerKind.IN_SYNC ||
+        outcome.kind === DotBannerKind.HISTORY_DELETED
+    );
+}
 
 /**
  * The Publishing Environments dialog, opened from the Publishing Queue toolbar: environments on the
@@ -83,10 +96,12 @@ const BANNER_SEVERITY: Record<DotBannerKind, 'info' | 'success' | 'error'> = {
         ToggleSwitchModule,
         TooltipModule,
         DotMessagePipe,
+        DotToastComponent,
         DotEnvironmentFormComponent,
         DotEndpointFormComponent
     ],
-    providers: [DotPublishingEnvironmentsStore],
+    // Its own MessageService, so the dialog's toasts show in its own `dot-toast` only.
+    providers: [DotPublishingEnvironmentsStore, MessageService],
     templateUrl: './dot-publishing-environments-dialog.component.html',
     host: {
         class: 'relative flex h-full min-h-0 flex-col',
@@ -97,6 +112,7 @@ const BANNER_SEVERITY: Record<DotBannerKind, 'info' | 'success' | 'error'> = {
 export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     protected readonly store = inject(DotPublishingEnvironmentsStore);
     readonly #messages = inject(DotMessageService);
+    readonly #toasts = inject(MessageService);
     readonly #dialogRef = inject(DynamicDialogRef, { optional: true });
     readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
     /** The open endpoint form, which may hold a layer of its own (Get Token). */
@@ -132,11 +148,16 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
             : 'publishing-environments.endpoint-form.add-title'
     );
 
-    /** The color of the banner over the selected environment. */
-    protected readonly $bannerSeverity = computed(() => {
-        const banner = this.store.banner();
-
-        return banner ? BANNER_SEVERITY[banner.kind] : null;
+    /**
+     * Shows a running check, an endpoint in sync or a deleted push history as a toast, then has the
+     * store forget it, so it shows once. Errors are left for the banner over the environment.
+     */
+    readonly #onOutcome = signalMethod<DotEnvironmentsBanner | null>((outcome) => {
+        if (!outcome || !isToastOutcome(outcome)) {
+            return;
+        }
+        this.#toasts.add(this.#toastFor(outcome));
+        this.store.dismissBanner();
     });
 
     /** Placeholder rows while the listing loads. */
@@ -269,6 +290,7 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
 
     constructor() {
         this.#onSaveResult(this.store.saveResult);
+        this.#onOutcome(this.store.banner);
     }
 
     ngOnInit(): void {
@@ -856,6 +878,37 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
         const opener = this.#openers.pop();
         if (opener?.isConnected) {
             opener.focus();
+        }
+    }
+
+    /** The toast for a running check, an endpoint in sync or a deleted push history. */
+    #toastFor(outcome: DotToastOutcome): ToastMessageOptions {
+        switch (outcome.kind) {
+            case DotBannerKind.CHECKING:
+                return {
+                    severity: 'info',
+                    summary: this.#messages.get('publishing-environments.integrity.checking'),
+                    detail: this.#messages.get(
+                        'publishing-environments.integrity.checking.body',
+                        outcome.endpointName
+                    ),
+                    life: TOAST_LIFE
+                };
+            case DotBannerKind.IN_SYNC:
+                return {
+                    severity: 'success',
+                    summary: this.#messages.get(
+                        'publishing-environments.integrity.in-sync',
+                        outcome.endpointName
+                    ),
+                    life: TOAST_LIFE
+                };
+            case DotBannerKind.HISTORY_DELETED:
+                return {
+                    severity: 'success',
+                    summary: this.#messages.get('publishing-environments.push-history.deleted'),
+                    life: TOAST_LIFE
+                };
         }
     }
 }

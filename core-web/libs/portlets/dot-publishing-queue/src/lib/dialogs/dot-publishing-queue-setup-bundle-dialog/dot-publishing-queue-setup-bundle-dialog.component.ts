@@ -11,7 +11,6 @@ import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { SkeletonModule } from 'primeng/skeleton';
 import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
-import { ToastModule } from 'primeng/toast';
 import { TooltipModule } from 'primeng/tooltip';
 
 import { catchError, finalize, take } from 'rxjs/operators';
@@ -37,7 +36,7 @@ import {
     PushBundleOperation
 } from '@dotcms/dotcms-models';
 import { DotEditContentOpenerService } from '@dotcms/edit-content';
-import { DotCopyButtonComponent, DotMessagePipe } from '@dotcms/ui';
+import { DotCopyButtonComponent, DotMessagePipe, DotToastComponent } from '@dotcms/ui';
 import { getDownloadLink } from '@dotcms/utils';
 
 import {
@@ -100,7 +99,7 @@ const EXPIRE_BEFORE_PUBLISH_WARNING = 'publishing-queue.setup-bundle.warning.exp
         SkeletonModule,
         TableModule,
         TagModule,
-        ToastModule,
+        DotToastComponent,
         TooltipModule,
         DotCopyButtonComponent,
         DotDownloadBundleFormComponent,

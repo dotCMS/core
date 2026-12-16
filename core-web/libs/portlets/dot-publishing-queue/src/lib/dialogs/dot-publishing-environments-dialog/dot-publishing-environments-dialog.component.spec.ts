@@ -8,6 +8,8 @@ import { vi } from 'vitest';
 
 import { signal } from '@angular/core';
 
+import { MessageService } from 'primeng/api';
+
 import { DotMessageService } from '@dotcms/data-access';
 import { DotPublishingEnvironment } from '@dotcms/dotcms-models';
 import { MockDotMessageService } from '@dotcms/utils-testing';
@@ -88,7 +90,10 @@ describe('DotPublishingEnvironmentsDialogComponent', () => {
 
     const createComponent = createComponentFactory({
         component: DotPublishingEnvironmentsDialogComponent,
-        componentProviders: [mockProvider(DotPublishingEnvironmentsStore, storeStub)],
+        componentProviders: [
+            mockProvider(DotPublishingEnvironmentsStore, storeStub),
+            MessageService
+        ],
         providers: [{ provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) }]
     });
 

@@ -9,6 +9,7 @@ import { vi } from 'vitest';
 
 import { signal } from '@angular/core';
 
+import { MessageService } from 'primeng/api';
 import { AutoComplete } from 'primeng/autocomplete';
 import { ContextMenu } from 'primeng/contextmenu';
 import { Dialog } from 'primeng/dialog';
@@ -108,7 +109,10 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
 
     const createComponent = createComponentFactory({
         component: DotPublishingEnvironmentsDialogComponent,
-        componentProviders: [mockProvider(DotPublishingEnvironmentsStore, storeStub)],
+        componentProviders: [
+            mockProvider(DotPublishingEnvironmentsStore, storeStub),
+            MessageService
+        ],
         providers: [
             { provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) },
             mockProvider(DotHttpErrorManagerService),
