@@ -13,6 +13,8 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { computed, signal } from '@angular/core';
 
 import { MessageService } from 'primeng/api';
+import { Button } from 'primeng/button';
+import { Menu } from 'primeng/menu';
 import { Tooltip } from 'primeng/tooltip';
 
 import {
@@ -24,13 +26,17 @@ import {
     DotLanguagesService,
     DotMessageService,
     DotPropertiesService,
-    DotTagsService
+    DotTagsService,
+    DotWorkflowService
 } from '@dotcms/data-access';
 import {
+    ComponentStatus,
+    DotCMSContentType,
     DotCMSContentTypeField,
     DotContentDriveExportResult,
     DotContentDriveItem,
-    FEATURE_FLAG_NOT_FOUND
+    FEATURE_FLAG_NOT_FOUND,
+    UserPermissions
 } from '@dotcms/dotcms-models';
 import { DotUVEPaletteListTypes } from '@dotcms/portlets/dot-ema/ui';
 import {
@@ -48,12 +54,19 @@ import { createFakeTextField, mockLocales, MockDotMessageService } from '@dotcms
 import { DotContentDriveToolbarComponent } from './dot-content-drive-toolbar.component';
 
 import { DEFAULT_PAGE, DIALOG_TYPE } from '../../shared/constants';
-import { MOCK_BASE_TYPES, MOCK_CONTENT_TYPES, MOCK_ITEMS } from '../../shared/mocks';
 import {
+    MOCK_BASE_TYPES,
+    MOCK_CONTENT_TYPES,
+    MOCK_ITEMS,
+    mockSingleContentTypeSignals
+} from '../../shared/mocks';
+import {
+    DOT_CONTENT_TYPE_CHECK_STATUS,
     DotContentDriveActionExecution,
     DotContentDriveFilters,
     DotContentDriveStatus,
-    DotContentDriveViewType
+    DotContentDriveViewType,
+    DotContentTypeCheck
 } from '../../shared/models';
 import {
     DotContentDriveExportStateService,
@@ -74,6 +87,18 @@ const settleToolbarAnimation = async (spectator: Spectator<DotContentDriveToolba
     await new Promise((resolve) => setTimeout(resolve, 200));
     spectator.detectChanges();
 };
+
+/** Every base type the New menu offers, as the server answers them for an admin. */
+const ALL_ANSWERED_BASE_TYPES = [
+    'CONTENT',
+    'WIDGET',
+    'FILEASSET',
+    'DOTASSET',
+    'PERSONA',
+    'VANITY_URL',
+    'KEY_VALUE',
+    'HTMLPAGE'
+];
 
 /**
  * The New button itself, not its PrimeNG host: `[disabled]` lands on the inner `<button>`, which is
@@ -112,6 +137,14 @@ describe('DotContentDriveToolbarComponent', () => {
     const userSearchableActiveSignal = signal<string[]>([]);
     const siteCanAddChildrenSignal = signal<boolean | undefined>(undefined);
     const viewTypeSignal = signal<DotContentDriveViewType>('list');
+    // Bumped by the store when the user switches site (#38089).
+    const siteSwitchCountSignal = signal(0);
+    // The store's answer for each content type in the filter, which the Create <type> button
+    // reads (#38089). Empty until a test answers.
+    const contentTypeChecksSignal = signal<Record<string, DotContentTypeCheck>>({});
+    // Answers the New menu's question of which base types the user has content types of (#38089).
+    let availableBaseTypes$ = new Subject<string[]>();
+    const getAvailableBaseTypes = vi.fn(() => availableBaseTypes$.asObservable());
 
     const createComponent = createComponentFactory({
         component: DotContentDriveToolbarComponent,
@@ -154,11 +187,16 @@ describe('DotContentDriveToolbarComponent', () => {
                 // The toggler disables itself while the side panel holds the tree collapsed.
                 isTreeForceCollapsed: vi.fn().mockReturnValue(false),
                 setIsTreeExpanded: vi.fn(),
-                getFilterValue: vi.fn().mockReturnValue(undefined),
+                getFilterValue: vi.fn((key: string) => filtersSignal()[key]),
                 patchFilters: vi.fn(),
                 removeFilter: vi.fn(),
                 clearFilters: vi.fn(),
                 filters: filtersSignal,
+                contentTypeChecks: contentTypeChecksSignal,
+                ...mockSingleContentTypeSignals(filtersSignal, contentTypeChecksSignal),
+                // The workflow filter chip renders for real and shows the store's schemes.
+                workflowSchemes: signal([]),
+                workflowSchemesStatus: signal(ComponentStatus.LOADED),
                 setDialog: vi.fn(),
                 selectedItems: selectedItemsSignal,
                 selectedNode: selectedNodeSignal,
@@ -199,6 +237,7 @@ describe('DotContentDriveToolbarComponent', () => {
                 languages: signal(mockLocales),
                 defaultLanguageId: vi.fn().mockReturnValue(1),
                 viewType: viewTypeSignal,
+                siteSwitchCount: siteSwitchCountSignal,
                 setViewType: vi.fn(),
                 // Read by the Export button this toolbar renders (#37900): whether the listing has
                 // anything to export, and the request it exports.
@@ -209,6 +248,7 @@ describe('DotContentDriveToolbarComponent', () => {
                 // Selection mode sends the browsed site's identifier as `siteId`.
                 currentSite: signal({ identifier: 'site-001', hostname: 'demo.dotcms.com' })
             }),
+            mockProvider(DotWorkflowService, { getSteps: vi.fn(() => of([])) }),
             mockProvider(DotContentTypeService, {
                 getContentTypes: vi.fn().mockReturnValue(of(MOCK_CONTENT_TYPES)),
                 getContentTypesWithPagination: vi.fn().mockReturnValue(
@@ -223,7 +263,8 @@ describe('DotContentDriveToolbarComponent', () => {
                 ),
                 getAllContentTypes: vi.fn().mockReturnValue(of(MOCK_BASE_TYPES)),
                 // The Export button fetches the one filtered type to rule out Forms.
-                getContentType: vi.fn().mockReturnValue(of(MOCK_CONTENT_TYPES[0]))
+                getContentType: vi.fn().mockReturnValue(of(MOCK_CONTENT_TYPES[0])),
+                getAvailableBaseTypes
             }),
             mockProvider(DotContentDriveExportService, {
                 export: vi.fn().mockReturnValue(EMPTY)
@@ -258,14 +299,19 @@ describe('DotContentDriveToolbarComponent', () => {
             }),
             {
                 provide: DotMessageService,
-                useValue: new MockDotMessageService({})
+                // The one key with an argument the Create <type> tests read back formatted.
+                useValue: new MockDotMessageService({
+                    'content-drive.add-new.create-type': 'Create {0}',
+                    'content-drive.add-new.single-entry': 'New {0}'
+                })
             },
             // Needed once a selection exists: that mounts the workflow-actions child, which injects
             // both of these.
             mockProvider(MessageService, messageServiceSpy),
             mockProvider(DotContentDriveNavigationService, {
                 editContent: vi.fn(),
-                editPage: vi.fn()
+                editPage: vi.fn(),
+                createContent: vi.fn()
             }),
             // Paired with the testing backend: a real HttpClient in jsdom dials
             // localhost for every relative URL and the request dies with
@@ -302,6 +348,13 @@ describe('DotContentDriveToolbarComponent', () => {
         activeRunCountSignal.set(0);
         blockingRunCountOverride.set(undefined);
         viewTypeSignal.set('list');
+        // Set by the creation-gate tests; left as they were, the next test starts in a folder
+        // that refuses children, with the New button disabled.
+        siteCanAddChildrenSignal.set(undefined);
+        allSiteContentSelectedSignal.set(false);
+        systemHostSelectedSignal.set(false);
+        contentTypeChecksSignal.set({});
+        availableBaseTypes$ = new Subject();
     });
 
     it('should render toolbar container', () => {
@@ -526,6 +579,12 @@ describe('DotContentDriveToolbarComponent', () => {
     });
 
     describe('$items', () => {
+        // The toolbar asks on opening (FR-013); answer with every base type, as for an admin.
+        beforeEach(() => {
+            availableBaseTypes$.next(ALL_ANSWERED_BASE_TYPES);
+            spectator.detectChanges();
+        });
+
         it('should open the content type selector for "All Content Types"', () => {
             const items = spectator.component.$items();
 
@@ -743,6 +802,23 @@ describe('DotContentDriveToolbarComponent', () => {
         // Selection mode (US2, FR-035): Upload and Add New are hidden while anything is selected,
         // so the button moves to the selection block, and it is first there as it is in the
         // creation block: before the workflow actions and the Workflow Center button.
+        // The button changes mode with the rest of the toolbar, not ahead of it: switching to
+        // "Export selected" while Upload and New were still leaving made the row jump twice.
+        it('should not switch to selection mode before the selection actions show', async () => {
+            await settleToolbarAnimation(spectator);
+
+            selectedItemsSignal.set([MOCK_ITEMS[0]]);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('workflow-actions'))).toBeNull();
+            expect(spectator.query(byTestId('content-drive-export-button'))).toBeNull();
+
+            await settleToolbarAnimation(spectator);
+
+            expect(spectator.query(byTestId('workflow-actions'))).toBeTruthy();
+            expect(spectator.query(byTestId('content-drive-export-button'))).toBeTruthy();
+        });
+
         it('should be the first element of the selection block, before the workflow actions', async () => {
             selectedItemsSignal.set([MOCK_ITEMS[0], MOCK_ITEMS[1]]);
             await settleToolbarAnimation(spectator);
@@ -803,7 +879,7 @@ describe('DotContentDriveToolbarComponent', () => {
                     .query(byTestId('content-drive-export-button'))
                     ?.querySelector('button') as HTMLButtonElement | null;
 
-            /** Settles the toolbar and lets the Export button's content type fetch answer. */
+            /** Settles the toolbar and the Export button. */
             const settle = async () => {
                 await settleToolbarAnimation(spectator);
                 await spectator.fixture.whenStable();
@@ -817,8 +893,16 @@ describe('DotContentDriveToolbarComponent', () => {
             };
 
             beforeEach(() => {
-                // Filtered to one non-Form type, so the button shows with nothing selected too.
+                // Filtered to one non-Form type the store has answered for, so the button shows
+                // with nothing selected too.
                 filtersSignal.set({ contentType: [MOCK_CONTENT_TYPES[0].variable] });
+                contentTypeChecksSignal.set({
+                    [MOCK_CONTENT_TYPES[0].variable]: {
+                        status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
+                        contentType: MOCK_CONTENT_TYPES[0],
+                        permissions: []
+                    }
+                });
                 exportService = spectator.inject(DotContentDriveExportService);
                 answer = new Subject<DotContentDriveExportResult>();
                 exportService.export.mockReturnValue(answer);
@@ -1219,6 +1303,414 @@ describe('DotContentDriveToolbarComponent', () => {
         });
     });
 
+    /**
+     * With exactly one content type in the filter, the button creates that type straight away
+     * (#38089, User Story 3, FR-009, FR-010).
+     */
+    describe('Create <type> button', () => {
+        const BLOG = { id: 'ct-blog', variable: 'blog', name: 'Blog' } as DotCMSContentType;
+
+        const tooltip = () =>
+            spectator.query('[data-testid="add-new-tooltip"]', { read: Tooltip })?.content;
+
+        /** Selects one content type and lets the toolbar settle on its button. */
+        const selectOneType = async (variable = 'blog') => {
+            filtersSignal.set({ contentType: [variable] });
+            await settleToolbarAnimation(spectator);
+        };
+
+        const answer = async (permissions: string[]) => {
+            contentTypeChecksSignal.set({
+                blog: {
+                    status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
+                    contentType: BLOG,
+                    permissions
+                }
+            });
+            await settleToolbarAnimation(spectator);
+        };
+
+        it('should show loading, without the type name, and refuse clicks while it asks', async () => {
+            await selectOneType();
+
+            const host = spectator.query(byTestId('add-new-button'));
+            expect(host?.textContent).not.toContain('Blog');
+            expect(addNewButton(spectator)?.disabled).toBe(true);
+            // A CSS selector, since Spectator applies `read` to it and not to `byTestId`.
+            const button = spectator.query('[data-testid="add-new-button"]', { read: Button });
+            expect(button?.loading).toBe(true);
+        });
+
+        it('should read "Create <name>" and create that type on click when the user can write it', async () => {
+            await selectOneType();
+            await answer([UserPermissions.READ, UserPermissions.WRITE]);
+
+            const button = addNewButton(spectator) as HTMLButtonElement;
+            expect(button.textContent).toContain('Create Blog');
+            expect(button.disabled).toBe(false);
+
+            spectator.click(button);
+            spectator.detectChanges();
+
+            expect(
+                spectator.inject(DotContentDriveNavigationService).createContent
+            ).toHaveBeenCalledWith('blog');
+            // The New menu is not offered in this mode.
+            expect(spectator.query(Menu)?.visible).toBeFalsy();
+        });
+
+        it('should be disabled, saying why, when the user cannot create content of the type', async () => {
+            await selectOneType();
+            await answer([UserPermissions.READ]);
+
+            expect(addNewButton(spectator)?.textContent).toContain('Create Blog');
+            expect(addNewButton(spectator)?.disabled).toBe(true);
+            expect(tooltip()).toBe('content-drive.add-new.no-create-permission');
+        });
+
+        it("should give the location's reason when the location also refuses new content", async () => {
+            selectedNodeSignal.set({ data: { permissions: [UserPermissions.READ] } });
+            await selectOneType();
+            await answer([UserPermissions.READ]);
+
+            expect(addNewButton(spectator)?.disabled).toBe(true);
+            expect(tooltip()).toBe('content-drive.add-new.no-add-children');
+        });
+
+        it('should be disabled by the location alone even when the user can write the type', async () => {
+            selectedNodeSignal.set({ data: { permissions: [UserPermissions.READ] } });
+            await selectOneType();
+            await answer([UserPermissions.READ, UserPermissions.WRITE]);
+
+            expect(addNewButton(spectator)?.disabled).toBe(true);
+            expect(tooltip()).toBe('content-drive.add-new.no-add-children');
+        });
+
+        it('should fall back to an enabled New button and its menu when the check fails', async () => {
+            await selectOneType();
+            contentTypeChecksSignal.set({ blog: { status: DOT_CONTENT_TYPE_CHECK_STATUS.FAILED } });
+            await settleToolbarAnimation(spectator);
+
+            const button = addNewButton(spectator) as HTMLButtonElement;
+            expect(button.textContent).not.toContain('Blog');
+            expect(button.disabled).toBe(false);
+
+            spectator.click(button);
+            spectator.detectChanges();
+
+            expect(spectator.query(Menu)?.visible).toBe(true);
+            expect(
+                spectator.inject(DotContentDriveNavigationService).createContent
+            ).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['no content type', {}],
+            ['two content types', { contentType: ['blog', 'news'] }]
+        ])('should keep the New button and menu with %s selected', async (_case, filters) => {
+            filtersSignal.set(filters);
+            await settleToolbarAnimation(spectator);
+
+            const button = addNewButton(spectator) as HTMLButtonElement;
+            spectator.click(button);
+            spectator.detectChanges();
+
+            expect(spectator.query(Menu)?.visible).toBe(true);
+        });
+
+        it('should keep "Create <name>" when the site changes with the same type selected', async () => {
+            await selectOneType();
+            await answer([UserPermissions.READ, UserPermissions.WRITE]);
+
+            siteSwitchCountSignal.update((count) => count + 1);
+            filtersSignal.set({ contentType: ['blog'] });
+            await settleToolbarAnimation(spectator);
+
+            expect(addNewButton(spectator)?.textContent).toContain('Create Blog');
+        });
+    });
+
+    /**
+     * The New menu asks, each time it opens, which base types the user has content types of, and
+     * offers only those (#38089, User Story 4, FR-012 to FR-014).
+     */
+    describe('New menu: only base types the user can use', () => {
+        const ALL_BASE_TYPE_KEYS = [
+            'content-drive.base-type.content',
+            'content-drive.base-type.widget',
+            'content-drive.base-type.fileasset',
+            'content-drive.base-type.dotasset',
+            'content-drive.base-type.persona',
+            'content-drive.base-type.vanity_url',
+            'content-drive.base-type.key_value',
+            'content-drive.base-type.htmlpage'
+        ];
+
+        const labels = () =>
+            spectator.component
+                .$items()
+                .filter((item) => !item.separator)
+                .map((item) => item.label);
+
+        const item = (label: string) =>
+            spectator.component.$items().find((entry) => entry.label === label);
+
+        const openMenu = async () => {
+            await settleToolbarAnimation(spectator);
+            spectator.click(addNewButton(spectator) as HTMLElement);
+            spectator.detectChanges();
+        };
+
+        it('should ask once when the toolbar opens, not again each time the menu opens', async () => {
+            // The button's label depends on the answer, so it is known before any click (FR-013).
+            expect(getAvailableBaseTypes).toHaveBeenCalledTimes(1);
+
+            await openMenu();
+            // Closed, then opened again.
+            spectator.click(addNewButton(spectator) as HTMLElement);
+            spectator.click(addNewButton(spectator) as HTMLElement);
+            spectator.detectChanges();
+
+            expect(getAvailableBaseTypes).toHaveBeenCalledTimes(1);
+        });
+
+        it('should ask again on each site switch', () => {
+            siteSwitchCountSignal.update((count) => count + 1);
+            spectator.detectChanges();
+
+            expect(getAvailableBaseTypes).toHaveBeenCalledTimes(2);
+        });
+
+        it('should drop "All Content Types" when only one base type is in the answer', async () => {
+            // It would open the same list as the one base type entry (FR-013).
+            availableBaseTypes$.next(['CONTENT', 'FORM']);
+            await openMenu();
+
+            expect(labels()).toEqual([
+                'content-drive.base-type.content',
+                'content-drive.add-new.context-menu.folder'
+            ]);
+        });
+
+        it('should show a loading entry that cannot be used, and keep Folder, while it asks', async () => {
+            await openMenu();
+
+            const loading = item('content-drive.add-new.loading');
+            expect(loading?.disabled).toBe(true);
+            expect(labels()).not.toEqual(
+                expect.arrayContaining(['content-drive.base-type.content'])
+            );
+            expect(item('content-drive.add-new.context-menu.folder')?.disabled).toBeFalsy();
+        });
+
+        it('should offer only the base types in the answer, ignoring ones it does not list', async () => {
+            await openMenu();
+            availableBaseTypes$.next(['CONTENT', 'HTMLPAGE', 'FORM']);
+            spectator.detectChanges();
+
+            expect(labels()).toEqual([
+                'content-drive.add-new.all-content-types',
+                'content-drive.base-type.content',
+                'content-drive.base-type.htmlpage',
+                'content-drive.add-new.context-menu.folder'
+            ]);
+        });
+
+        it('should offer only Folder when the user has no content types to create', async () => {
+            await openMenu();
+            availableBaseTypes$.next([]);
+            spectator.detectChanges();
+
+            expect(labels()).toEqual(['content-drive.add-new.context-menu.folder']);
+        });
+
+        it('should say there is nothing to create on System Host when no base type is left', async () => {
+            systemHostSelectedSignal.set(true);
+            await openMenu();
+            availableBaseTypes$.next([]);
+            spectator.detectChanges();
+
+            expect(labels()).toEqual(['content-drive.add-new.nothing-to-create']);
+            expect(item('content-drive.add-new.nothing-to-create')?.disabled).toBe(true);
+        });
+
+        it('should offer every base type, as today, when the question fails', async () => {
+            await openMenu();
+            availableBaseTypes$.error(new Error('500'));
+            spectator.detectChanges();
+
+            expect(labels()).toEqual([
+                'content-drive.add-new.all-content-types',
+                ...ALL_BASE_TYPE_KEYS,
+                'content-drive.add-new.context-menu.folder'
+            ]);
+        });
+
+        it('should ignore an answer that arrives after a site switch', async () => {
+            await openMenu();
+            const oldSiteAnswer$ = availableBaseTypes$;
+            // The switch asks again; that question gets its own answer.
+            availableBaseTypes$ = new Subject();
+
+            siteSwitchCountSignal.update((count) => count + 1);
+            spectator.detectChanges();
+            oldSiteAnswer$.next([]);
+            spectator.detectChanges();
+
+            expect(spectator.query(Menu)?.visible).toBe(false);
+            expect(labels()).toEqual([
+                'content-drive.add-new.loading',
+                'content-drive.add-new.context-menu.folder'
+            ]);
+        });
+    });
+
+    describe('New button with a single entry', () => {
+        const button = () => addNewButton(spectator) as HTMLButtonElement;
+
+        const answer = async (baseTypes: string[]) => {
+            availableBaseTypes$.next(baseTypes);
+            await settleToolbarAnimation(spectator);
+        };
+
+        it('should read "New <entry>" and create a folder on click when Folder is all there is', async () => {
+            await answer([]);
+
+            expect(button().textContent).toContain('New content-drive.add-new.context-menu.folder');
+
+            spectator.click(button());
+            spectator.detectChanges();
+
+            expect(store.setDialog).toHaveBeenCalledWith({
+                type: DIALOG_TYPE.FOLDER,
+                header: 'content-drive.dialog.folder.header'
+            });
+            // Never opened, so the menu was not shown at all.
+            expect(spectator.query(Menu)?.visible).toBeFalsy();
+        });
+
+        it("should open that base type's picker on click when it is the only entry on System Host", async () => {
+            systemHostSelectedSignal.set(true);
+            await answer(['HTMLPAGE']);
+
+            expect(button().textContent).toContain('New content-drive.base-type.htmlpage');
+
+            spectator.click(button());
+            spectator.detectChanges();
+
+            expect(store.setDialog).toHaveBeenCalledWith({
+                type: DIALOG_TYPE.CONTENT_TYPE_SELECTOR,
+                header: 'content-drive.dialog.content-type-selector.header',
+                payload: { listType: DotUVEPaletteListTypes.ALL_HTMLPAGE }
+            });
+            expect(spectator.query(Menu)?.visible).toBeFalsy();
+        });
+
+        it('should keep "New" and the menu when a base type and Folder are both offered', async () => {
+            await answer(['CONTENT']);
+
+            expect(button().textContent?.trim()).toBe('content-drive.add-new');
+
+            spectator.click(button());
+            spectator.detectChanges();
+
+            expect(store.setDialog).not.toHaveBeenCalled();
+            expect(spectator.query(Menu)?.visible).toBe(true);
+        });
+
+        it('should keep "New" while the answer is pending', async () => {
+            await settleToolbarAnimation(spectator);
+
+            expect(button().textContent?.trim()).toBe('content-drive.add-new');
+        });
+
+        it('should keep "New" with every base type offered when the question fails', async () => {
+            availableBaseTypes$.error(new Error('500'));
+            await settleToolbarAnimation(spectator);
+
+            expect(button().textContent?.trim()).toBe('content-drive.add-new');
+        });
+
+        it('should keep "New" with nothing to create on System Host', async () => {
+            systemHostSelectedSignal.set(true);
+            await answer([]);
+
+            expect(button().textContent?.trim()).toBe('content-drive.add-new');
+        });
+
+        it('should be disabled and say why when there is nothing to create', async () => {
+            systemHostSelectedSignal.set(true);
+            await answer([]);
+
+            const tooltip = spectator.query('[data-testid="add-new-tooltip"]', { read: Tooltip });
+
+            expect(button().disabled).toBe(true);
+            expect(tooltip?.content).toBe('content-drive.add-new.nothing-to-create');
+        });
+
+        it('should stay enabled on System Host while the answer is pending', async () => {
+            systemHostSelectedSignal.set(true);
+            await settleToolbarAnimation(spectator);
+
+            expect(button().disabled).toBe(false);
+        });
+
+        it('should say the location refuses new items over there being nothing to create', async () => {
+            systemHostSelectedSignal.set(true);
+            siteCanAddChildrenSignal.set(false);
+            await answer([]);
+
+            const tooltip = spectator.query('[data-testid="add-new-tooltip"]', { read: Tooltip });
+
+            expect(tooltip?.content).toBe('content-drive.add-new.no-add-children');
+        });
+
+        it('should be disabled where the location refuses new items', async () => {
+            siteCanAddChildrenSignal.set(false);
+            allSiteContentSelectedSignal.set(true);
+            await answer([]);
+
+            expect(button().textContent).toContain('New content-drive.add-new.context-menu.folder');
+            expect(button().disabled).toBe(true);
+        });
+
+        it('should let a selected type win over the single entry', async () => {
+            await answer([]);
+            filtersSignal.set({ contentType: ['blog'] });
+            await settleToolbarAnimation(spectator);
+            contentTypeChecksSignal.set({
+                blog: {
+                    status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
+                    contentType: {
+                        id: 'ct-blog',
+                        variable: 'blog',
+                        name: 'Blog'
+                    } as DotCMSContentType,
+                    permissions: [UserPermissions.WRITE]
+                }
+            });
+            await settleToolbarAnimation(spectator);
+
+            expect(button().textContent).toContain('Create Blog');
+        });
+    });
+
+    describe('the New menu on a site switch', () => {
+        it('should close the open menu when the user switches site', async () => {
+            // Its entries were worked out for the old site's location (#38089, FR-007).
+            await settleToolbarAnimation(spectator);
+            spectator.click(addNewButton(spectator) as HTMLElement);
+            spectator.detectChanges();
+            const menu = spectator.query(Menu);
+            expect(menu?.visible).toBe(true);
+
+            siteSwitchCountSignal.update((count) => count + 1);
+            spectator.detectChanges();
+
+            expect(menu?.visible).toBe(false);
+        });
+    });
+
     describe('the New menu on System Host', () => {
         const folderEntry = () =>
             spectator.component
@@ -1240,6 +1732,7 @@ describe('DotContentDriveToolbarComponent', () => {
         it('should still offer content types there', () => {
             // The other half of the rule: System Host holds content, and adding some is the whole
             // reason the scope accepts new items at all. Only the folder entry goes.
+            availableBaseTypes$.next(ALL_ANSWERED_BASE_TYPES);
             systemHostSelectedSignal.set(true);
             spectator.detectChanges();
 

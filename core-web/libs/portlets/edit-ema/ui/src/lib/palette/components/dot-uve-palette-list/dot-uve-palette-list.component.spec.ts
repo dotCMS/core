@@ -471,6 +471,53 @@ describe('DotUvePaletteListComponent', () => {
             expect(emptyStateMessage?.textContent).toBe('uve.palette.empty.state.widgets.message');
         });
 
+        describe('empty message from the host (Content Drive, #38089)', () => {
+            const DRIVE_EMPTY = {
+                icon: 'pi pi-folder-open',
+                title: 'content-drive.picker.empty.title',
+                message: 'content-drive.picker.empty.message'
+            };
+
+            const showEmptyContentTypes = () => {
+                spectator.fixture.componentRef.setInput('listType', DotUVEPaletteListTypes.CONTENT);
+                setEmptyState({ listType: DotUVEPaletteListTypes.CONTENT });
+                mockStore.currentView.set(DotUVEPaletteListView.CONTENT_TYPES);
+            };
+
+            it("should show the host's message when the list is empty with no search", () => {
+                showEmptyContentTypes();
+                spectator.fixture.componentRef.setInput('emptyMessage', DRIVE_EMPTY);
+                spectator.detectChanges();
+
+                expect(spectator.query('[data-testid="empty-state-message"]')?.textContent).toBe(
+                    'content-drive.picker.empty.message'
+                );
+            });
+
+            it('should still say no results when a search matches nothing', () => {
+                showEmptyContentTypes();
+                spectator.fixture.componentRef.setInput('emptyMessage', DRIVE_EMPTY);
+                spectator.detectChanges();
+
+                triggerSearch({ spectator, searchTerm: 'nothing matches' });
+                vi.advanceTimersByTime(300);
+                spectator.detectChanges();
+
+                expect(spectator.query('[data-testid="empty-state-message"]')?.textContent).toBe(
+                    'uve.palette.empty.search.state.message'
+                );
+            });
+
+            it("should keep UVE's own message when no host message is given", () => {
+                showEmptyContentTypes();
+                spectator.detectChanges();
+
+                expect(spectator.query('[data-testid="empty-state-message"]')?.textContent).toBe(
+                    'uve.palette.empty.state.contenttypes.message'
+                );
+            });
+        });
+
         it('should display the search empty state message when search returns no results', () => {
             // Setup: Empty state with search term
             mockStore.currentView.set(DotUVEPaletteListView.CONTENT_TYPES);

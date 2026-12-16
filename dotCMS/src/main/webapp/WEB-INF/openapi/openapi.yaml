@@ -8910,6 +8910,37 @@ paths:
       summary: Retrieves base content types
       tags:
       - Content Type
+  /v1/contenttype/basetypes/_available:
+    get:
+      description: "Returns the names of the base types that have at least one non-system\
+        \ content type the current user can read: the same content types the general\
+        \ listing would show for that base type. Base types are in the order `GET\
+        \ /basetypes` lists them, and only those offered on this license. Empty when\
+        \ the user can read no content type."
+      operationId: getAvailableBaseTypes
+      responses:
+        "200":
+          content:
+            application/json:
+              example:
+                entity:
+                - CONTENT
+                - FILEASSET
+                - HTMLPAGE
+                errors: []
+                i18nMessagesMap: {}
+                messages: []
+                permissions: []
+              schema:
+                $ref: "#/components/schemas/ResponseEntityListStringView"
+          description: The base types the user has content types of (possibly empty).
+        "401":
+          description: "Unauthorized: Invalid or missing user authentication."
+        "500":
+          description: "Internal Server Error: The content types could not be read."
+      summary: Lists the base types the user has content types of
+      tags:
+      - Content Type
   /v1/contenttype/id/{idOrVar}:
     delete:
       description: |-

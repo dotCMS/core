@@ -1,16 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { rxResource } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 
 import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 
 import { finalize } from 'rxjs/operators';
 
-import {
-    DotContentDriveExportService,
-    DotContentTypeService,
-    DotMessageService
-} from '@dotcms/data-access';
+import { DotContentDriveExportService, DotMessageService } from '@dotcms/data-access';
 import { DotCMSBaseTypesContentTypes, DotContentDriveExportRequest } from '@dotcms/dotcms-models';
 import { getDownloadLink } from '@dotcms/utils';
 
@@ -19,7 +14,12 @@ import {
     SUCCESS_MESSAGE_LIFE,
     WARNING_MESSAGE_LIFE
 } from '../../../../shared/constants';
-import { DotContentDriveStatus } from '../../../../shared/models';
+import {
+    DOT_CONTENT_DRIVE_EXPORT_MODE,
+    DOT_CONTENT_TYPE_CHECK_STATUS,
+    DotContentDriveExportMode,
+    DotContentDriveStatus
+} from '../../../../shared/models';
 import { DotContentDriveExportStateService } from '../../../../shared/services';
 import { DotContentDriveStore } from '../../../../store/dot-content-drive.store';
 import { excludeFolders, toFolderAssetPaths } from '../../../../utils/action-center';
@@ -44,7 +44,6 @@ import { isFolder } from '../../../../utils/functions';
 export class DotContentDriveExportButtonComponent {
     readonly #store = inject(DotContentDriveStore);
     readonly #exportService = inject(DotContentDriveExportService);
-    readonly #contentTypeService = inject(DotContentTypeService);
     readonly #messageService = inject(MessageService);
     readonly #dotMessageService = inject(DotMessageService);
     readonly #exportState = inject(DotContentDriveExportStateService);
@@ -56,12 +55,22 @@ export class DotContentDriveExportButtonComponent {
     protected readonly $exporting = this.#exportState.$exporting;
 
     /**
+     * The mode the toolbar shows the button in, so the button changes mode together with the
+     * buttons around it rather than ahead of them (#38089). Left out, the selection decides.
+     */
+    readonly $mode = input<DotContentDriveExportMode | undefined>(undefined, { alias: 'mode' });
+
+    /**
      * Selection mode applies whenever anything is selected, whatever the listing is filtered to:
      * the Form rule is filter mode's, and the server drops Form contentlets from a selection.
      */
-    protected readonly $selectionMode = computed<boolean>(
-        () => this.#store.selectedItems().length > 0
-    );
+    protected readonly $selectionMode = computed<boolean>(() => {
+        const mode = this.$mode();
+
+        return mode
+            ? mode === DOT_CONTENT_DRIVE_EXPORT_MODE.SELECTION
+            : this.#store.selectedItems().length > 0;
+    });
 
     /**
      * The selection limit the server enforces, read once in the shared state so a button mounted
@@ -74,39 +83,18 @@ export class DotContentDriveExportButtonComponent {
         () => this.#store.selectedItems().length > this.#maxSelectedItems()
     );
 
-    /** The one content type variable the listing is filtered to, or `undefined` for none or many. */
-    readonly #filteredVariable = computed<string | undefined>(() => {
-        const contentTypes = this.#store.filters()?.contentType ?? [];
-
-        return contentTypes.length === 1 ? contentTypes[0] : undefined;
-    });
-
-    /**
-     * The filtered type, fetched to rule out Forms: they export through the Forms portlet, not
-     * here. Nothing is fetched unless exactly one type is filtered.
-     */
-    readonly #contentType = rxResource({
-        params: () => this.#filteredVariable(),
-        stream: ({ params }) => this.#contentTypeService.getContentType(params)
-    });
-
     /**
      * Filter mode is offered when nothing is selected and the listing is filtered to exactly one
-     * type that is not a Form. It stays hidden until that type has been fetched, and while a
-     * previous type's answer is still the one held.
+     * type that is not a Form: Forms export through the Forms portlet, not here. It stays hidden
+     * until the store has the type's answer, which it asks for every filtered type (#38089).
      */
     protected readonly $filterModeVisible = computed<boolean>(() => {
-        const variable = this.#filteredVariable();
-
-        if (this.#store.selectedItems().length > 0 || !variable || !this.#contentType.hasValue()) {
-            return false;
-        }
-
-        const contentType = this.#contentType.value();
+        const check = this.#store.$singleContentTypeCheck();
 
         return (
-            contentType.variable === variable &&
-            contentType.baseType !== DotCMSBaseTypesContentTypes.FORM
+            !this.$selectionMode() &&
+            check?.status === DOT_CONTENT_TYPE_CHECK_STATUS.FOUND &&
+            check.contentType.baseType !== DotCMSBaseTypesContentTypes.FORM
         );
     });
 
