@@ -1,6 +1,7 @@
 package com.dotcms.analytics.listener;
 
 import com.dotcms.api.system.event.message.SystemMessageEventUtil;
+import com.dotcms.api.system.event.message.MessageSeverity;
 import com.dotcms.api.system.event.message.builder.SystemMessage;
 import com.dotcms.http.CircuitBreakerUrl;
 import com.dotcms.rest.api.v1.analytics.content.util.ContentAnalyticsUtil;
@@ -16,6 +17,7 @@ import com.dotmarketing.business.UserAPI;
 import com.dotmarketing.portlets.contentlet.business.HostAPI;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
+import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.User;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -25,6 +27,10 @@ import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -43,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -51,6 +58,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -68,6 +76,9 @@ class ContentAnalyticsTokenExchangeTest {
     private static final String KEY_ROUTE = "/v1/token";
     private static final String APP_KEY = ContentAnalyticsUtil.CONTENT_ANALYTICS_APP_KEY;
     private static final int UNAUTHORIZED = 401;
+    private static final String SAVED_KEY = "analytics.app.read-token.saved";
+    private static final String EXISTS_KEY = "analytics.app.read-token.already-configured";
+    private static final Path LANGUAGE_FILE = Path.of("src/main/webapp/WEB-INF/messages/Language.properties");
 
     private final List<Request> requests = new CopyOnWriteArrayList<>();
     private final SystemMessageEventUtil notifications = mock(SystemMessageEventUtil.class);
@@ -75,11 +86,18 @@ class ContentAnalyticsTokenExchangeTest {
     private MockedStatic<Config> config;
     private MockedStatic<APILocator> locator;
     private MockedStatic<SystemMessageEventUtil> messages;
+    private MockedStatic<LanguageUtil> language;
     private ContentAnalyticsAppListener listener;
     private AppSecrets saved;
     private AppSecrets inherited;
     private volatile int keyStatus = 200;
 
+    /**
+     * Starts a local stand-in for CAEM and mocks the dotCMS services the listener uses, so each
+     * test drives one app save as an administrator and inspects the saved secrets, the requests
+     * sent to CAEM and the messages shown to the administrator. Message texts are replaced by
+     * their language key, so a test can tell which message was shown.
+     */
     @BeforeEach
     void startFixture() throws Exception {
         caem = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -129,11 +147,20 @@ class ContentAnalyticsTokenExchangeTest {
         locator.when(APILocator::getUserAPI).thenReturn(users);
         messages = mockStatic(SystemMessageEventUtil.class);
         messages.when(SystemMessageEventUtil::getInstance).thenReturn(notifications);
+        language = mockStatic(LanguageUtil.class);
+        language.when(() -> LanguageUtil.get(any(User.class), anyString()))
+                .thenAnswer(call -> localized(call.getArgument(1)));
         listener = new ContentAnalyticsAppListener(hosts);
     }
 
+    /**
+     * Releases the static mocks and stops the CAEM stand-in, so no test leaks into the next one.
+     */
     @AfterEach
     void stopFixture() {
+        if (language != null) {
+            language.close();
+        }
         if (messages != null) {
             messages.close();
         }
@@ -184,6 +211,75 @@ class ContentAnalyticsTokenExchangeTest {
         assertTrue(requests.isEmpty());
     }
 
+    /**
+     * When CAEM issues a token and it is saved, the administrator who asked for it gets exactly
+     * one success message, taken from the language file, and the token is not in it.
+     */
+    @Test
+    void testNotify_WhenTokenIsSaved_ShouldConfirmSuccessToTheAdmin() {
+        generate(Map.of());
+
+        assertEquals(ISSUED_TOKEN, saved.getSecrets().get(BEARER_TOKEN_KEY).getString());
+        verify(notifications).pushMessage(argThat((SystemMessage message) ->
+                message.getSeverity() == MessageSeverity.SUCCESS
+                        && localized(SAVED_KEY).equals(message.getMessage())), eq(List.of(ADMIN_ID)));
+        verify(notifications, times(1)).pushMessage(any(), anyList());
+    }
+
+    /**
+     * When a token is already configured, whether saved on the site, inherited from System Host
+     * or set through DOT_ANALYTICS_BEARER_TOKEN, nothing is requested from CAEM and the
+     * administrator gets the same informational message each time, without the token.
+     */
+    @Test
+    void testNotify_WhenTokenAlreadyConfigured_ShouldReportItWithoutRequestingOne() {
+        final Map<String, Secret> existing = Map.of(BEARER_TOKEN_KEY, secret(SAVED_TOKEN, Type.STRING));
+        generate(existing);
+
+        inherited = appSecrets(existing);
+        generate(Map.of());
+
+        inherited = null;
+        config.when(() -> Config.getStringProperty("DOT_ANALYTICS_BEARER_TOKEN", ""))
+                .thenReturn(SAVED_TOKEN);
+        generate(Map.of());
+
+        assertTrue(requests.isEmpty());
+        verify(notifications, times(3)).pushMessage(argThat((SystemMessage message) ->
+                message.getSeverity() == MessageSeverity.INFO
+                        && localized(EXISTS_KEY).equals(message.getMessage())), eq(List.of(ADMIN_ID)));
+        verify(notifications, times(3)).pushMessage(any(), anyList());
+    }
+
+    /**
+     * The success and already-configured messages exist in Language.properties with their
+     * English text, so the administrator never sees a bare key.
+     */
+    @Test
+    void testLanguageFile_WhenLoaded_ShouldContainTheOutcomeMessages() throws IOException {
+        final Properties messages = new Properties();
+        try (final InputStream in = Files.newInputStream(LANGUAGE_FILE)) {
+            messages.load(in);
+        }
+
+        assertEquals("Read Token generated and saved.", messages.getProperty(SAVED_KEY));
+        assertEquals("A Read Token is already configured; no new token was requested.",
+                messages.getProperty(EXISTS_KEY));
+    }
+
+    /**
+     * Saving the app without clicking Generate Read Token neither requests a token nor shows a
+     * message, whether or not a token is already saved.
+     */
+    @Test
+    void testNotify_WhenOrdinarySave_ShouldShowNoMessage() {
+        saveAsAdmin(Map.of(BEARER_TOKEN_KEY, secret(SAVED_TOKEN, Type.STRING)));
+        saveAsAdmin(Map.of());
+
+        assertTrue(requests.isEmpty());
+        verify(notifications, never()).pushMessage(any(), anyList());
+    }
+
     @Test
     void missingKeyIsReportedWithoutACall() {
         config.when(() -> Config.getStringProperty(KEY_ENV, "")).thenReturn("");
@@ -194,6 +290,10 @@ class ContentAnalyticsTokenExchangeTest {
                 message.getMessage().toString().contains(KEY_ENV)), anyList());
     }
 
+    /**
+     * When CAEM rejects the request, no token is saved, the administrator gets a single error
+     * message, and the response body, which may echo the request key, is not logged.
+     */
     @Test
     void failedExchangeDoesNotLogTheBody() {
         keyStatus = UNAUTHORIZED;
@@ -201,9 +301,16 @@ class ContentAnalyticsTokenExchangeTest {
             generate(Map.of());
             assertEquals(List.of(keyRequest()), requests);
             assertFalse(saved.getSecrets().containsKey(BEARER_TOKEN_KEY));
-            verify(notifications).pushMessage(any(), anyList());
+            verify(notifications).pushMessage(argThat((SystemMessage message) ->
+                    message.getSeverity() == MessageSeverity.ERROR), eq(List.of(ADMIN_ID)));
+            verify(notifications, times(1)).pushMessage(any(), anyList());
             logs.verify(() -> Logger.warn(any(CircuitBreakerUrl.class), contains(REQUEST_KEY)), never());
         }
+    }
+
+    /** Stands in for a translated text, so a test can tell which key a message came from. */
+    private static String localized(final String key) {
+        return "translated:" + key;
     }
 
     private void generate(final Map<String, Secret> values) {
