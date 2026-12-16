@@ -553,14 +553,15 @@ public class TagsResourceHelper {
     }
 
     /**
-     * Writes tags as CSV to output stream.
+     * Writes tags as CSV to output stream: a header row, then one row per tag with its name
+     * (written through {@link #toCsvCell(String)}) and its Host ID, both quoted.
      *
      * @param output The output stream
      * @param tags   The list of tags to export
      *
      * @throws IOException An error occurred during CSV generation
      */
-    private void writeTagsAsCsv(
+    static void writeTagsAsCsv(
         final java.io.OutputStream output,
         final List<Tag> tags
     ) throws IOException {

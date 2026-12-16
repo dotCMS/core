@@ -2,6 +2,11 @@ package com.dotcms.rest.tag;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.dotmarketing.tag.model.Tag;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -91,5 +96,34 @@ class TagsResourceHelperCsvTest {
             assertEquals(name, TagsResourceHelper.removeQuotes("\"" + cell + "\""));
         }
         assertEquals("'-draft", TagsResourceHelper.toCsvCell("-draft"));
+    }
+
+    /**
+     * Given tags whose names start with an operator, a plain name and a quoted name, when the
+     * tags are written as a CSV export, then each name cell goes through the same cell rules and
+     * the Host ID column is written as stored.
+     */
+    @Test
+    void csvExportWritesEachNameThroughTheCellRules() throws IOException {
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        TagsResourceHelper.writeTagsAsCsv(output, List.of(
+                tag("=2+5", "SYSTEM_HOST"),
+                tag("Marketing", "SYSTEM_HOST"),
+                tag("say \"hi\"", "48190c8c-42c4-46af-8d1a-0cd5db894797")));
+
+        final String[] lines = output.toString(StandardCharsets.UTF_8).split("\\R");
+        assertEquals("\"Tag Name\",\"Host ID\"", lines[0]);
+        assertEquals("\"'=2+5\",\"SYSTEM_HOST\"", lines[1]);
+        assertEquals("\"Marketing\",\"SYSTEM_HOST\"", lines[2]);
+        assertEquals("\"say \"\"hi\"\"\",\"48190c8c-42c4-46af-8d1a-0cd5db894797\"", lines[3]);
+        assertEquals(4, lines.length);
+    }
+
+    private static Tag tag(final String name, final String hostId) {
+        final Tag tag = new Tag();
+        tag.setTagName(name);
+        tag.setHostId(hostId);
+        return tag;
     }
 }
