@@ -27,8 +27,34 @@ requesting user only from endpoints that are themselves limited to administrator
 
 Set `DOT_ANALYTICS_BASE_URL` to the CAEM HTTPS URL, `DOT_ANALYTICS_TENANT` to the tenant ID,
 and `DOT_ANALYTICS_TOKEN_REQUEST_KEY` to the matching tenant provisioning key. Inject the key
-server-side from your secret store. CAEM must support `/v1/token` and have that key configured
-for the tenant. Plain HTTP is accepted only on loopback for local development.
+server-side from your secret store. CAEM must support `/v1/token`.
+
+The provisioning key is a secret shared by dotCMS and CAEM. To create one:
+
+1. Generate a random key of 32–128 URL-safe characters (`A-Z`, `a-z`, `0-9`, `_`, `-`), for
+   example `openssl rand -hex 32`.
+2. Set it in dotCMS as `DOT_ANALYTICS_TOKEN_REQUEST_KEY`.
+3. Register it on CAEM as a `tenant=key` entry in `ANALYTICS_PROVISIONING_KEYS`, for example
+   `ANALYTICS_PROVISIONING_KEYS=my-tenant=<key>`. Separate several tenants with commas. Each key
+   must be unique.
+
+The token request requires HTTPS. Plain HTTP is accepted on loopback (`localhost`, `127.0.0.1`,
+`[::1]`) for local development. A base URL with user info, a query string or a fragment is always
+rejected.
+
+For a local Docker stack that reaches CAEM by service name (for example
+`http://ca-event-manager:8082/`), set `DOT_ANALYTICS_TOKEN_REQUEST_ALLOW_HTTP=true`. Never enable
+it in a deployed environment: the request key then travels in cleartext. Each token request
+sent over plain HTTP to a host other than loopback logs a warning naming the host. The setting
+is read only from the environment or the properties file: neither the Content Analytics app,
+the System table nor `PUT /api/v1/configuration` can change it, and the same holds for
+`DOT_ANALYTICS_TOKEN_REQUEST_KEY`. CAEM on a private network also needs
+`DOT_ALLOW_ACCESS_TO_PRIVATE_SUBNETS=true`. The example stack in `dotCMS/dot-ca-event-manager`
+(`docker/analytics-infra-example/docker-compose.yml`) is being updated to set all of this
+(#39010).
+
+This rule protects only the key exchange. With an `http://` base URL, analytics requests that
+dotCMS forwards to CAEM also carry the Read Token in cleartext.
 
 In the Content Analytics app, set the **Tag ID**, then click **Generate Read Token**. The button
 saves the app and requests a token only if the site has no saved, inherited, or fallback token.
