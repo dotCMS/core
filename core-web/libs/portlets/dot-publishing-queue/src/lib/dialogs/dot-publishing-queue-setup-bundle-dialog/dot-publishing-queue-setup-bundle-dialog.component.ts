@@ -33,7 +33,8 @@ import {
     BundleAssetView,
     ComponentStatus,
     DotPushPublishData,
-    DotPushPublishDialogData
+    DotPushPublishDialogData,
+    PushBundleOperation
 } from '@dotcms/dotcms-models';
 import { DotEditContentOpenerService } from '@dotcms/edit-content';
 import { DotCopyButtonComponent, DotMessagePipe } from '@dotcms/ui';
@@ -75,6 +76,9 @@ const TYPE_ICONS: Record<string, string> = {
 };
 
 const ASSETS_PER_PAGE = 10;
+
+/** Shown when a Publish & Expire would expire the bundle before, or as, it is published. */
+const EXPIRE_BEFORE_PUBLISH_WARNING = 'publishing-queue.setup-bundle.warning.expire-before-publish';
 
 /**
  * Set Up dialog for one New (unsent) bundle, opened from the bundle's "Set up"
@@ -362,6 +366,10 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
 
     onConfigureFormValue(value: DotPushPublishData): void {
         this.$configureFormValue.set(value);
+        // The dates are being edited: a warning about their order no longer applies.
+        if (this.$validationWarningKey() === EXPIRE_BEFORE_PUBLISH_WARNING) {
+            this.$validationWarningKey.set(null);
+        }
     }
 
     onConfigureFormValid(valid: boolean): void {
@@ -381,12 +389,17 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
     /**
      * Pushes the bundle with the configured form and closes the dialog on
      * success. Send stays clickable with an incomplete form so the click can
-     * explain what is missing instead of doing nothing.
+     * explain what is missing instead of doing nothing. A Publish & Expire whose
+     * expire date is not after its publish date is refused the same way.
      */
     onSend(): void {
         const value = this.$configureFormValue();
         if (!value || !this.$configureFormValid()) {
             this.$validationWarningKey.set('publishing-queue.setup-bundle.warning.form-invalid');
+            return;
+        }
+        if (expiresBeforePublishing(value)) {
+            this.$validationWarningKey.set(EXPIRE_BEFORE_PUBLISH_WARNING);
             return;
         }
 
@@ -474,4 +487,21 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
             }
         );
     }
+}
+
+/**
+ * Whether a Publish & Expire expires no later than it publishes. The expire would then run first
+ * and remove nothing, and the content would stay published. Both dates come from the same form
+ * and timezone, so their instants compare directly.
+ */
+function expiresBeforePublishing(value: DotPushPublishData): boolean {
+    if (
+        value.pushActionSelected !== PushBundleOperation.PUBLISH_EXPIRE ||
+        !value.publishDate ||
+        !value.expireDate
+    ) {
+        return false;
+    }
+
+    return new Date(value.expireDate).getTime() <= new Date(value.publishDate).getTime();
 }

@@ -666,6 +666,80 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
             expect(spectator.component.$validationWarningKey()).toBeNull();
         });
 
+        /** A valid Publish & Expire form with the given dates. */
+        function primePublishExpire(publishDate: string, expireDate: string) {
+            spectator.component.onOpenConfigureStep();
+            spectator.component.onConfigureFormValue({
+                ...validForm,
+                pushActionSelected: 'publishexpire',
+                publishDate,
+                expireDate
+            } as never);
+            spectator.component.onConfigureFormValid(true);
+        }
+
+        // An expire before the publish would run first and remove nothing, and the content would
+        // then be published for good.
+        it('refuses Publish & Expire with the expire date before the publish date', () => {
+            primePublishExpire(
+                new Date('2026-07-03T10:00:00Z').toString(),
+                new Date('2026-07-02T10:00:00Z').toString()
+            );
+
+            spectator.component.onSend();
+            spectator.detectChanges();
+
+            expect(service.pushBundle).not.toHaveBeenCalled();
+            expect(spectator.component.$validationWarningKey()).toBe(
+                'publishing-queue.setup-bundle.warning.expire-before-publish'
+            );
+            expect(spectator.query(byTestId('pq-setup-bundle-configure-warning'))).toBeTruthy();
+        });
+
+        it('refuses Publish & Expire with the same publish and expire date', () => {
+            const sameDate = new Date('2026-07-03T10:00:00Z').toString();
+            primePublishExpire(sameDate, sameDate);
+
+            spectator.component.onSend();
+
+            expect(service.pushBundle).not.toHaveBeenCalled();
+            expect(spectator.component.$validationWarningKey()).toBe(
+                'publishing-queue.setup-bundle.warning.expire-before-publish'
+            );
+        });
+
+        it('drops the date warning once the dates change', () => {
+            primePublishExpire(
+                new Date('2026-07-03T10:00:00Z').toString(),
+                new Date('2026-07-02T10:00:00Z').toString()
+            );
+            spectator.component.onSend();
+
+            spectator.component.onConfigureFormValue({
+                ...validForm,
+                pushActionSelected: 'publishexpire',
+                publishDate: new Date('2026-07-03T10:00:00Z').toString(),
+                expireDate: new Date('2026-07-04T10:00:00Z').toString()
+            } as never);
+
+            expect(spectator.component.$validationWarningKey()).toBeNull();
+        });
+
+        // Only Publish & Expire sends both dates; a stale expire date on a Publish is not sent.
+        it('sends a Publish whatever the hidden expire date says', () => {
+            spectator.component.onOpenConfigureStep();
+            spectator.component.onConfigureFormValue({
+                ...validForm,
+                publishDate: new Date('2026-07-03T10:00:00Z').toString(),
+                expireDate: new Date('2026-07-02T10:00:00Z').toString()
+            } as never);
+            spectator.component.onConfigureFormValid(true);
+
+            spectator.component.onSend();
+
+            expect(service.pushBundle).toHaveBeenCalledTimes(1);
+        });
+
         it('pushes this bundle with the form values and closes the dialog on success', () => {
             primeSendableState();
 
