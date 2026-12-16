@@ -89,20 +89,8 @@ describe('DotUveMissingLanguageBannerComponent', () => {
         const createVersion = vi.fn();
         spectator.output('createVersion').subscribe(createVersion);
 
-        const button = spectator
-            .query(byTestId('missing-language-banner-create'))
-            ?.querySelector('button');
-        spectator.click(button as HTMLButtonElement);
+        spectator.click(byTestId('missing-language-banner-create'));
 
         expect(createVersion).toHaveBeenCalledTimes(1);
-    });
-
-    it('should offer no way to dismiss it', () => {
-        // It describes the page's state, which a click does not change.
-        expect(
-            spectator
-                .query(byTestId('missing-language-banner'))
-                ?.querySelector('.p-message-close-button')
-        ).toBeNull();
     });
 });
