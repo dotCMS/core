@@ -20,8 +20,10 @@ import com.dotmarketing.util.Config;
 import com.dotmarketing.util.DateUtil;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.json.JSONObject;
+import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.User;
 import io.vavr.Tuple;
+import io.vavr.control.Try;
 import org.apache.commons.lang3.StringUtils;
 
 import javax.ws.rs.core.HttpHeaders;
@@ -49,9 +51,8 @@ public final class ContentAnalyticsAppListener
     private static final String TOKEN_REQUEST_KEY = "DOT_ANALYTICS_TOKEN_REQUEST_KEY";
     private static final int EXCHANGE_TIMEOUT_MS = 10_000;
     private static final int TOKEN_RESPONSE_MAX_BYTES = 4_096;
-    private static final String TOKEN_SAVED_MESSAGE = "Read Token generated and saved.";
-    private static final String TOKEN_EXISTS_MESSAGE =
-            "A Read Token is already configured; no new token was requested.";
+    private static final String TOKEN_SAVED_KEY = "analytics.app.read-token.saved";
+    private static final String TOKEN_EXISTS_KEY = "analytics.app.read-token.already-configured";
 
     private final HostAPI hostAPI;
 
@@ -91,7 +92,8 @@ public final class ContentAnalyticsAppListener
         }
 
         try {
-            if (!APILocator.getUserAPI().loadUserById(userId, system, false).isAdmin()) {
+            final User user = APILocator.getUserAPI().loadUserById(userId, system, false);
+            if (!user.isAdmin()) {
                 notifyError(userId, "Only an administrator can generate a Read Token.");
                 return;
             }
@@ -109,7 +111,7 @@ public final class ContentAnalyticsAppListener
                 apps.deleteSecret(CONTENT_ANALYTICS_APP_KEY, Set.of(GENERATE_READ_TOKEN), host, system);
             }
             if (hasToken(apps, host, system)) {
-                notifyUser(userId, TOKEN_EXISTS_MESSAGE, MessageSeverity.INFO);
+                notifyUser(userId, localized(user, TOKEN_EXISTS_KEY), MessageSeverity.INFO);
                 return;
             }
 
@@ -137,13 +139,13 @@ public final class ContentAnalyticsAppListener
 
             // Another request may have configured a token while CAEM was responding.
             if (hasToken(apps, host, system)) {
-                notifyUser(userId, TOKEN_EXISTS_MESSAGE, MessageSeverity.INFO);
+                notifyUser(userId, localized(user, TOKEN_EXISTS_KEY), MessageSeverity.INFO);
                 return;
             }
             final Secret bearer = Secret.builder().withType(Type.STRING).withValue(token)
                     .withHidden(true).build();
             apps.saveSecret(CONTENT_ANALYTICS_APP_KEY, Tuple.of(BEARER_TOKEN_KEY, bearer), host, system);
-            notifyUser(userId, TOKEN_SAVED_MESSAGE, MessageSeverity.SUCCESS);
+            notifyUser(userId, localized(user, TOKEN_SAVED_KEY), MessageSeverity.SUCCESS);
         } catch (final Exception e) {
             Logger.warn(this, "Could not generate a Read Token: " + e.getClass().getSimpleName());
             notifyError(userId, "Could not save the Read Token. Check the app configuration and retry.");
@@ -217,6 +219,18 @@ public final class ContentAnalyticsAppListener
             Logger.warn(this, "Read Token request failed: " + e.getClass().getSimpleName());
             return null;
         }
+    }
+
+    /**
+     * Looks up a message in the language files, in the language of the administrator who asked for
+     * the Read Token. If the lookup fails, the key itself is shown rather than an empty message.
+     *
+     * @param user the {@link User} who will read the message
+     * @param key  the message key in {@code Language.properties}
+     * @return the translated text, or the key when it cannot be resolved
+     */
+    private static String localized(final User user, final String key) {
+        return Try.of(() -> LanguageUtil.get(user, key)).getOrElse(key);
     }
 
     /**

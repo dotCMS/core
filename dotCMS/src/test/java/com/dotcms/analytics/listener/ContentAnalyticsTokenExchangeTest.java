@@ -17,6 +17,7 @@ import com.dotmarketing.business.UserAPI;
 import com.dotmarketing.portlets.contentlet.business.HostAPI;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
+import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.User;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -26,6 +27,10 @@ import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -44,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -70,6 +76,9 @@ class ContentAnalyticsTokenExchangeTest {
     private static final String KEY_ROUTE = "/v1/token";
     private static final String APP_KEY = ContentAnalyticsUtil.CONTENT_ANALYTICS_APP_KEY;
     private static final int UNAUTHORIZED = 401;
+    private static final String SAVED_KEY = "analytics.app.read-token.saved";
+    private static final String EXISTS_KEY = "analytics.app.read-token.already-configured";
+    private static final Path LANGUAGE_FILE = Path.of("src/main/webapp/WEB-INF/messages/Language.properties");
 
     private final List<Request> requests = new CopyOnWriteArrayList<>();
     private final SystemMessageEventUtil notifications = mock(SystemMessageEventUtil.class);
@@ -77,6 +86,7 @@ class ContentAnalyticsTokenExchangeTest {
     private MockedStatic<Config> config;
     private MockedStatic<APILocator> locator;
     private MockedStatic<SystemMessageEventUtil> messages;
+    private MockedStatic<LanguageUtil> language;
     private ContentAnalyticsAppListener listener;
     private AppSecrets saved;
     private AppSecrets inherited;
@@ -131,11 +141,17 @@ class ContentAnalyticsTokenExchangeTest {
         locator.when(APILocator::getUserAPI).thenReturn(users);
         messages = mockStatic(SystemMessageEventUtil.class);
         messages.when(SystemMessageEventUtil::getInstance).thenReturn(notifications);
+        language = mockStatic(LanguageUtil.class);
+        language.when(() -> LanguageUtil.get(any(User.class), anyString()))
+                .thenAnswer(call -> localized(call.getArgument(1)));
         listener = new ContentAnalyticsAppListener(hosts);
     }
 
     @AfterEach
     void stopFixture() {
+        if (language != null) {
+            language.close();
+        }
         if (messages != null) {
             messages.close();
         }
@@ -193,7 +209,7 @@ class ContentAnalyticsTokenExchangeTest {
         assertEquals(ISSUED_TOKEN, saved.getSecrets().get(BEARER_TOKEN_KEY).getString());
         verify(notifications).pushMessage(argThat((SystemMessage message) ->
                 message.getSeverity() == MessageSeverity.SUCCESS
-                        && !message.getMessage().toString().contains(ISSUED_TOKEN)), eq(List.of(ADMIN_ID)));
+                        && localized(SAVED_KEY).equals(message.getMessage())), eq(List.of(ADMIN_ID)));
         verify(notifications, times(1)).pushMessage(any(), anyList());
     }
 
@@ -213,9 +229,20 @@ class ContentAnalyticsTokenExchangeTest {
         assertTrue(requests.isEmpty());
         verify(notifications, times(3)).pushMessage(argThat((SystemMessage message) ->
                 message.getSeverity() == MessageSeverity.INFO
-                        && message.getMessage().toString().contains("already configured")
-                        && !message.getMessage().toString().contains(SAVED_TOKEN)), eq(List.of(ADMIN_ID)));
+                        && localized(EXISTS_KEY).equals(message.getMessage())), eq(List.of(ADMIN_ID)));
         verify(notifications, times(3)).pushMessage(any(), anyList());
+    }
+
+    @Test
+    void outcomeMessagesAreInTheLanguageFile() throws IOException {
+        final Properties messages = new Properties();
+        try (final InputStream in = Files.newInputStream(LANGUAGE_FILE)) {
+            messages.load(in);
+        }
+
+        assertEquals("Read Token generated and saved.", messages.getProperty(SAVED_KEY));
+        assertEquals("A Read Token is already configured; no new token was requested.",
+                messages.getProperty(EXISTS_KEY));
     }
 
     @Test
@@ -249,6 +276,11 @@ class ContentAnalyticsTokenExchangeTest {
             verify(notifications, times(1)).pushMessage(any(), anyList());
             logs.verify(() -> Logger.warn(any(CircuitBreakerUrl.class), contains(REQUEST_KEY)), never());
         }
+    }
+
+    /** Stands in for a translated text, so a test can tell which key a message came from. */
+    private static String localized(final String key) {
+        return "translated:" + key;
     }
 
     private void generate(final Map<String, Secret> values) {
