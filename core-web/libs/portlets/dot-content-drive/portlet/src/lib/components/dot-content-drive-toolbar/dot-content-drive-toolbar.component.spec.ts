@@ -35,7 +35,8 @@ import {
     DotCMSContentTypeField,
     DotContentDriveExportResult,
     DotContentDriveItem,
-    FEATURE_FLAG_NOT_FOUND
+    FEATURE_FLAG_NOT_FOUND,
+    UserPermissions
 } from '@dotcms/dotcms-models';
 import { DotUVEPaletteListTypes } from '@dotcms/portlets/dot-ema/ui';
 import {
@@ -1342,7 +1343,7 @@ describe('DotContentDriveToolbarComponent', () => {
 
         it('should read "Create <name>" and create that type on click when the user can write it', async () => {
             await selectOneType();
-            await answer(['READ', 'WRITE']);
+            await answer([UserPermissions.READ, UserPermissions.WRITE]);
 
             const button = addNewButton(spectator) as HTMLButtonElement;
             expect(button.textContent).toContain('Create Blog');
@@ -1360,7 +1361,7 @@ describe('DotContentDriveToolbarComponent', () => {
 
         it('should be disabled, saying why, when the user cannot create content of the type', async () => {
             await selectOneType();
-            await answer(['READ']);
+            await answer([UserPermissions.READ]);
 
             expect(addNewButton(spectator)?.textContent).toContain('Create Blog');
             expect(addNewButton(spectator)?.disabled).toBe(true);
@@ -1368,18 +1369,18 @@ describe('DotContentDriveToolbarComponent', () => {
         });
 
         it("should give the location's reason when the location also refuses new content", async () => {
-            selectedNodeSignal.set({ data: { permissions: ['READ'] } });
+            selectedNodeSignal.set({ data: { permissions: [UserPermissions.READ] } });
             await selectOneType();
-            await answer(['READ']);
+            await answer([UserPermissions.READ]);
 
             expect(addNewButton(spectator)?.disabled).toBe(true);
             expect(tooltip()).toBe('content-drive.add-new.no-add-children');
         });
 
         it('should be disabled by the location alone even when the user can write the type', async () => {
-            selectedNodeSignal.set({ data: { permissions: ['READ'] } });
+            selectedNodeSignal.set({ data: { permissions: [UserPermissions.READ] } });
             await selectOneType();
-            await answer(['READ', 'WRITE']);
+            await answer([UserPermissions.READ, UserPermissions.WRITE]);
 
             expect(addNewButton(spectator)?.disabled).toBe(true);
             expect(tooltip()).toBe('content-drive.add-new.no-add-children');
@@ -1419,7 +1420,7 @@ describe('DotContentDriveToolbarComponent', () => {
 
         it('should keep "Create <name>" when the site changes with the same type selected', async () => {
             await selectOneType();
-            await answer(['READ', 'WRITE']);
+            await answer([UserPermissions.READ, UserPermissions.WRITE]);
 
             siteSwitchCountSignal.update((count) => count + 1);
             filtersSignal.set({ contentType: ['blog'] });
@@ -1685,7 +1686,7 @@ describe('DotContentDriveToolbarComponent', () => {
                         variable: 'blog',
                         name: 'Blog'
                     } as DotCMSContentType,
-                    permissions: ['WRITE']
+                    permissions: [UserPermissions.WRITE]
                 }
             });
             await settleToolbarAnimation(spectator);

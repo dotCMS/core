@@ -448,14 +448,14 @@ export class DotContentDriveShellComponent implements OnDestroy {
     #editPanelEditor: DotContentEditor | null = null;
 
     /**
-     * The folder path the URL was last written with, so a genuine folder navigation can be told apart
-     * from a filter-only write. `undefined` is the root, a place like any folder.
+     * The folder path the URL showed after the last run, so a genuine folder navigation can be told
+     * apart from a filter-only write. `undefined` is the root, a place like any folder.
      */
     #lastWrittenPath: string | undefined = undefined;
 
     /**
-     * Whether the URL has been written yet. The first write never pushes, so the URL Content Drive
-     * opens with replaces the entry the user arrived on instead of stacking on top of it.
+     * Whether the URL has been through a run yet. The first one never pushes, so the URL Content
+     * Drive opens with replaces the entry the user arrived on instead of stacking on top of it.
      */
     #urlWritten = false;
 
@@ -1908,9 +1908,11 @@ export class DotContentDriveShellComponent implements OnDestroy {
             } else {
                 this.#location.replaceState(newUrl);
             }
-            this.#lastWrittenPath = path;
-            this.#urlWritten = true;
         }
+        // Recorded on every run, written or not: the address shows this path either way, as after
+        // Back, or when Content Drive opens at an address that already says what it shows.
+        this.#lastWrittenPath = path;
+        this.#urlWritten = true;
         this.#folderDialogUrlWasSet = folderDialogOpen;
     });
 

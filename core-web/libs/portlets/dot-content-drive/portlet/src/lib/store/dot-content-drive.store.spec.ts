@@ -7,7 +7,7 @@ import {
 import { BehaviorSubject, NEVER, Observable, ObservedValueOf, of, Subject, throwError } from 'rxjs';
 import { Mock, MockInstance, Mocked, afterEach, beforeEach, describe, expect, vi } from 'vitest';
 
-import { Location } from '@angular/common';
+import { Location, PopStateEvent } from '@angular/common';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal, WritableSignal } from '@angular/core';
@@ -56,7 +56,8 @@ import {
     DotJobStatusAnswer,
     DotLanguage,
     DotSite,
-    DotWorkflowPushPublishValue
+    DotWorkflowPushPublishValue,
+    UserPermissions
 } from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 import { createFakeTagField, createFakeTextField, mockLocales } from '@dotcms/utils-testing';
@@ -1633,9 +1634,20 @@ describe('DotContentDriveStore - content types in the address that do not exist'
             mockProvider(DotWorkflowService, {
                 getSchemesByContentTypes,
                 get: getAllSchemes
+            }),
+            // Keeps the store's Back and Forward listener, so a test can restore an address.
+            mockProvider(Location, {
+                subscribe: vi.fn((listener: (event: PopStateEvent) => void) => {
+                    restoreAddress = (url) => listener({ url, pop: true, type: 'popstate' });
+
+                    return { unsubscribe: vi.fn() };
+                })
             })
         ]
     });
+
+    /** Restores an address as Back or Forward does. */
+    let restoreAddress: (url: string) => void;
 
     const openWith = (filters: string) => {
         routeSnapshot.queryParams = { filters };
@@ -1645,7 +1657,10 @@ describe('DotContentDriveStore - content types in the address that do not exist'
     };
 
     const found = (variable: string) =>
-        of({ contentType: { variable, name: variable }, permissions: ['READ', 'WRITE'] });
+        of({
+            contentType: { variable, name: variable },
+            permissions: [UserPermissions.READ, UserPermissions.WRITE]
+        });
 
     beforeEach(() => {
         siteDetails.set(MOCK_SITES[0]);
@@ -1721,7 +1736,7 @@ describe('DotContentDriveStore - content types in the address that do not exist'
         const answer = (answer$: Subject<ContentTypeAnswer>, variable: string) => {
             answer$.next({
                 contentType: { variable, name: variable } as DotCMSContentType,
-                permissions: ['READ', 'WRITE']
+                permissions: [UserPermissions.READ, UserPermissions.WRITE]
             });
             answer$.complete();
             spectator.flushEffects();
@@ -1749,6 +1764,48 @@ describe('DotContentDriveStore - content types in the address that do not exist'
         expect(search).toHaveBeenCalledWith(expect.objectContaining({ contentTypes: ['News'] }));
     });
 
+    // Opened through Back before the user's site loads, Content Drive may be sent Forward to
+    // another address meanwhile. The site's arrival applies that one, not the address Content
+    // Drive opened with, which named a type that does not exist (#38089, FR-008c).
+    it("should apply the address Back or Forward restored before the user's site loaded", () => {
+        siteDetails.set(null);
+        openWith('contentType:Blog,DoesNotExist');
+
+        restoreAddress('/content-drive?filters=contentType:News');
+        siteDetails.set(MOCK_SITES[0]);
+        spectator.flushEffects();
+
+        expect(store.filters().contentType).toEqual(['News']);
+        expect(getContentTypeWithPermissions).toHaveBeenCalledWith('News');
+        expect(search).toHaveBeenCalledTimes(1);
+        expect(search).toHaveBeenCalledWith(expect.objectContaining({ contentTypes: ['News'] }));
+    });
+
+    // The older check found a type missing that the filter no longer names: there is nothing to
+    // drop, so the listing it would reset stays where the user is (FR-008c).
+    it('should change nothing when an older check finds missing a type the filter no longer names', () => {
+        const doesNotExist$ = new Subject<never>();
+        getContentTypeWithPermissions.mockImplementation((variable: string) =>
+            variable === 'DoesNotExist' ? doesNotExist$ : found(variable)
+        );
+        openWith('contentType:Blog,DoesNotExist');
+        store.initContentDrive({
+            currentSite: MOCK_SITES[0],
+            path: undefined,
+            filters: { contentType: ['News'] },
+            isTreeExpanded: true
+        });
+        spectator.flushEffects();
+        store.setPagination({ limit: DEFAULT_PAGINATION.limit, page: 2, offset: 0 });
+
+        doesNotExist$.error(new HttpErrorResponse({ status: 404 }));
+        spectator.flushEffects();
+
+        expect(store.filters().contentType).toEqual(['News']);
+        expect(store.contentTypesChecked()).toBe(true);
+        expect(store.pagination().page).toBe(2);
+    });
+
     it('should ask nothing when the address names no content type', () => {
         openWith('baseType:4');
 
@@ -1765,7 +1822,7 @@ describe('DotContentDriveStore - content types in the address that do not exist'
         expect(store.contentTypeChecks()['Blog']).toEqual({
             status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
             contentType: { variable: 'Blog', name: 'Blog' },
-            permissions: ['READ', 'WRITE']
+            permissions: [UserPermissions.READ, UserPermissions.WRITE]
         });
     });
 
@@ -1821,7 +1878,7 @@ describe('DotContentDriveStore - content types in the address that do not exist'
         expect(store.contentTypeChecks()['Blog']).toEqual({
             status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
             contentType: { variable: 'Blog', name: 'Blog' },
-            permissions: ['READ', 'WRITE']
+            permissions: [UserPermissions.READ, UserPermissions.WRITE]
         });
 
         store.checkContentType('Blog').subscribe();

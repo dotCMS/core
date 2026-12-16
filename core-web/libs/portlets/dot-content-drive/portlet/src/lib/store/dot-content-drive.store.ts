@@ -13,7 +13,7 @@ import { Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, effect, EffectRef, inject, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Params } from '@angular/router';
 
 import { catchError, map, shareReplay, switchMap, take, tap } from 'rxjs/operators';
 
@@ -1137,9 +1137,12 @@ export const DotContentDriveStore = signalStore(
                 // keeps the user's choices instead of reading the address again (#38089, FR-005).
                 // The same identifier reported again (a reload of the site) is not a switch.
                 let appliedSiteId: string | undefined;
+                // The address Back or Forward restored before a site loaded. The site's arrival
+                // applies it instead of the opening one it replaced (#38089, FR-008c).
+                let restoredParams: Params | undefined;
 
                 initEffect = effect(() => {
-                    const queryParams = route.snapshot.queryParams;
+                    const queryParams = restoredParams ?? route.snapshot.queryParams;
                     const currentSite = globalStore.siteDetails();
 
                     if (appliedSiteId !== undefined) {
@@ -1206,6 +1209,9 @@ export const DotContentDriveStore = signalStore(
                     // `viewType` is not read here: the view is a preference, so Back and Forward
                     // keep the one showing rather than the one the entry was saved with (#37930).
                     const params = new URLSearchParams(event.url?.split('?')[1] ?? '');
+                    if (appliedSiteId === undefined) {
+                        restoredParams = Object.fromEntries(params);
+                    }
                     const path = params.get('path') || DEFAULT_PATH;
                     const filtersRaw = params.get('filters') || '';
                     const isTreeExpanded =

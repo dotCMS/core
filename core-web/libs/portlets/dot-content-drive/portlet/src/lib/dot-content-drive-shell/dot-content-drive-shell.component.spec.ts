@@ -1088,6 +1088,40 @@ describe('DotContentDriveShellComponent', () => {
                 ]);
             });
 
+            // Back to the root leaves the address as Content Drive would write it, so nothing is
+            // written; the root is still where the user is when they open the folder again.
+            it('pushes a history entry when the user opens the folder again after Back', () => {
+                openAtRoot();
+                const rootUrl = currentUrl;
+                openBlogFolder();
+
+                currentUrl = rootUrl;
+                store.path.mockReturnValue(undefined);
+                filtersSignal.set({ sharedAssets: 'true' });
+                spectator.detectChanges();
+                spectator.detectChanges();
+                openBlogFolder();
+
+                expect(urlWrites(location)).toEqual([
+                    { url: expect.stringContaining('path=%2Fblog%2F'), push: true }
+                ]);
+            });
+
+            // A copied link or Forward can open Content Drive at an address that already says what
+            // it shows, so there is nothing to write when it opens.
+            it('pushes a history entry when the user opens a folder from an address already written', () => {
+                currentUrl =
+                    '/content-drive?isTreeExpanded=false&viewType=list&filters=sharedAssets:true';
+                openAtRoot();
+                expect(urlWrites(location), 'the address needed no write').toEqual([]);
+
+                openBlogFolder();
+
+                expect(urlWrites(location)).toEqual([
+                    { url: expect.stringContaining('path=%2Fblog%2F'), push: true }
+                ]);
+            });
+
             it('replaces the address when a filter changes at the root', () => {
                 openAtRoot();
                 (location.go as Mock).mockClear();
