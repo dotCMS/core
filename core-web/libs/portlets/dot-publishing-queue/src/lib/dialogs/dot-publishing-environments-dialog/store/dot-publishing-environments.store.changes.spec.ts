@@ -7,6 +7,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import {
     DotHttpErrorManagerService,
     DotLicenseService,
+    DotMessageService,
     DotPublishingEnvironmentsService
 } from '@dotcms/data-access';
 import { DotPublishingEnvironmentsListing } from '@dotcms/dotcms-models';
@@ -87,6 +88,7 @@ describe('DotPublishingEnvironmentsStore — pending changes and Save', () => {
         service: DotPublishingEnvironmentsStore,
         providers: [
             mockProvider(DotPublishingEnvironmentsService, service),
+            mockProvider(DotMessageService),
             mockProvider(DotHttpErrorManagerService),
             mockProvider(DotLicenseService, {
                 isProfessional: vi.fn(() => of(true)),

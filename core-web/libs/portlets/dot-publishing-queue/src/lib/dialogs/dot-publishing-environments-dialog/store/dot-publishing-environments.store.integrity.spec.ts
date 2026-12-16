@@ -7,9 +7,11 @@ import { HttpErrorResponse } from '@angular/common/http';
 import {
     DotHttpErrorManagerService,
     DotLicenseService,
+    DotMessageService,
     DotPublishingEnvironmentsService
 } from '@dotcms/data-access';
 import { DotPublishingEnvironmentsListing } from '@dotcms/dotcms-models';
+import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotPublishingEnvironmentsStore } from './dot-publishing-environments.store';
 
@@ -52,6 +54,12 @@ describe('DotPublishingEnvironmentsStore — push history and integrity (US5)', 
         providers: [
             mockProvider(DotPublishingEnvironmentsService, service),
             mockProvider(DotHttpErrorManagerService),
+            {
+                provide: DotMessageService,
+                useValue: new MockDotMessageService({
+                    push_publish_integrity_conflicts_discarded: 'Conflicts discarded'
+                })
+            },
             mockProvider(DotLicenseService, {
                 isProfessional: vi.fn(() => of(true)),
                 isPlatform: vi.fn(() => of(true))
@@ -71,9 +79,8 @@ describe('DotPublishingEnvironmentsStore — push history and integrity (US5)', 
             .mockReturnValue(of({ status: 'nopresent', message: 'No checking process found' }));
         service.integrityResult.mockReset().mockReturnValue(of({}));
         service.fixConflicts.mockReset().mockReturnValue(of({ success: true, message: 'Fixed' }));
-        service.discardConflicts
-            .mockReset()
-            .mockReturnValue(of({ success: true, message: 'Discarded' }));
+        // The server answers a discard with an empty body.
+        service.discardConflicts.mockReset().mockReturnValue(of(undefined));
 
         spectator = createService();
         store = spectator.service;
@@ -323,6 +330,28 @@ describe('DotPublishingEnvironmentsStore — push history and integrity (US5)', 
             expect(service.fixConflicts).toHaveBeenCalledWith('a', 'folders', 'remote');
             expect(Object.keys(store.conflicts()?.results ?? {})).toEqual(['hosts']);
             expect(store.conflictMessage()).toEqual({ kind: 'success', message: 'Fixed' });
+        });
+
+        it('discards one kind, says so, and keeps the other kinds listed', () => {
+            store.discardConflicts('folders');
+
+            expect(service.discardConflicts).toHaveBeenCalledWith('a', 'folders');
+            expect(Object.keys(store.conflicts()?.results ?? {})).toEqual(['hosts']);
+            expect(store.conflictMessage()).toEqual({
+                kind: 'success',
+                message: 'Conflicts discarded'
+            });
+        });
+
+        it('reports a discard the server refused', () => {
+            service.discardConflicts.mockReturnValue(
+                throwError(() => new HttpErrorResponse({ status: 500, error: { message: 'boom' } }))
+            );
+
+            store.discardConflicts('folders');
+
+            expect(Object.keys(store.conflicts()?.results ?? {})).toEqual(['folders', 'hosts']);
+            expect(store.conflictMessage()?.kind).toBe('error');
         });
 
         it('discards one kind and closes the results once nothing is left', () => {

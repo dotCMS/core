@@ -7,6 +7,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import {
     DotHttpErrorManagerService,
     DotLicenseService,
+    DotMessageService,
     DotPublishingEnvironmentsService
 } from '@dotcms/data-access';
 import { DotEndpointStatus, DotPublishingEnvironmentsListing } from '@dotcms/dotcms-models';
@@ -62,6 +63,7 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
         service: DotPublishingEnvironmentsStore,
         providers: [
             mockProvider(DotPublishingEnvironmentsService, service),
+            mockProvider(DotMessageService),
             mockProvider(DotHttpErrorManagerService),
             mockProvider(DotLicenseService, {
                 isProfessional: vi.fn(() => of(true)),

@@ -7,6 +7,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import {
     DotHttpErrorManagerService,
     DotLicenseService,
+    DotMessageService,
     DotPublishingEnvironmentsService
 } from '@dotcms/data-access';
 import { DotPublishingEnvironmentsListing } from '@dotcms/dotcms-models';
@@ -38,6 +39,7 @@ describe('DotPublishingEnvironmentsStore', () => {
         service: DotPublishingEnvironmentsStore,
         providers: [
             mockProvider(DotPublishingEnvironmentsService, service),
+            mockProvider(DotMessageService),
             mockProvider(DotLicenseService, { isProfessional, isPlatform }),
             mockProvider(DotHttpErrorManagerService, { handle: httpErrorHandle })
         ]

@@ -18,6 +18,7 @@ import {
 import {
     DotHttpErrorManagerService,
     DotLicenseService,
+    DotMessageService,
     DotPublishingEnvironmentsService
 } from '@dotcms/data-access';
 import {
@@ -470,6 +471,7 @@ export const DotPublishingEnvironmentsStore = signalStore(
     }),
     withMethods((store) => {
         const service = inject(DotPublishingEnvironmentsService);
+        const dotMessageService = inject(DotMessageService);
         const license = inject(DotLicenseService);
         /** Integrity checks being followed, by endpoint id. */
         const polls = new Map<string, Subscription>();
@@ -1251,7 +1253,17 @@ export const DotPublishingEnvironmentsStore = signalStore(
             discardConflicts(type: DotIntegrityType): void {
                 const open = store.conflicts();
                 if (open) {
-                    settleConflictType(type, service.discardConflicts(open.endpointId, type));
+                    settleConflictType(
+                        type,
+                        service.discardConflicts(open.endpointId, type).pipe(
+                            map(() => ({
+                                success: true,
+                                message: dotMessageService.get(
+                                    'push_publish_integrity_conflicts_discarded'
+                                )
+                            }))
+                        )
+                    );
                 }
             },
 

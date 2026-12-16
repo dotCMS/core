@@ -306,19 +306,19 @@ export class DotPublishingEnvironmentsService {
     }
 
     /**
-     * Discards one kind of conflict (FR-034).
+     * Discards one kind of conflict (FR-034). Unlike a fix, the server answers with an empty body:
+     * a success carries no result, and a failure comes back as an HTTP error.
      *
      * @param endpointId the endpoint
      * @param type       the kind of conflict
-     * @returns whether it worked, and the server's message
+     * @returns completes once the conflicts are discarded
      */
-    discardConflicts(
-        endpointId: string,
-        type: DotIntegrityType
-    ): Observable<DotIntegrityActionResult> {
-        return this.#http.get<DotIntegrityActionResult>(
-            `${INTEGRITY_URL}/discardconflicts/endPoint/${encodeURIComponent(endpointId)}/type/${type}`
-        );
+    discardConflicts(endpointId: string, type: DotIntegrityType): Observable<void> {
+        return this.#http
+            .get<unknown>(
+                `${INTEGRITY_URL}/discardconflicts/endPoint/${encodeURIComponent(endpointId)}/type/${type}`
+            )
+            .pipe(map(() => undefined));
     }
 }
 

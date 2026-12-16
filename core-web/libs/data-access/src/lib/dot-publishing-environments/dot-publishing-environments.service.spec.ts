@@ -368,12 +368,16 @@ describe('DotPublishingEnvironmentsService', () => {
                 .flush({ success: true, message: 'Fixed' });
         });
 
-        it('discards one kind of conflict', () => {
-            spectator.service.discardConflicts('ep-9', 'folders').subscribe();
+        // The server answers a discard with an empty body and no result to read.
+        it('discards one kind of conflict and completes on the empty answer', () => {
+            const next = vi.fn();
+            spectator.service.discardConflicts('ep-9', 'folders').subscribe(next);
 
             httpMock
                 .expectOne('/api/integrity/discardconflicts/endPoint/ep-9/type/folders')
-                .flush({ success: true, message: 'Discarded' });
+                .flush({});
+
+            expect(next).toHaveBeenCalledWith(undefined);
         });
     });
 });
