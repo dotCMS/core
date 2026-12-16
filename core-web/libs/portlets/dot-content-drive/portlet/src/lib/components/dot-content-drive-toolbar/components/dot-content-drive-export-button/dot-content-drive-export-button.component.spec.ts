@@ -13,16 +13,12 @@ vi.mock('@dotcms/utils', async () => ({
     getDownloadLink: vi.fn()
 }));
 
-import { signal } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { MessageService } from 'primeng/api';
 
-import {
-    DotContentDriveExportService,
-    DotContentTypeService,
-    DotMessageService
-} from '@dotcms/data-access';
+import { DotContentDriveExportService, DotMessageService } from '@dotcms/data-access';
 import {
     DotCMSBaseTypesContentTypes,
     DotContentDriveExportResult,
@@ -46,10 +42,13 @@ import {
     SUCCESS_MESSAGE_LIFE,
     WARNING_MESSAGE_LIFE
 } from '../../../../shared/constants';
+import { mockSingleContentTypeSignals } from '../../../../shared/mocks';
 import {
+    DOT_CONTENT_TYPE_CHECK_STATUS,
     DotContentDriveFilters,
     DotContentDrivePage,
-    DotContentDriveStatus
+    DotContentDriveStatus,
+    DotContentTypeCheck
 } from '../../../../shared/models';
 import { DotContentDriveExportStateService } from '../../../../shared/services/dot-content-drive-export-state.service';
 import { DotContentDriveStore } from '../../../../store/dot-content-drive.store';
@@ -161,7 +160,6 @@ class FakeExportState {
 describe('DotContentDriveExportButtonComponent', () => {
     let spectator: Spectator<DotContentDriveExportButtonComponent>;
     let exportService: SpyObject<DotContentDriveExportService>;
-    let contentTypeService: SpyObject<DotContentTypeService>;
     let exportState: FakeExportState;
 
     // Real signals, so the component's computeds re-run when a test changes them.
@@ -172,6 +170,26 @@ describe('DotContentDriveExportButtonComponent', () => {
     const pagesSignal = signal<DotContentDrivePage[]>([LAST_PAGE]);
     const requestSignal = signal<DotContentDriveSearchRequest>(REQUEST);
     const currentSiteSignal = signal<DotSite>(CURRENT_SITE);
+    // The store has answered for every filtered type unless a test clears an answer.
+    const contentTypeChecksSignal = computed<Record<string, DotContentTypeCheck>>(() =>
+        Object.fromEntries(
+            (filtersSignal().contentType ?? []).map((variable) => [
+                variable,
+                {
+                    status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
+                    permissions: [],
+                    contentType: createFakeContentType({
+                        variable,
+                        name: variable,
+                        baseType:
+                            variable === FORM_VARIABLE
+                                ? DotCMSBaseTypesContentTypes.FORM
+                                : DotCMSBaseTypesContentTypes.CONTENT
+                    })
+                }
+            ])
+        )
+    );
 
     const messageServiceSpy = { add: vi.fn(), clear: vi.fn() };
     const anchorClick = vi.fn();
@@ -191,21 +209,10 @@ describe('DotContentDriveExportButtonComponent', () => {
                 items: itemsSignal,
                 pages: pagesSignal,
                 $request: requestSignal,
-                currentSite: currentSiteSignal
-            }),
-            mockProvider(DotContentTypeService, {
-                getContentType: vi.fn((variable: string) =>
-                    of(
-                        createFakeContentType({
-                            variable,
-                            name: variable,
-                            baseType:
-                                variable === FORM_VARIABLE
-                                    ? DotCMSBaseTypesContentTypes.FORM
-                                    : DotCMSBaseTypesContentTypes.CONTENT
-                        })
-                    )
-                )
+                currentSite: currentSiteSignal,
+                // The store's answer for each filtered type, which says whether it is a Form.
+                contentTypeChecks: contentTypeChecksSignal,
+                ...mockSingleContentTypeSignals(filtersSignal, contentTypeChecksSignal)
             }),
             mockProvider(DotContentDriveExportService, {
                 export: vi.fn().mockReturnValue(of(FILE_RESULT))
@@ -255,7 +262,6 @@ describe('DotContentDriveExportButtonComponent', () => {
         exportState = spectator.inject(
             DotContentDriveExportStateService
         ) as unknown as FakeExportState;
-        contentTypeService = spectator.inject(DotContentTypeService);
     });
 
     afterEach(() => {
@@ -273,7 +279,6 @@ describe('DotContentDriveExportButtonComponent', () => {
         it('should show when nothing is selected and the listing is filtered to one non-Form type', async () => {
             await render();
 
-            expect(contentTypeService.getContentType).toHaveBeenCalledWith('Blog');
             expect(exportButtonHost()).toBeTruthy();
         });
 
@@ -312,7 +317,6 @@ describe('DotContentDriveExportButtonComponent', () => {
             filtersSignal.set({ contentType: [FORM_VARIABLE] });
             await render();
 
-            expect(contentTypeService.getContentType).toHaveBeenCalledWith(FORM_VARIABLE);
             expect(exportButtonHost()).toBeNull();
         });
     });

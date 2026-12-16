@@ -10,7 +10,7 @@ import { Subject } from 'rxjs';
 import { signal, Type, WritableSignal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 
-import { Confirmation, ConfirmationService } from 'primeng/api';
+import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 
 import { DotMessageDisplayService, DotMessageService } from '@dotcms/data-access';
@@ -92,6 +92,7 @@ describe('DotConfigurationShellComponent', () => {
         ],
         componentProviders: [
             ConfirmationService,
+            MessageService,
             mockProvider(DialogService, {
                 open: vi.fn(() => {
                     dialogClose = new Subject<unknown>();
@@ -259,6 +260,23 @@ describe('DotConfigurationShellComponent', () => {
             );
 
             expect(store().restoreDefaults).not.toHaveBeenCalled();
+        });
+
+        it('shows Cancel as a text button, like the other confirmation dialogs', () => {
+            const confirmationService = spectator.inject(ConfirmationService, true);
+            const confirm = vi
+                .spyOn(confirmationService, 'confirm')
+                .mockReturnValue(confirmationService);
+
+            spectator.triggerEventHandler(
+                DotConfigurationActionBarComponent,
+                'restoreDefaults',
+                undefined
+            );
+
+            expect(confirm).toHaveBeenCalledWith(
+                expect.objectContaining({ rejectButtonStyleClass: 'p-button-text' })
+            );
         });
     });
 

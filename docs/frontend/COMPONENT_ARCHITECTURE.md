@@ -757,6 +757,8 @@ export interface DotFilterFacade {
     removeFilter(key: string): void;
     clearFilters(): void;
     readonly $hasNonDefaultFilters: Signal<boolean>;
+    // Optional: changes when the surface wants every open filter overlay closed.
+    readonly $closeOverlays?: Signal<number>;
 }
 
 export const DOT_FILTER_FACADE = new InjectionToken<DotFilterFacade>('DOT_FILTER_FACADE');
@@ -786,6 +788,12 @@ Three rules make it work in practice:
 `data-filter-chip="<id>"`, one id in `dot-filter-bar/constants.ts`, and one element in each
 toolbar that opts in. Ordering is asserted per toolbar against `DOT_CANONICAL_FILTER_ORDER` rather
 than enforced by machinery, so a surface may omit a chip but not reorder one.
+
+**A chip with a popover puts `dotCloseOnFilterRequest` on its `<p-popover>`.** The directive hides
+the popover whenever the surface's `$closeOverlays` changes (Content Drive bumps it on a site
+switch, when an open panel would describe the old site) and does nothing on a surface that leaves
+`$closeOverlays` out. It calls the popover's own `hide()`, so the chip's `onHide` handlers still
+run.
 
 ## See also
 - [ANGULAR_STANDARDS.md](./ANGULAR_STANDARDS.md) — Syntax, signals, change detection defaults

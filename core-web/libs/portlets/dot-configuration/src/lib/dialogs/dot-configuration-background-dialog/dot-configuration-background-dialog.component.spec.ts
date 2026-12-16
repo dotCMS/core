@@ -45,7 +45,9 @@ describe('DotConfigurationBackgroundDialogComponent', () => {
     };
 
     const pressed = () =>
-        spectator.queryAll('[aria-pressed="true"]').map((tile) => tile.getAttribute('data-testid'));
+        spectator.queryAll('[aria-checked="true"]').map((tile) => tile.getAttribute('data-testid'));
+
+    const tiles = () => spectator.queryAll<HTMLButtonElement>('[role="radio"]');
 
     const clickButton = (testId: string) =>
         spectator.click(
@@ -73,7 +75,7 @@ describe('DotConfigurationBackgroundDialogComponent', () => {
         open('/html/images/backgrounds/bg-3.jpg');
         const [, , third] = spectator.queryAll(byTestId('configuration-background-tile'));
 
-        expect(third).toHaveAttribute('aria-pressed', 'true');
+        expect(third).toHaveAttribute('aria-checked', 'true');
         expect(pressed()).toHaveLength(1);
     });
 
@@ -87,9 +89,66 @@ describe('DotConfigurationBackgroundDialogComponent', () => {
         open('/dA/old-id/asset/office.jpg');
 
         expect(spectator.query(byTestId('configuration-background-custom-tile'))).toHaveAttribute(
-            'aria-pressed',
+            'aria-checked',
             'true'
         );
+    });
+
+    describe('keyboard and screen readers', () => {
+        it('is a group of options, one per background', () => {
+            open('');
+
+            expect(spectator.query(byTestId('configuration-background-gallery'))).toHaveAttribute(
+                'role',
+                'radiogroup'
+            );
+            expect(tiles()).toHaveLength(12);
+        });
+
+        it('names each tile once: the thumbnail is decorative next to its file name', () => {
+            open('/dA/old-id/asset/office.jpg');
+
+            for (const image of spectator.queryAll('[role="radio"] img')) {
+                expect(image).toHaveAttribute('alt', '');
+            }
+            expect(tiles()[0]).toHaveText('bg-1.jpg');
+        });
+
+        it('puts only the selected background in the Tab order, so the dialog opens on it', () => {
+            open('/html/images/backgrounds/bg-11.jpg');
+
+            const inTabOrder = tiles().filter((tile) => tile.tabIndex === 0);
+
+            expect(inTabOrder).toHaveLength(1);
+            expect(inTabOrder[0]).toHaveText('bg-11.jpg');
+            expect(tiles()[0].tabIndex).toBe(-1);
+        });
+
+        it('puts the first tile in the Tab order when no tile matches the background', () => {
+            open('/html/images/old-screen-background.png');
+
+            expect(tiles().filter((tile) => tile.tabIndex === 0)).toEqual([tiles()[0]]);
+        });
+
+        it('moves to the next background with the arrow keys and focuses it', () => {
+            open('/html/images/backgrounds/bg-1.jpg');
+
+            spectator.dispatchKeyboardEvent(tiles()[0], 'keydown', 'ArrowRight');
+            spectator.detectChanges();
+
+            expect(tiles()[1]).toHaveAttribute('aria-checked', 'true');
+            expect(document.activeElement).toBe(tiles()[1]);
+        });
+
+        it('wraps from the first background to the last with ArrowLeft', () => {
+            open('/html/images/backgrounds/bg-1.jpg');
+
+            spectator.dispatchKeyboardEvent(tiles()[0], 'keydown', 'ArrowLeft');
+            spectator.detectChanges();
+
+            expect(pressed()).toEqual(['configuration-background-none-tile']);
+            expect(document.activeElement).toBe(tiles()[tiles().length - 1]);
+        });
     });
 
     it('applies the chosen background', () => {

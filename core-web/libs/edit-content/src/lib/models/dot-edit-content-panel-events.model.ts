@@ -4,6 +4,8 @@ import { DotCMSContentlet } from '@dotcms/dotcms-models';
 export interface DotPageEditorRequest {
     url: string;
     languageId: number;
+    /** The site the page is on, when known. Without it the page editor uses the current site. */
+    hostId?: string;
 }
 
 /**
