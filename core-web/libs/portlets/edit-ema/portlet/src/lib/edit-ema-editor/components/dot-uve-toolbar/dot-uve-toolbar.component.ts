@@ -527,13 +527,15 @@ export class DotUveToolbarComponent {
 
     /**
      * Loads the page in the language the user picked. A language the page has no version in loads
-     * too: dotCMS renders the page through language fallback, and the shell's banner offers to
+     * too: dotCMS renders the page through language fallback, and the canvas's banner offers to
      * create that version.
      *
      * @param language the language picked in the selector
      */
     onLanguageSelected(language: DotLanguage) {
-        this.#store.pageLoad({ language_id: language.id.toString() });
+        // `UVEStore` exposes `withPageApi`'s methods through an index signature, so strict mode
+        // reads them with brackets.
+        this.#store['pageLoad']({ language_id: language.id.toString() });
     }
 
     /**

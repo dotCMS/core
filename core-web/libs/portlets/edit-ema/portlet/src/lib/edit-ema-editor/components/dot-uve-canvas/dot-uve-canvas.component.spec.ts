@@ -642,8 +642,10 @@ describe('DotUveCanvasComponent', () => {
             });
 
             it('should not let a user who cannot edit the page create the version', () => {
-                const page = pageSnapshot('rest');
-                store.pageAsset.set({ ...page, page: { ...page.page, canEdit: false } });
+                store.pageAsset.set({
+                    ...MOCK_RESPONSE_HEADLESS,
+                    page: { ...MOCK_RESPONSE_HEADLESS.page, canEdit: false }
+                });
                 spectator.detectChanges();
 
                 expect(banner()?.canCreate()).toBe(false);
@@ -679,7 +681,7 @@ describe('DotUveCanvasComponent', () => {
 
                 expect(dispatch).toHaveBeenCalledWith(
                     uveContentEditorEvents.uveTranslatePageRequested({
-                        page: store.pageAsset()?.page,
+                        page: MOCK_RESPONSE_HEADLESS.page,
                         newLanguage: 2
                     }),
                     { scope: 'self' }
