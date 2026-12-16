@@ -6,9 +6,20 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import com.dotcms.spring.portlet.PortletController;
 import com.dotcms.util.IntegrationTestInitService;
+import com.dotmarketing.business.CacheLocator;
+import com.dotmarketing.business.portal.PortletFactoryImpl;
+import com.dotmarketing.common.db.DotConnect;
+import com.dotmarketing.db.LocalTransaction;
 import com.dotmarketing.osgi.HostActivator;
+import com.dotmarketing.startup.runalways.Task00060AddDotCDNPortletToMenu;
+import com.dotmarketing.startup.runonce.Task261215MigrateDotCDNActionlets;
 import com.dotmarketing.util.Config;
+import com.dotmarketing.util.PortletID;
+import com.dotmarketing.util.UUIDGenerator;
+import com.liferay.portal.model.Portlet;
+import com.liferay.portlet.JSPPortlet;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -17,8 +28,10 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.jar.Attributes;
 import java.util.jar.JarOutputStream;
@@ -229,6 +242,65 @@ public class OSGIUtilTest {
             Assert.assertFalse(exportedPackage.contains("\t"));
             Assert.assertFalse(exportedPackage.contains("\r"));
             Assert.assertFalse(exportedPackage.contains("\n"));
+        }
+    }
+
+    /** Upgrade a plugin installation without running the destructive OSGi uninstall cleanup. */
+    @Test
+    public void preservesDotCdnSettings() throws Exception {
+        final String deploy = getDeployPathInConfig();
+        final String undeploy = getUndeployPathInConfig();
+        final Path root = Files.createTempDirectory("dotcdn-upgrade");
+        final Path load = Files.createDirectory(root.resolve("load"));
+        final Path backup = root.resolve("undeployed");
+        final String id = PortletID.DOT_CDN.toString();
+        final String layout = UUIDGenerator.generateUuid();
+        final DotConnect db = new DotConnect();
+        final var portlets = new PortletFactoryImpl();
+        final var legacy = new Portlet(id, JSPPortlet.class.getName(),
+                Map.of("view-jsp", "/ext/dotcdn.jsp"));
+        final byte[] plugin = buildBundleImporting("com.dotcms.dotCDN", "org.osgi.framework");
+        try {
+            Config.setProperty(FELIX_FILEINSTALL_DIR, load.toString());
+            Config.setProperty(FELIX_UNDEPLOYED_DIR, backup.toString());
+            Files.write(load.resolve("renamed.jar"), plugin);
+            Files.write(load.resolve("dotCDN.jar"), buildBundleImporting("other", "org.osgi.framework"));
+
+            db.executeUpdate("INSERT INTO portlet (portletid, groupid, companyid, defaultpreferences) "
+                    + "VALUES (?, ?, ?, ?)", id, layout, legacy.getCompanyId(), portlets.portletToXml(legacy));
+            db.executeUpdate("INSERT INTO cms_layout (id, layout_name) VALUES (?, ?)", layout, layout);
+            db.executeUpdate("INSERT INTO cms_layouts_portlets (id, layout_id, portlet_id, portlet_order) "
+                    + "VALUES (?, ?, ?, ?)", layout, layout, id, 3);
+            db.executeUpdate("INSERT INTO portletpreferences (portletid, userid, layoutid, preferences) "
+                    + "VALUES (?, ?, ?, ?)", id, "admin", layout, "saved");
+            CacheLocator.getPortletCache().clearCache();
+            assertEquals(JSPPortlet.class.getName(), portlets.findById(id).getPortletClass());
+
+            LocalTransaction.wrap(new Task261215MigrateDotCDNActionlets()::executeUpgrade);
+            assertFalse(new Task00060AddDotCDNPortletToMenu().forceRun());
+            restartOSGi();
+            restartOSGi();
+
+            assertFalse(Files.exists(load.resolve("renamed.jar")));
+            Assert.assertArrayEquals(plugin, Files.readAllBytes(backup.resolve("renamed.jar.disabled")));
+            assertTrue(Files.exists(load.resolve("dotCDN.jar")));
+            assertEquals(PortletController.class.getName(), portlets.findById(id).getPortletClass());
+            assertEquals(3, db.setSQL("SELECT portlet_order FROM cms_layouts_portlets "
+                    + "WHERE layout_id = ? AND portlet_id = ?").addParam(layout).addParam(id)
+                    .getInt("portlet_order"));
+            assertEquals("saved", db.setSQL("SELECT preferences FROM portletpreferences "
+                    + "WHERE layoutid = ? AND portletid = ?").addParam(layout).addParam(id)
+                    .getString("preferences"));
+        } finally {
+            Config.setProperty(FELIX_FILEINSTALL_DIR, deploy);
+            Config.setProperty(FELIX_UNDEPLOYED_DIR, undeploy);
+            db.executeUpdate("DELETE FROM portletpreferences WHERE layoutid = ?", layout);
+            db.executeUpdate("DELETE FROM cms_layouts_portlets WHERE layout_id = ?", layout);
+            db.executeUpdate("DELETE FROM cms_layout WHERE id = ?", layout);
+            db.executeUpdate("DELETE FROM portlet WHERE groupid = ?", layout);
+            CacheLocator.getPortletCache().clearCache();
+            restartOSGi();
+            FileUtils.deleteDirectory(root.toFile());
         }
     }
 

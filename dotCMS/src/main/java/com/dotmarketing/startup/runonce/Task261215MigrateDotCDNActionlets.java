@@ -6,8 +6,9 @@ import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.db.HibernateUtil;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.startup.StartupTask;
+import com.dotmarketing.util.PortletID;
 
-/** Move saved purge steps to core before OSGi cleanup deletes the plugin's action classes. */
+/** Transfer the plugin's saved purge steps and Tools entry to core without OSGi cleanup. */
 public class Task261215MigrateDotCDNActionlets implements StartupTask {
 
     private static final String PLUGIN_CLASS = "com.dotcms.cloud.cdn.workflow.DotCDNInvalidateActionlet";
@@ -18,7 +19,7 @@ public class Task261215MigrateDotCDNActionlets implements StartupTask {
         return true;
     }
 
-    /** Keep each step's ID so its existing parameters stay attached. */
+    /** Keep step IDs and portlet assignments so existing settings stay attached. */
     @Override
     public void executeUpgrade() throws DotDataException {
         final int migrated = new DotConnect().executeUpdate(
@@ -27,6 +28,14 @@ public class Task261215MigrateDotCDNActionlets implements StartupTask {
 
         if (migrated > 0) {
             HibernateUtil.addSyncCommitListener(() -> CacheLocator.getWorkFlowCache().clearCache());
+        }
+
+        // Only remove the JSP override. PortletAPI.deletePortlet also deletes layouts and preferences.
+        final int removed = new DotConnect().executeUpdate(
+                "DELETE FROM portlet WHERE portletid = ? AND defaultpreferences LIKE ?",
+                PortletID.DOT_CDN.toString(), "%<value>/ext/dotcdn.jsp</value>%");
+        if (removed > 0) {
+            HibernateUtil.addSyncCommitListener(() -> CacheLocator.getPortletCache().clearCache());
         }
     }
 }

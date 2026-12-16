@@ -28,13 +28,20 @@ publishing must execute the workflow actionlet.
 
 ## Upgrading from the OSGi plugin
 
-Back up the database. **Upgrade dotCMS before uninstalling the plugin.**
-Startup task `261215` moves saved purge steps to the core actionlet without
-changing their IDs, order, or parameters. Verify those steps, then uninstall
-the plugin before resuming publishing. Uninstalling first can delete the steps.
+Back up the database and stop all nodes. **Do not uninstall the plugin first.**
+Manual removal can delete workflow steps, menu assignments, and preferences.
 
-Older versions cannot load the core actionlet. A rollback requires the previous
-plugin and the pre-upgrade workflow data.
+Startup task `261215` switches saved purge steps to core and removes only the
+old JSP registration. Core reuses the portlet ID and App key, so menu order,
+role access, preferences, credentials, and workflow parameters stay in place.
+
+Before Felix starts, dotCMS moves bundles named `com.dotcms.dotCDN` from
+the load, upload, or auto-deploy directory to `undeployed` with a `.disabled`
+suffix. Remove the plugin from deployment scripts so they do not reinstall it.
+Verify the Tools entry and purge steps before resuming publishing.
+
+To roll back, restore the previous dotCMS version, pre-upgrade database,
+and original plugin JAR without the `.disabled` suffix.
 
 ## Push-unpublish limitation
 
