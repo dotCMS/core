@@ -24,6 +24,8 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import java.io.IOException;
@@ -69,6 +71,7 @@ class ContentAnalyticsTokenExchangeTest {
     private static final String ADMIN_ID = "analytics-admin";
     private static final String SYSTEM_ID = "system";
     private static final String KEY_ENV = "DOT_ANALYTICS_TOKEN_REQUEST_KEY";
+    private static final String ALLOW_HTTP_ENV = "DOT_ANALYTICS_TOKEN_REQUEST_ALLOW_HTTP";
     private static final String REQUEST_KEY = "provisioning-test-key-00000000000000";
     private static final String GENERATE = "generateReadToken";
     private static final String SAVED_TOKEN = "existing-token";
@@ -76,6 +79,9 @@ class ContentAnalyticsTokenExchangeTest {
     private static final String KEY_ROUTE = "/v1/token";
     private static final String APP_KEY = ContentAnalyticsUtil.CONTENT_ANALYTICS_APP_KEY;
     private static final int UNAUTHORIZED = 401;
+    private static final String INVALID_URL_MESSAGE =
+            "Set DOT_ANALYTICS_TENANT and a valid DOT_ANALYTICS_BASE_URL before requesting a Read Token.";
+    private static final String NON_LOOPBACK_HOST = "[::ffff:127.0.0.1]";
     private static final String SAVED_KEY = "analytics.app.read-token.saved";
     private static final String EXISTS_KEY = "analytics.app.read-token.already-configured";
     private static final Path LANGUAGE_FILE = Path.of("src/main/webapp/WEB-INF/messages/Language.properties");
@@ -306,6 +312,108 @@ class ContentAnalyticsTokenExchangeTest {
             verify(notifications, times(1)).pushMessage(any(), anyList());
             logs.verify(() -> Logger.warn(any(CircuitBreakerUrl.class), contains(REQUEST_KEY)), never());
         }
+    }
+
+    @Test
+    void plainHttpToNonLoopbackHostIsRejectedByDefault() {
+        allowHttp(false);
+        useBaseUrl("http://ca-event-manager:" + caem.getAddress().getPort());
+
+        generate(Map.of());
+
+        assertTrue(requests.isEmpty());
+        assertFalse(saved.getSecrets().containsKey(BEARER_TOKEN_KEY));
+        verify(notifications).pushMessage(argThat((SystemMessage message) ->
+                INVALID_URL_MESSAGE.equals(message.getMessage().toString())), anyList());
+    }
+
+    @Test
+    void optInAcceptsPlainHttpToNonLoopbackHost() {
+        allowHttp(true);
+        useBaseUrl(nonLoopbackHttpUrl());
+
+        generate(Map.of());
+
+        assertEquals(List.of(keyRequest()), requests);
+        assertEquals(ISSUED_TOKEN, saved.getSecrets().get(BEARER_TOKEN_KEY).getString());
+    }
+
+    @Test
+    void plainHttpToNonLoopbackHostIsLoggedWithoutSecrets() {
+        allowHttp(true);
+        useBaseUrl(nonLoopbackHttpUrl());
+        try (final MockedStatic<Logger> logs = mockStatic(Logger.class, CALLS_REAL_METHODS)) {
+            generate(Map.of());
+
+            logs.verify(() -> Logger.warn(any(ContentAnalyticsAppListener.class),
+                    argThat((String line) -> line.contains("plain HTTP") && line.contains(NON_LOOPBACK_HOST))));
+            for (final String secret : List.of(REQUEST_KEY, ISSUED_TOKEN)) {
+                logs.verify(() -> Logger.warn(any(Object.class), contains(secret)), never());
+                logs.verify(() -> Logger.warn(any(Class.class), contains(secret)), never());
+            }
+        }
+    }
+
+    @Test
+    void plainHttpToLoopbackIsNotLogged() {
+        allowHttp(true);
+        try (final MockedStatic<Logger> logs = mockStatic(Logger.class, CALLS_REAL_METHODS)) {
+            generate(Map.of());
+
+            assertEquals(ISSUED_TOKEN, saved.getSecrets().get(BEARER_TOKEN_KEY).getString());
+            logs.verify(() -> Logger.warn(any(Object.class), contains("plain HTTP")), never());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "http://user@ca-event-manager:8082",
+            "http://ca-event-manager:8082/?x=1",
+            "http://ca-event-manager:8082/#f",
+            "ftp://ca-event-manager:8082",
+            "http:///v1",
+            "not a url"})
+    void unsafeUrlShapesAreRejectedEvenWithOptIn(final String baseUrl) {
+        allowHttp(true);
+        useBaseUrl(baseUrl);
+
+        generate(Map.of());
+
+        assertTrue(requests.isEmpty());
+        assertFalse(saved.getSecrets().containsKey(BEARER_TOKEN_KEY));
+        verify(notifications).pushMessage(argThat((SystemMessage message) ->
+                INVALID_URL_MESSAGE.equals(message.getMessage().toString())), anyList());
+    }
+
+    @Test
+    void optInStoredAsAppSecretIsIgnored() {
+        useBaseUrl(nonLoopbackHttpUrl());
+
+        allowHttp(false);
+        generate(Map.of(ALLOW_HTTP_ENV, secret("true", Type.BOOL)));
+
+        assertTrue(requests.isEmpty());
+        assertFalse(saved.getSecrets().containsKey(BEARER_TOKEN_KEY));
+    }
+
+    /**
+     * A plain HTTP URL whose host is outside the loopback list ({@code localhost}, {@code 127.0.0.1},
+     * {@code [::1]}) yet still reaches the fake CAEM: Java turns the IPv4-mapped literal into the IPv4
+     * address 127.0.0.1 without any DNS lookup, so this works the same on every machine.
+     */
+    private String nonLoopbackHttpUrl() {
+        return "http://" + NON_LOOPBACK_HOST + ":" + caem.getAddress().getPort();
+    }
+
+    /** Sets {@code DOT_ANALYTICS_TOKEN_REQUEST_ALLOW_HTTP} as the server configuration would. */
+    private void allowHttp(final boolean allowed) {
+        config.when(() -> Config.getBooleanProperty(ALLOW_HTTP_ENV, false))
+                .thenReturn(allowed);
+    }
+
+    /** Points {@code DOT_ANALYTICS_BASE_URL} at the given URL. */
+    private void useBaseUrl(final String baseUrl) {
+        config.when(() -> Config.getStringProperty("DOT_ANALYTICS_BASE_URL", "")).thenReturn(baseUrl);
     }
 
     /** Stands in for a translated text, so a test can tell which key a message came from. */
