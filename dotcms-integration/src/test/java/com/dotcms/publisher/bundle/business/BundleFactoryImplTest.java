@@ -114,6 +114,32 @@ public class BundleFactoryImplTest extends IntegrationTestBase {
     }
 
     /**
+     * Method to test: {@link BundleFactoryImpl#updateBundle(Bundle)}
+     * Given Scenario: a bundle pushed by one user, then updated by code that does not set a pusher
+     * ExpectedResult: the stored pusher is kept, not cleared.
+     */
+    @Test
+    public void test_updateBundle_withoutPushedBy_keepsTheStoredPusher() throws DotDataException, DotSecurityException {
+        bundleFactoryimpl = new BundleFactoryImpl();
+        final String pusher = TestUserUtils.getChrisPublisherUser().getUserId();
+        final Bundle bundle = newBundle(TestUserUtils.getAdminUser().getUserId());
+        bundle.setPushedBy(pusher);
+        bundleFactoryimpl.saveBundle(bundle);
+        try {
+            bundle.setPushedBy(null);
+            bundle.setName(bundle.getName() + "-renamed");
+
+            bundleFactoryimpl.updateBundle(bundle);
+
+            final Bundle stored = bundleFactoryimpl.getBundleById(bundle.getId());
+            assertEquals(bundle.getName(), stored.getName());
+            assertEquals(pusher, stored.getPushedBy());
+        } finally {
+            bundleFactoryimpl.deleteBundle(bundle.getId());
+        }
+    }
+
+    /**
      * Method to test: {@link BundleFactoryImpl#getBundleById(String)}
      * Given Scenario: a bundle row with no pusher, as every bundle saved before #38074 has
      * ExpectedResult: the bundle reads back with a null pusher.

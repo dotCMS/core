@@ -15,7 +15,6 @@ import com.dotmarketing.cms.factories.PublicEncryptionFactory;
 import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.Config;
-import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PortletID;
 import com.dotmarketing.util.UtilMethods;
 import com.liferay.portal.model.User;
@@ -35,6 +34,7 @@ import javax.ws.rs.PathParam;
 import javax.ws.rs.Produces;
 import javax.ws.rs.core.Context;
 import javax.ws.rs.core.MediaType;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -113,11 +113,13 @@ public class EnvironmentsResource {
         final User user = initData.getUser();
         checkManageAccess(user);
 
-        final List<EnvironmentManagementView> environments = APILocator.getEnvironmentAPI()
-                .findAllEnvironments().stream()
+        final List<Environment> sorted = APILocator.getEnvironmentAPI().findAllEnvironments().stream()
                 .sorted(Comparator.comparing(Environment::getName, String.CASE_INSENSITIVE_ORDER))
-                .map(this::toView)
                 .collect(Collectors.toList());
+        final List<EnvironmentManagementView> environments = new ArrayList<>(sorted.size());
+        for (final Environment environment : sorted) {
+            environments.add(toView(environment));
+        }
 
         return new ResponseEntityEnvironmentsListingView(EnvironmentsListingView.builder()
                 .canRequestToken(user.isAdmin() && Config.getBooleanProperty(PROXY_TOKEN_REQUESTS, true))
@@ -203,8 +205,9 @@ public class EnvironmentsResource {
      *
      * @param environment the environment
      * @return its view
+     * @throws DotDataException if who can send to it or its endpoints cannot be read
      */
-    private EnvironmentManagementView toView(final Environment environment) {
+    private EnvironmentManagementView toView(final Environment environment) throws DotDataException {
         return EnvironmentManagementView.builder()
                 .id(environment.getId())
                 .name(environment.getName())
@@ -220,22 +223,18 @@ public class EnvironmentsResource {
      *
      * @param environment the environment
      * @return who can send, by name
+     * @throws DotDataException if the environment's permissions cannot be read
      */
-    private List<WhoCanSendView> whoCanSend(final Environment environment) {
-        try {
-            return APILocator.getPermissionAPI()
-                    .getRolesWithPermission(environment, PermissionAPI.PERMISSION_USE).stream()
-                    .sorted(Comparator.comparing(Role::getName, String.CASE_INSENSITIVE_ORDER))
-                    .map(role -> WhoCanSendView.builder()
-                            .id(role.getId())
-                            .name(role.getName())
-                            .type(role.isUser() ? "USER" : "ROLE")
-                            .build())
-                    .collect(Collectors.toList());
-        } catch (final DotDataException e) {
-            Logger.warn(this, "Could not read who can send to environment " + environment.getId() + ": " + e.getMessage());
-            return List.of();
-        }
+    private static List<WhoCanSendView> whoCanSend(final Environment environment) throws DotDataException {
+        return APILocator.getPermissionAPI()
+                .getRolesWithPermission(environment, PermissionAPI.PERMISSION_USE).stream()
+                .sorted(Comparator.comparing(Role::getName, String.CASE_INSENSITIVE_ORDER))
+                .map(role -> WhoCanSendView.builder()
+                        .id(role.getId())
+                        .name(role.getName())
+                        .type(role.isUser() ? "USER" : "ROLE")
+                        .build())
+                .collect(Collectors.toList());
     }
 
     /**
@@ -244,17 +243,13 @@ public class EnvironmentsResource {
      *
      * @param environment the environment
      * @return its endpoints
+     * @throws DotDataException if the endpoints cannot be read
      */
-    private List<EndpointManagementView> endpoints(final Environment environment) {
-        try {
-            return APILocator.getPublisherEndPointAPI()
-                    .findSendingEndPointsByEnvironment(environment.getId()).stream()
-                    .map(EnvironmentsResource::toView)
-                    .collect(Collectors.toList());
-        } catch (final DotDataException e) {
-            Logger.warn(this, "Could not read the endpoints of environment " + environment.getId() + ": " + e.getMessage());
-            return List.of();
-        }
+    private static List<EndpointManagementView> endpoints(final Environment environment) throws DotDataException {
+        return APILocator.getPublisherEndPointAPI()
+                .findSendingEndPointsByEnvironment(environment.getId()).stream()
+                .map(EnvironmentsResource::toView)
+                .collect(Collectors.toList());
     }
 
     /**

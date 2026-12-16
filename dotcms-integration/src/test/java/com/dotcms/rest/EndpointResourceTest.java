@@ -2,9 +2,12 @@ package com.dotcms.rest;
 
 import com.dotcms.datagen.EnvironmentDataGen;
 import com.dotcms.datagen.PushPublishingEndPointDataGen;
+import com.dotcms.datagen.RoleDataGen;
 import com.dotcms.datagen.TestUserUtils;
+import com.dotcms.datagen.UserDataGen;
 import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
 import com.dotcms.publisher.environment.bean.Environment;
+import com.dotcms.rest.exception.ForbiddenException;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
@@ -40,6 +43,7 @@ public class EndpointResourceTest {
     private static User adminUser;
     private static Environment environment;
     private static final List<Environment> createdEnvironments = new ArrayList<>();
+    private static final List<User> createdUsers = new ArrayList<>();
 
     @BeforeClass
     public static void prepare() throws Exception {
@@ -57,6 +61,42 @@ public class EndpointResourceTest {
             APILocator.getEnvironmentAPI().deleteEnvironment(created.getId());
         }
         createdEnvironments.clear();
+        for (final User user : createdUsers) {
+            UserDataGen.remove(user, Boolean.TRUE);
+        }
+        createdUsers.clear();
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#create(HttpServletRequest, HttpServletResponse, EndpointForm)},
+     *                 {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}
+     *                 and {@link EndpointResource#delete(HttpServletRequest, HttpServletResponse, String)}
+     * Given: a backend user who is neither a CMS Admin nor has the Configuration tool
+     * When:  they create, update or delete an endpoint
+     * Should: be refused each time, and the endpoint be left as it was (FR-036).
+     */
+    @Test
+    public void test_endpointWrites_backendUserWithoutConfiguration_areForbidden() throws Exception {
+        final PublishingEndPoint endpoint = newEndpoint();
+        final User backendUser = new UserDataGen()
+                .roles(APILocator.getRoleAPI().loadBackEndUserRole(), new RoleDataGen().nextPersisted())
+                .nextPersisted();
+        createdUsers.add(backendUser);
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getAttribute(WebKeys.USER)).thenReturn(backendUser);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+
+        assertThrows(ForbiddenException.class, () -> resource.create(request, response,
+                new EndpointForm("forbidden-" + System.nanoTime(), "http", "receiver.example.com", "8080",
+                        "a-token", true, false, environment.getId())));
+        assertThrows(ForbiddenException.class, () -> resource.update(request, response, endpoint.getId(),
+                new EndpointForm(endpoint.getServerName().toString(), "http", "other.example.com", "8080",
+                        null, false, false, environment.getId())));
+        assertThrows(ForbiddenException.class, () -> resource.delete(request, response, endpoint.getId()));
+
+        final PublishingEndPoint stored = APILocator.getPublisherEndPointAPI().findEndPointById(endpoint.getId());
+        assertEquals("receiver.example.com", stored.getAddress());
+        assertTrue(stored.isEnabled());
     }
 
     /**

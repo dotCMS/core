@@ -297,6 +297,40 @@ public class EndpointStatusResourceTest {
 
     /**
      * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
+     * Given: an endpoint whose stored key cannot be decrypted
+     * When:  the status is checked
+     * Should: report NOT_AVAILABLE, not FAILED / NO_KEY, since a key is stored; log the failure at
+     *         WARN; and send nothing to the receiver.
+     */
+    @Test
+    public void test_endpointStatus_unreadableKey_isNotAvailableAndWarns() throws Exception {
+        stubProbe(aResponse().withStatus(404));
+        final Environment environment = newEnvironment();
+        final PublishingEndPoint endpoint = newEndpoint(environment, receiver.port(), SECRET_KEY);
+        endpoint.setAuthKey(new StringBuilder("not-an-encrypted-key"));
+        APILocator.getPublisherEndPointAPI().updateEndPoint(endpoint);
+
+        final CapturingAppender appender = new CapturingAppender();
+        appender.start();
+        final Logger rootLogger = (Logger) LogManager.getRootLogger();
+        rootLogger.addAppender(appender);
+        final EndpointStatusView status;
+        try {
+            status = single(statusAs(adminUser, environment));
+        } finally {
+            rootLogger.removeAppender(appender);
+            appender.stop();
+        }
+
+        assertEquals("NOT_AVAILABLE", status.status());
+        assertNull(status.reason());
+        assertTrue("the failure is logged at WARN: " + appender.warnings(), appender.warnings().stream()
+                .anyMatch(message -> message != null && message.contains(endpoint.getId())));
+        receiver.verify(exactly(0), getRequestedFor(urlPathMatching(PROBE_PATH)));
+    }
+
+    /**
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
      * Given: an AWS S3 endpoint, which has no dotCMS receiver to ask
      * When:  the status is checked
      * Should: report NOT_APPLICABLE with no check time, and send nothing.

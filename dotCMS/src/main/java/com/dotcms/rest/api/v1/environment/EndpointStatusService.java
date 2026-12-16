@@ -5,6 +5,7 @@ import com.dotcms.publisher.pusher.AuthCredentialPushPublishUtil;
 import com.dotcms.publisher.pusher.PushPublisher;
 import com.dotcms.rest.RestClientBuilder;
 import com.dotmarketing.util.Config;
+import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UUIDGenerator;
 import com.dotmarketing.util.UtilMethods;
@@ -112,7 +113,18 @@ public final class EndpointStatusService {
                     statuses.add(known);
                     continue;
                 }
-                final Optional<String> authorization = authorization(endpoint);
+                final Optional<String> authorization;
+                try {
+                    authorization = authorization(endpoint);
+                } catch (final IOException | DotRuntimeException e) {
+                    // A key is stored but cannot be read: not the same as having none, and
+                    // possibly passing, so it is not kept.
+                    Logger.warnAndDebug(EndpointStatusService.class, "Could not read the key of endpoint "
+                            + endpoint.getId() + ": " + e.getClass().getSimpleName(), e);
+                    pending.add(null);
+                    statuses.add(notAvailable(endpoint));
+                    continue;
+                }
                 if (authorization.isEmpty()) {
                     pending.add(null);
                     statuses.add(remember(endpoint, "FAILED", "NO_KEY"));
@@ -185,19 +197,15 @@ public final class EndpointStatusService {
      *
      * @param endpoint the endpoint
      * @return the header value, or empty when no key is stored
+     * @throws IOException         if the key is a file that cannot be read
+     * @throws DotRuntimeException if the stored key cannot be decrypted
      */
-    private static Optional<String> authorization(final PublishingEndPoint endpoint) {
+    private static Optional<String> authorization(final PublishingEndPoint endpoint) throws IOException {
         if (endpoint.getAuthKey() == null) {
             return Optional.empty();
         }
-        try {
-            final Optional<String> key = PushPublisher.retriveEndpointKey(endpoint);
-            if (key.isEmpty() || !UtilMethods.isSet(key.get())) {
-                return Optional.empty();
-            }
-        } catch (final IOException | RuntimeException e) {
-            Logger.debug(EndpointStatusService.class, () -> "Could not read the key of endpoint "
-                    + endpoint.getId() + ": " + e.getClass().getSimpleName());
+        final Optional<String> key = PushPublisher.retriveEndpointKey(endpoint);
+        if (key.isEmpty() || !UtilMethods.isSet(key.get())) {
             return Optional.empty();
         }
         return AuthCredentialPushPublishUtil.INSTANCE.getRequestToken(endpoint);

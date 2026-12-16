@@ -11,6 +11,11 @@ import com.dotcms.publisher.endpoint.bean.impl.AWSS3PublishingEndPoint;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
 import com.dotmarketing.util.UUIDGenerator;
 import com.dotcms.publisher.environment.bean.Environment;
+import com.dotcms.rest.EnvironmentForm;
+import com.dotcms.rest.EnvironmentResource;
+import com.dotcms.rest.PushMode;
+import com.dotcms.rest.ResponseEntityView;
+import com.dotcms.rest.api.v1.portlet.PortletResource;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Permission;
@@ -31,8 +36,10 @@ import org.junit.Test;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import javax.ws.rs.core.Response;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -256,6 +263,73 @@ public class EnvironmentsResourceTest {
     }
 
     /**
+     * Method to Test: {@link EnvironmentResource#loadAllEnvironments(HttpServletRequest, HttpServletResponse)},
+     *                 the list the push dialog offers
+     * Given: a user of a role allowed to send to one environment, and a user with the Configuration
+     *        tool but none of that role
+     * When:  each asks for the environments they can push to
+     * Should: list only those their roles can send to: managing environments does not widen what a
+     *         user can push to.
+     */
+    @Test
+    public void test_pushDialogEnvironments_stayFilteredByRole() throws Exception {
+        final User sender = newUser(otherRole);
+
+        final List<String> senderSees = pushDialogEnvironmentIds(sender);
+        final List<String> configurationSees = pushDialogEnvironmentIds(configurationUser);
+
+        assertTrue(senderSees.contains(otherRoleEnvironment.getId()));
+        assertFalse(senderSees.contains(emptyEnvironment.getId()));
+        assertFalse(configurationSees.contains(otherRoleEnvironment.getId()));
+        assertFalse(configurationSees.contains(emptyEnvironment.getId()));
+    }
+
+    /**
+     * Method to Test: {@link PortletResource#doesUserHaveAccessToPortlet(HttpServletRequest, String)},
+     *                 the check the Publishing Queue asks before it shows the Environments button
+     * Given: a CMS Admin with no tool of their own, and a user with only the Configuration tool;
+     *        neither has a Beta portlet
+     * When:  the Publishing Queue asks whether they may use the Configuration tool
+     * Should: answer yes for both: the button does not depend on the Beta portlets.
+     */
+    @Test
+    public void test_environmentsButton_adminOrConfigurationWithoutBeta_isShown() throws Exception {
+        final User admin = newUser(APILocator.getRoleAPI().loadCMSAdminRole());
+
+        assertFalse("the admin has no Beta portlet", hasBetaPortlet(admin));
+        assertFalse("the Configuration user has no Beta portlet", hasBetaPortlet(configurationUser));
+        assertTrue("CMS Admin", mayUseConfiguration(admin));
+        assertTrue("Configuration tool", mayUseConfiguration(configurationUser));
+        assertFalse("neither", mayUseConfiguration(backendUser));
+    }
+
+    /**
+     * Method to Test: {@link EnvironmentResource#create(HttpServletRequest, HttpServletResponse, EnvironmentForm)},
+     *                 {@link EnvironmentResource#update(HttpServletRequest, HttpServletResponse, String, EnvironmentForm)}
+     *                 and {@link EnvironmentResource#delete(HttpServletRequest, HttpServletResponse, String)}
+     * Given: a backend user who is neither a CMS Admin nor has the Configuration tool
+     * When:  they create, update or delete an environment
+     * Should: be refused each time, and the environment be left as it was (FR-036).
+     */
+    @Test
+    public void test_environmentWrites_backendUserWithoutConfiguration_areForbidden() throws Exception {
+        final EnvironmentResource writes = new EnvironmentResource();
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getAttribute(WebKeys.USER)).thenReturn(backendUser);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        final String name = emptyEnvironment.getName();
+
+        assertThrows(ForbiddenException.class, () -> writes.create(request, response,
+                new EnvironmentForm("forbidden-env-" + System.nanoTime(), PushMode.PUSH_TO_ONE, List.of())));
+        assertThrows(ForbiddenException.class, () -> writes.update(request, response, emptyEnvironment.getId(),
+                new EnvironmentForm("renamed-" + System.nanoTime(), PushMode.PUSH_TO_ALL, List.of())));
+        assertThrows(ForbiddenException.class, () -> writes.delete(request, response, emptyEnvironment.getId()));
+
+        final Environment stored = APILocator.getEnvironmentAPI().findEnvironmentById(emptyEnvironment.getId());
+        assertEquals(name, stored.getName());
+    }
+
+    /**
      * Method to Test: {@link EnvironmentsResource#listEnvironments(HttpServletRequest, HttpServletResponse)}
      * Given: several environments
      * When:  they are listed
@@ -285,6 +359,48 @@ public class EnvironmentsResourceTest {
         } catch (final DotDataException e) {
             throw new DotRuntimeException(e);
         }
+    }
+
+    /**
+     * The ids of the environments the push dialog offers the given user.
+     *
+     * @param user the acting user
+     * @return the environment ids
+     */
+    private static List<String> pushDialogEnvironmentIds(final User user) throws Exception {
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getAttribute(WebKeys.USER)).thenReturn(user);
+        return new EnvironmentResource().loadAllEnvironments(request, mock(HttpServletResponse.class))
+                .getEntity().stream().map(Environment::getId).collect(Collectors.toList());
+    }
+
+    /**
+     * Whether any of the user's tools is a Beta portlet.
+     *
+     * @param user the user
+     * @return {@code true} if one of their layouts holds a portlet whose id ends in {@code -beta}
+     */
+    private static boolean hasBetaPortlet(final User user) throws DotDataException {
+        return APILocator.getLayoutAPI().loadLayoutsForUser(user).stream()
+                .flatMap(layout -> layout.getPortletIds().stream())
+                .anyMatch(portletId -> portletId.endsWith("-beta"));
+    }
+
+    /**
+     * Asks, as the Publishing Queue does, whether the user may use the Configuration tool.
+     *
+     * @param user the acting user
+     * @return the endpoint's answer
+     */
+    @SuppressWarnings("unchecked")
+    private static boolean mayUseConfiguration(final User user) {
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getAttribute(WebKeys.USER)).thenReturn(user);
+        final Response response = new PortletResource()
+                .doesUserHaveAccessToPortlet(request, PortletID.CONFIGURATION.toString());
+        final Map<String, Boolean> entity =
+                (Map<String, Boolean>) ((ResponseEntityView<?>) response.getEntity()).getEntity();
+        return entity.get("response");
     }
 
     /**
