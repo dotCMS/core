@@ -361,13 +361,15 @@ public class RemotePublishAjaxAction extends AjaxAction {
                 configStatic.setOperation(readConfig.getOperation());
 
                 //Whoever retries the bundle is now who pushed it
-                final Bundle staticBundle = Try.of(() -> APILocator.getBundleAPI().getBundleById(bundleId)).getOrNull();
-                if (staticBundle != null) {
-                    staticBundle.setPushedBy(getUser().getUserId());
-                    Try.run(() -> APILocator.getBundleAPI().updateBundle(staticBundle))
-                            .onFailure(e -> Logger.warnAndDebug(this.getClass(),
-                                    "Could not record who retried bundle " + bundleId, e));
-                }
+                final String retryingUserId = getUser().getUserId();
+                Try.run(() -> {
+                    final Bundle staticBundle = APILocator.getBundleAPI().getBundleById(bundleId);
+                    if (staticBundle != null) {
+                        staticBundle.setPushedBy(retryingUserId);
+                        APILocator.getBundleAPI().updateBundle(staticBundle);
+                    }
+                }).onFailure(e -> Logger.warnAndDebug(this.getClass(),
+                        "Could not record who retried bundle " + bundleId, e));
 
                 //Clean the number of tries, we want to try it again
                 auditHistory.setNumTries( 0 );

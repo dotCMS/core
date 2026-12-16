@@ -12,6 +12,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import org.glassfish.jersey.client.ClientProperties;
 
+import javax.ws.rs.ProcessingException;
 import javax.ws.rs.client.Client;
 import javax.ws.rs.core.HttpHeaders;
 import javax.ws.rs.core.Response;
@@ -35,7 +36,10 @@ import java.util.concurrent.Future;
  *
  * <p>The receiver logs every refused key, so each endpoint's result is kept for
  * {@code PUSH_PUBLISH_STATUS_CHECK_CACHE_SECONDS} (default 30) and dropped when the endpoint is saved
- * or deleted. Each check waits at most {@code PUSH_PUBLISH_STATUS_CHECK_TIMEOUT_MS} (default 5000)
+ * or deleted. No caller can skip that. Once an endpoint has been called, a new address saved on it
+ * is not called until {@code PUSH_PUBLISH_STATUS_CHECK_MIN_INTERVAL_SECONDS} (default 10) have
+ * passed; until then its status is NOT_AVAILABLE. Saving the same address, for a new key, is checked
+ * at once. Each check waits at most {@code PUSH_PUBLISH_STATUS_CHECK_TIMEOUT_MS} (default 5000)
  * to connect and as long again to read, and the endpoints of an environment are checked at the same
  * time.</p>
  *
@@ -45,6 +49,7 @@ public final class EndpointStatusService {
 
     static final String TIMEOUT_PROPERTY = "PUSH_PUBLISH_STATUS_CHECK_TIMEOUT_MS";
     static final String CACHE_PROPERTY = "PUSH_PUBLISH_STATUS_CHECK_CACHE_SECONDS";
+    static final String MIN_INTERVAL_PROPERTY = "PUSH_PUBLISH_STATUS_CHECK_MIN_INTERVAL_SECONDS";
     private static final String PROBE_PATH = "/api/auditPublishing/get/";
     private static final String AWS_S3 = "awss3";
     private static final String STATIC = "static";
@@ -54,6 +59,21 @@ public final class EndpointStatusService {
     private final Cache<String, EndpointStatusView> results = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofSeconds(Config.getIntProperty(CACHE_PROPERTY, 30)))
             .build();
+
+    /** The last address each endpoint was called at, and when. Saving an endpoint keeps it. */
+    private final Cache<String, LastCall> lastCalls = Caffeine.newBuilder()
+            .expireAfterWrite(Duration.ofHours(1))
+            .maximumSize(10_000)
+            .build();
+
+    /**
+     * Where and when an endpoint was last called.
+     *
+     * @param address the URL the call went to, without the bundle id
+     * @param at      when it was made
+     */
+    private record LastCall(String address, Instant at) {
+    }
 
     private EndpointStatusService() {
     }
@@ -69,13 +89,13 @@ public final class EndpointStatusService {
 
     /**
      * The status of each endpoint, in the order given. Static endpoints are not checked; the rest
-     * are checked at the same time unless a recent result is kept.
+     * are checked at the same time unless a recent result is kept, or a new address was saved on
+     * the endpoint too soon after its last call.
      *
      * @param endpoints the endpoints
-     * @param refresh   {@code true} to ask every receiver again, ignoring kept results
      * @return the status of each endpoint
      */
-    public List<EndpointStatusView> statusOf(final List<PublishingEndPoint> endpoints, final boolean refresh) {
+    public List<EndpointStatusView> statusOf(final List<PublishingEndPoint> endpoints) {
         final List<EndpointStatusView> statuses = new ArrayList<>();
         final List<Future<EndpointStatusView>> pending = new ArrayList<>();
         final int timeout = Config.getIntProperty(TIMEOUT_PROPERTY, 5000);
@@ -86,7 +106,7 @@ public final class EndpointStatusService {
         // request thread, because a key may be a file on disk.
         try (ExecutorService probes = Executors.newVirtualThreadPerTaskExecutor()) {
             for (final PublishingEndPoint endpoint : endpoints) {
-                final EndpointStatusView known = known(endpoint, refresh);
+                final EndpointStatusView known = known(endpoint);
                 if (known != null) {
                     pending.add(null);
                     statuses.add(known);
@@ -98,6 +118,12 @@ public final class EndpointStatusService {
                     statuses.add(remember(endpoint, "FAILED", "NO_KEY"));
                     continue;
                 }
+                if (tooSoon(endpoint)) {
+                    pending.add(null);
+                    statuses.add(notAvailable(endpoint));
+                    continue;
+                }
+                lastCalls.put(endpoint.getId(), new LastCall(endpoint.toURL().toString(), Instant.now()));
                 pending.add(probes.submit(() -> probe(client, endpoint, authorization.get())));
                 statuses.add(null);
             }
@@ -127,15 +153,31 @@ public final class EndpointStatusService {
      * A result that needs no request: static endpoints, and results still kept.
      *
      * @param endpoint the endpoint
-     * @param refresh  whether kept results are ignored
      * @return the result, or {@code null} when the receiver must be asked
      */
-    private EndpointStatusView known(final PublishingEndPoint endpoint, final boolean refresh) {
+    private EndpointStatusView known(final PublishingEndPoint endpoint) {
         final String protocol = endpoint.getProtocol();
         if (AWS_S3.equalsIgnoreCase(protocol) || STATIC.equalsIgnoreCase(protocol)) {
             return EndpointStatusView.builder().endpointId(endpoint.getId()).status("NOT_APPLICABLE").build();
         }
-        return refresh ? null : results.getIfPresent(endpoint.getId());
+        return results.getIfPresent(endpoint.getId());
+    }
+
+    /**
+     * Whether the endpoint now points at a different address than its last call, made less than
+     * {@code PUSH_PUBLISH_STATUS_CHECK_MIN_INTERVAL_SECONDS} ago. Read on every check, so a change
+     * applies without a restart.
+     *
+     * @param endpoint the endpoint
+     * @return {@code true} when the new address must wait
+     */
+    private boolean tooSoon(final PublishingEndPoint endpoint) {
+        final LastCall last = lastCalls.getIfPresent(endpoint.getId());
+        if (last == null || last.address().equals(endpoint.toURL().toString())) {
+            return false;
+        }
+        final int interval = Config.getIntProperty(MIN_INTERVAL_PROPERTY, 10);
+        return last.at().plusSeconds(interval).isAfter(Instant.now());
     }
 
     /**
@@ -163,6 +205,9 @@ public final class EndpointStatusService {
 
     /**
      * Asks the receiver for a bundle that does not exist and reads what its answer says about the key.
+     * Only a failure to reach the receiver ({@link ProcessingException}: connection refused, a timeout,
+     * a name that does not resolve) is reported as UNREACHABLE and kept; any other failure is logged
+     * at WARN and reported as NOT_AVAILABLE without being kept.
      *
      * @param client        the HTTP client, with the timeouts set
      * @param endpoint      the endpoint
@@ -189,11 +234,16 @@ public final class EndpointStatusService {
             Logger.debug(this, () -> "Status check of endpoint " + endpoint.getId()
                     + " got an answer that says nothing about the key: HTTP " + response.getStatus());
             return remember(endpoint, "NOT_AVAILABLE", null);
-        } catch (final RuntimeException e) {
+        } catch (final ProcessingException e) {
             // Connection refused, a timeout or a name that does not resolve.
             Logger.debug(this, () -> "Status check of endpoint " + endpoint.getId()
                     + " could not reach its receiver: " + e.getClass().getSimpleName());
             return remember(endpoint, "FAILED", "UNREACHABLE");
+        } catch (final RuntimeException e) {
+            // Not a network problem, so not reported as one, and not kept: the next check tries again.
+            Logger.warnAndDebug(EndpointStatusService.class, "Status check of endpoint " + endpoint.getId()
+                    + " failed before reaching its receiver", e);
+            return notAvailable(endpoint);
         }
     }
 
@@ -209,12 +259,23 @@ public final class EndpointStatusService {
             return probe.get();
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
-            return EndpointStatusView.builder().endpointId(endpoint.getId()).status("NOT_AVAILABLE").build();
+            return notAvailable(endpoint);
         } catch (final ExecutionException e) {
-            Logger.debug(this, () -> "Status check of endpoint " + endpoint.getId() + " failed: "
-                    + e.getCause().getClass().getSimpleName());
-            return EndpointStatusView.builder().endpointId(endpoint.getId()).status("NOT_AVAILABLE").build();
+            Logger.warnAndDebug(EndpointStatusService.class, "Status check of endpoint " + endpoint.getId()
+                    + " failed", e.getCause());
+            return notAvailable(endpoint);
         }
+    }
+
+    /**
+     * A result that says nothing about the endpoint, for a check that could not run. It is not kept,
+     * so the next check asks the receiver again.
+     *
+     * @param endpoint the endpoint
+     * @return the result
+     */
+    private static EndpointStatusView notAvailable(final PublishingEndPoint endpoint) {
+        return EndpointStatusView.builder().endpointId(endpoint.getId()).status("NOT_AVAILABLE").build();
     }
 
     /**

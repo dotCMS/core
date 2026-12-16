@@ -26,13 +26,13 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
+import javax.enterprise.context.ApplicationScoped;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.GET;
 import javax.ws.rs.Path;
 import javax.ws.rs.PathParam;
 import javax.ws.rs.Produces;
-import javax.ws.rs.QueryParam;
 import javax.ws.rs.core.Context;
 import javax.ws.rs.core.MediaType;
 import java.util.Comparator;
@@ -47,7 +47,8 @@ import java.util.stream.Collectors;
  * @since Dec 2026
  */
 @Path("/v1/environments")
-@Tag(name = "Publishing Environments", description = "Manage push-publishing environments and their endpoints")
+@ApplicationScoped
+@Tag(name = "Environment")
 public class EnvironmentsResource {
 
     /** Setting that allows requesting an authorization token from a receiving server (Get Token). */
@@ -127,20 +128,21 @@ public class EnvironmentsResource {
     /**
      * Checks whether this server can push to each endpoint of an environment: whether the receiver
      * answers and accepts the endpoint's key. Static endpoints are not checked. A recent result is
-     * reused unless {@code refresh} is set, because the receiver logs every key it refuses. Keys are
-     * never returned.
+     * always reused, because the receiver logs every key it refuses, and a new address saved on an
+     * endpoint is not called until a short interval after its last call. Keys are never returned.
      *
      * @param request       the HTTP request
      * @param response      the HTTP response
      * @param environmentId the environment id
-     * @param refresh       {@code true} to ask every receiver again
      * @return the status of each endpoint this server sends to, in the listing's order
      * @throws DotDataException if the environment or its endpoints cannot be read
      */
     @Operation(summary = "Checks whether the endpoints of an environment can receive pushes",
             description = "Asks each dotCMS receiver of the environment, at the same time, whether it accepts the " +
                     "endpoint's key, with a read that changes nothing on the receiver. Results are kept for " +
-                    "PUSH_PUBLISH_STATUS_CHECK_CACHE_SECONDS (default 30) and each check waits at most " +
+                    "PUSH_PUBLISH_STATUS_CHECK_CACHE_SECONDS (default 30). A new address saved on an endpoint is " +
+                    "not called until PUSH_PUBLISH_STATUS_CHECK_MIN_INTERVAL_SECONDS (default 10) after the " +
+                    "endpoint's last call, and reports NOT_AVAILABLE until then. Each check waits at most " +
                     "PUSH_PUBLISH_STATUS_CHECK_TIMEOUT_MS (default 5000). Static endpoints report NOT_APPLICABLE. " +
                     "For CMS Admins and users with the Configuration tool; requires a Professional license.",
             responses = {
@@ -161,9 +163,7 @@ public class EnvironmentsResource {
             @Context final HttpServletRequest request,
             @Context final HttpServletResponse response,
             @Parameter(description = "Environment id", required = true)
-            @PathParam("environmentId") final String environmentId,
-            @Parameter(description = "Ask every receiver again instead of reusing a recent result")
-            @QueryParam("refresh") final boolean refresh) throws DotDataException {
+            @PathParam("environmentId") final String environmentId) throws DotDataException {
 
         final InitDataObject initData = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
@@ -177,7 +177,7 @@ public class EnvironmentsResource {
             throw new DoesNotExistException("Environment " + environmentId + " does not exist");
         }
         return new ResponseEntityEndpointStatusView(EndpointStatusService.getInstance().statusOf(
-                APILocator.getPublisherEndPointAPI().findSendingEndPointsByEnvironment(environmentId), refresh));
+                APILocator.getPublisherEndPointAPI().findSendingEndPointsByEnvironment(environmentId)));
     }
 
     /**

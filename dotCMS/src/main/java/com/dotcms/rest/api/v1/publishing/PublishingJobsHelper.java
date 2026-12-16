@@ -17,7 +17,9 @@ import com.dotcms.publishing.PublisherAPI;
 import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.NoSuchUserException;
 import com.dotmarketing.business.PermissionAPI;
+import com.dotmarketing.business.UserAPI;
 import com.dotmarketing.util.DateUtil;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.NumberUtil;
@@ -398,12 +400,31 @@ public class PublishingJobsHelper {
     public static final class UserNames {
 
         private final Map<String, Optional<String>> names = new HashMap<>();
+        private final UserAPI userAPI;
+
+        /**
+         * Names users through the system's {@link UserAPI}.
+         */
+        public UserNames() {
+            this(APILocator.getUserAPI());
+        }
+
+        /**
+         * Names users through the given {@link UserAPI}.
+         *
+         * @param userAPI where users are read from
+         */
+        @VisibleForTesting
+        UserNames(final UserAPI userAPI) {
+            this.userAPI = userAPI;
+        }
 
         /**
          * The full name of a user.
          *
          * @param userId the user id, or {@code null}
-         * @return the name, or {@code null} when the id is blank or no such user exists
+         * @return the name, or {@code null} when the id is blank, no such user exists or users
+         *         cannot be read; the last case is logged at WARN
          */
         public String nameOf(final String userId) {
             if (!UtilMethods.isSet(userId)) {
@@ -411,11 +432,15 @@ public class PublishingJobsHelper {
             }
             return names.computeIfAbsent(userId, id -> {
                 try {
-                    final User user = APILocator.getUserAPI().loadUserById(id);
+                    final User user = userAPI.loadUserById(id);
                     return Optional.ofNullable(user).map(User::getFullName).filter(UtilMethods::isSet);
+                } catch (final NoSuchUserException e) {
+                    // Expected: a received bundle names its sender's host here, not a user.
+                    Logger.debug(PublishingJobsHelper.class, () -> "No user with id " + id);
+                    return Optional.empty();
                 } catch (final Exception e) {
-                    Logger.debug(PublishingJobsHelper.class, () -> "No user with id " + id + ": "
-                            + e.getClass().getSimpleName());
+                    // Kept as empty for this request, so a page logs it once rather than per row.
+                    Logger.warnAndDebug(PublishingJobsHelper.class, "Could not read the name of user " + id, e);
                     return Optional.empty();
                 }
             }).orElse(null);

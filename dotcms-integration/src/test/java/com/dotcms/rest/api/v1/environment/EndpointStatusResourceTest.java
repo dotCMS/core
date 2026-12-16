@@ -24,6 +24,8 @@ import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.liferay.portal.model.User;
 import com.liferay.portal.util.WebKeys;
+import com.sun.net.httpserver.HttpServer;
+import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.Logger;
@@ -35,10 +37,15 @@ import org.junit.Test;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.exactly;
@@ -56,7 +63,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * Integration tests for the endpoint status check,
- * {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String, boolean)}
+ * {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
  * (FR-035, #38027). WireMock plays the receiver over real HTTP, answering the probe
  * {@code GET /api/auditPublishing/get/{id}} the way a dotCMS receiver does in each case.
  *
@@ -67,9 +74,12 @@ public class EndpointStatusResourceTest {
 
     private static final String PROBE_PATH = "/api/auditPublishing/get/.*";
     private static final String TIMEOUT_PROPERTY = "PUSH_PUBLISH_STATUS_CHECK_TIMEOUT_MS";
+    private static final String MIN_INTERVAL_PROPERTY = "PUSH_PUBLISH_STATUS_CHECK_MIN_INTERVAL_SECONDS";
     private static final int TIMEOUT_MS = 1000;
     /** Long enough to be well past the timeout, short enough to keep the class fast. */
     private static final int SLOW_MS = 3000;
+    /** Timeout of the concurrency check: it only runs this long if the probes are not concurrent. */
+    private static final int LATCH_TIMEOUT_MS = 10000;
     private static final String SECRET_KEY = "status-check-key-that-must-never-be-returned-or-logged";
 
     private static EnvironmentsResource resource;
@@ -121,7 +131,7 @@ public class EndpointStatusResourceTest {
     }
 
     /**
-     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String, boolean)}
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
      * Given: a receiver that accepts the token and does not know the random bundle id
      * When:  the status is checked
      * Should: report SUCCESS, having sent the same Authorization header a push sends.
@@ -132,7 +142,7 @@ public class EndpointStatusResourceTest {
         final Environment environment = newEnvironment();
         final PublishingEndPoint endpoint = newEndpoint(environment, receiver.port(), SECRET_KEY);
 
-        final EndpointStatusView status = single(statusAs(adminUser, environment, false));
+        final EndpointStatusView status = single(statusAs(adminUser, environment));
 
         assertEquals(endpoint.getId(), status.endpointId());
         assertEquals("SUCCESS", status.status());
@@ -143,7 +153,7 @@ public class EndpointStatusResourceTest {
     }
 
     /**
-     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String, boolean)}
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
      * Given: a receiver that refuses the token as expired
      * When:  the status is checked
      * Should: report FAILED with reason TOKEN_EXPIRED.
@@ -154,14 +164,14 @@ public class EndpointStatusResourceTest {
         final Environment environment = newEnvironment();
         newEndpoint(environment, receiver.port(), SECRET_KEY);
 
-        final EndpointStatusView status = single(statusAs(adminUser, environment, false));
+        final EndpointStatusView status = single(statusAs(adminUser, environment));
 
         assertEquals("FAILED", status.status());
         assertEquals("TOKEN_EXPIRED", status.reason());
     }
 
     /**
-     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String, boolean)}
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
      * Given: a receiver that refuses the token as invalid
      * When:  the status is checked
      * Should: report FAILED with reason TOKEN_INVALID.
@@ -172,14 +182,14 @@ public class EndpointStatusResourceTest {
         final Environment environment = newEnvironment();
         newEndpoint(environment, receiver.port(), SECRET_KEY);
 
-        final EndpointStatusView status = single(statusAs(adminUser, environment, false));
+        final EndpointStatusView status = single(statusAs(adminUser, environment));
 
         assertEquals("FAILED", status.status());
         assertEquals("TOKEN_INVALID", status.reason());
     }
 
     /**
-     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String, boolean)}
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
      * Given: a receiver that answers later than {@code PUSH_PUBLISH_STATUS_CHECK_TIMEOUT_MS}
      * When:  the status is checked
      * Should: report FAILED with reason UNREACHABLE, without waiting for the answer.
@@ -190,17 +200,15 @@ public class EndpointStatusResourceTest {
         final Environment environment = newEnvironment();
         newEndpoint(environment, receiver.port(), SECRET_KEY);
 
-        final long start = System.currentTimeMillis();
-        final EndpointStatusView status = single(statusAs(adminUser, environment, false));
-        final long elapsed = System.currentTimeMillis() - start;
+        final EndpointStatusView status = single(statusAs(adminUser, environment));
 
+        // Had the check waited for the answer it would have read a 404 and reported SUCCESS.
         assertEquals("FAILED", status.status());
         assertEquals("UNREACHABLE", status.reason());
-        assertTrue("gave up after the timeout, took " + elapsed + " ms", elapsed < SLOW_MS);
     }
 
     /**
-     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String, boolean)}
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
      * Given: an endpoint whose port nothing listens on
      * When:  the status is checked
      * Should: report FAILED with reason UNREACHABLE.
@@ -210,14 +218,47 @@ public class EndpointStatusResourceTest {
         final Environment environment = newEnvironment();
         newEndpoint(environment, closedPort(), SECRET_KEY);
 
-        final EndpointStatusView status = single(statusAs(adminUser, environment, false));
+        final EndpointStatusView status = single(statusAs(adminUser, environment));
 
         assertEquals("FAILED", status.status());
         assertEquals("UNREACHABLE", status.reason());
     }
 
     /**
-     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String, boolean)}
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
+     * Given: an endpoint whose address cannot even be turned into a request (it holds a URI
+     *        template), so the check fails before any connection is tried
+     * When:  the status is checked
+     * Should: report NOT_AVAILABLE rather than UNREACHABLE, which would blame the network, and
+     *         log the failure at WARN.
+     */
+    @Test
+    public void test_endpointStatus_unexpectedFailure_isNotAvailableAndWarns() {
+        final Environment environment = newEnvironment();
+        final PublishingEndPoint endpoint = new PushPublishingEndPointDataGen().environment(environment)
+                .address("localhost{broken}").port(String.valueOf(receiver.port())).authKey(SECRET_KEY)
+                .sending(false).nextPersisted();
+
+        final CapturingAppender appender = new CapturingAppender();
+        appender.start();
+        final Logger rootLogger = (Logger) LogManager.getRootLogger();
+        rootLogger.addAppender(appender);
+        final EndpointStatusView status;
+        try {
+            status = single(statusAs(adminUser, environment));
+        } finally {
+            rootLogger.removeAppender(appender);
+            appender.stop();
+        }
+
+        assertEquals("NOT_AVAILABLE", status.status());
+        assertNull(status.reason());
+        assertTrue("the failure is logged at WARN: " + appender.warnings(), appender.warnings().stream()
+                .anyMatch(message -> message != null && message.contains(endpoint.getId())));
+    }
+
+    /**
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
      * Given: a receiver that answers with a server error
      * When:  the status is checked
      * Should: report NOT_AVAILABLE, since the answer says nothing about the token.
@@ -228,14 +269,14 @@ public class EndpointStatusResourceTest {
         final Environment environment = newEnvironment();
         newEndpoint(environment, receiver.port(), SECRET_KEY);
 
-        final EndpointStatusView status = single(statusAs(adminUser, environment, false));
+        final EndpointStatusView status = single(statusAs(adminUser, environment));
 
         assertEquals("NOT_AVAILABLE", status.status());
         assertNull(status.reason());
     }
 
     /**
-     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String, boolean)}
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
      * Given: an endpoint with no stored key
      * When:  the status is checked
      * Should: report FAILED with reason NO_KEY without sending anything to the receiver, which
@@ -247,7 +288,7 @@ public class EndpointStatusResourceTest {
         final Environment environment = newEnvironment();
         newEndpoint(environment, receiver.port(), "");
 
-        final EndpointStatusView status = single(statusAs(adminUser, environment, false));
+        final EndpointStatusView status = single(statusAs(adminUser, environment));
 
         assertEquals("FAILED", status.status());
         assertEquals("NO_KEY", status.reason());
@@ -255,7 +296,7 @@ public class EndpointStatusResourceTest {
     }
 
     /**
-     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String, boolean)}
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
      * Given: an AWS S3 endpoint, which has no dotCMS receiver to ask
      * When:  the status is checked
      * Should: report NOT_APPLICABLE with no check time, and send nothing.
@@ -276,7 +317,7 @@ public class EndpointStatusResourceTest {
                 "aws_access_key=key\naws_secret_access_key=secret\naws_bucket_name=bucket")));
         APILocator.getPublisherEndPointAPI().saveEndPoint(s3Endpoint);
 
-        final EndpointStatusView status = single(statusAs(adminUser, environment, false));
+        final EndpointStatusView status = single(statusAs(adminUser, environment));
 
         assertEquals(s3Endpoint.getId(), status.endpointId());
         assertEquals("NOT_APPLICABLE", status.status());
@@ -285,75 +326,133 @@ public class EndpointStatusResourceTest {
     }
 
     /**
-     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String, boolean)}
-     * Given: an environment with three endpoints whose receivers are all too slow
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
+     * Given: an environment with three endpoints whose receiver answers none of them until it has
+     *        received all three probes
      * When:  the status is checked
-     * Should: check them at the same time, so the whole call takes about one timeout, not three.
+     * Should: report SUCCESS for all three, which only happens when the probes are sent at the same
+     *         time: checked one after another, the first probe would wait for the other two until
+     *         it timed out. No wall-clock time is measured, so a slow machine cannot fail it.
      */
     @Test
-    public void test_endpointStatus_checksEndpointsConcurrently() {
-        stubProbe(aResponse().withStatus(404).withFixedDelay(SLOW_MS));
-        final Environment environment = newEnvironment();
-        newEndpoint(environment, receiver.port(), SECRET_KEY);
-        newEndpoint(environment, receiver.port(), SECRET_KEY);
-        newEndpoint(environment, receiver.port(), SECRET_KEY);
+    public void test_endpointStatus_checksEndpointsConcurrently() throws Exception {
+        final int endpoints = 3;
+        final CountDownLatch allProbesReceived = new CountDownLatch(endpoints);
+        final HttpServer latchedReceiver = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        final ExecutorService handlers = Executors.newCachedThreadPool();
+        latchedReceiver.setExecutor(handlers);
+        latchedReceiver.createContext("/api/auditPublishing/get/", exchange -> {
+            allProbesReceived.countDown();
+            try {
+                // Bounded, so a sequential check cannot hang the receiver after the test.
+                allProbesReceived.await(2L * LATCH_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+        latchedReceiver.start();
+        // Long enough for three probes sent together to all arrive, even on a loaded runner.
+        Config.setProperty(TIMEOUT_PROPERTY, LATCH_TIMEOUT_MS);
+        try {
+            final Environment environment = newEnvironment();
+            for (int i = 0; i < endpoints; i++) {
+                newEndpoint(environment, latchedReceiver.getAddress().getPort(), SECRET_KEY);
+            }
 
-        final long start = System.currentTimeMillis();
-        final List<EndpointStatusView> statuses = statusAs(adminUser, environment, false);
-        final long elapsed = System.currentTimeMillis() - start;
+            final List<EndpointStatusView> statuses = statusAs(adminUser, environment);
 
-        assertEquals(3, statuses.size());
-        statuses.forEach(status -> assertEquals("UNREACHABLE", status.reason()));
-        assertTrue("three timeouts ran at once, took " + elapsed + " ms", elapsed < 2L * TIMEOUT_MS);
+            assertEquals(endpoints, statuses.size());
+            statuses.forEach(status -> assertEquals("probed together: " + status.reason(),
+                    "SUCCESS", status.status()));
+        } finally {
+            Config.setProperty(TIMEOUT_PROPERTY, TIMEOUT_MS);
+            latchedReceiver.stop(0);
+            handlers.shutdownNow();
+        }
     }
 
     /**
-     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String, boolean)}
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
      * Given: an endpoint checked a moment ago
-     * When:  the status is asked again, and then asked with {@code refresh=true}
-     * Should: answer the second call from the cache without asking the receiver, which logs every
-     *         refused token, and ask again only on refresh.
+     * When:  the status is asked again
+     * Should: answer from the kept result without asking the receiver again, which logs every
+     *         refused token. No caller can skip this: the old {@code refresh} parameter is gone.
      */
     @Test
-    public void test_endpointStatus_cachedWithinTheWindow_andRefreshBypassesIt() {
+    public void test_endpointStatus_cachedWithinTheWindow() {
         stubProbe(aResponse().withStatus(404));
         final Environment environment = newEnvironment();
         newEndpoint(environment, receiver.port(), SECRET_KEY);
 
-        statusAs(adminUser, environment, false);
-        final EndpointStatusView cached = single(statusAs(adminUser, environment, false));
+        statusAs(adminUser, environment);
+        final EndpointStatusView cached = single(statusAs(adminUser, environment));
 
         assertEquals("SUCCESS", cached.status());
         receiver.verify(exactly(1), getRequestedFor(urlPathMatching(PROBE_PATH)));
-
-        statusAs(adminUser, environment, true);
-        receiver.verify(exactly(2), getRequestedFor(urlPathMatching(PROBE_PATH)));
     }
 
     /**
-     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String, boolean)}
-     * Given: an endpoint checked a moment ago, then saved
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
+     * Given: an endpoint checked a moment ago, then saved with a different address
+     * When:  the status is asked again within the minimum interval between checks
+     * Should: not call the new address yet, and report NOT_AVAILABLE without keeping it, so a
+     *         check after the interval asks the receiver.
+     */
+    @Test
+    public void test_endpointStatus_newAddressWithinTheMinimumInterval_isNotCalledYet() throws Exception {
+        final int originalInterval = Config.getIntProperty(MIN_INTERVAL_PROPERTY, 10);
+        Config.setProperty(MIN_INTERVAL_PROPERTY, 60);
+        try {
+            stubProbe(aResponse().withStatus(404));
+            final Environment environment = newEnvironment();
+            final PublishingEndPoint endpoint = newEndpoint(environment, receiver.port(), SECRET_KEY);
+            statusAs(adminUser, environment);
+
+            // 127.0.0.1 reaches the same receiver as localhost, so a call would be counted.
+            new EndpointResource().update(requestAs(adminUser), mock(HttpServletResponse.class),
+                    endpoint.getId(), new EndpointForm(endpoint.getServerName().toString(), "http",
+                            "127.0.0.1", String.valueOf(receiver.port()), null, true, false,
+                            environment.getId()));
+            final EndpointStatusView status = single(statusAs(adminUser, environment));
+
+            assertEquals("NOT_AVAILABLE", status.status());
+            receiver.verify(exactly(1), getRequestedFor(urlPathMatching(PROBE_PATH)));
+
+            Config.setProperty(MIN_INTERVAL_PROPERTY, 0);
+            assertEquals("SUCCESS", single(statusAs(adminUser, environment)).status());
+            receiver.verify(exactly(2), getRequestedFor(urlPathMatching(PROBE_PATH)));
+        } finally {
+            Config.setProperty(MIN_INTERVAL_PROPERTY, originalInterval);
+        }
+    }
+
+    /**
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
+     * Given: an endpoint checked a moment ago, then saved with the same address
      * When:  the status is asked again
-     * Should: ask the receiver again, since the saved address or key may have changed.
+     * Should: ask the receiver again, since the saved key may have changed and the same address
+     *         was called a moment ago anyway.
      */
     @Test
     public void test_endpointStatus_savingTheEndpointClearsItsCachedStatus() throws Exception {
         stubProbe(aResponse().withStatus(404));
         final Environment environment = newEnvironment();
         final PublishingEndPoint endpoint = newEndpoint(environment, receiver.port(), SECRET_KEY);
-        statusAs(adminUser, environment, false);
+        statusAs(adminUser, environment);
 
         final HttpServletRequest request = requestAs(adminUser);
         new EndpointResource().update(request, mock(HttpServletResponse.class), endpoint.getId(),
                 new EndpointForm(endpoint.getServerName().toString(), "http", "localhost",
                         String.valueOf(receiver.port()), null, true, false, environment.getId()));
-        statusAs(adminUser, environment, false);
+        statusAs(adminUser, environment);
 
         receiver.verify(exactly(2), getRequestedFor(urlPathMatching(PROBE_PATH)));
     }
 
     /**
-     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String, boolean)}
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
      * Given: a receiver that refuses the token
      * When:  the status is checked
      * Should: never put the stored key in the response or in anything logged during the check.
@@ -370,7 +469,7 @@ public class EndpointStatusResourceTest {
         rootLogger.addAppender(appender);
         final List<EndpointStatusView> statuses;
         try {
-            statuses = statusAs(adminUser, environment, false);
+            statuses = statusAs(adminUser, environment);
         } finally {
             rootLogger.removeAppender(appender);
             appender.stop();
@@ -386,7 +485,7 @@ public class EndpointStatusResourceTest {
     }
 
     /**
-     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String, boolean)}
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
      * Given: a backend user who is neither a CMS Admin nor has the Configuration tool
      * When:  they check an environment's status
      * Should: be refused, and nothing is sent to the receiver.
@@ -397,12 +496,12 @@ public class EndpointStatusResourceTest {
         final Environment environment = newEnvironment();
         newEndpoint(environment, receiver.port(), SECRET_KEY);
 
-        assertThrows(ForbiddenException.class, () -> statusAs(backendUser, environment, false));
+        assertThrows(ForbiddenException.class, () -> statusAs(backendUser, environment));
         receiver.verify(exactly(0), getRequestedFor(urlPathMatching(PROBE_PATH)));
     }
 
     /**
-     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String, boolean)}
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
      * Given: an environment id that does not exist
      * When:  its status is checked
      * Should: answer not found.
@@ -410,7 +509,7 @@ public class EndpointStatusResourceTest {
     @Test
     public void test_endpointStatus_unknownEnvironment_isNotFound() {
         assertThrows(DoesNotExistException.class, () -> resource.endpointStatus(requestAs(adminUser),
-                mock(HttpServletResponse.class), UUIDGenerator.generateUuid(), false));
+                mock(HttpServletResponse.class), UUIDGenerator.generateUuid()));
     }
 
     /**
@@ -440,14 +539,12 @@ public class EndpointStatusResourceTest {
      *
      * @param user        the acting user
      * @param environment the environment
-     * @param refresh     whether to bypass the cache
      * @return the status of each endpoint
      */
-    private static List<EndpointStatusView> statusAs(final User user, final Environment environment,
-                                                     final boolean refresh) {
+    private static List<EndpointStatusView> statusAs(final User user, final Environment environment) {
         try {
             return resource.endpointStatus(requestAs(user), mock(HttpServletResponse.class),
-                    environment.getId(), refresh).getEntity();
+                    environment.getId()).getEntity();
         } catch (final RuntimeException e) {
             throw e;
         } catch (final Exception e) {
@@ -519,6 +616,7 @@ public class EndpointStatusResourceTest {
     private static final class CapturingAppender extends AbstractAppender {
 
         private final List<String> captured = Collections.synchronizedList(new ArrayList<>());
+        private final List<String> warnings = Collections.synchronizedList(new ArrayList<>());
 
         private CapturingAppender() {
             super("EndpointStatusCapture", null, null, true, null);
@@ -526,7 +624,11 @@ public class EndpointStatusResourceTest {
 
         @Override
         public void append(final LogEvent event) {
-            captured.add(event.getMessage() == null ? null : event.getMessage().getFormattedMessage());
+            final String message = event.getMessage() == null ? null : event.getMessage().getFormattedMessage();
+            captured.add(message);
+            if (event.getLevel() == Level.WARN) {
+                warnings.add(message);
+            }
             for (Throwable current = event.getThrown(); current != null && current != current.getCause();
                     current = current.getCause()) {
                 captured.add(current.getMessage());
@@ -541,6 +643,17 @@ public class EndpointStatusResourceTest {
         private List<String> messages() {
             synchronized (captured) {
                 return new ArrayList<>(captured);
+            }
+        }
+
+        /**
+         * The messages logged at WARN so far.
+         *
+         * @return a copy of them
+         */
+        private List<String> warnings() {
+            synchronized (warnings) {
+                return new ArrayList<>(warnings);
             }
         }
     }

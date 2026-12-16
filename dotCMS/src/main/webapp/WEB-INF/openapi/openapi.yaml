@@ -53,8 +53,6 @@ tags:
 - description: Returns the content types valid for a page based on the container/types
     on the layout
   name: getPagesContentTypes
-- description: Manage push-publishing environments and their endpoints
-  name: Publishing Environments
 - description: Endpoints for managing folder structure and organization
   name: Folders
 - description: Form management and processing
@@ -10907,7 +10905,7 @@ paths:
             \ tool, or the license is below Professional."
       summary: Lists every push-publishing environment for management
       tags:
-      - Publishing Environments
+      - Environment
   /v1/environments/endpoints:
     get:
       operationId: getEndpoints
@@ -11087,9 +11085,11 @@ paths:
       description: "Asks each dotCMS receiver of the environment, at the same time,\
         \ whether it accepts the endpoint's key, with a read that changes nothing\
         \ on the receiver. Results are kept for PUSH_PUBLISH_STATUS_CHECK_CACHE_SECONDS\
-        \ (default 30) and each check waits at most PUSH_PUBLISH_STATUS_CHECK_TIMEOUT_MS\
-        \ (default 5000). Static endpoints report NOT_APPLICABLE. For CMS Admins and\
-        \ users with the Configuration tool; requires a Professional license."
+        \ (default 30). A new address saved on an endpoint is not called until PUSH_PUBLISH_STATUS_CHECK_MIN_INTERVAL_SECONDS\
+        \ (default 10) after the endpoint's last call, and reports NOT_AVAILABLE until\
+        \ then. Each check waits at most PUSH_PUBLISH_STATUS_CHECK_TIMEOUT_MS (default\
+        \ 5000). Static endpoints report NOT_APPLICABLE. For CMS Admins and users\
+        \ with the Configuration tool; requires a Professional license."
       operationId: endpointStatus
       parameters:
       - description: Environment id
@@ -11098,11 +11098,6 @@ paths:
         required: true
         schema:
           type: string
-      - description: Ask every receiver again instead of reusing a recent result
-        in: query
-        name: refresh
-        schema:
-          type: boolean
       responses:
         "200":
           content:
@@ -11119,7 +11114,7 @@ paths:
           description: The environment does not exist.
       summary: Checks whether the endpoints of an environment can receive pushes
       tags:
-      - Publishing Environments
+      - Environment
   /v1/esindex:
     get:
       operationId: getIndexStatus
@@ -30482,6 +30477,7 @@ components:
       - protocol
     EndpointManagementView:
       type: object
+      description: A push-publishing endpoint for management; its key is never returned
       properties:
         address:
           type: string
@@ -30524,6 +30520,7 @@ components:
       - protocol
     EndpointStatusView:
       type: object
+      description: Outcome of the status check of a push-publishing endpoint
       properties:
         checkedAt:
           type: string
@@ -30609,19 +30606,13 @@ components:
       - pushMode
     EnvironmentManagementView:
       type: object
+      description: A push-publishing environment for management
       properties:
         endpoints:
           type: array
           description: Endpoints this server sends to; receiving endpoints excluded
           items:
             $ref: "#/components/schemas/EndpointManagementView"
-          properties:
-            empty:
-              type: boolean
-            first:
-              $ref: "#/components/schemas/EndpointManagementView"
-            last:
-              $ref: "#/components/schemas/EndpointManagementView"
         id:
           type: string
           description: Environment id
@@ -30639,13 +30630,6 @@ components:
           description: Users and roles allowed to send to the environment
           items:
             $ref: "#/components/schemas/WhoCanSendView"
-          properties:
-            empty:
-              type: boolean
-            first:
-              $ref: "#/components/schemas/WhoCanSendView"
-            last:
-              $ref: "#/components/schemas/WhoCanSendView"
       required:
       - endpoints
       - id
@@ -30654,6 +30638,7 @@ components:
       - whoCanSend
     EnvironmentsListingView:
       type: object
+      description: "Every push-publishing environment, for management"
       properties:
         canRequestToken:
           type: boolean
@@ -30664,13 +30649,6 @@ components:
           description: "Every environment, ordered by name"
           items:
             $ref: "#/components/schemas/EnvironmentManagementView"
-          properties:
-            empty:
-              type: boolean
-            first:
-              $ref: "#/components/schemas/EnvironmentManagementView"
-            last:
-              $ref: "#/components/schemas/EnvironmentManagementView"
       required:
       - canRequestToken
       - environments
@@ -33190,18 +33168,6 @@ components:
           $ref: "#/components/schemas/EndpointDetailView"
         last:
           $ref: "#/components/schemas/EndpointDetailView"
-    ImmutableListEndpointManagementView:
-      type: array
-      description: Endpoints this server sends to; receiving endpoints excluded
-      items:
-        $ref: "#/components/schemas/EndpointManagementView"
-      properties:
-        empty:
-          type: boolean
-        first:
-          $ref: "#/components/schemas/EndpointManagementView"
-        last:
-          $ref: "#/components/schemas/EndpointManagementView"
     ImmutableListEnvironmentDetailView:
       type: array
       description: Environments with their endpoints and status details
@@ -33214,18 +33180,6 @@ components:
           $ref: "#/components/schemas/EnvironmentDetailView"
         last:
           $ref: "#/components/schemas/EnvironmentDetailView"
-    ImmutableListEnvironmentManagementView:
-      type: array
-      description: "Every environment, ordered by name"
-      items:
-        $ref: "#/components/schemas/EnvironmentManagementView"
-      properties:
-        empty:
-          type: boolean
-        first:
-          $ref: "#/components/schemas/EnvironmentManagementView"
-        last:
-          $ref: "#/components/schemas/EnvironmentManagementView"
     ImmutableListExportContentletRefForm:
       type: array
       description: "Selected contentlets, one entry per selected language version."
@@ -33350,18 +33304,6 @@ components:
           $ref: "#/components/schemas/VariantResult"
         last:
           $ref: "#/components/schemas/VariantResult"
-    ImmutableListWhoCanSendView:
-      type: array
-      description: Users and roles allowed to send to the environment
-      items:
-        $ref: "#/components/schemas/WhoCanSendView"
-      properties:
-        empty:
-          type: boolean
-        first:
-          $ref: "#/components/schemas/WhoCanSendView"
-        last:
-          $ref: "#/components/schemas/WhoCanSendView"
     ImmutableListWorkflowFilterForm:
       type: array
       items:
@@ -44582,6 +44524,7 @@ components:
       type: object
     WhoCanSendView:
       type: object
+      description: A user or role allowed to send bundles to an environment
       properties:
         id:
           type: string

@@ -516,7 +516,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{serverURL}}/api/v1/environments/{{peSelfEnvId}}/endpoints/_status?refresh=true",
+              "raw": "{{serverURL}}/api/v1/environments/{{peSelfEnvId}}/endpoints/_status",
               "host": [
                 "{{serverURL}}"
               ],
@@ -527,12 +527,6 @@
                 "{{peSelfEnvId}}",
                 "endpoints",
                 "_status"
-              ],
-              "query": [
-                {
-                  "key": "refresh",
-                  "value": "true"
-                }
               ]
             }
           }
@@ -603,7 +597,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{serverURL}}/api/v1/environments/{{peSelfEnvId}}/endpoints/_status?refresh=true",
+              "raw": "{{serverURL}}/api/v1/environments/{{peSelfEnvId}}/endpoints/_status",
               "host": [
                 "{{serverURL}}"
               ],
@@ -614,12 +608,6 @@
                 "{{peSelfEnvId}}",
                 "endpoints",
                 "_status"
-              ],
-              "query": [
-                {
-                  "key": "refresh",
-                  "value": "true"
-                }
               ]
             }
           }
