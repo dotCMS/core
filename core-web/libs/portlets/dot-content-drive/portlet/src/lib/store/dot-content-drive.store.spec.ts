@@ -1781,10 +1781,10 @@ describe('DotContentDriveStore - content types in the address that do not exist'
         expect(search).toHaveBeenCalledWith(expect.objectContaining({ contentTypes: ['News'] }));
     });
 
-    // With the site loaded, Forward right after the older address's check dropped its missing
-    // type applies the newer address: its type is checked and searched for, and the older one is
-    // not put back (#38089, FR-008c).
-    it('should apply the address Forward restores right after an older check drops a type', () => {
+    // With the site loaded, the store takes the address Back or Forward restores after the older
+    // address's check dropped its missing type: the newer type is checked and searched for
+    // (#38089, FR-008c). A late answer from the content type filter is the chip's concern.
+    it('should apply the restored address once the site has loaded and an older check dropped a type', () => {
         openWith('contentType:Blog,DoesNotExist');
 
         restoreAddress('/content-drive?filters=contentType:News');
