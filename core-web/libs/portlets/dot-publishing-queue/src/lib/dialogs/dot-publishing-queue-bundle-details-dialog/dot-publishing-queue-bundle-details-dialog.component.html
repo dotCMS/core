@@ -140,6 +140,7 @@
                     [download]="'manifest_' + detail.bundleId + '.csv'"
                     class="p-button p-button-outlined"
                     data-testid="pq-detail-download-manifest-btn">
+                    <!-- `!`: the global .material-symbols-rounded rule sets font-size 24px outside Tailwind's layers. -->
                     <span class="material-symbols-rounded text-lg!" aria-hidden="true">
                         description
                     </span>
@@ -152,6 +153,7 @@
                     [download]="detail.bundleName || detail.bundleId"
                     class="p-button p-button-outlined"
                     data-testid="pq-detail-download-btn">
+                    <!-- `!`: the global .material-symbols-rounded rule sets font-size 24px outside Tailwind's layers. -->
                     <span class="material-symbols-rounded text-lg!" aria-hidden="true">
                         download
                     </span>

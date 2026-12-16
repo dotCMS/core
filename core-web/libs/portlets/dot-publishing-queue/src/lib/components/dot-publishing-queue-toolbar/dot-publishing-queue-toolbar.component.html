@@ -1,7 +1,9 @@
+<!-- `!`: PrimeNG's toolbar border is set by a more specific theme selector. -->
 <p-toolbar class="justify-start gap-1 border-x-0! border-t-0! px-3">
     <div class="flex w-full items-center gap-2 py-3">
         <p-iconField iconPosition="left">
             <p-inputIcon>
+                <!-- `!`: the global .material-symbols-rounded rule sets font-size 24px outside Tailwind's layers. -->
                 <span class="material-symbols-rounded text-xl! leading-none!" aria-hidden="true">
                     search
                 </span>
@@ -35,6 +37,7 @@
                 (onClick)="store.refresh()"
                 [pt]="{ root: { 'data-testid': 'pq-refresh-btn' } }">
                 <ng-template #icon>
+                    <!-- `!`: the global .material-symbols-rounded rule sets font-size 24px outside Tailwind's layers. -->
                     <span class="material-symbols-rounded text-xl!" aria-hidden="true">
                         refresh
                     </span>

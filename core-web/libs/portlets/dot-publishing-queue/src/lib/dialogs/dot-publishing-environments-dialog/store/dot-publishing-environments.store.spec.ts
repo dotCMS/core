@@ -1,6 +1,6 @@
 import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
 import { of, throwError } from 'rxjs';
-import { Mock, vi } from 'vitest';
+import { vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
 
@@ -14,6 +14,7 @@ import { DotPublishingEnvironmentsListing } from '@dotcms/dotcms-models';
 import { DotPublishingEnvironmentsStore } from './dot-publishing-environments.store';
 
 import { DotEnvironmentsDialogStatus } from '../dot-publishing-environments.constants';
+import { createEnvironmentsServiceMock } from '../testing/dot-publishing-environments.mocks';
 
 const LISTING: DotPublishingEnvironmentsListing = {
     canRequestToken: true,
@@ -27,7 +28,8 @@ describe('DotPublishingEnvironmentsStore', () => {
     let spectator: SpectatorService<InstanceType<typeof DotPublishingEnvironmentsStore>>;
     let store: InstanceType<typeof DotPublishingEnvironmentsStore>;
 
-    const getEnvironments = vi.fn();
+    const service = createEnvironmentsServiceMock();
+    const getEnvironments = service.getEnvironments;
     const isProfessional = vi.fn();
     const isPlatform = vi.fn();
     const httpErrorHandle = vi.fn();
@@ -35,11 +37,7 @@ describe('DotPublishingEnvironmentsStore', () => {
     const createService = createServiceFactory({
         service: DotPublishingEnvironmentsStore,
         providers: [
-            mockProvider(DotPublishingEnvironmentsService, {
-                getEnvironments,
-                getEndpointStatus: vi.fn(() => of([])),
-                integrityStatus: vi.fn(() => of({ status: 'nopresent', message: '' }))
-            }),
+            mockProvider(DotPublishingEnvironmentsService, service),
             mockProvider(DotLicenseService, { isProfessional, isPlatform }),
             mockProvider(DotHttpErrorManagerService, { handle: httpErrorHandle })
         ]
@@ -129,6 +127,6 @@ describe('DotPublishingEnvironmentsStore', () => {
     it('starts loading', () => {
         spectator = createService();
         expect(spectator.service.status()).toBe(DotEnvironmentsDialogStatus.LOADING);
-        expect((getEnvironments as Mock).mock.calls.length).toBe(0);
+        expect(getEnvironments).not.toHaveBeenCalled();
     });
 });

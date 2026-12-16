@@ -182,9 +182,9 @@ describe('DotPublishingQueueStore', () => {
             expect(hasAccessToPortlet).toHaveBeenCalledWith('configuration');
             expect(store.canManageEnvironments()).toBe(true);
 
-            const calls = hasAccessToPortlet.mock.calls.length;
+            hasAccessToPortlet.mockClear();
             store.refresh();
-            expect(hasAccessToPortlet.mock.calls.length).toBe(calls);
+            expect(hasAccessToPortlet).not.toHaveBeenCalled();
         });
     });
 
@@ -201,14 +201,18 @@ describe('DotPublishingQueueStore', () => {
             expect(store.canManageEnvironments()).toBe(false);
         });
 
-        it('is false when the access check fails', () => {
+        it('is false when the access check fails, and the failure is logged', () => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            const error = new Error('boom');
             (currentUserService.hasAccessToPortlet as Mock).mockReturnValue(
-                throwError(() => new Error('boom'))
+                throwError(() => error)
             );
 
             store.loadEnvironmentsAccess();
 
             expect(store.canManageEnvironments()).toBe(false);
+            expect(warn).toHaveBeenCalledWith(expect.any(String), error);
+            warn.mockRestore();
         });
     });
 
@@ -243,6 +247,22 @@ describe('DotPublishingQueueStore', () => {
             );
             expect(store.bundlesPage()).toBe(1);
             expect(store.bundlesSelectedIds()).toEqual([]);
+        });
+
+        // FR-006: with only New selected no sent bundle may show, even from a late answer.
+        it('drops a sent-bundles answer still in flight when only New is selected', () => {
+            const late = new Subject<typeof BUNDLES_RESPONSE>();
+            (service.listPublishingJobs as Mock).mockReturnValueOnce(late);
+            store.setStatusFilter([PublishAuditStatus.SUCCESS]);
+            spectator.flushEffects();
+
+            store.setStatusFilter([], true);
+            spectator.flushEffects();
+            late.next(BUNDLES_RESPONSE);
+            late.complete();
+
+            expect(store.bundlesRows()).toEqual([]);
+            expect(store.tableRows().every((row) => row.isNew)).toBe(true);
         });
 
         it('omits the statuses param when the filter is empty so BE returns every status', () => {
@@ -639,15 +659,8 @@ describe('DotPublishingQueueStore', () => {
                 type: DotMessageType.SIMPLE_MESSAGE
             });
 
-        const successCalls = () =>
-            (messageDisplay.push as Mock).mock.calls.filter(
-                ([m]) => m.severity === DotMessageSeverity.SUCCESS
-            );
-
-        const errorCalls = () =>
-            (messageDisplay.push as Mock).mock.calls.filter(
-                ([m]) => m.severity === DotMessageSeverity.ERROR
-            );
+        /** A toast of the given severity, whatever it says. */
+        const toastOf = (severity: DotMessageSeverity) => expect.objectContaining({ severity });
 
         beforeEach(() => {
             // Toast mock accumulates across the retry cases below; reset it so
@@ -673,7 +686,7 @@ describe('DotPublishingQueueStore', () => {
                     'Bundle successfully re-queued for publishing'
                 )
             );
-            expect(errorCalls()).toHaveLength(0);
+            expect(messageDisplay.push).not.toHaveBeenCalledWith(toastOf(DotMessageSeverity.ERROR));
         });
 
         it('retryBundles summarizes with a count when N bundles all succeed', () => {
@@ -710,7 +723,9 @@ describe('DotPublishingQueueStore', () => {
                     'Bundle already in queue - cannot retry while publishing: x'
                 )
             );
-            expect(successCalls()).toHaveLength(0);
+            expect(messageDisplay.push).not.toHaveBeenCalledWith(
+                toastOf(DotMessageSeverity.SUCCESS)
+            );
         });
 
         it('retryBundles lists per-bundle names + BE messages when several fail', () => {
@@ -785,7 +800,9 @@ describe('DotPublishingQueueStore', () => {
                     "2 of 3 bundles queued for retry. Failed: 'zzz' — nope"
                 )
             );
-            expect(successCalls()).toHaveLength(0);
+            expect(messageDisplay.push).not.toHaveBeenCalledWith(
+                toastOf(DotMessageSeverity.SUCCESS)
+            );
         });
 
         it('retryBundles does NOT emit any toast when the response is empty', () => {

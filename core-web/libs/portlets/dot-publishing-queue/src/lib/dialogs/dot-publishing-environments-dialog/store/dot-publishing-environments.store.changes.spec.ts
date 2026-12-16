@@ -1,6 +1,8 @@
 import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
-import { of } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
+
+import { HttpErrorResponse } from '@angular/common/http';
 
 import {
     DotHttpErrorManagerService,
@@ -12,6 +14,7 @@ import { DotPublishingEnvironmentsListing } from '@dotcms/dotcms-models';
 import { DotPublishingEnvironmentsStore } from './dot-publishing-environments.store';
 
 import { DotEndpointValues, DotEnvironmentValues } from '../dot-publishing-environments.models';
+import { createEnvironmentsServiceMock } from '../testing/dot-publishing-environments.mocks';
 
 /** Production has two endpoints; Staging has none. */
 const LISTING: DotPublishingEnvironmentsListing = {
@@ -78,17 +81,7 @@ describe('DotPublishingEnvironmentsStore — pending changes and Save', () => {
     /** Every server write, in the order Save sent it. */
     let calls: string[];
 
-    const service = {
-        getEnvironments: vi.fn(),
-        getEndpointStatus: vi.fn(() => of([])),
-        createEnvironment: vi.fn(),
-        updateEnvironment: vi.fn(),
-        deleteEnvironment: vi.fn(),
-        createEndpoint: vi.fn(),
-        updateEndpoint: vi.fn(),
-        deleteEndpoint: vi.fn(),
-        integrityStatus: vi.fn(() => of({ status: 'nopresent', message: '' }))
-    };
+    const service = createEnvironmentsServiceMock();
 
     const createService = createServiceFactory({
         service: DotPublishingEnvironmentsStore,
@@ -372,6 +365,117 @@ describe('DotPublishingEnvironmentsStore — pending changes and Save', () => {
             expect(store.saveResult()).toEqual({ saved: 2, failed: 0 });
             expect(store.hasPendingChanges()).toBe(false);
             expect(store.saving()).toBe(false);
+        });
+    });
+
+    describe('edits made while a Save is in flight stay pending (FR-027, FR-029, SC-003)', () => {
+        it('keeps an environment edit typed during the Save as a pending update', () => {
+            const answer = new Subject<{ id: string }>();
+            service.updateEnvironment.mockReturnValue(answer);
+            store.updateEnvironment('env-prod', {
+                name: 'P1',
+                pushMode: 'PUSH_TO_ONE',
+                whoCanSend: []
+            });
+            store.save();
+
+            store.updateEnvironment('env-prod', {
+                name: 'P2',
+                pushMode: 'PUSH_TO_ALL',
+                whoCanSend: []
+            });
+            answer.next({ id: 'env-prod' });
+            answer.complete();
+
+            expect(store.saved().find((env) => env.id === 'env-prod')?.name).toBe('P1');
+            expect(environment('env-prod')?.name).toBe('P2');
+            expect(store.pendingStates()['env-prod']).toBe('updated');
+        });
+
+        it('keeps a token typed during the Save as pending', () => {
+            const answer = new Subject<{ id: string }>();
+            service.updateEndpoint.mockReturnValue(answer);
+            store.updateEndpoint('env-prod', 'ep-a', { ...endpointValues('ep-a'), port: '8080' });
+            store.save();
+
+            store.updateEndpoint('env-prod', 'ep-a', {
+                ...endpointValues('ep-a'),
+                token: 'typed-later'
+            });
+            answer.next({ id: 'ep-a' });
+            answer.complete();
+
+            expect(endpoint('env-prod', 'ep-a')?.token).toBe('typed-later');
+            expect(endpoint('env-prod', 'ep-a')?.port).toBe('8080');
+            expect(store.pendingStates()['ep-a']).toBe('updated');
+        });
+
+        it('keeps a rename of an environment being created as a pending update of the created one', () => {
+            const answer = new Subject<{ id: string }>();
+            service.createEnvironment.mockReturnValue(answer);
+            const id = store.addEnvironment(NEW_ENVIRONMENT);
+            store.save();
+
+            store.updateEnvironment(id, { ...NEW_ENVIRONMENT, name: 'QA2' });
+            answer.next({ id: 'srv-QA' });
+            answer.complete();
+
+            expect(store.saved().find((env) => env.id === 'srv-QA')?.name).toBe('QA');
+            expect(environment('srv-QA')?.name).toBe('QA2');
+            expect(store.pendingChanges()).toEqual([
+                { kind: 'environment', action: 'update', id: 'srv-QA' }
+            ]);
+        });
+    });
+
+    describe('swapping two names (FR-027)', () => {
+        it('sends both updates in order and keeps each refusal pending with its message', () => {
+            const names: Record<string, string> = { 'env-prod': 'Prod', 'env-staging': 'Staging' };
+            service.updateEnvironment
+                .mockReset()
+                .mockImplementation((id: string, values: DotEnvironmentValues) => {
+                    calls.push(`update environment ${id} to ${values.name}`);
+                    const taken = Object.entries(names).some(
+                        ([other, name]) => other !== id && name === values.name
+                    );
+                    if (taken) {
+                        return throwError(
+                            () =>
+                                new HttpErrorResponse({
+                                    status: 400,
+                                    error: { message: `${values.name} already exists` }
+                                })
+                        );
+                    }
+                    names[id] = values.name;
+
+                    return of({ id });
+                });
+            store.updateEnvironment('env-prod', {
+                name: 'Staging',
+                pushMode: 'PUSH_TO_ONE',
+                whoCanSend: []
+            });
+            store.updateEnvironment('env-staging', {
+                name: 'Prod',
+                pushMode: 'PUSH_TO_ALL',
+                whoCanSend: []
+            });
+
+            store.save();
+
+            expect(calls).toEqual([
+                'update environment env-prod to Staging',
+                'update environment env-staging to Prod'
+            ]);
+            expect(store.failures()).toEqual({
+                'env-prod': { reason: 'error', message: 'Staging already exists' },
+                'env-staging': { reason: 'error', message: 'Prod already exists' }
+            });
+            expect(store.pendingStates()).toEqual({
+                'env-prod': 'updated',
+                'env-staging': 'updated'
+            });
         });
     });
 

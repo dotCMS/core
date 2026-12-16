@@ -9,24 +9,14 @@ import {
     DotLicenseService,
     DotPublishingEnvironmentsService
 } from '@dotcms/data-access';
-import { DotPublishingEndpoint, DotPublishingEnvironmentsListing } from '@dotcms/dotcms-models';
+import { DotPublishingEnvironmentsListing } from '@dotcms/dotcms-models';
 
 import { DotPublishingEnvironmentsStore } from './dot-publishing-environments.store';
 
-/** A saved endpoint of the given protocol. */
-const endpoint = (
-    id: string,
-    protocol: DotPublishingEndpoint['protocol'] = 'http'
-): DotPublishingEndpoint => ({
-    id,
-    name: id.toUpperCase(),
-    protocol,
-    address: `${id}.example.com`,
-    port: '80',
-    enabled: true,
-    hasKey: true,
-    properties: null
-});
+import {
+    createEndpoint,
+    createEnvironmentsServiceMock
+} from '../testing/dot-publishing-environments.mocks';
 
 const LISTING: DotPublishingEnvironmentsListing = {
     canRequestToken: true,
@@ -36,14 +26,14 @@ const LISTING: DotPublishingEnvironmentsListing = {
             name: 'One',
             pushMode: 'PUSH_TO_ONE',
             whoCanSend: [],
-            endpoints: [endpoint('a'), endpoint('b')]
+            endpoints: [createEndpoint('a'), createEndpoint('b')]
         },
         {
             id: 'env-all',
             name: 'All',
             pushMode: 'PUSH_TO_ALL',
             whoCanSend: [],
-            endpoints: [endpoint('c'), endpoint('d'), endpoint('s3', 'awss3')]
+            endpoints: [createEndpoint('c'), createEndpoint('d'), createEndpoint('s3', 'awss3')]
         }
     ]
 };
@@ -55,16 +45,7 @@ describe('DotPublishingEnvironmentsStore — push history and integrity (US5)', 
     let spectator: SpectatorService<InstanceType<typeof DotPublishingEnvironmentsStore>>;
     let store: InstanceType<typeof DotPublishingEnvironmentsStore>;
 
-    const service = {
-        getEnvironments: vi.fn(),
-        getEndpointStatus: vi.fn(() => of([])),
-        deletePushHistory: vi.fn(),
-        checkIntegrity: vi.fn(),
-        integrityStatus: vi.fn(),
-        integrityResult: vi.fn(),
-        fixConflicts: vi.fn(),
-        discardConflicts: vi.fn()
-    };
+    const service = createEnvironmentsServiceMock();
 
     const createService = createServiceFactory({
         service: DotPublishingEnvironmentsStore,
@@ -270,6 +251,47 @@ describe('DotPublishingEnvironmentsStore — push history and integrity (US5)', 
                 environmentId: 'env-one',
                 endpointName: 'A',
                 message: 'Receiver timed out'
+            });
+        });
+
+        it('reports a check the server no longer has instead of leaving it running', () => {
+            service.integrityStatus.mockReturnValue(
+                of({ status: 'nopresent', message: 'No checking process found' })
+            );
+
+            store.checkIntegrity('env-one', 'a');
+            vi.advanceTimersByTime(POLL_MS);
+
+            expect(store.integrity()['a']).toBeUndefined();
+            expect(store.banner()).toEqual({
+                kind: 'checkFailed',
+                environmentId: 'env-one',
+                endpointName: 'A',
+                message: 'No checking process found'
+            });
+        });
+
+        it('reports conflicts that could not be loaded instead of leaving the check running', () => {
+            service.integrityStatus.mockReturnValue(of({ status: 'finished', message: 'Success' }));
+            service.integrityResult.mockReturnValue(
+                throwError(
+                    () =>
+                        new HttpErrorResponse({
+                            status: 500,
+                            error: { message: 'Results expired' }
+                        })
+                )
+            );
+
+            store.checkIntegrity('env-one', 'a');
+            vi.advanceTimersByTime(POLL_MS);
+
+            expect(store.conflicts()).toBeNull();
+            expect(store.banner()).toEqual({
+                kind: 'checkFailed',
+                environmentId: 'env-one',
+                endpointName: 'A',
+                message: 'Results expired'
             });
         });
 

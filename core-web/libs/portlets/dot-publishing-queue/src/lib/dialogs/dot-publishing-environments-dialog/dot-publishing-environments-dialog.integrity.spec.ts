@@ -7,7 +7,7 @@ import {
 import { of } from 'rxjs';
 import { vi } from 'vitest';
 
-import { computed, signal } from '@angular/core';
+import { signal } from '@angular/core';
 
 import { DynamicDialogRef } from 'primeng/dynamicdialog';
 
@@ -19,7 +19,6 @@ import {
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotPublishingEnvironmentsDialogComponent } from './dot-publishing-environments-dialog.component';
-import { DotEnvironmentsDialogStatus } from './dot-publishing-environments.constants';
 import {
     DotEnvironmentsBanner,
     DotIntegrityState,
@@ -27,6 +26,7 @@ import {
     DotWorkingEnvironment
 } from './dot-publishing-environments.models';
 import { DotPublishingEnvironmentsStore } from './store/dot-publishing-environments.store';
+import { createEnvironmentsStoreStub } from './testing/dot-publishing-environments.mocks';
 
 const MESSAGES = {
     'publishing-environments.integrity.checking': 'Checking integrity…',
@@ -73,42 +73,20 @@ describe('DotPublishingEnvironmentsDialogComponent — push history and integrit
     const conflictMessage = signal<{ kind: 'success' | 'error'; message: string } | null>(null);
     const canCheck = signal(true);
     const canDeleteHistory = signal(true);
-    const storeStub = {
-        status: signal<DotEnvironmentsDialogStatus>(DotEnvironmentsDialogStatus.LOADED),
-        errorMessage: signal<string | null>(null),
+    const storeStub = createEnvironmentsStoreStub({
         environments,
         selectedId,
-        canRequestToken: signal(true),
-        platform: signal(false),
-        saving: signal(false),
-        saveResult: signal(null),
-        failures: signal({}),
-        failedRemovals: signal([]),
-        hasPendingChanges: signal(false),
-        pendingStates: signal({}),
-        pendingChanges: computed(() => []),
-        selectedEnvironment: computed(
-            () => environments().find((env) => env.id === selectedId()) ?? null
-        ),
         banner,
         integrity,
         conflicts,
         conflictMessage,
-        load: vi.fn(),
-        select: vi.fn(),
         canCheckIntegrity: vi.fn(() => canCheck()),
         canDeletePushHistory: vi.fn(() => canDeleteHistory()),
         // The store reports an endpoint under an integrity check as Checking….
         endpointStatus: vi.fn((_env: string, id: string) =>
             integrity()[id]?.state === 'checking' ? { kind: 'checking' } : { kind: 'none' }
-        ),
-        checkIntegrity: vi.fn(),
-        deletePushHistory: vi.fn(),
-        fixConflicts: vi.fn(),
-        discardConflicts: vi.fn(),
-        dismissBanner: vi.fn(),
-        closeConflicts: vi.fn()
-    };
+        )
+    });
 
     const createComponent = createComponentFactory({
         component: DotPublishingEnvironmentsDialogComponent,

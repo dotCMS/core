@@ -54,3 +54,48 @@ export const DotEndpointField = {
     PROPERTIES: 'properties'
 } as const;
 export type DotEndpointField = (typeof DotEndpointField)[keyof typeof DotEndpointField];
+
+/** Whether a form adds something new or edits what exists. */
+export const DotFormMode = { CREATE: 'create', EDIT: 'edit' } as const;
+export type DotFormMode = (typeof DotFormMode)[keyof typeof DotFormMode];
+
+/** What a pending change applies to. */
+export const DotChangeKind = { ENVIRONMENT: 'environment', ENDPOINT: 'endpoint' } as const;
+export type DotChangeKind = (typeof DotChangeKind)[keyof typeof DotChangeKind];
+
+/** What Save does with a pending change. */
+export const DotChangeAction = { CREATE: 'create', UPDATE: 'update', DELETE: 'delete' } as const;
+export type DotChangeAction = (typeof DotChangeAction)[keyof typeof DotChangeAction];
+
+/** How an environment or endpoint differs from what is saved. */
+export const DotPendingState = {
+    CREATED: 'created',
+    UPDATED: 'updated',
+    DELETED: 'deleted'
+} as const;
+export type DotPendingState = (typeof DotPendingState)[keyof typeof DotPendingState];
+
+/**
+ * Why a change did not save: the server refused it, it waits on a change that was refused, or its
+ * outcome is unknown because the connection was lost (FR-027 to FR-029).
+ */
+export const DotChangeFailureReason = {
+    ERROR: 'error',
+    WAITING: 'waiting',
+    UNKNOWN: 'unknown'
+} as const;
+export type DotChangeFailureReason =
+    (typeof DotChangeFailureReason)[keyof typeof DotChangeFailureReason];
+
+/** Which actions menu is open: the selected environment's, an endpoint's, or the right-click one. */
+export const DotOpenMenu = {
+    ENVIRONMENT: 'environment',
+    ENDPOINT: 'endpoint',
+    CONTEXT: 'context'
+} as const;
+export type DotOpenMenu = (typeof DotOpenMenu)[keyof typeof DotOpenMenu];
+
+/** How the last fix or discard in the Integrity results dialog went. */
+export const DotConflictMessageKind = { SUCCESS: 'success', ERROR: 'error' } as const;
+export type DotConflictMessageKind =
+    (typeof DotConflictMessageKind)[keyof typeof DotConflictMessageKind];

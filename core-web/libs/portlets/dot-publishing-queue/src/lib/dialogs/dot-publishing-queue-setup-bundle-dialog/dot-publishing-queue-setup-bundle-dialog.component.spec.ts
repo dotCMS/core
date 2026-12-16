@@ -35,6 +35,9 @@ import { DotParseHtmlService } from '@services/dot-parse-html/dot-parse-html.ser
 
 import { DotPublishingQueueSetupBundleDialogComponent } from './dot-publishing-queue-setup-bundle-dialog.component';
 
+/** The options each `open` of the side panel was given, in order. */
+const openedWith: DotEditContentOpenOptions[] = [];
+
 const MOCK_ASSETS = [
     { asset: 'a1', title: 'Spring Sale Landing', type: 'contentlet' },
     { asset: 'a2', title: 'hero-spring.jpg', type: 'contentlet' }
@@ -157,7 +160,11 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
             }),
             { provide: DotMessageService, useValue: new MockDotMessageService({}) },
             mockProvider(DotEditContentOpenerService, {
-                open: vi.fn(() => new DotSidePanelRef(() => undefined))
+                open: vi.fn((_request: unknown, options: DotEditContentOpenOptions) => {
+                    openedWith.push(options);
+
+                    return new DotSidePanelRef(() => undefined);
+                })
             })
         ],
         // Swap the embedded push-publish form for a minimal stub. The real
@@ -304,9 +311,9 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
 
         /** The options the dialog handed the opener, on its only `open`. */
         const openOptions = (): DotEditContentOpenOptions => {
-            expect(opened().mock.calls.length, 'the row opens one panel').toBe(1);
+            expect(opened(), 'the row opens one panel').toHaveBeenCalledTimes(1);
 
-            return opened().mock.calls[0][1] as DotEditContentOpenOptions;
+            return openedWith[openedWith.length - 1];
         };
 
         /** Clicks the asset row at `index`, as the author does. */
@@ -320,6 +327,7 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
             patchState(spectator.component.$assetsState, { assets: ROW_ASSETS });
             spectator.detectChanges();
             opened().mockClear();
+            openedWith.length = 0;
         });
 
         afterEach(() => windowOpen.mockRestore());
@@ -355,19 +363,22 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
             row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
 
             expect(row.getAttribute('tabindex')).toBe('0');
-            expect(opened().mock.calls.length, 'Enter opens the row').toBe(1);
+            expect(opened(), 'Enter opens the row').toHaveBeenCalledTimes(1);
         });
 
         it('opens a contentlet row in the side panel, naming the Publishing Queue', () => {
             clickRow(0);
 
-            expect(opened().mock.calls.length, 'the row opens one panel').toBe(1);
-            expect(opened().mock.calls[0][0]).toEqual({
-                mode: 'edit',
-                inode: 'i1',
-                contentType: 'Blog',
-                portletId: 'publishing-queue'
-            });
+            expect(opened(), 'the row opens one panel').toHaveBeenCalledTimes(1);
+            expect(opened()).toHaveBeenCalledWith(
+                {
+                    mode: 'edit',
+                    inode: 'i1',
+                    contentType: 'Blog',
+                    portletId: 'publishing-queue'
+                },
+                expect.anything()
+            );
         });
 
         // The panel then closes with the dialog, not with the portlet.
@@ -460,14 +471,14 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
         it('never opens a new tab', () => {
             clickRow(0);
 
-            expect(windowOpen.mock.calls.length).toBe(0);
+            expect(windowOpen).not.toHaveBeenCalled();
         });
 
         it('does nothing for a non-contentlet row', () => {
             clickRow(1);
 
-            expect(opened().mock.calls.length).toBe(0);
-            expect(windowOpen.mock.calls.length).toBe(0);
+            expect(opened()).not.toHaveBeenCalled();
+            expect(windowOpen).not.toHaveBeenCalled();
         });
 
         it('renders the asset name as plain text, not as an anchor', () => {

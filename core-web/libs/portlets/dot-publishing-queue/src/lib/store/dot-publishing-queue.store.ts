@@ -31,10 +31,11 @@ import {
     PublishAuditStatus,
     PublishingJobDetailView,
     PublishingJobView,
-    RetryBundleResultView
+    RetryBundleResultView,
+    UnsentBundleItem
 } from '@dotcms/dotcms-models';
 
-import { NEW_BUNDLE_STATUS } from '../dot-publishing-queue.constants';
+import { DotBundlesLoadMode, NEW_BUNDLE_STATUS } from '../dot-publishing-queue.constants';
 import { PublishingQueueRow } from '../dot-publishing-queue.models';
 import { ulidTimestamp } from '../util/ulid.util';
 
@@ -123,7 +124,7 @@ const initialState: DotPublishingQueueState = {
     bundlesStatus: ComponentStatus.INIT,
     bundlesRefreshing: false,
     bundlesSort: null,
-    bundlesSortDirection: 'desc',
+    bundlesSortDirection: PublishingSortDirection.DESC,
     bundlesSelectedIds: [],
     newBundles: [],
 
@@ -187,6 +188,8 @@ export const DotPublishingQueueStore = signalStore(
         let currentUserId: string | null = null;
         /** The unsent-bundles load still running, cancelled when a newer one starts. */
         let newBundlesLoad: Subscription | undefined;
+        /** The sent-bundles load still running, cancelled when a newer one starts. */
+        let bundlesLoad: Subscription | undefined;
 
         /**
          * Fetches the bundles list.
@@ -203,7 +206,9 @@ export const DotPublishingQueueStore = signalStore(
          * - **'silent'** — background poll: like 'refresh', but without marking
          *   the wait and swallowing errors, so a tick never flashes or warns.
          */
-        function loadBundles(mode: 'visible' | 'refresh' | 'silent' = 'visible') {
+        function loadBundles(mode: DotBundlesLoadMode = DotBundlesLoadMode.VISIBLE) {
+            // An older answer must never replace what the current filter asks for (FR-006).
+            bundlesLoad?.unsubscribe();
             if (!store.showAuditRows()) {
                 patchState(store, {
                     bundlesRows: [],
@@ -213,18 +218,20 @@ export const DotPublishingQueueStore = signalStore(
                 return;
             }
 
-            const keepRows = mode !== 'visible' && store.bundlesStatus() === ComponentStatus.LOADED;
-            const silent = mode === 'silent';
+            const keepRows =
+                mode !== DotBundlesLoadMode.VISIBLE &&
+                store.bundlesStatus() === ComponentStatus.LOADED;
+            const silent = mode === DotBundlesLoadMode.SILENT;
 
             if (!keepRows && !silent) {
                 patchState(store, { bundlesStatus: ComponentStatus.LOADING });
-            } else if (mode === 'refresh') {
+            } else if (mode === DotBundlesLoadMode.REFRESH) {
                 patchState(store, { bundlesRefreshing: true });
             }
 
             const filter = store.statusFilter();
 
-            service
+            bundlesLoad = service
                 .listPublishingJobs({
                     // Omit `statuses` entirely when nothing is selected so the BE returns
                     // every status. Forward-compatible with new server-side statuses (e.g.
@@ -317,9 +324,7 @@ export const DotPublishingQueueStore = signalStore(
                 .subscribe((response) => {
                     patchState(store, {
                         newBundles: newestFirst(
-                            (response.items ?? []).map((item) =>
-                                toNewRow(item.id, item.name, item.assetCount, item.createdBy)
-                            )
+                            (response.items ?? []).map((item) => toNewRow(item))
                         )
                     });
                 });
@@ -422,7 +427,7 @@ export const DotPublishingQueueStore = signalStore(
          * Deliberately NOT what the 15 s poll calls (it calls `loadBundles('silent')`
          * directly) so background ticks don't add a second request. */
         function refresh() {
-            loadBundles('refresh');
+            loadBundles(DotBundlesLoadMode.REFRESH);
             loadNewBundles();
         }
 
@@ -440,14 +445,14 @@ export const DotPublishingQueueStore = signalStore(
                 }
                 // Silent: keep existing rows on screen, only swap when the
                 // response arrives. No skeleton flash every 15 s.
-                loadBundles('silent');
+                loadBundles(DotBundlesLoadMode.SILENT);
             }, POLL_INTERVAL_MS);
 
             // Also picks up bundles the user created in another tab (e.g. via
             // "Add to bundle" on a content) while this one was in the background.
             onVisibilityChange = () => {
                 if (!document.hidden) {
-                    loadBundles('silent');
+                    loadBundles(DotBundlesLoadMode.SILENT);
                     loadNewBundles(true);
                 }
             };
@@ -476,7 +481,11 @@ export const DotPublishingQueueStore = signalStore(
                 .hasAccessToPortlet('configuration')
                 .pipe(
                     take(1),
-                    catchError(() => of(false))
+                    catchError((error: unknown) => {
+                        console.warn('Could not check access to Publishing Environments', error);
+
+                        return of(false);
+                    })
                 )
                 .subscribe((canManageEnvironments) => patchState(store, { canManageEnvironments }));
         }
@@ -535,18 +544,21 @@ export const DotPublishingQueueStore = signalStore(
                 if (current !== field) {
                     patchState(store, {
                         bundlesSort: field,
-                        bundlesSortDirection: 'asc',
+                        bundlesSortDirection: PublishingSortDirection.ASC,
                         bundlesPage: 1
                     });
                     return;
                 }
-                if (dir === 'asc') {
-                    patchState(store, { bundlesSortDirection: 'desc', bundlesPage: 1 });
+                if (dir === PublishingSortDirection.ASC) {
+                    patchState(store, {
+                        bundlesSortDirection: PublishingSortDirection.DESC,
+                        bundlesPage: 1
+                    });
                     return;
                 }
                 patchState(store, {
                     bundlesSort: null,
-                    bundlesSortDirection: 'desc',
+                    bundlesSortDirection: PublishingSortDirection.DESC,
                     bundlesPage: 1
                 });
             },
@@ -760,17 +772,15 @@ export const DotPublishingQueueStore = signalStore(
  * the last update, since nothing records changes to an unsent bundle — the same
  * fallback audit rows use when they have no `statusUpdated`.
  *
- * @param bundleId   the bundle id
- * @param bundleName the bundle name
- * @param assetCount the number of queued assets, if the server sent it
- * @param createdBy  the full name of who created it, if the server knows
+ * @param item the unsent bundle: its id, name, number of queued assets (when the server sent it)
+ *             and the full name of who created it (when the server knows)
  */
-function toNewRow(
-    bundleId: string,
-    bundleName: string,
-    assetCount?: number,
-    createdBy?: string | null
-): PublishingQueueRow {
+function toNewRow({
+    id: bundleId,
+    name: bundleName,
+    assetCount,
+    createdBy
+}: UnsentBundleItem): PublishingQueueRow {
     return {
         bundleId,
         bundleName,

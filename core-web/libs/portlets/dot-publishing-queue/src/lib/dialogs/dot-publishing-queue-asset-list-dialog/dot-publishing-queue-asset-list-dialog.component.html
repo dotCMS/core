@@ -37,10 +37,14 @@
             data-testid="pq-asset-list-table">
             <ng-template pTemplate="header">
                 <tr>
-                    <th>{{ 'publishing-queue.column.name' | dm }}</th>
-                    <th>{{ 'publishing-queue.column.type' | dm }}</th>
+                    <th data-testid="pq-asset-list-header">
+                        {{ 'publishing-queue.column.name' | dm }}
+                    </th>
+                    <th data-testid="pq-asset-list-header">
+                        {{ 'publishing-queue.column.type' | dm }}
+                    </th>
                     @if (allowRemove) {
-                        <th class="w-12"></th>
+                        <th class="w-12" data-testid="pq-asset-list-header"></th>
                     }
                 </tr>
             </ng-template>

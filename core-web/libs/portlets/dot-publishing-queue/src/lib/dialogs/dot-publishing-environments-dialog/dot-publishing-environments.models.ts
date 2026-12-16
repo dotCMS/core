@@ -1,6 +1,10 @@
 import {
     DotEndpointProtocol,
+    DotPushMode,
+    DotWhoCanSend,
     DotEndpointStatus,
+    DotEndpointValues,
+    DotEnvironmentValues,
     DotEndpointStatusReason,
     DotIntegrityConflicts,
     DotIntegrityType,
@@ -10,11 +14,18 @@ import {
 
 import {
     DotBannerKind,
+    DotChangeAction,
+    DotChangeFailureReason,
+    DotChangeKind,
+    DotConflictMessageKind,
     DotEndpointField,
     DotEndpointStatusKind,
     DotEnvironmentsDialogStatus,
+    DotFormMode,
     DotIntegrityStateValue
 } from './dot-publishing-environments.constants';
+
+export { DotOpenMenu, DotPendingState } from './dot-publishing-environments.constants';
 
 export type { DotEndpointValues, DotEnvironmentValues } from '@dotcms/dotcms-models';
 
@@ -34,16 +45,13 @@ export interface DotWorkingEnvironment extends Omit<DotPublishingEnvironment, 'e
     endpoints: DotWorkingEndpoint[];
 }
 
-/** How an environment or endpoint differs from what is saved. */
-export type DotPendingState = 'created' | 'updated' | 'deleted';
-
 /**
  * One server operation Save will send: the net effect of everything done to one environment or
  * endpoint since the last save (FR-027).
  */
 export interface DotPendingChange {
-    kind: 'environment' | 'endpoint';
-    action: 'create' | 'update' | 'delete';
+    kind: DotChangeKind;
+    action: DotChangeAction;
     /** The environment or endpoint id; a `tmp-` id until it is created. */
     id: string;
     /** The environment an endpoint belongs to. */
@@ -56,9 +64,9 @@ export interface DotPendingChange {
  * connection was lost (FR-027 to FR-029).
  */
 export type DotChangeFailure =
-    | { reason: 'error'; message: string }
-    | { reason: 'waiting'; on: string }
-    | { reason: 'unknown' };
+    | { reason: typeof DotChangeFailureReason.ERROR; message: string }
+    | { reason: typeof DotChangeFailureReason.WAITING; on: string }
+    | { reason: typeof DotChangeFailureReason.UNKNOWN };
 
 /** How the last Save went. */
 export interface DotSaveResult {
@@ -136,29 +144,32 @@ export interface DotPublishingEnvironmentsState {
     /** Conflicts shown in the Integrity results dialog. */
     conflicts: DotOpenConflicts | null;
     /** Outcome of the last fix or discard in the Integrity results dialog. */
-    conflictMessage: { kind: 'success' | 'error'; message: string } | null;
+    conflictMessage: { kind: DotConflictMessageKind; message: string } | null;
     /** The last status the server reported for each endpoint, by endpoint id. */
     statuses: Record<string, DotEndpointStatus>;
     /** The environment whose endpoint status is being asked for, if any. */
     statusFor: string | null;
 }
 
-/** How a change Save sent turned out: saved, or why not. */
+/**
+ * How a change Save sent turned out: saved, or why not. `sent` holds the values the request carried,
+ * read when it went out, so an edit typed while the Save runs is not taken as saved.
+ */
 export interface DotChangeOutcome {
     change: DotPendingChange;
     failure: DotChangeFailure | null;
+    sent?: DotEnvironmentValues | DotEndpointValues;
 }
 
 /** The environment form, when open: adding one, or editing the one with this id. */
-export type DotEnvironmentFormState = { mode: 'create' } | { mode: 'edit'; id: string };
+export type DotEnvironmentFormState =
+    | { mode: typeof DotFormMode.CREATE }
+    | { mode: typeof DotFormMode.EDIT; id: string };
 
 /** The endpoint form, when open: adding one to an environment, or editing one of its endpoints. */
 export type DotEndpointFormState =
-    | { mode: 'create'; environmentId: string }
-    | { mode: 'edit'; environmentId: string; id: string };
-
-/** Which actions menu is open: the selected environment's, an endpoint's, or the right-click one. */
-export type DotOpenMenu = 'environment' | 'endpoint' | 'context';
+    | { mode: typeof DotFormMode.CREATE; environmentId: string }
+    | { mode: typeof DotFormMode.EDIT; environmentId: string; id: string };
 
 /** A confirmation waiting for an answer. */
 export interface DotConfirmState {
@@ -166,6 +177,17 @@ export interface DotConfirmState {
     args: string[];
     acceptKey: string;
     accept: () => void;
+}
+
+/** The fields the environment form edits, and the state of its who-can-send search. */
+export interface DotEnvironmentFormFields {
+    name: string;
+    pushMode: DotPushMode;
+    whoCanSend: DotWhoCanSend[];
+    /** Users and roles offered for what was typed in the who-can-send field. */
+    suggestions: DotWhoCanSend[];
+    /** Message key of the name error, or `null`. */
+    error: string | null;
 }
 
 /** The fields the endpoint form edits, and the state of its Get Token sub-form. */

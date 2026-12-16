@@ -6,7 +6,7 @@
         class="flex shrink-0 items-center justify-between gap-3 border-b border-gray-200 px-6 py-4"
         data-testid="pq-setup-bundle-header">
         @switch ($step()) {
-            @case ('items') {
+            @case (Step.ITEMS) {
                 <div class="min-w-0">
                     <div class="flex min-w-0 items-center gap-3">
                         <h2
@@ -46,7 +46,7 @@
                     </div>
                 </div>
             }
-            @case ('configure') {
+            @case (Step.CONFIGURE) {
                 <div class="flex min-w-0 items-center gap-3">
                     <p-button
                         [text]="true"
@@ -75,7 +75,7 @@
                         data-testid="pq-setup-bundle-configure-name" />
                 </div>
             }
-            @case ('download') {
+            @case (Step.DOWNLOAD) {
                 <div class="flex min-w-0 items-center gap-3">
                     <p-button
                         [text]="true"
@@ -113,7 +113,7 @@
     </div>
 
     @switch ($step()) {
-        @case ('items') {
+        @case (Step.ITEMS) {
             <div class="flex min-h-0 flex-1 flex-col" data-testid="pq-setup-bundle-items">
                 <div class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
                     <p-table
@@ -314,7 +314,7 @@
                     data-testid="pq-setup-bundle-configure-btn" />
             </div>
         }
-        @case ('configure') {
+        @case (Step.CONFIGURE) {
             <div
                 class="min-h-0 flex-1 overflow-y-auto p-4"
                 data-testid="pq-setup-bundle-configure-body">
@@ -362,7 +362,7 @@
                 </div>
             </div>
         }
-        @case ('download') {
+        @case (Step.DOWNLOAD) {
             <div
                 class="min-h-0 flex-1 overflow-y-auto p-4"
                 data-testid="pq-setup-bundle-download-body">

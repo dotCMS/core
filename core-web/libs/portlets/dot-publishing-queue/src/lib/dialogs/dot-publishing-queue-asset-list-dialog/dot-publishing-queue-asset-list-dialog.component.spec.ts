@@ -33,6 +33,10 @@ let editUrlServiceInjected: boolean;
 
 // A type whose display name is not its variable: the opener looks the type up by its variable,
 // and a lookup by name finds nothing and falls back to the legacy editor.
+
+/** The options each `open` of the side panel was given, in order. */
+const openedWith: DotEditContentOpenOptions[] = [];
+
 const ASSETS: BundleAssetView[] = [
     {
         asset: 'a1',
@@ -86,7 +90,11 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
                 }
             },
             mockProvider(DotEditContentOpenerService, {
-                open: vi.fn(() => new DotSidePanelRef(() => undefined))
+                open: vi.fn((_request: unknown, options: DotEditContentOpenOptions) => {
+                    openedWith.push(options);
+
+                    return new DotSidePanelRef(() => undefined);
+                })
             }),
             {
                 provide: DotMessageService,
@@ -163,7 +171,7 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
         selectedAssets.set(ASSETS);
         assetListStatus.set(ComponentStatus.LOADED);
         spectator.detectChanges();
-        const headers = spectator.queryAll('th');
+        const headers = spectator.queryAll(byTestId('pq-asset-list-header'));
         // 2 visible (Name, Type) + 1 empty (action column for the trash icon) = 3
         expect(headers.length).toBe(3);
     });
@@ -181,9 +189,9 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
 
         /** The options the dialog handed the opener, on its only `open`. */
         const openOptions = (): DotEditContentOpenOptions => {
-            expect(opened().mock.calls.length, 'the row opens one panel').toBe(1);
+            expect(opened(), 'the row opens one panel').toHaveBeenCalledTimes(1);
 
-            return opened().mock.calls[0][1] as DotEditContentOpenOptions;
+            return openedWith[openedWith.length - 1];
         };
 
         /** Clicks the row at `index`, as the author does. */
@@ -233,19 +241,22 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
             row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
 
             expect(row.getAttribute('tabindex')).toBe('0');
-            expect(opened().mock.calls.length, 'Enter opens the row').toBe(1);
+            expect(opened(), 'Enter opens the row').toHaveBeenCalledTimes(1);
         });
 
         it('opens a contentlet row in the side panel, naming the Publishing Queue', () => {
             clickRow(0);
 
-            expect(opened().mock.calls.length, 'the row opens one panel').toBe(1);
-            expect(opened().mock.calls[0][0]).toEqual({
-                mode: 'edit',
-                inode: 'i1',
-                contentType: 'Blog',
-                portletId: 'publishing-queue'
-            });
+            expect(opened(), 'the row opens one panel').toHaveBeenCalledTimes(1);
+            expect(opened()).toHaveBeenCalledWith(
+                {
+                    mode: 'edit',
+                    inode: 'i1',
+                    contentType: 'Blog',
+                    portletId: 'publishing-queue'
+                },
+                expect.anything()
+            );
         });
 
         // The panel then closes with the dialog, not with the portlet.
@@ -339,14 +350,14 @@ describe('DotPublishingQueueAssetListDialogComponent', () => {
         it('never opens a new tab', () => {
             clickRow(0);
 
-            expect(windowOpen.mock.calls.length).toBe(0);
+            expect(windowOpen).not.toHaveBeenCalled();
         });
 
         it('does nothing for a non-contentlet row', () => {
             clickRow(1);
 
-            expect(opened().mock.calls.length).toBe(0);
-            expect(windowOpen.mock.calls.length).toBe(0);
+            expect(opened()).not.toHaveBeenCalled();
+            expect(windowOpen).not.toHaveBeenCalled();
         });
 
         // The opener picks the editor per content type, so no URL is resolved ahead of a click.
@@ -510,7 +521,11 @@ describe('DotPublishingQueueAssetListDialogComponent — read-only (allowRemove=
                 resolveEditUrl: vi.fn().mockReturnValue(of('/dotAdmin/#/edit/inode/i1'))
             }),
             mockProvider(DotEditContentOpenerService, {
-                open: vi.fn(() => new DotSidePanelRef(() => undefined))
+                open: vi.fn((_request: unknown, options: DotEditContentOpenOptions) => {
+                    openedWith.push(options);
+
+                    return new DotSidePanelRef(() => undefined);
+                })
             }),
             { provide: DynamicDialogConfig, useValue: { data: { allowRemove: false } } },
             { provide: DotMessageService, useValue: new MockDotMessageService({}) }
@@ -529,7 +544,7 @@ describe('DotPublishingQueueAssetListDialogComponent — read-only (allowRemove=
     });
 
     it('renders only Name + Type columns (no trash action column)', () => {
-        const headers = spectator.queryAll('th');
+        const headers = spectator.queryAll(byTestId('pq-asset-list-header'));
         expect(headers.length).toBe(2);
     });
 

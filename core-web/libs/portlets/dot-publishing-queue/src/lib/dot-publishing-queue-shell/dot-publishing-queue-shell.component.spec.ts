@@ -6,7 +6,8 @@ import { CUSTOM_ELEMENTS_SCHEMA, NO_ERRORS_SCHEMA } from '@angular/core';
 import { ActivatedRoute, Params } from '@angular/router';
 
 import { ConfirmationService, MessageService } from 'primeng/api';
-import { DialogService, DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { Tabs } from 'primeng/tabs';
 import { Toast } from 'primeng/toast';
 
 /* eslint-disable @nx/enforce-module-boundaries */
@@ -34,11 +35,17 @@ import { DotDownloadBundleDialogService } from '@services/dot-download-bundle-di
 
 import { DotPublishingQueueShellComponent } from './dot-publishing-queue-shell.component';
 
+import { DotPublishingQueueToolbarComponent } from '../components/dot-publishing-queue-toolbar/dot-publishing-queue-toolbar.component';
 import { DotPublishingEnvironmentsDialogComponent } from '../dialogs/dot-publishing-environments-dialog/dot-publishing-environments-dialog.component';
 import { DotPublishingQueueSetupBundleDialogComponent } from '../dialogs/dot-publishing-queue-setup-bundle-dialog/dot-publishing-queue-setup-bundle-dialog.component';
+import { DotPublishingQueueTableComponent } from '../dot-publishing-queue-table/dot-publishing-queue-table.component';
 import { DotPublishingQueueStore } from '../store/dot-publishing-queue.store';
 
 /** What the shell, its store and the table it renders need, mocked. */
+
+/** The options each `open` of the side panel was given, in order. */
+const openedWith: DotEditContentOpenOptions[] = [];
+
 const shellProviders = () => [
     mockProvider(DotPublishingQueueService, {
         listPublishingJobs: vi.fn().mockReturnValue(
@@ -78,7 +85,11 @@ const shellProviders = () => [
         })
     },
     mockProvider(DotEditContentOpenerService, {
-        open: vi.fn(() => new DotSidePanelRef(() => undefined))
+        open: vi.fn((_request: unknown, options: DotEditContentOpenOptions) => {
+            openedWith.push(options);
+
+            return new DotSidePanelRef(() => undefined);
+        })
     }),
     mockProvider(DotPanelUrlStateService, { clear: vi.fn(), refuse: vi.fn(), register: vi.fn() })
 ];
@@ -128,12 +139,12 @@ describe('DotPublishingQueueShellComponent', () => {
     });
 
     it('renders the toolbar', () => {
-        expect(spectator.query('dot-publishing-queue-toolbar')).toBeTruthy();
+        expect(spectator.query(DotPublishingQueueToolbarComponent)).toBeTruthy();
     });
 
     it('renders the single bundles table (no tabs)', () => {
-        expect(spectator.query('dot-publishing-queue-table')).toBeTruthy();
-        expect(spectator.query('p-tabs')).toBeFalsy();
+        expect(spectator.query(DotPublishingQueueTableComponent)).toBeTruthy();
+        expect(spectator.query(Tabs)).toBeFalsy();
     });
 
     describe('asset list dialog sync', () => {
@@ -181,12 +192,12 @@ describe('DotPublishingQueueShellComponent', () => {
                 spectator.detectChanges();
             }
 
-            function allowRemoveOfLastOpen(): boolean | undefined {
-                const config = dialogService.open.mock.calls.at(-1)?.[1] as
-                    | DynamicDialogConfig<{ allowRemove: boolean }>
-                    | undefined;
-
-                return config?.data?.allowRemove;
+            /** Checks the last dialog opened lets the user remove assets, or not. */
+            function expectLastOpenAllowsRemove(allowRemove: boolean): void {
+                expect(dialogService.open).toHaveBeenLastCalledWith(
+                    expect.anything(),
+                    expect.objectContaining({ data: expect.objectContaining({ allowRemove }) })
+                );
             }
 
             it.each([
@@ -195,7 +206,7 @@ describe('DotPublishingQueueShellComponent', () => {
                 PublishAuditStatus.SENDING_TO_ENDPOINTS
             ])('opens the asset list read-only for a %s bundle', (status) => {
                 openAssetListFor(status);
-                expect(allowRemoveOfLastOpen()).toBe(false);
+                expectLastOpenAllowsRemove(false);
             });
 
             it.each([
@@ -205,7 +216,7 @@ describe('DotPublishingQueueShellComponent', () => {
                 null
             ])('allows removing assets for a %s bundle', (status) => {
                 openAssetListFor(status);
-                expect(allowRemoveOfLastOpen()).toBe(true);
+                expectLastOpenAllowsRemove(true);
             });
         });
     });
@@ -216,22 +227,25 @@ describe('DotPublishingQueueShellComponent', () => {
      * keystrokes, so the two dialogs that open content turn the trap off.
      */
     describe('dialogs that open content in the side panel', () => {
-        /** The config of the last dialog the shell opened. */
-        const lastConfig = (): DynamicDialogConfig | undefined =>
-            dialogService.open.mock.calls.at(-1)?.[1] as DynamicDialogConfig | undefined;
+        /** Checks the last dialog the shell opened has no focus trap. */
+        const expectNoFocusTrap = (): void =>
+            expect(dialogService.open).toHaveBeenLastCalledWith(
+                expect.anything(),
+                expect.objectContaining({ focusTrap: false })
+            );
 
         it('opens the asset list without a focus trap', () => {
             store.openAssetList('B-1');
             spectator.detectChanges();
 
-            expect(lastConfig()?.focusTrap).toBe(false);
+            expectNoFocusTrap();
         });
 
         it('opens the Set Up dialog without a focus trap', () => {
             store.openSetup('N-1');
             spectator.detectChanges();
 
-            expect(lastConfig()?.focusTrap).toBe(false);
+            expectNoFocusTrap();
         });
     });
 
@@ -281,10 +295,6 @@ describe('DotPublishingQueueShellComponent', () => {
     });
 
     describe('Publishing Environments', () => {
-        /** The component and config of the last dialog the shell opened. */
-        const lastOpen = () =>
-            dialogService.open.mock.calls.at(-1) as [unknown, DynamicDialogConfig];
-
         it('opens the Publishing Environments dialog when the toolbar asks for it', () => {
             spectator.triggerEventHandler(
                 'dot-publishing-queue-toolbar',
@@ -293,11 +303,11 @@ describe('DotPublishingQueueShellComponent', () => {
             );
 
             expect(dialogService.open).toHaveBeenCalledTimes(1);
-            const [component, config] = lastOpen();
-            expect(component).toBe(DotPublishingEnvironmentsDialogComponent);
-            expect(config.closable).toBe(true);
             // The dialog handles Escape itself, to ask before discarding unsaved changes (FR-026).
-            expect(config.closeOnEscape).toBe(false);
+            expect(dialogService.open).toHaveBeenCalledWith(
+                DotPublishingEnvironmentsDialogComponent,
+                expect.objectContaining({ closable: true, closeOnEscape: false })
+            );
         });
 
         it('opens it only once while it is open', () => {
@@ -441,23 +451,29 @@ describe('DotPublishingQueueShellComponent — the panel named in the URL', () =
 
     /** The options the shell handed the opener, on its only `open`. */
     const openOptions = (): DotEditContentOpenOptions => {
-        expect(opened().mock.calls.length, 'the shell opens one panel').toBe(1);
+        expect(opened(), 'the shell opens one panel').toHaveBeenCalledTimes(1);
 
-        return opened().mock.calls[0][1] as DotEditContentOpenOptions;
+        return openedWith[openedWith.length - 1];
     };
 
-    beforeEach(() => vi.clearAllMocks());
+    beforeEach(() => {
+        vi.clearAllMocks();
+        openedWith.length = 0;
+    });
 
     it('reopens the version the URL names over the list, by identifier and language', () => {
         mount({ editContent: IDENTIFIER, editContentLang: '2' });
 
-        expect(opened().mock.calls.length, 'the shell opens one panel').toBe(1);
-        expect(opened().mock.calls[0][0]).toEqual({
-            mode: 'edit',
-            identifier: IDENTIFIER,
-            languageId: 2,
-            portletId: 'publishing-queue'
-        });
+        expect(opened(), 'the shell opens one panel').toHaveBeenCalledTimes(1);
+        expect(opened()).toHaveBeenCalledWith(
+            {
+                mode: 'edit',
+                identifier: IDENTIFIER,
+                languageId: 2,
+                portletId: 'publishing-queue'
+            },
+            expect.anything()
+        );
         expect(openOptions().url).toEqual({});
         // Over the list: the dialog the row was in is not reopened.
         expect(dialogOpen).not.toHaveBeenCalled();
@@ -477,11 +493,14 @@ describe('DotPublishingQueueShellComponent — the panel named in the URL', () =
     it('opens a create of the content type the URL names', () => {
         mount({ createContent: 'Blog' });
 
-        expect(opened().mock.calls[0][0]).toEqual({
-            mode: 'new',
-            contentType: 'Blog',
-            portletId: 'publishing-queue'
-        });
+        expect(opened()).toHaveBeenCalledWith(
+            {
+                mode: 'new',
+                contentType: 'Blog',
+                portletId: 'publishing-queue'
+            },
+            expect.anything()
+        );
     });
 
     /**

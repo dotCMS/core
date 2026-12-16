@@ -14,6 +14,7 @@ import { DotPublishingEnvironmentsListing } from '@dotcms/dotcms-models';
 import { DotPublishingEnvironmentsStore } from './dot-publishing-environments.store';
 
 import { DotEndpointValues, DotEnvironmentValues } from '../dot-publishing-environments.models';
+import { createEnvironmentsServiceMock } from '../testing/dot-publishing-environments.mocks';
 
 const LISTING: DotPublishingEnvironmentsListing = {
     canRequestToken: true,
@@ -67,17 +68,7 @@ describe('DotPublishingEnvironmentsStore — a Save that partly fails (US6)', ()
     let spectator: SpectatorService<InstanceType<typeof DotPublishingEnvironmentsStore>>;
     let store: InstanceType<typeof DotPublishingEnvironmentsStore>;
 
-    const service = {
-        getEnvironments: vi.fn(),
-        getEndpointStatus: vi.fn(() => of([])),
-        createEnvironment: vi.fn(),
-        updateEnvironment: vi.fn(),
-        deleteEnvironment: vi.fn(),
-        createEndpoint: vi.fn(),
-        updateEndpoint: vi.fn(),
-        deleteEndpoint: vi.fn(),
-        integrityStatus: vi.fn(() => of({ status: 'nopresent', message: '' }))
-    };
+    const service = createEnvironmentsServiceMock();
 
     const createService = createServiceFactory({
         service: DotPublishingEnvironmentsStore,

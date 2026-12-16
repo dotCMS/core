@@ -8,12 +8,12 @@
             pInputText
             name="name"
             [placeholder]="'publishing-environments.form.name.placeholder' | dm"
-            [value]="$name()"
+            [value]="$state.name()"
             (input)="onNameInput($event)"
             aria-required="true"
-            [attr.aria-invalid]="!!$error()"
+            [attr.aria-invalid]="!!$state.error()"
             data-testid="pe-env-form-name" />
-        @if ($error(); as error) {
+        @if ($state.error(); as error) {
             <p-message
                 severity="error"
                 variant="simple"
@@ -34,17 +34,13 @@
                 <label
                     [for]="'pe-env-form-mode-' + mode + '-input'"
                     class="flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors"
-                    [class]="
-                        $pushMode() === mode
-                            ? 'border-primary-500 bg-primary-50'
-                            : 'border-gray-200 hover:bg-gray-50'
-                    "
+                    [class]="modeCardClass(mode)"
                     [attr.data-testid]="'pe-env-form-mode-' + mode">
                     <p-radiobutton
                         name="pushMode"
                         [value]="mode"
-                        [ngModel]="$pushMode()"
-                        (ngModelChange)="$pushMode.set($event)"
+                        [ngModel]="$state.pushMode()"
+                        (ngModelChange)="setPushMode($event)"
                         [inputId]="'pe-env-form-mode-' + mode + '-input'"
                         styleClass="mt-0.5" />
                     <span class="flex flex-col gap-1">
@@ -65,9 +61,9 @@
         <p-autocomplete
             inputId="pe-env-form-who"
             name="whoCanSend"
-            [ngModel]="$whoCanSend()"
-            (ngModelChange)="$whoCanSend.set($event)"
-            [suggestions]="$suggestions()"
+            [ngModel]="$state.whoCanSend()"
+            (ngModelChange)="setWhoCanSend($event)"
+            [suggestions]="$state.suggestions()"
             (completeMethod)="search($event)"
             optionLabel="name"
             [placeholder]="'publishing-environments.form.who-can-send.placeholder' | dm"

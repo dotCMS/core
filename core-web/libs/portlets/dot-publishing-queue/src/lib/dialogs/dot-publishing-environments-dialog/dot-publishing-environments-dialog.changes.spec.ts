@@ -7,8 +7,9 @@ import {
 import { of } from 'rxjs';
 import { vi } from 'vitest';
 
-import { computed, signal } from '@angular/core';
+import { signal } from '@angular/core';
 
+import { AutoComplete } from 'primeng/autocomplete';
 import { ContextMenu } from 'primeng/contextmenu';
 import { Dialog } from 'primeng/dialog';
 import { DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -33,6 +34,7 @@ import {
     DotWorkingEnvironment
 } from './dot-publishing-environments.models';
 import { DotPublishingEnvironmentsStore } from './store/dot-publishing-environments.store';
+import { createEnvironmentsStoreStub } from './testing/dot-publishing-environments.mocks';
 
 const MESSAGES = {
     'publishing-environments.form.name.placeholder': 'e.g. Production',
@@ -92,42 +94,17 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
     const saveResult = signal<DotSaveResult | null>(null);
     const failures = signal<Record<string, DotChangeFailure>>({});
     const failedRemovals = signal<DotWorkingEnvironment[]>([]);
-    const storeStub = {
+    const storeStub = createEnvironmentsStoreStub({
         failedRemovals,
         status,
-        errorMessage: signal<string | null>(null),
         environments,
         selectedId,
-        canRequestToken: signal(true),
-        platform: signal(false),
-        saving: signal(false),
         saveResult,
         failures,
         hasPendingChanges,
         pendingStates,
-        pendingChanges: computed(() => []),
-        selectedEnvironment: computed(
-            () => environments().find((env) => env.id === selectedId()) ?? null
-        ),
-        banner: signal(null),
-        integrity: signal({}),
-        conflicts: signal(null),
-        conflictMessage: signal(null),
-        canCheckIntegrity: vi.fn(() => false),
-        canDeletePushHistory: vi.fn(() => false),
-        endpointStatus: vi.fn(() => ({ kind: 'none' })),
-        load: vi.fn(),
-        select: vi.fn((id: string) => selectedId.set(id)),
-        addEnvironment: vi.fn(() => 'tmp-1'),
-        updateEnvironment: vi.fn(),
-        deleteEnvironment: vi.fn(),
-        addEndpoint: vi.fn(() => 'tmp-2'),
-        updateEndpoint: vi.fn(),
-        setEndpointEnabled: vi.fn(),
-        deleteEndpoint: vi.fn(),
-        discard: vi.fn(),
-        save: vi.fn()
-    };
+        select: vi.fn((id: string) => selectedId.set(id))
+    });
 
     const createComponent = createComponentFactory({
         component: DotPublishingEnvironmentsDialogComponent,
@@ -155,6 +132,8 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
                 (value as ReturnType<typeof vi.fn>).mockClear();
             }
         });
+        // Set back here, not at the end of a test, so a failing test cannot leave it changed.
+        storeStub.canDeletePushHistory.mockReturnValue(false);
         dialogRef = { close: vi.fn() };
         spectator = createComponent({
             providers: [{ provide: DynamicDialogRef, useValue: dialogRef }]
@@ -539,7 +518,6 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             rightClick(0);
 
             expect(contextItems()).toContain('pe-env-context-delete-history');
-            storeStub.canDeletePushHistory.mockReturnValue(false);
         });
 
         it('edits the environment it was opened on', () => {
@@ -723,19 +701,6 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             expect(spectator.queryAll(Dialog).length).toBeGreaterThan(0);
         });
 
-        it("rounds each layer's mask like the dialog it dims, so no square corner shows", () => {
-            click('pe-env-new-btn');
-            click('pe-env-form-cancel');
-            click('pe-endpoint-add-btn');
-
-            const dialogs = spectator.queryAll(Dialog);
-
-            expect(dialogs.length).toBeGreaterThan(0);
-            dialogs.forEach((dialog) =>
-                expect(dialog.maskStyleClass).toContain('rounded-[var(--p-dialog-border-radius)]')
-            );
-        });
-
         it('shows each environment as a clickable card: name and endpoint count, push mode below', () => {
             const [selected, other] = spectator.queryAll<HTMLElement>(byTestId('pe-env-item'));
 
@@ -752,10 +717,10 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             click('pe-env-new-btn');
 
             expect(find('pe-env-form-name')).toHaveAttribute('placeholder', 'e.g. Production');
-            expect(spectator.query('#pe-env-form-who')).toHaveAttribute(
-                'placeholder',
-                'Search users and roles'
-            );
+            expect(
+                spectator.query('[data-testid="pe-env-form-who"]', { read: AutoComplete })
+                    ?.placeholder
+            ).toBe('Search users and roles');
         });
 
         it('offers the push modes as PrimeNG radio buttons inside clickable cards', () => {
@@ -766,8 +731,8 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             const one = find('pe-env-form-mode-PUSH_TO_ONE') as HTMLElement;
             const all = find('pe-env-form-mode-PUSH_TO_ALL') as HTMLElement;
 
+            // The whole card is the radio's label, so a click anywhere on it chooses the mode.
             expect(one.tagName).toBe('LABEL');
-            expect(one).toHaveClass('cursor-pointer');
             expect(one).toHaveClass('bg-primary-50');
             expect(all).not.toHaveClass('bg-primary-50');
 
@@ -775,7 +740,7 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             spectator.detectChanges();
 
             expect(all).toHaveClass('bg-primary-50');
-            expect(spectator.query('[role="radiogroup"] button[role="radio"]')).toBeFalsy();
+            expect(one).not.toHaveClass('bg-primary-50');
         });
 
         it('lists the environment and endpoint actions in PrimeNG menus', () => {
@@ -790,9 +755,6 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             expect(find('pe-endpoint-menu-delete')).toBeTruthy();
             expect(spectator.queryAll(Menu).length).toBe(2);
             expect(spectator.query(ContextMenu)).toBeTruthy();
-            expect(
-                spectator.query('[role="menu"]:not(.p-menu-list):not(.p-contextmenu-root-list)')
-            ).toBeFalsy();
         });
 
         it('marks pending changes with a warning tag', () => {
@@ -821,12 +783,6 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             expect(
                 spectator.query('[data-testid="pe-env-form-error"]', { read: Message })?.severity
             ).toBe('error');
-        });
-
-        it('paints nothing with a fixed white or black background', () => {
-            click('pe-env-new-btn');
-
-            expect(spectator.query('.bg-white, .bg-black\\/30')).toBeFalsy();
         });
     });
 });

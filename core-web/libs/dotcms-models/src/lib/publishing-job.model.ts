@@ -51,13 +51,22 @@ export interface PublishingJobView {
     originHost: string | null;
 }
 
+/** One bundle of the legacy `getunsendbundles` response. */
+export interface UnsentBundleItem {
+    id: string;
+    name: string;
+    /** The number of assets queued in the bundle. Missing when the server couldn't count them
+     * (and on servers older than #38037). */
+    assetCount?: number;
+    /** The full name of who created the bundle, when the server knows. */
+    createdBy?: string | null;
+}
+
 /** Raw legacy `getunsendbundles` response payload. */
 export interface UnsentBundlesResponse {
     identifier: string;
     label: string;
-    /** `assetCount` is the number of assets queued in the bundle. It is missing
-     * when the server couldn't count them (and on servers older than #38037). */
-    items: { id: string; name: string; assetCount?: number; createdBy?: string | null }[];
+    items: UnsentBundleItem[];
     numRows: number;
 }
 
@@ -76,7 +85,12 @@ export interface PublishingJobsResponse {
 
 /** Operation values accepted by the push-bundle endpoint. Same vocabulary as
  * the legacy push-publish form's `pushActionSelected`. */
-export type PushBundleOperation = 'publish' | 'expire' | 'publishexpire';
+export const PushBundleOperation = {
+    PUBLISH: 'publish',
+    EXPIRE: 'expire',
+    PUBLISH_EXPIRE: 'publishexpire'
+} as const;
+export type PushBundleOperation = (typeof PushBundleOperation)[keyof typeof PushBundleOperation];
 
 /**
  * Request body for `POST /api/v1/publishing/push/{bundleId}`.

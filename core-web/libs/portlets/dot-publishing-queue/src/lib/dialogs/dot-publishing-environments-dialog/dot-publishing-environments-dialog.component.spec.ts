@@ -6,7 +6,7 @@ import {
 } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
-import { computed, signal } from '@angular/core';
+import { signal } from '@angular/core';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { DotPublishingEnvironment } from '@dotcms/dotcms-models';
@@ -15,6 +15,7 @@ import { MockDotMessageService } from '@dotcms/utils-testing';
 import { DotPublishingEnvironmentsDialogComponent } from './dot-publishing-environments-dialog.component';
 import { DotEnvironmentsDialogStatus } from './dot-publishing-environments.constants';
 import { DotPublishingEnvironmentsStore } from './store/dot-publishing-environments.store';
+import { createEnvironmentsStoreStub } from './testing/dot-publishing-environments.mocks';
 
 const MESSAGES = {
     'publishing-environments.title': 'Publishing Environments',
@@ -77,32 +78,13 @@ describe('DotPublishingEnvironmentsDialogComponent', () => {
     const errorMessage = signal<string | null>(null);
     const environments = signal<DotPublishingEnvironment[]>([PRODUCTION, STAGING]);
     const selectedId = signal<string | null>('env-1');
-    const storeStub = {
+    const storeStub = createEnvironmentsStoreStub({
         status,
         errorMessage,
         environments,
         selectedId,
-        canRequestToken: signal(true),
-        platform: signal(false),
-        saving: signal(false),
-        saveResult: signal(null),
-        hasPendingChanges: signal(false),
-        pendingStates: signal({}),
-        failures: signal({}),
-        failedRemovals: signal([]),
-        selectedEnvironment: computed(
-            () => environments().find((env) => env.id === selectedId()) ?? null
-        ),
-        banner: signal(null),
-        integrity: signal({}),
-        conflicts: signal(null),
-        conflictMessage: signal(null),
-        canCheckIntegrity: vi.fn(() => false),
-        canDeletePushHistory: vi.fn(() => false),
-        endpointStatus: vi.fn(() => ({ kind: 'none' })),
-        load: vi.fn(),
         select: vi.fn((id: string) => selectedId.set(id))
-    };
+    });
 
     const createComponent = createComponentFactory({
         component: DotPublishingEnvironmentsDialogComponent,

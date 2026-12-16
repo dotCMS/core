@@ -28,8 +28,10 @@ import { DotDownloadBundleDialogService } from '@services/dot-download-bundle-di
 
 import { DotPublishingPushedByComponent } from '../components/dot-publishing-pushed-by/dot-publishing-pushed-by.component';
 import { DotPublishingStatusChipComponent } from '../components/dot-publishing-status-chip/dot-publishing-status-chip.component';
+import { MENU_ITEM_DANGER_CLASS } from '../dot-publishing-queue.constants';
 import { PublishingQueueRow } from '../dot-publishing-queue.models';
 import { DotPublishingQueueStore } from '../store/dot-publishing-queue.store';
+import { isDangerMenuItem } from '../util/menu-item.util';
 
 /** Standard dotCMS bundle ids are 26-char ULIDs. Some are longer (custom
  * import/sync paths). Cap the visible length so the column doesn't stretch;
@@ -123,6 +125,7 @@ export class DotPublishingQueueTableComponent {
      * 1280 px, which put the dates under the actions column pinned to the right (FR-010).
      */
     protected readonly dateFormat = 'MMM d, y, h:mm a';
+    protected readonly isDangerMenuItem = isDangerMenuItem;
 
     /** Pass-through config:
      * - `table-layout: fixed` with `width: 100%`, so each `<th style="width:…">` is honored
@@ -135,6 +138,11 @@ export class DotPublishingQueueTableComponent {
      * - When empty/loading: also fill the height, so the empty placeholder/skeleton takes the
      *   full area. */
     readonly $ptConfig = computed(() => ({
+        pcPaginator: {
+            current: { 'data-testid': 'pq-paginator-current' },
+            next: { 'data-testid': 'pq-paginator-next' },
+            pcRowPerPageDropdown: { root: { 'data-testid': 'pq-paginator-rows' } }
+        },
         table: {
             style: {
                 'table-layout': 'fixed' as const,
@@ -191,7 +199,7 @@ export class DotPublishingQueueTableComponent {
                 { separator: true },
                 {
                     label: this.#dotMessageService.get('publishing-queue.history.kebab.delete'),
-                    styleClass: 'p-menuitem-danger',
+                    styleClass: MENU_ITEM_DANGER_CLASS,
                     command: () => this.#confirmRemove(row)
                 }
             ];
@@ -230,7 +238,7 @@ export class DotPublishingQueueTableComponent {
         items.push({ separator: true });
         items.push({
             label: this.#dotMessageService.get('publishing-queue.history.kebab.delete'),
-            styleClass: 'p-menuitem-danger',
+            styleClass: MENU_ITEM_DANGER_CLASS,
             command: () => this.#confirmRemove(row)
         });
 

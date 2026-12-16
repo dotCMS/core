@@ -79,6 +79,7 @@
 
         <ng-template pTemplate="body" let-row>
             @if ($bundlesLoading()) {
+                <!-- `!`: PrimeNG's row hover background is set by a more specific theme selector. -->
                 <tr
                     data-testid="pq-bundles-skeleton"
                     class="h-17 cursor-default hover:bg-transparent!">
@@ -168,6 +169,7 @@
                                 (onClick)="$event.stopPropagation(); copyToClipboard(row.bundleId)"
                                 data-testid="pq-bundles-bundle-id-copy">
                                 <ng-template #icon>
+                                    <!-- `!`: the global .material-symbols-rounded rule sets font-size 24px outside Tailwind's layers. -->
                                     <span
                                         class="material-symbols-rounded text-base!"
                                         aria-hidden="true">
@@ -250,9 +252,7 @@
                                     [attr.data-automationid]="item.automationId">
                                     <span
                                         class="p-menu-item-label"
-                                        [class.text-red-500]="
-                                            item.styleClass === 'p-menuitem-danger'
-                                        ">
+                                        [class.text-red-500]="isDangerMenuItem(item)">
                                         {{ item.label }}
                                     </span>
                                 </a>
@@ -280,6 +280,7 @@
                                 [ariaLabel]="'publishing-queue.row.actions' | dm"
                                 data-testid="pq-bundles-kebab-btn">
                                 <ng-template #icon>
+                                    <!-- `!`: the global .material-symbols-rounded rule sets font-size 24px outside Tailwind's layers. -->
                                     <span
                                         class="material-symbols-rounded text-xl!"
                                         aria-hidden="true">
@@ -294,6 +295,7 @@
         </ng-template>
 
         <ng-template pTemplate="emptymessage">
+            <!-- `!`: PrimeNG's row hover background is set by a more specific theme selector. -->
             <tr class="h-full hover:bg-transparent!">
                 <td colspan="10" class="h-full border-none p-6 text-center">
                     <div
@@ -317,9 +319,7 @@
     <!-- Own item markup, so Delete can show in red: no theme class does it. -->
     <ng-template #item let-item>
         <a class="p-contextmenu-item-link" [attr.data-automationid]="item.automationId">
-            <span
-                class="p-contextmenu-item-label"
-                [class.text-red-500]="item.styleClass === 'p-menuitem-danger'">
+            <span class="p-contextmenu-item-label" [class.text-red-500]="isDangerMenuItem(item)">
                 {{ item.label }}
             </span>
         </a>

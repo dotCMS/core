@@ -2,33 +2,21 @@ import { createServiceFactory, mockProvider, SpectatorService } from '@openng/sp
 import { of, Subject } from 'rxjs';
 import { vi } from 'vitest';
 
+import { HttpErrorResponse } from '@angular/common/http';
+
 import {
     DotHttpErrorManagerService,
     DotLicenseService,
     DotPublishingEnvironmentsService
 } from '@dotcms/data-access';
-import {
-    DotEndpointStatus,
-    DotPublishingEndpoint,
-    DotPublishingEnvironmentsListing
-} from '@dotcms/dotcms-models';
+import { DotEndpointStatus, DotPublishingEnvironmentsListing } from '@dotcms/dotcms-models';
 
 import { DotPublishingEnvironmentsStore } from './dot-publishing-environments.store';
 
-/** A saved endpoint of the given protocol. */
-const endpoint = (
-    id: string,
-    protocol: DotPublishingEndpoint['protocol'] = 'http'
-): DotPublishingEndpoint => ({
-    id,
-    name: id.toUpperCase(),
-    protocol,
-    address: `${id}.example.com`,
-    port: '80',
-    enabled: true,
-    hasKey: true,
-    properties: null
-});
+import {
+    createEndpoint,
+    createEnvironmentsServiceMock
+} from '../testing/dot-publishing-environments.mocks';
 
 const LISTING: DotPublishingEnvironmentsListing = {
     canRequestToken: true,
@@ -38,14 +26,14 @@ const LISTING: DotPublishingEnvironmentsListing = {
             name: 'A',
             pushMode: 'PUSH_TO_ALL',
             whoCanSend: [],
-            endpoints: [endpoint('a1'), endpoint('a2'), endpoint('s3', 'awss3')]
+            endpoints: [createEndpoint('a1'), createEndpoint('a2'), createEndpoint('s3', 'awss3')]
         },
         {
             id: 'env-b',
             name: 'B',
             pushMode: 'PUSH_TO_ONE',
             whoCanSend: [],
-            endpoints: [endpoint('b1')]
+            endpoints: [createEndpoint('b1')]
         }
     ]
 };
@@ -68,12 +56,7 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
     /** One pending answer per environment, answered by each test. */
     let answers: Record<string, Subject<DotEndpointStatus[]>>;
 
-    const service = {
-        getEnvironments: vi.fn(),
-        getEndpointStatus: vi.fn(),
-        integrityStatus: vi.fn(),
-        checkIntegrity: vi.fn()
-    };
+    const service = createEnvironmentsServiceMock();
 
     const createService = createServiceFactory({
         service: DotPublishingEnvironmentsStore,
@@ -144,10 +127,16 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
         expect(store.endpointStatus('env-a', 's3')).toEqual({ kind: 'none' });
     });
 
-    it('shows — when the receiver gave no usable answer or the request failed', () => {
-        answers['env-a'].error(new Error('offline'));
+    it('reports a failed status request and shows its endpoints as not available', () => {
+        const error = new HttpErrorResponse({ status: 500 });
 
-        expect(store.endpointStatus('env-a', 'a1')).toEqual({ kind: 'none' });
+        answers['env-a'].error(error);
+
+        expect(spectator.inject(DotHttpErrorManagerService).handle).toHaveBeenCalledWith(error);
+        expect(store.endpointStatus('env-a', 'a1')).toEqual({ kind: 'notAvailable' });
+        expect(store.endpointStatus('env-a', 'a2')).toEqual({ kind: 'notAvailable' });
+        // A static endpoint has no receiver to ask: still a plain "—".
+        expect(store.endpointStatus('env-a', 's3')).toEqual({ kind: 'none' });
     });
 
     it('reports a receiver whose answer says nothing about the key as not available (FR-035b)', () => {

@@ -1,5 +1,7 @@
+import { patchState, signalState } from '@ngrx/signals';
+
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, inject, input, output, signal } from '@angular/core';
+import { Component, OnInit, inject, input, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { AutoCompleteCompleteEvent, AutoCompleteModule } from 'primeng/autocomplete';
@@ -11,8 +13,10 @@ import { RadioButtonModule } from 'primeng/radiobutton';
 import { take } from 'rxjs/operators';
 
 import { DotHttpErrorManagerService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
-import { DotEnvironmentValues, DotPushMode, DotWhoCanSend } from '@dotcms/dotcms-models';
+import { DotEnvironmentValues, DotPushMode } from '@dotcms/dotcms-models';
 import { DotFieldRequiredDirective, DotMessagePipe } from '@dotcms/ui';
+
+import { DotEnvironmentFormFields } from '../../dot-publishing-environments.models';
 
 /**
  * Adds or edits an environment: a required name unique among the dialog's environments, the push
@@ -46,20 +50,64 @@ export class DotEnvironmentFormComponent implements OnInit {
 
     protected readonly pushModes: DotPushMode[] = Object.values(DotPushMode);
 
-    protected readonly $name = signal('');
-    protected readonly $pushMode = signal<DotPushMode>(DotPushMode.PUSH_TO_ONE);
-    protected readonly $whoCanSend = signal<DotWhoCanSend[]>([]);
-    protected readonly $suggestions = signal<DotWhoCanSend[]>([]);
-    /** Message key of the name error, or `null`. */
-    protected readonly $error = signal<string | null>(null);
+    /** The form's fields and the state of its who-can-send search. */
+    protected readonly $state = signalState<DotEnvironmentFormFields>({
+        name: '',
+        pushMode: DotPushMode.PUSH_TO_ONE,
+        whoCanSend: [],
+        suggestions: [],
+        error: null
+    });
 
     ngOnInit(): void {
         const initial = this.$initial();
         if (initial) {
-            this.$name.set(initial.name);
-            this.$pushMode.set(initial.pushMode);
-            this.$whoCanSend.set(initial.whoCanSend);
+            patchState(this.$state, {
+                name: initial.name,
+                pushMode: initial.pushMode,
+                whoCanSend: initial.whoCanSend
+            });
         }
+    }
+
+    /**
+     * Whether a push mode is the one chosen, so its card shows as selected.
+     *
+     * @param mode the push mode of the card
+     * @returns `true` when it is chosen
+     */
+    protected isChosen(mode: DotPushMode): boolean {
+        return this.$state.pushMode() === mode;
+    }
+
+    /**
+     * Border and background of a push mode card: highlighted when chosen.
+     *
+     * @param mode the push mode of the card
+     * @returns the classes
+     */
+    protected modeCardClass(mode: DotPushMode): string {
+        return this.isChosen(mode)
+            ? 'border-primary-500 bg-primary-50'
+            : 'border-gray-200 hover:bg-gray-50';
+    }
+
+    /**
+     * Chooses a push mode.
+     *
+     * @param pushMode the push mode
+     */
+    protected setPushMode(pushMode: DotPushMode): void {
+        patchState(this.$state, { pushMode });
+    }
+
+    /**
+     * Sets who can send to the environment.
+     *
+     * @param whoCanSend the users and roles picked
+     */
+    protected setWhoCanSend(whoCanSend: DotEnvironmentFormFields['whoCanSend']): void {
+        patchState(this.$state, { whoCanSend });
     }
 
     /**
@@ -68,8 +116,7 @@ export class DotEnvironmentFormComponent implements OnInit {
      * @param event the `input` event of the name field
      */
     protected onNameInput(event: Event): void {
-        this.$name.set((event.target as HTMLInputElement).value);
-        this.$error.set(null);
+        patchState(this.$state, { name: (event.target as HTMLInputElement).value, error: null });
     }
 
     /**
@@ -82,10 +129,10 @@ export class DotEnvironmentFormComponent implements OnInit {
             .searchWhoCanSend(event.query)
             .pipe(take(1))
             .subscribe({
-                next: (found) => this.$suggestions.set(found),
+                next: (suggestions) => patchState(this.$state, { suggestions }),
                 // Offer nothing rather than the last search's results, and say why.
                 error: (error: HttpErrorResponse) => {
-                    this.$suggestions.set([]);
+                    patchState(this.$state, { suggestions: [] });
                     this.#httpErrorManager.handle(error);
                 }
             });
@@ -93,19 +140,23 @@ export class DotEnvironmentFormComponent implements OnInit {
 
     /** Checks the name and hands the values to the dialog. */
     save(): void {
-        const name = this.$name().trim();
+        const name = this.$state.name().trim();
         if (!name) {
-            this.$error.set('publishing-environments.form.name.required');
+            patchState(this.$state, { error: 'publishing-environments.form.name.required' });
 
             return;
         }
 
         if (this.$otherNames().some((other) => other.toLowerCase() === name.toLowerCase())) {
-            this.$error.set('publishing-environments.form.name.duplicate');
+            patchState(this.$state, { error: 'publishing-environments.form.name.duplicate' });
 
             return;
         }
 
-        this.$saved.emit({ name, pushMode: this.$pushMode(), whoCanSend: this.$whoCanSend() });
+        this.$saved.emit({
+            name,
+            pushMode: this.$state.pushMode(),
+            whoCanSend: this.$state.whoCanSend()
+        });
     }
 }

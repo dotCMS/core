@@ -10,6 +10,7 @@ import {
     DotEndpointStatus,
     DotEndpointValues,
     DotEnvironmentValues,
+    DotIntegrityActionResult,
     DotIntegrityConflicts,
     DotIntegrityFixSide,
     DotIntegrityProcessStatus,
@@ -17,6 +18,7 @@ import {
     DotPublishingEnvironmentsListing,
     DotRemoteTokenRequest,
     DotRole,
+    DotSavedEntityId,
     DotWhoCanSend,
     DotWhoCanSendType
 } from '@dotcms/dotcms-models';
@@ -33,14 +35,7 @@ const SECONDS_PER_DAY = 24 * 60 * 60;
 const INTEGRITY_URL = '/api/integrity';
 
 /** The kinds of conflict an integrity check reports, as the results name them. */
-const INTEGRITY_TYPES: DotIntegrityType[] = [
-    'structures',
-    'hosts',
-    'folders',
-    'htmlpages',
-    'fileassets',
-    'cms_roles'
-];
+const INTEGRITY_TYPES: DotIntegrityType[] = Object.values(DotIntegrityType);
 
 /**
  * Server calls for the Publishing Environments dialog of the Publishing Queue: the management
@@ -84,9 +79,9 @@ export class DotPublishingEnvironmentsService {
      * @param values name, push mode and who can send
      * @returns the new environment's id
      */
-    createEnvironment(values: DotEnvironmentValues): Observable<{ id: string }> {
+    createEnvironment(values: DotEnvironmentValues): Observable<DotSavedEntityId> {
         return this.#http
-            .post<DotCMSResponse<{ id: string }>>(ENVIRONMENTS_URL, toEnvironmentBody(values))
+            .post<DotCMSResponse<DotSavedEntityId>>(ENVIRONMENTS_URL, toEnvironmentBody(values))
             .pipe(map((response) => ({ id: response.entity.id })));
     }
 
@@ -97,10 +92,10 @@ export class DotPublishingEnvironmentsService {
      * @param values name, push mode and who can send
      * @returns the environment's id
      */
-    updateEnvironment(id: string, values: DotEnvironmentValues): Observable<{ id: string }> {
+    updateEnvironment(id: string, values: DotEnvironmentValues): Observable<DotSavedEntityId> {
         return this.#http
             .put<
-                DotCMSResponse<{ id: string }>
+                DotCMSResponse<DotSavedEntityId>
             >(`${ENVIRONMENTS_URL}/${encodeURIComponent(id)}`, toEnvironmentBody(values))
             .pipe(map(() => ({ id })));
     }
@@ -124,10 +119,10 @@ export class DotPublishingEnvironmentsService {
      * @param values        the endpoint's values
      * @returns the new endpoint's id
      */
-    createEndpoint(environmentId: string, values: DotEndpointValues): Observable<{ id: string }> {
+    createEndpoint(environmentId: string, values: DotEndpointValues): Observable<DotSavedEntityId> {
         return this.#http
             .post<
-                DotCMSResponse<{ id: string }>
+                DotCMSResponse<DotSavedEntityId>
             >(ENDPOINTS_URL, toEndpointBody(environmentId, values))
             .pipe(map((response) => ({ id: response.entity.id })));
     }
@@ -144,10 +139,10 @@ export class DotPublishingEnvironmentsService {
         id: string,
         environmentId: string,
         values: DotEndpointValues
-    ): Observable<{ id: string }> {
+    ): Observable<DotSavedEntityId> {
         return this.#http
             .put<
-                DotCMSResponse<{ id: string }>
+                DotCMSResponse<DotSavedEntityId>
             >(`${ENDPOINTS_URL}/${encodeURIComponent(id)}`, toEndpointBody(environmentId, values))
             .pipe(map(() => ({ id })));
     }
@@ -238,8 +233,8 @@ export class DotPublishingEnvironmentsService {
      * @param endpointId the endpoint
      * @returns whether it started, and the server's message
      */
-    checkIntegrity(endpointId: string): Observable<{ success: boolean; message: string }> {
-        return this.#http.get<{ success: boolean; message: string }>(
+    checkIntegrity(endpointId: string): Observable<DotIntegrityActionResult> {
+        return this.#http.get<DotIntegrityActionResult>(
             `${INTEGRITY_URL}/checkintegrity/endpoint/${encodeURIComponent(endpointId)}`
         );
     }
@@ -304,8 +299,8 @@ export class DotPublishingEnvironmentsService {
         endpointId: string,
         type: DotIntegrityType,
         side: DotIntegrityFixSide
-    ): Observable<{ success: boolean; message: string }> {
-        return this.#http.get<{ success: boolean; message: string }>(
+    ): Observable<DotIntegrityActionResult> {
+        return this.#http.get<DotIntegrityActionResult>(
             `${INTEGRITY_URL}/fixconflicts/endPoint/${encodeURIComponent(endpointId)}/type/${type}/whereToFix/${side}`
         );
     }
@@ -320,8 +315,8 @@ export class DotPublishingEnvironmentsService {
     discardConflicts(
         endpointId: string,
         type: DotIntegrityType
-    ): Observable<{ success: boolean; message: string }> {
-        return this.#http.get<{ success: boolean; message: string }>(
+    ): Observable<DotIntegrityActionResult> {
+        return this.#http.get<DotIntegrityActionResult>(
             `${INTEGRITY_URL}/discardconflicts/endPoint/${encodeURIComponent(endpointId)}/type/${type}`
         );
     }

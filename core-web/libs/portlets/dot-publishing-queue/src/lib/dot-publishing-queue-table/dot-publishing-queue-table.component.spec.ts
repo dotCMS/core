@@ -27,6 +27,7 @@ import { DotDownloadBundleDialogService } from '@services/dot-download-bundle-di
 
 import { DotPublishingQueueTableComponent } from './dot-publishing-queue-table.component';
 
+import { DotPublishingStatusChipComponent } from '../components/dot-publishing-status-chip/dot-publishing-status-chip.component';
 import { NEW_BUNDLE_STATUS } from '../dot-publishing-queue.constants';
 import { PublishingQueueRow } from '../dot-publishing-queue.models';
 import { DotPublishingQueueStore } from '../store/dot-publishing-queue.store';
@@ -487,18 +488,20 @@ describe('DotPublishingQueueTableComponent', () => {
             });
 
             it('reports Page 1, not Page 0', () => {
-                expect(spectator.query('.p-paginator-current')).toHaveText('Page 1');
+                expect(spectator.query(byTestId('pq-paginator-current'))).toHaveText('Page 1');
             });
 
             it('leaves Rows per page usable and no further page to move to', () => {
-                expect(spectator.query('.p-paginator p-select')).not.toHaveClass('p-disabled');
-                expect(spectator.query('.p-paginator-next')).toBeDisabled();
+                expect(spectator.query(byTestId('pq-paginator-rows'))).not.toHaveClass(
+                    'p-disabled'
+                );
+                expect(spectator.query(byTestId('pq-paginator-next'))).toBeDisabled();
             });
         });
     });
 
     it('renders a dot-publishing-status-chip per row', () => {
-        const chips = spectator.queryAll('dot-publishing-status-chip');
+        const chips = spectator.queryAll(DotPublishingStatusChipComponent);
         expect(chips.length).toBe(2);
     });
 

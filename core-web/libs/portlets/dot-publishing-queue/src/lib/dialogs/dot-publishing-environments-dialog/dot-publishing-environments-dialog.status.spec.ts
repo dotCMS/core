@@ -7,7 +7,7 @@ import {
 import { of } from 'rxjs';
 import { vi } from 'vitest';
 
-import { computed, signal } from '@angular/core';
+import { signal } from '@angular/core';
 
 import { DynamicDialogRef } from 'primeng/dynamicdialog';
 import { Tag } from 'primeng/tag';
@@ -21,13 +21,13 @@ import {
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotPublishingEnvironmentsDialogComponent } from './dot-publishing-environments-dialog.component';
-import { DotEnvironmentsDialogStatus } from './dot-publishing-environments.constants';
 import {
     DotEndpointStatusDisplay,
     DotWorkingEndpoint,
     DotWorkingEnvironment
 } from './dot-publishing-environments.models';
 import { DotPublishingEnvironmentsStore } from './store/dot-publishing-environments.store';
+import { createEnvironmentsStoreStub } from './testing/dot-publishing-environments.mocks';
 
 const MESSAGES = {
     'publishing-environments.status.checking': 'Checking…',
@@ -66,33 +66,11 @@ describe('DotPublishingEnvironmentsDialogComponent — endpoint status (US7)', (
     const environments = signal<DotWorkingEnvironment[]>([ENV]);
     const selectedId = signal<string | null>('env-a');
     const display = signal<DotEndpointStatusDisplay>({ kind: 'none' });
-    const storeStub = {
-        status: signal<DotEnvironmentsDialogStatus>(DotEnvironmentsDialogStatus.LOADED),
-        errorMessage: signal<string | null>(null),
+    const storeStub = createEnvironmentsStoreStub({
         environments,
         selectedId,
-        canRequestToken: signal(true),
-        platform: signal(false),
-        saving: signal(false),
-        saveResult: signal(null),
-        failures: signal({}),
-        failedRemovals: signal([]),
-        hasPendingChanges: signal(false),
-        pendingStates: signal({}),
-        pendingChanges: computed(() => []),
-        selectedEnvironment: computed(
-            () => environments().find((env) => env.id === selectedId()) ?? null
-        ),
-        banner: signal(null),
-        integrity: signal({}),
-        conflicts: signal(null),
-        conflictMessage: signal(null),
-        canCheckIntegrity: vi.fn(() => false),
-        canDeletePushHistory: vi.fn(() => false),
-        endpointStatus: vi.fn(() => display()),
-        load: vi.fn(),
-        select: vi.fn()
-    };
+        endpointStatus: vi.fn(() => display())
+    });
 
     const createComponent = createComponentFactory({
         component: DotPublishingEnvironmentsDialogComponent,

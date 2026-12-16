@@ -28,6 +28,7 @@
             <div
                 class="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center"
                 data-testid="pe-unlicensed">
+                <!-- `!`: the global .material-symbols-rounded rule sets font-size 24px outside Tailwind's layers. -->
                 <span class="material-symbols-rounded text-4xl!" aria-hidden="true">lock</span>
                 <p class="m-0">{{ 'publishing-environments.unlicensed' | dm }}</p>
             </div>
@@ -36,6 +37,7 @@
             <div
                 class="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center"
                 data-testid="pe-load-error">
+                <!-- `!`: the global .material-symbols-rounded rule sets font-size 24px outside Tailwind's layers. -->
                 <span class="material-symbols-rounded text-4xl!" aria-hidden="true">error</span>
                 <p class="m-0">{{ store.errorMessage() }}</p>
             </div>
@@ -45,6 +47,7 @@
                 <div
                     class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
                     data-testid="pe-env-empty">
+                    <!-- `!`: the global .material-symbols-rounded rule sets font-size 24px outside Tailwind's layers. -->
                     <span class="material-symbols-rounded text-4xl!" aria-hidden="true">dns</span>
                     <h4 class="m-0 text-base font-semibold">
                         {{ 'publishing-environments.empty.title' | dm }}
@@ -54,7 +57,7 @@
                     </p>
                     <p-button
                         [label]="'publishing-environments.add-environment' | dm"
-                        (onClick)="openEnvironmentForm({ mode: 'create' }, $event.target)"
+                        (onClick)="openEnvironmentForm({ mode: FormMode.CREATE }, $event.target)"
                         [pt]="{ root: { 'data-testid': 'pe-env-empty-add-btn' } }" />
                 </div>
             } @else {
@@ -68,7 +71,9 @@
                             [label]="'publishing-environments.new' | dm"
                             [outlined]="true"
                             size="small"
-                            (onClick)="openEnvironmentForm({ mode: 'create' }, $event.target)"
+                            (onClick)="
+                                openEnvironmentForm({ mode: FormMode.CREATE }, $event.target)
+                            "
                             [pt]="{ root: { 'data-testid': 'pe-env-new-btn' } }" />
                     </div>
                     <ul
@@ -80,12 +85,8 @@
                                 <button
                                     type="button"
                                     class="flex w-full cursor-pointer flex-col items-start gap-1 rounded-md border px-3 py-2.5 text-left transition-colors"
-                                    [class]="
-                                        environment.id === store.selectedId()
-                                            ? 'border-primary-500 bg-primary-50'
-                                            : 'border-gray-200 hover:bg-gray-50'
-                                    "
-                                    [attr.aria-current]="environment.id === store.selectedId()"
+                                    [class]="environmentItemClass(environment)"
+                                    [attr.aria-current]="isSelected(environment)"
                                     (click)="store.select(environment.id)"
                                     (contextmenu)="openEnvironmentContextMenu($event, environment)"
                                     data-testid="pe-env-item">
@@ -205,7 +206,7 @@
                                 [model]="$environmentMenuItems()"
                                 [popup]="true"
                                 appendTo="body"
-                                (onHide)="onMenuHide('environment')"
+                                (onHide)="onMenuHide(OpenMenu.ENVIRONMENT)"
                                 data-testid="pe-env-menu">
                                 <!-- Own item markup, so Delete can show in red: no theme class does it. -->
                                 <ng-template #item let-item>
@@ -214,9 +215,7 @@
                                         [attr.data-automationid]="item.automationId">
                                         <span
                                             class="p-menu-item-label"
-                                            [class.text-red-500]="
-                                                item.styleClass === 'p-menuitem-danger'
-                                            ">
+                                            [class.text-red-500]="isDangerMenuItem(item)">
                                             {{ item.label }}
                                         </span>
                                     </a>
@@ -498,7 +497,7 @@
                                 [model]="$endpointMenuItems()"
                                 [popup]="true"
                                 appendTo="body"
-                                (onHide)="onMenuHide('endpoint')"
+                                (onHide)="onMenuHide(OpenMenu.ENDPOINT)"
                                 data-testid="pe-endpoint-menu">
                                 <!-- Own item markup, so Delete can show in red: no theme class does it. -->
                                 <ng-template #item let-item>
@@ -507,9 +506,7 @@
                                         [attr.data-automationid]="item.automationId">
                                         <span
                                             class="p-menu-item-label"
-                                            [class.text-red-500]="
-                                                item.styleClass === 'p-menuitem-danger'
-                                            ">
+                                            [class.text-red-500]="isDangerMenuItem(item)">
                                             {{ item.label }}
                                         </span>
                                     </a>
@@ -560,7 +557,7 @@
         [pt]="{ root: { 'data-testid': 'pe-cancel-btn' } }" />
     <p-button
         [label]="'publishing-environments.save' | dm"
-        [disabled]="!store.hasPendingChanges() || store.saving()"
+        [disabled]="!$canSave()"
         [loading]="store.saving()"
         (onClick)="store.save()"
         [pt]="{ root: { 'data-testid': 'pe-save-btn' } }" />
@@ -572,7 +569,7 @@
     back to what opened it (FR-026). Its header X closes it as Cancel does. Its mask covers only
     the dialog below, so it takes that dialog's rounded corners.
 -->
-@if ($environmentForm(); as form) {
+@if ($environmentForm()) {
     <p-dialog
         [pt]="{
             root: { 'data-testid': 'pe-env-form-dialog' },
@@ -586,12 +583,7 @@
         [closeOnEscape]="false"
         [dismissableMask]="false"
         [closeAriaLabel]="'publishing-environments.close' | dm"
-        [header]="
-            (form.mode === 'edit'
-                ? 'publishing-environments.form.edit-title'
-                : 'publishing-environments.form.add-title'
-            ) | dm
-        "
+        [header]="$environmentFormTitle() | dm"
         [style]="{ width: '700px', maxWidth: '95vw' }"
         (visibleChange)="$event || cancelEnvironmentForm()">
         <dot-environment-form
@@ -601,7 +593,7 @@
             (cancelled)="cancelEnvironmentForm()" />
     </p-dialog>
 }
-@if ($endpointForm(); as form) {
+@if ($endpointForm()) {
     <p-dialog
         [pt]="{
             root: { 'data-testid': 'pe-endpoint-form-dialog' },
@@ -621,12 +613,7 @@
         <ng-template #header>
             <div class="flex flex-col gap-1">
                 <span class="p-dialog-title">
-                    {{
-                        (form.mode === 'edit'
-                            ? 'publishing-environments.endpoint-form.edit-title'
-                            : 'publishing-environments.endpoint-form.add-title'
-                        ) | dm
-                    }}
+                    {{ $endpointFormTitle() | dm }}
                 </span>
                 <span class="text-sm text-gray-600" data-testid="pe-endpoint-form-environment">
                     {{
@@ -699,12 +686,12 @@
                         <p-button
                             [label]="'publishing-environments.integrity.fix-local' | dm"
                             [outlined]="true"
-                            (onClick)="store.fixConflicts(entry.type, 'local')"
+                            (onClick)="store.fixConflicts(entry.type, FixSide.LOCAL)"
                             [pt]="{ root: { 'data-testid': 'pe-integrity-fix-local' } }" />
                         <p-button
                             [label]="'publishing-environments.integrity.fix-remote' | dm"
                             [outlined]="true"
-                            (onClick)="store.fixConflicts(entry.type, 'remote')"
+                            (onClick)="store.fixConflicts(entry.type, FixSide.REMOTE)"
                             [pt]="{ root: { 'data-testid': 'pe-integrity-fix-remote' } }" />
                     </div>
                 </section>
@@ -782,14 +769,12 @@
     #environmentContextMenu
     [model]="$contextMenuItems()"
     appendTo="body"
-    (onHide)="onMenuHide('context')"
+    (onHide)="onMenuHide(OpenMenu.CONTEXT)"
     data-testid="pe-env-context-menu">
     <!-- Own item markup, so Delete can show in red: no theme class does it. -->
     <ng-template #item let-item>
         <a class="p-contextmenu-item-link" [attr.data-automationid]="item.automationId">
-            <span
-                class="p-contextmenu-item-label"
-                [class.text-red-500]="item.styleClass === 'p-menuitem-danger'">
+            <span class="p-contextmenu-item-label" [class.text-red-500]="isDangerMenuItem(item)">
                 {{ item.label }}
             </span>
         </a>

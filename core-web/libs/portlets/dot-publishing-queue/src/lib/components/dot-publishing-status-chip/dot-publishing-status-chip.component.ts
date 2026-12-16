@@ -64,7 +64,7 @@ export function publishingStatusBucket(status: PublishAuditStatus): StatusBucket
 export class DotPublishingStatusChipComponent {
     readonly $status = input<PublishingRowStatus | null>(null, { alias: 'status' });
 
-    /** "New" uses a primary tint (no PrimeNG severity has it), set in the template. */
+    /** Whether the row is an unsent bundle. */
     readonly $isNew = computed(() => this.$status() === NEW_BUNDLE_STATUS);
 
     readonly $bucket = computed<StatusBucket | null>(() => {
@@ -76,4 +76,9 @@ export class DotPublishingStatusChipComponent {
      * stay short for the new design without affecting the legacy JSPs that
      * still read `publisher_status_*`. */
     readonly $labelKey = computed<string>(() => `publishing-queue.status.${this.$status()}`);
+
+    /** The tag's severity: "New" is informational, any other status takes its bucket's. */
+    readonly $severity = computed<StatusBucket | null>(() =>
+        this.$isNew() ? 'info' : this.$bucket()
+    );
 }

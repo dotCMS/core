@@ -33,9 +33,14 @@ import { isDotCMSReceiver } from '../../../util/endpoint-protocol.util';
 import { serverMessage } from '../../../util/server-message.util';
 import {
     DotBannerKind,
+    DotChangeAction,
+    DotChangeFailureReason,
+    DotChangeKind,
+    DotConflictMessageKind,
     DotEndpointStatusKind,
     DotEnvironmentsDialogStatus,
-    DotIntegrityStateValue
+    DotIntegrityStateValue,
+    DotPendingState
 } from '../dot-publishing-environments.constants';
 import {
     DotChangeFailure,
@@ -45,7 +50,6 @@ import {
     DotIntegrityState,
     DotEnvironmentValues,
     DotPendingChange,
-    DotPendingState,
     DotPublishingEnvironmentsState,
     DotWorkingEndpoint,
     DotWorkingEnvironment,
@@ -91,20 +95,20 @@ function requestMessage(error: unknown): string {
 }
 
 /** How a change shows on its row, by what Save will do with it. */
-const PENDING_STATE: Record<DotPendingChange['action'], DotPendingState> = {
-    create: 'created',
-    update: 'updated',
-    delete: 'deleted'
+const PENDING_STATE: Record<DotChangeAction, DotPendingState> = {
+    [DotChangeAction.CREATE]: DotPendingState.CREATED,
+    [DotChangeAction.UPDATE]: DotPendingState.UPDATED,
+    [DotChangeAction.DELETE]: DotPendingState.DELETED
 };
 
 /** Order Save sends changes in, so a name freed in the same Save can be reused (FR-027). */
 const SEND_ORDER: ReadonlyArray<Pick<DotPendingChange, 'kind' | 'action'>> = [
-    { kind: 'endpoint', action: 'delete' },
-    { kind: 'environment', action: 'delete' },
-    { kind: 'environment', action: 'update' },
-    { kind: 'endpoint', action: 'update' },
-    { kind: 'environment', action: 'create' },
-    { kind: 'endpoint', action: 'create' }
+    { kind: DotChangeKind.ENDPOINT, action: DotChangeAction.DELETE },
+    { kind: DotChangeKind.ENVIRONMENT, action: DotChangeAction.DELETE },
+    { kind: DotChangeKind.ENVIRONMENT, action: DotChangeAction.UPDATE },
+    { kind: DotChangeKind.ENDPOINT, action: DotChangeAction.UPDATE },
+    { kind: DotChangeKind.ENVIRONMENT, action: DotChangeAction.CREATE },
+    { kind: DotChangeKind.ENDPOINT, action: DotChangeAction.CREATE }
 ];
 
 /**
@@ -196,28 +200,42 @@ function netEffect(
 
     saved
         .filter((env) => !workingIds.has(env.id))
-        .forEach((env) => changes.push({ kind: 'environment', action: 'delete', id: env.id }));
+        .forEach((env) =>
+            changes.push({
+                kind: DotChangeKind.ENVIRONMENT,
+                action: DotChangeAction.DELETE,
+                id: env.id
+            })
+        );
 
     for (const env of working) {
         const savedEnv = savedById.get(env.id);
         if (!savedEnv) {
-            changes.push({ kind: 'environment', action: 'create', id: env.id });
+            changes.push({
+                kind: DotChangeKind.ENVIRONMENT,
+                action: DotChangeAction.CREATE,
+                id: env.id
+            });
         } else if (environmentChanged(env, savedEnv)) {
-            changes.push({ kind: 'environment', action: 'update', id: env.id });
+            changes.push({
+                kind: DotChangeKind.ENVIRONMENT,
+                action: DotChangeAction.UPDATE,
+                id: env.id
+            });
         }
 
         const savedEndpoints = new Map((savedEnv?.endpoints ?? []).map((ep) => [ep.id, ep]));
         for (const endpoint of env.endpoints) {
             const savedEndpoint = savedEndpoints.get(endpoint.id);
-            const base = { kind: 'endpoint' as const, id: endpoint.id, environmentId: env.id };
+            const base = { kind: DotChangeKind.ENDPOINT, id: endpoint.id, environmentId: env.id };
             if (!savedEndpoint) {
                 if (!endpoint.deleted) {
-                    changes.push({ ...base, action: 'create' });
+                    changes.push({ ...base, action: DotChangeAction.CREATE });
                 }
             } else if (endpoint.deleted) {
-                changes.push({ ...base, action: 'delete' });
+                changes.push({ ...base, action: DotChangeAction.DELETE });
             } else if (endpointChanged(endpoint, savedEndpoint)) {
-                changes.push({ ...base, action: 'update' });
+                changes.push({ ...base, action: DotChangeAction.UPDATE });
             }
         }
     }
@@ -240,10 +258,10 @@ function netEffect(
  */
 function failureOf(error: unknown): DotChangeFailure {
     if (error instanceof HttpErrorResponse && error.status === 0) {
-        return { reason: 'unknown' };
+        return { reason: DotChangeFailureReason.UNKNOWN };
     }
 
-    return { reason: 'error', message: serverMessage(error) };
+    return { reason: DotChangeFailureReason.ERROR, message: serverMessage(error) };
 }
 
 /** An endpoint as it is once saved: the typed token is stored, so it is no longer pending. */
@@ -255,50 +273,49 @@ const stored = (endpoint: DotWorkingEndpoint, id: string): DotWorkingEndpoint =>
     deleted: false
 });
 
+/** What a Save managed to send, to fold into the saved state and the working copy. */
+interface DotSaveOutcomes {
+    /** What the server had before the Save. */
+    saved: DotWorkingEnvironment[];
+    /** The working copy as it is now, edits typed while the Save ran included. */
+    working: DotWorkingEnvironment[];
+    /** How each change went, with the values its request carried. */
+    outcomes: DotChangeOutcome[];
+    /** The server id of each environment and endpoint the Save created, by the dialog's id. */
+    ids: Map<string, string>;
+}
+
 /**
  * Folds the changes Save managed to send into the saved state and the working copy (FR-027): what
  * was created takes the server's id in both, what was deleted leaves both, what was updated is
- * copied to the saved state. Failed changes are left alone, so they stay pending.
+ * copied to the saved state. The saved state takes the values each request carried, not the
+ * working copy's, so an edit typed while the Save ran stays pending (SC-003). Failed changes are
+ * left alone, so they stay pending.
  *
- * @param saved    what the server had before the Save
- * @param working  the working copy
- * @param outcomes how each change went
- * @param ids      the server id of each environment and endpoint the Save created
  * @returns the new saved state and working copy
  */
-function applyOutcomes(
-    saved: DotWorkingEnvironment[],
-    working: DotWorkingEnvironment[],
-    outcomes: DotChangeOutcome[],
-    ids: Map<string, string>
-): { saved: DotWorkingEnvironment[]; working: DotWorkingEnvironment[] } {
+function applyOutcomes({ saved, working, outcomes, ids }: DotSaveOutcomes): {
+    saved: DotWorkingEnvironment[];
+    working: DotWorkingEnvironment[];
+} {
     let nextSaved = structuredClone(saved);
     let nextWorking = structuredClone(working);
     const real = (id: string) => ids.get(id) ?? id;
 
-    for (const { change, failure } of outcomes) {
+    for (const { change, failure, sent } of outcomes) {
         if (failure) {
             continue;
         }
 
-        if (change.kind === 'environment') {
-            const env = nextWorking.find((e) => e.id === change.id);
-            if (change.action === 'delete') {
+        if (change.kind === DotChangeKind.ENVIRONMENT) {
+            const values = sent as DotEnvironmentValues;
+            if (change.action === DotChangeAction.DELETE) {
                 nextSaved = nextSaved.filter((e) => e.id !== change.id);
-            } else if (change.action === 'update' && env) {
-                nextSaved = nextSaved.map((e) =>
-                    e.id === change.id
-                        ? {
-                              ...e,
-                              name: env.name,
-                              pushMode: env.pushMode,
-                              whoCanSend: env.whoCanSend
-                          }
-                        : e
-                );
-            } else if (env) {
+            } else if (change.action === DotChangeAction.UPDATE) {
+                nextSaved = nextSaved.map((e) => (e.id === change.id ? { ...e, ...values } : e));
+            } else {
                 const id = real(change.id);
-                nextSaved = [...nextSaved, { ...env, id, endpoints: [] }];
+                nextSaved = [...nextSaved, { id, ...values, endpoints: [] }];
                 nextWorking = nextWorking.map((e) => (e.id === change.id ? { ...e, id } : e));
             }
 
@@ -306,35 +323,61 @@ function applyOutcomes(
         }
 
         const environmentId = real(change.environmentId ?? '');
-        const workingEnv = nextWorking.find((e) => e.id === environmentId);
-        const endpoint = workingEnv?.endpoints.find((ep) => ep.id === change.id);
         const inEnvironment = (
             list: DotWorkingEnvironment[],
             update: (env: DotWorkingEnvironment) => DotWorkingEnvironment
         ) => list.map((e) => (e.id === environmentId ? update(e) : e));
 
-        if (change.action === 'delete') {
+        if (change.action === DotChangeAction.DELETE) {
             const drop = (env: DotWorkingEnvironment) => ({
                 ...env,
                 endpoints: env.endpoints.filter((ep) => ep.id !== change.id)
             });
             nextSaved = inEnvironment(nextSaved, drop);
             nextWorking = inEnvironment(nextWorking, drop);
-        } else if (endpoint) {
-            const id = real(change.id);
-            const settledEndpoint = stored(endpoint, id);
-            nextSaved = inEnvironment(nextSaved, (env) => ({
-                ...env,
-                endpoints:
-                    change.action === 'update'
-                        ? env.endpoints.map((ep) => (ep.id === id ? settledEndpoint : ep))
-                        : [...env.endpoints, settledEndpoint]
-            }));
-            nextWorking = inEnvironment(nextWorking, (env) => ({
-                ...env,
-                endpoints: env.endpoints.map((ep) => (ep.id === change.id ? settledEndpoint : ep))
-            }));
+
+            continue;
         }
+
+        const values = sent as DotEndpointValues;
+        const id = real(change.id);
+        const before = nextSaved
+            .find((e) => e.id === environmentId)
+            ?.endpoints.find((ep) => ep.id === id);
+        const settled = stored(
+            { id, hasKey: before?.hasKey ?? false, deleted: false, ...values },
+            id
+        );
+        nextSaved = inEnvironment(nextSaved, (env) => ({
+            ...env,
+            endpoints:
+                change.action === DotChangeAction.UPDATE
+                    ? env.endpoints.map((ep) => (ep.id === id ? settled : ep))
+                    : [...env.endpoints, settled]
+        }));
+        nextWorking = inEnvironment(nextWorking, (env) => {
+            const current = env.endpoints.find((ep) => ep.id === change.id);
+            if (!current) {
+                // Removed from the dialog while it was being created: now a saved endpoint to
+                // delete on the next Save.
+                return { ...env, endpoints: [...env.endpoints, { ...settled, deleted: true }] };
+            }
+
+            return {
+                ...env,
+                endpoints: env.endpoints.map((ep) =>
+                    ep.id === change.id
+                        ? {
+                              ...ep,
+                              id,
+                              hasKey: settled.hasKey,
+                              // A token typed again while the Save ran is still pending.
+                              token: ep.token === values.token ? null : ep.token
+                          }
+                        : ep
+                )
+            };
+        });
     }
 
     return { saved: nextSaved, working: nextWorking };
@@ -481,48 +524,46 @@ export const DotPublishingEnvironmentsStore = signalStore(
          *
          * @param change the change
          * @param ids    server ids of what this Save created so far, by the dialog's id
-         * @returns the call, answering the id of what it created or changed
+         * @returns the call, answering the id of what it created or changed and the values it sent
          */
-        function send(change: DotPendingChange, ids: Map<string, string>): Observable<string> {
+        function send(
+            change: DotPendingChange,
+            ids: Map<string, string>
+        ): Observable<{ id: string; sent?: DotEnvironmentValues | DotEndpointValues }> {
             const environmentId = change.environmentId
                 ? (ids.get(change.environmentId) ?? change.environmentId)
                 : '';
 
-            if (change.kind === 'environment') {
+            if (change.kind === DotChangeKind.ENVIRONMENT) {
                 const env = store.environments().find((e) => e.id === change.id);
-                switch (change.action) {
-                    case 'delete':
-                        return service.deleteEnvironment(change.id).pipe(map(() => change.id));
-                    case 'update':
-                        return service
-                            .updateEnvironment(
-                                change.id,
-                                environmentValues(env as DotWorkingEnvironment)
-                            )
-                            .pipe(map(() => change.id));
-                    default:
-                        return service
-                            .createEnvironment(environmentValues(env as DotWorkingEnvironment))
-                            .pipe(map(({ id }) => id));
+                if (change.action === DotChangeAction.DELETE) {
+                    return service
+                        .deleteEnvironment(change.id)
+                        .pipe(map(() => ({ id: change.id })));
                 }
+                const sent = environmentValues(env as DotWorkingEnvironment);
+
+                return change.action === DotChangeAction.UPDATE
+                    ? service
+                          .updateEnvironment(change.id, sent)
+                          .pipe(map(() => ({ id: change.id, sent })))
+                    : service.createEnvironment(sent).pipe(map(({ id }) => ({ id, sent })));
             }
 
+            if (change.action === DotChangeAction.DELETE) {
+                return service.deleteEndpoint(change.id).pipe(map(() => ({ id: change.id })));
+            }
             const endpoint = store
                 .environments()
                 .find((e) => e.id === change.environmentId)
                 ?.endpoints.find((ep) => ep.id === change.id) as DotWorkingEndpoint;
-            switch (change.action) {
-                case 'delete':
-                    return service.deleteEndpoint(change.id).pipe(map(() => change.id));
-                case 'update':
-                    return service
-                        .updateEndpoint(change.id, environmentId, endpointValues(endpoint))
-                        .pipe(map(() => change.id));
-                default:
-                    return service
-                        .createEndpoint(environmentId, endpointValues(endpoint))
-                        .pipe(map(({ id }) => id));
-            }
+            const sent = endpointValues(endpoint);
+
+            return change.action === DotChangeAction.UPDATE
+                ? service
+                      .updateEndpoint(change.id, environmentId, sent)
+                      .pipe(map(() => ({ id: change.id, sent })))
+                : service.createEndpoint(environmentId, sent).pipe(map(({ id }) => ({ id, sent })));
         }
 
         /**
@@ -596,7 +637,7 @@ export const DotPublishingEnvironmentsStore = signalStore(
                             });
                         } else if (status === DotIntegrityProcessStatus.FINISHED) {
                             setIntegrity(endpointId, DotIntegrityStateValue.CONFLICTS);
-                            showConflicts(endpointId);
+                            showConflicts(environmentId, endpointId);
                         } else if (status === DotIntegrityProcessStatus.ERROR) {
                             setIntegrity(endpointId, null);
                             patchState(store, {
@@ -608,7 +649,16 @@ export const DotPublishingEnvironmentsStore = signalStore(
                                 }
                             });
                         } else {
+                            // Gone: the server restarted or the check expired.
                             setIntegrity(endpointId, null);
+                            patchState(store, {
+                                banner: {
+                                    kind: DotBannerKind.CHECK_FAILED,
+                                    environmentId,
+                                    endpointName: name,
+                                    message
+                                }
+                            });
                         }
                     },
                     error: (error: unknown) => {
@@ -627,8 +677,11 @@ export const DotPublishingEnvironmentsStore = signalStore(
             polls.set(endpointId, poll);
         }
 
-        /** Loads the conflicts of a finished check into the Integrity results dialog. */
-        function showConflicts(endpointId: string): void {
+        /**
+         * Loads the conflicts of a finished check into the Integrity results dialog. When they
+         * cannot be loaded the results dialog has nothing to open with, so the banner reports it.
+         */
+        function showConflicts(environmentId: string, endpointId: string): void {
             service
                 .integrityResult(endpointId)
                 .pipe(take(1))
@@ -639,10 +692,17 @@ export const DotPublishingEnvironmentsStore = signalStore(
                             conflictMessage: null,
                             banner: null
                         }),
-                    error: (error: unknown) =>
+                    error: (error: unknown) => {
+                        setIntegrity(endpointId, null);
                         patchState(store, {
-                            conflictMessage: { kind: 'error', message: requestMessage(error) }
-                        })
+                            banner: {
+                                kind: DotBannerKind.CHECK_FAILED,
+                                environmentId,
+                                endpointName: endpointName(environmentId, endpointId),
+                                message: requestMessage(error)
+                            }
+                        });
+                    }
                 });
         }
 
@@ -677,11 +737,38 @@ export const DotPublishingEnvironmentsStore = signalStore(
                             }
                         });
                     },
-                    // The column shows "—" for endpoints without a status.
-                    error: () => {
-                        if (store.statusFor() === environmentId) {
-                            patchState(store, { statusFor: null });
+                    // Reported, and its receivers shown as not available rather than as "—".
+                    error: (error: HttpErrorResponse) => {
+                        httpErrorManager.handle(error);
+                        if (store.selectedId() !== environmentId) {
+                            if (store.statusFor() === environmentId) {
+                                patchState(store, { statusFor: null });
+                            }
+
+                            return;
                         }
+                        const receivers =
+                            store
+                                .saved()
+                                .find((env) => env.id === environmentId)
+                                ?.endpoints.filter((ep) => isDotCMSReceiver(ep.protocol)) ?? [];
+                        patchState(store, {
+                            statusFor: null,
+                            statuses: {
+                                ...store.statuses(),
+                                ...Object.fromEntries(
+                                    receivers.map((ep) => [
+                                        ep.id,
+                                        {
+                                            endpointId: ep.id,
+                                            status: DotEndpointStatusValue.NOT_AVAILABLE,
+                                            reason: null,
+                                            checkedAt: null
+                                        }
+                                    ])
+                                )
+                            }
+                        });
                     }
                 });
         }
@@ -740,7 +827,9 @@ export const DotPublishingEnvironmentsStore = signalStore(
                 next: ({ success, message }) => {
                     const open = store.conflicts();
                     if (!success || !open) {
-                        patchState(store, { conflictMessage: { kind: 'error', message } });
+                        patchState(store, {
+                            conflictMessage: { kind: DotConflictMessageKind.ERROR, message }
+                        });
 
                         return;
                     }
@@ -752,12 +841,17 @@ export const DotPublishingEnvironmentsStore = signalStore(
                     }
                     patchState(store, {
                         conflicts: remaining ? { ...open, results } : null,
-                        conflictMessage: remaining ? { kind: 'success', message } : null
+                        conflictMessage: remaining
+                            ? { kind: DotConflictMessageKind.SUCCESS, message }
+                            : null
                     });
                 },
                 error: (error: unknown) =>
                     patchState(store, {
-                        conflictMessage: { kind: 'error', message: requestMessage(error) }
+                        conflictMessage: {
+                            kind: DotConflictMessageKind.ERROR,
+                            message: requestMessage(error)
+                        }
                     })
             });
         }
@@ -1206,18 +1300,21 @@ export const DotPublishingEnvironmentsStore = signalStore(
                             if (change.environmentId && failedCreates.has(change.environmentId)) {
                                 return of({
                                     change,
-                                    failure: { reason: 'waiting', on: change.environmentId }
+                                    failure: {
+                                        reason: DotChangeFailureReason.WAITING,
+                                        on: change.environmentId
+                                    }
                                 });
                             }
 
                             return send(change, ids).pipe(
-                                map((id): DotChangeOutcome => {
+                                map(({ id, sent }): DotChangeOutcome => {
                                     ids.set(change.id, id);
 
-                                    return { change, failure: null };
+                                    return { change, failure: null, sent };
                                 }),
                                 catchError((error: unknown) => {
-                                    if (change.action === 'create') {
+                                    if (change.action === DotChangeAction.CREATE) {
                                         failedCreates.add(change.id);
                                     }
 
@@ -1232,12 +1329,12 @@ export const DotPublishingEnvironmentsStore = signalStore(
                     )
                     .subscribe((outcomes) => {
                         const failed = outcomes.filter((outcome) => outcome.failure);
-                        const { saved, working } = applyOutcomes(
-                            store.saved(),
-                            store.environments(),
+                        const { saved, working } = applyOutcomes({
+                            saved: store.saved(),
+                            working: store.environments(),
                             outcomes,
                             ids
-                        );
+                        });
                         const failures: Record<string, DotChangeFailure> = Object.fromEntries(
                             failed.map(({ change, failure }) => [
                                 change.id,
@@ -1261,7 +1358,7 @@ export const DotPublishingEnvironmentsStore = signalStore(
                         }
 
                         const unknown = failed.filter(
-                            ({ failure }) => failure?.reason === 'unknown'
+                            ({ failure }) => failure?.reason === DotChangeFailureReason.UNKNOWN
                         );
                         if (unknown.length > 0) {
                             // Only a create can be recognised by name; an update or a delete
@@ -1269,7 +1366,9 @@ export const DotPublishingEnvironmentsStore = signalStore(
                             reloadSaved(
                                 new Set(
                                     unknown
-                                        .filter(({ change }) => change.action === 'create')
+                                        .filter(
+                                            ({ change }) => change.action === DotChangeAction.CREATE
+                                        )
                                         .map(({ change }) => change.id)
                                 )
                             );

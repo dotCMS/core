@@ -67,8 +67,15 @@ export const DotEndpointStatusValue = {
 export type DotEndpointStatusValue =
     (typeof DotEndpointStatusValue)[keyof typeof DotEndpointStatusValue];
 
-/** Why an endpoint status check failed. */
-export type DotEndpointStatusReason = 'UNREACHABLE' | 'TOKEN_INVALID' | 'TOKEN_EXPIRED' | 'NO_KEY';
+/** Why an endpoint status check failed, spelled as the server spells it. */
+export const DotEndpointStatusReason = {
+    UNREACHABLE: 'UNREACHABLE',
+    TOKEN_INVALID: 'TOKEN_INVALID',
+    TOKEN_EXPIRED: 'TOKEN_EXPIRED',
+    NO_KEY: 'NO_KEY'
+} as const;
+export type DotEndpointStatusReason =
+    (typeof DotEndpointStatusReason)[keyof typeof DotEndpointStatusReason];
 
 /** One item of `GET /api/v1/environments/{id}/endpoints/_status`. */
 export interface DotEndpointStatus {
@@ -121,14 +128,16 @@ export const DotIntegrityProcessStatus = {
 export type DotIntegrityProcessStatus =
     (typeof DotIntegrityProcessStatus)[keyof typeof DotIntegrityProcessStatus];
 
-/** The kinds of conflict an integrity check reports. */
-export type DotIntegrityType =
-    | 'structures'
-    | 'hosts'
-    | 'folders'
-    | 'htmlpages'
-    | 'fileassets'
-    | 'cms_roles';
+/** The kinds of conflict an integrity check reports, spelled as the server spells them. */
+export const DotIntegrityType = {
+    STRUCTURES: 'structures',
+    HOSTS: 'hosts',
+    FOLDERS: 'folders',
+    HTML_PAGES: 'htmlpages',
+    FILE_ASSETS: 'fileassets',
+    CMS_ROLES: 'cms_roles'
+} as const;
+export type DotIntegrityType = (typeof DotIntegrityType)[keyof typeof DotIntegrityType];
 
 /** The conflicts of one kind: a table whose rows are keyed by its columns. */
 export interface DotIntegrityConflicts {
@@ -138,4 +147,16 @@ export interface DotIntegrityConflicts {
 }
 
 /** Where a conflict is fixed: on this server, or on the receiving one. */
-export type DotIntegrityFixSide = 'local' | 'remote';
+export const DotIntegrityFixSide = { LOCAL: 'local', REMOTE: 'remote' } as const;
+export type DotIntegrityFixSide = (typeof DotIntegrityFixSide)[keyof typeof DotIntegrityFixSide];
+
+/** What the server answers to an integrity request: whether it worked, and its message. */
+export interface DotIntegrityActionResult {
+    success: boolean;
+    message: string;
+}
+
+/** What the server answers to an environment or endpoint create or update: its id. */
+export interface DotSavedEntityId {
+    id: string;
+}

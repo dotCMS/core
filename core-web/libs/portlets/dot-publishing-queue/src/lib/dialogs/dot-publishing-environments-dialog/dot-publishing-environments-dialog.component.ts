@@ -20,6 +20,7 @@ import {
     DotEndpointValues,
     DotEnvironmentValues,
     DotIntegrityConflicts,
+    DotIntegrityFixSide,
     DotIntegrityType
 } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
@@ -28,8 +29,11 @@ import { DotEndpointFormComponent } from './components/dot-endpoint-form/dot-end
 import { DotEnvironmentFormComponent } from './components/dot-environment-form/dot-environment-form.component';
 import {
     DotBannerKind,
+    DotChangeFailureReason,
     DotEndpointStatusKind,
-    DotEnvironmentsDialogStatus
+    DotEnvironmentsDialogStatus,
+    DotFormMode,
+    DotOpenMenu
 } from './dot-publishing-environments.constants';
 import {
     DotChangeFailure,
@@ -37,14 +41,15 @@ import {
     DotEndpointFormState,
     DotEnvironmentFormState,
     DotOpenConflicts,
-    DotOpenMenu,
     DotSaveResult,
     DotWorkingEndpoint,
     DotWorkingEnvironment
 } from './dot-publishing-environments.models';
 import { DotPublishingEnvironmentsStore } from './store/dot-publishing-environments.store';
 
+import { MENU_ITEM_DANGER_CLASS } from '../../dot-publishing-queue.constants';
 import { isDotCMSReceiver } from '../../util/endpoint-protocol.util';
+import { isDangerMenuItem } from '../../util/menu-item.util';
 
 /** The color of the banner for each thing it reports. */
 const BANNER_SEVERITY: Record<DotBannerKind, 'info' | 'success' | 'error'> = {
@@ -103,6 +108,29 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     protected readonly DialogStatus = DotEnvironmentsDialogStatus;
     protected readonly BannerKind = DotBannerKind;
     protected readonly StatusKind = DotEndpointStatusKind;
+    protected readonly FormMode = DotFormMode;
+    protected readonly OpenMenu = DotOpenMenu;
+    protected readonly FixSide = DotIntegrityFixSide;
+    protected readonly isDangerMenuItem = isDangerMenuItem;
+
+    /** Save is offered when something is pending and no Save is running. */
+    protected readonly $canSave = computed(
+        () => this.store.hasPendingChanges() && !this.store.saving()
+    );
+
+    /** Title of the environment form: adding or editing. */
+    protected readonly $environmentFormTitle = computed(() =>
+        this.$environmentForm()?.mode === DotFormMode.EDIT
+            ? 'publishing-environments.form.edit-title'
+            : 'publishing-environments.form.add-title'
+    );
+
+    /** Title of the endpoint form: adding or editing. */
+    protected readonly $endpointFormTitle = computed(() =>
+        this.$endpointForm()?.mode === DotFormMode.EDIT
+            ? 'publishing-environments.endpoint-form.edit-title'
+            : 'publishing-environments.endpoint-form.add-title'
+    );
 
     /** The color of the banner over the selected environment. */
     protected readonly $bannerSeverity = computed(() => {
@@ -180,7 +208,7 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
             {
                 label: this.#messages.get('publishing-environments.menu.delete'),
                 automationId: 'pe-endpoint-menu-delete',
-                styleClass: 'p-menuitem-danger',
+                styleClass: MENU_ITEM_DANGER_CLASS,
                 command: () =>
                     this.#fromMenu(() => this.confirmDeleteEndpoint(endpoint, this.#menuOpener))
             }
@@ -192,7 +220,7 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     /** Values the environment form starts with: the edited environment's, or none. */
     protected readonly $environmentFormInitial = computed<DotEnvironmentValues | null>(() => {
         const state = this.$environmentForm();
-        if (state?.mode !== 'edit') {
+        if (state?.mode !== DotFormMode.EDIT) {
             return null;
         }
         const env = this.store.environments().find((e) => e.id === state.id);
@@ -203,7 +231,7 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     /** Names the environment form must not repeat: every other environment's. */
     protected readonly $otherEnvironmentNames = computed(() => {
         const state = this.$environmentForm();
-        const editedId = state?.mode === 'edit' ? state.id : null;
+        const editedId = state?.mode === DotFormMode.EDIT ? state.id : null;
 
         return this.store
             .environments()
@@ -214,7 +242,7 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     /** Values the endpoint form starts with: the edited endpoint's, or none. */
     protected readonly $endpointFormInitial = computed<DotEndpointValues | null>(() => {
         const state = this.$endpointForm();
-        if (state?.mode !== 'edit') {
+        if (state?.mode !== DotFormMode.EDIT) {
             return null;
         }
         const endpoint = this.#endpoint(state.environmentId, state.id);
@@ -266,6 +294,28 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     }
 
     /**
+     * Whether an environment is the one shown in the detail pane.
+     *
+     * @param environment the environment
+     * @returns `true` when it is selected
+     */
+    isSelected(environment: DotWorkingEnvironment): boolean {
+        return environment.id === this.store.selectedId();
+    }
+
+    /**
+     * Border and background of an environment in the list: highlighted when selected.
+     *
+     * @param environment the environment
+     * @returns the classes
+     */
+    environmentItemClass(environment: DotWorkingEnvironment): string {
+        return this.isSelected(environment)
+            ? 'border-primary-500 bg-primary-50'
+            : 'border-gray-200 hover:bg-gray-50';
+    }
+
+    /**
      * Names of the users and roles allowed to send to an environment, joined for display.
      *
      * @param environment the environment
@@ -297,9 +347,9 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
      */
     failureText(failure: DotChangeFailure): string {
         switch (failure.reason) {
-            case 'error':
+            case DotChangeFailureReason.ERROR:
                 return failure.message;
-            case 'waiting':
+            case DotChangeFailureReason.WAITING:
                 return this.#messages.get('publishing-environments.failure.waiting');
             default:
                 return this.#messages.get('publishing-environments.failure.unknown');
@@ -324,7 +374,7 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
      */
     saveEnvironment(values: DotEnvironmentValues): void {
         const state = this.$environmentForm();
-        if (state?.mode === 'edit') {
+        if (state?.mode === DotFormMode.EDIT) {
             this.store.updateEnvironment(state.id, values);
         } else {
             this.store.addEnvironment(values);
@@ -345,7 +395,9 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
         }
         this.#pushOpener(opener);
         this.$endpointForm.set(
-            id ? { mode: 'edit', environmentId, id } : { mode: 'create', environmentId }
+            id
+                ? { mode: DotFormMode.EDIT, environmentId, id }
+                : { mode: DotFormMode.CREATE, environmentId }
         );
     }
 
@@ -356,7 +408,7 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
      */
     saveEndpoint(values: DotEndpointValues): void {
         const state = this.$endpointForm();
-        if (state?.mode === 'edit') {
+        if (state?.mode === DotFormMode.EDIT) {
             this.store.updateEndpoint(state.environmentId, state.id, values);
         } else if (state) {
             this.store.addEndpoint(state.environmentId, values);
@@ -576,7 +628,7 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
      * @param event the click on the button
      */
     toggleEnvironmentMenu(menu: Menu, event: Event): void {
-        this.#toggleMenu(menu, event, 'environment');
+        this.#toggleMenu(menu, event, DotOpenMenu.ENVIRONMENT);
     }
 
     /**
@@ -591,7 +643,7 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
             menu.hide();
         }
         this.$endpointMenuId.set(endpoint.id);
-        this.#toggleMenu(menu, event, 'endpoint');
+        this.#toggleMenu(menu, event, DotOpenMenu.ENDPOINT);
     }
 
     /**
@@ -610,8 +662,8 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
         this.$contextEnvironmentId.set(environment.id);
         this.#menuOpened.update((n) => n + 1);
         this.#menuOpener = event.currentTarget as HTMLElement;
-        this.#openMenu = 'context';
-        this.#lastMenu = 'context';
+        this.#openMenu = DotOpenMenu.CONTEXT;
+        this.#lastMenu = DotOpenMenu.CONTEXT;
         this.$contextMenu()?.show(event);
     }
 
@@ -659,7 +711,7 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
      * what the Escape closed (FR-026). PrimeNG reports the menu hidden as it hides it.
      */
     #afterOverlayEscape(): void {
-        if (this.#lastMenu === 'context' && !this.$contextMenu()?.visible()) {
+        if (this.#lastMenu === DotOpenMenu.CONTEXT && !this.$contextMenu()?.visible()) {
             this.#lastMenu = null;
             this.#menuOpener?.focus();
         }
@@ -668,13 +720,13 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     /** Hides the menu on screen and gives focus back to what opened it. */
     #closeMenu(): void {
         switch (this.#openMenu) {
-            case 'environment':
+            case DotOpenMenu.ENVIRONMENT:
                 this.$environmentMenu()?.hide();
                 break;
-            case 'endpoint':
+            case DotOpenMenu.ENDPOINT:
                 this.$endpointMenu()?.hide();
                 break;
-            case 'context':
+            case DotOpenMenu.CONTEXT:
                 this.$contextMenu()?.hide();
                 break;
         }
@@ -686,10 +738,10 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
     /** Opens a popup menu under the button clicked, or closes it, and remembers the button. */
     #toggleMenu(menu: Menu, event: Event, kind: DotOpenMenu): void {
         this.$contextMenu()?.hide();
-        if (kind !== 'environment') {
+        if (kind !== DotOpenMenu.ENVIRONMENT) {
             this.$environmentMenu()?.hide();
         }
-        if (kind !== 'endpoint') {
+        if (kind !== DotOpenMenu.ENDPOINT) {
             this.$endpointMenu()?.hide();
         }
         this.#menuOpener = event.currentTarget as HTMLElement;
@@ -717,7 +769,7 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
                 automationId: `${prefix}-edit`,
                 command: () =>
                     this.#fromMenu(() =>
-                        this.openEnvironmentForm({ mode: 'edit', id }, this.#menuOpener)
+                        this.openEnvironmentForm({ mode: DotFormMode.EDIT, id }, this.#menuOpener)
                     )
             }
         ];
@@ -738,7 +790,7 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
             {
                 label: this.#messages.get('publishing-environments.menu.delete'),
                 automationId: `${prefix}-delete`,
-                styleClass: 'p-menuitem-danger',
+                styleClass: MENU_ITEM_DANGER_CLASS,
                 command: () =>
                     this.#fromMenu(() =>
                         this.#onEnvironment(id, () =>
