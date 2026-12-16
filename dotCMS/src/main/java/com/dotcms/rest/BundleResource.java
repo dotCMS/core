@@ -115,6 +115,13 @@ import static com.dotcms.publisher.business.PublishAuditStatus.Status.SUCCESS_WI
 @Tag(name = "Bundle")
 public class BundleResource {
 
+    /**
+     * The tools that give access to the bundle file endpoints: the legacy Publishing Queue or
+     * Publishing Queue (Beta), whose screen downloads, generates and uploads bundles too (FR-046).
+     */
+    private static final String[] PUBLISHING_QUEUE_PORTLETS = {
+            PortletID.PUBLISHING_QUEUE.toString(), PortletID.PUBLISHING_QUEUE_BETA.toString()};
+
     public  static final String BUNDLE_THREAD_POOL_SUBMITTER_NAME = "bundlepolling";
     private final WebResource            webResource            = new WebResource();
     private final BundleAPI              bundleAPI              = APILocator.getBundleAPI();
@@ -892,7 +899,7 @@ public class BundleResource {
                         .requiredBackendUser(true)
                         .requestAndResponse(request, response)
                         .rejectWhenNoUser(true)
-                        .requiredPortlet("publishing-queue")
+                        .requiredPortlet(PUBLISHING_QUEUE_PORTLETS)
                         .init();
         try {
             final Bundle bundle = APILocator.getBundleAPI().getBundleById(bundleId);
@@ -935,7 +942,7 @@ public class BundleResource {
                         .requiredBackendUser(true)
                         .requestAndResponse(request, response)
                         .rejectWhenNoUser(true)
-                        .requiredPortlet("publishing-queue")
+                        .requiredPortlet(PUBLISHING_QUEUE_PORTLETS)
                         .init();
         final User user = initData.getUser();
         try {
@@ -1063,7 +1070,7 @@ public class BundleResource {
         final InitDataObject initData = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
                 .requiredFrontendUser(false)
-                .requiredPortlet("publishing-queue")
+                .requiredPortlet(PUBLISHING_QUEUE_PORTLETS)
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)
                 .requireLicense(true)
@@ -1141,7 +1148,7 @@ public class BundleResource {
         final InitDataObject initData = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
                 .requiredFrontendUser(false)
-                .requiredPortlet("publishing-queue")
+                .requiredPortlet(PUBLISHING_QUEUE_PORTLETS)
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)
                 .requireLicense(true)

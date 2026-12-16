@@ -42,6 +42,7 @@ import com.dotcms.publishing.FilterDescriptor;
 import com.dotcms.publishing.PublisherAPIImpl;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotcms.rest.exception.NotFoundException;
+import com.dotcms.rest.exception.SecurityException;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.CacheLocator;
@@ -679,6 +680,77 @@ public class BundleResourceTest {
 
         assertEquals(200, resp.getStatus());
         assertTrue(APILocator.getPushedAssetsAPI().getPushedAssets(contentlet.getIdentifier()).isEmpty());
+    }
+
+    /**
+     * Method to Test: {@link BundleResource#downloadBundle(HttpServletRequest, HttpServletResponse, String)},
+     *                 {@link BundleResource#generateBundle(HttpServletRequest, HttpServletResponse, AsyncResponse, GenerateBundleForm)},
+     *                 {@link BundleResource#uploadBundleSync(HttpServletRequest, HttpServletResponse, FormDataMultiPart)}
+     *                 and {@link BundleResource#uploadBundleAsync(HttpServletRequest, HttpServletResponse, AsyncResponse, FormDataMultiPart)}
+     * Given: a back-end user whose only publishing tool is Publishing Queue (Beta)
+     * When:  they download, generate or upload a bundle, as the Beta screen does
+     * Should: get past the tool check, like the Publishing Queue endpoints let them (FR-046): an
+     *         unknown bundle answers 404, and an empty upload is accepted.
+     */
+    @Test
+    public void test_bundleFileEndpoints_publishingQueueBetaUser_passTheToolCheck() throws Exception {
+        final HttpServletRequest request = mockRequestFor(userWithPortlet(PortletID.PUBLISHING_QUEUE_BETA.toString()));
+        final String unknownId = UUIDGenerator.generateUuid();
+        final List<Integer> generated = new ArrayList<>();
+
+        assertEquals(404, bundleResource.downloadBundle(request, response, unknownId).getStatus());
+        bundleResource.generateBundle(request, response, new MockAsyncResponse(arg -> {
+            generated.add(((Response) arg).getStatus());
+            return true;
+        }, arg -> true), new GenerateBundleForm.Builder().bundleId(unknownId).build());
+        assertEquals(List.of(404), generated);
+        assertEquals(200, bundleResource.uploadBundleSync(request, response, emptyUpload()).getStatus());
+        bundleResource.uploadBundleAsync(request, response, new MockAsyncResponse(arg -> true, arg -> true),
+                emptyUpload());
+    }
+
+    /**
+     * Method to Test: the same four bundle file endpoints
+     * Given: a back-end user with neither Publishing Queue tool
+     * When:  they download, generate or upload a bundle
+     * Should: be refused by each one.
+     */
+    @Test
+    public void test_bundleFileEndpoints_userWithNeitherQueueTool_areRefused() throws Exception {
+        final HttpServletRequest request = mockRequestFor(userWithPortlet(PortletID.CONFIGURATION.toString()));
+        final String unknownId = UUIDGenerator.generateUuid();
+
+        assertThrows(SecurityException.class, () -> bundleResource.downloadBundle(request, response, unknownId));
+        assertThrows(SecurityException.class, () -> bundleResource.generateBundle(request, response,
+                new MockAsyncResponse(arg -> true, arg -> true),
+                new GenerateBundleForm.Builder().bundleId(unknownId).build()));
+        assertThrows(SecurityException.class, () -> bundleResource.uploadBundleSync(request, response, emptyUpload()));
+        assertThrows(SecurityException.class, () -> bundleResource.uploadBundleAsync(request, response,
+                new MockAsyncResponse(arg -> true, arg -> true), emptyUpload()));
+    }
+
+    /**
+     * A back-end user whose only tool is the given portlet.
+     *
+     * @param portletId the portlet their role's layout holds
+     * @return the persisted user
+     */
+    private static User userWithPortlet(final String portletId) {
+        final Role role = new RoleDataGen().nextPersisted();
+        final Layout layout = new LayoutDataGen().portletIds(portletId).nextPersisted();
+        Try.run(() -> APILocator.getRoleAPI().addLayoutToRole(layout, role)).get();
+        final User user = new UserDataGen()
+                .roles(Try.of(() -> APILocator.getRoleAPI().loadBackEndUserRole()).get(), role)
+                .nextPersisted();
+        createdUsers.add(user);
+        return user;
+    }
+
+    /** An upload with no files in it. */
+    private static FormDataMultiPart emptyUpload() {
+        final FormDataMultiPart multipart = mock(FormDataMultiPart.class);
+        when(multipart.getBodyParts()).thenReturn(new ArrayList<>());
+        return multipart;
     }
 
     private static Contentlet newContentlet() {
