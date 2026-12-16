@@ -46,10 +46,12 @@ For a local Docker stack that reaches CAEM by service name (for example
 `http://ca-event-manager:8082/`), set `DOT_ANALYTICS_TOKEN_REQUEST_ALLOW_HTTP=true`. Never enable
 it in a deployed environment: the request key then travels in cleartext. Each token request
 sent over plain HTTP to a host other than loopback logs a warning naming the host. The setting
-is read only from server configuration; the Content Analytics app cannot change it. CAEM on a
-private network also needs `DOT_ALLOW_ACCESS_TO_PRIVATE_SUBNETS=true`. The example stack in
-`dotCMS/dot-ca-event-manager` (`docker/analytics-infra-example/docker-compose.yml`) sets all of
-this for you.
+is read only from the environment or the properties file: neither the Content Analytics app,
+the System table nor `PUT /api/v1/configuration` can change it, and the same holds for
+`DOT_ANALYTICS_TOKEN_REQUEST_KEY`. CAEM on a private network also needs
+`DOT_ALLOW_ACCESS_TO_PRIVATE_SUBNETS=true`. The example stack in `dotCMS/dot-ca-event-manager`
+(`docker/analytics-infra-example/docker-compose.yml`) is being updated to set all of this
+(#39010).
 
 This rule protects only the key exchange. With an `http://` base URL, analytics requests that
 dotCMS forwards to CAEM also carry the Read Token in cleartext.

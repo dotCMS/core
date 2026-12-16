@@ -32,8 +32,10 @@ public class SystemTableConfigSource {
     /**
      * Keys that are provisioning settings: they are read from the environment or the properties
      * file only, and a value stored for them in the system table has no effect. They decide which
-     * addresses the server may contact on behalf of a user-supplied URL and which files it may
-     * download, so they must not be changeable from inside the application. Matched as whole
+     * addresses the server may contact on behalf of a user-supplied URL, which files it may
+     * download, and how the Content Analytics Read Token is requested (its provisioning key, and
+     * whether that key may travel over plain HTTP), so they must not be changeable from inside the
+     * application. Matched as whole
      * keys, without regard to letter case, with or without the {@code DOT_} prefix.
      */
     public static final Set<String> PROVISIONING_KEYS = Set.of(
@@ -43,7 +45,9 @@ public class SystemTableConfigSource {
             "REMOTE_CALL_ALLOW_REDIRECTS",
             "REMOTE_CALL_ALLOW_IPV6",
             "TEMP_RESOURCE_BY_URL_ADMIN_ONLY",
-            "TEMP_RESOURCE_BY_URL_ALLOWED_EXTENSIONS");
+            "TEMP_RESOURCE_BY_URL_ALLOWED_EXTENSIONS",
+            "ANALYTICS_TOKEN_REQUEST_KEY",
+            "ANALYTICS_TOKEN_REQUEST_ALLOW_HTTP");
 
     private static final String[] DEFAULT_BLACKLISTED_PROPS = {"DOTCMS_CLUSTER_ID", "DOTCMS_CLUSTER_SALT"};
     /** The blacklist built for the last value read of {@code SYSTEM_TABLE_BLACKLISTED_KEYS}, rebuilt when it changes. */

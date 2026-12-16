@@ -63,6 +63,7 @@ class ContentAnalyticsTokenExchangeTest {
     private static final String ADMIN_ID = "analytics-admin";
     private static final String SYSTEM_ID = "system";
     private static final String KEY_ENV = "DOT_ANALYTICS_TOKEN_REQUEST_KEY";
+    private static final String ALLOW_HTTP_ENV = "DOT_ANALYTICS_TOKEN_REQUEST_ALLOW_HTTP";
     private static final String REQUEST_KEY = "provisioning-test-key-00000000000000";
     private static final String GENERATE = "generateReadToken";
     private static final String SAVED_TOKEN = "existing-token";
@@ -213,6 +214,7 @@ class ContentAnalyticsTokenExchangeTest {
 
     @Test
     void plainHttpToNonLoopbackHostIsRejectedByDefault() {
+        allowHttp(false);
         useBaseUrl("http://ca-event-manager:" + caem.getAddress().getPort());
 
         generate(Map.of());
@@ -285,7 +287,8 @@ class ContentAnalyticsTokenExchangeTest {
     void optInStoredAsAppSecretIsIgnored() {
         useBaseUrl(nonLoopbackHttpUrl());
 
-        generate(Map.of("DOT_ANALYTICS_TOKEN_REQUEST_ALLOW_HTTP", secret("true", Type.BOOL)));
+        allowHttp(false);
+        generate(Map.of(ALLOW_HTTP_ENV, secret("true", Type.BOOL)));
 
         assertTrue(requests.isEmpty());
         assertFalse(saved.getSecrets().containsKey(BEARER_TOKEN_KEY));
@@ -300,11 +303,13 @@ class ContentAnalyticsTokenExchangeTest {
         return "http://" + NON_LOOPBACK_HOST + ":" + caem.getAddress().getPort();
     }
 
+    /** Sets {@code DOT_ANALYTICS_TOKEN_REQUEST_ALLOW_HTTP} as the server configuration would. */
     private void allowHttp(final boolean allowed) {
-        config.when(() -> Config.getBooleanProperty("DOT_ANALYTICS_TOKEN_REQUEST_ALLOW_HTTP", false))
+        config.when(() -> Config.getBooleanProperty(ALLOW_HTTP_ENV, false))
                 .thenReturn(allowed);
     }
 
+    /** Points {@code DOT_ANALYTICS_BASE_URL} at the given URL. */
     private void useBaseUrl(final String baseUrl) {
         config.when(() -> Config.getStringProperty("DOT_ANALYTICS_BASE_URL", "")).thenReturn(baseUrl);
     }
