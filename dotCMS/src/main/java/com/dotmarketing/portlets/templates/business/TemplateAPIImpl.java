@@ -1534,9 +1534,9 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 	 * pairs more instances than the exact reading, only its pairs are used: in an inflated layout an exact
 	 * match can be a coincidence, such as a new instance inserted above the old ones looking like the old
 	 * first instance. It is also used when both pair as many and only it accounts for every incoming instance
-	 * (see {@link #inflatedReadingWinsTie(List, Map, Map, int)}). Otherwise the exact matches are kept, and the
-	 * old instances left without one get a second chance with the inflated reading, against the incoming
-	 * instances no exact match took.
+	 * that is not new (see {@link #inflatedReadingWinsTie(List, Map, Map, int)}). Otherwise the exact matches
+	 * are kept, and the old instances left without one get a second chance with the inflated reading, against
+	 * the incoming instances no exact match took.
 	 *
 	 * @param oldContainers      the Container instances of the stored layout
 	 * @param newContainers      the Container instances of the incoming layout
@@ -1591,6 +1591,7 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 	 * This assumes both copies of the layout come from one line of edits, as push publishing produces. When
 	 * the receiver also edited its own copy before a newer version arrived, the histories no longer line up
 	 * and this choice can be wrong: a content item can move into another instance of the same Container.
+	 *
 	 * @param newContainers      the Container instances of the incoming layout
 	 * @param exactMatches       the exact matches, old instance to new instance
 	 * @param inflatedMatches    the inflated reading's matches over the whole layout, old instance to new instance
