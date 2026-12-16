@@ -1038,6 +1038,70 @@ describe('DotContentDriveShellComponent', () => {
             );
         });
 
+        // The root has no path, which is also how the address reads before the first write. It is
+        // a place all the same, so Back from a first-level folder returns to it (#38089).
+        describe('from the root', () => {
+            /** Writes the address at the root, as Content Drive does when it opens. */
+            const openAtRoot = () => {
+                store.isTreeExpanded.mockReturnValue(false);
+                store.path.mockReturnValue(undefined);
+                filtersSignal.set({ sharedAssets: 'true' });
+                spectator.detectChanges();
+                spectator.detectChanges();
+            };
+
+            /** Opens a first-level folder, after clearing the writes made so far. */
+            const openBlogFolder = () => {
+                (location.go as Mock).mockClear();
+                (location.replaceState as Mock).mockClear();
+                store.path.mockReturnValue('/blog/');
+                filtersSignal.set({ sharedAssets: 'true' });
+                spectator.detectChanges();
+                spectator.detectChanges();
+            };
+
+            it('replaces the address Content Drive opens with', () => {
+                openAtRoot();
+
+                expect(location.go).not.toHaveBeenCalled();
+                expect(location.replaceState).toHaveBeenCalled();
+            });
+
+            it('pushes a history entry when the user opens a first-level folder', () => {
+                openAtRoot();
+
+                openBlogFolder();
+
+                expect(urlWrites(location)).toEqual([
+                    { url: expect.stringContaining('path=%2Fblog%2F'), push: true }
+                ]);
+            });
+
+            it('pushes a history entry when the user opens a first-level folder on System Host', () => {
+                store.currentSite.mockReturnValue(SYSTEM_HOST);
+                openAtRoot();
+
+                openBlogFolder();
+
+                expect(urlWrites(location)).toEqual([
+                    { url: expect.stringContaining('path=%2Fblog%2F'), push: true }
+                ]);
+            });
+
+            it('replaces the address when a filter changes at the root', () => {
+                openAtRoot();
+                (location.go as Mock).mockClear();
+                (location.replaceState as Mock).mockClear();
+
+                filtersSignal.set({ sharedAssets: 'true', contentType: ['Blog'] });
+                spectator.detectChanges();
+                spectator.detectChanges();
+
+                expect(location.go).not.toHaveBeenCalled();
+                expect(location.replaceState).toHaveBeenCalled();
+            });
+        });
+
         it('does not push a history entry when the default filters are seeded', () => {
             // The seed is not a user action, and it lands twice on a cold load: once for the
             // sharedAssets default and again when the default language resolves. Pushing either would

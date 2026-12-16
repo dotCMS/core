@@ -449,10 +449,15 @@ export class DotContentDriveShellComponent implements OnDestroy {
 
     /**
      * The folder path the URL was last written with, so a genuine folder navigation can be told apart
-     * from a filter-only write. `undefined` until the first write, which is what keeps the very first
-     * URL from pushing an entry on top of the one the user arrived on.
+     * from a filter-only write. `undefined` is the root, a place like any folder.
      */
     #lastWrittenPath: string | undefined = undefined;
+
+    /**
+     * Whether the URL has been written yet. The first write never pushes, so the URL Content Drive
+     * opens with replaces the entry the user arrived on instead of stacking on top of it.
+     */
+    #urlWritten = false;
 
     /** The site switch the last URL write saw; a new one means the write follows a switch. */
     #lastWrittenSiteSwitch = 0;
@@ -1879,8 +1884,8 @@ export class DotContentDriveShellComponent implements OnDestroy {
             // presses to leave the portlet. Folder navigation still pushes, so Back walks back up the
             // tree as it did before.
             //
-            // The first write never pushes: `#lastWrittenPath` is undefined until then, so the URL the
-            // portlet opens with replaces rather than stacking on top of the referring page.
+            // The first write never pushes (`#urlWritten`), so the URL the portlet opens with
+            // replaces rather than stacking on top of the referring page.
             const isOpeningFolderDialog = folderDialogOpen && !this.#folderDialogUrlWasSet;
             //
             // A folder the URL already names is not navigation: Back put it there. The write that
@@ -1894,7 +1899,7 @@ export class DotContentDriveShellComponent implements OnDestroy {
             const isFolderNavigation =
                 !isSiteSwitch &&
                 !isMissingFolder &&
-                this.#lastWrittenPath !== undefined &&
+                this.#urlWritten &&
                 path !== this.#lastWrittenPath &&
                 (path || null) !== urlPath;
 
@@ -1904,6 +1909,7 @@ export class DotContentDriveShellComponent implements OnDestroy {
                 this.#location.replaceState(newUrl);
             }
             this.#lastWrittenPath = path;
+            this.#urlWritten = true;
         }
         this.#folderDialogUrlWasSet = folderDialogOpen;
     });
