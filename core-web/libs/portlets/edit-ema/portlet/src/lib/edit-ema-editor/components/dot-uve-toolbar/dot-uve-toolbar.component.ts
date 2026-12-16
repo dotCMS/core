@@ -57,7 +57,7 @@ import { EditEmaPersonaSelectorComponent } from './components/edit-ema-persona-s
 
 import { DEFAULT_DEVICES, DEFAULT_PERSONA, PERSONA_KEY } from '../../../shared/consts';
 import { InfoOptions } from '../../../shared/models';
-import { UVEStore } from '../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 import { DeviceSelectorChange } from '../../../store/features/editor/models';
 import { PageType } from '../../../store/models';
 import {
@@ -98,7 +98,7 @@ import { uveContentEditorEvents } from '../dot-uve-content-editor/dot-uve-conten
 export class DotUveToolbarComponent {
     $personaSelector = viewChild<EditEmaPersonaSelectorComponent>('personaSelector');
 
-    readonly #store = inject(UVEStore);
+    readonly #store = inject(UVEStore) as UVEStoreInstance;
     readonly #contentEditor = injectDispatch(uveContentEditorEvents);
     readonly #messageService = inject(MessageService);
     readonly #dotMessageService = inject(DotMessageService);
@@ -533,9 +533,7 @@ export class DotUveToolbarComponent {
      * @param language the language picked in the selector
      */
     onLanguageSelected(language: DotLanguage) {
-        // `UVEStore` exposes `withPageApi`'s methods through an index signature, so strict mode
-        // reads them with brackets.
-        this.#store['pageLoad']({ language_id: language.id.toString() });
+        this.#store.pageLoad({ language_id: language.id.toString() });
     }
 
     /**
