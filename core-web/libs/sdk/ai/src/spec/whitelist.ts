@@ -3,8 +3,8 @@ import { isWhitelistedPath } from './transform';
 import type { RequestPolicy } from '../adapter/request-engine';
 
 /**
- * A request policy that lets through exactly the paths the filtered spec keeps: under one of
- * `ALLOWED_PREFIXES` and matching none of `EXCLUDED_PATTERNS`. Give it to
+ * A request policy that lets through exactly the paths the filtered spec keeps: equal to or
+ * under one of `ALLOWED_PREFIXES`, by whole segment, and matching none of `EXCLUDED_PATTERNS`. Give it to
  * `executeTool(connection, { allow: whitelistPolicy })` so the model's code can only reach
  * what `search` showed it.
  *

@@ -15,6 +15,13 @@
  *   - emit `components.schemas` pruned to just the schemas transitively referenced by kept paths
  */
 
+import { isPathWithin } from '../adapter/request-engine';
+
+/**
+ * The endpoint families agents may use. Each entry covers itself and the paths under it, by
+ * whole segment (see {@link isWhitelistedPath}): `/api/v1/site` covers `/api/v1/site/{id}`, not
+ * `/api/v1/sites/...`, so a family whose name merely begins the same way needs its own entry.
+ */
 export const ALLOWED_PREFIXES = [
     '/api/v1/contenttype',
     // Active v3 field API (move/add, update, list, delete). The v1 `.../fields`
@@ -33,7 +40,7 @@ export const ALLOWED_PREFIXES = [
     '/api/v1/site',
     '/api/v2/languages',
     '/api/v1/roles',
-    '/api/v1/user',
+    '/api/v1/users',
     '/api/v1/containers',
     '/api/v1/themes',
     '/api/v1/templates',
@@ -59,7 +66,14 @@ export const EXCLUDED_PATTERNS = [
     '/api/v1/site/{siteId}/setup_progress',
     '/api/v1/site/thumbnails',
     '/api/v1/site/variable/{siteId}',
+    // Switching the user's current site changes their session, not content. `/{id}` is a
+    // separate path, so the bare one alone left it open.
     '/api/v1/site/switch',
+    '/api/v1/site/switch/**',
+    // Impersonation: acting as another user is never an agent's job.
+    '/api/v1/users/loginas',
+    '/api/v1/users/logoutas',
+    '/api/v1/users/loginAsData',
     '/api/v1/languages/i18n',
     '/api/v1/roles/{roleId}/layouts',
     '/api/v1/roles/{roleid}/rolehierarchyanduserroles',
@@ -72,8 +86,7 @@ export const EXCLUDED_PATTERNS = [
     '/api/v1/templates/_savepublish',
     '/api/v1/templates/{templateId}/live',
     '/api/v1/templates/image',
-    '/api/v1/workflow/actions/separator',
-    '/api/v1/sites/{siteId}/ruleengine/'
+    '/api/v1/workflow/actions/separator'
 ];
 
 const SCHEMA_REF_PREFIX = '#/components/schemas/';
@@ -99,13 +112,15 @@ export function matchesPattern(pathKey: string, pattern: string): boolean {
 }
 
 /**
- * Whether the whitelist covers `path`: under one of {@link ALLOWED_PREFIXES} (a plain string
- * prefix) and matching none of {@link EXCLUDED_PATTERNS}. Path only, as the exclusions are;
- * the one rule both the spec filter and the request policy apply.
+ * Whether the whitelist covers `path`: equal to or under one of {@link ALLOWED_PREFIXES}, by whole
+ * segment, and matching none of {@link EXCLUDED_PATTERNS}. `/api/v1/site` covers
+ * `/api/v1/site/{id}` but not `/api/v1/sites/...`, and `/api/v1/page` does not cover
+ * `/api/v1/pagesomething`: the same segment rule an `allow` list follows (`isPathWithin`). Path
+ * only, as the exclusions are; the one rule both the spec filter and the request policy apply.
  */
 export function isWhitelistedPath(path: string): boolean {
     return (
-        ALLOWED_PREFIXES.some((prefix) => path.startsWith(prefix)) &&
+        ALLOWED_PREFIXES.some((prefix) => isPathWithin(path, prefix)) &&
         !EXCLUDED_PATTERNS.some((pattern) => matchesPattern(path, pattern))
     );
 }

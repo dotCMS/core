@@ -163,8 +163,18 @@ export function toRequestPolicy(
                 `absolute API path such as "/api/v1/content"; use "/" to allow every path.`
         );
     }
-    const bases = allow.map((entry) => entry.replace(/\/+$/, ''));
-    return ({ path }) => bases.some((base) => path === base || path.startsWith(`${base}/`));
+    return ({ path }) => allow.some((entry) => isPathWithin(path, entry));
+}
+
+/**
+ * Whether `path` is `base` or lies under it, matched by whole segment: `/api/v1/content`
+ * covers `/api/v1/content` and `/api/v1/content/abc`, never `/api/v1/contenttype`. A trailing
+ * slash on `base` changes nothing, and `'/'` covers every path. The one segment rule both
+ * `allow` lists and the spec whitelist (`isWhitelistedPath`) use.
+ */
+export function isPathWithin(path: string, base: string): boolean {
+    const root = base.replace(/\/+$/, '');
+    return path === root || path.startsWith(`${root}/`);
 }
 
 /** What a remote-file fetcher is asked for: the MIME type to label it with, a size cap, a signal. */

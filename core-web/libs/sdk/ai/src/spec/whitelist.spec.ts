@@ -7,11 +7,23 @@ import { whitelistPolicy } from './whitelist';
 import * as script from '../../scripts/spec-transform';
 
 /**
- * Sample request paths and whether the whitelist lets them through. The odd-looking `true`s
- * are the filter's own rules, kept as they are: an allowed prefix is a plain string prefix, so
- * `/api/v1/user` covers `/api/v1/users/current` and `/api/v1/site` covers `/api/v1/sites/…`.
+ * Sample request paths and whether the whitelist lets them through. An allowed entry covers
+ * itself and the paths under it, by whole segment: `/api/v1/site` covers `/api/v1/site/abc`
+ * but not `/api/v1/sites/…` (the rule engine), and `/api/v1/page` does not cover
+ * `/api/v1/pagesomething`.
  */
 const SAMPLES: Array<[string, boolean]> = [
+    ['/api/v1/site', true],
+    ['/api/v1/site/x', true],
+    ['/api/v1/sites/x/ruleengine/rules', false],
+    ['/api/v1/site/switch/x', false],
+    ['/api/v1/users', true],
+    ['/api/v1/user', false],
+    ['/api/v1/users/loginas', false],
+    ['/api/v1/users/logoutas', false],
+    ['/api/v1/users/loginAsData', false],
+    ['/api/v1/pagesomething', false],
+    ['/api/v1/page-scanner/a11y/check', true],
     ['/api/v1/contenttype', true],
     ['/api/v1/contenttype/id/Blog', true],
     ['/api/v1/contenttype/page', false],
