@@ -388,10 +388,16 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
     /**
      * Pushes the bundle with the configured form and closes the dialog on
      * success. Send stays clickable with an incomplete form so the click can
-     * explain what is missing instead of doing nothing. A Publish & Expire whose
-     * expire date is not after its publish date is refused the same way.
+     * explain what is missing instead of doing nothing. A bundle with no items, and a
+     * Publish & Expire whose expire date is not after its publish date, are refused the
+     * same way.
      */
     onSend(): void {
+        // A bundle with no items, once pushed, leaves the queue altogether: neither New nor sent.
+        if (this.$assetsTotal() === 0) {
+            this.$validationWarningKey.set('publishing-queue.setup-bundle.warning.no-items');
+            return;
+        }
         const value = this.$configureFormValue();
         if (!value || !this.$configureFormValid()) {
             this.$validationWarningKey.set('publishing-queue.setup-bundle.warning.form-invalid');

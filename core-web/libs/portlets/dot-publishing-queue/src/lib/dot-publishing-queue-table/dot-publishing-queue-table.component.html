@@ -30,7 +30,7 @@
                 <th data-testid="pq-bundles-col-bundle-name">
                     {{ 'publishing-queue.column.bundle-name' | dm }}
                 </th>
-                <th style="width: 14rem" data-testid="pq-bundles-col-bundle-id">
+                <th style="width: 10rem" data-testid="pq-bundles-col-bundle-id">
                     {{ 'publishing-queue.column.bundle-id' | dm }}
                 </th>
                 <th style="width: 8rem" data-testid="pq-bundles-col-filter">
@@ -145,7 +145,12 @@
                         <p-tableCheckbox [value]="row" />
                     </td>
                     <td data-testid="pq-bundles-bundle-name">
-                        <div class="truncate">
+                        <div
+                            class="truncate"
+                            [pTooltip]="row.bundleName"
+                            [showOnEllipsis]="true"
+                            tooltipPosition="top"
+                            data-testid="pq-bundles-bundle-name-text">
                             {{ row.bundleName || '—' }}
                         </div>
                     </td>

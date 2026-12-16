@@ -666,6 +666,25 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
             expect(spectator.component.$validationWarningKey()).toBeNull();
         });
 
+        // Pushing a bundle with no items makes it vanish from the queue (neither New nor sent).
+        it('refuses to send a bundle with no items, and says so', () => {
+            (service.getBundleAssets as Mock).mockReturnValueOnce(of([]));
+            spectator = createComponent();
+            service = spectator.inject(
+                DotPublishingQueueService
+            ) as Mocked<DotPublishingQueueService>;
+            primeSendableState();
+
+            spectator.component.onSend();
+            spectator.detectChanges();
+
+            expect(service.pushBundle).not.toHaveBeenCalled();
+            expect(spectator.component.$validationWarningKey()).toBe(
+                'publishing-queue.setup-bundle.warning.no-items'
+            );
+            expect(spectator.query(byTestId('pq-setup-bundle-configure-warning'))).toBeTruthy();
+        });
+
         /** A valid Publish & Expire form with the given dates. */
         function primePublishExpire(publishDate: string, expireDate: string) {
             spectator.component.onOpenConfigureStep();

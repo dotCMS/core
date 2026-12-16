@@ -39,13 +39,14 @@ import { isDangerMenuItem } from '../util/menu-item.util';
 const BUNDLE_ID_DISPLAY_MAX = 32;
 
 /** Sum of the `<th>` widths in the template other than Name and the actions column: select 3,
- * Bundle ID 14, Filter 8, Pushed by 9, Items 5, Date Entered 12, Last Update 12, Status 9.
+ * Bundle ID 10, Filter 8, Pushed by 9, Items 5, Date Entered 12, Last Update 12, Status 9.
  * Change it with them. Kept small enough that at 1280 px, with a New row's actions on screen,
  * Name still gets its minimum and nothing scrolls under the pinned actions column. */
-const FIXED_COLUMNS_WIDTH = '72rem';
+const FIXED_COLUMNS_WIDTH = '68rem';
 
-/** Narrowest the Bundle Name column gets before the table scrolls sideways. */
-const NAME_MIN_WIDTH = '5rem';
+/** Narrowest the Bundle Name column gets before the table scrolls sideways: about 15 characters,
+ * with the whole name in a tooltip. */
+const NAME_MIN_WIDTH = '9rem';
 
 const FAILURE_STATUSES = new Set<PublishAuditStatus>([
     PublishAuditStatus.FAILED_TO_SEND_TO_ALL_GROUPS,

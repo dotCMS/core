@@ -11,6 +11,7 @@ import { signal } from '@angular/core';
 import { ConfirmationService } from 'primeng/api';
 import { ContextMenu } from 'primeng/contextmenu';
 import { Menu } from 'primeng/menu';
+import { Tooltip } from 'primeng/tooltip';
 
 /* eslint-disable @nx/enforce-module-boundaries */
 
@@ -736,12 +737,27 @@ describe('DotPublishingQueueTableComponent', () => {
         });
     });
 
+    describe('name cell', () => {
+        // A long name is cut with an ellipsis, so the whole name has to be reachable.
+        it('shows the whole name in a tooltip', () => {
+            tableRows.set([{ ...row('b1'), bundleName: 'Spring campaign refresh for every site' }]);
+            spectator.detectChanges();
+
+            const name = spectator.query('[data-testid="pq-bundles-bundle-name-text"]', {
+                read: Tooltip
+            });
+            expect(name?.content).toBe('Spring campaign refresh for every site');
+            // Only when it is cut: a name that fits needs no tooltip.
+            expect(name?.showOnEllipsis).toBe(true);
+        });
+    });
+
     describe('bundle id cell', () => {
-        it('gives the id 14rem, and keeps the fixed columns narrow enough for 1280 px', () => {
+        it('gives the id 10rem, and keeps the fixed columns narrow enough for 1280 px', () => {
             const width = (testId: string) =>
                 spectator.query<HTMLElement>(byTestId(testId))?.style.width;
 
-            expect(width('pq-bundles-col-bundle-id')).toBe('14rem');
+            expect(width('pq-bundles-col-bundle-id')).toBe('10rem');
             expect(width('pq-bundles-col-filter')).toBe('8rem');
             expect(width('pq-bundles-col-pushed-by')).toBe('9rem');
             expect(width('pq-bundles-col-items')).toBe('5rem');
@@ -771,17 +787,18 @@ describe('DotPublishingQueueTableComponent', () => {
             expect(style['height']).toBeUndefined();
         });
 
-        it('keeps Name at least 5rem wide: below that width the table scrolls sideways instead', () => {
+        // At 1280 px Name showed about 4 characters; Bundle ID gave it 4rem, so the total holds.
+        it('keeps Name at least 9rem wide: below that width the table scrolls sideways instead', () => {
             tableRows.set([row('b1')]);
             spectator.detectChanges();
             const style = spectator.component.$ptConfig().table.style as Record<string, string>;
-            // 72rem of fixed columns, 5rem for Name, and the actions column (just the kebab).
-            expect(style['min-width']).toBe('calc(72rem + 5rem + 3rem)');
+            // 68rem of fixed columns, 9rem for Name, and the actions column (just the kebab).
+            expect(style['min-width']).toBe('calc(68rem + 9rem + 3rem)');
 
             tableRows.set([{ ...row('n1'), isNew: true, rowStatus: NEW_BUNDLE_STATUS }]);
             spectator.detectChanges();
             const withNew = spectator.component.$ptConfig().table.style as Record<string, string>;
-            expect(withNew['min-width']).toBe('calc(72rem + 5rem + 9.5rem)');
+            expect(withNew['min-width']).toBe('calc(68rem + 9rem + 9.5rem)');
         });
 
         it('fills the container when the rows list is empty', () => {

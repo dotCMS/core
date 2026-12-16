@@ -1,6 +1,6 @@
 import { Observable } from 'rxjs';
 
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
 import { map } from 'rxjs/operators';
@@ -29,10 +29,18 @@ import {
  */
 const SEARCHED_USER_SUFFIX = /\s\([^()]*\)$/;
 
+import { DOT_KEEP_SESSION_ON_UNAUTHORIZED } from '../dot-http-context/dot-http-context.tokens';
+
 const ENVIRONMENTS_URL = '/api/environment';
 const ENDPOINTS_URL = '/api/v1/environments/endpoints';
 const SECONDS_PER_DAY = 24 * 60 * 60;
 const INTEGRITY_URL = '/api/integrity';
+
+/**
+ * For a request that reaches the receiving server: a 401 there means a wrong password or a token
+ * the receiver refuses, not that this session ended, so it must not sign the user out.
+ */
+const RECEIVER_REQUEST = { context: new HttpContext().set(DOT_KEEP_SESSION_ON_UNAUTHORIZED, true) };
 
 /** The kinds of conflict an integrity check reports, as the results name them. */
 const INTEGRITY_TYPES: DotIntegrityType[] = Object.values(DotIntegrityType);
@@ -196,19 +204,23 @@ export class DotPublishingEnvironmentsService {
      */
     requestRemoteToken(request: DotRemoteTokenRequest): Observable<string> {
         return this.#http
-            .put<DotCMSResponse<{ jwt: string }>>('/api/v1/apitoken/remote', {
-                token: {
-                    expirationSeconds: request.expirationDays * SECONDS_PER_DAY,
-                    network: '0.0.0.0/0',
-                    claims: { label: 'Push Publishing' }
+            .put<DotCMSResponse<{ jwt: string }>>(
+                '/api/v1/apitoken/remote',
+                {
+                    token: {
+                        expirationSeconds: request.expirationDays * SECONDS_PER_DAY,
+                        network: '0.0.0.0/0',
+                        claims: { label: 'Push Publishing' }
+                    },
+                    remote: {
+                        host: request.host,
+                        port: Number(request.port),
+                        protocol: request.protocol
+                    },
+                    auth: { login: request.login, password: toUtf8Base64(request.password) }
                 },
-                remote: {
-                    host: request.host,
-                    port: Number(request.port),
-                    protocol: request.protocol
-                },
-                auth: { login: request.login, password: toUtf8Base64(request.password) }
-            })
+                RECEIVER_REQUEST
+            )
             .pipe(map((response) => response.entity.jwt));
     }
 
@@ -235,7 +247,8 @@ export class DotPublishingEnvironmentsService {
      */
     checkIntegrity(endpointId: string): Observable<DotIntegrityActionResult> {
         return this.#http.get<DotIntegrityActionResult>(
-            `${INTEGRITY_URL}/checkintegrity/endpoint/${encodeURIComponent(endpointId)}`
+            `${INTEGRITY_URL}/checkintegrity/endpoint/${encodeURIComponent(endpointId)}`,
+            RECEIVER_REQUEST
         );
     }
 
@@ -301,7 +314,8 @@ export class DotPublishingEnvironmentsService {
         side: DotIntegrityFixSide
     ): Observable<DotIntegrityActionResult> {
         return this.#http.get<DotIntegrityActionResult>(
-            `${INTEGRITY_URL}/fixconflicts/endPoint/${encodeURIComponent(endpointId)}/type/${type}/whereToFix/${side}`
+            `${INTEGRITY_URL}/fixconflicts/endPoint/${encodeURIComponent(endpointId)}/type/${type}/whereToFix/${side}`,
+            RECEIVER_REQUEST
         );
     }
 

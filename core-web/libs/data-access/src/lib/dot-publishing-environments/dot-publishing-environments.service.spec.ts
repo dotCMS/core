@@ -12,6 +12,8 @@ import {
 
 import { DotPublishingEnvironmentsService } from './dot-publishing-environments.service';
 
+import { DOT_KEEP_SESSION_ON_UNAUTHORIZED } from '../dot-http-context/dot-http-context.tokens';
+
 describe('DotPublishingEnvironmentsService', () => {
     let spectator: SpectatorService<DotPublishingEnvironmentsService>;
     let httpMock: HttpTestingController;
@@ -289,6 +291,48 @@ describe('DotPublishingEnvironmentsService', () => {
                 password: expected
             });
             req.flush({ entity: { jwt: 'issued-token' } });
+        });
+    });
+
+    // These requests reach the receiving server, which answers 401 for a wrong password or a token
+    // it refuses. That 401 is about the receiver, not about this session, so it must not sign the
+    // user out (the global interceptor signs out on any 401 not flagged this way).
+    describe('a 401 from the receiving server keeps the session', () => {
+        it('flags Get Token', () => {
+            spectator.service
+                .requestRemoteToken({
+                    protocol: 'http',
+                    host: 'receiver.example.com',
+                    port: '8082',
+                    login: 'admin@dotcms.com',
+                    password: 'wrong',
+                    expirationDays: 30
+                })
+                .subscribe({ error: () => undefined });
+
+            const req = httpMock.expectOne('/api/v1/apitoken/remote');
+            expect(req.request.context.get(DOT_KEEP_SESSION_ON_UNAUTHORIZED)).toBe(true);
+            req.flush({}, { status: 401, statusText: 'Unauthorized' });
+        });
+
+        it('flags the start of an integrity check', () => {
+            spectator.service.checkIntegrity('ep-9').subscribe({ error: () => undefined });
+
+            const req = httpMock.expectOne('/api/integrity/checkintegrity/endpoint/ep-9');
+            expect(req.request.context.get(DOT_KEEP_SESSION_ON_UNAUTHORIZED)).toBe(true);
+            req.flush({}, { status: 401, statusText: 'Unauthorized' });
+        });
+
+        it('flags a fix of conflicts, which may push to the receiving server', () => {
+            spectator.service
+                .fixConflicts('ep-9', 'folders', 'remote')
+                .subscribe({ error: () => undefined });
+
+            const req = httpMock.expectOne(
+                '/api/integrity/fixconflicts/endPoint/ep-9/type/folders/whereToFix/remote'
+            );
+            expect(req.request.context.get(DOT_KEEP_SESSION_ON_UNAUTHORIZED)).toBe(true);
+            req.flush({}, { status: 401, statusText: 'Unauthorized' });
         });
     });
 
