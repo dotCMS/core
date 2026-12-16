@@ -256,11 +256,10 @@ public record ContentSearchResponse(
     }
 
     /**
-     * This response as {@code $estool.esRaw} hands it to templates: its aggregation buckets answer
-     * {@code keyAsString} with the engine-formatted key, as Elasticsearch did (#38914), and its
-     * aggregations print through {@code $json.generate} as Elasticsearch's {@code Aggregations} did,
-     * under {@code asMap} (#39024). Site Search, {@code $estool.raw} and {@code /api/es/raw} keep
-     * using the response as it is.
+     * This response as {@code $estool.esRaw} hands it to templates: its aggregations print through
+     * {@code $json.generate} as Elasticsearch's {@code Aggregations} did, under {@code asMap}
+     * (#39024). Site Search, {@code $estool.raw} and {@code /api/es/raw} keep using the response as
+     * it is.
      *
      * @return a copy of this response with the legacy view of its aggregations
      */

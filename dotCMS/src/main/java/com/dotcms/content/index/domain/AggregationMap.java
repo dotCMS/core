@@ -1,5 +1,6 @@
 package com.dotcms.content.index.domain;
 
+import com.dotmarketing.util.json.JSONObject;
 import com.dotmarketing.util.json.JSONOverride;
 import java.util.AbstractMap;
 import java.util.Collections;
@@ -22,7 +23,10 @@ import java.util.Set;
  * {@code $json.generate(...)} the way Elasticsearch's {@code Aggregations} printed:
  * {@code {"asMap": {<name>: ...}, "fragment": true}}, so templates that read
  * {@code .aggregations.get("asMap")} keep working (#39024). Every other map prints its entries, keyed
- * by aggregation name, as before (#36435). Jackson and Velocity see the same map in both cases.</p>
+ * by aggregation name, as before (#36435), and the printed object also answers {@code get("asMap")}
+ * with itself, without printing an {@code asMap} key, so those same templates keep working when
+ * {@code esSearch} is renamed to {@code search}. Jackson and Velocity see the same map in both
+ * cases.</p>
  */
 public final class AggregationMap extends AbstractMap<String, Aggregation> implements JSONOverride {
 
@@ -69,14 +73,19 @@ public final class AggregationMap extends AbstractMap<String, Aggregation> imple
     /**
      * What {@code $json.generate} prints for this map. The legacy view prints as Elasticsearch's
      * {@code Aggregations} did, {@code {"asMap": {<name>: <aggregation>}, "fragment": true}}, each
-     * aggregation in its Elasticsearch shape too; any other map prints as itself, keyed by name.
+     * aggregation in its Elasticsearch shape too. Any other map prints its entries keyed by name,
+     * exactly as before, into an object that also answers {@code get("asMap")} with itself (see
+     * {@link AsMapAliasJSONObject}).
      *
-     * @return the Elasticsearch-shaped value for the legacy view, otherwise this map
+     * @return the Elasticsearch-shaped value for the legacy view, otherwise the entries keyed by name
      */
     @Override
     public Object toJSONOverride() {
         if (!legacyJson) {
-            return this;
+            final AsMapAliasJSONObject json = new AsMapAliasJSONObject();
+            // putAll wraps each aggregation the same way new JSONObject(this) did
+            json.putAll(aggregations);
+            return json;
         }
         final Map<String, Object> asMap = new LinkedHashMap<>();
         aggregations.forEach((name, aggregation) -> asMap.put(name, aggregation.legacyJsonOverride()));
@@ -124,5 +133,56 @@ public final class AggregationMap extends AbstractMap<String, Aggregation> imple
     /** @return the aggregations in order */
     public List<Aggregation> getAsList() {
         return asList();
+    }
+
+    /**
+     * The JSON object {@code $json.generate} builds for the neutral aggregations. It holds and prints
+     * exactly the aggregations keyed by name; the only difference from a plain {@link JSONObject} is
+     * that reading the key {@code asMap} when there is no such key answers this same object. So a
+     * template written for Elasticsearch, {@code $results.aggregations.get("asMap").by_folder.buckets},
+     * reads the same aggregations as {@code $results.aggregations.by_folder.buckets}, while the printed
+     * text, {@code keySet()}, {@code has("asMap")} and {@code containsKey("asMap")} show no
+     * {@code asMap} key. A real aggregation stored under {@code asMap} is answered instead.
+     */
+    private static final class AsMapAliasJSONObject extends JSONObject {
+
+        private static final long serialVersionUID = 1L;
+
+        private static final String AS_MAP = "asMap";
+
+        /**
+         * Whether {@code key} is the alias rather than a key this object holds.
+         *
+         * @param key the key being read
+         * @return {@code true} when {@code key} is {@code asMap} and no aggregation has that name
+         */
+        private boolean isAlias(final Object key) {
+            return AS_MAP.equals(key) && !containsKey(key);
+        }
+
+        /**
+         * The value under {@code key}, or this object for the {@code asMap} alias. Velocity calls this
+         * overload for {@code $obj.get("asMap")}, since its argument is a String.
+         *
+         * @param key the key to read
+         * @return the value, this object for the alias, or {@code null} when there is none
+         */
+        @Override
+        public Object get(final String key) {
+            return isAlias(key) ? this : super.get(key);
+        }
+
+        /**
+         * The value under {@code key}, or this object for the {@code asMap} alias. Velocity calls this
+         * overload for property reads such as {@code $obj.by_folder}, and Java code holding the object
+         * as a {@link Map} calls it too.
+         *
+         * @param key the key to read
+         * @return the value, this object for the alias, or {@code null} when there is none
+         */
+        @Override
+        public Object get(final Object key) {
+            return isAlias(key) ? this : super.get(key);
+        }
     }
 }

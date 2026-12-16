@@ -100,6 +100,7 @@ import org.junit.runners.Suite;
         RequestCostReportTest.class,
     com.dotcms.contenttype.business.NewFieldSearchMappingTest.class,
         OpenAIVisionAPIImplTest.class,
+    com.dotcms.ai.rest.CompletionsPromptHardeningTest.class,
         com.dotcms.rest.api.v1.container.ContainerResourceCallerPermissionTest.class,
         com.dotcms.rest.api.v1.container.ContainerResourceContentReadAccessTest.class,
         ContentDriveBrowseScopeTest.class,
