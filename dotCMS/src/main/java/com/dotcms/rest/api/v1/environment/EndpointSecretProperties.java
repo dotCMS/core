@@ -2,16 +2,24 @@ package com.dotcms.rest.api.v1.environment;
 
 import com.dotcms.enterprise.publishing.staticpublishing.AWSS3Publisher;
 
+import com.dotmarketing.util.Logger;
+
+import java.io.IOException;
+import java.io.StringReader;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Properties;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /**
- * Hides and restores the secret values in the {@code key=value} configuration of AWS S3 endpoints,
- * so the Publishing Environments dialog can show the bucket and region without the credentials,
- * and a save that leaves the mask in place keeps the stored credentials (FR-022).
+ * Hides and restores the secret values in the configuration of AWS S3 endpoints, read as
+ * {@link Properties} reads it, so the Publishing Environments dialog can show the bucket and
+ * region without the credentials, and a save that leaves the mask in place keeps the stored
+ * credentials (FR-022).
  *
  * @since Dec 2026
  */
@@ -28,7 +36,10 @@ public final class EndpointSecretProperties {
     }
 
     /**
-     * Replaces the secret values with {@link #MASK}, leaving every other line as it is.
+     * Replaces each setting of a secret key with {@code key=}{@link #MASK}, leaving every other line
+     * as it is. Settings are read as {@link Properties} reads them, as the publisher does, so a
+     * secret written as {@code key:value}, {@code key value} or continued on the next line is
+     * masked too.
      *
      * @param properties the endpoint's configuration, or {@code null}
      * @return the configuration with its secrets masked, or {@code null}
@@ -38,14 +49,15 @@ public final class EndpointSecretProperties {
             return null;
         }
 
-        return lines(properties)
-                .map(line -> isSecret(line) ? keyOf(line) + "=" + MASK : line)
+        return logicalLines(properties).stream()
+                .map(line -> secretKeyOf(line).map(key -> key + "=" + MASK).orElse(line))
                 .collect(Collectors.joining("\n"));
     }
 
     /**
-     * Puts back the stored secret wherever the incoming configuration still has {@link #MASK}.
-     * A secret typed in replaces the stored one; anything else is kept as sent.
+     * Puts back the stored setting wherever the incoming configuration still sets a secret key to
+     * {@link #MASK}, whatever separator either one uses. A secret typed in replaces the stored one;
+     * anything else is kept as sent.
      *
      * @param incoming the configuration the client sent
      * @param stored   the configuration stored for the endpoint, decrypted, or {@code null}
@@ -56,34 +68,70 @@ public final class EndpointSecretProperties {
             return incoming;
         }
 
-        final Map<String, String> storedSecrets = new HashMap<>();
-        lines(stored).filter(EndpointSecretProperties::isSecret)
-                .forEach(line -> storedSecrets.put(keyOf(line), valueOf(line)));
+        final Map<String, String> storedSettings = new HashMap<>();
+        logicalLines(stored).forEach(line -> secretKeyOf(line).ifPresent(key -> storedSettings.put(key, line)));
 
-        return lines(incoming)
-                .map(line -> isSecret(line) && MASK.equals(valueOf(line)) && storedSecrets.containsKey(keyOf(line))
-                        ? keyOf(line) + "=" + storedSecrets.get(keyOf(line))
-                        : line)
+        return logicalLines(incoming).stream()
+                .map(line -> secretKeyOf(line)
+                        .filter(key -> MASK.equals(read(line).getProperty(key)))
+                        .map(storedSettings::get)
+                        .orElse(line))
                 .collect(Collectors.joining("\n"));
     }
 
-    /** The lines of a configuration. */
-    private static Stream<String> lines(final String properties) {
-        return Stream.of(properties.split("\\r?\\n", -1));
+    /**
+     * Splits a configuration into its settings as {@link Properties} reads them: a line ending in an
+     * odd number of backslashes goes on with the next one. Comments and blank lines stay apart.
+     */
+    private static List<String> logicalLines(final String properties) {
+        final List<String> logical = new ArrayList<>();
+        StringBuilder current = null;
+        for (final String line : properties.split("\\r?\\n", -1)) {
+            if (current == null) {
+                current = new StringBuilder(line);
+            } else {
+                current.append('\n').append(line);
+            }
+            if (isComment(current.toString()) || !continues(line)) {
+                logical.add(current.toString());
+                current = null;
+            }
+        }
+        if (current != null) {
+            logical.add(current.toString());
+        }
+        return logical;
     }
 
-    /** Whether a line sets a secret key. */
-    private static boolean isSecret(final String line) {
-        return line.contains("=") && SECRET_KEYS.contains(keyOf(line));
+    /** Whether a setting starts as a comment, which never goes on to the next line. */
+    private static boolean isComment(final String setting) {
+        final String trimmed = setting.stripLeading();
+        return trimmed.startsWith("#") || trimmed.startsWith("!");
     }
 
-    /** The key of a {@code key=value} line, trimmed. */
-    private static String keyOf(final String line) {
-        return line.substring(0, line.indexOf('=')).trim();
+    /** Whether a line ends in an odd number of backslashes. */
+    private static boolean continues(final String line) {
+        int backslashes = 0;
+        for (int i = line.length() - 1; i >= 0 && line.charAt(i) == '\\'; i--) {
+            backslashes++;
+        }
+        return backslashes % 2 == 1;
     }
 
-    /** The value of a {@code key=value} line, trimmed. */
-    private static String valueOf(final String line) {
-        return line.substring(line.indexOf('=') + 1).trim();
+    /** The secret key a setting sets, if it sets one. */
+    private static Optional<String> secretKeyOf(final String setting) {
+        return read(setting).stringPropertyNames().stream().filter(SECRET_KEYS::contains).findFirst();
+    }
+
+    /** Reads one setting as {@link Properties} does. */
+    private static Properties read(final String setting) {
+        final Properties properties = new Properties();
+        try {
+            properties.load(new StringReader(setting));
+        } catch (final IOException | IllegalArgumentException e) {
+            // Not a readable setting (a malformed unicode escape): it sets nothing.
+            Logger.debug(EndpointSecretProperties.class, () -> "Unreadable endpoint setting: " + e.getMessage());
+        }
+        return properties;
     }
 }

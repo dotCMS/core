@@ -10951,8 +10951,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ForbiddenException"
-          description: "If the user is not an admin or access to the configuration\
-            \ layout or does have permission, it will return a 403."
+          description: "If the user is not an admin and has no access to the Configuration\
+            \ portlet, or the endpoint type (AWS S3 or static) needs a Platform license\
+            \ the server does not have."
       summary: Creates an endpoint
       tags:
       - Environment
@@ -11075,8 +11076,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ForbiddenException"
-          description: "If the user is not an admin or access to the configuration\
-            \ layout or does have permission, it will return a 403."
+          description: "If the user is not an admin and has no access to the Configuration\
+            \ portlet, or the endpoint type (AWS S3 or static) needs a Platform license\
+            \ the server does not have."
       summary: Updates an endpoint
       tags:
       - Environment

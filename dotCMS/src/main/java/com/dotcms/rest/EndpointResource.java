@@ -1,5 +1,9 @@
 package com.dotcms.rest;
 
+import com.dotcms.enterprise.LicenseUtil;
+import com.dotcms.enterprise.license.LicenseLevel;
+import com.dotcms.enterprise.publishing.staticpublishing.AWSS3Publisher;
+import com.dotcms.enterprise.publishing.staticpublishing.StaticPublisher;
 import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
 import com.dotcms.publisher.endpoint.business.PublishingEndPointAPI;
 import com.dotcms.publisher.environment.bean.Environment;
@@ -210,11 +214,17 @@ public class EndpointResource {
 	}
 
 	/**
-	 * Creates an endpoint and its permissions
-	 * If the permission can not be resolved will be just skipped and logged
+	 * Creates an endpoint. AWS S3 and static endpoints need a Platform license.
 	 *
-	 * @param httpServletRequest
-	 * @throws Exception
+	 * @param httpServletRequest  the HTTP request
+	 * @param httpServletResponse the HTTP response
+	 * @param endpointForm        the endpoint's values
+	 * @return the created endpoint
+	 * @throws DotDataException                      if the endpoint cannot be saved
+	 * @throws DotSecurityException                  if the user cannot be resolved
+	 * @throws PublishingEndPointValidationException if the endpoint is not valid
+	 * @throws ForbiddenException                    if the user may not manage endpoints, or the
+	 *                                               type needs a Platform license
 	 */
 	@Operation(summary = "Creates an endpoint",
 			responses = {
@@ -229,7 +239,7 @@ public class EndpointResource {
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											ForbiddenException.class)),
-							description = "If the user is not an admin or access to the configuration layout or does have permission, it will return a 403."),
+							description = "If the user is not an admin and has no access to the Configuration portlet, or the endpoint type (AWS S3 or static) needs a Platform license the server does not have."),
 					@ApiResponse(
 							responseCode = "400",
 							content = @Content(mediaType = "application/json",
@@ -271,6 +281,7 @@ public class EndpointResource {
 			Logger.debug(this, ()-> "Creating endpoint: " + endpointName);
 
 			final String protocol = endpointForm.getProtocol();
+			checkLicenseAllows(protocol);
 			final PublishingEndPoint endpoint = publisherEndPointAPI.createEndPoint(protocol);
 			endpoint.setServerName(new StringBuilder(endpointName));
 			endpoint.setAddress(endpointForm.getAddress());
@@ -299,6 +310,8 @@ public class EndpointResource {
 	 * Updates an endpoint. The stored key is never returned, so a {@code null} or blank
 	 * {@code authorizationToken} keeps it while the endpoint keeps its kind, and any other value
 	 * replaces it. Changing a static endpoint into a dotCMS receiver, or the reverse, needs a token.
+	 * Turning an endpoint into an AWS S3 or static one needs a Platform license; one that keeps its
+	 * type can still be edited after a license downgrade.
 	 *
 	 * @param httpServletRequest  the HTTP request
 	 * @param httpServletResponse the HTTP response
@@ -308,6 +321,8 @@ public class EndpointResource {
 	 * @throws DotDataException                     if the endpoint cannot be read or saved
 	 * @throws DotSecurityException                 if the user cannot be resolved
 	 * @throws PublishingEndPointValidationException if the endpoint is not valid
+	 * @throws ForbiddenException                    if the user may not manage endpoints, or the
+	 *                                               new type needs a Platform license
 	 */
 	@Operation(summary = "Updates an endpoint",
 			description = "A null or blank authorizationToken keeps the stored key while the endpoint keeps its kind "
@@ -324,7 +339,7 @@ public class EndpointResource {
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											ForbiddenException.class)),
-							description = "If the user is not an admin or access to the configuration layout or does have permission, it will return a 403."),
+							description = "If the user is not an admin and has no access to the Configuration portlet, or the endpoint type (AWS S3 or static) needs a Platform license the server does not have."),
 					@ApiResponse(
 							responseCode = "400",
 							content = @Content(mediaType = "application/json",
@@ -395,6 +410,11 @@ public class EndpointResource {
 		Logger.debug(this, ()-> "Updating endpoint: " + endpointName);
 
 		final String protocol = endpointForm.getProtocol();
+		final PublishingEndPoint current = publishingEndPointAPI.findEndPointById(id);
+		// An endpoint that keeps its type can still be edited or disabled after a license downgrade.
+		if (Objects.isNull(current) || !keyKind(current.getProtocol()).equals(keyKind(protocol))) {
+			checkLicenseAllows(protocol);
+		}
 		final PublishingEndPoint endpoint = publishingEndPointAPI.createEndPoint(protocol);
 		endpoint.setId(id);
 		endpoint.setServerName(new StringBuilder(endpointName));
@@ -439,7 +459,7 @@ public class EndpointResource {
 			throws DotDataException {
 		final PublishingEndPoint stored = this.publisherEndPointAPI.findEndPointById(id);
 		if (UtilMethods.isSet(token) && UtilMethods.isSet(token.trim())) {
-			final String toStore = "awss3".equalsIgnoreCase(protocol)
+			final String toStore = AWSS3Publisher.PROTOCOL_AWS_S3.equalsIgnoreCase(protocol)
 					&& Objects.nonNull(stored) && UtilMethods.isSet(stored.getAuthKey())
 					? EndpointSecretProperties.restore(token,
 							PublicEncryptionFactory.decryptString(stored.getAuthKey().toString()))
@@ -454,6 +474,21 @@ public class EndpointResource {
 			throw new IllegalArgumentException("An authorization token is required when the endpoint type changes");
 		}
 		return new StringBuilder(stored.getAuthKey());
+	}
+
+	/**
+	 * Refuses AWS S3 and static endpoints below the Platform license, which is what their
+	 * publishers need: the dialog does not offer them there either.
+	 *
+	 * @param protocol the endpoint's protocol, possibly {@code null}
+	 * @throws ForbiddenException if the protocol needs a Platform license the server does not have
+	 */
+	private static void checkLicenseAllows(final String protocol) {
+		final String kind = keyKind(protocol);
+		if ((AWSS3Publisher.PROTOCOL_AWS_S3.equals(kind) || StaticPublisher.PROTOCOL_STATIC.equals(kind))
+				&& LicenseUtil.getLevel() < LicenseLevel.PLATFORM.level) {
+			throw new ForbiddenException("A Platform license is required for " + kind + " endpoints");
+		}
 	}
 
 	/**

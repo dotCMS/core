@@ -5,6 +5,8 @@ import com.dotcms.datagen.PushPublishingEndPointDataGen;
 import com.dotcms.datagen.RoleDataGen;
 import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
+import com.dotcms.enterprise.LicenseUtil;
+import com.dotcms.enterprise.license.LicenseLevel;
 import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
 import com.dotcms.publisher.environment.bean.Environment;
 import com.dotcms.rest.exception.ForbiddenException;
@@ -16,6 +18,7 @@ import com.liferay.portal.util.WebKeys;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.mockito.MockedStatic;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -24,9 +27,12 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 /**
@@ -38,6 +44,7 @@ public class EndpointResourceTest {
     private static final String STORED_KEY = "the-stored-key";
     private static final String S3_CONFIGURATION =
             "aws_access_key=AKIAEXAMPLE\naws_secret_access_key=the-secret\naws_bucket_name=a-bucket";
+    private static final String STATIC_CONFIGURATION = "static_publish_to=dotcms-static-{hostname}";
 
     private static EndpointResource resource;
     private static User adminUser;
@@ -97,6 +104,68 @@ public class EndpointResourceTest {
         final PublishingEndPoint stored = APILocator.getPublisherEndPointAPI().findEndPointById(endpoint.getId());
         assertEquals("receiver.example.com", stored.getAddress());
         assertTrue(stored.isEnabled());
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#create(HttpServletRequest, HttpServletResponse, EndpointForm)}
+     * Given: a license below Platform
+     * When:  an admin creates an AWS S3 or a static endpoint through the API
+     * Should: be refused and nothing be saved, as the dialog does not offer either type (FR-021).
+     */
+    @Test
+    public void test_create_staticTypes_belowPlatform_areForbidden() throws Exception {
+        try (MockedStatic<LicenseUtil> license = belowPlatform()) {
+            for (final String protocol : List.of("awss3", "static")) {
+                final String name = "below-platform-" + protocol + "-" + System.nanoTime();
+
+                assertThrows(protocol, ForbiddenException.class, () -> resource.create(adminRequest(),
+                        mock(HttpServletResponse.class), new EndpointForm(name, protocol, "static", "80",
+                                S3_CONFIGURATION, true, false, environment.getId())));
+
+                assertNull(protocol, APILocator.getPublisherEndPointAPI().findEndPointByName(name));
+            }
+        }
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}
+     * Given: a license below Platform and a dotCMS receiver
+     * When:  an admin changes it into a static endpoint through the API
+     * Should: be refused and the endpoint stay as it was.
+     */
+    @Test
+    public void test_update_toStaticType_belowPlatform_isForbidden() throws Exception {
+        final PublishingEndPoint endpoint = newEndpoint();
+
+        try (MockedStatic<LicenseUtil> license = belowPlatform()) {
+            assertThrows(ForbiddenException.class, () -> update(endpoint, "static", STATIC_CONFIGURATION, true));
+        }
+
+        final PublishingEndPoint stored = APILocator.getPublisherEndPointAPI().findEndPointById(endpoint.getId());
+        assertEquals("http", stored.getProtocol());
+        assertEquals(STORED_KEY, storedKey(endpoint));
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}
+     * Given: a static endpoint saved while the license was Platform, and a license now below it
+     * When:  an admin edits it and keeps its type
+     * Should: save the change, so an endpoint left from a higher license can still be fixed or
+     *         disabled; it publishes nothing without Platform anyway.
+     */
+    @Test
+    public void test_update_keepingStaticType_belowPlatform_isSaved() throws Exception {
+        final PublishingEndPoint endpoint = newEndpoint("static", STATIC_CONFIGURATION);
+
+        try (MockedStatic<LicenseUtil> license = belowPlatform()) {
+            resource.update(adminRequest(), mock(HttpServletResponse.class), endpoint.getId(),
+                    new EndpointForm(endpoint.getServerName().toString(), "static", "static", "80",
+                            null, false, false, environment.getId()));
+        }
+
+        final PublishingEndPoint stored = APILocator.getPublisherEndPointAPI().findEndPointById(endpoint.getId());
+        assertEquals("static", stored.getProtocol());
+        assertFalse(stored.isEnabled());
     }
 
     /**
@@ -271,6 +340,28 @@ public class EndpointResourceTest {
         resource.update(request, mock(HttpServletResponse.class), endpoint.getId(),
                 new EndpointForm(endpoint.getServerName().toString(), protocol, "receiver.example.com", "8080",
                         token, enabled, false, environment.getId()));
+    }
+
+    /**
+     * Makes the license read as Prime, the level just below Platform, until the result is closed.
+     *
+     * @return the mock to close
+     */
+    private static MockedStatic<LicenseUtil> belowPlatform() {
+        final MockedStatic<LicenseUtil> license = mockStatic(LicenseUtil.class, CALLS_REAL_METHODS);
+        license.when(LicenseUtil::getLevel).thenReturn(LicenseLevel.PRIME.level);
+        return license;
+    }
+
+    /**
+     * A request made by the admin user.
+     *
+     * @return the request
+     */
+    private static HttpServletRequest adminRequest() {
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getAttribute(WebKeys.USER)).thenReturn(adminUser);
+        return request;
     }
 
     /**

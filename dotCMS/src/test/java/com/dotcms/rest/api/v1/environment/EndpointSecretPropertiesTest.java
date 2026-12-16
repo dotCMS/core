@@ -2,6 +2,10 @@ package com.dotcms.rest.api.v1.environment;
 
 import org.junit.Test;
 
+import java.io.IOException;
+import java.io.StringReader;
+import java.util.Properties;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -94,5 +98,93 @@ public class EndpointSecretPropertiesTest {
         final String incoming = "static_publish_to=dotcms-static-{hostname}-{languageIso}";
 
         assertEquals(incoming, EndpointSecretProperties.restore(incoming, null));
+    }
+
+    /**
+     * Method to Test: {@link EndpointSecretProperties#mask(String)}
+     * Given: credentials written with each separator {@link Properties} accepts: a colon, a space,
+     *        and a value continued on the next line
+     * When:  the configuration is masked
+     * Should: hide every one of them, since the publisher reads them all as credentials.
+     */
+    @Test
+    public void testMask_WhenCredentialsUseOtherSeparators_ShouldHideThemToo() throws IOException {
+        final String stored = "aws_access_key: AKIA-COLON\n"
+                + "aws_secret_access_key SECRET-\\\n"
+                + "    CONTINUED\n"
+                + "aws_bucket_name=a-bucket";
+
+        final String masked = EndpointSecretProperties.mask(stored);
+
+        assertFalse(masked, masked.contains("AKIA-COLON"));
+        assertFalse(masked, masked.contains("SECRET-"));
+        assertFalse(masked, masked.contains("CONTINUED"));
+        final Properties read = read(masked);
+        assertEquals(EndpointSecretProperties.MASK, read.getProperty("aws_access_key"));
+        assertEquals(EndpointSecretProperties.MASK, read.getProperty("aws_secret_access_key"));
+        assertEquals("a-bucket", read.getProperty("aws_bucket_name"));
+    }
+
+    /**
+     * Method to Test: {@link EndpointSecretProperties#mask(String)}
+     * Given: a setting that is not a credential, continued on the next line, and a comment
+     * When:  the configuration is masked
+     * Should: leave both exactly as they were.
+     */
+    @Test
+    public void testMask_WhenOtherSettingIsContinued_ShouldLeaveItAsItWas() {
+        final String stored = "# bucket per site\n"
+                + "aws_bucket_name=dotcms-\\\n"
+                + "    {hostname}\n"
+                + "aws_secret_access_key=SECRET";
+
+        final String masked = EndpointSecretProperties.mask(stored);
+
+        assertTrue(masked, masked.startsWith("# bucket per site\naws_bucket_name=dotcms-\\\n    {hostname}\n"));
+        assertFalse(masked, masked.contains("SECRET"));
+    }
+
+    /**
+     * Method to Test: {@link EndpointSecretProperties#restore(String, String)}
+     * Given: stored credentials written with a colon, a space and a continued line, and an
+     *        incoming configuration that still has them masked
+     * When:  it is restored
+     * Should: give back the stored credentials as the publisher reads them.
+     */
+    @Test
+    public void testRestore_WhenStoredCredentialsUseOtherSeparators_ShouldPutThemBack() throws IOException {
+        final String stored = "aws_access_key: AKIA-COLON\n"
+                + "aws_secret_access_key SECRET-\\\n"
+                + "    CONTINUED\n"
+                + "aws_bucket_name=a-bucket";
+        final String incoming = EndpointSecretProperties.mask(stored).replace("a-bucket", "new-bucket");
+
+        final Properties restored = read(EndpointSecretProperties.restore(incoming, stored));
+
+        assertEquals("AKIA-COLON", restored.getProperty("aws_access_key"));
+        assertEquals("SECRET-CONTINUED", restored.getProperty("aws_secret_access_key"));
+        assertEquals("new-bucket", restored.getProperty("aws_bucket_name"));
+    }
+
+    /**
+     * Method to Test: {@link EndpointSecretProperties#restore(String, String)}
+     * Given: the mask sent back with a colon as the separator
+     * When:  it is restored
+     * Should: still put back the stored credential.
+     */
+    @Test
+    public void testRestore_WhenMaskSentWithAColon_ShouldPutBackStoredSecret() throws IOException {
+        final String incoming = "aws_secret_access_key : " + EndpointSecretProperties.MASK;
+
+        final Properties restored = read(EndpointSecretProperties.restore(incoming, STORED));
+
+        assertEquals("SECRET-STORED", restored.getProperty("aws_secret_access_key"));
+    }
+
+    /** Reads a configuration as the AWS S3 publisher does. */
+    private static Properties read(final String configuration) throws IOException {
+        final Properties properties = new Properties();
+        properties.load(new StringReader(configuration));
+        return properties;
     }
 }
