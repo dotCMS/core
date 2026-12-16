@@ -28,6 +28,9 @@ const OUTCOME_TIMEOUT = 60000;
  * these tests, while the two that matter (`text`, `searchScope`) are named.
  */
 interface DriveSearchPayload {
+    assetPath?: string;
+    contentTypes?: string[];
+    maxResults?: number;
     filters: {
         text?: string;
         searchScope?: string;
@@ -108,6 +111,18 @@ export class ContentDrivePage {
         // Waited on after the tree, not before it: the hostname is the root node's label, so it only
         // exists once the folder tree has rendered.
         await expect(this.currentSiteHostname).toBeVisible({ timeout: 20000 });
+    }
+
+    /**
+     * Opens Content Drive on a contentlet's edit link (`?editContent=<identifier>`), which opens it
+     * in the side panel over the listing — the same link Content Drive writes while a panel is open.
+     *
+     * @param identifier The contentlet's identifier; the portlet resolves its working inode.
+     */
+    async goToEditContent(identifier: string) {
+        await this.page.goto(`${Portlet.ContentDrive}?editContent=${identifier}`);
+        await this.page.waitForLoadState('domcontentloaded');
+        await expect(this.toolbar).toBeVisible({ timeout: 20000 });
     }
 
     async expectSiteHostname(hostname: string) {
@@ -255,10 +270,46 @@ export class ContentDrivePage {
         ).toEqual([]);
     }
 
+    /** A link in the admin breadcrumb trail, by its label: how an author comes back here. */
+    crumb(label: string): Locator {
+        return this.page
+            .getByTestId('breadcrumb-crumbs')
+            .getByRole('link', { name: label, exact: true });
+    }
+
+    /** The list row whose title is `title`. */
+    row(title: string): Locator {
+        return this.page
+            .getByRole('row')
+            .filter({ has: this.listTitles.filter({ hasText: title }) });
+    }
+
+    /** Opens an item as a click on its title does: a page in the page editor, other content in the side panel. */
+    async openItem(title: string) {
+        await this.listTitles.filter({ hasText: title }).first().click();
+    }
+
+    /** Picks how many rows a page of the listing shows, and waits for the listing it asks for. */
+    async setRowsPerPage(rows: number) {
+        const listing = this.page.waitForResponse(
+            (r) => r.url().includes('/api/v1/drive/search') && r.ok()
+        );
+        await this.page.getByRole('combobox', { name: 'Rows per page' }).click();
+        await this.page.getByRole('option', { name: String(rows), exact: true }).click();
+        await listing;
+    }
+
     /** Navigates into a folder by clicking its row in the tree. */
     async openFolder(name: string) {
         await this.treeNodeLabels.filter({ hasText: name }).first().click();
         await expect(this.page.getByTestId('dropzone')).toBeVisible({ timeout: 20000 });
+        // The dropzone is always there; the folder in the address is what shows it opened.
+        // Matched as the path's last segment, so a nested folder opened from its parent counts.
+        const segment = encodeURIComponent(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        await expect(this.page).toHaveURL(
+            new RegExp(`[?&]path=[^&]*(%2F|/)${segment}(%2F|/)(&|$)`),
+            { timeout: 20000 }
+        );
     }
 
     /**
@@ -504,6 +555,12 @@ export class ContentDrivePage {
         await this.toolbar.getByTestId('add-new-button').click();
         const items = this.page.getByRole('menuitem');
         await expect(items.first()).toBeVisible({ timeout: 10000 });
+        // The menu asks which kinds of content the user can create when Content Drive opens and on
+        // each site switch, and shows a loading entry until the answer lands (#38089, FR-013); read
+        // it once the answer is in.
+        await expect(this.page.getByRole('menuitem', { name: 'Loading...' })).toHaveCount(0, {
+            timeout: 10000
+        });
 
         return items.allInnerTexts();
     }

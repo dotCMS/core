@@ -41,6 +41,16 @@ describe('DotConfigurationColorFieldComponent', () => {
         spectator = createComponent();
     });
 
+    it('names the color swatch after its field, not PrimeNG\'s generic "Select a color"', () => {
+        render();
+
+        const swatch = spectator.query('[data-testid="configuration-color-picker"] input');
+        const labelId = swatch?.getAttribute('aria-labelledby') ?? '';
+
+        expect(labelId).not.toBe('');
+        expect(spectator.query(`[id="${labelId}"]`)).toHaveText('Primary color');
+    });
+
     it('labels the hex input', () => {
         render();
 
@@ -118,6 +128,29 @@ describe('DotConfigurationColorFieldComponent', () => {
         render();
 
         expect(spectator.query(byTestId('configuration-color-error'))).not.toExist();
+    });
+    describe('a hex typed without #', () => {
+        const blur = () => {
+            spectator.dispatchFakeEvent(byTestId('configuration-color-input'), 'blur');
+        };
+
+        it('gets the # added when the input loses focus', () => {
+            render({ value: '4e65f1' });
+            const spy = vi.spyOn(spectator.component.valueChange, 'emit');
+
+            blur();
+
+            expect(spy).toHaveBeenCalledWith('#4e65f1');
+        });
+
+        it.each(['#4e65f1', 'zz1234', '4e65f'])('leaves %s alone', (value) => {
+            render({ value });
+            const spy = vi.spyOn(spectator.component.valueChange, 'emit');
+
+            blur();
+
+            expect(spy).not.toHaveBeenCalled();
+        });
     });
 });
 

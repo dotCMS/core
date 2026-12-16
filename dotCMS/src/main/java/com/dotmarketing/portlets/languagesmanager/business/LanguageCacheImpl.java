@@ -268,7 +268,7 @@ public class LanguageCacheImpl extends LanguageCache {
 		final ConcurrentMap<String,Map<String,LanguageVariable>> langVarCache = (ConcurrentMap<String,Map<String,LanguageVariable>>) perLangCache;
 		final String languageIdStr = String.valueOf(languageId);
 		langVarCache.remove(languageIdStr);
-		Logger.debug(this, LANGUAGE_VARIABLES_FOR_LANGUAGE_WITH_ID + languageId + " have been removed from cache.");
+		Logger.debug(this, () -> LANGUAGE_VARIABLES_FOR_LANGUAGE_WITH_ID + languageId + " have been removed from cache.");
 	}
 
 	/**
@@ -297,7 +297,7 @@ public class LanguageCacheImpl extends LanguageCache {
 			final Object perLangCache = cache.getNoThrow(LANG_VARIABLES_CACHE, group);
 			if (perLangCache == null) {
 				result = fetchFunction.call();
-				Logger.debug(this, LANGUAGE_VARIABLES_FOR_LANGUAGE_WITH_ID + languageId + HAS_BEEN_FETCHED_FROM_THE_DATABASE);
+				Logger.debug(this, () -> LANGUAGE_VARIABLES_FOR_LANGUAGE_WITH_ID + languageId + HAS_BEEN_FETCHED_FROM_THE_DATABASE);
 				putVars(languageId, result);
 			} else {
 				@SuppressWarnings("unchecked") final ConcurrentMap<String, Map<String,LanguageVariable>> langVarCache = (ConcurrentMap<String, Map<String,LanguageVariable>>) perLangCache;
@@ -306,7 +306,7 @@ public class LanguageCacheImpl extends LanguageCache {
 					result = List.copyOf(variables.values());
 				} else {
 					result = fetchFunction.call();
-					Logger.debug(this, LANGUAGE_VARIABLES_FOR_LANGUAGE_WITH_ID + languageId + HAS_BEEN_FETCHED_FROM_THE_DATABASE);
+					Logger.debug(this, () -> LANGUAGE_VARIABLES_FOR_LANGUAGE_WITH_ID + languageId + HAS_BEEN_FETCHED_FROM_THE_DATABASE);
 					putVars(languageId, result);
 				}
 			}
@@ -413,14 +413,14 @@ public class LanguageCacheImpl extends LanguageCache {
 			final ConcurrentMap<String, Map<String, LanguageVariable>> langVarCache = (ConcurrentMap<String, Map<String, LanguageVariable>>) perLangCache;
 			if (langVarCache == null) {
 				List<LanguageVariable> result = fetchFunction.call();
-				Logger.debug(this, LANGUAGE_VARIABLES_FOR_LANGUAGE_WITH_ID + languageId + HAS_BEEN_FETCHED_FROM_THE_DATABASE);
+				Logger.debug(this, () -> LANGUAGE_VARIABLES_FOR_LANGUAGE_WITH_ID + languageId + HAS_BEEN_FETCHED_FROM_THE_DATABASE);
 				putVars(languageId, result);
 			} else {
 				final String languageIdStr = String.valueOf(languageId);
 				final Map<String, LanguageVariable> variableMap = langVarCache.get(languageIdStr);
 				if (variableMap == null || variableMap.get(key) == null) {
 					List<LanguageVariable> result = fetchFunction.call();
-					Logger.debug(this, LANGUAGE_VARIABLES_FOR_LANGUAGE_WITH_ID + languageId + HAS_BEEN_FETCHED_FROM_THE_DATABASE);
+					Logger.debug(this, () -> LANGUAGE_VARIABLES_FOR_LANGUAGE_WITH_ID + languageId + HAS_BEEN_FETCHED_FROM_THE_DATABASE);
 					putVars(languageId, result);
 				}
 			}

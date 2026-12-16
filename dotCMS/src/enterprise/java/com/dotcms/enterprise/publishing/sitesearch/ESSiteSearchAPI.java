@@ -566,7 +566,7 @@ public class ESSiteSearchAPI implements SiteSearchAPI{
                res.setKeywords((String)res.getMap().get("keywords"));
            }
 
-           Logger.info(this.getClass(), "writing from : " + idx + " type: " + resultType  + " url:" + res.getUrl());
+           Logger.debug(this.getClass(), () -> "writing from : " + idx + " type: " + resultType  + " url:" + res.getUrl());
            String json = new ESMappingAPIImpl().toJsonString(res.getMap());
 
            IndexRequest request = new IndexRequest(indexApi.getNameWithClusterIDPrefix(idx));
@@ -621,7 +621,7 @@ public class ESSiteSearchAPI implements SiteSearchAPI{
             return;
        try{
 
-           Logger.info(this.getClass(), "deleting from : " + idx  + " url:" + docId);
+           Logger.debug(this.getClass(), () -> "deleting from : " + idx  + " url:" + docId);
            final RestHighLevelClient client = RestHighLevelClientProvider.getInstance().getClient();
            final DeleteRequest request = new DeleteRequest(indexApi.getNameWithClusterIDPrefix(idx), docId);
            request.timeout(TimeValue.timeValueMillis(INDEX_OPERATIONS_TIMEOUT_IN_MS));
@@ -776,8 +776,8 @@ public class ESSiteSearchAPI implements SiteSearchAPI{
         // rather than letting deleteMultiple throw index_not_found and crash the fan-out — which
         // would otherwise abort the Site Search build mid-switch (issue #36360, I-7).
         if (!indexApi.indexExists(indexName)) {
-            Logger.info(this.getClass(),
-                    "Site-search index '" + indexName + "' is absent on this engine; nothing to delete.");
+            Logger.debug(this.getClass(),
+                    () -> "Site-search index '" + indexName + "' is absent on this engine; nothing to delete.");
             return;
         }
         indexApi.deleteMultiple(new String[]{indexName});

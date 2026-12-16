@@ -39,8 +39,6 @@ try {
 			templateURL = "/c/portal/layout?p_l_id=" + layoutObj.getId() +"&p_p_id="+PortletID.TEMPLATES+"&p_p_action=1";
 		}else if (portletId.equals("EXT_1")) {
 			linkURL = "/c/portal/layout?p_l_id=" + layoutObj.getId() +"&p_p_id=EXT_1&p_p_action=1";
-		}else if (portletId.equals(PortletID.HTML_PAGES)) {
-			pagesURL = "/c/portal/layout?p_l_id=" + layoutObj.getId() +"&p_p_id="+PortletID.HTML_PAGES+"&p_p_action=1";
 		}else if (portletId.equals(PortletID.CONTENT)) {
 			contentURL = "/c/portal/layout?p_l_id=" + layoutObj.getId() +"&p_p_id="+PortletID.CONTENT+"&p_p_action=1";
 		}

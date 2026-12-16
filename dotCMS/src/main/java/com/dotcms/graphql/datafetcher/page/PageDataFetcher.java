@@ -184,7 +184,7 @@ public class PageDataFetcher implements DataFetcher<Contentlet> {
 
 
             if(fireRules) {
-                Logger.info(this, "Rules will be fired");
+                Logger.debug(this, "Rules will be fired");
                 request.setAttribute("fireRules", true);
                 RulesEngine.fireRules(request, response, pageAsset, FireOn.EVERY_PAGE);
             }

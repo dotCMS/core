@@ -337,7 +337,7 @@ public class MultiTreeFactory {
             throw new DotDataException("empty list passed in");
         }
 
-        Logger.debug(MultiTreeFactory.class, String.format("Saving page's content: %s", mTrees));
+        Logger.debug(MultiTreeFactory.class, () -> String.format("Saving page's content: %s", mTrees));
 
         final DotConnect db = new DotConnect();
 

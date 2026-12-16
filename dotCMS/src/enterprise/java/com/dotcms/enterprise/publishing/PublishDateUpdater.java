@@ -249,7 +249,7 @@ public class PublishDateUpdater {
                     return shouldPublishWithoutPreviousRunTime(contentlet, contentPublishDate);
                 }
                 Logger.debug(PublishDateUpdater.class,
-                        "Cannot determine previous job run time - will publish contentlet " +
+                        () -> "Cannot determine previous job run time - will publish contentlet " +
                         contentlet.getIdentifier());
                 return true;
             }
@@ -259,13 +259,13 @@ public class PublishDateUpdater {
             // If it's unpublished now, it was manually unpublished → DON'T republish
             if (!contentPublishDate.after(previousJobRunTime)) {
                 Logger.debug(PublishDateUpdater.class,
-                        String.format("Contentlet %s publishDate (%s) is before previous job run (%s) - skipping republish",
+                        () -> String.format("Contentlet %s publishDate (%s) is before previous job run (%s) - skipping republish",
                                 contentlet.getIdentifier(), contentPublishDate, previousJobRunTime));
                 return false;
             }
 
             Logger.debug(PublishDateUpdater.class,
-                    String.format("Contentlet %s publishDate (%s) is after previous job run (%s) - will publish",
+                    () -> String.format("Contentlet %s publishDate (%s) is after previous job run (%s) - will publish",
                             contentlet.getIdentifier(), contentPublishDate, previousJobRunTime));
             return true;
 
@@ -308,7 +308,7 @@ public class PublishDateUpdater {
                     contentlet.getIdentifier(), lastTouched, contentPublishDate));
             return false;
         }
-        Logger.debug(PublishDateUpdater.class, String.format(
+        Logger.debug(PublishDateUpdater.class, () -> String.format(
                 "Previous job run time is unknown - publishing contentlet %s: last modified (%s) "
                         + "before its publish date (%s)",
                 contentlet.getIdentifier(), lastTouched, contentPublishDate));
@@ -443,7 +443,7 @@ public class PublishDateUpdater {
                 totalPublishedCount, totalUnpublishedCount, totalProcessingTime, fireTime);
 
         Logger.debug(PublishDateUpdater.class,
-                String.format("Publish/unpublish operation completed: %s", result));
+                () -> String.format("Publish/unpublish operation completed: %s", result));
 
         return result;
     }
@@ -572,7 +572,7 @@ public class PublishDateUpdater {
         try {
             return Optional.ofNullable(workflowAPI.findScheme(schemeIdOrVariable));
         } catch (final DoesNotExistException e) {
-            Logger.debug(PublishDateUpdater.class, String.format(
+            Logger.debug(PublishDateUpdater.class, () -> String.format(
                     "Configured workflow scheme %s was not found, skipping it in the publish query filter",
                     schemeIdOrVariable));
             return Optional.empty();
@@ -738,15 +738,15 @@ public class PublishDateUpdater {
                     systemUser, false).stream().map(ContentletSearch::getInode).collect(Collectors.toList());
 
             Logger.debug(PublishDateUpdater.class,
-                    String.format("Found %d contentlet inodes to %s", allInodes.size(), operationName));
+                    () -> String.format("Found %d contentlet inodes to %s", allInodes.size(), operationName));
 
             if (allInodes.isEmpty()) {
-                Logger.debug(PublishDateUpdater.class, String.format("No contentlets found to %s", operationName));
+                Logger.debug(PublishDateUpdater.class, () -> String.format("No contentlets found to %s", operationName));
                 return 0;
             }
             
             Logger.debug(PublishDateUpdater.class,
-                    String.format("Processing %d contentlets in batches of %d with transaction commits every %d records for %s",
+                    () -> String.format("Processing %d contentlets in batches of %d with transaction commits every %d records for %s",
                             allInodes.size(), searchBatchSize, transactionBatchSize, operationName));
 
             int totalProcessed = 0;
@@ -899,7 +899,7 @@ public class PublishDateUpdater {
                 return true;
             } else {
                 Logger.debug(PublishDateUpdater.class,
-                        "Skipping publish for contentlet " + contentlet.getIdentifier() +
+                        () -> "Skipping publish for contentlet " + contentlet.getIdentifier() +
                         " - content was already auto-published and manually unpublished");
                 return false;
             }

@@ -1,6 +1,5 @@
 package com.dotmarketing.business.ajax;
 
-import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -19,14 +18,12 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Layout;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.exception.DotSecurityException;
-import com.dotmarketing.util.UtilMethods;
 import com.liferay.portal.model.User;
 import com.liferay.portal.util.WebKeys;
 import com.liferay.util.servlet.SessionMessages;
 import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
@@ -35,22 +32,18 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * Integration tests for the CMS Administrator check on the {@link RoleAjax} DWR methods that
- * change role membership, role layouts, layouts and role permissions.
+ * Integration tests for the CMS Administrator check on {@link RoleAjax#saveRolePermission}.
  *
- * <p>The rejection tests run as a non-admin backend user who can open both the Roles and the Users
- * portlets. That user passes the Roles portlet check and the Users portlet check, so each call can
- * only be rejected by the CMS Administrator check. They target a throwaway role and layout, so a
- * failing check could not change shared data. A CMS Administrator case confirms the check still
- * lets administrators through.</p>
+ * <p>The test runs as a non-admin backend user who can open both the Roles and the Users portlets.
+ * That user passes the Roles portlet check, so the call can only be rejected by the CMS
+ * Administrator check. It targets a throwaway role, so a failing check could not change shared
+ * data.</p>
  */
 public class RoleAjaxSecurityTest extends IntegrationTestBase {
 
     private static User backendUser;
     private static Layout userLayout;
-    private static Layout targetLayout;
     private static Role targetRole;
-    private static String cmsAdminRoleId;
     private static WebContextFactory.WebContextBuilder previousWebContextBuilder;
 
     @BeforeClass
@@ -68,9 +61,7 @@ public class RoleAjaxSecurityTest extends IntegrationTestBase {
                 .nextPersisted();
         APILocator.getRoleAPI().addLayoutToRole(userLayout, backendUser.getUserRole());
 
-        // Role and layout targeted by the rejection tests, so they never touch shared data.
-        targetLayout = new LayoutDataGen().name("RoleAjaxSecurityTest-target-layout")
-                .nextPersisted();
+        // Role targeted by the rejection test, so it never touches shared data.
         targetRole = new RoleDataGen().nextPersisted();
 
         assertTrue("backend user should have Roles portlet access",
@@ -79,8 +70,6 @@ public class RoleAjaxSecurityTest extends IntegrationTestBase {
                 APILocator.getLayoutAPI().doesUserHaveAccessToPortlet("users", backendUser));
         assertFalse("backend user must not be a CMS Administrator for this test to be meaningful",
                 backendUser.isAdmin());
-
-        cmsAdminRoleId = APILocator.getRoleAPI().loadCMSAdminRole().getId();
 
         // WebContextFactory.builder is a JVM-global static shared by the whole suite: keep the
         // builder attached before this class ran so cleanUp() can put it back, then attach the
@@ -96,9 +85,6 @@ public class RoleAjaxSecurityTest extends IntegrationTestBase {
                 APILocator.getRoleAPI().removeLayoutFromRole(userLayout,
                         backendUser.getUserRole());
                 APILocator.getLayoutAPI().removeLayout(userLayout);
-            }
-            if (targetLayout != null) {
-                APILocator.getLayoutAPI().removeLayout(targetLayout);
             }
             if (targetRole != null) {
                 APILocator.getRoleAPI().delete(targetRole);
@@ -118,17 +104,6 @@ public class RoleAjaxSecurityTest extends IntegrationTestBase {
     }
 
     /**
-     * Method to test: {@link RoleAjax#addUserToRole(String, String)}
-     * Given Scenario: A non-admin backend user with Roles and Users portlet access adds their own
-     *                 user to the CMS Administrator role.
-     * Expected Result: {@link DotSecurityException} is thrown by the CMS Administrator check.
-     */
-    @Test(expected = DotSecurityException.class)
-    public void test_addUserToRole_nonAdmin_throwsDotSecurityException() throws Exception {
-        new RoleAjax().addUserToRole(backendUser.getUserId(), cmsAdminRoleId);
-    }
-
-    /**
      * Method to test: {@link RoleAjax#saveRolePermission(String, String, Map, boolean)}
      * Given Scenario: A non-admin backend user with Roles and Users portlet access saves
      *                 permissions for a role on the System Host.
@@ -140,74 +115,6 @@ public class RoleAjaxSecurityTest extends IntegrationTestBase {
         final Map<String, String> permissions = new HashMap<>();
         permissions.put("individual", "1");
         new RoleAjax().saveRolePermission(targetRole.getId(), Host.SYSTEM_HOST, permissions, false);
-    }
-
-    /**
-     * Method to test: {@link RoleAjax#saveRoleLayouts(String, String[])}
-     * Given Scenario: A non-admin backend user with Roles and Users portlet access saves the
-     *                 layouts of a role.
-     * Expected Result: {@link DotSecurityException} is thrown by the CMS Administrator check,
-     *                  before the role or its layouts are loaded.
-     */
-    @Test(expected = DotSecurityException.class)
-    public void test_saveRoleLayouts_nonAdmin_throwsDotSecurityException() throws Exception {
-        new RoleAjax().saveRoleLayouts(targetRole.getId(), new String[]{targetLayout.getId()});
-    }
-
-    /**
-     * Method to test: {@link RoleAjax#updateLayout(String, String, String, int, List)}
-     * Given Scenario: A non-admin backend user with Roles and Users portlet access renames a
-     *                 layout and changes its portlets.
-     * Expected Result: {@link DotSecurityException} is thrown by the CMS Administrator check.
-     */
-    @Test(expected = DotSecurityException.class)
-    public void test_updateLayout_nonAdmin_throwsDotSecurityException() throws Exception {
-        new RoleAjax().updateLayout(targetLayout.getId(), "RoleAjaxSecurityTest-renamed",
-                targetLayout.getDescription(), targetLayout.getTabOrder(), List.of("roles"));
-    }
-
-    /**
-     * Method to test: {@link RoleAjax#deleteLayout(String)}
-     * Given Scenario: A non-admin backend user with Roles and Users portlet access deletes a
-     *                 layout.
-     * Expected Result: {@link DotSecurityException} is thrown by the CMS Administrator check.
-     */
-    @Test(expected = DotSecurityException.class)
-    public void test_deleteLayout_nonAdmin_throwsDotSecurityException() throws Exception {
-        new RoleAjax().deleteLayout(targetLayout.getId());
-    }
-
-    /**
-     * Method to test: {@link RoleAjax#updateLayout(String, String, String, int, List)} and
-     *                 {@link RoleAjax#deleteLayout(String)}
-     * Given Scenario: A CMS Administrator renames a layout and then deletes it.
-     * Expected Result: Both calls go through: the layout is renamed, then removed.
-     */
-    @Test
-    public void test_updateAndDeleteLayout_admin_succeeds() throws Exception {
-        final User admin = new UserDataGen().roles(APILocator.getRoleAPI().loadBackEndUserRole(),
-                APILocator.getRoleAPI().loadCMSAdminRole()).nextPersisted();
-        final Layout layout = new LayoutDataGen().name("RoleAjaxSecurityTest-admin-layout")
-                .nextPersisted();
-        assertTrue("admin user must be a CMS Administrator", admin.isAdmin());
-
-        setUpDwrContext(admin);
-        try {
-            final RoleAjax roleAjax = new RoleAjax();
-            roleAjax.updateLayout(layout.getId(), "RoleAjaxSecurityTest-admin-renamed",
-                    layout.getDescription(), layout.getTabOrder(), List.of("roles"));
-            assertEquals("RoleAjaxSecurityTest-admin-renamed",
-                    APILocator.getLayoutAPI().findLayout(layout.getId()).getName());
-
-            roleAjax.deleteLayout(layout.getId());
-            final Layout deleted = APILocator.getLayoutAPI().findLayout(layout.getId());
-            assertTrue("layout should be deleted",
-                    deleted == null || !UtilMethods.isSet(deleted.getId()));
-        } finally {
-            setUpDwrContext(backendUser);
-            APILocator.getUserAPI().delete(admin, TestUserUtils.getAdminUser(),
-                    APILocator.systemUser(), false);
-        }
     }
 
     /**

@@ -100,7 +100,7 @@ public class OpenAIContentPromptRunner implements Runnable {
         final Contentlet workingContentlet = this.contentlet;
         final ContentType type = workingContentlet.getContentType();
 
-        Logger.info(this.getClass(), "Running OpenAI Modify Content for: " + workingContentlet.getTitle());
+        Logger.debug(this.getClass(), "Running OpenAI Modify Content for: " + workingContentlet.getTitle());
 
         final Optional<Field> fieldToTry = Try.of(() -> type.fieldMap().get(this.fieldToWrite)).toJavaOptional();
 
@@ -174,7 +174,7 @@ public class OpenAIContentPromptRunner implements Runnable {
 
             if (overwriteField || UtilMethods.isEmpty(contentlet.getStringProperty(fieldVar))) {
 
-                Logger.debug(this.getClass(), "setting field: " + fieldVar + " to " + value);
+                Logger.debug(this.getClass(), () -> "setting field: " + fieldVar + " to " + value);
                 final String cleanValue = cleanHTML(value);
                 contentlet.setProperty(fieldVar, cleanValue);
             }
@@ -198,7 +198,7 @@ public class OpenAIContentPromptRunner implements Runnable {
 
     private void setJsonProperties(final Contentlet contentlet, final JSONObject json) {
 
-        Logger.info(this.getClass(), "Setting json:\n" + json.toString(2));
+        Logger.debug(this.getClass(), () -> "Setting json:\n" + json.toString(2));
         for (final Map.Entry entry : (Set<Map.Entry>) json.getAsMap().entrySet()) {
 
             setProperty(contentlet, entry.getKey().toString(), (String) entry.getValue());
@@ -212,7 +212,7 @@ public class OpenAIContentPromptRunner implements Runnable {
         final JSONObject json = new JSONObject();
         json.put("messages", messages);
         json.put("stream", false);
-        Logger.debug(this.getClass(), "Open AI Request:\n" + json.toString(2));
+        Logger.debug(this.getClass(), () -> "Open AI Request:\n" + json.toString(2));
 
         return json;
     }

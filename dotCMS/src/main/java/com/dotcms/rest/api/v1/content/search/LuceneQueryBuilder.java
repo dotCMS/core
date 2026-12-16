@@ -117,7 +117,7 @@ public class LuceneQueryBuilder {
                                 fieldContextBuilder.withContentType(contentType);
                                 fieldContextBuilder.withFieldName(luceneFieldName);
                                 fieldContextBuilder.withFieldValue(fieldValue);
-                                Logger.debug(this, String.format("Processing Field Name '%s' with Field Value '%s'", luceneFieldName, fieldValue));
+                                Logger.debug(this, () -> String.format("Processing Field Name '%s' with Field Value '%s'", luceneFieldName, fieldValue));
                                 final Function<FieldContext, String> handler = FieldHandlerRegistry.getHandler(field);
                                 if (null != handler) {
                                     final String query = handler.apply(fieldContextBuilder.build());
@@ -128,9 +128,9 @@ public class LuceneQueryBuilder {
                                     } else {
                                         queryTerms.add(query);
                                     }
-                                    Logger.debug(this, String.format("Generated query term for field '%s': '%s'", fieldVarName, query));
+                                    Logger.debug(this, () -> String.format("Generated query term for field '%s': '%s'", fieldVarName, query));
                                 } else {
-                                    Logger.debug(this, String.format("No Field Handler found for field '%s'. Using the default strategy", luceneFieldName));
+                                    Logger.debug(this, () -> String.format("No Field Handler found for field '%s'. Using the default strategy", luceneFieldName));
                                     final FieldStrategy defaultStrategy = FieldStrategyFactory.getStrategy(FieldHandlerId.DEFAULT);
                                     queryTerms.add(defaultStrategy.generateQuery(fieldContextBuilder.build()));
                                 }
@@ -142,7 +142,7 @@ public class LuceneQueryBuilder {
         }
         final String generatedQuery = queryTerms.stream().filter(term -> UtilMethods.isSet(term) && !term.isEmpty())
                 .reduce((a, b) -> a + SPACE + b).orElse(BLANK);
-        Logger.debug(this, String.format("Generated Lucene Query: %s", generatedQuery));
+        Logger.debug(this, () -> String.format("Generated Lucene Query: %s", generatedQuery));
         return generatedQuery;
     }
 
@@ -179,7 +179,7 @@ public class LuceneQueryBuilder {
         final List<String> resolvedFields = UtilMethods.isSet(searchableFields)
                 ? searchableFields
                 : this.contentSearchForm.searchableFields(contentType.variable());
-        Logger.debug(this, String.format("Resolved Fields: %s", resolvedFields));
+        Logger.debug(this, () -> String.format("Resolved Fields: %s", resolvedFields));
         return resolvedFields;
     }
 
@@ -224,7 +224,7 @@ public class LuceneQueryBuilder {
                         this.createQuery(ESMappingConstants.VARIANT, contentSearchForm.variantName(), VARIANT))
                 .filter(UtilMethods::isSet)
                 .collect(Collectors.toList());
-        Logger.debug(this, String.format("System Searchable query terms: %s", systemSearchableQueryTerms));
+        Logger.debug(this, () -> String.format("System Searchable query terms: %s", systemSearchableQueryTerms));
         return systemSearchableQueryTerms;
     }
 
@@ -269,7 +269,7 @@ public class LuceneQueryBuilder {
                          "+working:true")
                  .filter(UtilMethods::isSet)
                  .collect(Collectors.toList());
-         Logger.debug(this, String.format("Content Status query terms: %s", contentStatusQueryTerms));
+         Logger.debug(this, () -> String.format("Content Status query terms: %s", contentStatusQueryTerms));
          return contentStatusQueryTerms;
      }
 
@@ -330,7 +330,7 @@ public class LuceneQueryBuilder {
                 .map(id -> this.fetchContentType(contentTypeAPI, id))
                 .flatMap(Optional::stream)
                 .collect(Collectors.toList());
-        Logger.debug(this, String.format("Content Types to query: %s", contentTypeList));
+        Logger.debug(this, () -> String.format("Content Types to query: %s", contentTypeList));
         return contentTypeList;
     }
 
@@ -347,7 +347,7 @@ public class LuceneQueryBuilder {
         try {
             return Optional.ofNullable(api.find(contentTypeId));
         } catch (final DotSecurityException e) {
-            Logger.error(this, String.format("User '%s' is not authorized for Content Type ID '%s'", user.getUserId(), contentTypeId), e);
+            Logger.warnAndDebug(this.getClass(), String.format("User '%s' is not authorized for Content Type ID '%s'", user.getUserId(), contentTypeId), e);
         } catch (final DotDataException e) {
             Logger.error(this, String.format("Error retrieving Content Type ID '%s'", contentTypeId), e);
         }
@@ -371,7 +371,7 @@ public class LuceneQueryBuilder {
         } else if (orderBy.endsWith("__wfstep__ desc")) {
             return "wfCurrentStepName desc";
         }
-        Logger.debug(this, String.format("Adjusted Order by: %s", orderBy));
+        Logger.debug(this, () -> String.format("Adjusted Order by: %s", orderBy));
         return orderBy;
     }
 

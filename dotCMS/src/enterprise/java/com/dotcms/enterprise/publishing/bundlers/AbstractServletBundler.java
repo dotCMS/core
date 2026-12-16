@@ -11,7 +11,6 @@ package com.dotcms.enterprise.publishing.bundlers;
 
 import com.dotcms.auth.SystemUserScope;
 import com.dotcms.mock.request.DotCMSMockRequest;
-import com.dotcms.mock.response.DotCMSMockResponse;
 import com.dotcms.publishing.*;
 import com.dotcms.publishing.PublisherConfig.Operation;
 import com.dotcms.publishing.output.BundleOutput;
@@ -31,17 +30,10 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileFilter;
 import java.io.FileReader;
-import java.io.IOException;
-import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
 import java.lang.reflect.Method;
 import java.net.URLDecoder;
-import java.nio.file.Files;
-import java.nio.file.Paths;
 import java.util.*;
-import javax.servlet.ServletException;
-import javax.servlet.ServletOutputStream;
-import javax.servlet.WriteListener;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -59,7 +51,6 @@ public abstract class AbstractServletBundler implements IBundler {
 	String pattern = null;
 	HttpServlet servlet = null;
 	DotCMSMockRequest request = null;
-	DotCMSMockResponse response = null;
 	private PublisherConfig config = null;
     private HostAPI hostAPI = APILocator.getHostAPI();
 
@@ -84,6 +75,7 @@ public abstract class AbstractServletBundler implements IBundler {
     public void setPublisher(IPublisher publisher) {
     }
 
+	/** Bundles servlet-backed assets referenced by static pages. */
 	@Override
 	public void generate(final BundleOutput output, final BundlerStatus status) throws DotBundleException {
 
@@ -136,12 +128,13 @@ public abstract class AbstractServletBundler implements IBundler {
 		 */
 
 		request = new DotCMSMockRequest();
-		response = new DotCMSMockResponse();
 
 		for(String url : bins.keySet()){
 			BinFileExportStruc binFile = bins.get(url);
 			try {
 				writeBinFile(binFile, output, APILocator.getUserAPI().getSystemUser());
+			} catch (DotBundleException e) {
+				throw e;
 			} catch (Exception e) {
 				Logger.error(AbstractServletBundler.class,e.getMessage(), e);
 			}
@@ -305,16 +298,8 @@ public abstract class AbstractServletBundler implements IBundler {
 	}
 
 
-	/**
-	 * this method takes a URI as a String from the dotCMS and then writes the output to
-	 * the file specified on the destPath
-	 * @param binFile
-	 * @param bundleOutput
-	 * @param user
-	 * @throws IOException
-	 * @throws ServletException
-	 */
-	private void writeBinFile(final BinFileExportStruc binFile, final BundleOutput bundleOutput, final User user) throws IOException {
+	/** Fetches the asset from its servlet before adding it to the bundle. */
+	private void writeBinFile(final BinFileExportStruc binFile, final BundleOutput bundleOutput, final User user) throws Exception {
 
 		if(binFile.getUri() ==null || binFile.getBinFile() ==null || binFile.getBinFile().exists() ){
 			return;
@@ -331,22 +316,15 @@ public abstract class AbstractServletBundler implements IBundler {
 		request.setAttribute(WebKeys.HTMLPAGE_LANGUAGE, binFile.getLanguage());
 		request.setAttribute(com.liferay.portal.util.WebKeys.USER, user);
 
-		try (final OutputStream outputStream = bundleOutput.addFile(binFile.getBinFile().getPath())) {
-			response.setOutputStream(
-					new MockServletOutputStream(outputStream)
-			);
+		request.setParameterMap(getUrlParameters(uri));
 
-
-			request.setParameterMap(getUrlParameters(uri));
-
-
+		ServletBundleEntry.write(bundleOutput, binFile.getBinFile(), response -> {
 			try (SystemUserScope ignored = SystemUserScope.openIfSystemUser(user)) {
-				Method doGetMethod = this.servlet.getClass().getDeclaredMethod("doGet", HttpServletRequest.class, HttpServletResponse.class);
+				final Method doGetMethod = this.servlet.getClass()
+						.getDeclaredMethod("doGet", HttpServletRequest.class, HttpServletResponse.class);
 				doGetMethod.invoke(this.servlet, request, response);
-			} catch (Exception e) {
-				Logger.error(AbstractServletBundler.class, "error invoking servlet" + e.getMessage(), e);
 			}
-		}
+		});
 	}
 
 	private List<String> parseLine(String line){
@@ -359,8 +337,8 @@ public abstract class AbstractServletBundler implements IBundler {
 
 		for(RegExMatch rem : l){
 
-			Logger.debug(this.getClass(), "*** * **line:" + line);
-			Logger.debug(this.getClass(), "*** * found :" + rem.getMatch());
+			Logger.debug(this.getClass(), () -> "*** * **line:" + line);
+			Logger.debug(this.getClass(), () -> "*** * found :" + rem.getMatch());
 			ret.add(rem.getMatch());
 		}
 		return ret;
@@ -369,55 +347,6 @@ public abstract class AbstractServletBundler implements IBundler {
 
 
 
-
-	/**
-	 * A mock Outputstream that will write the output of
-	 * a servlet to a Outputstream
-	 * @author will
-	 *
-	 */
-	private class MockServletOutputStream extends ServletOutputStream{
-		OutputStream outputStream = null;
-
-		public MockServletOutputStream(File destPath) throws IOException{
-			this(Files.newOutputStream(Paths.get(destPath.getAbsolutePath().split("\\?")[0])));
-		}
-
-		public MockServletOutputStream(final OutputStream outputStream) {
-			this.outputStream = outputStream;
-		}
-
-		@Override
-		public void close() throws IOException {
-			super.close();
-			outputStream.close();
-
-		}
-		@Override
-		public void flush() throws IOException {
-			super.flush();
-			outputStream.flush();
-
-		}
-
-		@Override
-		public void write(byte[] b, int off, int len) throws IOException {
-			outputStream.write(b, off, len);
-		}
-
-		@Override
-		public void write(int b) throws IOException {
-			outputStream.write(b);
-		}
-
-		@Override
-		public  boolean isReady() { return false; }
-
-		@Override
-		public void setWriteListener(WriteListener writeListener) {
-
-		}
-	}
 
 	private  Map<String, String[]> getUrlParameters(String uri) throws UnsupportedEncodingException {
 		Map<String, String[]> params = new HashMap<>();

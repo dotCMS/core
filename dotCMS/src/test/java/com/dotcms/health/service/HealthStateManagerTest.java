@@ -1,9 +1,11 @@
 package com.dotcms.health.service;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 
 import com.dotcms.health.api.HealthCheck;
+import com.dotcms.health.checks.cdi.ElasticsearchHealthCheck;
 import com.dotcms.health.model.HealthCheckResult;
 import com.dotcms.health.model.HealthResponse;
 import com.dotcms.health.model.HealthStatus;
@@ -14,10 +16,12 @@ import org.junit.Test;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 
 /**
  * Test for HealthStateManager framework-level behavior
@@ -274,6 +278,46 @@ public class HealthStateManagerTest {
         HealthResponse response = healthStateManager.getCurrentHealth();
         assertNotNull(response);
         // Don't assert specific status as it depends on background execution timing
+    }
+
+    @Test
+    public void monitorTimeoutKeepsReadiness() {
+        final String checkName = "elasticsearch";
+        final String modeKey = "health.check." + checkName + ".mode";
+        final String timeoutKey = "health.check." + checkName + ".framework-timeout-ms";
+        final String previousMode = Config.getStringProperty(modeKey, null);
+        final String previousTimeout = Config.getStringProperty(timeoutKey, null);
+        final CountDownLatch releaseSearch = new CountDownLatch(1);
+        final long frameworkTimeoutMs = 50;
+
+        try {
+            Config.setProperty(modeKey, null);
+            Config.setProperty(timeoutKey, frameworkTimeoutMs);
+            when(livenessCheck.check()).thenReturn(createResult("liveness-only", HealthStatus.UP));
+            healthStateManager.registerHealthCheck(livenessCheck);
+            assertEquals(HealthStatus.UP, healthStateManager.getLivenessHealth().status());
+
+            healthStateManager.registerHealthCheck(new ElasticsearchHealthCheck() {
+                @Override
+                protected CheckResult performCheck() throws InterruptedException {
+                    releaseSearch.await();
+                    return new CheckResult(true, 0, "Search available");
+                }
+            });
+
+            await().atMost(Duration.ofSeconds(5))
+                    .until(() -> healthStateManager.getHealthCheckResult(checkName).isPresent());
+            assertEquals("Background timeout", HealthStatus.DEGRADED,
+                    healthStateManager.getReadinessHealth().status());
+
+            healthStateManager.forceRefresh(true);
+            assertEquals("Blocking timeout", HealthStatus.DEGRADED,
+                    healthStateManager.getReadinessHealth().status());
+        } finally {
+            releaseSearch.countDown();
+            Config.setProperty(modeKey, previousMode);
+            Config.setProperty(timeoutKey, previousTimeout);
+        }
     }
 
     private HealthCheckResult createResult(String name, HealthStatus status) {

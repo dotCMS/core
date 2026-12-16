@@ -444,11 +444,6 @@
 		<servlet-class>com.dotmarketing.servlets.ajax.AjaxDirectorServlet</servlet-class>
 	</servlet>
 	
-	 <servlet>
-		<servlet-name>JSONTagsServlet</servlet-name>
-		<servlet-class>com.dotmarketing.servlets.JSONTagsServlet</servlet-class>
-	</servlet>
-    
     <servlet>
     	<servlet-name>CSSPreProcessServlet</servlet-name>
     	<servlet-class>com.dotcms.csspreproc.CSSPreProcessServlet</servlet-class>
@@ -597,10 +592,6 @@
 	    <url-pattern>/contentAsset/*</url-pattern>
 	</servlet-mapping>
 	
-	<servlet-mapping>
-		<servlet-name>JSONTagsServlet</servlet-name>
-		<url-pattern>/JSONTags/*</url-pattern>
-	</servlet-mapping>
 	<servlet-mapping>
 		<servlet-name>DotGraphQLHttpServlet</servlet-name>
 		<url-pattern>/api/v1/graphql</url-pattern>

@@ -24,7 +24,6 @@
         data-testid="configuration-action-bar-cancel-btn" />
     <p-button
         [label]="'configuration.action-bar.save' | dm"
-        [loading]="$isSaving()"
         [disabled]="!canSave()"
         (onClick)="save.emit()"
         data-testid="configuration-action-bar-save-btn" />

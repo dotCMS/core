@@ -444,7 +444,7 @@ public class A11yAgentResource {
             final EventOutput output) {
 
         try {
-            Logger.info(A11yAgentResource.class, "SSE relay → " + url);
+            Logger.debug(A11yAgentResource.class, () -> "SSE relay → " + url);
             final HttpRequest httpRequest = HttpRequest.newBuilder()
                     .uri(URI.create(url))
                     .timeout(Duration.ofSeconds(300))
@@ -459,7 +459,7 @@ public class A11yAgentResource {
                     httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
 
             final int status = upstream.statusCode();
-            Logger.info(A11yAgentResource.class, "SSE relay upstream status: " + status);
+            Logger.debug(A11yAgentResource.class, () -> "SSE relay upstream status: " + status);
             if (status == 401 || status == 403) {
                 Logger.warn(A11yAgentResource.class,
                         "A11y agent returned " + status + " — check apiAuthToken in App config");
@@ -470,7 +470,7 @@ public class A11yAgentResource {
                 writeUpstreamErrorEvent(output, upstream.body());
                 return;
             }
-            Logger.info(A11yAgentResource.class, "SSE relay: reading frames from upstream");
+            Logger.debug(A11yAgentResource.class, "SSE relay: reading frames from upstream");
 
             try (final BufferedReader reader = new BufferedReader(
                     new InputStreamReader(upstream.body(), StandardCharsets.UTF_8))) {

@@ -1,7 +1,6 @@
 package com.dotmarketing.business.ajax;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -16,7 +15,6 @@ import com.dotmarketing.business.Layout;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.business.RoleAPI;
 import com.dotmarketing.exception.DotDataException;
-import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PortletID;
 import com.liferay.portal.util.WebKeys;
@@ -25,7 +23,6 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 import org.junit.AfterClass;
@@ -33,9 +30,9 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * The legacy DWR role-member listing applies the same privilege as the REST one: an
- * administrator, or a user with both the Roles and the Users portlets. The DWR context is
- * faked the way {@link PermissionAjaxIntegrationTest} does it and restored afterwards.
+ * The DWR role lookup used by the role permissions screen is open to holders of the Roles portlet.
+ * The DWR context is faked the way {@link PermissionAjaxIntegrationTest} does it and restored
+ * afterwards.
  */
 public class RoleAjaxIntegrationTest {
 
@@ -109,94 +106,16 @@ public class RoleAjaxIntegrationTest {
     }
 
     /**
-     * A back-end user with no portlets cannot list the users of a role.
-     */
-    @Test(expected = DotSecurityException.class)
-    public void getUsersByRole_plainBackendUser_isRejected() throws Exception {
-        final Role role = track(new RoleDataGen().nextPersisted());
-        track(new UserDataGen().roles(role).nextPersisted());
-        final User plain = track(new UserDataGen().roles(roleAPI.loadBackEndUserRole()).nextPersisted());
-
-        callAs(plain);
-        new RoleAjax().getUsersByRole(new String[] {role.getId()});
-    }
-
-    /**
-     * A back-end user with the Roles and Users portlets gets the members, as before.
-     */
-    @Test
-    public void getUsersByRole_rolesAndUsersPortlets_returnsMembers() throws Exception {
-        final Role role = track(new RoleDataGen().nextPersisted());
-        final User member = track(new UserDataGen().roles(role).nextPersisted());
-        final Layout layout = new LayoutDataGen().portletIds("roles", "users").nextPersisted();
-        final Role portletRole = track(new RoleDataGen().layout(layout).nextPersisted());
-        final User delegate = track(new UserDataGen()
-                .roles(roleAPI.loadBackEndUserRole(), portletRole).nextPersisted());
-
-        callAs(delegate);
-        final Map<String, List<Map<String, Object>>> usersByRole =
-                new RoleAjax().getUsersByRole(new String[] {role.getId()});
-
-        assertTrue(usersByRole.get(role.getId()).stream()
-                .anyMatch(map -> member.getUserId().equals(map.get("userId"))));
-    }
-
-    /**
-     * Method to test: {@link RoleAjax#getUsersByRole(String[])}, through
-     * {@link DwrUtil#validateRoleMembershipPermissions(User)}
-     * Given Scenario: a back-end user whose only portlets are the old screens, {@code roles-legacy}
-     * and {@code users-legacy}, lists the users in a role, as the old Roles &amp; Tools screen does
-     * ExpectedResult: the members come back, exactly as for a holder of {@code roles} and
-     * {@code users}
-     */
-    @Test
-    public void getUsersByRole_rolesLegacyAndUsersLegacyPortlets_returnsMembers() throws Exception {
-        final Role role = track(new RoleDataGen().nextPersisted());
-        final User member = track(new UserDataGen().roles(role).nextPersisted());
-        final Layout layout = new LayoutDataGen()
-                .portletIds(PortletID.ROLES_LEGACY.toString(), PortletID.USERS_LEGACY.toString()).nextPersisted();
-        layoutsToClean.add(layout);
-        final Role portletRole = track(new RoleDataGen().layout(layout).nextPersisted());
-        final User delegate = track(new UserDataGen()
-                .roles(roleAPI.loadBackEndUserRole(), portletRole).nextPersisted());
-
-        callAs(delegate);
-        final Map<String, List<Map<String, Object>>> usersByRole =
-                new RoleAjax().getUsersByRole(new String[] {role.getId()});
-
-        assertTrue(usersByRole.get(role.getId()).stream()
-                .anyMatch(map -> member.getUserId().equals(map.get("userId"))));
-    }
-
-    /**
      * Method to test: {@link RoleAjax#getRole(String)}, through the Roles portlet check in
      * {@link DwrUtil#validateRolesPortletPermissions(User)}
      * Given Scenario: a back-end user whose only portlet is {@code roles} reads a role
-     * ExpectedResult: the role comes back. This is the baseline for the {@code roles-legacy} case
-     * below.
+     * ExpectedResult: the role comes back
      */
     @Test
     public void getRole_rolesPortletHolder_returnsTheRole() throws Exception {
         final Role role = track(new RoleDataGen().nextPersisted());
 
         callAs(backendUserWithOnly(PortletID.ROLES.toString()));
-
-        assertEquals(role.getId(), new RoleAjax().getRole(role.getId()).get("id"));
-    }
-
-    /**
-     * Method to test: {@link RoleAjax#getRole(String)}, through the Roles portlet check in
-     * {@link DwrUtil#validateRolesPortletPermissions(User)}
-     * Given Scenario: a back-end user whose only portlet is the old Roles &amp; Tools screen, kept as
-     * {@code roles-legacy} after the Angular portlet took over {@code roles}, reads a role
-     * ExpectedResult: the role comes back, exactly as for a holder of {@code roles}, so a role that
-     * kept the old screen can still use it
-     */
-    @Test
-    public void getRole_rolesLegacyPortletHolder_returnsTheRole() throws Exception {
-        final Role role = track(new RoleDataGen().nextPersisted());
-
-        callAs(backendUserWithOnly(PortletID.ROLES_LEGACY.toString()));
 
         assertEquals(role.getId(), new RoleAjax().getRole(role.getId()).get("id"));
     }

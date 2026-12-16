@@ -225,7 +225,7 @@ public class StringResourceLoader extends ResourceLoader
             this.repository = getRepository(repoName);
             if (repository != null && Logger.isDebugEnabled(this.getClass()))
             {
-                Logger.debug(this,"Loaded repository '"+repoName+"' from static repo store");
+                Logger.debug(this,() -> "Loaded repository '"+repoName+"' from static repo store");
             }
         }
         else
@@ -233,7 +233,7 @@ public class StringResourceLoader extends ResourceLoader
             this.repository = (StringResourceRepository)rsvc.getApplicationAttribute(repoName);
             if (repository != null && Logger.isDebugEnabled(this.getClass()))
             {
-                Logger.debug(this,"Loaded repository '"+repoName+"' from application attributes");
+                Logger.debug(this,() -> "Loaded repository '"+repoName+"' from application attributes");
             }
         }
 
@@ -258,7 +258,7 @@ public class StringResourceLoader extends ResourceLoader
             // warn them if they are trying to change the class of the repository
             if (!this.repository.getClass().getName().equals(repoClass))
             {
-                Logger.debug(this,"Cannot change class of string repository '"+repoName+
+                Logger.debug(this,() -> "Cannot change class of string repository '"+repoName+
                           "' from "+this.repository.getClass().getName()+" to "+repoClass+
                           ". The change will be ignored.");
             }
@@ -269,7 +269,7 @@ public class StringResourceLoader extends ResourceLoader
             {
                 if (Logger.isDebugEnabled(this.getClass()))
                 {
-                    Logger.debug(this,"Changing the default encoding of string repository '"+repoName+
+                    Logger.debug(this,() -> "Changing the default encoding of string repository '"+repoName+
                               "' from "+this.repository.getEncoding()+" to "+encoding);
                 }
                 this.repository.setEncoding(encoding);
@@ -287,7 +287,7 @@ public class StringResourceLoader extends ResourceLoader
     {
         if (Logger.isDebugEnabled(this.getClass()))
         {
-            Logger.debug(this,"Creating string repository using class "+className+"...");
+            Logger.debug(this,() -> "Creating string repository using class "+className+"...");
         }
 
         StringResourceRepository repo;
@@ -319,7 +319,7 @@ public class StringResourceLoader extends ResourceLoader
 
         if (Logger.isDebugEnabled(this.getClass()))
         {
-            Logger.debug(this,"Default repository encoding is " + repo.getEncoding());
+            Logger.debug(this,() -> "Default repository encoding is " + repo.getEncoding());
         }
         return repo;
     }

@@ -21,6 +21,7 @@
                 [invalid]="!!errors.portalURL"
                 [disabled]="store.saving()"
                 [attr.aria-invalid]="!!errors.portalURL"
+                aria-required="true"
                 data-testid="configuration-portal-url" />
             <small class="p-field-hint">{{ 'configuration.outbound.portal-url.hint' | dm }}</small>
             @if (errors.portalURL; as key) {
@@ -44,14 +45,17 @@
                     [invalid]="!!errors.emailAddress"
                     [disabled]="store.saving()"
                     [attr.aria-invalid]="!!errors.emailAddress"
+                    aria-required="true"
                     [placeholder]="'configuration.outbound.email.placeholder' | dm"
                     data-testid="configuration-email" />
-                <p-button
-                    severity="secondary"
-                    [label]="'configuration.outbound.send-test-mail' | dm"
-                    [disabled]="!$canSendTestMail()"
-                    (onClick)="onSendTestMail()"
-                    data-testid="configuration-send-test-mail-btn" />
+                <p-inputgroup-addon>
+                    <p-button
+                        severity="secondary"
+                        [label]="'configuration.outbound.send-test-mail' | dm"
+                        [disabled]="!$canSendTestMail()"
+                        (onClick)="onSendTestMail()"
+                        data-testid="configuration-send-test-mail-btn" />
+                </p-inputgroup-addon>
             </p-inputgroup>
             <small class="p-field-hint">{{ 'configuration.outbound.email.hint' | dm }}</small>
             @if (errors.emailAddress; as key) {

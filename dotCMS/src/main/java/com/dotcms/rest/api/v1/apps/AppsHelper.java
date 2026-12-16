@@ -894,11 +894,11 @@ class AppsHelper {
         if (parentFolder.isDirectory() && parentFolderName.startsWith("tmp_upload")) {
             if (parentFolder.delete()) {
                 Logger.debug(AppsHelper.class,
-                        String.format(" tmp upload directory `%s` removed successfully. ",
+                        () -> String.format(" tmp upload directory `%s` removed successfully. ",
                                 parentFolder.getAbsolutePath()));
             } else {
                 Logger.debug(AppsHelper.class,
-                        String.format(" Unable to remove tmp upload directory `%s`. ",
+                        () -> String.format(" Unable to remove tmp upload directory `%s`. ",
                                 parentFolder.getAbsolutePath()));
             }
         }

@@ -219,6 +219,48 @@ export default [
             ]
         }
     },
+    {
+        // Browser storage goes through DOT_STORAGE (dot-storage in @dotcms/data-access), which
+        // types, scopes and cleans up every stored value. Warn-only, so existing code keeps
+        // building while it moves over. basePath pins the patterns to core-web/, so the ignores
+        // mean the same when a project's own config (libs/*/eslint.config.mjs) includes this one.
+        basePath: import.meta.dirname,
+        files: ['**/*.ts'],
+        ignores: [
+            '**/dot-storage/**',
+            'libs/dotcms-js/**',
+            'libs/sdk/**',
+            '**/*.spec.ts',
+            '**/test-setup.ts',
+            'apps/*-e2e/**'
+        ],
+        rules: {
+            'no-restricted-globals': [
+                'warn',
+                {
+                    name: 'localStorage',
+                    message:
+                        'Declare the value in DOT_STORAGE (@dotcms/data-access) and use dotStorage, injectStored or withStoredState.'
+                },
+                {
+                    name: 'sessionStorage',
+                    message:
+                        'Declare the value in DOT_STORAGE (@dotcms/data-access) and use dotStorage, injectStored or withStoredState.'
+                }
+            ],
+            'no-restricted-properties': [
+                'warn',
+                ...['window', 'globalThis'].flatMap((object) =>
+                    ['localStorage', 'sessionStorage'].map((property) => ({
+                        object,
+                        property,
+                        message:
+                            'Declare the value in DOT_STORAGE (@dotcms/data-access) and use dotStorage, injectStored or withStoredState.'
+                    }))
+                )
+            ]
+        }
+    },
     ...nx.configs['flat/javascript'],
     ...compat
         .config({

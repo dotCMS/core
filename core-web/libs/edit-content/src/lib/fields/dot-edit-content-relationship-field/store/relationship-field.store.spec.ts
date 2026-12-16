@@ -1,5 +1,5 @@
 import { SpectatorService, createServiceFactory, mockProvider } from '@openng/spectator/vitest';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { describe, expect, vi } from 'vitest';
 
 import { TestBed } from '@angular/core/testing';
@@ -10,8 +10,17 @@ import {
     DotHttpErrorManagerService,
     DotPropertiesService
 } from '@dotcms/data-access';
-import { ComponentStatus, DotLanguage, FeaturedFlags } from '@dotcms/dotcms-models';
-import { createFakeContentlet, createFakeRelationshipField } from '@dotcms/utils-testing';
+import {
+    ComponentStatus,
+    DotCMSContentType,
+    DotLanguage,
+    FeaturedFlags
+} from '@dotcms/dotcms-models';
+import {
+    createFakeContentlet,
+    createFakeContentType,
+    createFakeRelationshipField
+} from '@dotcms/utils-testing';
 
 import { RelationshipFieldService } from './relationship-field.service';
 import { RELATED_PAGE_SIZE, RelationshipFieldStore } from './relationship-field.store';
@@ -68,13 +77,9 @@ describe('RelationshipFieldStore', () => {
             mockProvider(DotEditContentService, {
                 getContentById: vi.fn().mockReturnValue(of({}))
             }),
-            // `withFlags` batch-fetches the side-panel flag on init.
+            // Provided only so the cases below can show the store never asks for flags.
             mockProvider(DotPropertiesService, {
-                getFeatureFlags: vi
-                    .fn()
-                    .mockReturnValue(
-                        of({ [FeaturedFlags.FEATURE_FLAG_EDIT_CONTENT_SIDE_PANEL]: false })
-                    )
+                getFeatureFlags: vi.fn().mockReturnValue(of({}))
             })
         ]
     });
@@ -86,6 +91,17 @@ describe('RelationshipFieldStore', () => {
 
     it('should be created', () => {
         expect(store).toBeTruthy();
+    });
+
+    // The field asks its host to open content and reads no flag to decide how (#38303, R8).
+    describe('feature flags', () => {
+        it('should fetch none', () => {
+            expect(spectator.inject(DotPropertiesService).getFeatureFlags).not.toHaveBeenCalled();
+        });
+
+        it('should expose no flags slice', () => {
+            expect('flags' in store).toBe(false);
+        });
     });
 
     describe('Initial State', () => {
@@ -258,6 +274,84 @@ describe('RelationshipFieldStore', () => {
                 expect(store.data().length).toBe(2);
                 expect(store.data().find((item) => item.inode === 'inode1')).toBeUndefined();
             });
+        });
+    });
+
+    // #38884: the field is loading only while it has stored related items to show.
+    describe('isLoading', () => {
+        const field = createFakeRelationshipField({
+            variable: 'relationship_field',
+            relationships: { cardinality: 0, isParentField: true, velocityVar: 'AllTypes' }
+        });
+        const withStoredItems = createFakeContentlet({
+            inode: 'parent',
+            relationship_field: mockData
+        });
+
+        it('should be loading while the stored related items are being prepared', () => {
+            const contentType$ = new Subject<DotCMSContentType>();
+            spectator
+                .inject(DotContentTypeService)
+                .getContentType.mockReturnValueOnce(contentType$.asObservable());
+
+            store.initialize({ field, contentlet: withStoredItems });
+
+            expect(store.isLoading()).toBe(true);
+            expect(store.status()).toBe(ComponentStatus.LOADING);
+
+            contentType$.next(createFakeContentType(mockContentType));
+
+            expect(store.isLoading()).toBe(false);
+            expect(store.status()).toBe(ComponentStatus.LOADED);
+            expect(store.data()).toEqual(mockData);
+        });
+
+        it('should stop loading when the request fails, so the field is never stuck disabled', () => {
+            spectator
+                .inject(DotContentTypeService)
+                .getContentType.mockReturnValueOnce(throwError(() => new Error('boom')));
+
+            store.initialize({ field, contentlet: withStoredItems });
+
+            expect(store.isLoading()).toBe(false);
+            expect(store.status()).toBe(ComponentStatus.ERROR);
+        });
+
+        it('should keep the loaded items, without loading, while a later re-init refreshes them', () => {
+            store.initialize({ field, contentlet: withStoredItems });
+            expect(store.status()).toBe(ComponentStatus.LOADED);
+
+            const contentType$ = new Subject<DotCMSContentType>();
+            spectator
+                .inject(DotContentTypeService)
+                .getContentType.mockReturnValueOnce(contentType$.asObservable());
+
+            store.initialize({
+                field,
+                contentlet: {
+                    ...withStoredItems,
+                    inode: 'saved',
+                    relationship_field: [mockData[0]]
+                }
+            });
+
+            expect(store.isLoading()).toBe(false);
+            expect(store.data()).toEqual(mockData);
+
+            contentType$.next(createFakeContentType(mockContentType));
+
+            expect(store.data()).toEqual([mockData[0]]);
+            expect(store.lastChangeSource()).toBe('load');
+        });
+
+        it('should not load for new content, which has no related items yet', () => {
+            spectator
+                .inject(DotContentTypeService)
+                .getContentType.mockReturnValueOnce(new Subject<DotCMSContentType>());
+
+            store.initialize({ field, contentlet: createFakeContentlet({ inode: 'new' }) });
+
+            expect(store.isLoading()).toBe(false);
         });
     });
 
@@ -831,14 +925,6 @@ describe('RelationshipFieldStore - Instance Isolation', () => {
         }),
         mockProvider(DotEditContentService, {
             getContentById: vi.fn().mockReturnValue(of({}))
-        }),
-        // `withFlags` batch-fetches the side-panel flag on init.
-        mockProvider(DotPropertiesService, {
-            getFeatureFlags: vi
-                .fn()
-                .mockReturnValue(
-                    of({ [FeaturedFlags.FEATURE_FLAG_EDIT_CONTENT_SIDE_PANEL]: false })
-                )
         })
     ];
 

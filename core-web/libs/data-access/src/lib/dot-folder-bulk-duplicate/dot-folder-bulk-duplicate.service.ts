@@ -10,6 +10,11 @@ import {
     DotFolderDuplicateActiveRun
 } from '@dotcms/dotcms-models';
 
+import {
+    DotFolderBulkDuplicateJobParameters,
+    toFolderDuplicateActiveRun
+} from './dot-folder-bulk-duplicate.job-mappers';
+
 import { DotJobQueueService } from '../dot-job-queue/dot-job-queue.service';
 
 /**
@@ -43,12 +48,6 @@ const BULK_DUPLICATE_URL = '/api/v1/assets/folders/_bulkduplicate';
 
 /** The queue this feature's runs live in. */
 const QUEUE_NAME = 'folderBulkDuplicate';
-
-/** The parameters of one active run, as far as this client reads them. */
-interface ActiveRunParameters {
-    userId?: string;
-    assetPaths?: string[];
-}
 
 /**
  * Submits a selection of folders to be duplicated through
@@ -104,13 +103,9 @@ export class DotFolderBulkDuplicateService {
      */
     readActiveRuns(): Observable<DotFolderDuplicateActiveRun[]> {
         return this.#jobQueueService.readActiveJobs<
-            ActiveRunParameters,
+            DotFolderBulkDuplicateJobParameters,
             DotFolderDuplicateActiveRun
-        >(QUEUE_NAME, (job) => ({
-            id: job.id,
-            userId: job.parameters?.userId,
-            assetPaths: job.parameters?.assetPaths ?? []
-        }));
+        >(QUEUE_NAME, toFolderDuplicateActiveRun);
     }
 
     /**

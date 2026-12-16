@@ -75,7 +75,8 @@ public class StaticPageCacheImpl extends StaticPageCache {
 
         long ttl = page.getCacheTTL() > 0 ? page.getCacheTTL() * 1000 : 60 * 60 * 24 * 7 * 1000; // 1 week
 
-        Logger.debug(this.getClass(), () -> "PageCache Put: ttl:" + ttl + " key:" + cacheKey);
+        // The key holds request query values, so it is not logged
+        Logger.debug(this.getClass(), () -> "PageCache Put: ttl:" + ttl);
 
         this.cache.put(cacheKey, new CacheValueImpl(pageContent, ttl), PRIMARY_GROUP);
 

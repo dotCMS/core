@@ -282,7 +282,7 @@ public class HttpRequestMetrics implements MeterBinder {
             Object value = mBeanServer.getAttribute(objectName, attributeName);
             return value instanceof Number ? ((Number) value).doubleValue() : 0.0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get request processor attribute " + attributeName + ": " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get request processor attribute " + attributeName + ": " + e.getMessage());
             return 0.0;
         }
     }
@@ -293,7 +293,7 @@ public class HttpRequestMetrics implements MeterBinder {
             double requestCount = getRequestProcessorAttribute(processor, "requestCount");
             return requestCount > 0 ? totalTime / requestCount : 0.0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to calculate average processing time: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to calculate average processing time: " + e.getMessage());
             return 0.0;
         }
     }
@@ -305,7 +305,7 @@ public class HttpRequestMetrics implements MeterBinder {
             // Assuming server uptime, this is very rough - ideally track over time windows
             return requestCount > 0 ? requestCount / 3600 : 0.0; // Very rough RPS estimate
         } catch (Exception e) {
-            Logger.debug(this, "Failed to calculate request rate: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to calculate request rate: " + e.getMessage());
             return 0.0;
         }
     }
@@ -325,7 +325,7 @@ public class HttpRequestMetrics implements MeterBinder {
             
             return totalRequests > 0 ? (totalErrors / totalRequests) * 100 : 0.0;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to calculate Tomcat error rate: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to calculate Tomcat error rate: " + e.getMessage());
             return 0.0;
         }
     }
@@ -343,7 +343,7 @@ public class HttpRequestMetrics implements MeterBinder {
             // Very rough estimate - would need proper time tracking
             return totalRequests / 60; // Rough RPM estimate
         } catch (Exception e) {
-            Logger.debug(this, "Failed to calculate throughput: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to calculate throughput: " + e.getMessage());
             return 0.0;
         }
     }

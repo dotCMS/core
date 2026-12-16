@@ -15,7 +15,6 @@ import com.dotmarketing.business.PermissionLevel;
 import com.dotmarketing.business.web.WebAPILocator;
 import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.util.Config;
-import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PageMode;
 import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.VelocityUtil;
@@ -172,9 +171,8 @@ public class NavResource {
 
             return Response.ok(new ResponseEntityView<>(navMap)).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Exception on NavResource exception message: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     }
 

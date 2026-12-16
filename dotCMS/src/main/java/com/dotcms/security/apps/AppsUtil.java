@@ -386,11 +386,11 @@ public class AppsUtil {
     public static String loadPass(final Supplier<String> passwordOverride) {
         String password = null;
         if (null != passwordOverride) {
-            Logger.info(AppsUtil.class,"Apps Password Override supplier has been provided.");
+            Logger.debug(AppsUtil.class,"Apps Password Override supplier has been provided.");
             password = passwordOverride.get();
         }
         if(isNotSet(password)) {
-            Logger.info(AppsUtil.class,"Apps Password default will be used.");
+            Logger.debug(AppsUtil.class,"Apps Password default will be used.");
             password = Config.getStringProperty(APPS_IMPORT_EXPORT_DEFAULT_PASSWORD);
         }
         return password;

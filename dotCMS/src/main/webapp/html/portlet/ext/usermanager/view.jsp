@@ -17,7 +17,6 @@
 	java.util.Properties properties = (java.util.Properties)request.getAttribute(com.dotmarketing.util.WebKeys.USERMANAGER_PROPERTIES);
 %>
 <!-- SCRIPT FOR AJAX MANAGEMENT -->
-<script type='text/javascript' src='/dwr/interface/TagAjax.js'></script>
 <script type='text/javascript' src='/dwr/engine.js'></script>
 <script type='text/javascript' src='/dwr/util.js'></script>
 <!-- END SCRIPT FOR AJAX MANAGEMENT -->
