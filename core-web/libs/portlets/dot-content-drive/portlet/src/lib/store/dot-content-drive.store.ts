@@ -451,7 +451,8 @@ export const DotContentDriveStore = signalStore(
             /**
              * Checks the content types in the filter, drops the ones that do not exist, and then
              * lets the first search run (#38089, FR-008c). A type the server could not check stays.
-             * Only the types found missing are dropped, so a filter changed meanwhile is kept.
+             * Only the types found missing are dropped, so a filter changed meanwhile is kept, and
+             * an answer for a filter changed meanwhile does not let the search run.
              */
             checkFilterContentTypes() {
                 const variables = toFilterList(store.filters()['contentType']);
@@ -468,10 +469,16 @@ export const DotContentDriveStore = signalStore(
                             (_, index) =>
                                 checks[index].status === DOT_CONTENT_TYPE_CHECK_STATUS.MISSING
                         );
+                        // The filter may name other types by now, as after Back or Forward, and
+                        // their own check releases the search. A type found missing stays missing,
+                        // so it is still dropped.
+                        const current = toFilterList(store.filters()['contentType']);
+                        const superseded = current.join(',') !== variables.join(',');
+                        const dropped = missing.filter((variable) => current.includes(variable));
 
                         patchState(store, {
-                            contentTypesChecked: true,
-                            ...(missing.length ? withoutContentTypes(missing) : {})
+                            ...(superseded ? {} : { contentTypesChecked: true }),
+                            ...(dropped.length ? withoutContentTypes(dropped) : {})
                         });
                     }
                 );

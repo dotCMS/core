@@ -4,7 +4,7 @@ import {
     mockProvider,
     SpyObject
 } from '@openng/spectator/vitest';
-import { BehaviorSubject, NEVER, Observable, of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, NEVER, Observable, ObservedValueOf, of, Subject, throwError } from 'rxjs';
 import { Mock, MockInstance, Mocked, afterEach, beforeEach, describe, expect, vi } from 'vitest';
 
 import { Location } from '@angular/common';
@@ -44,6 +44,7 @@ import {
 import {
     ComponentStatus,
     DotAjaxActionResponseView,
+    DotCMSContentType,
     DotBulkRefreshCompletedEvent,
     DotBulkUploadCompletedEvent,
     DotCMSContentlet,
@@ -1706,6 +1707,46 @@ describe('DotContentDriveStore - content types in the address that do not exist'
         expect(search).toHaveBeenCalledWith(
             expect.objectContaining({ contentTypes: ['Blog'], baseTypes: undefined })
         );
+    });
+
+    // Back or Forward to another address starts a check for its content types while an older
+    // check may still be on its way. The older answer is not about the filter any more, so it
+    // must not let the search run before the newer one answers (FR-008c).
+    it('should hold the search until the content types the filter names now are checked', () => {
+        type ContentTypeAnswer = ObservedValueOf<
+            ReturnType<DotContentTypeService['getContentTypeWithPermissions']>
+        >;
+        const blog$ = new Subject<ContentTypeAnswer>();
+        const news$ = new Subject<ContentTypeAnswer>();
+        const answer = (answer$: Subject<ContentTypeAnswer>, variable: string) => {
+            answer$.next({
+                contentType: { variable, name: variable } as DotCMSContentType,
+                permissions: ['READ', 'WRITE']
+            });
+            answer$.complete();
+            spectator.flushEffects();
+        };
+        getContentTypeWithPermissions.mockImplementation((variable: string) =>
+            variable === 'Blog' ? blog$ : news$
+        );
+        openWith('contentType:Blog');
+
+        store.initContentDrive({
+            currentSite: MOCK_SITES[0],
+            path: undefined,
+            filters: { contentType: ['News'] },
+            isTreeExpanded: true
+        });
+        spectator.flushEffects();
+        answer(blog$, 'Blog');
+
+        expect(store.contentTypesChecked()).toBe(false);
+        expect(search).not.toHaveBeenCalled();
+
+        answer(news$, 'News');
+
+        expect(search).toHaveBeenCalledTimes(1);
+        expect(search).toHaveBeenCalledWith(expect.objectContaining({ contentTypes: ['News'] }));
     });
 
     it('should ask nothing when the address names no content type', () => {
