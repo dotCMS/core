@@ -30,8 +30,8 @@ without printing the credentials or retrying with a publishing token.
 
 ## Requirements
 
-- Use the existing `DOCKER_USERNAME` and a dedicated read-only
-  `DOCKER_PULL_TOKEN`. Never use `DOCKER_TOKEN` for this purpose.
+- Use the existing `DOCKER_USERNAME` and `DOCKER_READ_ONLY_TOKEN` secrets.
+  Never use `DOCKER_TOKEN` for this purpose.
 - Keep the login in a trusted job that does not execute PR code. Only
   public base images may cross into the PR build. Never accept a PR-supplied
   registry, repository, Dockerfile or command in that job.
