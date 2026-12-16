@@ -13,7 +13,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Unit tests for the logo fields of {@link CompanyBasicInfoForm#checkValid()}.
+ * Unit tests for {@link CompanyBasicInfoForm#checkValid()}: the logo, background, color,
+ * portal URL and system email address fields.
  */
 class CompanyBasicInfoFormTest {
 
@@ -116,6 +117,52 @@ class CompanyBasicInfoFormTest {
             "foo(1)", "rgb(a)", "navy blue", "#12", "rgb(1,2,3))"})
     void colorsNotDisplayable(final String color) {
         assertFalse(CompanyBasicInfoForm.isDisplayableColor(color), color);
+    }
+
+    /**
+     * A host name or an http(s) address, with an optional port and path, is accepted as the
+     * portal URL: the same values the Configuration portlet accepts.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"localhost", "localhost:8080", "demo.dotcms.com",
+            "https://demo.dotcms.com", "http://127.0.0.1:8080", "https://www.example.com/dotcms"})
+    void portalURL_hostOrWebAddress_isAccepted(final String portalURL) {
+        assertDoesNotThrow(outboundForm(portalURL, "admin@dotcms.com")::checkValid);
+    }
+
+    /** Any other portal URL is rejected, naming the field. */
+    @ParameterizedTest
+    @ValueSource(strings = {"not a url", "ftp://x", "https://", "demo.dotcms.com:port",
+            "http:/demo"})
+    void portalURL_notAHostOrWebAddress_isRejected(final String portalURL) {
+        final BadRequestException error = assertThrows(BadRequestException.class,
+                outboundForm(portalURL, "admin@dotcms.com")::checkValid);
+        final String body = String.valueOf(error.getResponse().getEntity());
+        assertTrue(body.contains("portalURL"), body);
+    }
+
+    /** A plain address or a display name with an address, both with a dotted domain, are accepted. */
+    @ParameterizedTest
+    @ValueSource(strings = {"admin@dotcms.com", "dotCMS Website <website@dotcms.com>",
+            "<website@dotcms.com>"})
+    void emailAddress_withDottedDomain_isAccepted(final String emailAddress) {
+        assertDoesNotThrow(outboundForm("localhost", emailAddress)::checkValid);
+    }
+
+    /** An address without a dotted domain is rejected, naming the field. */
+    @ParameterizedTest
+    @ValueSource(strings = {"a@b", "Name <a@b>", "a@b.", "a@.com"})
+    void emailAddress_withoutDottedDomain_isRejected(final String emailAddress) {
+        final BadRequestException error = assertThrows(BadRequestException.class,
+                outboundForm("localhost", emailAddress)::checkValid);
+        final String body = String.valueOf(error.getResponse().getEntity());
+        assertTrue(body.contains("emailAddress"), body);
+    }
+
+    private static CompanyBasicInfoForm outboundForm(final String portalURL,
+            final String emailAddress) {
+        return new CompanyBasicInfoForm(portalURL, emailAddress, null,
+                "#FF0000", "#00FF00", null, null, null, null);
     }
 
     private static CompanyBasicInfoForm form(final String loginScreenLogo, final String navBarLogo) {
