@@ -3,7 +3,7 @@ import { EMPTY, Observable } from 'rxjs';
 import { Component, Type, computed, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 
-import { ConfirmationService } from 'primeng/api';
+import { ConfirmationService, MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogService, DynamicDialogConfig } from 'primeng/dynamicdialog';
@@ -14,7 +14,12 @@ import { take } from 'rxjs/operators';
 
 import { DotMessageDisplayService, DotMessageService } from '@dotcms/data-access';
 import { ComponentStatus, DotMessageSeverity, DotMessageType } from '@dotcms/dotcms-models';
-import { DotEmptyContainerComponent, DotMessagePipe, PrincipalConfiguration } from '@dotcms/ui';
+import {
+    DotEmptyContainerComponent,
+    DotMessagePipe,
+    DotToastComponent,
+    PrincipalConfiguration
+} from '@dotcms/ui';
 
 import { DotConfigurationActionBarComponent } from '../components/dot-configuration-action-bar/dot-configuration-action-bar.component';
 import { DotConfigurationBackgroundDialogComponent } from '../dialogs/dot-configuration-background-dialog/dot-configuration-background-dialog.component';
@@ -66,13 +71,15 @@ const SECTION_NAME_KEYS: Record<DotConfigurationSection, string> = {
         SkeletonModule,
         DotMessagePipe,
         DotEmptyContainerComponent,
+        DotToastComponent,
         DotConfigurationActionBarComponent,
         DotConfigurationBrandingComponent,
         DotConfigurationLocaleComponent,
         DotConfigurationOutboundComponent,
         DotConfigurationSecurityComponent
     ],
-    providers: [DotConfigurationStore, ConfirmationService, DialogService],
+    // MessageService is the page's own toast stream, rendered by `<dot-toast>`, as in Users.
+    providers: [DotConfigurationStore, ConfirmationService, DialogService, MessageService],
     templateUrl: './dot-configuration-shell.component.html',
     host: {
         class: 'flex h-full min-h-0 flex-col',
@@ -110,7 +117,7 @@ export class DotConfigurationShellComponent implements DotConfigurationUnsavedWo
         return section ? SECTION_NAME_KEYS[section] : null;
     });
 
-    /** Asks before putting the dotCMS defaults (colors, background, logos) back in the form. */
+    /** Asks before putting the dotCMS defaults back in the form, for every setting of the portlet. */
     onRestoreDefaults(): void {
         this.confirmationService.confirm({
             key: this.confirmKey,
@@ -120,7 +127,7 @@ export class DotConfigurationShellComponent implements DotConfigurationUnsavedWo
             rejectLabel: this.#dotMessageService.get('configuration.action-bar.cancel'),
             acceptIcon: 'hidden',
             rejectIcon: 'hidden',
-            rejectButtonStyleClass: 'p-button-outlined',
+            rejectButtonStyleClass: 'p-button-text',
             closable: true,
             closeOnEscape: true,
             accept: () => this.store.restoreDefaults()

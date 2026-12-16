@@ -28297,7 +28297,9 @@ components:
           example: /dA/abc123/nav-logo.png
         portalURL:
           type: string
-          description: Portal URL for the dotCMS instance
+          description: "Portal URL for the dotCMS instance: a host name or an http(s)\
+            \ address, with an optional port and path (e.g. 'demo.dotcms.com' or 'https://demo.dotcms.com').\
+            \ At most 100 characters."
           example: http://localhost:8080
         primaryColor:
           type: string
