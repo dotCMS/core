@@ -311,7 +311,7 @@ describe('DotConfigurationStore', () => {
                 expect(service.saveLocale).not.toHaveBeenCalled();
             });
 
-            it("keeps the portal URL and the system email address, which are the instance's own", () => {
+            it('puts the starter portal URL and system email address in the form', () => {
                 service.getDotcmsLogo.mockReturnValue(of(STOCK_LOGO));
                 store.patchBranding({
                     portalURL: 'https://cms.example.com',
@@ -322,8 +322,8 @@ describe('DotConfigurationStore', () => {
 
                 expect(store.draft()?.branding).toEqual(
                     expect.objectContaining({
-                        portalURL: 'https://cms.example.com',
-                        emailAddress: 'CMS <cms@example.com>'
+                        portalURL: 'localhost',
+                        emailAddress: 'dotCMS Website <website@dotcms.com>'
                     })
                 );
             });

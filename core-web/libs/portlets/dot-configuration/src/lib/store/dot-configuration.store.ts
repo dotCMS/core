@@ -39,6 +39,7 @@ import {
     DOT_CONFIGURATION_AUTH_TYPE_DEFAULT,
     DOT_CONFIGURATION_DEFAULTS,
     DOT_CONFIGURATION_LOCALE_DEFAULTS,
+    DOT_CONFIGURATION_OUTBOUND_DEFAULTS,
     DotConfigurationBranding,
     DotConfigurationDraft,
     DotConfigurationField,
@@ -389,7 +390,12 @@ export const DotConfigurationStore = signalStore(
                 patchState(store, { navBarLogoOverride: false, clearedNavBarLogo: '' });
                 updateDraft((draft) => ({
                     ...draft,
-                    branding: { ...draft.branding, ...DOT_CONFIGURATION_DEFAULTS, navBarLogo: '' },
+                    branding: {
+                        ...draft.branding,
+                        ...DOT_CONFIGURATION_DEFAULTS,
+                        ...DOT_CONFIGURATION_OUTBOUND_DEFAULTS,
+                        navBarLogo: ''
+                    },
                     locale: { ...DOT_CONFIGURATION_LOCALE_DEFAULTS },
                     authType: DOT_CONFIGURATION_AUTH_TYPE_DEFAULT
                 }));

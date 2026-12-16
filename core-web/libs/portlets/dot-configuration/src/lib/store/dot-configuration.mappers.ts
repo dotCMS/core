@@ -91,9 +91,20 @@ export const DOT_CONFIGURATION_DEFAULTS: Pick<
 };
 
 /**
- * Language, time zone and sign-in method Restore Defaults puts back in the form: what a fresh
- * install runs with. The portal URL and the system email address have no such default (the
- * starter data holds placeholders), so Restore Defaults leaves them as they are.
+ * Portal URL and system email address Restore Defaults puts back in the form: the ones the
+ * starter data ships, empty starter included.
+ */
+export const DOT_CONFIGURATION_OUTBOUND_DEFAULTS: Pick<
+    DotConfigurationBranding,
+    'portalURL' | 'emailAddress'
+> = {
+    portalURL: 'localhost',
+    emailAddress: 'dotCMS Website <website@dotcms.com>'
+};
+
+/**
+ * Language, time zone and sign-in method Restore Defaults puts back in the form: the ones the
+ * starter data ships, empty starter included.
  */
 export const DOT_CONFIGURATION_LOCALE_DEFAULTS: DotConfigurationLocale = {
     languageId: 'en_US',
