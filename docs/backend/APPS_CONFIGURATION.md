@@ -32,7 +32,9 @@ for the tenant. Plain HTTP is accepted only on loopback for local development.
 
 In the Content Analytics app, set the **Tag ID**, then click **Generate Read Token**. The button
 saves the app and requests a token only if the site has no saved, inherited, or fallback token.
-Ordinary saves do not request a token. dotCMS stores the token encrypted; the request key stays
+The administrator then sees a message: the token was saved, a token was already configured, or
+why the request failed. The token value never appears in it. Ordinary saves do not request a
+token and show no message. dotCMS stores the token encrypted; the request key stays
 in the server environment. Tag ID is the existing Site Auth value used by the tracking SDK.
 
 CAEM can still mint tokens with Basic auth for older dotCMS versions. Once those callers migrate,

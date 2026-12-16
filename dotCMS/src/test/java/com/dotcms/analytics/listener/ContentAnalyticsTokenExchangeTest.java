@@ -1,6 +1,7 @@
 package com.dotcms.analytics.listener;
 
 import com.dotcms.api.system.event.message.SystemMessageEventUtil;
+import com.dotcms.api.system.event.message.MessageSeverity;
 import com.dotcms.api.system.event.message.builder.SystemMessage;
 import com.dotcms.http.CircuitBreakerUrl;
 import com.dotcms.rest.api.v1.analytics.content.util.ContentAnalyticsUtil;
@@ -51,6 +52,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -185,6 +187,47 @@ class ContentAnalyticsTokenExchangeTest {
     }
 
     @Test
+    void successfulExchangeIsConfirmedWithoutTheToken() {
+        generate(Map.of());
+
+        assertEquals(ISSUED_TOKEN, saved.getSecrets().get(BEARER_TOKEN_KEY).getString());
+        verify(notifications).pushMessage(argThat((SystemMessage message) ->
+                message.getSeverity() == MessageSeverity.SUCCESS
+                        && !message.getMessage().toString().contains(ISSUED_TOKEN)), eq(List.of(ADMIN_ID)));
+        verify(notifications, times(1)).pushMessage(any(), anyList());
+    }
+
+    @Test
+    void existingTokenIsReportedWhateverItsSource() {
+        final Map<String, Secret> existing = Map.of(BEARER_TOKEN_KEY, secret(SAVED_TOKEN, Type.STRING));
+        generate(existing);
+
+        inherited = appSecrets(existing);
+        generate(Map.of());
+
+        inherited = null;
+        config.when(() -> Config.getStringProperty("DOT_ANALYTICS_BEARER_TOKEN", ""))
+                .thenReturn(SAVED_TOKEN);
+        generate(Map.of());
+
+        assertTrue(requests.isEmpty());
+        verify(notifications, times(3)).pushMessage(argThat((SystemMessage message) ->
+                message.getSeverity() == MessageSeverity.INFO
+                        && message.getMessage().toString().contains("already configured")
+                        && !message.getMessage().toString().contains(SAVED_TOKEN)), eq(List.of(ADMIN_ID)));
+        verify(notifications, times(3)).pushMessage(any(), anyList());
+    }
+
+    @Test
+    void ordinarySaveShowsNoMessage() {
+        saveAsAdmin(Map.of(BEARER_TOKEN_KEY, secret(SAVED_TOKEN, Type.STRING)));
+        saveAsAdmin(Map.of());
+
+        assertTrue(requests.isEmpty());
+        verify(notifications, never()).pushMessage(any(), anyList());
+    }
+
+    @Test
     void missingKeyIsReportedWithoutACall() {
         config.when(() -> Config.getStringProperty(KEY_ENV, "")).thenReturn("");
         generate(Map.of());
@@ -201,7 +244,9 @@ class ContentAnalyticsTokenExchangeTest {
             generate(Map.of());
             assertEquals(List.of(keyRequest()), requests);
             assertFalse(saved.getSecrets().containsKey(BEARER_TOKEN_KEY));
-            verify(notifications).pushMessage(any(), anyList());
+            verify(notifications).pushMessage(argThat((SystemMessage message) ->
+                    message.getSeverity() == MessageSeverity.ERROR), eq(List.of(ADMIN_ID)));
+            verify(notifications, times(1)).pushMessage(any(), anyList());
             logs.verify(() -> Logger.warn(any(CircuitBreakerUrl.class), contains(REQUEST_KEY)), never());
         }
     }

@@ -49,6 +49,9 @@ public final class ContentAnalyticsAppListener
     private static final String TOKEN_REQUEST_KEY = "DOT_ANALYTICS_TOKEN_REQUEST_KEY";
     private static final int EXCHANGE_TIMEOUT_MS = 10_000;
     private static final int TOKEN_RESPONSE_MAX_BYTES = 4_096;
+    private static final String TOKEN_SAVED_MESSAGE = "Read Token generated and saved.";
+    private static final String TOKEN_EXISTS_MESSAGE =
+            "A Read Token is already configured; no new token was requested.";
 
     private final HostAPI hostAPI;
 
@@ -66,7 +69,14 @@ public final class ContentAnalyticsAppListener
         return CONTENT_ANALYTICS_APP_KEY;
     }
 
-    /** Consumes the user action without treating write-back as another request. */
+    /**
+     * Handles a Content Analytics app save. When the administrator asked for a Read Token, requests
+     * one only if none is configured yet, and tells that administrator how it went: the token was
+     * saved, one already existed, or why it failed. The token value never appears in a message.
+     * Saves made by the system user, including this listener's own write-back, are ignored.
+     *
+     * @param event the {@link AppSecretSavedEvent} raised when the app's settings were saved
+     */
     @Override
     public void notify(final AppSecretSavedEvent event) {
         if (event == null || StringUtils.isAnyBlank(event.getHostIdentifier(), event.getUserId())
@@ -99,6 +109,7 @@ public final class ContentAnalyticsAppListener
                 apps.deleteSecret(CONTENT_ANALYTICS_APP_KEY, Set.of(GENERATE_READ_TOKEN), host, system);
             }
             if (hasToken(apps, host, system)) {
+                notifyUser(userId, TOKEN_EXISTS_MESSAGE, MessageSeverity.INFO);
                 return;
             }
 
@@ -125,11 +136,14 @@ public final class ContentAnalyticsAppListener
             }
 
             // Another request may have configured a token while CAEM was responding.
-            if (!hasToken(apps, host, system)) {
-                final Secret bearer = Secret.builder().withType(Type.STRING).withValue(token)
-                        .withHidden(true).build();
-                apps.saveSecret(CONTENT_ANALYTICS_APP_KEY, Tuple.of(BEARER_TOKEN_KEY, bearer), host, system);
+            if (hasToken(apps, host, system)) {
+                notifyUser(userId, TOKEN_EXISTS_MESSAGE, MessageSeverity.INFO);
+                return;
             }
+            final Secret bearer = Secret.builder().withType(Type.STRING).withValue(token)
+                    .withHidden(true).build();
+            apps.saveSecret(CONTENT_ANALYTICS_APP_KEY, Tuple.of(BEARER_TOKEN_KEY, bearer), host, system);
+            notifyUser(userId, TOKEN_SAVED_MESSAGE, MessageSeverity.SUCCESS);
         } catch (final Exception e) {
             Logger.warn(this, "Could not generate a Read Token: " + e.getClass().getSimpleName());
             notifyError(userId, "Could not save the Read Token. Check the app configuration and retry.");
@@ -205,11 +219,29 @@ public final class ContentAnalyticsAppListener
         }
     }
 
-    /** Reports a redacted error to the user who requested the token. */
+    /**
+     * Shows an error to the administrator who asked for the Read Token. The message must not
+     * contain the token or the request key.
+     *
+     * @param userId  id of the administrator who clicked Generate Read Token
+     * @param message the error text to show
+     */
     private void notifyError(final String userId, final String message) {
+        notifyUser(userId, message, MessageSeverity.ERROR);
+    }
+
+    /**
+     * Shows a short-lived message, in the dotCMS back end, to the one administrator who asked for
+     * the Read Token, so they learn the outcome even after the screen has left the app.
+     *
+     * @param userId   id of the administrator who clicked Generate Read Token
+     * @param message  the text to show; it must not contain the token or the request key
+     * @param severity how the message is styled: success, information or error
+     */
+    private void notifyUser(final String userId, final String message, final MessageSeverity severity) {
         SystemMessageEventUtil.getInstance().pushMessage(new SystemMessageBuilder()
                 .setMessage(message)
-                .setSeverity(MessageSeverity.ERROR)
+                .setSeverity(severity)
                 .setLife(DateUtil.TEN_SECOND_MILLIS)
                 .create(), List.of(userId));
     }
