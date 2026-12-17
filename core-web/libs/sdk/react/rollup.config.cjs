@@ -18,6 +18,17 @@ const options = {
             glob: 'libs/sdk/react/README.md',
             input: '.',
             output: '.'
+        },
+        // The README links to these, so ship them with it.
+        {
+            glob: '{MIGRATION,CHANGELOG}.md',
+            input: 'libs/sdk/react',
+            output: '.'
+        },
+        {
+            glob: '*.md',
+            input: 'libs/sdk/react/docs',
+            output: 'docs'
         }
     ]
 };

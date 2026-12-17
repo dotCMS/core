@@ -30,6 +30,7 @@ export default defineConfig(() => ({
         viteStaticCopy({
             targets: [
                 { src: '*.md', dest: '.' },
+                { src: 'docs/*.md', dest: '.' }, // keeps the docs/ folder
                 { src: 'package.json', dest: '.' }
             ]
         }),
