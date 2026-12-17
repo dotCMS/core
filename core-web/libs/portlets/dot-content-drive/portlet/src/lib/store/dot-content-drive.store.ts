@@ -27,11 +27,11 @@ import {
     DotFolderBulkDuplicateService,
     DotLanguagesService,
     DotRouterService,
-    DotSessionStorageService,
     DotUploadFileService,
     DotWorkflowService,
     DotActiveImport,
     DotContentImportService,
+    DOT_DRIVE_UNREADABLE_SAVED_STATES,
     DOT_STORAGE,
     dotStorage
 } from '@dotcms/data-access';
@@ -62,6 +62,7 @@ import { withSitePermissions } from './features/site-permissions/withSitePermiss
 import { withSourceEditor } from './features/source-editor/withSourceEditor';
 
 import {
+    CONTENT_DRIVE_PORTLET_ID,
     CONTENT_DRIVE_VIEW_PARAM,
     DEFAULT_PAGE,
     DEFAULT_PAGINATION,
@@ -79,10 +80,18 @@ import {
     USER_SEARCHABLE_PREFIX
 } from '../shared/constants';
 import {
+    DOT_CONTENT_DRIVE_DROPPED_KIND,
+    DOT_CONTENT_DRIVE_NOTICE_KIND,
     DOT_CONTENT_TYPE_CHECK_STATUS,
+    DotContentDriveContentTypeOffer,
+    DotContentDriveDroppedValue,
     DotContentDriveFilters,
     DotContentDriveInit,
     DotContentDrivePagination,
+    DotContentDriveRestoredListCheck,
+    DotContentDriveSavedState,
+    DotContentDriveSavedStateNotice,
+    DotContentDriveSavedStateRead,
     DotContentDriveSearchScope,
     DotContentDriveSort,
     DotContentDriveState,
@@ -97,12 +106,39 @@ import {
     listsFolders,
     parseWorkflowFilter,
     parseWorkflowToken,
-    resolveContentDriveUrlIntent,
     sortedEncodedFilters,
     toRequestLocation,
     withFilterDefaults
 } from '../utils/functions';
+import {
+    hasAddressState,
+    parseSortParam,
+    readSavedState,
+    sortParamOf,
+    toSavedState
+} from '../utils/saved-state';
 import { resolveViewType, viewTypeScreen } from '../utils/view-type';
+
+/**
+ * The notices with one more about values dropped from the saved state (FR-025c). Notices are never
+ * removed, so the count gives each a new id.
+ */
+function withDroppedNotice(
+    notices: DotContentDriveSavedStateNotice[],
+    values: DotContentDriveDroppedValue[]
+): DotContentDriveSavedStateNotice[] {
+    return [
+        ...notices,
+        { id: notices.length + 1, kind: DOT_CONTENT_DRIVE_NOTICE_KIND.DROPPED, values }
+    ];
+}
+
+/** How a restored value dropped at its first check is named to the user (FR-025c). */
+const RESTORED_CHECK_DROPPED_KIND = {
+    contentTypes: DOT_CONTENT_DRIVE_DROPPED_KIND.CONTENT_TYPE,
+    languages: DOT_CONTENT_DRIVE_DROPPED_KIND.LANGUAGE,
+    workflow: DOT_CONTENT_DRIVE_DROPPED_KIND.WORKFLOW
+} as const;
 
 const initialState: DotContentDriveState = {
     currentSite: undefined, // So we have the actual site selected on start
@@ -117,6 +153,9 @@ const initialState: DotContentDriveState = {
     isTreeForceCollapsed: false,
     siteSwitchCount: 0,
     missingFolder: null,
+    savedStateNotices: [],
+    restoredChecks: { contentTypes: [], languages: [], workflow: [], folder: null },
+    contentTypeOffer: null,
     contentTypeChecks: {},
     contentTypesChecked: true,
     workflowSchemes: [],
@@ -335,9 +374,12 @@ export const DotContentDriveStore = signalStore(
                         permissions
                     })
                 ),
+                // A type the user can't read is dropped like one that does not exist (#38092,
+                // FR-024): the server leaves it out of the search either way.
                 catchError((error: unknown) =>
                     of<DotContentTypeCheck>(
-                        error instanceof HttpErrorResponse && error.status === 404
+                        error instanceof HttpErrorResponse &&
+                            (error.status === 404 || error.status === 403)
                             ? { status: DOT_CONTENT_TYPE_CHECK_STATUS.MISSING }
                             : { status: DOT_CONTENT_TYPE_CHECK_STATUS.FAILED }
                     )
@@ -376,6 +418,42 @@ export const DotContentDriveStore = signalStore(
             };
         };
 
+        /**
+         * Settles the restored values a check has answered for: the ones it dropped are reported in
+         * one message, and all of them are like any other value from then on (FR-025c).
+         */
+        const settleRestored = (
+            key: DotContentDriveRestoredListCheck,
+            checked: string[],
+            dropped: string[]
+        ) => {
+            const restored = store.restoredChecks()[key];
+
+            if (!restored.length) {
+                return;
+            }
+
+            const reported = dropped.filter((value) => restored.includes(value));
+
+            patchState(store, {
+                restoredChecks: {
+                    ...store.restoredChecks(),
+                    [key]: restored.filter((value) => !checked.includes(value))
+                },
+                ...(reported.length
+                    ? {
+                          savedStateNotices: withDroppedNotice(
+                              store.savedStateNotices(),
+                              reported.map((value) => ({
+                                  kind: RESTORED_CHECK_DROPPED_KIND[key],
+                                  value
+                              }))
+                          )
+                      }
+                    : {})
+            });
+        };
+
         const workflowSchemeLoads = new Subject<string[]>();
         workflowSchemeLoads
             .pipe(
@@ -405,20 +483,28 @@ export const DotContentDriveStore = signalStore(
                 takeUntilDestroyed(destroyRef)
             )
             .subscribe((schemes) => {
+                const { workflow, ...rest } = store.filters();
+                const tokens = toFilterList(workflow);
+
                 if (!schemes) {
                     // Keep the filter: an empty or incomplete answer would drop what it lacks.
                     patchState(store, {
                         workflowSchemesStatus: ComponentStatus.ERROR,
                         workflowChecked: true
                     });
+                    settleRestored('workflow', tokens, []);
 
                     return;
                 }
 
                 const known = new Set(schemes.map((scheme) => scheme.id));
-                const { workflow, ...rest } = store.filters();
-                const tokens = toFilterList(workflow);
                 const kept = tokens.filter((token) => known.has(parseWorkflowToken(token).scheme));
+
+                settleRestored(
+                    'workflow',
+                    tokens,
+                    tokens.filter((token) => !kept.includes(token))
+                );
 
                 patchState(store, {
                     workflowSchemes: schemes,
@@ -480,6 +566,7 @@ export const DotContentDriveStore = signalStore(
                             ...(superseded ? {} : { contentTypesChecked: true }),
                             ...(dropped.length ? withoutContentTypes(dropped) : {})
                         });
+                        settleRestored('contentTypes', variables, dropped);
                     }
                 );
             },
@@ -500,7 +587,13 @@ export const DotContentDriveStore = signalStore(
                 });
                 workflowSchemeLoads.next(contentTypes);
             },
-            initContentDrive({ currentSite, path, filters, isTreeExpanded }: DotContentDriveInit) {
+            initContentDrive({
+                currentSite,
+                path,
+                filters,
+                isTreeExpanded,
+                sort
+            }: DotContentDriveInit) {
                 // Content types already answered are applied now: a missing one is dropped, and
                 // when every one has answered the first search need not wait (FR-008c).
                 const checks = store.contentTypeChecks();
@@ -531,6 +624,25 @@ export const DotContentDriveStore = signalStore(
                     if (keptTokens.length) {
                         knownFilters['workflow'] = keptTokens;
                     }
+                    settleRestored(
+                        'workflow',
+                        workflowTokens,
+                        workflowTokens.filter((token) => !keptTokens.includes(token))
+                    );
+                }
+                // Languages are checked here once they are known; until then, when they load.
+                const languages = toFilterList(knownFilters['languageId']);
+                const knownLanguageFilters = withoutUnknownLanguages(
+                    knownFilters,
+                    store.languages()
+                );
+                if (store.languages().length) {
+                    const keptLanguages = toFilterList(knownLanguageFilters['languageId']);
+                    settleRestored(
+                        'languages',
+                        languages,
+                        languages.filter((language) => !keptLanguages.includes(language))
+                    );
                 }
                 const workflowChecked =
                     !workflowTokens.length ||
@@ -541,14 +653,12 @@ export const DotContentDriveStore = signalStore(
                 patchState(store, {
                     currentSite: currentSite ?? SYSTEM_HOST,
                     path,
-                    filters: withFilterDefaults(
-                        withoutUnknownLanguages(knownFilters, store.languages()),
-                        store.defaultLanguageId()
-                    ),
+                    filters: withFilterDefaults(knownLanguageFilters, store.defaultLanguageId()),
                     contentTypesChecked: keptContentTypes.every((variable) => checks[variable]),
                     workflowChecked,
                     status: DotContentDriveStatus.LOADING,
                     isTreeExpanded,
+                    sort: sort ?? store.sort(),
                     pagination: {
                         limit: DEFAULT_PAGINATION.limit,
                         page: 1,
@@ -892,6 +1002,7 @@ export const DotContentDriveStore = signalStore(
                         take(1),
                         catchError(() => {
                             patchState(store, { defaultLanguageLoaded: true });
+                            settleRestored('languages', store.restoredChecks().languages, []);
                             return EMPTY;
                         })
                     )
@@ -906,15 +1017,21 @@ export const DotContentDriveStore = signalStore(
                             (language) => language.defaultLanguage
                         )?.id;
 
+                        const selected = toFilterList(store.filters()['languageId']);
+                        const knownFilters = withoutUnknownLanguages(store.filters(), languages);
+                        const kept = toFilterList(knownFilters['languageId']);
+
                         patchState(store, {
                             languages,
                             defaultLanguageId,
                             defaultLanguageLoaded: true,
-                            filters: withFilterDefaults(
-                                withoutUnknownLanguages(store.filters(), languages),
-                                defaultLanguageId
-                            )
+                            filters: withFilterDefaults(knownFilters, defaultLanguageId)
                         });
+                        settleRestored(
+                            'languages',
+                            selected,
+                            selected.filter((language) => !kept.includes(language))
+                        );
                     });
             },
             /**
@@ -935,6 +1052,8 @@ export const DotContentDriveStore = signalStore(
                 const superseded = () => listing !== latestListing;
                 const request = store.$request();
                 const currentSite = store.currentSite();
+                // Untracked: settling the restored folder below must not run this search again.
+                const restoredFolder = untracked(() => store.restoredChecks().folder);
                 patchState(store, {
                     ...(options?.quiet ? {} : { status: DotContentDriveStatus.LOADING }),
                     selectedItems: []
@@ -996,6 +1115,27 @@ export const DotContentDriveStore = signalStore(
 
                             const path = store.path();
 
+                            // A restored folder its first search can't show, because it is not on
+                            // this site or the user can't read it, gives way to all of the site's
+                            // content, and the user is told (#38092, FR-020).
+                            if (
+                                error instanceof HttpErrorResponse &&
+                                (error.status === 404 || error.status === 403) &&
+                                path !== undefined &&
+                                path === restoredFolder
+                            ) {
+                                // An updater, so the search effect this may run in tracks nothing.
+                                patchState(store, (state) => ({
+                                    path: DEFAULT_PATH,
+                                    restoredChecks: { ...state.restoredChecks, folder: null },
+                                    savedStateNotices: withDroppedNotice(state.savedStateNotices, [
+                                        { kind: DOT_CONTENT_DRIVE_DROPPED_KIND.FOLDER, value: path }
+                                    ])
+                                }));
+
+                                return EMPTY;
+                            }
+
                             // The folder being shown does not exist on the site, as from an address
                             // naming one that is not there: a retry cannot help, so show all of
                             // the site's content instead and say which folder was missing
@@ -1023,6 +1163,15 @@ export const DotContentDriveStore = signalStore(
                     .subscribe((response) => {
                         if (superseded()) {
                             return;
+                        }
+
+                        // The restored folder's first search answered: from now on it is like any
+                        // other folder (FR-020).
+                        // An updater, so the search effect this may run in tracks nothing.
+                        if (restoredFolder !== null) {
+                            patchState(store, (state) => ({
+                                restoredChecks: { ...state.restoredChecks, folder: null }
+                            }));
                         }
 
                         patchState(store, (store) => {
@@ -1087,6 +1236,89 @@ export const DotContentDriveStore = signalStore(
              */
             reloadContentDrive(options?: { quiet?: boolean }) {
                 this.loadItems({ quiet: options?.quiet });
+            },
+            /**
+             * Records what the opening restore still has to tell the user (FR-025, FR-025c): an
+             * unreadable saved state, the fields dropped while reading it, and the values that wait
+             * for their first check.
+             *
+             * @param read The screen's saved state, as read when the Drive opened.
+             */
+            trackRestoredState({ state, unreadable, dropped }: DotContentDriveSavedStateRead) {
+                const filters = state?.filters ?? {};
+
+                patchState(store, {
+                    savedStateNotices: unreadable
+                        ? [{ id: 1, kind: DOT_CONTENT_DRIVE_NOTICE_KIND.UNREADABLE }]
+                        : store.savedStateNotices(),
+                    restoredChecks: {
+                        contentTypes: toFilterList(filters['contentType']),
+                        languages: toFilterList(filters['languageId']),
+                        workflow: toFilterList(filters['workflow']),
+                        folder: state?.path ?? null
+                    }
+                });
+
+                if (dropped.length) {
+                    patchState(store, {
+                        savedStateNotices: withDroppedNotice(store.savedStateNotices(), dropped)
+                    });
+                }
+            },
+            /**
+             * Saves what the Drive shows as this screen's saved state, keeping the other screens'
+             * (FR-010, FR-014). Saved states that could not be read are replaced (FR-025b).
+             *
+             * @param shown The search, filters, folder, sort and tree toggle on screen.
+             */
+            saveState(shown: DotContentDriveSavedState) {
+                const stored = dotStorage.get(DOT_STORAGE.contentDrive.savedStates);
+                const states = stored === DOT_DRIVE_UNREADABLE_SAVED_STATES ? {} : stored;
+
+                dotStorage.set(DOT_STORAGE.contentDrive.savedStates, {
+                    ...states,
+                    [store.viewTypeScreen()]: toSavedState(shown, store.defaultLanguageId())
+                });
+            },
+            /**
+             * Offers the content type the editor handed over (FR-027), once its check answers
+             * found and the type selection is not already exactly that type.
+             *
+             * @param variable The handed-over content type's variable.
+             */
+            offerContentType(variable: string) {
+                patchState(store, { contentTypeOffer: variable });
+
+                checkContentType(variable).subscribe((check) => {
+                    const selection = toFilterList(store.filters()['contentType']);
+                    const alreadyShown =
+                        selection.length === 1 &&
+                        selection[0] === variable &&
+                        !toFilterList(store.filters()['baseType']).length;
+
+                    if (check.status !== DOT_CONTENT_TYPE_CHECK_STATUS.FOUND || alreadyShown) {
+                        patchState(store, { contentTypeOffer: null });
+                    }
+                });
+            },
+            /**
+             * Filters to the offered content type alone, as picking it alone in the Content Type
+             * filter does, and removes the offer (FR-029).
+             */
+            acceptContentTypeOffer() {
+                const variable = store.contentTypeOffer();
+
+                if (!variable) {
+                    return;
+                }
+
+                patchState(store, { contentTypeOffer: null });
+                this.removeFilter('baseType');
+                this.patchFilters({ contentType: [variable] });
+            },
+            /** Removes the offer and changes nothing else (FR-030). */
+            dismissContentTypeOffer() {
+                patchState(store, { contentTypeOffer: null });
             }
         };
     }),
@@ -1094,9 +1326,9 @@ export const DotContentDriveStore = signalStore(
         const route = inject(ActivatedRoute);
         const globalStore = inject(GlobalStore);
         const location = inject(Location);
-        const dotSessionStorageService = inject(DotSessionStorageService);
         const dotRouterService = inject(DotRouterService);
         let initEffect: EffectRef;
+        let saveEffect: EffectRef;
         let contentTypeEffect: EffectRef;
         let workflowEffect: EffectRef;
         let searchEffect: EffectRef;
@@ -1114,10 +1346,6 @@ export const DotContentDriveStore = signalStore(
                 // first search DOES wait on this — see the gate in `loadItems`.
                 store.loadDefaultLanguage();
 
-                // The content type last opened in the Content Types editor (#37903). Read once per
-                // Drive entry and forgotten right away, whether or not it ends up applied.
-                let rememberedContentType = dotSessionStorageService.consumeLastContentType();
-
                 // Which listing opens (#37930). Decided once per Drive open, outside the init
                 // effect: that one re-runs when the site changes, and switching site must not undo
                 // a view the user picked since.
@@ -1131,6 +1359,23 @@ export const DotContentDriveStore = signalStore(
                         defaultViewType: openingParams[CONTENT_DRIVE_VIEW_PARAM.DEFAULT_VIEW_TYPE]
                     })
                 });
+
+                // The saved state, read once per Drive open and only when the address doesn't say
+                // what to show (#38092, FR-001, FR-002, FR-018).
+                const savedRead = hasAddressState(openingParams)
+                    ? null
+                    : readSavedState(dotStorage.get(DOT_STORAGE.contentDrive.savedStates), screen);
+                if (savedRead) {
+                    store.trackRestoredState(savedRead);
+                }
+                const savedState = savedRead?.state ?? null;
+
+                // The content type last opened in the Content Types editor, read once and only by
+                // Content Drive's own screen; offered once the site is known (FR-027).
+                let handedOverType =
+                    screen === CONTENT_DRIVE_PORTLET_ID
+                        ? dotStorage.take(DOT_STORAGE.contentDrive.editorContentType)
+                        : null;
 
                 // The site the opening address was applied to. Until a site has loaded, every run
                 // applies the opening address; after that, a different site is a switch, which
@@ -1157,29 +1402,19 @@ export const DotContentDriveStore = signalStore(
                     if (currentSite) {
                         appliedSiteId = currentSite.identifier;
                     }
-                    const path = queryParams['path'] || DEFAULT_PATH;
-                    const urlFilters = decodeFilters(queryParams['filters'] || '');
-                    // A URL that already says what to show (valid filters, or an item or folder
-                    // dialog the shell will open) wins; the remembered type is only for opening the
-                    // Drive directly. Both are judged after parsing, so a URL whose filters decode
-                    // to nothing or whose dialog params open nothing doesn't count, nor does a link
-                    // the shell refuses (T172): it opens nothing either.
-                    const { kind } = resolveContentDriveUrlIntent(queryParams);
-                    const urlHasInstructions =
-                        Object.keys(urlFilters).length > 0 ||
-                        (kind !== 'none' && kind !== 'refused');
+                    // Applied on every run until a site loads, like the address it stands in for.
+                    // An address Back or Forward restored meanwhile replaces it.
+                    const restored = restoredParams ? null : savedState;
+                    const path = restored
+                        ? (restored.path ?? DEFAULT_PATH)
+                        : queryParams['path'] || DEFAULT_PATH;
                     const filters =
-                        rememberedContentType && currentSite && !urlHasInstructions
-                            ? { contentType: [rememberedContentType] }
-                            : urlFilters;
-                    // Used on the first run that has a site only. A run before the site has loaded
-                    // would be followed by one that re-reads the opening URL and loses it; a later
-                    // site change must not bring it back (FR-005).
-                    if (currentSite) {
-                        rememberedContentType = null;
-                    }
+                        restored?.filters ?? decodeFilters(queryParams['filters'] || '');
+                    // The address's tree toggle and sort win over the saved ones (FR-005).
                     const queryTreeExpanded =
-                        queryParams['isTreeExpanded'] ?? DEFAULT_TREE_EXPANDED.toString();
+                        queryParams['isTreeExpanded'] ??
+                        String(restored?.isTreeExpanded ?? DEFAULT_TREE_EXPANDED);
+                    const sort = parseSortParam(queryParams['sort']) ?? restored?.sort;
 
                     // Untracked: `initContentDrive` reads `defaultLanguageId`, and tracking it would
                     // re-run the init when the default language lands, re-reading the page's
@@ -1190,9 +1425,35 @@ export const DotContentDriveStore = signalStore(
                             currentSite: currentSite ?? SYSTEM_HOST,
                             path,
                             filters,
-                            isTreeExpanded: queryTreeExpanded == 'true'
+                            isTreeExpanded: queryTreeExpanded == 'true',
+                            sort
                         });
                     });
+
+                    if (currentSite && handedOverType) {
+                        const variable = handedOverType;
+                        handedOverType = null;
+                        untracked(() => store.offerContentType(variable));
+                    }
+                });
+
+                // Saves what the Drive shows after every change to it, the opening included
+                // (FR-010, FR-025b). Held until the default language request settles, so a seeded
+                // default is never saved as the user's choice (FR-011a).
+                saveEffect = effect(() => {
+                    const shown: DotContentDriveSavedState = {
+                        filters: store.filters(),
+                        path: store.path(),
+                        sort: store.sort(),
+                        isTreeExpanded: store.isTreeExpanded()
+                    };
+                    const defaultLanguageSettled = store.defaultLanguageLoaded();
+
+                    if (!defaultLanguageSettled) {
+                        return;
+                    }
+
+                    untracked(() => store.saveState(shown));
                 });
 
                 /**
@@ -1217,6 +1478,7 @@ export const DotContentDriveStore = signalStore(
                     const isTreeExpanded =
                         (params.get('isTreeExpanded') ?? DEFAULT_TREE_EXPANDED.toString()) ===
                         'true';
+                    const sort = parseSortParam(params.get('sort')) ?? DEFAULT_SORT;
 
                     // Seeded the same way `initContentDrive` would, so a restored URL that carries no
                     // language reads as equal to the state it produced rather than as a change. Without
@@ -1238,7 +1500,8 @@ export const DotContentDriveStore = signalStore(
                         path === store.path() &&
                         sortedEncodedFilters(restoredFilters) ===
                             sortedEncodedFilters(store.filters()) &&
-                        isTreeExpanded === store.isTreeExpanded()
+                        isTreeExpanded === store.isTreeExpanded() &&
+                        sortParamOf(sort) === sortParamOf(store.sort())
                     ) {
                         return;
                     }
@@ -1247,7 +1510,8 @@ export const DotContentDriveStore = signalStore(
                         currentSite: globalStore.siteDetails(),
                         path,
                         filters: restoredFilters,
-                        isTreeExpanded
+                        isTreeExpanded,
+                        sort
                     });
                 });
 
@@ -1293,6 +1557,7 @@ export const DotContentDriveStore = signalStore(
             },
             onDestroy() {
                 initEffect?.destroy();
+                saveEffect?.destroy();
                 contentTypeEffect?.destroy();
                 workflowEffect?.destroy();
                 searchEffect?.destroy();
@@ -1320,7 +1585,8 @@ export const DotContentDriveStore = signalStore(
             siteCanAddChildren,
             systemHostCanAddChildren,
             filters,
-            contentTypeChecks
+            contentTypeChecks,
+            contentTypeOffer
         }) => {
             const globalStore = inject(GlobalStore);
 
@@ -1459,7 +1725,19 @@ export const DotContentDriveStore = signalStore(
                  * rather than the site root and there is no single folder to gate against
                  * (FR-005b, US6 acceptance scenario 4). The server refuses per folder instead.
                  */
-                $canDuplicateHere: computed(() => $allSiteContentSelected() || $canAddChildren())
+                $canDuplicateHere: computed(() => $allSiteContentSelected() || $canAddChildren()),
+
+                /** The content type offer row's content, once the type is known to exist (FR-028). */
+                $contentTypeOffer: computed<DotContentDriveContentTypeOffer | null>(() => {
+                    const variable = contentTypeOffer();
+                    const check = variable ? contentTypeChecks()[variable] : undefined;
+
+                    if (!variable || check?.status !== DOT_CONTENT_TYPE_CHECK_STATUS.FOUND) {
+                        return null;
+                    }
+
+                    return { variable, name: check.contentType.name };
+                })
             };
         }
     ),

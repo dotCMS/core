@@ -27,7 +27,8 @@ import {
     DotMessageDisplayService,
     DotMessageService,
     DotRouterService,
-    DotSessionStorageService
+    DOT_STORAGE,
+    dotStorage
 } from '@dotcms/data-access';
 import { LoginService, SiteService } from '@dotcms/dotcms-js';
 import {
@@ -1131,59 +1132,82 @@ describe('DotContentTypesEditComponent', () => {
         });
     });
 
-    describe('remembering the content type for Content Drive', () => {
-        const setLastContentType = vi.fn();
-        const removeLastContentType = vi.fn();
+    describe('handing the content type over to Content Drive (#38092, FR-026)', () => {
+        const handoff = DOT_STORAGE.contentDrive.editorContentType;
 
         const openEditorWith = (contentType: Partial<DotCMSContentType>) => {
-            const config = getConfig({ contentType });
-
-            TestBed.configureTestingModule({
-                ...config,
-                providers: [
-                    ...config.providers,
-                    {
-                        provide: DotSessionStorageService,
-                        useValue: { setLastContentType, removeLastContentType }
-                    }
-                ]
-            });
+            TestBed.configureTestingModule(getConfig({ contentType }));
 
             fixture = TestBed.createComponent(DotContentTypesEditComponent);
             fixture.detectChanges();
         };
 
+        // The app's test setup stubs sessionStorage with one that keeps nothing; a handoff
+        // needs a storage that keeps what is written.
+        const testSetupStorage = window.sessionStorage;
+
         beforeEach(() => {
-            setLastContentType.mockReset();
-            removeLastContentType.mockReset();
+            const entries = new Map<string, string>();
+
+            Object.defineProperty(window, 'sessionStorage', {
+                value: {
+                    getItem: (key: string) => entries.get(key) ?? null,
+                    setItem: (key: string, value: string) => entries.set(key, value),
+                    removeItem: (key: string) => entries.delete(key)
+                },
+                writable: true
+            });
         });
 
-        it('should remember the content type it opens', () => {
+        afterEach(() => {
+            Object.defineProperty(window, 'sessionStorage', {
+                value: testSetupStorage,
+                writable: true
+            });
+        });
+
+        it('should hand over the content type it opens', () => {
             openEditorWith(fakeContentType);
 
-            expect(setLastContentType).toHaveBeenCalledWith(fakeContentType.variable);
-            expect(removeLastContentType).not.toHaveBeenCalled();
+            expect(dotStorage.take(handoff)).toBe(fakeContentType.variable);
         });
 
-        it('should forget the remembered content type when it opens a form', () => {
+        it('should replace a content type handed over earlier', () => {
+            dotStorage.set(handoff, 'earlier');
+
+            openEditorWith(fakeContentType);
+
+            expect(dotStorage.take(handoff)).toBe(fakeContentType.variable);
+        });
+
+        it('should withdraw the handoff when it opens a form', () => {
+            dotStorage.set(handoff, 'earlier');
+
             openEditorWith({ ...fakeContentType, baseType: 'FORM' });
 
-            expect(removeLastContentType).toHaveBeenCalled();
-            expect(setLastContentType).not.toHaveBeenCalled();
+            expect(dotStorage.take(handoff)).toBeNull();
         });
 
-        it('should forget the remembered content type when it opens a system type', () => {
+        it('should withdraw the handoff when it opens a system type', () => {
+            dotStorage.set(handoff, 'earlier');
+
             openEditorWith({ ...fakeContentType, system: true });
 
-            expect(removeLastContentType).toHaveBeenCalled();
-            expect(setLastContentType).not.toHaveBeenCalled();
+            expect(dotStorage.take(handoff)).toBeNull();
         });
 
-        it('should not touch the remembered content type while creating a new one', () => {
+        it('should leave the handoff alone while creating a new one', () => {
+            dotStorage.set(handoff, 'earlier');
+
             openEditorWith({ baseType: 'CONTENT' });
 
-            expect(setLastContentType).not.toHaveBeenCalled();
-            expect(removeLastContentType).not.toHaveBeenCalled();
+            expect(dotStorage.take(handoff)).toBe('earlier');
+        });
+
+        it('should not write the key Content Drive used to read', () => {
+            openEditorWith(fakeContentType);
+
+            expect(sessionStorage.getItem('dotcms.content-drive.lastContentType')).toBeNull();
         });
     });
 

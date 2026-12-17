@@ -11,7 +11,7 @@ import { Location, PopStateEvent } from '@angular/common';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal, WritableSignal } from '@angular/core';
-import { fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { fakeAsync, tick } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
 
 import {
@@ -31,7 +31,6 @@ import {
     DotWorkflowSchemesPartialError,
     DotPropertiesService,
     DotRouterService,
-    DotSessionStorageService,
     DotContentTypeService,
     DotUploadFileService,
     DotWorkflowActionsFireService,
@@ -65,7 +64,6 @@ import { createFakeTagField, createFakeTextField, mockLocales } from '@dotcms/ut
 import { DotContentDriveStore } from './dot-content-drive.store';
 
 import {
-    CONTENT_DRIVE_URL_PARAM,
     DEFAULT_PAGINATION,
     DEFAULT_PATH,
     DEFAULT_SORT,
@@ -94,6 +92,10 @@ const withSeeded = (filters: DotContentDriveFilters = {}): DotContentDriveFilter
     [SHARED_ASSETS_FILTER_KEY]: SHARED_ASSETS_ENABLED_VALUE,
     ...filters
 });
+
+// Every store saves the state it shows (#38092). Start each test with nothing saved, so no test
+// opens on the state an earlier one left.
+beforeEach(() => dotStorage.remove(DOT_STORAGE.contentDrive.savedStates));
 
 describe('DotContentDriveStore', () => {
     let spectator: SpectatorService<InstanceType<typeof DotContentDriveStore>>;
@@ -1559,11 +1561,8 @@ describe('DotContentDriveStore - onInit', () => {
     });
 });
 
-/** Everything the store needs except session storage, which each block decides. */
-/** An identifier in the shape the Drive accepts from its URL. */
-const A_URL_IDENTIFIER = '6f2f0f56-6c7e-4c11-9f3a-0c7c1a7f2b11';
-
-const rememberedContentTypeProviders = (
+/** Everything the store needs, around the route snapshot and site each block sets. */
+const storeOpeningProviders = (
     routeSnapshot: { queryParams: Record<string, string> },
     siteDetails: WritableSignal<DotSite | null>
 ) => [
@@ -1625,10 +1624,7 @@ describe('DotContentDriveStore - content types in the address that do not exist'
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
-            ...rememberedContentTypeProviders(routeSnapshot, siteDetails),
-            mockProvider(DotSessionStorageService, {
-                consumeLastContentType: vi.fn().mockReturnValue(null)
-            }),
+            ...storeOpeningProviders(routeSnapshot, siteDetails),
             mockProvider(DotContentTypeService, { getContentTypeWithPermissions }),
             mockProvider(DotContentDriveService, { search }),
             mockProvider(DotWorkflowService, {
@@ -2020,189 +2016,6 @@ describe('DotContentDriveStore - content types in the address that do not exist'
 });
 
 /**
- * The content type last opened in the Content Types editor, handed to Content Drive once through
- * session storage (#37903).
- */
-describe('DotContentDriveStore - remembered content type', () => {
-    let spectator: SpectatorService<InstanceType<typeof DotContentDriveStore>>;
-    let store: InstanceType<typeof DotContentDriveStore>;
-
-    /** Mutated per test before the store is built: `onInit` reads it straight away. */
-    const routeSnapshot: { queryParams: Record<string, string> } = { queryParams: {} };
-    const consumeLastContentType = vi.fn();
-    /** A real signal, so a test can switch site and re-run the store's init effect. */
-    const siteDetails = signal<DotSite | null>(MOCK_SITES[2]);
-
-    const sharedProviders = rememberedContentTypeProviders(routeSnapshot, siteDetails);
-
-    const createService = createServiceFactory({
-        service: DotContentDriveStore,
-        providers: [
-            // The store checks the content types an address names (#38089, FR-008c).
-            mockProvider(DotContentTypeService, {
-                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
-            }),
-            mockProvider(DotWorkflowService, {
-                get: vi.fn(() => of([])),
-                getSchemesByContentTypes: vi.fn(() => of([]))
-            }),
-            ...sharedProviders,
-            mockProvider(DotSessionStorageService, { consumeLastContentType })
-        ]
-    });
-
-    const buildStore = (
-        queryParams: Record<string, string>,
-        remembered: string | null,
-        site: DotSite | null = MOCK_SITES[2]
-    ) => {
-        routeSnapshot.queryParams = queryParams;
-        siteDetails.set(site);
-        consumeLastContentType.mockReset();
-        consumeLastContentType.mockReturnValue(remembered);
-        spectator = createService();
-        store = spectator.service;
-        spectator.flushEffects();
-    };
-
-    it('should filter by the remembered content type when the Drive opens with no instructions', () => {
-        buildStore({}, 'anyContentType');
-
-        expect(store.filters()).toEqual(
-            withSeeded({ contentType: ['anyContentType'], languageId: ['1'] })
-        );
-    });
-
-    it('should keep the folder from the URL and still filter by the remembered content type', () => {
-        buildStore({ path: '/a/folder/' }, 'anyContentType');
-
-        expect(store.path()).toBe('/a/folder/');
-        expect(store.filters()).toEqual(
-            withSeeded({ contentType: ['anyContentType'], languageId: ['1'] })
-        );
-    });
-
-    it('should filter by the remembered content type when the URL filters decode to nothing', () => {
-        buildStore({ filters: 'status:BOGUS' }, 'anyContentType');
-
-        expect(store.filters()).toEqual(
-            withSeeded({ contentType: ['anyContentType'], languageId: ['1'] })
-        );
-    });
-
-    it('should keep the remembered content type when the site loads after the Drive', () => {
-        buildStore({}, 'anyContentType', null);
-
-        siteDetails.set(MOCK_SITES[2]);
-        spectator.flushEffects();
-
-        expect(store.currentSite()).toBe(MOCK_SITES[2]);
-        expect(store.filters()).toEqual(
-            withSeeded({ contentType: ['anyContentType'], languageId: ['1'] })
-        );
-        expect(consumeLastContentType).toHaveBeenCalledTimes(1);
-    });
-
-    it.each([
-        ['the retired create marker', { [CONTENT_DRIVE_URL_PARAM.EDIT_CONTENT]: 'new' }],
-        ['a folder dialog switched off', { [CONTENT_DRIVE_URL_PARAM.CREATE_FOLDER]: 'false' }],
-        ['a malformed folder id', { [CONTENT_DRIVE_URL_PARAM.EDIT_FOLDER]: 'not-an-id' }],
-        ['a language with no item', { [CONTENT_DRIVE_URL_PARAM.EDIT_CONTENT_LANG]: '1' }]
-    ])(
-        'should filter by the remembered content type when the URL asks for nothing (%s)',
-        (_case, queryParams) => {
-            buildStore(queryParams, 'anyContentType');
-
-            expect(store.filters()).toEqual(
-                withSeeded({ contentType: ['anyContentType'], languageId: ['1'] })
-            );
-        }
-    );
-
-    it('should open as today when no content type is remembered', () => {
-        buildStore({}, null);
-
-        expect(store.filters()).toEqual(withSeeded({ languageId: ['1'] }));
-    });
-
-    it('should read the remembered content type once per Drive open', () => {
-        buildStore({}, 'anyContentType');
-
-        expect(consumeLastContentType).toHaveBeenCalledTimes(1);
-    });
-
-    it('should keep the remembered content type filter, without reading it again, when the site changes', () => {
-        // Applied once on open, the type is then just the current filter, and a site switch keeps
-        // the current filters (spec FR-005).
-        buildStore({}, 'anyContentType');
-
-        siteDetails.set(MOCK_SITES[1]);
-        spectator.flushEffects();
-
-        expect(store.currentSite()).toBe(MOCK_SITES[1]);
-        expect(store.filters()).toEqual(
-            withSeeded({ contentType: ['anyContentType'], languageId: ['1'] })
-        );
-        expect(consumeLastContentType).toHaveBeenCalledTimes(1);
-    });
-
-    describe('when the Drive opens with its own instructions', () => {
-        it('should apply only the filters from the URL', () => {
-            buildStore({ filters: 'baseType:4' }, 'anyContentType');
-
-            expect(store.filters()).toEqual(withSeeded({ baseType: ['4'], languageId: ['1'] }));
-            expect(consumeLastContentType).toHaveBeenCalledTimes(1);
-        });
-
-        it.each([
-            [CONTENT_DRIVE_URL_PARAM.EDIT_CONTENT, A_URL_IDENTIFIER],
-            [CONTENT_DRIVE_URL_PARAM.CREATE_CONTENT, 'aContentType'],
-            [CONTENT_DRIVE_URL_PARAM.CREATE_FOLDER, 'true'],
-            [CONTENT_DRIVE_URL_PARAM.EDIT_FOLDER, A_URL_IDENTIFIER],
-            [CONTENT_DRIVE_URL_PARAM.FOLDER_PERMISSIONS, A_URL_IDENTIFIER]
-        ])('should not apply the remembered content type with %s in the URL', (param, value) => {
-            buildStore({ [param]: value }, 'anyContentType');
-
-            expect(store.filters()).toEqual(withSeeded({ languageId: ['1'] }));
-            expect(consumeLastContentType).toHaveBeenCalledTimes(1);
-        });
-    });
-});
-
-/**
- * The same handoff with the real session storage: the first Drive visit empties it, so the next
- * visit finds nothing to apply (#37903, User Story 2).
- */
-describe('DotContentDriveStore - remembered content type, next visit', () => {
-    const routeSnapshot: { queryParams: Record<string, string> } = { queryParams: {} };
-    const siteDetails = signal<DotSite | null>(MOCK_SITES[2]);
-
-    const createService = createServiceFactory({
-        service: DotContentDriveStore,
-        providers: rememberedContentTypeProviders(routeSnapshot, siteDetails)
-    });
-
-    beforeEach(() => sessionStorage.clear());
-
-    it('should not filter the next Drive visit, because the first one emptied session storage', () => {
-        TestBed.inject(DotSessionStorageService).setLastContentType('anyContentType');
-
-        const firstVisit = createService();
-        firstVisit.flushEffects();
-
-        expect(firstVisit.service.filters()).toEqual(
-            withSeeded({ contentType: ['anyContentType'], languageId: ['1'] })
-        );
-
-        const nextVisit = TestBed.runInInjectionContext(() => new DotContentDriveStore());
-        TestBed.tick();
-
-        expect(nextVisit.filters()).toEqual(withSeeded({ languageId: ['1'] }));
-        expect(sessionStorage.length).toBe(0);
-    });
-});
-
-/**
  * Switching site keeps what the user chose in Content Drive and resets only what belonged to the
  * old site's content (#38089, spec User Story 2, FR-005 to FR-008a).
  */
@@ -2225,10 +2038,7 @@ describe('DotContentDriveStore - site switch', () => {
                 get: vi.fn(() => of([])),
                 getSchemesByContentTypes: vi.fn(() => of([]))
             }),
-            ...rememberedContentTypeProviders(routeSnapshot, siteDetails),
-            mockProvider(DotSessionStorageService, {
-                consumeLastContentType: vi.fn().mockReturnValue(null)
-            })
+            ...storeOpeningProviders(routeSnapshot, siteDetails)
         ]
     });
 
@@ -4378,10 +4188,7 @@ describe('DotContentDriveStore - view type', () => {
                 get: vi.fn(() => of([])),
                 getSchemesByContentTypes: vi.fn(() => of([]))
             }),
-            ...rememberedContentTypeProviders(routeSnapshot, siteDetails),
-            mockProvider(DotSessionStorageService, {
-                consumeLastContentType: vi.fn().mockReturnValue(null)
-            }),
+            ...storeOpeningProviders(routeSnapshot, siteDetails),
             {
                 provide: DotRouterService,
                 useValue: {

@@ -59,9 +59,9 @@ import {
 
 import { DotContentDriveShellComponent } from './dot-content-drive-shell.component';
 
-import { DEFAULT_PAGE, DEFAULT_PAGINATION } from '../shared/constants';
+import { DEFAULT_PAGE, DEFAULT_PAGINATION, DEFAULT_SORT } from '../shared/constants';
 import { MOCK_ITEMS, MOCK_SEARCH_RESPONSE, MOCK_SITES, MOCK_BASE_TYPES } from '../shared/mocks';
-import { DotContentDriveSortOrder, DotContentDriveStatus } from '../shared/models';
+import { DotContentDriveStatus } from '../shared/models';
 import { DotContentDriveNavigationService } from '../shared/services';
 import { provideContentDriveFieldFilterHost } from '../store/content-drive-field-filter-host';
 import { provideContentDriveFilterFacade } from '../store/content-drive-filter-facade';
@@ -289,9 +289,8 @@ describe('DotContentDriveShellComponent — the open panel in the URL', () => {
                     path: vi.fn().mockReturnValue('/test/path'),
                     filters,
                     status: signal(DotContentDriveStatus.LOADING),
-                    sort: vi
-                        .fn()
-                        .mockReturnValue({ field: 'modDate', order: DotContentDriveSortOrder.ASC }),
+                    // The default sort, which stays out of the address these tests compare (#38092).
+                    sort: vi.fn().mockReturnValue(DEFAULT_SORT),
                     pages: vi.fn().mockReturnValue([DEFAULT_PAGE]),
                     selectedItems: vi.fn().mockReturnValue([]),
                     contextMenu: vi.fn().mockReturnValue(null),
@@ -351,6 +350,9 @@ describe('DotContentDriveShellComponent — the open panel in the URL', () => {
                     // Bumped by the store on a site switch; no test here switches site.
                     siteSwitchCount: signal(0),
                     missingFolder: signal(null),
+                    // Nothing restored to report and nothing handed over (#38092).
+                    savedStateNotices: signal([]),
+                    $contentTypeOffer: signal(null),
                     contentTypeChecks: signal({}),
                     workflowSchemes: signal([]),
                     workflowSchemesStatus: signal('loaded')

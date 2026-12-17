@@ -73,6 +73,12 @@ export const DEFAULT_SEARCH_SCOPE: DotContentDriveSearchScope =
 /** The key the search scope travels under, in the filter state and in the address. */
 export const SEARCH_SCOPE_FILTER_KEY = 'searchScope';
 
+/**
+ * Content Drive's own portlet id: the screen the editor's content type handoff is for (#38092), and
+ * the portlet the legacy editor is told hosts it (`angularCurrentPortlet`).
+ */
+export const CONTENT_DRIVE_PORTLET_ID = 'content-drive';
+
 export const DEFAULT_SORT = {
     field: 'modDate',
     order: DotContentDriveSortOrder.DESC

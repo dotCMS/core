@@ -100,6 +100,7 @@ import {
     IMPORT_DIALOG_CLASS,
     DEFAULT_PAGE,
     DEFAULT_PAGINATION,
+    DEFAULT_SORT,
     DIALOG_TYPE,
     ERROR_MESSAGE_LIFE,
     SYSTEM_HOST,
@@ -119,9 +120,14 @@ import {
     DotContentDriveActionExecution,
     DotContentDriveActionExecutionResult,
     DotContentDriveDialogDrillDown,
+    DotContentDriveContentTypeOffer,
     DotContentDriveFilters,
+    DotContentDriveSavedStateNotice,
+    DotContentDriveSort,
     DotContentDriveSortOrder,
-    DotContentDriveStatus
+    DotContentDriveStatus,
+    DOT_CONTENT_DRIVE_DROPPED_KIND,
+    DOT_CONTENT_DRIVE_NOTICE_KIND
 } from '../shared/models';
 import { DotContentDriveNavigationService } from '../shared/services';
 import { provideContentDriveFieldFilterHost } from '../store/content-drive-field-filter-host';
@@ -179,6 +185,11 @@ const dialogRefMap = new Map<unknown, unknown>();
 const siteSwitchCountSignal: WritableSignal<number> = signal(0);
 // Backs the mock's `missingFolder`: the folder the server said does not exist (#38089, FR-008b).
 const missingFolderSignal: WritableSignal<{ path: string; count: number } | null> = signal(null);
+// What the store tells the user about the saved state it restored (#38092).
+const savedStateNoticesSignal: WritableSignal<DotContentDriveSavedStateNotice[]> = signal([]);
+// The content type the editor handed over, offered above the list (#38092).
+const contentTypeOfferSignal: WritableSignal<DotContentDriveContentTypeOffer | null> = signal(null);
+const sortSignal: WritableSignal<DotContentDriveSort> = signal(DEFAULT_SORT);
 
 // Backs the mock's `sourceEditor`: the file the Edit Code panel shows.
 const sourceEditorSignal: WritableSignal<DotSourceEditorRequest | null> = signal(null);
@@ -475,6 +486,9 @@ describe('DotContentDriveShellComponent', () => {
         dialogRefMap.clear();
         siteSwitchCountSignal.set(0);
         missingFolderSignal.set(null);
+        savedStateNoticesSignal.set([]);
+        contentTypeOfferSignal.set(null);
+        sortSignal.set(DEFAULT_SORT);
 
         const currentSiteMock = vi.fn().mockReturnValue(MOCK_SITES[0]);
         const systemHostSelectedMock = vi.fn().mockReturnValue(false);
@@ -517,9 +531,7 @@ describe('DotContentDriveShellComponent', () => {
                     filters: filtersSignal,
                     clearFilters: vi.fn(),
                     status: statusSignal,
-                    sort: vi
-                        .fn()
-                        .mockReturnValue({ field: 'modDate', order: DotContentDriveSortOrder.ASC }),
+                    sort: sortSignal,
                     pages: vi.fn().mockReturnValue([DEFAULT_PAGE]),
                     setItems: vi.fn(),
                     setStatus: vi.fn(),
@@ -601,6 +613,10 @@ describe('DotContentDriveShellComponent', () => {
                     setViewType: vi.fn(),
                     siteSwitchCount: siteSwitchCountSignal,
                     missingFolder: missingFolderSignal,
+                    savedStateNotices: savedStateNoticesSignal,
+                    $contentTypeOffer: contentTypeOfferSignal,
+                    acceptContentTypeOffer: vi.fn(),
+                    dismissContentTypeOffer: vi.fn(),
                     contentTypeChecks: signal({}),
                     workflowSchemes: signal([]),
                     workflowSchemesStatus: signal('loaded')
@@ -1344,6 +1360,168 @@ describe('DotContentDriveShellComponent', () => {
                     detail: 'content-drive.folder-not-found'
                 })
             );
+        });
+    });
+
+    /**
+     * A restored folder whose first search answers not found or forbidden gives way to all of the
+     * site's content (#38092, FR-020). The restore wrote the folder without a Back step (FR-002),
+     * so dropping it replaces the address too: Back never returns to a folder that isn't there.
+     */
+    describe('a restored folder that is gone (#38092, FR-020)', () => {
+        it('should replace the address without the folder instead of adding a history entry', () => {
+            store.path.mockReturnValue('/products/');
+            spectator.detectChanges();
+            spectator.detectChanges();
+            (location.go as Mock).mockClear();
+            (location.replaceState as Mock).mockClear();
+
+            store.path.mockReturnValue(undefined);
+            savedStateNoticesSignal.set([
+                {
+                    id: 1,
+                    kind: DOT_CONTENT_DRIVE_NOTICE_KIND.DROPPED,
+                    values: [{ kind: DOT_CONTENT_DRIVE_DROPPED_KIND.FOLDER, value: '/products/' }]
+                }
+            ]);
+            spectator.detectChanges();
+            spectator.detectChanges();
+
+            expect(location.go).not.toHaveBeenCalled();
+            expect(location.replaceState).toHaveBeenCalled();
+            expect(lastWrittenParams(location)['path']).toBeUndefined();
+        });
+    });
+
+    describe('sort in the address (#38092, FR-009)', () => {
+        const TITLE_SORT = { field: 'title', order: DotContentDriveSortOrder.ASC };
+
+        it('should write a sort other than the default as field and order', () => {
+            sortSignal.set(TITLE_SORT);
+            spectator.detectChanges();
+
+            expect(lastWrittenParams(location)['sort']).toBe('title:asc');
+        });
+
+        it('should leave the default sort out of the address', () => {
+            sortSignal.set(TITLE_SORT);
+            spectator.detectChanges();
+
+            sortSignal.set(DEFAULT_SORT);
+            spectator.detectChanges();
+
+            expect(lastWrittenParams(location)['sort']).toBeUndefined();
+        });
+
+        it('should replace the history entry when the sort changes', () => {
+            spectator.detectChanges();
+            (location.go as Mock).mockClear();
+
+            sortSignal.set(TITLE_SORT);
+            spectator.detectChanges();
+
+            expect(location.go).not.toHaveBeenCalled();
+            expect(lastWrittenParams(location)['sort']).toBe('title:asc');
+        });
+    });
+
+    describe('content type offer (#38092, FR-028)', () => {
+        const offer = () => {
+            contentTypeOfferSignal.set({ variable: 'blog', name: 'Blog' });
+            spectator.detectChanges();
+        };
+
+        it('should show no row when nothing is offered', () => {
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('content-type-offer'))).toBeNull();
+        });
+
+        it('should name the content type the editor handed over', () => {
+            offer();
+
+            expect(spectator.query(byTestId('content-type-offer'))).toBeTruthy();
+            expect(spectator.inject(DotMessageService).get).toHaveBeenCalledWith(
+                'content-drive.content-type-offer.message',
+                'Blog'
+            );
+        });
+
+        it('should filter to the content type when its link is clicked', () => {
+            offer();
+
+            spectator.click(
+                spectator
+                    .query(byTestId('content-type-offer-show'))
+                    ?.querySelector('button') as HTMLElement
+            );
+
+            expect(store.acceptContentTypeOffer).toHaveBeenCalled();
+        });
+
+        it('should dismiss the offer when its close icon is clicked', () => {
+            offer();
+
+            spectator.click(
+                spectator
+                    .query(byTestId('content-type-offer-close'))
+                    ?.querySelector('button') as HTMLElement
+            );
+
+            expect(store.dismissContentTypeOffer).toHaveBeenCalled();
+        });
+    });
+
+    describe('saved state notices (#38092, FR-025, FR-025c)', () => {
+        const UNREADABLE: DotContentDriveSavedStateNotice = {
+            id: 1,
+            kind: DOT_CONTENT_DRIVE_NOTICE_KIND.UNREADABLE
+        };
+        const DROPPED: DotContentDriveSavedStateNotice = {
+            id: 2,
+            kind: DOT_CONTENT_DRIVE_NOTICE_KIND.DROPPED,
+            values: [
+                { kind: DOT_CONTENT_DRIVE_DROPPED_KIND.SEARCH_TERM },
+                { kind: DOT_CONTENT_DRIVE_DROPPED_KIND.CONTENT_TYPE, value: 'gone' }
+            ]
+        };
+
+        it('should warn that the last view could not be restored', () => {
+            savedStateNoticesSignal.set([UNREADABLE]);
+            spectator.detectChanges();
+
+            expect(messageService.add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    severity: 'warn',
+                    detail: 'content-drive.saved-state.unreadable'
+                })
+            );
+        });
+
+        it('should warn which values were removed, each as the user knows it', () => {
+            savedStateNoticesSignal.set([DROPPED]);
+            spectator.detectChanges();
+
+            expect(spectator.inject(DotMessageService).get).toHaveBeenCalledWith(
+                'content-drive.saved-state.dropped',
+                'content-drive.saved-state.dropped.search-term, gone'
+            );
+            expect(messageService.add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    severity: 'warn',
+                    detail: 'content-drive.saved-state.dropped'
+                })
+            );
+        });
+
+        it('should show each notice once', () => {
+            savedStateNoticesSignal.set([UNREADABLE]);
+            spectator.detectChanges();
+
+            savedStateNoticesSignal.set([UNREADABLE, DROPPED]);
+            spectator.detectChanges();
+
+            expect(messageService.add).toHaveBeenCalledTimes(2);
         });
     });
 
