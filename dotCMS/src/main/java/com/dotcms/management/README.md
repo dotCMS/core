@@ -7,7 +7,7 @@ The dotCMS Infrastructure Management System provides **secure, high-performance 
 ### **Key Features**
 - ✅ **Port-Based Security**: All infrastructure endpoints isolated on dedicated management port
 - ✅ **High Performance**: Sub-5ms response times with minimal filter processing
-- ✅ **Docker/Proxy Compatible**: Full support for containerized deployments
+- ✅ **Docker/Proxy Compatible**: Works with container port mappings and proxies that forward to the management connector
 - ✅ **Centralized Constants**: Zero magic strings through hierarchical constants architecture
 - ✅ **Extensible Design**: Easy addition of new management services
 
@@ -41,7 +41,7 @@ Infrastructure Request Flow:
                                 │                   └─────────────────────┘
                                 ▼
                     ✅ Port validation (8090 vs 8080)
-                    ✅ Proxy header support  
+                    ✅ Decided by the accepting connector
                     ✅ Filter chain bypass for performance
 ```
 
@@ -188,7 +188,12 @@ public abstract class AbstractManagementServlet extends HttpServlet {
 
 ### **Port Configuration**
 
-The infrastructure filter reads the management port from the same environment variable used by Tomcat:
+The infrastructure filter reads the management port from the same place Tomcat reads it to bind the
+management connector, in the same order: the `CMS_MANAGEMENT_PORT` environment variable, otherwise the
+`CMS_MANAGEMENT_PORT` JVM system property, otherwise 8090. When both are set, the environment value
+wins (setenv.sh registers Tomcat's environment property source, which Tomcat consults before system
+properties). A blank value, one that is not a number or one outside 1-65535 gives 8090, with a
+warning in the log.
 
 ```xml
 <!-- server.xml -->
@@ -201,56 +206,41 @@ The infrastructure filter reads the management port from the same environment va
 ```java
 // InfrastructureManagementFilter.java
 private int getManagementPortFromEnvironment() {
-    String portEnv = System.getenv("CMS_MANAGEMENT_PORT");
-    if (portEnv != null && !portEnv.trim().isEmpty()) {
-        return Integer.parseInt(portEnv.trim());
-    }
-    // Fallback to Config if environment variable not set
-    int configPort = Config.getIntProperty("CMS_MANAGEMENT_PORT", -1);
-    if (configPort != -1) {
-        return configPort;
-    }
-    return InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT; // 8090
+    // The environment first, then the JVM system property, as in Tomcat
+    final String environmentValue = environmentLookup.apply("CMS_MANAGEMENT_PORT");
+    final String value = environmentValue != null
+            ? environmentValue : systemPropertyLookup.apply("CMS_MANAGEMENT_PORT");
+    // blank, not a number or outside 1-65535 -> 8090 (DEFAULT_MANAGEMENT_PORT)
 }
 ```
+
+Set `CMS_MANAGEMENT_PORT` as an environment variable or a JVM system property. A value set only in
+the dotCMS configuration (a properties file or a `DOT_CMS_MANAGEMENT_PORT` variable) moves neither
+the connector nor the filter.
 
 ### **Port Validation Logic**
 
-The filter validates requests using multiple methods:
+The filter serves a management request only when the connector that accepted it listens on the management port:
 
 ```java
-private boolean isManagementAccessAuthorized(HttpServletRequest request) {
-    int serverPort = request.getServerPort();
-    int managementPort = getManagementPortFromEnvironment();
-
-    // Direct port match
-    if (serverPort == managementPort) {
+private boolean isManagementAccessAuthorized(final HttpServletRequest request) {
+    // The port of the connector that accepted the connection
+    if (request.getLocalPort() == getManagementPortFromEnvironment()) {
         return true;
     }
 
-    // Docker/proxy header support
-    String forwardedPort = request.getHeader(InfrastructureConstants.Headers.X_FORWARDED_PORT);
-    if (forwardedPort != null) {
-        try {
-            int proxyPort = Integer.parseInt(forwardedPort);
-            return proxyPort == managementPort;
-        } catch (NumberFormatException e) { /* ignore */ }
-    }
-
-    // Alternative proxy header support
-    String originalPort = request.getHeader(InfrastructureConstants.Headers.X_ORIGINAL_PORT);
-    if (originalPort != null) {
-        try {
-            int proxyPort = Integer.parseInt(originalPort);
-            return proxyPort == managementPort;
-        } catch (NumberFormatException e) { /* ignore */ }
-    }
-
-    // Strict checking can be disabled for complex Docker setups
-    boolean strictChecking = Config.getBooleanProperty(InfrastructureConstants.Ports.STRICT_CHECK_PROPERTY, true);
+    // Strict checking can be disabled for development/testing
+    final boolean strictChecking = Config.getBooleanProperty(
+            InfrastructureConstants.Ports.STRICT_CHECK_PROPERTY, true);
     return !strictChecking;
 }
 ```
+
+Request headers such as `X-Forwarded-Port` or `X-Original-Port` are not read, and neither is
+`request.getServerPort()`, which reflects the connector's `proxyPort` or a value the remote IP
+valve sets from `X-Forwarded-Port`. A proxy or load balancer that should reach these endpoints
+forwards to the management connector (port 8090 inside the container); a request it sends to the
+application connector gets a 404.
 
 ### **Docker & Kubernetes Support**
 
@@ -438,7 +428,7 @@ The infrastructure monitoring system cannot use the standard WebInterceptor patt
 
 #### **2. Security Requirements**
 - **Port Validation**: WebInterceptors cannot access source port information
-- **Proxy Headers**: No access to proxy forwarding headers for Docker/Kubernetes
+- **Connector Information**: No access to the connector that accepted the request
 - **Management Isolation**: Cannot enforce port-based access control
 
 #### **3. Reliability Requirements**
@@ -451,7 +441,7 @@ The infrastructure monitoring system cannot use the standard WebInterceptor patt
 The `InfrastructureManagementFilter` provides:
 - ✅ **Early execution** at position 4 in filter chain
 - ✅ **Complete filter bypass** for infrastructure endpoints
-- ✅ **Port-based security** with proxy header support
+- ✅ **Port-based security** decided by the accepting connector
 - ✅ **Database independence** during startup/shutdown
 - ✅ **Sub-5ms response times** for monitoring tools
 
@@ -474,13 +464,16 @@ curl http://localhost:8080/dotmgt/livez   # → 404 "Management endpoints are on
 ### **Docker Testing**
 
 ```bash
-# Test with Docker port mapping
-curl -H "X-Forwarded-Port: 9090" http://localhost:8080/dotmgt/livez  # → "alive"
+# With a Docker port mapping such as -p 9090:8090, call the mapped management port
+curl http://localhost:9090/dotmgt/livez  # → "alive"
+
+# A port header sent to the application connector does not change the outcome
+curl -H "X-Forwarded-Port: 8090" http://localhost:8080/dotmgt/livez  # → 404
 ```
 
 ### **Unit Test Coverage**
 
-- ✅ **InfrastructureManagementFilter**: Port validation, proxy headers, forwarding
+- ✅ **InfrastructureManagementFilter**: Accepting-connector check, strict-check switch, forwarding
 - ✅ **HealthProbeServlet**: Endpoint routing, error handling, responses  
 - ✅ **AbstractManagementServlet**: Path validation, security enforcement
 - ✅ **HealthEndpointConstants**: Constants validation, prefix construction
@@ -491,9 +484,8 @@ curl -H "X-Forwarded-Port: 9090" http://localhost:8080/dotmgt/livez  # → "aliv
 
 ```properties
 # dotmarketing-config.properties
-
-# Management port (uses CMS_MANAGEMENT_PORT environment variable)
-CMS_MANAGEMENT_PORT=8090
+# (the management port is not set here: use the CMS_MANAGEMENT_PORT environment variable
+#  or JVM system property, which Tomcat also reads for the connector)
 
 # Disable strict port checking for complex Docker setups
 management.port.strict.check.enabled=true
@@ -510,7 +502,7 @@ management.port.strict.check.enabled=true
 Error: "Management endpoints are only available on the management port"
 Solutions:
 1. Check Docker port mapping: -p 9090:8090
-2. Configure proxy headers: X-Forwarded-Port
+2. Point the proxy or load balancer at the management connector (8090), not the application connector
 3. Verify CMS_MANAGEMENT_PORT environment variable
 4. Disable strict checking: management.port.strict.check.enabled=false
 ```
@@ -550,14 +542,14 @@ log4j.logger.com.dotcms.management.servlet.AbstractManagementServlet=DEBUG
 | **Zero Magic Strings** | Centralized constants hierarchy | **100% type safety** |
 | **Port-Based Security** | Dedicated management port (8090) | **Complete isolation** |
 | **High Performance** | Filter chain bypass | **Sub-5ms responses** |
-| **Docker Support** | Proxy header validation | **Container-ready** |
+| **Docker Support** | Port mapping to the management connector | **Container-ready** |
 | **Extensible Design** | Constants + servlet pattern | **Easy service addition** |
 
 ### **Operational Benefits**
 
 1. ✅ **High Performance**: Sub-5ms response times, no database dependencies
 2. ✅ **High Availability**: Independent of application state and health
-3. ✅ **Secure Isolation**: Dedicated port with comprehensive proxy support
+3. ✅ **Secure Isolation**: Dedicated port, decided by the accepting connector
 4. ✅ **Easy Maintenance**: Centralized constants, no magic strings
 5. ✅ **Container Optimized**: First-class Docker/Kubernetes support
 6. ✅ **Type Safe**: Compile-time safety through constants architecture
