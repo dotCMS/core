@@ -9,6 +9,7 @@
 <p-confirmdialog
     appendTo="self"
     [pt]="confirmDialogPt"
+    (onHide)="restoreConfirmFocus()"
     data-testid="observability-confirm-dialog" />
 
 @switch (store.accessStatus()) {

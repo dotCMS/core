@@ -378,6 +378,59 @@ describe('DotObservabilityShellComponent', () => {
             const close = spectator.query('.p-dialog-close-button', { root: true });
             expect(close).toHaveAttribute('aria-label', 'Close');
         });
+
+        describe('focus return', () => {
+            let opener: HTMLButtonElement;
+
+            beforeEach(() => {
+                opener = document.createElement('button');
+                document.body.appendChild(opener);
+                opener.focus();
+                spectator.inject(ConfirmationService, true).confirm({
+                    header: 'Turn off a change someone else made',
+                    message: 'Second Admin turned this on. Turn it off for everyone?',
+                    acceptLabel: 'Turn off',
+                    rejectLabel: 'Cancel'
+                });
+                spectator.detectChanges();
+                // Focus moves into the dialog while it is open.
+                opener.blur();
+            });
+
+            afterEach(() => opener.remove());
+
+            const pressed = (selector: string) => {
+                const target = spectator.query(selector, { root: true }) as HTMLElement;
+                spectator.click(target.querySelector('button') ?? target);
+                spectator.detectChanges();
+            };
+
+            it.each([
+                ['Cancel', '.p-confirmdialog-reject-button'],
+                ['Turn off', '.p-confirmdialog-accept-button'],
+                ['the close button', '.p-dialog-close-button']
+            ])(
+                'should give focus back to the opener when %s closes it',
+                async (_name, selector) => {
+                    pressed(selector);
+
+                    await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+                }
+            );
+
+            it('should give focus back to the opener when Escape closes it', async () => {
+                const dialog = spectator.query('.p-dialog', { root: true }) as HTMLElement;
+                dialog.dispatchEvent(
+                    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+                );
+                document.dispatchEvent(
+                    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+                );
+                spectator.detectChanges();
+
+                await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+            });
+        });
     });
 
     describe('announcements', () => {

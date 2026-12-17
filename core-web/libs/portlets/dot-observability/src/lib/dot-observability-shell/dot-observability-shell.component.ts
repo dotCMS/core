@@ -1,3 +1,4 @@
+import { DOCUMENT } from '@angular/common';
 import {
     ChangeDetectionStrategy,
     Component,
@@ -81,10 +82,22 @@ export class DotObservabilityShellComponent {
     protected readonly confirmDialogPt = {
         pcCloseButton: { root: { 'aria-label': this.#messages.get('close') } }
     };
+    readonly #document = inject(DOCUMENT);
+    /** The control that was focused when the confirm dialog opened, which asked for it. */
+    #confirmOpener: HTMLElement | null = null;
     /** Changes seen with more than five minutes left, so crossing five minutes is said once. */
     readonly #watching = new Set<string>();
 
     constructor() {
+        // PrimeNG's confirm dialog does not hand focus back when it closes, so whatever opened it
+        // (the notice's Turn off button, a section's action) is remembered here and refocused.
+        inject(ConfirmationService)
+            .requireConfirmation$.pipe(takeUntilDestroyed())
+            .subscribe(() => {
+                const active = this.#document.activeElement;
+                this.#confirmOpener = active instanceof HTMLElement ? active : null;
+            });
+
         inject(GlobalStore).setBreadcrumbs([
             {
                 id: PORTLET_ID,
@@ -123,6 +136,15 @@ export class DotObservabilityShellComponent {
             const active = this.store.loggingActive();
             untracked(() => this.#announceFiveMinutes(active, serverNow));
         });
+    }
+
+    /** Accept, Cancel, the close button and Escape all end here, once the dialog has gone. */
+    protected restoreConfirmFocus(): void {
+        const opener = this.#confirmOpener;
+        this.#confirmOpener = null;
+        if (opener) {
+            setTimeout(() => opener.isConnected && opener.focus());
+        }
     }
 
     #announceFiveMinutes(active: ObservabilityLoggingChange[], serverNow: number): void {
