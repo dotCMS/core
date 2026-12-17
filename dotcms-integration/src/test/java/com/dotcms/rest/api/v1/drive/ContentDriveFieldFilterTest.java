@@ -30,6 +30,7 @@ import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
@@ -118,6 +119,12 @@ public class ContentDriveFieldFilterTest extends IntegrationTestBase {
     // angular text + no tags + 2026
     private static Contentlet angularNoTags;
 
+    /**
+     * Creates the site, folder, content types and contentlets the tests filter on, and waits until
+     * the index holds the working version of every one of them.
+     *
+     * @throws Exception if the data cannot be created or the index does not catch up in time
+     */
     @BeforeClass
     public static void prepare() throws Exception {
         IntegrationTestInitService.getInstance().init();
@@ -271,8 +278,41 @@ public class ContentDriveFieldFilterTest extends IntegrationTestBase {
         angularWithTags = relate(angularWithTags, relationship, childNews);
         reactWithVue = relate(reactWithVue, relationship, childPress);
 
+        awaitSeededContentIndexed();
+
         Logger.info(ContentDriveFieldFilterTest.class,
                 "Field-filter test data ready under " + testAssetPath);
+    }
+
+    /**
+     * Waits, for a bounded time, until the index holds exactly one working version of each seeded
+     * contentlet, which is what the {@code live(false)} filter queries read. The re-check-in that
+     * adds the relationships gives the two parents new inodes, so until the reindex has caught up
+     * the index either lacks the new versions or still lists the old inodes as working. Counting
+     * working documents by identifier and expecting one per identifier covers both cases, where
+     * checking only that the new inodes exist would not.
+     *
+     * @throws AssertionError with the expected and last seen counts if the index does not catch up
+     */
+    private static void awaitSeededContentIndexed() throws Exception {
+        final List<Contentlet> seeded =
+                List.of(angularWithTags, reactWithVue, angularNoTags, childNews, childPress);
+        final String query = "+working:true +identifier:("
+                + seeded.stream().map(Contentlet::getIdentifier).collect(Collectors.joining(" OR "))
+                + ")";
+        final long deadline = System.currentTimeMillis() + 60_000;
+        long seen = -1;
+        while (System.currentTimeMillis() < deadline) {
+            CacheLocator.getESQueryCache().clearCache();
+            CacheLocator.getOSQueryCache().clearCache();
+            seen = APILocator.getContentletAPI().indexCount(query, systemUser, false);
+            if (seen == seeded.size()) {
+                return;
+            }
+            Thread.sleep(250);
+        }
+        fail("Seeded content was not fully indexed within 60 seconds: expected "
+                + seeded.size() + " contentlets for " + query + " but the index counted " + seen);
     }
 
     /**
