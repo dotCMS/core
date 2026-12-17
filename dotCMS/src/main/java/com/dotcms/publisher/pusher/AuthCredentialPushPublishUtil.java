@@ -35,28 +35,31 @@ public enum AuthCredentialPushPublishUtil {
     public static String EXPIRED_TOKEN_ERROR_KEY = "__expired_token__";
     public static String INVALID_TOKEN_ERROR_KEY = "__invalid_token__";
 
+    /**
+     * Builds the {@code Authorization} header value a sender uses when it calls the receiving
+     * server of a push publishing endpoint: the endpoint key itself when it is a well formed JWT
+     * and JWT is enabled, otherwise the digest of the key.
+     *
+     * @param endpoint the endpoint the request is sent to
+     * @return the header value, or empty when the endpoint has no usable key (it is empty, made
+     *         only of spaces, or was replaced by the expired or invalid marker) or its key file
+     *         could not be read, so callers can handle the missing key themselves
+     */
     public Optional<String> getRequestToken(final PublishingEndPoint endpoint)  {
         final boolean useJWTToken = isJWTAvailable();
 
         try {
-            String token;
-
             if (useJWTToken) {
                 final Optional<String> optionalToken = PushPublisher.retriveEndpointKey(endpoint);
                 //here we're validating a token that comes from a different dotCMS instance
                 //The token should be signed with the same key on the remote instance as this one for this to make sense
                 if (optionalToken.isPresent() && APILocator.getApiTokenAPI().isWellFormedToken(optionalToken.get())) {
-                    token = optionalToken.get();
-                } else {
-                    token = PushPublisher.retriveEndpointKeyDigest(endpoint).get();
+                    return Optional.of(JsonWebTokenAuthCredentialProcessor.BEARER + optionalToken.get());
                 }
-
-            } else {
-                token = PushPublisher.retriveEndpointKeyDigest(endpoint).get();
-
             }
 
-            return Optional.of(JsonWebTokenAuthCredentialProcessor.BEARER + token);
+            return PushPublisher.retriveEndpointKeyDigest(endpoint)
+                    .map(digest -> JsonWebTokenAuthCredentialProcessor.BEARER + digest);
         } catch (IOException e) {
             return Optional.empty();
         }
