@@ -14,6 +14,7 @@ backend: &backend
   - '.github/workflows/cicd_comp_initialize-phase.yml'
   - '.github/workflows/cicd_comp_build-phase.yml'
   - '.github/workflows/cicd_manual_build-java-base.yml'
+  - '.github/workflows/cicd_prepare-pr-docker-bases.yml'
   - '.github/scripts/java-base/**'
   - '.github/workflows/cicd_comp_test-phase.yml'
   - '.github/workflows/cicd_comp_finalize-phase.yml'
