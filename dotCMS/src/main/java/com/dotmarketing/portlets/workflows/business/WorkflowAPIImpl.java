@@ -47,6 +47,7 @@ import com.dotcms.workflow.form.PushPublishBean;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.business.FactoryLocator;
 import com.dotmarketing.business.PermissionAPI;
@@ -3477,7 +3478,9 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 	 * <p>The content's step is read from the workflow cache. Only when the cached step does not offer the
 	 * action is the step read again from the database on the current connection, because another thread may
 	 * have cached the committed step while the current transaction has already moved the content to a new
-	 * one. The action is accepted only if the step this connection sees offers it.</p>
+	 * one. The action is accepted only if the step this connection sees offers it, and the content's cached
+	 * task and step are then dropped, so that the {@link WorkflowProcessor} built for the action does not
+	 * start from the stale ones.</p>
 	 */
 	@CloseDBIfOpened
 	@Override
@@ -3540,6 +3543,11 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 						throw new IllegalArgumentException(LanguageUtil
 								.get(user.getLocale(), "Invalid-Action-Step-Error", actionId));
 					}
+
+					// The processor built next reads the task and the step through the same cache, so drop the
+					// stale entries now and let it read this connection's rows. A cache put made inside a
+					// transaction is flushed again if the transaction rolls back.
+					CacheLocator.getWorkFlowCache().remove(contentlet);
 
 					Logger.debug(this, () -> "The cached workflow step " + cachedStepId + " of content "
 							+ contentlet.getIdentifier() + " differs from the database step " + databaseStepId

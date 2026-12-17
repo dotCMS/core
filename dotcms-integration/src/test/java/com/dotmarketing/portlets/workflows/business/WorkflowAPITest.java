@@ -79,6 +79,7 @@ import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClassParameter;
 import com.dotmarketing.portlets.workflows.model.WorkflowComment;
 import com.dotmarketing.portlets.workflows.model.WorkflowHistory;
+import com.dotmarketing.portlets.workflows.model.WorkflowProcessor;
 import com.dotmarketing.portlets.workflows.model.WorkflowScheme;
 import com.dotmarketing.portlets.workflows.model.WorkflowState;
 import com.dotmarketing.portlets.workflows.model.WorkflowStep;
@@ -4000,6 +4001,67 @@ public class WorkflowAPITest extends IntegrationTestBase {
                 } catch (final IllegalArgumentException expected) {
                     // the action is not available in the step the content is in
                 }
+            } finally {
+                HibernateUtil.rollbackTransaction();
+                contentlet.setActionId(null);
+            }
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link WorkflowAPI#validateActionStepAndWorkflow(Contentlet, User)}, then the
+     * {@link WorkflowProcessor} built for the same content.
+     * Given scenario: inside one transaction the content's task moves from the New step to the Archived
+     * step, and meanwhile another thread reads the task and the step, which caches the committed New step.
+     * The Unarchive action, offered only by the Archived step, passes validation.
+     * Expected result: the processor built next sees the Archived step, both as its task status and as its
+     * step, so an action that stays in the current step would not write the stale one back.
+     */
+    @Test
+    public void validateActionStepAndWorkflow_staleCachedStep_processorSeesStepOfCurrentTransaction()
+            throws Exception {
+
+        final WorkflowScheme scheme = TestWorkflowUtils.getSystemWorkflow();
+        final ContentType contentType = new ContentTypeDataGen().workflowId(scheme.getId()).nextPersisted();
+        try {
+            final Contentlet contentlet = new ContentletDataGen(contentType.id()).nextPersisted();
+            final WorkflowStep newStep = workflowAPI.findStep(SystemWorkflowConstants.WORKFLOW_NEW_STEP_ID);
+            final WorkflowStep archivedStep = workflowAPI.findStep(SystemWorkflowConstants.WORKFLOW_ARCHIVE_STEP_ID);
+
+            workflowAPI.saveWorkflowTask(workflowAPI.createWorkflowTask(contentlet, user, newStep, "stale step", ""));
+
+            HibernateUtil.startTransaction();
+            try {
+                workflowAPI.saveWorkflowTask(workflowAPI.createWorkflowTask(contentlet, user, archivedStep, "stale step", ""));
+
+                // Another thread, on its own connection, reads the committed task and step and caches them.
+                final AtomicReference<Object> otherThreadResult = new AtomicReference<>();
+                final Thread otherThread = new Thread(() -> {
+                    try {
+                        final String taskStatus = workflowAPI.findTaskByContentlet(contentlet).getStatus();
+                        final String stepId = workflowAPI.findStepByContentlet(contentlet).getId();
+                        otherThreadResult.set(taskStatus + "," + stepId);
+                    } catch (final Exception e) {
+                        otherThreadResult.set(e);
+                    } finally {
+                        DbConnectionFactory.closeSilently();
+                    }
+                });
+                otherThread.start();
+                otherThread.join();
+                assertEquals("The other thread must see and cache the committed step",
+                        newStep.getId() + "," + newStep.getId(), otherThreadResult.get());
+
+                contentlet.setActionId(SystemWorkflowConstants.WORKFLOW_UNARCHIVE_ACTION_ID);
+                workflowAPI.validateActionStepAndWorkflow(contentlet, user);
+
+                final WorkflowProcessor processor = new WorkflowProcessor(contentlet, user);
+                assertEquals("The processor's task must be the one of the current transaction",
+                        archivedStep.getId(), processor.getTask().getStatus());
+                assertEquals("The processor's step must be the one of the current transaction",
+                        archivedStep.getId(), processor.getStep().getId());
             } finally {
                 HibernateUtil.rollbackTransaction();
                 contentlet.setActionId(null);
