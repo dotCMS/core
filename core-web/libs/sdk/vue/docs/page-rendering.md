@@ -129,4 +129,4 @@ const components = {
 - [Configuration](configuration.md)
 - [Content Components](content-components.md)
 - [Troubleshooting](troubleshooting.md)
-- [Getting Set Up with the dotCMS SDKs](../../docs/getting-set-up.md)
+- [Getting Set Up with the dotCMS SDKs](https://github.com/dotCMS/core/blob/main/core-web/libs/sdk/docs/getting-set-up.md)

@@ -141,4 +141,4 @@ export class YourComponent {
 - [Configuration](configuration.md)
 - [Page Rendering](page-rendering.md)
 - [Troubleshooting](troubleshooting.md)
-- [Getting Set Up with the dotCMS SDKs](../../docs/getting-set-up.md)
+- [Getting Set Up with the dotCMS SDKs](https://github.com/dotCMS/core/blob/main/core-web/libs/sdk/docs/getting-set-up.md)

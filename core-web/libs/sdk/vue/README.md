@@ -4,7 +4,7 @@ The `@dotcms/vue` SDK is the dotCMS official Vue 3 library. It empowers Vue deve
 
 ## Prerequisites & Setup
 
-Before you start, you need a dotCMS environment and an API key. To edit pages visually, you also need the Universal Visual Editor app configured for your front end. [Getting Set Up with the dotCMS SDKs](../docs/getting-set-up.md) walks through all three, and explains which SDK version to use with your dotCMS instance.
+Before you start, you need a dotCMS environment and an API key. To edit pages visually, you also need the Universal Visual Editor app configured for your front end. [Getting Set Up with the dotCMS SDKs](https://github.com/dotCMS/core/blob/main/core-web/libs/sdk/docs/getting-set-up.md) walks through all three, and explains which SDK version to use with your dotCMS instance.
 
 When configuring the UVE app, point it at your Vue app's URL (e.g. `http://localhost:5173`):
 

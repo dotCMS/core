@@ -105,4 +105,4 @@ If you're still experiencing problems after trying these solutions:
 - [Configuration](configuration.md)
 - [Page Rendering](page-rendering.md)
 - [Content Components](content-components.md)
-- [Getting Set Up with the dotCMS SDKs](../../docs/getting-set-up.md)
+- [Getting Set Up with the dotCMS SDKs](https://github.com/dotCMS/core/blob/main/core-web/libs/sdk/docs/getting-set-up.md)
