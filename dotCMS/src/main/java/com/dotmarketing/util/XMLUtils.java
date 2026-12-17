@@ -1,6 +1,7 @@
 package com.dotmarketing.util;
 
 import com.dotmarketing.exception.DotRuntimeException;
+import com.google.common.annotations.VisibleForTesting;
 import org.apache.commons.io.IOUtils;
 import org.xml.sax.InputSource;
 
@@ -20,30 +21,35 @@ import java.util.regex.Pattern;
 
 public class XMLUtils {
 
-    private static final DocumentBuilderFactory factory  = newDocumentBuilderFactory();
+    private static final DocumentBuilderFactory factory  = newDocumentBuilderFactory(DocumentBuilderFactory.newInstance());
 
     /**
-     * Creates the factory used to check XML documents. Documents are read on their own: a document
-     * type declaration is not accepted, and nothing outside the document is loaded (no external
-     * entities, external DTDs or XInclude).
+     * Configures the factory used to check XML documents. Documents are read on their own: a
+     * document type declaration is not accepted, and nothing outside the document is loaded (no
+     * external entities, external DTDs or XInclude). When the parser in use does not support one of
+     * these settings, the problem is logged and {@code null} is returned, so the rest of this class
+     * keeps working and {@link #isValidXML(String)} reports every document as not valid.
      *
-     * @return the configured {@link DocumentBuilderFactory}
+     * @param documentBuilderFactory the factory to configure
+     * @return the configured factory, or {@code null} when it could not be configured
      */
-    private static DocumentBuilderFactory newDocumentBuilderFactory() {
+    @VisibleForTesting
+    static DocumentBuilderFactory newDocumentBuilderFactory(final DocumentBuilderFactory documentBuilderFactory) {
 
-        final DocumentBuilderFactory documentBuilderFactory = DocumentBuilderFactory.newInstance();
         try {
             documentBuilderFactory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
             documentBuilderFactory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
             documentBuilderFactory.setFeature("http://xml.org/sax/features/external-general-entities", false);
             documentBuilderFactory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
             documentBuilderFactory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
-        } catch (final ParserConfigurationException e) {
-            throw new DotRuntimeException("Unable to configure the XML parser", e);
+            documentBuilderFactory.setXIncludeAware(false);
+            documentBuilderFactory.setExpandEntityReferences(false);
+            return documentBuilderFactory;
+        } catch (final ParserConfigurationException | UnsupportedOperationException e) {
+            Logger.error(XMLUtils.class, "Unable to configure the XML parser, XML documents will not be"
+                    + " reported as valid: " + e.getMessage(), e);
+            return null;
         }
-        documentBuilderFactory.setXIncludeAware(false);
-        documentBuilderFactory.setExpandEntityReferences(false);
-        return documentBuilderFactory;
     }
 
 	/**
@@ -106,14 +112,27 @@ public class XMLUtils {
      * @return true when the document is well formed and has no document type declaration
      */
 	public static boolean isValidXML (final String xml) {
+	    return isValidXML(xml, factory);
+	}
 
-	    if (UtilMethods.isNotSet(xml)) {
+    /**
+     * Tells whether a string is a well-formed XML document, read with the given factory. With no
+     * factory, nothing is parsed and the document is not valid.
+     *
+     * @param xml the document to check
+     * @param documentBuilderFactory the configured factory, or {@code null} when it could not be configured
+     * @return true when the document is well formed and the factory accepts it
+     */
+    @VisibleForTesting
+	static boolean isValidXML(final String xml, final DocumentBuilderFactory documentBuilderFactory) {
+
+	    if (UtilMethods.isNotSet(xml) || null == documentBuilderFactory) {
 	        return false;
         }
 
         try {
 
-            final DocumentBuilder documentBuilder = factory.newDocumentBuilder();
+            final DocumentBuilder documentBuilder = documentBuilderFactory.newDocumentBuilder();
             documentBuilder.parse(new InputSource(new StringReader(xml)));
         } catch (Exception e) {
 

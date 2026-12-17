@@ -8,9 +8,17 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 
 public class XMLUtilsTest {
 
@@ -97,5 +105,53 @@ public class XMLUtilsTest {
         assertFalse(XMLUtils.isValidXML("<?xml version=\"1.0\"?>\n"
                 + "<!DOCTYPE test SYSTEM \"" + dtd.toURI() + "\">\n"
                 + "<test>value</test>"));
+    }
+
+    /**
+     * Given a parser that does not support one of the required settings, when the factory is
+     * configured, then no factory is returned and no exception escapes, so the class still loads.
+     */
+    @Test
+    public void newDocumentBuilderFactory_unsupportedFeature_returnsNull() throws ParserConfigurationException {
+
+        final DocumentBuilderFactory unsupported = mock(DocumentBuilderFactory.class);
+        doThrow(new ParserConfigurationException("not supported"))
+                .when(unsupported).setFeature(anyString(), anyBoolean());
+
+        assertNull(XMLUtils.newDocumentBuilderFactory(unsupported));
+    }
+
+    /**
+     * Given a parser that does not support XInclude settings, when the factory is configured,
+     * then no factory is returned and no exception escapes.
+     */
+    @Test
+    public void newDocumentBuilderFactory_unsupportedXInclude_returnsNull() {
+
+        final DocumentBuilderFactory unsupported = mock(DocumentBuilderFactory.class);
+        doThrow(new UnsupportedOperationException("not supported"))
+                .when(unsupported).setXIncludeAware(anyBoolean());
+
+        assertNull(XMLUtils.newDocumentBuilderFactory(unsupported));
+    }
+
+    /**
+     * Given no configured factory, when a well-formed document is checked, then it is not valid:
+     * nothing is parsed with a parser that could not be configured.
+     */
+    @Test
+    public void isValidXML_noConfiguredFactory_isNotValid() {
+
+        assertFalse(XMLUtils.isValidXML("<test><test1/></test>", null));
+    }
+
+    /**
+     * Given the other helpers of the class, when they are used, then they work: the class loads
+     * with its parser configured.
+     */
+    @Test
+    public void xmlEscape_escapesMarkup() {
+
+        assertEquals("&lt;a&gt;", XMLUtils.xmlEscape("<a>"));
     }
 }
