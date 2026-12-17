@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Offline tests for the pending-draft branch of publish_readme-docs.yml.
+"""Offline tests for publish_readme-docs.yml: the pending-draft branch, and the pause and
+read retries in call().
 
 Run: python3 .github/workflows/tests/publish-readme-docs.test.py
 
@@ -16,7 +17,10 @@ import subprocess
 import sys
 import tempfile
 import threading
+import types
 import unittest
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -52,10 +56,12 @@ def version(inode, live, documentation=CLEANED, language=1, source=SOURCE):
 
 class FakeDotcms:
     """Serves one page. working: the latest version; published: what mode=LIVE returns
-    (None: 404); writes: every request that is not a read."""
+    (None: 404); errors / search_errors: how many page reads / searches fail with HTTP 500
+    before one succeeds; writes: every request that is not a read."""
 
-    def __init__(self, working=None, published=None):
+    def __init__(self, working=None, published=None, errors=0, search_errors=0):
         self.working, self.published, self.writes = working, published, []
+        self.errors, self.search_errors = errors, search_errors
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -76,6 +82,9 @@ class FakeDotcms:
                 if url.path == "/api/v1/users/current/":
                     return self.reply(200, {"userId": "ci-user"})
                 if url.path == f"/api/v1/content/{IDENT}":
+                    if fake.errors:
+                        fake.errors -= 1
+                        return self.reply(500, {})
                     entity = fake.published if query.get("mode") == ["LIVE"] else fake.working
                     return self.reply(200, {"entity": entity}) if entity else self.reply(404, {})
                 self.reply(404, {})
@@ -84,6 +93,9 @@ class FakeDotcms:
                 length = int(self.headers.get("Content-Length") or 0)
                 self.rfile.read(length)
                 if self.path == "/api/es/search":
+                    if fake.search_errors:
+                        fake.search_errors -= 1
+                        return self.reply(500, {})
                     return self.reply(200, {"contentlets": [fake.working]})
                 fake.writes.append(f"POST {self.path}")
                 self.reply(500, {})
@@ -202,6 +214,112 @@ class PendingDraftTests(unittest.TestCase):
         code, output = self.run_sync(FakeDotcms(live, live), FakeDotcms(live))
         self.assertEqual(code, 0, output)
         self.assertRegex(output, r"sdk-page\s+unchanged\n")
+
+    def test_production_server_error_is_retried(self):
+        live = version("live-inode", True)
+        code, output = self.run_sync(FakeDotcms(live, live), FakeDotcms(live, errors=1))
+        self.assertEqual(code, 0, output)
+        self.assertRegex(output, r"sdk-page\s+unchanged\n")
+
+    def test_page_search_server_error_is_retried(self):
+        live = version("live-inode", True)
+        code, output = self.run_sync(FakeDotcms(live, live, search_errors=1), FakeDotcms(live))
+        self.assertEqual(code, 0, output)
+        self.assertRegex(output, r"sdk-page\s+unchanged\n")
+
+
+class ScriptedServer:
+    """Answers requests in order with the given HTTP statuses; "drop" closes the connection
+    without an answer. methods: the method of every request received."""
+
+    def __init__(self, responses):
+        self.responses, self.methods = list(responses), []
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def answer(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                fake.methods.append(self.command)
+                response = fake.responses.pop(0)
+                if response == "drop":
+                    self.close_connection = True
+                    return
+                data = json.dumps({"ok": response == 200}).encode()
+                self.send_response(response)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            do_GET = do_POST = do_PUT = answer
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class CallTests(unittest.TestCase):
+    """call() as it ships, with its pauses recorded instead of slept."""
+
+    def call(self, responses, method="GET", **kwargs):
+        server = ScriptedServer(responses)
+        self.addCleanup(server.close)
+        script = sync_script()
+        source = script[script.index("REQUEST_PAUSE = "):script.index("class PushStalled")]
+        self.sleeps = []
+        namespace = {"json": json, "urllib": urllib, "time": types.SimpleNamespace(sleep=self.sleeps.append),
+                     "base": server.url, "token": "t", "prod_base": server.url, "prod_token": "t"}
+        exec(source, namespace)
+        self.server = server
+        return namespace["call"](method, "/api/x", **kwargs)
+
+    def test_read_server_errors_are_retried_after_pauses(self):
+        status, _ = self.call([500, 502, 200])
+        self.assertEqual(status, 200)
+        self.assertEqual(self.server.methods, ["GET"] * 3)
+        self.assertEqual(self.sleeps, [0.1, 2, 0.1, 5, 0.1])
+
+    def test_read_gives_up_after_two_retries(self):
+        status, _ = self.call([500, 500, 500, 200])
+        self.assertEqual(status, 500)
+        self.assertEqual(len(self.server.methods), 3)
+
+    def test_read_client_errors_are_not_retried(self):
+        for code in (401, 404):
+            status, _ = self.call([code, 200])
+            self.assertEqual(status, code)
+            self.assertEqual(len(self.server.methods), 1)
+            self.assertEqual(self.sleeps, [0.1])
+
+    def test_read_dropped_connection_is_retried(self):
+        status, _ = self.call(["drop", 200])
+        self.assertEqual(status, 200)
+        self.assertEqual(len(self.server.methods), 2)
+
+    def test_read_dropped_every_time_raises(self):
+        with self.assertRaises(OSError):
+            self.call(["drop"] * 3)
+        self.assertEqual(len(self.server.methods), 3)
+
+    def test_post_marked_as_read_is_retried(self):
+        status, _ = self.call([500, 200], method="POST", payload={}, read=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.server.methods, ["POST"] * 2)
+
+    def test_writes_are_never_retried(self):
+        for method in ("PUT", "POST"):
+            status, _ = self.call([500, 200], method=method, payload={})
+            self.assertEqual(status, 500)
+            self.assertEqual(self.server.methods, [method])
+            with self.assertRaises(OSError):
+                self.call(["drop", 200], method=method, payload={})
+            self.assertEqual(self.server.methods, [method])
 
 
 if __name__ == "__main__":
