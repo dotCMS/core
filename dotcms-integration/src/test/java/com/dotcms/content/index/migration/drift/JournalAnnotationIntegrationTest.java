@@ -25,7 +25,7 @@ import org.junit.Test;
  *
  * <p>The rows are written and read in one transaction, so they are not visible to the reindex worker
  * until after the annotation has read them. Pausing the worker is not enough: the pause is a request,
- * and a queue write elsewhere in the same JVM clears the pause marker and wakes the worker, which then
+ * and a queue write elsewhere in the same JVM can clear the pause marker and wakes the worker, which then
  * indexes and deletes the rows before the test reads them.</p>
  */
 public class JournalAnnotationIntegrationTest extends IntegrationTestBase {
@@ -42,7 +42,7 @@ public class JournalAnnotationIntegrationTest extends IntegrationTestBase {
         IntegrationTestInitService.getInstance().init();
     }
 
-    /** Removes the rows once the worker may have seen them (they commit with the test's transaction). */
+    /** Removes the rows the test committed, whatever state the reindex worker has left them in. */
     @AfterClass
     public static void cleanup() throws Exception {
         LocalTransaction.wrap(() -> {
