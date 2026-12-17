@@ -35,6 +35,7 @@ import com.dotcms.rest.PushPublisherJob;
 import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.DotStateException;
+import com.dotmarketing.business.LayoutAPI;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotRuntimeException;
@@ -55,6 +56,7 @@ import com.dotmarketing.util.json.JSONException;
 import com.dotmarketing.util.json.JSONObject;
 import com.liferay.portal.language.LanguageException;
 import com.liferay.portal.language.LanguageUtil;
+import com.dotmarketing.util.PortletID;
 import com.liferay.portal.model.User;
 import com.liferay.util.StringPool;
 import io.vavr.control.Try;
@@ -111,11 +113,24 @@ public class RemotePublishAjaxAction extends AjaxAction {
     public static final String ADD_ALL_CATEGORIES_TO_BUNDLE_KEY = "CAT";
     public static final String STANDARD_DATE_FORMAT = "yyyy-MM-dd-H-m";
 
+    /** Tools that give access to the publishing queue: {@code publishing-queue} or {@code publishing-queue-beta}. */
+    private static final List<String> PUBLISHING_QUEUE_PORTLETS =
+            List.of(PortletID.PUBLISHING_QUEUE.toString(), PortletID.PUBLISHING_QUEUE_BETA.toString());
+
     @Override
 	public void action(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
 		return;
 	}
 
+	/**
+	 * Runs the command named in the URI. Only a back-end user or a CMS Administrator may run any
+	 * command; anyone else gets a 401. Each command then checks what it needs on its own.
+	 *
+	 * @param request  the HTTP request
+	 * @param response the HTTP response
+	 * @throws ServletException if the command cannot be dispatched
+	 * @throws IOException      if the response cannot be written
+	 */
 	@Override
 	public void service(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
 		Map<String, String> map = getURIParams();
@@ -141,6 +156,11 @@ public class RemotePublishAjaxAction extends AjaxAction {
 					response.sendError(401);
 					return;
 				}
+			}
+			if (!isBackEndUserOrAdmin(user)) {
+				Logger.debug(this.getClass(), () -> "Remote publishing command refused: the user is not a back-end user");
+				response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+				return;
 			}
 		}
 		catch(Exception e){
@@ -205,14 +225,21 @@ public class RemotePublishAjaxAction extends AjaxAction {
 
 
 
-            // Lists of Environments to push to
+            // Lists of Environments to push to: only the ones the user may use
+            final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
             for (String envId : whereToSend) {
             	Environment e = APILocator.getEnvironmentAPI().findEnvironmentById(envId);
 
-            	if(e!=null) {
+            	if (e != null && permissionAPI.doesUserHavePermission(e, PermissionAPI.PERMISSION_USE, getUser())) {
             		envsToSendTo.add(e);
             	}
 			}
+
+            if (envsToSendTo.isEmpty()) {
+                Logger.debug(this.getClass(), () -> "Publish refused: no environment the user may use");
+                response.sendError(HttpServletResponse.SC_FORBIDDEN);
+                return;
+            }
 
             //Put the selected environments in session in order to have the list of the last selected environments
             request.getSession().setAttribute( WebKeys.SELECTED_ENVIRONMENTS + getUser().getUserId(), envsToSendTo );
@@ -304,6 +331,10 @@ public class RemotePublishAjaxAction extends AjaxAction {
 	 *             An error occurred when internationalizing error messages.
 	 */
     public void retry ( HttpServletRequest request, HttpServletResponse response ) throws IOException, DotPublisherException, LanguageException {
+        if (!hasPublishingQueueAccess(getUser())) {
+            response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+            return;
+        }
         PublisherAPI publisherAPI = PublisherAPI.getInstance();
         PublishAuditAPI publishAuditAPI = PublishAuditAPI.getInstance();
 
@@ -925,6 +956,11 @@ public class RemotePublishAjaxAction extends AjaxAction {
             request.getSession().removeAttribute( WebKeys.SELECTED_BUNDLE + getUser().getUserId() );
 
             final Bundle bundle = bundleAPI.getBundleById(bundleId);
+            if (!canPushBundle(bundle, getUser())) {
+                Logger.debug(this.getClass(), () -> "Push of bundle refused for user " + getUser().getUserId());
+                response.sendError(HttpServletResponse.SC_FORBIDDEN);
+                return;
+            }
             bundle.setForcePush(forcePush);
             bundle.setFilterKey(filterKey);
             bundleAPI.saveBundleEnvironments(bundle, envsToSendTo);
@@ -1107,4 +1143,55 @@ public class RemotePublishAjaxAction extends AjaxAction {
     	return false;
     }
 
+
+    /**
+     * Tells whether the user may run the remote-publishing commands at all: a back-end user or a
+     * CMS Administrator.
+     *
+     * @param user the user sending the command
+     * @return {@code true} for a back-end user or a CMS Administrator
+     * @throws DotDataException if the user's roles cannot be read
+     */
+    private boolean isBackEndUserOrAdmin(final User user) throws DotDataException {
+        return user.isBackendUser() || APILocator.getUserAPI().isCMSAdmin(user);
+    }
+
+    /**
+     * Tells whether the user holds one of the tools that give access to the publishing queue
+     * (a CMS Administrator always does).
+     *
+     * @param user the user sending the command
+     * @return {@code true} when the user may work on the publishing queue
+     */
+    private boolean hasPublishingQueueAccess(final User user) {
+        final LayoutAPI layoutAPI = APILocator.getLayoutAPI();
+        try {
+            if (APILocator.getUserAPI().isCMSAdmin(user)) {
+                return true;
+            }
+            for (final String portletId : PUBLISHING_QUEUE_PORTLETS) {
+                if (layoutAPI.doesUserHaveAccessToPortlet(portletId, user)) {
+                    return true;
+                }
+            }
+        } catch (final DotDataException e) {
+            Logger.error(this.getClass(), "Unable to read the user's tools: " + e.getMessage(), e);
+        }
+        return false;
+    }
+
+    /**
+     * Tells whether the user may send an existing bundle: its owner, a CMS Administrator or a user
+     * with access to the publishing queue.
+     *
+     * @param bundle the bundle to send, {@code null} when it does not exist
+     * @param user   the user sending the command
+     * @return {@code true} when the bundle exists and the user may send it
+     */
+    private boolean canPushBundle(final Bundle bundle, final User user) {
+        if (bundle == null) {
+            return false;
+        }
+        return user.getUserId().equals(bundle.getOwner()) || hasPublishingQueueAccess(user);
+    }
 }

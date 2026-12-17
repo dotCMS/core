@@ -4,6 +4,7 @@ import static junit.framework.TestCase.assertTrue;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertFalse;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -12,6 +13,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.dotcms.datagen.EnvironmentDataGen;
+import com.dotcms.datagen.FolderDataGen;
 import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
 import com.dotcms.publisher.bundle.bean.Bundle;
@@ -23,7 +26,12 @@ import com.dotcms.publishing.FilterDescriptor;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.WebResource;
 import com.dotcms.util.IntegrationTestInitService;
+import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.PermissionAPI;
+import com.dotmarketing.business.Permissionable;
+import com.dotmarketing.portlets.folders.model.Folder;
+import com.dotmarketing.util.json.JSONObject;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.util.DateUtil;
@@ -41,6 +49,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.Reader;
 import java.io.StringReader;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.time.LocalDate;
@@ -388,6 +397,229 @@ public class AjaxDirectorServletIntegrationTest {
             Files.deleteIfExists(archive.toPath());
             Files.deleteIfExists(expectedNotCreated.toPath());
         }
+    }
+
+
+    private static final String ACTION_URI =
+            "/DotAjaxDirector/com.dotcms.publisher.ajax.RemotePublishAjaxAction/cmd/";
+
+    /**
+     * Given: a user who holds only the front-end role
+     * When: the user sends the publish command
+     * Then: 401 and nothing is written back
+     */
+    @Test
+    public void test_publish_frontEndUser_returns401AndQueuesNothing() throws Exception {
+        final User user = new UserDataGen().roles(TestUserUtils.getFrontendRole()).nextPersisted();
+        final Environment environment = new EnvironmentDataGen().nextPersisted();
+        final PrintWriter writer = mock(PrintWriter.class);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(writer);
+        try {
+            runAction(user, "publish", publishBody("user_" + user.getUserId(), environment.getId()),
+                    response);
+
+            verify(response).sendError(HttpServletResponse.SC_UNAUTHORIZED);
+            verify(writer, never()).println(anyString());
+        } finally {
+            APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
+        }
+    }
+
+    /**
+     * Given: a back-end user with no Use permission on an environment
+     * When: the user sends the publish command to that environment
+     * Then: 403 and no bundle is created
+     */
+    @Test
+    public void test_publish_environmentWithoutUsePermission_returns403AndCreatesNoBundle() throws Exception {
+        final User user = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Folder folder = folderWithPublishPermission(user);
+        final Environment environment = new EnvironmentDataGen().nextPersisted();
+        final PrintWriter writer = mock(PrintWriter.class);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(writer);
+        try {
+            runAction(user, "publish", publishBody(folder.getIdentifier(), environment.getId()),
+                    response);
+
+            verify(response).sendError(HttpServletResponse.SC_FORBIDDEN);
+            verify(writer, never()).println(anyString());
+        } finally {
+            APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
+        }
+    }
+
+    /**
+     * Given: a back-end user with Use permission on an environment and Publish permission on a
+     * folder
+     * When: the user sends the publish command for the folder to that environment
+     * Then: the folder is added to a new bundle that targets the environment
+     */
+    @Test
+    public void test_publish_environmentWithUsePermission_queuesAsset() throws Exception {
+        final User user = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Folder folder = folderWithPublishPermission(user);
+        final Environment environment = environmentUsableBy(user);
+        final StringWriter body = new StringWriter();
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(new PrintWriter(body, true));
+        String bundleId = null;
+        try {
+            runAction(user, "publish", publishBody(folder.getIdentifier(), environment.getId()),
+                    response);
+
+            verify(response, never()).sendError(anyInt());
+            bundleId = new JSONObject(body.toString().trim()).getString("bundleId");
+            final String id = bundleId;
+            assertTrue("The folder should be added to the bundle", PublisherAPI.getInstance()
+                    .getQueueElementsByBundleId(id).stream()
+                    .anyMatch(element -> folder.getIdentifier().equals(element.getAsset())));
+            assertTrue("The bundle should target the environment", APILocator.getEnvironmentAPI()
+                    .findEnvironmentsByBundleId(id).stream()
+                    .anyMatch(env -> environment.getId().equals(env.getId())));
+        } finally {
+            if (bundleId != null) {
+                APILocator.getBundleAPI().deleteBundle(bundleId);
+            }
+            APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
+        }
+    }
+
+    /**
+     * Given: a back-end user without the publishing tool
+     * When: the user sends the retry command
+     * Then: 401
+     */
+    @Test
+    public void test_retry_withoutPublishingTool_returns401() throws Exception {
+        final User user = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+
+        runAction(user, "retry", "{\"bundlesIds\": \"" + UUID.randomUUID() + "\"}", response);
+
+        verify(response).sendError(HttpServletResponse.SC_UNAUTHORIZED);
+    }
+
+    /**
+     * Given: a bundle owned by one back-end user, and a second back-end user who may use an
+     * environment but does not own the bundle and has no publishing tool
+     * When: the second user sends the pushBundle command for that bundle
+     * Then: 403 and the bundle targets no environment
+     */
+    @Test
+    public void test_pushBundle_nonOwnerWithoutPublishingTool_returns403() throws Exception {
+        final User owner = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final User otherUser = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Bundle bundle = new Bundle("send-non-owner-" + System.nanoTime(), null, null,
+                owner.getUserId());
+        APILocator.getBundleAPI().saveBundle(bundle);
+        final Environment environment = environmentUsableBy(otherUser);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+        try {
+            runAction(otherUser, "pushBundle", publishBody(bundle.getId(), environment.getId()),
+                    response);
+
+            verify(response).sendError(HttpServletResponse.SC_FORBIDDEN);
+            assertTrue("The bundle should target no environment", APILocator.getEnvironmentAPI()
+                    .findEnvironmentsByBundleId(bundle.getId()).isEmpty());
+        } finally {
+            APILocator.getBundleAPI().deleteBundle(bundle.getId());
+            APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
+        }
+    }
+
+    /**
+     * Given: a bundle owned by a back-end user who may use an environment
+     * When: the owner sends the pushBundle command for it to that environment
+     * Then: the bundle targets the environment
+     */
+    @Test
+    public void test_pushBundle_ownerWithUsePermission_linksEnvironment() throws Exception {
+        final User owner = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Bundle bundle = new Bundle("send-owner-" + System.nanoTime(), null, null,
+                owner.getUserId());
+        APILocator.getBundleAPI().saveBundle(bundle);
+        final Environment environment = environmentUsableBy(owner);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+        try {
+            runAction(owner, "pushBundle", publishBody(bundle.getId(), environment.getId()),
+                    response);
+
+            verify(response, never()).sendError(anyInt());
+            verify(response, never()).sendError(anyInt(), any());
+            assertTrue("The bundle should target the environment", APILocator.getEnvironmentAPI()
+                    .findEnvironmentsByBundleId(bundle.getId()).stream()
+                    .anyMatch(env -> environment.getId().equals(env.getId())));
+        } finally {
+            APILocator.getBundleAPI().deleteBundle(bundle.getId());
+            APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
+        }
+    }
+
+    /**
+     * Sends one command of the remote-publishing action as the given user, with a JSON body.
+     */
+    private static void runAction(final User user, final String command, final String json,
+            final HttpServletResponse response) throws Exception {
+        final WebResource webResource = mock(WebResource.class);
+        final InitDataObject dataObject = mock(InitDataObject.class);
+        when(dataObject.getUser()).thenReturn(user);
+        when(webResource.init(nullable(String.class), anyBoolean(), any(HttpServletRequest.class),
+                anyBoolean(), any()))
+                .thenReturn(dataObject);
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getReader()).thenReturn(new BufferedReader(new StringReader(json)));
+        when(request.getRequestURI()).thenReturn(ACTION_URI + command);
+        when(request.getSession()).thenReturn(mock(HttpSession.class));
+        new AjaxDirectorServlet(webResource).service(request, response);
+    }
+
+    /**
+     * The body of a publish or pushBundle command for one asset or bundle and one environment,
+     * dated in the future.
+     */
+    private static String publishBody(final String assetIdentifier, final String environmentId) {
+        return "{\n"
+                + "    \"assetIdentifier\": \"" + assetIdentifier + "\",\n"
+                + "    \"remotePublishDate\": \"2051-01-01\",\n"
+                + "    \"remotePublishTime\": \"10-00\",\n"
+                + "    \"iWantTo\": \"publish\",\n"
+                + "    \"whoToSend\": \"" + environmentId + "\"\n"
+                + "}";
+    }
+
+    /**
+     * A new folder the given user may publish: Read, Edit and Publish permission (a folder is
+     * published with its Edit permission).
+     */
+    private static Folder folderWithPublishPermission(final User user) throws Exception {
+        final Folder folder = new FolderDataGen().nextPersisted();
+        grant(folder, user, PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT
+                | PermissionAPI.PERMISSION_PUBLISH);
+        return folder;
+    }
+
+    /**
+     * A new environment the given user holds Use permission on.
+     */
+    private static Environment environmentUsableBy(final User user) throws Exception {
+        final Environment environment = new EnvironmentDataGen().nextPersisted();
+        grant(environment, user, PermissionAPI.PERMISSION_USE);
+        return environment;
+    }
+
+    /**
+     * Grants the given permission bits on the asset to the user's own role.
+     */
+    private static void grant(final Permissionable asset, final User user, final int bits)
+            throws Exception {
+        final Permission permission = new Permission(asset.getPermissionId(),
+                APILocator.getRoleAPI().getUserRole(user).getId(), bits, true);
+        APILocator.getPermissionAPI().save(permission, asset, APILocator.systemUser(), false);
     }
 
     /**

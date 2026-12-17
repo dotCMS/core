@@ -33,6 +33,8 @@ import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PushPublishLogger;
 import com.dotmarketing.util.UtilMethods;
 import com.liferay.portal.model.Company;
+import com.dotmarketing.portlets.rules.model.Rule;
+import com.dotmarketing.util.PortletID;
 import com.liferay.portal.model.User;
 import io.vavr.Lazy;
 import io.vavr.control.Try;
@@ -295,6 +297,11 @@ public class PublisherAPIImpl extends PublisherAPI{
                           }
                       }
 
+                      if ( !canAddToBundle( type, identifier, user ) ) {
+                          appendError( errorsList, ErrorType.PERMISSION, user, type, identifier, identifier );
+                          continue;
+                      }
+
                       String action = operationType==ADD_OR_UPDATE_ELEMENT?"Publish":operationType==DELETE_ELEMENT?"Delete":"Added by Browsing";
                       dc.addParam( operationType );
 
@@ -373,6 +380,68 @@ public class PublisherAPIImpl extends PublisherAPI{
 		} catch (Exception e) {
 		    Logger.error(this.getClass(), e.getMessage(),e);
 		}
+    }
+
+    /**
+     * Tells whether the user may add an asset of the given type to a bundle, for the types whose
+     * own permissions are not checked while the type is resolved. Users, plugins, categories,
+     * languages and workflow schemes need the tool that manages them (a CMS Administrator holds
+     * every tool); a rule and a folder need the Publish permission on them. Every other type was
+     * already checked while its type was resolved, or carries no permission of its own.
+     *
+     * @param type       the asset type resolved for the identifier
+     * @param identifier the asset identifier
+     * @param user       the user adding the asset
+     * @return {@code true} when the asset may be added
+     */
+    private boolean canAddToBundle(final String type, final String identifier, final User user) {
+        try {
+            final String portletId = managingPortlet(type);
+            if (portletId != null) {
+                return APILocator.getUserAPI().isCMSAdmin(user)
+                        || APILocator.getLayoutAPI().doesUserHaveAccessToPortlet(portletId, user);
+            }
+            final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+            if (PusheableAsset.RULE.getType().equals(type)) {
+                final Rule rule = APILocator.getRulesAPI()
+                        .getRuleById(identifier, APILocator.systemUser(), false);
+                return rule != null
+                        && permissionAPI.doesUserHavePermission(rule, PermissionAPI.PERMISSION_PUBLISH, user);
+            }
+            if (PusheableAsset.FOLDER.getType().equals(type)) {
+                final Folder folder = APILocator.getFolderAPI()
+                        .find(identifier, APILocator.systemUser(), false);
+                return folder != null && UtilMethods.isSet(folder.getInode())
+                        && permissionAPI.doesUserHavePermission(folder, PermissionAPI.PERMISSION_PUBLISH, user);
+            }
+            return true;
+        } catch (final DotDataException | DotSecurityException e) {
+            Logger.warn(this, "Unable to check whether an asset of type " + type
+                    + " may be added to a bundle: " + e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * The tool that manages the assets of the given type, for the types that are not
+     * permissioned one by one.
+     *
+     * @param type the asset type
+     * @return the portlet id, or {@code null} when the type is permissioned on its own
+     */
+    private static String managingPortlet(final String type) {
+        if (PusheableAsset.USER.getType().equals(type)) {
+            return PortletID.USERS.toString();
+        } else if (PusheableAsset.OSGI.getType().equals(type)) {
+            return PortletID.DYNAMIC_PLUGINS.toString();
+        } else if (PusheableAsset.CATEGORY.getType().equals(type)) {
+            return PortletID.CATEGORIES.toString();
+        } else if (PusheableAsset.LANGUAGE.getType().equals(type)) {
+            return PortletID.LOCALES.toString();
+        } else if (PusheableAsset.WORKFLOW.getType().equals(type)) {
+            return PortletID.WORKFLOW_SCHEMES.toString();
+        }
+        return null;
     }
 
     /**

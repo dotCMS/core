@@ -2,6 +2,10 @@ package com.dotcms.rest.api.v1.publishing;
 
 import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.ContentletDataGen;
+import com.dotcms.datagen.FolderDataGen;
+import com.dotcms.datagen.LanguageDataGen;
+import com.dotcms.datagen.LayoutDataGen;
+import com.dotcms.datagen.RoleDataGen;
 import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
 import com.dotcms.mock.request.MockAttributeRequest;
@@ -26,7 +30,10 @@ import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Role;
+import com.dotmarketing.business.Layout;
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.portlets.folders.model.Folder;
+import com.dotmarketing.util.PortletID;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.liferay.portal.model.User;
@@ -766,6 +773,157 @@ public class BundleManagementResourceIntegrationTest {
         assertEquals(bundle.getId(), view.bundleId());
         assertFalse("Should not create new bundle", view.created());
         assertTrue(queuedAssets(bundle.getId()).contains(contentlet.getIdentifier()));
+    }
+
+
+    // =========================================================================
+    // Authority over the asset being added
+    // =========================================================================
+
+    /**
+     * Given: a back-end user without the Users tool
+     * When: the user asks to add a user record to a new bundle
+     * Then: the asset is reported as an error and nothing is added to the bundle
+     */
+    @Test
+    public void test_addAssets_userAssetWithoutUsersTool_reportsErrorAndAddsNothing() throws Exception {
+        final User user = newBackendUser();
+        assertAssetRefused(user, "user_" + user.getUserId());
+    }
+
+    /**
+     * Given: a back-end user holding the Users tool
+     * When: the user adds a user record to a new bundle
+     * Then: the record is added with no error
+     */
+    @Test
+    public void test_addAssets_userAssetWithUsersTool_isAdded() throws Exception {
+        final User user = newBackendUserWithTool(PortletID.USERS.toString());
+        assertAssetAdded(user, "user_" + newBackendUser().getUserId());
+    }
+
+    /**
+     * Given: a CMS Administrator
+     * When: the administrator adds a user record to a new bundle
+     * Then: the record is added with no error
+     */
+    @Test
+    public void test_addAssets_userAssetAsAdmin_isAdded() throws Exception {
+        assertAssetAdded(adminUser, "user_" + newBackendUser().getUserId());
+    }
+
+    /**
+     * Given: a back-end user without the Plugins tool
+     * When: the user asks to add a plugin jar to a new bundle
+     * Then: the asset is reported as an error and nothing is added to the bundle
+     */
+    @Test
+    public void test_addAssets_pluginWithoutPluginsTool_reportsErrorAndAddsNothing() throws Exception {
+        assertAssetRefused(newBackendUser(), "sample-plugin-" + System.currentTimeMillis() + ".jar");
+    }
+
+    /**
+     * Given: a back-end user without the Categories tool
+     * When: the user asks to add the categories to a new bundle
+     * Then: the asset is reported as an error and nothing is added to the bundle
+     */
+    @Test
+    public void test_addAssets_categoriesWithoutCategoriesTool_reportsErrorAndAddsNothing() throws Exception {
+        assertAssetRefused(newBackendUser(), "CAT");
+    }
+
+    /**
+     * Given: a back-end user without the Languages tool
+     * When: the user asks to add a language to a new bundle
+     * Then: the asset is reported as an error and nothing is added to the bundle
+     */
+    @Test
+    public void test_addAssets_languageWithoutLanguagesTool_reportsErrorAndAddsNothing() throws Exception {
+        final String languageId = String.valueOf(new LanguageDataGen().nextPersisted().getId());
+        assertAssetRefused(newBackendUser(), languageId);
+    }
+
+    /**
+     * Given: a back-end user holding the Languages tool
+     * When: the user adds a language to a new bundle
+     * Then: the language is added with no error
+     */
+    @Test
+    public void test_addAssets_languageWithLanguagesTool_isAdded() throws Exception {
+        final String languageId = String.valueOf(new LanguageDataGen().nextPersisted().getId());
+        assertAssetAdded(newBackendUserWithTool(PortletID.LOCALES.toString()), languageId);
+    }
+
+    /**
+     * Given: a back-end user with no Publish permission on a folder
+     * When: the user asks to add the folder to a new bundle by its identifier
+     * Then: the asset is reported as an error and nothing is added to the bundle
+     */
+    @Test
+    public void test_addAssets_folderWithoutPublishPermission_reportsErrorAndAddsNothing() throws Exception {
+        final Folder folder = new FolderDataGen().nextPersisted();
+        assertAssetRefused(newBackendUser(), folder.getIdentifier());
+    }
+
+    /**
+     * Given: a back-end user who may publish a folder (Read, Edit and Publish permission; a folder
+     * is published with its Edit permission)
+     * When: the user adds the folder to a new bundle by its identifier
+     * Then: the folder is added with no error
+     */
+    @Test
+    public void test_addAssets_folderWithPublishPermission_isAdded() throws Exception {
+        final Folder folder = new FolderDataGen().nextPersisted();
+        final User user = newBackendUser();
+        final Permission permission = new Permission(folder.getPermissionId(),
+                APILocator.getRoleAPI().getUserRole(user).getId(),
+                PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT
+                        | PermissionAPI.PERMISSION_PUBLISH, true);
+        APILocator.getPermissionAPI().save(permission, folder, APILocator.systemUser(), false);
+        assertAssetAdded(user, folder.getIdentifier());
+    }
+
+    /**
+     * Adds the asset to a new bundle as the given user and asserts it is reported as an error and
+     * not added to the bundle.
+     */
+    private void assertAssetRefused(final User user, final String assetId) throws Exception {
+        final AddAssetsToBundleView view = addToNewBundle(user, assetId);
+        assertFalse("The asset should be reported as an error", view.errors().isEmpty());
+        assertFalse("The asset should not be added to the bundle",
+                queuedAssets(view.bundleId()).contains(assetId));
+    }
+
+    /**
+     * Adds the asset to a new bundle as the given user and asserts it is added with no error.
+     */
+    private void assertAssetAdded(final User user, final String assetId) throws Exception {
+        final AddAssetsToBundleView view = addToNewBundle(user, assetId);
+        assertTrue("No error expected, got " + view.errors(), view.errors().isEmpty());
+        assertTrue("The asset should be added to the bundle",
+                queuedAssets(view.bundleId()).contains(assetId));
+    }
+
+    /**
+     * Adds one asset to a new bundle through the resource, as the given user.
+     */
+    private AddAssetsToBundleView addToNewBundle(final User user, final String assetId) {
+        final AddAssetsToBundleForm form = new AddAssetsToBundleForm(
+                null, "asset-authority-" + System.nanoTime(), List.of(assetId));
+        final AddAssetsToBundleView view =
+                resource.addAssetsToBundle(mockAuthRequest(user), mockResponse, form).getEntity();
+        assertNotNull(view);
+        createdBundleIds.add(view.bundleId());
+        return view;
+    }
+
+    /**
+     * A back-end user whose only other role holds a layout with the given tool.
+     */
+    private User newBackendUserWithTool(final String portletId) throws DotDataException {
+        final Layout layout = new LayoutDataGen().portletIds(portletId).nextPersisted();
+        final Role role = new RoleDataGen().layout(layout).nextPersisted();
+        return new UserDataGen().roles(TestUserUtils.getBackendRole(), role).nextPersisted();
     }
 
     // =========================================================================
