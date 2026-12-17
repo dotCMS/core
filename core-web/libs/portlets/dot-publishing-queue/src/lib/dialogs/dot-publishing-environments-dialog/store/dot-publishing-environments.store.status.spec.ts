@@ -35,6 +35,13 @@ const LISTING: DotPublishingEnvironmentsListing = {
             pushMode: 'PUSH_TO_ONE',
             whoCanSend: [],
             endpoints: [createEndpoint('b1')]
+        },
+        {
+            id: 'env-c',
+            name: 'C',
+            pushMode: 'PUSH_TO_ALL',
+            whoCanSend: [],
+            endpoints: [createEndpoint('c1'), { ...createEndpoint('off'), enabled: false }]
         }
     ]
 };
@@ -81,7 +88,7 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
     }
 
     beforeEach(() => {
-        answers = { a1: new Subject(), a2: new Subject(), b1: new Subject() };
+        answers = { a1: new Subject(), a2: new Subject(), b1: new Subject(), c1: new Subject() };
         service.getEnvironments.mockReset().mockReturnValue(of(structuredClone(LISTING)));
         service.getEndpointStatus
             .mockReset()
@@ -207,12 +214,30 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
         expect(store.endpointStatus('env-a', 'a2')).toEqual({ kind: 'unsaved' });
     });
 
-    it('keeps the status of an endpoint that was only switched off', () => {
+    // A push skips a disabled endpoint, so its receiver is not asked either (FR-035).
+    it('does not ask for a disabled endpoint, and shows it as Disabled', () => {
+        store.select('env-c');
+
+        expect(service.getEndpointStatus).toHaveBeenCalledWith('env-c', 'c1');
+        expect(service.getEndpointStatus).not.toHaveBeenCalledWith('env-c', 'off');
+        expect(store.endpointStatus('env-c', 'off')).toEqual({ kind: 'disabled' });
+    });
+
+    it('shows Disabled as soon as an endpoint is switched off, before saving', () => {
         answer(reported('a1', 'SUCCESS'));
 
         store.setEndpointEnabled('env-a', 'a1', false);
 
-        expect(store.endpointStatus('env-a', 'a1')).toEqual({ kind: 'success' });
+        expect(store.endpointStatus('env-a', 'a1')).toEqual({ kind: 'disabled' });
+    });
+
+    // The server would still report the stored, disabled endpoint as Disabled.
+    it('shows Unsaved for a disabled endpoint switched back on, until it is saved', () => {
+        store.select('env-c');
+
+        store.setEndpointEnabled('env-c', 'off', true);
+
+        expect(store.endpointStatus('env-c', 'off')).toEqual({ kind: 'unsaved' });
     });
 
     it('does not ask for the status of an environment that is not saved yet', () => {

@@ -391,6 +391,16 @@
                                                             }}
                                                         </span>
                                                     }
+                                                    @case (StatusKind.DISABLED) {
+                                                        <!-- A push skips it, so its receiver is not asked (FR-035). -->
+                                                        —
+                                                        <span class="text-gray-500">
+                                                            {{
+                                                                'publishing-environments.status.disabled'
+                                                                    | dm
+                                                            }}
+                                                        </span>
+                                                    }
                                                     @case (StatusKind.NOT_AVAILABLE) {
                                                         <span
                                                             tabindex="0"

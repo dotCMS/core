@@ -57,12 +57,16 @@ export interface DotPublishingEnvironmentsListing {
     environments: DotPublishingEnvironment[];
 }
 
-/** Outcome of an endpoint status check. `NOT_APPLICABLE` is for static types. */
+/**
+ * Outcome of an endpoint status check. `NOT_APPLICABLE` is for static types, and `DISABLED` for an
+ * endpoint whose Enabled switch is off; neither asks the receiver.
+ */
 export const DotEndpointStatusValue = {
     SUCCESS: 'SUCCESS',
     FAILED: 'FAILED',
     NOT_AVAILABLE: 'NOT_AVAILABLE',
-    NOT_APPLICABLE: 'NOT_APPLICABLE'
+    NOT_APPLICABLE: 'NOT_APPLICABLE',
+    DISABLED: 'DISABLED'
 } as const;
 export type DotEndpointStatusValue =
     (typeof DotEndpointStatusValue)[keyof typeof DotEndpointStatusValue];

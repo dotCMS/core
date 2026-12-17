@@ -11,8 +11,9 @@ import java.util.Objects;
  *
  * @param endpointId endpoint id
  * @param status     {@code SUCCESS}, {@code FAILED}, {@code NOT_AVAILABLE} when the receiver's answer
- *                   says nothing about the key, or {@code NOT_APPLICABLE} for static endpoints, which
- *                   have no receiver to ask
+ *                   says nothing about the key, {@code NOT_APPLICABLE} for static endpoints, which
+ *                   have no receiver to ask, or {@code DISABLED} for an endpoint whose Enabled switch
+ *                   is off, which a push skips and whose receiver is not asked
  * @param reason     why the check failed: {@code UNREACHABLE}, {@code TOKEN_INVALID},
  *                   {@code TOKEN_EXPIRED} or {@code NO_KEY}; {@code null} unless the status is
  *                   {@code FAILED}
@@ -24,7 +25,7 @@ public record EndpointStatusView(
         @Schema(description = "Endpoint id", requiredMode = Schema.RequiredMode.REQUIRED)
         String endpointId,
         @Schema(description = "Outcome of the check", requiredMode = Schema.RequiredMode.REQUIRED,
-                allowableValues = {"SUCCESS", "FAILED", "NOT_AVAILABLE", "NOT_APPLICABLE"})
+                allowableValues = {"SUCCESS", "FAILED", "NOT_AVAILABLE", "NOT_APPLICABLE", "DISABLED"})
         String status,
         @Nullable
         @Schema(description = "Why the check failed; null unless status is FAILED",

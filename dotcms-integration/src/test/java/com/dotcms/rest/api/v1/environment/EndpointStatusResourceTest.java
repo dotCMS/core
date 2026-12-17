@@ -297,6 +297,29 @@ public class EndpointStatusResourceTest {
 
     /**
      * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
+     * Given: a Dynamic endpoint with a key whose Enabled switch is off
+     * When:  the status is checked
+     * Should: report DISABLED with no reason and no check time, and send nothing to the receiver,
+     *         which a push skips too.
+     */
+    @Test
+    public void test_endpointStatus_disabledEndpoint_isDisabledAndNotProbed() throws Exception {
+        stubProbe(aResponse().withStatus(404));
+        final Environment environment = newEnvironment();
+        final PublishingEndPoint endpoint = newEndpoint(environment, receiver.port(), "a-key");
+        endpoint.setEnabled(false);
+        APILocator.getPublisherEndPointAPI().updateEndPoint(endpoint);
+
+        final EndpointStatusView status = single(statusAs(adminUser, environment));
+
+        assertEquals("DISABLED", status.status());
+        assertNull(status.reason());
+        assertNull(status.checkedAt());
+        receiver.verify(exactly(0), getRequestedFor(urlPathMatching(PROBE_PATH)));
+    }
+
+    /**
+     * Method to Test: {@link EnvironmentsResource#endpointStatus(HttpServletRequest, HttpServletResponse, String)}
      * Given: an endpoint whose stored key cannot be decrypted
      * When:  the status is checked
      * Should: report NOT_AVAILABLE, not FAILED / NO_KEY, since a key is stored; log the failure at

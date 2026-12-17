@@ -145,7 +145,7 @@ public class EnvironmentsResource {
                     "PUSH_PUBLISH_STATUS_CHECK_CACHE_SECONDS (default 30). A new address saved on an endpoint is " +
                     "not called until PUSH_PUBLISH_STATUS_CHECK_MIN_INTERVAL_SECONDS (default 10) after the " +
                     "endpoint's last call, and reports NOT_AVAILABLE until then. Each check waits at most " +
-                    "PUSH_PUBLISH_STATUS_CHECK_TIMEOUT_MS (default 5000). Static endpoints report NOT_APPLICABLE. " +
+                    "PUSH_PUBLISH_STATUS_CHECK_TIMEOUT_MS (default 5000). Static endpoints report NOT_APPLICABLE and disabled ones DISABLED, without a call. " +
                     "For CMS Admins and users with the Configuration tool; requires a Professional license.",
             responses = {
                     @ApiResponse(responseCode = "200",
@@ -198,7 +198,7 @@ public class EnvironmentsResource {
             description = "Asks the endpoint's dotCMS receiver whether it accepts the endpoint's key, with a read " +
                     "that changes nothing on the receiver. Same check, limits and kept results as the status of " +
                     "every endpoint of the environment, for a single endpoint, so a slow receiver delays only its " +
-                    "own answer. A Static endpoint reports NOT_APPLICABLE. For CMS Admins and users with the " +
+                    "own answer. A Static endpoint reports NOT_APPLICABLE and a disabled one DISABLED, without a call. For CMS Admins and users with the " +
                     "Configuration tool; requires a Professional license.",
             responses = {
                     @ApiResponse(responseCode = "200",

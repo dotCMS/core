@@ -37,7 +37,7 @@ unless noted. `openapi.yaml` is regenerated with the Java changes.
 
 - **Access**: as above. 404 if the environment does not exist.
 - **Query**: `refresh=true` bypasses the cache (not used by the dialog by default).
-- **Behaviour**: for each Dynamic endpoint, a cached result younger than `PUSH_PUBLISH_STATUS_CHECK_CACHE_SECONDS`, or a probe of `GET {endpoint}/api/auditPublishing/get/{random-uuid}` bounded by `PUSH_PUBLISH_STATUS_CHECK_TIMEOUT_MS`, run concurrently; Static types return `NOT_APPLICABLE` without a call. The stored key never appears in the response or the logs.
+- **Behaviour**: for each Dynamic endpoint, a cached result younger than `PUSH_PUBLISH_STATUS_CHECK_CACHE_SECONDS`, or a probe of `GET {endpoint}/api/auditPublishing/get/{random-uuid}` bounded by `PUSH_PUBLISH_STATUS_CHECK_TIMEOUT_MS`, run concurrently; Static types return `NOT_APPLICABLE` and disabled endpoints `DISABLED`, both without a call. The stored key never appears in the response or the logs.
 - **200**:
 
 ```json

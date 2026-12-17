@@ -58,7 +58,7 @@ Returned by `GET /api/v1/environments` (see contracts).
 | Field | Type | Notes |
 |---|---|---|
 | `endpointId` | string | |
-| `status` | `SUCCESS` \| `FAILED` \| `NOT_AVAILABLE` \| `NOT_APPLICABLE` | `NOT_APPLICABLE` for Static types ("—") |
+| `status` | `SUCCESS` \| `FAILED` \| `NOT_AVAILABLE` \| `NOT_APPLICABLE` \| `DISABLED` | `NOT_APPLICABLE` for Static types ("—"); `DISABLED` for an endpoint whose Enabled switch is off ("—" Disabled), not checked |
 | `reason` | `UNREACHABLE` \| `TOKEN_INVALID` \| `TOKEN_EXPIRED` \| `NO_KEY` \| null | set when `FAILED` |
 | `checkedAt` | ISO-8601 | when the cached result was produced |
 

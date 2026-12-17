@@ -89,9 +89,9 @@ public final class EndpointStatusService {
     }
 
     /**
-     * The status of each endpoint, in the order given. Static endpoints are not checked; the rest
-     * are checked at the same time unless a recent result is kept, or a new address was saved on
-     * the endpoint too soon after its last call.
+     * The status of each endpoint, in the order given. Static and disabled endpoints are not
+     * checked; the rest are checked at the same time unless a recent result is kept, or a new
+     * address was saved on the endpoint too soon after its last call.
      *
      * @param endpoints the endpoints
      * @return the status of each endpoint
@@ -162,12 +162,16 @@ public final class EndpointStatusService {
     }
 
     /**
-     * A result that needs no request: static endpoints, and results still kept.
+     * A result that needs no request: static endpoints, disabled endpoints, which a push skips and
+     * whose receiver is therefore not contacted, and results still kept.
      *
      * @param endpoint the endpoint
      * @return the result, or {@code null} when the receiver must be asked
      */
     private EndpointStatusView known(final PublishingEndPoint endpoint) {
+        if (!endpoint.isEnabled()) {
+            return EndpointStatusView.builder().endpointId(endpoint.getId()).status("DISABLED").build();
+        }
         final String protocol = endpoint.getProtocol();
         if (AWS_S3.equalsIgnoreCase(protocol) || STATIC.equalsIgnoreCase(protocol)) {
             return EndpointStatusView.builder().endpointId(endpoint.getId()).status("NOT_APPLICABLE").build();

@@ -728,7 +728,8 @@ export const DotPublishingEnvironmentsStore = signalStore(
                 store
                     .saved()
                     .find((env) => env.id === environmentId)
-                    ?.endpoints.filter((ep) => isDotCMSReceiver(ep.protocol))
+                    // A push skips a disabled endpoint, so its receiver is not asked either.
+                    ?.endpoints.filter((ep) => ep.enabled && isDotCMSReceiver(ep.protocol))
                     .map((ep) => ep.id) ?? [];
             patchState(store, { statusChecking: endpointIds });
             let reported = false;
@@ -1070,7 +1071,9 @@ export const DotPublishingEnvironmentsStore = signalStore(
             /**
              * What the Status column shows for an endpoint (FR-035). A new endpoint, or one whose
              * type, address, port or key changed, is Unsaved: what the server would check is not
-             * what the row shows. An integrity check in progress shows as Checking… too.
+             * what the row shows. An integrity check in progress shows as Checking… too. A disabled
+             * endpoint, which a push skips, is Disabled as soon as it is switched off; switched back
+             * on, it is Unsaved until saved, since the server still holds it disabled.
              *
              * @param environmentId the environment
              * @param endpointId    the endpoint
@@ -1088,9 +1091,13 @@ export const DotPublishingEnvironmentsStore = signalStore(
                     .saved()
                     .find((env) => env.id === environmentId)
                     ?.endpoints.find((ep) => ep.id === endpointId);
+                if (working && !working.enabled) {
+                    return { kind: DotEndpointStatusKind.DISABLED };
+                }
                 if (
                     !working ||
                     !saved ||
+                    !saved.enabled ||
                     working.protocol !== saved.protocol ||
                     working.address !== saved.address ||
                     working.port !== saved.port ||

@@ -40,7 +40,8 @@ export const DotEndpointStatusKind = {
     FAILED: 'failed',
     NONE: 'none',
     NOT_AVAILABLE: 'notAvailable',
-    UNSAVED: 'unsaved'
+    UNSAVED: 'unsaved',
+    DISABLED: 'disabled'
 } as const;
 export type DotEndpointStatusKind =
     (typeof DotEndpointStatusKind)[keyof typeof DotEndpointStatusKind];

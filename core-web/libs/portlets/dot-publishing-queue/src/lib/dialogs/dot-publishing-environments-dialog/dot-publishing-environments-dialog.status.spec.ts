@@ -35,6 +35,7 @@ const MESSAGES = {
     'publishing-environments.status.success': 'Success',
     'publishing-environments.status.failed': 'Failed',
     'publishing-environments.status.unsaved': 'Unsaved',
+    'publishing-environments.status.disabled': 'Disabled',
     'publishing-environments.status.reason.TOKEN_EXPIRED': 'The token has expired.',
     'publishing-environments.status.reason.NO_KEY': 'This endpoint has no key.',
     'publishing-environments.status.not-available': 'Status not available for this receiver'
@@ -133,6 +134,13 @@ describe('DotPublishingEnvironmentsDialogComponent — endpoint status (US7)', (
 
         expect(cell).toContainText('—');
         expect(cell).toContainText('Unsaved');
+    });
+
+    it('shows — with Disabled for an endpoint whose Enabled switch is off (FR-035)', () => {
+        const cell = cellFor({ kind: 'disabled' });
+
+        expect(cell).toContainText('—');
+        expect(cell).toContainText('Disabled');
     });
 
     it('shows — with "Status not available for this receiver" when its answer said nothing (FR-035b)', () => {
