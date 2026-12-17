@@ -9,6 +9,7 @@ import { vi } from 'vitest';
 import { CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
 
 import { DotMessageService } from '@dotcms/data-access';
+import { PublishAuditStatus } from '@dotcms/dotcms-models';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotPublishingQueueToolbarComponent } from './dot-publishing-queue-toolbar.component';
@@ -24,6 +25,8 @@ describe('DotPublishingQueueToolbarComponent', () => {
     const bundlesTotal = signal<number>(0);
     /** Unsent bundles shown as New rows; only `bundleId` matters to the toolbar. */
     const newBundles = signal<{ bundleId: string }[]>([]);
+    /** Sent bundles on the current page; only `bundleId` and `status` matter to the toolbar. */
+    const bundlesRows = signal<{ bundleId: string; status: PublishAuditStatus }[]>([]);
     /** Whether the current user may manage environments (CMS Admin or Configuration tool). */
     const canManageEnvironments = signal<boolean>(true);
     /** Whether a Refresh is running while the rows stay on screen. */
@@ -37,6 +40,7 @@ describe('DotPublishingQueueToolbarComponent', () => {
             bundlesSelectedIds,
             bundlesTotal,
             newBundles,
+            bundlesRows,
             canManageEnvironments,
             bundlesRefreshing,
             retryBundles: vi.fn()
@@ -79,6 +83,7 @@ describe('DotPublishingQueueToolbarComponent', () => {
         bundlesSelectedIds.set([]);
         bundlesTotal.set(0);
         newBundles.set([]);
+        bundlesRows.set([]);
         canManageEnvironments.set(true);
         spectator = createComponent();
         store = spectator.inject(DotPublishingQueueStore, true) as unknown as ReturnType<
@@ -233,6 +238,27 @@ describe('DotPublishingQueueToolbarComponent', () => {
             spectator.detectChanges();
             spectator.click(spectator.query(byTestId('pq-bulk-retry')) as HTMLButtonElement);
             expect(store.retryBundles).toHaveBeenCalledWith({ bundleIds: ['b1'] });
+        });
+
+        // A Scheduled bundle has not been sent yet, so there is nothing to retry either.
+        it('leaves out Scheduled bundles, as it leaves out New rows', () => {
+            newBundles.set([{ bundleId: 'new-1' }]);
+            bundlesRows.set([
+                { bundleId: 'b1', status: PublishAuditStatus.FAILED_TO_PUBLISH },
+                { bundleId: 'sched-1', status: PublishAuditStatus.SCHEDULED }
+            ]);
+            bundlesSelectedIds.set(['new-1', 'b1', 'sched-1']);
+            spectator.detectChanges();
+            spectator.click(spectator.query(byTestId('pq-bulk-retry')) as HTMLButtonElement);
+            expect(store.retryBundles).toHaveBeenCalledWith({ bundleIds: ['b1'] });
+        });
+
+        it('sends no retry when only Scheduled bundles are selected', () => {
+            bundlesRows.set([{ bundleId: 'sched-1', status: PublishAuditStatus.SCHEDULED }]);
+            bundlesSelectedIds.set(['sched-1']);
+            spectator.detectChanges();
+            spectator.click(spectator.query(byTestId('pq-bulk-retry')) as HTMLButtonElement);
+            expect(store.retryBundles).not.toHaveBeenCalled();
         });
 
         it('sends no retry when only New rows are selected', () => {

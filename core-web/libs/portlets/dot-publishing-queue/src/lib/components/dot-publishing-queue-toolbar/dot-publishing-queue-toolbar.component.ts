@@ -12,6 +12,7 @@ import { ToolbarModule } from 'primeng/toolbar';
 
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 
+import { PublishAuditStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { DotPublishingQueueStore } from '../../store/dot-publishing-queue.store';
@@ -55,12 +56,19 @@ export class DotPublishingQueueToolbarComponent {
     }
 
     /**
-     * Retries the selected bundles that have been sent. A selected New row was never sent, so
-     * there is nothing to retry and it is left out; with only New rows selected nothing is sent.
+     * Retries the selected bundles that have been sent. A selected New row was never sent, and a
+     * Scheduled bundle has not been sent yet, so there is nothing to retry and both are left out;
+     * with only those selected nothing is sent.
      */
     onBulkRetry(): void {
-        const newIds = new Set(this.store.newBundles().map((row) => row.bundleId));
-        const bundleIds = this.store.bundlesSelectedIds().filter((id) => !newIds.has(id));
+        const notSent = new Set([
+            ...this.store.newBundles().map((row) => row.bundleId),
+            ...this.store
+                .bundlesRows()
+                .filter((row) => row.status === PublishAuditStatus.SCHEDULED)
+                .map((row) => row.bundleId)
+        ]);
+        const bundleIds = this.store.bundlesSelectedIds().filter((id) => !notSent.has(id));
 
         if (bundleIds.length > 0) {
             this.store.retryBundles({ bundleIds });
