@@ -74,7 +74,7 @@ public class HealthCheckRegistry {
             for (HealthCheck healthCheck : healthCheckInstances) {
                 discoveredChecks.add(healthCheck);
                 stateManager.registerHealthCheck(healthCheck);
-                Logger.info(this, "Registered CDI health check: " + healthCheck.getName());
+                Logger.debug(this, () -> "Registered CDI health check: " + healthCheck.getName());
             }
             
             // Discover HealthCheckProvider CDI beans and register their health checks
@@ -85,11 +85,11 @@ public class HealthCheckRegistry {
                         for (HealthCheck healthCheck : providerChecks) {
                             discoveredChecks.add(healthCheck);
                             stateManager.registerHealthCheck(healthCheck);
-                            Logger.info(this, "Registered health check '" + healthCheck.getName() + 
+                            Logger.debug(this, () -> "Registered health check '" + healthCheck.getName() + 
                                 "' from provider: " + provider.getProviderName());
                         }
                     }
-                    Logger.info(this, "Processed health check provider: " + provider.getProviderName() + 
+                    Logger.debug(this, () -> "Processed health check provider: " + provider.getProviderName() + 
                         " (provided " + (providerChecks != null ? providerChecks.size() : 0) + " checks)");
                 } catch (Exception e) {
                     Logger.error(this, "Failed to register health checks from provider: " + 

@@ -56,7 +56,7 @@ public class SiteVisitCacheImpl extends SiteVisitCache {
 				}
 			} catch (DotCacheException e) {
 				Logger.debug(this,
-						"SiteVisitCache entry could not be retrieved for Host ID: "
+						() -> "SiteVisitCache entry could not be retrieved for Host ID: "
 								+ hostId + " and user " + userId);
 			}
 		}

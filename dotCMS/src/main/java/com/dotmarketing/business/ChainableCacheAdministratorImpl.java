@@ -89,7 +89,7 @@ public class ChainableCacheAdministratorImpl implements DotCacheAdministrator {
         final String mCastPort = Config.getStringProperty("CACHE_MULTICAST_PORT", "45588");
         final boolean preferIPv4 = Config.getBooleanProperty("CACHE_FORCE_IPV4", true);
 
-        Logger.debug(this, "***\t Prefer IPv4: " + (preferIPv4 ? "enabled" : "disabled"));
+        Logger.debug(this, () -> "***\t Prefer IPv4: " + (preferIPv4 ? "enabled" : "disabled"));
         System.setProperty("java.net.preferIPv4Stack", String.valueOf(preferIPv4));
 
         

@@ -1,37 +1,51 @@
 import {
     patchState,
+    signalMethod,
     signalStore,
     withComputed,
     withHooks,
     withMethods,
     withState
 } from '@ngrx/signals';
-import { EMPTY, forkJoin, of, SubscriptionLike } from 'rxjs';
+import { EMPTY, forkJoin, Observable, of, Subject, SubscriptionLike } from 'rxjs';
 
 import { Location } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, effect, EffectRef, inject, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Params } from '@angular/router';
 
-import { catchError, take } from 'rxjs/operators';
+import { catchError, map, shareReplay, switchMap, take, tap } from 'rxjs/operators';
 
 import {
     DotContentDriveService,
+    DotContentTypeService,
     DotCurrentUserService,
+    DotHttpErrorManagerService,
+    DotWorkflowSchemesPartialError,
     DotFolderBulkDeleteService,
     DotFolderBulkDuplicateService,
     DotLanguagesService,
     DotRouterService,
     DotSessionStorageService,
-    DotUploadFileService
+    DotUploadFileService,
+    DotWorkflowService,
+    DotActiveImport,
+    DotContentImportService,
+    DOT_STORAGE,
+    dotStorage
 } from '@dotcms/data-access';
 import {
+    ComponentStatus,
     DotBulkUploadActiveRun,
+    DotCMSContentlet,
     DotCMSContentTypeField,
     DotContentDriveItem,
     DotContentDriveSearchRequest,
     DotFolderDeleteActiveRun,
     DotFolderDuplicateActiveRun,
+    DotLanguage,
+    DotSite,
     LOAD_MORE_NODE_TYPE,
     PERMISSIONS_TYPE
 } from '@dotcms/dotcms-models';
@@ -65,6 +79,7 @@ import {
     USER_SEARCHABLE_PREFIX
 } from '../shared/constants';
 import {
+    DOT_CONTENT_TYPE_CHECK_STATUS,
     DotContentDriveFilters,
     DotContentDriveInit,
     DotContentDrivePagination,
@@ -72,7 +87,8 @@ import {
     DotContentDriveSort,
     DotContentDriveState,
     DotContentDriveStatus,
-    DotContentDriveViewType
+    DotContentDriveViewType,
+    DotContentTypeCheck
 } from '../shared/models';
 import {
     buildUserSearchablePayload,
@@ -80,18 +96,13 @@ import {
     getUserSearchableActive,
     listsFolders,
     parseWorkflowFilter,
+    parseWorkflowToken,
     resolveContentDriveUrlIntent,
     sortedEncodedFilters,
     toRequestLocation,
     withFilterDefaults
 } from '../utils/functions';
-import {
-    browserStorage,
-    readStoredViewType,
-    resolveViewType,
-    viewTypeStorageKey,
-    writeStoredViewType
-} from '../utils/view-type';
+import { resolveViewType, viewTypeScreen } from '../utils/view-type';
 
 const initialState: DotContentDriveState = {
     currentSite: undefined, // So we have the actual site selected on start
@@ -104,6 +115,14 @@ const initialState: DotContentDriveState = {
     sort: DEFAULT_SORT,
     isTreeExpanded: DEFAULT_TREE_EXPANDED,
     isTreeForceCollapsed: false,
+    siteSwitchCount: 0,
+    missingFolder: null,
+    contentTypeChecks: {},
+    contentTypesChecked: true,
+    workflowSchemes: [],
+    workflowSchemesStatus: ComponentStatus.INIT,
+    workflowSchemesKey: null,
+    workflowChecked: true,
     pages: [DEFAULT_PAGE],
     userSearchableFields: [],
     userSearchableActive: [],
@@ -116,8 +135,49 @@ const initialState: DotContentDriveState = {
     // `DotContentDriveState.currentUserIsAdmin` for why over-warning is the right way to fail here.
     currentUserIsAdmin: false,
     viewType: DEFAULT_VIEW_TYPE,
-    viewTypeStorageKey: viewTypeStorageKey('')
+    viewTypeScreen: viewTypeScreen('')
 };
+
+/**
+ * The filters without the languages the environment does not have (#38089, FR-008c). The filter
+ * goes whole when none is left, so the default language seeds back in. With no languages known
+ * yet, nothing can be checked, so nothing is dropped.
+ *
+ * @param filters The filters to check.
+ * @param languages The environment's languages.
+ * @returns The filters with only known languages.
+ */
+function withoutUnknownLanguages(
+    filters: DotContentDriveFilters,
+    languages: DotLanguage[]
+): DotContentDriveFilters {
+    const { languageId, ...rest } = filters;
+
+    if (!languages.length || languageId === undefined) {
+        return filters;
+    }
+
+    const known = new Set(languages.map((language) => String(language.id)));
+    const kept = (Array.isArray(languageId) ? languageId : [languageId]).filter((id) =>
+        known.has(String(id))
+    );
+
+    return kept.length ? { ...rest, languageId: kept } : rest;
+}
+
+/**
+ * The values a list filter holds (`contentType`, `workflow`): one value or a list of them.
+ *
+ * @param value The filter's value.
+ * @returns The values, empty when there are none.
+ */
+function toFilterList(value: unknown): string[] {
+    if (Array.isArray(value)) {
+        return value.filter((variable): variable is string => typeof variable === 'string');
+    }
+
+    return typeof value === 'string' && value ? [value] : [];
+}
 
 export const DotContentDriveStore = signalStore(
     withState<DotContentDriveState>(initialState),
@@ -249,12 +309,244 @@ export const DotContentDriveStore = signalStore(
         const dotContentDriveService = inject(DotContentDriveService);
         const dotCurrentUserService = inject(DotCurrentUserService);
         const dotLanguagesService = inject(DotLanguagesService);
+        const dotContentTypeService = inject(DotContentTypeService);
+        const dotWorkflowService = inject(DotWorkflowService);
+        const httpErrorManager = inject(DotHttpErrorManagerService);
+        const destroyRef = inject(DestroyRef);
+        // Counts the listings asked for. Searches are not cancelled, so an answer is applied only
+        // while its search is still the latest one: an older one, such as the previous site's or a
+        // folder already left, would overwrite what is on screen (#38089).
+        let latestListing = 0;
+
+        // One request per content type, shared by everyone who asks (see `checkContentType`).
+        const contentTypeRequests = new Map<string, Observable<DotContentTypeCheck>>();
+        const checkContentType = (variable: string): Observable<DotContentTypeCheck> => {
+            const pending = contentTypeRequests.get(variable);
+
+            if (pending) {
+                return pending;
+            }
+
+            const request = dotContentTypeService.getContentTypeWithPermissions(variable).pipe(
+                map(
+                    ({ contentType, permissions }): DotContentTypeCheck => ({
+                        status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
+                        contentType,
+                        permissions
+                    })
+                ),
+                catchError((error: unknown) =>
+                    of<DotContentTypeCheck>(
+                        error instanceof HttpErrorResponse && error.status === 404
+                            ? { status: DOT_CONTENT_TYPE_CHECK_STATUS.MISSING }
+                            : { status: DOT_CONTENT_TYPE_CHECK_STATUS.FAILED }
+                    )
+                ),
+                tap((check) => {
+                    if (check.status === DOT_CONTENT_TYPE_CHECK_STATUS.FAILED) {
+                        contentTypeRequests.delete(variable);
+                    }
+
+                    patchState(store, {
+                        contentTypeChecks: { ...store.contentTypeChecks(), [variable]: check }
+                    });
+                }),
+                shareReplay(1)
+            );
+
+            contentTypeRequests.set(variable, request);
+
+            return request;
+        };
+
+        // The filters without the given content types, back on the first page.
+        const withoutContentTypes = (variables: string[]) => {
+            const { contentType, ...rest } = store.filters();
+            const kept = toFilterList(contentType).filter(
+                (variable) => !variables.includes(variable)
+            );
+
+            return {
+                filters: withFilterDefaults(
+                    kept.length ? { ...rest, contentType: kept } : rest,
+                    store.defaultLanguageId()
+                ),
+                pagination: { ...store.pagination(), page: 1, offset: 0 },
+                pages: [DEFAULT_PAGE]
+            };
+        };
+
+        const workflowSchemeLoads = new Subject<string[]>();
+        workflowSchemeLoads
+            .pipe(
+                switchMap((contentTypes) =>
+                    (contentTypes.length
+                        ? // A list missing the schemes of a type it could not read would drop that
+                          // type's schemes from the filter: it errors instead (FR-008c).
+                          dotWorkflowService.getSchemesByContentTypes(contentTypes, {
+                              failOnPartial: true
+                          })
+                        : dotWorkflowService.get()
+                    ).pipe(
+                        take(1),
+                        catchError((error) => {
+                            // An incomplete list only keeps the filter. An HTTP error goes to the error
+                            // manager; any other error is logged.
+                            if (error instanceof HttpErrorResponse) {
+                                httpErrorManager.handle(error);
+                            } else if (!(error instanceof DotWorkflowSchemesPartialError)) {
+                                console.error('Workflow schemes could not be loaded:', error);
+                            }
+
+                            return of(null);
+                        })
+                    )
+                ),
+                takeUntilDestroyed(destroyRef)
+            )
+            .subscribe((schemes) => {
+                if (!schemes) {
+                    // Keep the filter: an empty or incomplete answer would drop what it lacks.
+                    patchState(store, {
+                        workflowSchemesStatus: ComponentStatus.ERROR,
+                        workflowChecked: true
+                    });
+
+                    return;
+                }
+
+                const known = new Set(schemes.map((scheme) => scheme.id));
+                const { workflow, ...rest } = store.filters();
+                const tokens = toFilterList(workflow);
+                const kept = tokens.filter((token) => known.has(parseWorkflowToken(token).scheme));
+
+                patchState(store, {
+                    workflowSchemes: schemes,
+                    workflowSchemesStatus: ComponentStatus.LOADED,
+                    workflowChecked: true,
+                    ...(kept.length === tokens.length
+                        ? {}
+                        : {
+                              filters: kept.length ? { ...rest, workflow: kept } : rest,
+                              pagination: { ...store.pagination(), page: 1, offset: 0 },
+                              pages: [DEFAULT_PAGE]
+                          })
+                });
+            });
+
         return {
+            /**
+             * The server's answer about one content type, asked once and kept in
+             * `contentTypeChecks` (#38089, FR-008c). Every caller, the filter check, the toolbar,
+             * Export and the field filters, shares the one request. A failed answer is not kept as
+             * a request: the next ask, from a change to the content type filter or from the field
+             * filters, asks the server again. Nothing retries it on its own.
+             *
+             * @param variable The content type's variable.
+             * @returns The answer, once it arrives.
+             */
+            checkContentType(variable: string): Observable<DotContentTypeCheck> {
+                return checkContentType(variable);
+            },
+            /**
+             * Checks the content types in the filter, drops the ones that do not exist, and then
+             * lets the first search run (#38089, FR-008c). A type the server could not check stays.
+             * Only the types found missing are dropped, so a filter changed meanwhile is kept, and
+             * an answer for a filter changed meanwhile does not let the search run.
+             */
+            checkFilterContentTypes() {
+                const variables = toFilterList(store.filters()['contentType']);
+
+                if (!variables.length) {
+                    patchState(store, { contentTypesChecked: true });
+
+                    return;
+                }
+
+                forkJoin(variables.map((variable) => checkContentType(variable))).subscribe(
+                    (checks) => {
+                        const missing = variables.filter(
+                            (_, index) =>
+                                checks[index].status === DOT_CONTENT_TYPE_CHECK_STATUS.MISSING
+                        );
+                        // The filter may name other types by now, as after Back or Forward, and
+                        // their own check releases the search. A type found missing stays missing,
+                        // so it is still dropped.
+                        const current = toFilterList(store.filters()['contentType']);
+                        const superseded = current.join(',') !== variables.join(',');
+                        const dropped = missing.filter((variable) => current.includes(variable));
+
+                        patchState(store, {
+                            ...(superseded ? {} : { contentTypesChecked: true }),
+                            ...(dropped.length ? withoutContentTypes(dropped) : {})
+                        });
+                    }
+                );
+            },
+            /**
+             * Loads the workflow schemes of the given content types (of every type when none is
+             * given) and drops the schemes in the workflow filter that are not among them (#38089,
+             * FR-008c). A newer load replaces one still in flight. A failed load keeps the filter.
+             *
+             * @param contentTypes The content types whose schemes to load.
+             */
+            loadWorkflowSchemes(contentTypes: string[]) {
+                const hasWorkflowFilter = toFilterList(store.filters()['workflow']).length > 0;
+
+                patchState(store, {
+                    workflowSchemesStatus: ComponentStatus.LOADING,
+                    workflowSchemesKey: contentTypes.join(','),
+                    workflowChecked: hasWorkflowFilter ? false : store.workflowChecked()
+                });
+                workflowSchemeLoads.next(contentTypes);
+            },
             initContentDrive({ currentSite, path, filters, isTreeExpanded }: DotContentDriveInit) {
+                // Content types already answered are applied now: a missing one is dropped, and
+                // when every one has answered the first search need not wait (FR-008c).
+                const checks = store.contentTypeChecks();
+                const contentTypes = toFilterList(filters['contentType']);
+                const keptContentTypes = contentTypes.filter(
+                    (variable) => checks[variable]?.status !== DOT_CONTENT_TYPE_CHECK_STATUS.MISSING
+                );
+                const knownFilters: DotContentDriveFilters = { ...filters };
+                if (keptContentTypes.length !== contentTypes.length) {
+                    delete knownFilters['contentType'];
+                    if (keptContentTypes.length) {
+                        knownFilters['contentType'] = keptContentTypes;
+                    }
+                }
+                // The workflow filter is checked against the schemes: right away when the schemes
+                // of these content types are already loaded (as when the address is applied again
+                // once the site loads), otherwise when they load.
+                const schemesLoaded =
+                    store.workflowSchemesStatus() === ComponentStatus.LOADED &&
+                    store.workflowSchemesKey() === keptContentTypes.join(',');
+                const workflowTokens = toFilterList(knownFilters['workflow']);
+                if (schemesLoaded && workflowTokens.length) {
+                    const known = new Set(store.workflowSchemes().map((scheme) => scheme.id));
+                    const keptTokens = workflowTokens.filter((token) =>
+                        known.has(parseWorkflowToken(token).scheme)
+                    );
+                    delete knownFilters['workflow'];
+                    if (keptTokens.length) {
+                        knownFilters['workflow'] = keptTokens;
+                    }
+                }
+                const workflowChecked =
+                    !workflowTokens.length ||
+                    schemesLoaded ||
+                    (store.workflowSchemesStatus() === ComponentStatus.ERROR &&
+                        store.workflowSchemesKey() === keptContentTypes.join(','));
+
                 patchState(store, {
                     currentSite: currentSite ?? SYSTEM_HOST,
                     path,
-                    filters: withFilterDefaults(filters, store.defaultLanguageId()),
+                    filters: withFilterDefaults(
+                        withoutUnknownLanguages(knownFilters, store.languages()),
+                        store.defaultLanguageId()
+                    ),
+                    contentTypesChecked: keptContentTypes.every((variable) => checks[variable]),
+                    workflowChecked,
                     status: DotContentDriveStatus.LOADING,
                     isTreeExpanded,
                     pagination: {
@@ -272,22 +564,45 @@ export const DotContentDriveStore = signalStore(
                     userSearchableFieldsLoaded: false
                 });
             },
+            /**
+             * Moves Content Drive to another site, keeping what the user chose in it: filters,
+             * search, sort, rows per page, view and tree state. Only what belonged to the old
+             * site's content is reset: the location goes to all of the new site's content (even
+             * from System Host), back to page 1, with nothing selected (#38089, FR-005, FR-006).
+             *
+             * @param currentSite The site the user switched to.
+             */
+            switchSite(currentSite: DotSite) {
+                patchState(store, {
+                    currentSite,
+                    path: DEFAULT_PATH,
+                    status: DotContentDriveStatus.LOADING,
+                    selectedItems: [],
+                    pagination: { ...store.pagination(), page: 1, offset: 0 },
+                    pages: [DEFAULT_PAGE],
+                    siteSwitchCount: store.siteSwitchCount() + 1
+                });
+            },
             setItems(items: DotContentDriveItem[]) {
                 patchState(store, { items, status: DotContentDriveStatus.LOADED });
             },
             setStatus(status: DotContentDriveStatus) {
                 patchState(store, { status });
             },
+            /**
+             * Sets the search term, or clears it when empty, and returns to the first page of the
+             * whole drive. The search scope is kept either way.
+             */
             setGlobalSearch(searchValue: string) {
                 const filters = { ...store.filters() };
                 if (searchValue) {
                     filters.title = searchValue;
                 } else {
+                    // The scope stays: clearing the box is not choosing another scope, so the
+                    // next term is searched the way the author last picked. With no term it is
+                    // never sent (see the request above) and does not count as a filter
+                    // (`hasNonDefaultFilters`), so it lights no "Clear all" on its own.
                     delete filters.title;
-                    // The scope qualifies the term — with no term it is nonsense (FR-025), and a
-                    // leftover scope would keep "Clear all" lit on a drive with nothing filtered
-                    // (FR-020), the exact affordance setSearchScope deletes the key to avoid.
-                    delete filters[SEARCH_SCOPE_FILTER_KEY];
                 }
 
                 patchState(store, {
@@ -400,7 +715,12 @@ export const DotContentDriveStore = signalStore(
                 patchState(store, { viewType });
 
                 if (options?.remember) {
-                    writeStoredViewType(browserStorage(), store.viewTypeStorageKey(), viewType);
+                    // Through DOT_STORAGE, which keeps it per user and never throws: a browser
+                    // that refuses to store it still switches the view for this visit (FR-024).
+                    dotStorage.set(DOT_STORAGE.contentDrive.viewType, {
+                        ...dotStorage.get(DOT_STORAGE.contentDrive.viewType),
+                        [store.viewTypeScreen()]: viewType
+                    });
                 }
             },
             /**
@@ -418,11 +738,42 @@ export const DotContentDriveStore = signalStore(
             /**
              * Caches the eligible searchable fields of the active single content type. Consumed by
              * the field-filter chips (to render controls) and by `$request` (to reshape values).
+             *
+             * @param fields The eligible fields.
+             * @param fetched Whether the fetch worked. A type can have fields and none eligible, so
+             * an empty list alone does not tell a failed fetch apart.
              */
-            setUserSearchableFields(fields: DotCMSContentTypeField[]) {
+            setUserSearchableFields(fields: DotCMSContentTypeField[], fetched = fields.length > 0) {
                 patchState(store, {
                     userSearchableFields: fields,
                     userSearchableFieldsLoaded: true
+                });
+
+                // A field filter on a field the type does not have, as from a stale address, is
+                // dropped (#38089, FR-008c). A fetch that failed checks nothing, so it drops nothing.
+                if (!fetched) {
+                    return;
+                }
+
+                const known = new Set(fields.map((field) => field.variable));
+                const filters = store.filters();
+                const unknownKeys = Object.keys(filters).filter(
+                    (key) =>
+                        key.startsWith(USER_SEARCHABLE_PREFIX) &&
+                        !known.has(key.slice(USER_SEARCHABLE_PREFIX.length))
+                );
+
+                if (!unknownKeys.length) {
+                    return;
+                }
+
+                patchState(store, {
+                    filters: Object.fromEntries(
+                        Object.entries(filters).filter(([key]) => !unknownKeys.includes(key))
+                    ),
+                    userSearchableActive: store
+                        .userSearchableActive()
+                        .filter((variable) => known.has(variable))
                 });
             },
             /**
@@ -470,6 +821,35 @@ export const DotContentDriveStore = signalStore(
             },
             setSelectedItems(items: DotContentDriveItem[]) {
                 patchState(store, { selectedItems: items });
+            },
+            /**
+             * Gives the row of that content its new lock, and the selection too, so actions read
+             * it. The edit side panel reports a lock change with the content; taking the lock from
+             * it costs no list request and leaves the rest of the page as it is (#38379).
+             *
+             * @param contentlet The content that was locked or unlocked, as the panel reports it.
+             */
+            updateItemLock(contentlet: DotCMSContentlet) {
+                const { inode, locked, lockedBy, lockedByName, lockedOn } = contentlet;
+                const withLock = (item: DotContentDriveItem): DotContentDriveItem =>
+                    item.inode === inode
+                        ? ({
+                              ...item,
+                              locked,
+                              lockedBy,
+                              lockedByName,
+                              lockedOn
+                          } as DotContentDriveItem)
+                        : item;
+
+                if (!store.items().some((item) => item.inode === inode)) {
+                    return;
+                }
+
+                patchState(store, {
+                    items: store.items().map(withLock),
+                    selectedItems: store.selectedItems().map(withLock)
+                });
             },
             /**
              * Resolves the logged-in user's CMS Administrator role, once per portlet load.
@@ -530,7 +910,10 @@ export const DotContentDriveStore = signalStore(
                             languages,
                             defaultLanguageId,
                             defaultLanguageLoaded: true,
-                            filters: withFilterDefaults(store.filters(), defaultLanguageId)
+                            filters: withFilterDefaults(
+                                withoutUnknownLanguages(store.filters(), languages),
+                                defaultLanguageId
+                            )
                         });
                     });
             },
@@ -548,6 +931,8 @@ export const DotContentDriveStore = signalStore(
              * new state still matches an active filter.
              */
             loadItems(options?: { quiet?: boolean }) {
+                const listing = ++latestListing;
+                const superseded = () => listing !== latestListing;
                 const request = store.$request();
                 const currentSite = store.currentSite();
                 patchState(store, {
@@ -568,21 +953,29 @@ export const DotContentDriveStore = signalStore(
                     return;
                 }
 
+                // Hold the first search until the content types and workflow schemes in the
+                // address have been checked, so it never runs with one that does not exist
+                // (#38089, FR-008c). Read TRACKED, like the language above, so the search runs the
+                // moment both are checked. A failed check counts as checked.
+                if (!store.contentTypesChecked() || !store.workflowChecked()) {
+                    return;
+                }
+
                 // Hold the search while a restored `us.*` filter has no field metadata yet: the
                 // payload builder can only shape values it has a field for, so searching now would
                 // drop them and briefly show unfiltered results.
                 //
-                // `userSearchableFieldsLoaded` is read TRACKED so the effect re-runs the moment
-                // field metadata arrives — even when the resulting `$request` is structurally
-                // identical and its dedupe guard would otherwise suppress the re-run (e.g. a
-                // restored `us.*` key for an ineligible/removed field yields no payload either
-                // way, which would otherwise leave the portlet stuck in LOADING). It flips
-                // false→true exactly once per content-type field load and is never touched by
-                // adding a chip. `userSearchableActive` stays untracked so adding an empty chip
-                // (which changes it but not `loaded`) does not re-fire a search.
-                const fieldsLoaded = store.userSearchableFieldsLoaded();
+                // `userSearchableFieldsLoaded` is read TRACKED, only while a field filter is
+                // active, so the effect re-runs the moment field metadata arrives — even when the
+                // resulting `$request` is structurally identical and its dedupe guard would
+                // otherwise suppress the re-run (e.g. a restored `us.*` key for an
+                // ineligible/removed field yields no payload either way, which would otherwise
+                // leave the portlet stuck in LOADING). With no field filter the fields change
+                // nothing to search for, so their arrival must not search again (#38089, TC-050).
+                // `userSearchableActive` stays untracked so adding an empty chip (which changes it
+                // but not `loaded`) does not re-fire a search.
                 const hasActiveFields = untracked(() => store.userSearchableActive().length > 0);
-                if (hasActiveFields && !fieldsLoaded) {
+                if (hasActiveFields && !store.userSearchableFieldsLoaded()) {
                     return;
                 }
 
@@ -596,12 +989,42 @@ export const DotContentDriveStore = signalStore(
                         // #37532 customer looking for a document that was there all along. The
                         // ERROR status renders the shell's persistent banner + Retry instead (see
                         // dot-content-drive-shell.component.html).
-                        catchError(() => {
+                        catchError((error: unknown) => {
+                            if (superseded()) {
+                                return EMPTY;
+                            }
+
+                            const path = store.path();
+
+                            // The folder being shown does not exist on the site, as from an address
+                            // naming one that is not there: a retry cannot help, so show all of
+                            // the site's content instead and say which folder was missing
+                            // (#38089, FR-008b). Every other failure keeps the banner and Retry.
+                            if (
+                                error instanceof HttpErrorResponse &&
+                                error.status === 404 &&
+                                path?.startsWith('/')
+                            ) {
+                                patchState(store, {
+                                    path: DEFAULT_PATH,
+                                    missingFolder: {
+                                        path,
+                                        count: (store.missingFolder()?.count ?? 0) + 1
+                                    }
+                                });
+
+                                return EMPTY;
+                            }
+
                             patchState(store, { status: DotContentDriveStatus.ERROR });
                             return EMPTY;
                         })
                     )
                     .subscribe((response) => {
+                        if (superseded()) {
+                            return;
+                        }
+
                         patchState(store, (store) => {
                             const samePage = store.pages.find(
                                 (page) =>
@@ -674,6 +1097,8 @@ export const DotContentDriveStore = signalStore(
         const dotSessionStorageService = inject(DotSessionStorageService);
         const dotRouterService = inject(DotRouterService);
         let initEffect: EffectRef;
+        let contentTypeEffect: EffectRef;
+        let workflowEffect: EffectRef;
         let searchEffect: EffectRef;
         let locationSub: SubscriptionLike;
 
@@ -697,28 +1122,52 @@ export const DotContentDriveStore = signalStore(
                 // effect: that one re-runs when the site changes, and switching site must not undo
                 // a view the user picked since.
                 const openingParams = route.snapshot.queryParams;
-                const storageKey = viewTypeStorageKey(dotRouterService.currentPortlet?.id ?? '');
+                const screen = viewTypeScreen(dotRouterService.currentPortlet?.id);
                 patchState(store, {
-                    viewTypeStorageKey: storageKey,
+                    viewTypeScreen: screen,
                     viewType: resolveViewType({
                         urlViewType: openingParams[CONTENT_DRIVE_VIEW_PARAM.VIEW_TYPE],
-                        storedViewType: readStoredViewType(browserStorage(), storageKey),
+                        storedViewType: dotStorage.get(DOT_STORAGE.contentDrive.viewType)[screen],
                         defaultViewType: openingParams[CONTENT_DRIVE_VIEW_PARAM.DEFAULT_VIEW_TYPE]
                     })
                 });
 
+                // The site the opening address was applied to. Until a site has loaded, every run
+                // applies the opening address; after that, a different site is a switch, which
+                // keeps the user's choices instead of reading the address again (#38089, FR-005).
+                // The same identifier reported again (a reload of the site) is not a switch.
+                let appliedSiteId: string | undefined;
+                // The address Back or Forward restored before a site loaded. The site's arrival
+                // applies it instead of the opening one it replaced (#38089, FR-008c).
+                let restoredParams: Params | undefined;
+
                 initEffect = effect(() => {
-                    const queryParams = route.snapshot.queryParams;
+                    const queryParams = restoredParams ?? route.snapshot.queryParams;
                     const currentSite = globalStore.siteDetails();
+
+                    if (appliedSiteId !== undefined) {
+                        if (currentSite && currentSite.identifier !== appliedSiteId) {
+                            appliedSiteId = currentSite.identifier;
+                            untracked(() => store.switchSite(currentSite));
+                        }
+
+                        return;
+                    }
+
+                    if (currentSite) {
+                        appliedSiteId = currentSite.identifier;
+                    }
                     const path = queryParams['path'] || DEFAULT_PATH;
                     const urlFilters = decodeFilters(queryParams['filters'] || '');
                     // A URL that already says what to show (valid filters, or an item or folder
                     // dialog the shell will open) wins; the remembered type is only for opening the
                     // Drive directly. Both are judged after parsing, so a URL whose filters decode
-                    // to nothing or whose dialog params open nothing doesn't count.
+                    // to nothing or whose dialog params open nothing doesn't count, nor does a link
+                    // the shell refuses (T172): it opens nothing either.
+                    const { kind } = resolveContentDriveUrlIntent(queryParams);
                     const urlHasInstructions =
                         Object.keys(urlFilters).length > 0 ||
-                        resolveContentDriveUrlIntent(queryParams).kind !== 'none';
+                        (kind !== 'none' && kind !== 'refused');
                     const filters =
                         rememberedContentType && currentSite && !urlHasInstructions
                             ? { contentType: [rememberedContentType] }
@@ -736,14 +1185,14 @@ export const DotContentDriveStore = signalStore(
                     // re-run the init when the default language lands, re-reading the page's
                     // original URL over any filter changed in between. `loadDefaultLanguage` seeds
                     // the language into the current filters itself, so only the site re-runs this.
-                    untracked(() =>
+                    untracked(() => {
                         store.initContentDrive({
                             currentSite: currentSite ?? SYSTEM_HOST,
                             path,
                             filters,
                             isTreeExpanded: queryTreeExpanded == 'true'
-                        })
-                    );
+                        });
+                    });
                 });
 
                 /**
@@ -760,6 +1209,9 @@ export const DotContentDriveStore = signalStore(
                     // `viewType` is not read here: the view is a preference, so Back and Forward
                     // keep the one showing rather than the one the entry was saved with (#37930).
                     const params = new URLSearchParams(event.url?.split('?')[1] ?? '');
+                    if (appliedSiteId === undefined) {
+                        restoredParams = Object.fromEntries(params);
+                    }
                     const path = params.get('path') || DEFAULT_PATH;
                     const filtersRaw = params.get('filters') || '';
                     const isTreeExpanded =
@@ -804,12 +1256,45 @@ export const DotContentDriveStore = signalStore(
                  * loadItems internally uses $searchParams signal, so it will be triggered
                  * whenever query, pagination or sort changes.
                  */
+                // The content types the filter names, as one string, so a filter change that keeps
+                // the same types is not a change here.
+                const $contentTypeKey = computed(() =>
+                    toFilterList(store.filters()['contentType']).join(',')
+                );
+
+                // Checks every content type the filter names, once at start (an empty filter counts
+                // as checked) and again whenever they change (FR-008c).
+                const checkFilterContentTypes = signalMethod<string>(() =>
+                    store.checkFilterContentTypes()
+                );
+                contentTypeEffect = checkFilterContentTypes($contentTypeKey);
+
+                // Loads the workflow schemes of the content types once they are checked, so the
+                // schemes are asked for the types that exist only, and once (FR-008c). Before the
+                // search effect, so a load it starts holds the first search.
+                workflowEffect = effect(() => {
+                    const key = $contentTypeKey();
+                    const contentTypesChecked = store.contentTypesChecked();
+
+                    if (!contentTypesChecked) {
+                        return;
+                    }
+
+                    untracked(() => {
+                        if (key !== store.workflowSchemesKey()) {
+                            store.loadWorkflowSchemes(key ? key.split(',') : []);
+                        }
+                    });
+                });
+
                 searchEffect = effect(() => {
                     store.loadItems();
                 });
             },
             onDestroy() {
                 initEffect?.destroy();
+                contentTypeEffect?.destroy();
+                workflowEffect?.destroy();
                 searchEffect?.destroy();
                 locationSub?.unsubscribe();
             }
@@ -828,13 +1313,26 @@ export const DotContentDriveStore = signalStore(
     // naturally be: `signalStore`'s typings overload to fifteen features, and this store is at
     // that ceiling. Split it again and every `store.x` in the file silently degrades to `object`.
     withComputed(
-        ({ path, currentSite, selectedNode, siteCanAddChildren, systemHostCanAddChildren }) => {
+        ({
+            path,
+            currentSite,
+            selectedNode,
+            siteCanAddChildren,
+            systemHostCanAddChildren,
+            filters,
+            contentTypeChecks
+        }) => {
             const globalStore = inject(GlobalStore);
 
             // Named locally as well as returned, because the two below read them. A sibling computed
             // is not on the object yet while that object is being built.
             const $allSiteContentSelected = computed(() => !path());
             const $systemHostSelected = computed(() => path() === SYSTEM_HOST_PATH);
+            const $singleContentType = computed(() => {
+                const contentTypes = toFilterList(filters()['contentType']);
+
+                return contentTypes.length === 1 ? contentTypes[0] : undefined;
+            });
 
             /**
              * Whether the browsed folder accepts new children.
@@ -883,6 +1381,21 @@ export const DotContentDriveStore = signalStore(
             });
 
             return {
+                /**
+                 * The one content type the filters name, or `undefined` when they name none or
+                 * several. A string, so a filter change that keeps the same single type is not a
+                 * change for its readers (#38089).
+                 */
+                $singleContentType,
+                /**
+                 * The store's answer about {@link $singleContentType}: whether it exists, with the
+                 * user's permissions on it. `undefined` until the answer arrives (#38089, FR-008c).
+                 */
+                $singleContentTypeCheck: computed(() => {
+                    const variable = $singleContentType();
+
+                    return variable ? contentTypeChecks()[variable] : undefined;
+                }),
                 /**
                  * The bulk-upload ceilings the server advertises, or `null` when it advertises none.
                  *
@@ -956,6 +1469,7 @@ export const DotContentDriveStore = signalStore(
         const folderBulkDeleteService = inject(DotFolderBulkDeleteService);
         const folderBulkDuplicateService = inject(DotFolderBulkDuplicateService);
         const uploadFileService = inject(DotUploadFileService);
+        const contentImportService = inject(DotContentImportService);
         const currentUserService = inject(DotCurrentUserService);
 
         return {
@@ -984,26 +1498,36 @@ export const DotContentDriveStore = signalStore(
                 // Delete is applied from its own read, not the join. A folder the delete leaves
                 // while a slower read is still out is announced then, and marking it only after
                 // every read answered would mark it again, busy until reload.
-                folderBulkDeleteService
-                    .readActiveRuns()
-                    .pipe(
-                        catchError(() => of([] as DotFolderDeleteActiveRun[])),
-                        take(1),
-                        takeUntilDestroyed(destroyRef)
-                    )
+                //
+                // Once every read has answered, a run this author started and remembered that no
+                // read returned has finished or lost its event: its status is read once (#38378).
+                const activeDeletes$ = folderBulkDeleteService.readActiveRuns().pipe(
+                    catchError(() => of([] as DotFolderDeleteActiveRun[])),
+                    take(1),
+                    shareReplay(1)
+                );
+
+                activeDeletes$
+                    .pipe(takeUntilDestroyed(destroyRef))
                     .subscribe((deletes) => store.applyInFlightFolders(deletes));
 
                 forkJoin({
+                    deletes: activeDeletes$,
                     duplicates: folderBulkDuplicateService
                         .readActiveRuns()
                         .pipe(catchError(() => of([] as DotFolderDuplicateActiveRun[]))),
                     uploads: uploadFileService
                         .readActiveUploads()
                         .pipe(catchError(() => of([] as DotBulkUploadActiveRun[]))),
+                    imports: contentImportService
+                        .readActiveImports()
+                        .pipe(catchError(() => of([] as DotActiveImport[]))),
                     user: currentUserService.getCurrentUser().pipe(catchError(() => of(null)))
                 })
-                    .pipe(take(1), takeUntilDestroyed(destroyRef))
-                    .subscribe(({ duplicates, uploads, user }) => {
+                    // `forkJoin` emits once and completes; this only unsubscribes if the store is
+                    // destroyed before it answers.
+                    .pipe(takeUntilDestroyed(destroyRef))
+                    .subscribe(({ deletes, duplicates, uploads, imports, user }) => {
                         // With no author, no run can be told apart as theirs, so none is restored.
                         // The upload restore still runs, with nothing: it is what stops holding
                         // completions for a claim that would otherwise never come.
@@ -1011,8 +1535,17 @@ export const DotContentDriveStore = signalStore(
                         const isAuthors = (run: { userId?: string }) =>
                             !!userId && run.userId === userId;
 
+                        // Deletes are marked for every author already; only the author's own are
+                        // read again after a reconnect.
+                        store.trackRestoredDeletes(deletes.filter(isAuthors).map((run) => run.id));
                         store.restoreDuplicateRuns(duplicates.filter(isAuthors));
                         store.restoreUploadRuns(uploads.filter(isAuthors));
+                        // CSV imports (#37896) come back the same way: only the author's.
+                        store.restoreImportRuns(imports.filter(isAuthors));
+
+                        store.recoverRuns(
+                            [...deletes, ...duplicates, ...uploads, ...imports].map((run) => run.id)
+                        );
                     });
 
                 /**

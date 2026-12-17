@@ -434,6 +434,13 @@ public class VersionableAPIImpl implements VersionableAPI {
         }
     }
 
+    /**
+     * Unpublishes the given contentlet's language and variant. Refuses when the content type has
+     * an expire date field and the identifier's expire date is still in the future, unless the
+     * contentlet is flagged with {@link Contentlet#DONT_VALIDATE_ME}.
+     *
+     * @param contentlet the {@link Contentlet} whose live version is removed
+     */
     @WrapInTransaction
     @Override
     public void removeLive (final Contentlet contentlet ) throws DotDataException, DotStateException, DotSecurityException {
@@ -468,12 +475,12 @@ public class VersionableAPIImpl implements VersionableAPI {
         final Structure structure = CacheLocator.getContentTypeCache().getStructureByInode( liveContentlet.getStructureInode() );
 
         if(contentlet.getMap().get(Contentlet.DONT_VALIDATE_ME) == null) {
-        	if ( UtilMethods.isSet( structure.getExpireDateVar() ) &&
-                UtilMethods.isSet( identifier.getSysExpireDate() ) &&
-                identifier.getSysExpireDate().after( new Date() ) ) {//Verify if the structure have a Expire Date Field set
-
-                throw new PublishStateException(
-                    "Can't unpublish content that is scheduled to expire on a future date. Identifier: " + identifier.getId() );
+        	if ( UtilMethods.isSet( structure.getExpireDateVar() ) ) {//Verify if the structure have a Expire Date Field set
+                final Date expireDate = identifierWithCurrentDates( identifier ).getSysExpireDate();
+                if ( UtilMethods.isSet( expireDate ) && expireDate.after( new Date() ) ) {
+                    throw new PublishStateException(
+                        "Can't unpublish content that is scheduled to expire on a future date. Identifier: " + identifier.getId() );
+                }
             }
         }
         final ContentletVersionInfo newInfo = Sneaky.sneak(()-> (ContentletVersionInfo) BeanUtils.cloneBean(contentletVersionInfo.get())) ;
@@ -511,6 +518,28 @@ public class VersionableAPIImpl implements VersionableAPI {
         }
     }
 
+    /**
+     * Returns the identifier to read publish and expire dates from. The identifier cache can hold
+     * a copy that another connection loaded before the current transaction changed those dates:
+     * the reindex thread does this while a publish is in progress (issue #38802). The row is
+     * therefore read from the database, which on this connection includes the transaction's own
+     * uncommitted changes. Falls back to the given identifier when the row does not exist.
+     *
+     * @param identifier the {@link Identifier} as found through the cache
+     * @return the {@link Identifier} as stored in the database for this transaction
+     */
+    private Identifier identifierWithCurrentDates(final Identifier identifier) throws DotDataException {
+        final Identifier fromDb = APILocator.getIdentifierAPI().loadFromDb(identifier.getId());
+        return fromDb != null ? fromDb : identifier;
+    }
+
+    /**
+     * Makes the given version live. For a contentlet whose content type has a publish date field
+     * and a publish date in the future, nothing is made live and the user is notified; a
+     * contentlet whose expire date has passed is refused.
+     *
+     * @param versionable the {@link Versionable} to make live
+     */
     @WrapInTransaction
     @Override
     public void setLive ( final Versionable versionable ) throws DotDataException, DotStateException, DotSecurityException {
@@ -528,11 +557,14 @@ public class VersionableAPIImpl implements VersionableAPI {
 
             //Get the structure for this contentlet
             final ContentType contentType = contentlet.getContentType();
-            if (ContentPublishDateUtil.notifyIfFuturePublishDate(contentType, identifier, versionable.getModUser())) {
+            final Identifier datesIdentifier = UtilMethods.isSet(contentType.publishDateVar())
+                    || UtilMethods.isSet(contentType.expireDateVar())
+                    ? identifierWithCurrentDates(identifier) : identifier;
+            if (ContentPublishDateUtil.notifyIfFuturePublishDate(contentType, datesIdentifier, versionable.getModUser())) {
                 return;
             }
             if ( UtilMethods.isSet( contentType.expireDateVar() ) ) {//Verify if the structure have a Expire Date Field set
-                if ( UtilMethods.isSet( identifier.getSysExpireDate() ) && identifier.getSysExpireDate().before( new Date() ) ) {
+                if ( UtilMethods.isSet( datesIdentifier.getSysExpireDate() ) && datesIdentifier.getSysExpireDate().before( new Date() ) ) {
                     throw new ExpiredContentletPublishStateException( contentlet );
                 }
             }
@@ -730,7 +762,7 @@ public class VersionableAPIImpl implements VersionableAPI {
 	@CloseDBIfOpened
 	public List<ContentletVersionInfo> findContentletVersionInfos(final String identifier) throws DotDataException, DotStateException {
 
-        Logger.debug(this, "Finding the contentlet version infos, for the id: " + identifier);
+        Logger.debug(this, () -> "Finding the contentlet version infos, for the id: " + identifier);
 	    return versionableFactory.findAllContentletVersionInfos(identifier);
 	}
 

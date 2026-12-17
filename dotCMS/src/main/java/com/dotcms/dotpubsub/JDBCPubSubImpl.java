@@ -235,7 +235,7 @@ public class JDBCPubSubImpl implements DotPubSubProvider {
             if (notifications == null) {
                 return 0;
             }
-            Logger.debug(JDBCPubSubImpl.class, "Got Notifications:" + notifications.length);
+            Logger.debug(JDBCPubSubImpl.class, () -> "Got Notifications:" + notifications.length);
 
             for (PGNotification notification : notifications) {
 

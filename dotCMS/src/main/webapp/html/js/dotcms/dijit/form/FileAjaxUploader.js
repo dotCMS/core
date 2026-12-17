@@ -40,11 +40,6 @@ dojo.require("dijit.form.Button");
  * dotCMS/html/js/dotcms/dijit/form/
  *                                  RolesFilteringSelect.js
  *                                  RolesFilteringSelect.html
- *
- *
- * Ajax Code used by the dijit
- *
- * com.dotmarketing.portlets.browser.ajax.RoleAjax.getRolesTree
  */
 dojo.declare("dotcms.dijit.form.FileAjaxUploader", [dijit._Widget, dijit._Templated], {
     templatePath: dojo.moduleUrl("dotcms", "dijit/form/FileAjaxUploader.jsp"),

@@ -88,18 +88,15 @@ public interface LayoutAPI {
 	boolean doesUserHaveAccessToPortlet(String portletId, User user) throws DotDataException;
 
 	/**
-	 * Returns whether the user can administer users: they hold the Angular Users portlet ({@link PortletID#USERS})
-	 * or the old Users screen kept as {@link PortletID#USERS_LEGACY}. Both screens manage the same users, so every
-	 * gate that means "has the Users portlet" must accept either; this is the single definition of that check,
-	 * shared so the two ids never drift apart across callers.
+	 * Returns whether the user can administer users: they hold the Users portlet ({@link PortletID#USERS}). Every
+	 * gate that means "has the Users portlet" goes through this single check.
 	 *
 	 * @param user The {@link User} to check.
-	 * @return {@code true} if the user has access to the Users portlet under either id.
+	 * @return {@code true} if the user has access to the Users portlet.
 	 * @throws DotDataException An error occurred when resolving the user's portlet access.
 	 */
 	default boolean doesUserHaveAccessToUsersPortlet(final User user) throws DotDataException {
-		return doesUserHaveAccessToPortlet(PortletID.USERS.toString(), user)
-				|| doesUserHaveAccessToPortlet(PortletID.USERS_LEGACY.toString(), user);
+		return doesUserHaveAccessToPortlet(PortletID.USERS.toString(), user);
 	}
 
 	/**

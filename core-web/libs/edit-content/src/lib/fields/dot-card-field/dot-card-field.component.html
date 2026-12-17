@@ -1,0 +1,17 @@
+@if ($hasError()) {
+    <div class="field-error-marker"></div>
+}
+
+<div class="field" [attr.aria-busy]="$loading() || null">
+    <ng-content select="label[dotCardFieldLabel]" />
+    @if ($loading() && $loadingMessage(); as message) {
+        <dot-field-loading-status [message]="message" />
+    }
+    <ng-content select="dot-card-field-content" />
+    @if ($loadError(); as loadError) {
+        <small class="p-field-error" role="status" data-testid="field-load-error">
+            {{ loadError }}
+        </small>
+    }
+    <ng-content select="dot-card-field-footer" />
+</div>

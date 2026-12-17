@@ -67,13 +67,13 @@ public class FocalPointAPIImpl implements FocalPointAPI {
         }
 
         if(isTempResourceId(inode)) {
-            Logger.debug(FocalPointAPIImpl.class, "Metadata writing fp under temp id "+inode);
+            Logger.debug(FocalPointAPIImpl.class, () -> "Metadata writing fp under temp id "+inode);
             writeFocalPointMeta(inode, fieldVar, focalPoint);
         } else {
             final Optional<Contentlet> contentlet = findContentletByInode(inode);
             if (contentlet.isPresent()) {
                 writeFocalPointMeta(contentlet.get(), fieldVar, focalPoint);
-                Logger.debug(FocalPointAPIImpl.class, "Metadata writing fp under inode "+inode);
+                Logger.debug(FocalPointAPIImpl.class, () -> "Metadata writing fp under inode "+inode);
             } else {
                 Logger.warn(FocalPointAPIImpl.class,
                         "Unable to persist focal point info.  Couldn't find a contentlet for the given inode "
@@ -145,12 +145,12 @@ public class FocalPointAPIImpl implements FocalPointAPI {
         Optional<FocalPoint> focalPoint = Optional.empty();
         if (isTempResourceId(inode)) {
             focalPoint = readFocalPointMeta(inode);
-            Logger.debug(FocalPointAPIImpl.class, "Metadata readFocalPoint from TempId "+ inode );
+            Logger.debug(FocalPointAPIImpl.class, () -> "Metadata readFocalPoint from TempId "+ inode );
         } else {
             final Optional<Contentlet> optional = findContentletByInode(inode);
             if (optional.isPresent()) {
                 focalPoint = readFocalPointMeta(optional.get(), fieldVar);
-                Logger.debug(FocalPointAPIImpl.class, "Metadata readFocalPoint from inode "+ inode + " fieldVar " + fieldVar);
+                Logger.debug(FocalPointAPIImpl.class, () -> "Metadata readFocalPoint from inode "+ inode + " fieldVar " + fieldVar);
             }
         }
         return focalPoint;

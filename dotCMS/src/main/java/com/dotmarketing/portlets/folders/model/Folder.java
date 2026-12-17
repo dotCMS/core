@@ -393,7 +393,7 @@ public class Folder implements Serializable, Permissionable, Treeable, Ruleable,
 		} catch (DotDataException e) {
 			Logger.error(Folder.class, e.getMessage(), e);
 		} catch (Exception e) {
-			Logger.debug(this, " This is usually not a problem as it is usually just the identifier not being found" +  e.getMessage(), e);
+			Logger.debug(this, e, () -> " This is usually not a problem as it is usually just the identifier not being found" +  e.getMessage());
 		}
 
 		if (null != id){

@@ -23,6 +23,7 @@ import com.dotmarketing.util.Logger;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -706,13 +707,13 @@ public class PostgresJobQueueIntegrationTest {
         String job1Id = jobQueue.createJob(queueName, new HashMap<>());
         String job2Id = jobQueue.createJob(queueName, new HashMap<>());
 
-        Awaitility.await().atMost(1, TimeUnit.SECONDS)
-                .pollInterval(50, TimeUnit.MILLISECONDS)
-                .until(() -> true);// Ensure some time passes
-        LocalDateTime checkpointTime = LocalDateTime.now();
-        Awaitility.await().atMost(1, TimeUnit.SECONDS)
-                .pollInterval(50, TimeUnit.MILLISECONDS)
-                .until(() -> true);// Ensure some more time passes
+        // The stored updated_at values are rounded and the query compares them strictly with the
+        // checkpoint, so the checkpoint is truncated to milliseconds and the clock is moved past it on
+        // both sides: job2's creation is not later than the checkpoint and job1's update is strictly
+        // later than it.
+        awaitClockPast(LocalDateTime.now());
+        final LocalDateTime checkpointTime = LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS);
+        awaitClockPast(checkpointTime);
 
         // Update job1 and create a new job after the checkpoint
         Job job1 = jobQueue.getJob(job1Id);
@@ -730,6 +731,18 @@ public class PostgresJobQueueIntegrationTest {
         assertTrue(updatedJobIds.contains(job1Id), diagnostics);
         assertTrue(updatedJobIds.contains(job3Id), diagnostics);
         assertFalse(updatedJobIds.contains(job2Id), diagnostics);
+    }
+
+    /**
+     * Waits until the clock is at least two milliseconds past the given time. The extra millisecond
+     * covers the rounding of a stored timestamp.
+     *
+     * @param time the time the clock has to move past
+     */
+    private static void awaitClockPast(final LocalDateTime time) {
+        Awaitility.await().atMost(1, TimeUnit.SECONDS)
+                .pollInterval(1, TimeUnit.MILLISECONDS)
+                .until(() -> LocalDateTime.now().isAfter(time.plus(2, ChronoUnit.MILLIS)));
     }
 
     /**

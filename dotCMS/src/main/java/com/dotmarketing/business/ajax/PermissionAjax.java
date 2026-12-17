@@ -211,7 +211,7 @@ public class PermissionAjax {
 		if(!inheritable) {
 			permissionMap.put("type", PermissionAPI.INDIVIDUAL_PERMISSION_TYPE);
 		}
-		Logger.info(this, "##=> permissionMap: " + permissionMap.toString());
+		Logger.debug(this, () -> "##=> permissionMap: " + permissionMap.toString());
 		rolePermissions.add(permissionMap);
 	}
 

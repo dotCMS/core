@@ -72,7 +72,7 @@ public class PublishAuditUtil {
                 sw.append( assetType );
             }
         } catch ( Exception e ) {
-            Logger.debug( this.getClass(), "Unable to get title for asset " + assetType + " " + id );
+            Logger.debug( this.getClass(), () -> "Unable to get title for asset " + assetType + " " + id );
             sw.append( assetType );
         }
         return sw.toString();

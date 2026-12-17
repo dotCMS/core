@@ -143,7 +143,7 @@ public class SamlWebInterceptor implements WebInterceptor {
 
         if (this.samlWebUtils.isByPass(request, session)) {
 
-            Logger.info(this, ()->"Using SAML by pass");
+            Logger.debug(this, ()->"Using SAML by pass");
             return Result.NEXT;
         }
 
@@ -245,7 +245,7 @@ public class SamlWebInterceptor implements WebInterceptor {
 
                         if (this.doLogout(response, request, session, identityProviderConfiguration)) {
 
-                            Logger.info(this, "SAML Logout DONE!!!");
+                            Logger.debug(this, "SAML Logout DONE!!!");
                             return Result.SKIP_NO_CHAIN;
                         }
                     }
@@ -495,7 +495,7 @@ public class SamlWebInterceptor implements WebInterceptor {
                             (String) session.getAttribute(ORIGINAL_REQUEST):
                             request.getRequestURI();
 
-                    Logger.debug(this,"SAML, uri: " + uri);
+                    Logger.debug(this,() -> "SAML, uri: " + uri);
 
                     session.removeAttribute(ORIGINAL_REQUEST);
 
@@ -641,7 +641,7 @@ public class SamlWebInterceptor implements WebInterceptor {
 
             // “$TIMEDATE: SAML login success for $host (frontend|backend) from $REQUEST_ADDR for user $username”
             SecurityLogger.logInfo(SecurityLogger.class, this.getClass() + " - " + log);
-            Logger.info(this, log);
+            Logger.debug(this, () -> log);
         } catch (Exception e) {
 
             Logger.error(this, e.getMessage(), e);

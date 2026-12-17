@@ -23,25 +23,55 @@
         data-testid="configuration-logo-upload">
         <ng-template #header></ng-template>
         <ng-template #content>
+            <!-- Same drop zone design as the upload dialogs of Publishing Queue, Tags, Plugins
+                 and Categories, scaled down: here it shares the dialog with the path field.
+                 With a logo selected it shows that logo instead; a click or a drop replaces it. -->
             <button
                 type="button"
-                class="flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-md border border-dashed border-surface-300 bg-surface-50 p-6 text-center"
+                class="group flex min-h-48 w-full cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border border-surface-200 bg-surface-100 p-6 text-center"
                 [disabled]="$uploading()"
                 (click)="fileUpload.choose()"
                 data-testid="configuration-logo-dropzone">
-                <!-- `!`: .material-symbols-outlined sets its own font-size outside Tailwind's layers. -->
-                <span class="material-symbols-outlined text-3xl! text-gray-600" aria-hidden="true">
-                    {{ $uploading() ? 'progress_activity' : 'cloud_upload' }}
-                </span>
-                <span>
-                    {{ 'configuration.logo-dialog.drop' | dm }}
-                    <span class="text-primary underline">
-                        {{ 'configuration.logo-dialog.browse' | dm }}
+                @if ($showPreview()) {
+                    <img
+                        class="max-h-24 max-w-full object-contain"
+                        [src]="$path()"
+                        [alt]="$fileName()"
+                        (error)="onPreviewError()"
+                        data-testid="configuration-logo-preview" />
+                    <span
+                        class="max-w-full truncate text-sm"
+                        data-testid="configuration-logo-selected">
+                        {{ $fileName() }} ·
+                        <span class="inline-block font-semibold text-primary underline">
+                            {{ 'configuration.logo-dialog.replace' | dm }}
+                        </span>
                     </span>
-                </span>
-                <small class="text-sm text-gray-500">
-                    {{ 'configuration.logo-dialog.formats' | dm }}
-                </small>
+                } @else {
+                    <span
+                        class="flex size-16 items-center justify-center rounded-full bg-primary-100 text-primary transition-colors group-hover:bg-primary-200">
+                        <!-- `!`: .material-symbols-rounded sets its own font-size and line-height outside Tailwind's layers. -->
+                        <span
+                            class="material-symbols-rounded text-4xl! leading-none!"
+                            [class.animate-spin]="$uploading()"
+                            aria-hidden="true"
+                            data-testid="configuration-logo-dropzone-icon">
+                            {{ $uploading() ? 'progress_activity' : 'upload' }}
+                        </span>
+                    </span>
+                    <span
+                        class="block text-lg font-semibold text-color"
+                        data-testid="configuration-logo-dropzone-text">
+                        {{ 'configuration.logo-dialog.drop' | dm }}
+                        <span class="inline-block text-primary group-hover:underline">
+                            {{ 'configuration.logo-dialog.browse' | dm }}
+                        </span>
+                        {{ 'configuration.logo-dialog.drop.suffix' | dm }}
+                    </span>
+                    <small class="text-color-secondary text-sm">
+                        {{ 'configuration.logo-dialog.formats' | dm }}
+                    </small>
+                }
             </button>
         </ng-template>
     </p-fileupload>
@@ -58,28 +88,19 @@
             placeholder="/dA/..."
             [ngModel]="$path()"
             (ngModelChange)="onPathChange($event)"
-            [invalid]="$showPathError()"
-            [attr.aria-invalid]="$showPathError()"
-            [attr.aria-describedby]="$showPathError() ? 'configuration-logo-path-error' : null"
+            [invalid]="!!$pathErrorKey()"
+            [attr.aria-invalid]="!!$pathErrorKey()"
+            [attr.aria-describedby]="$pathErrorKey() ? 'configuration-logo-path-error' : null"
             data-testid="configuration-logo-path" />
-        @if ($showPathError()) {
+        @if ($pathErrorKey(); as errorKey) {
             <small
                 class="p-field-error"
                 id="configuration-logo-path-error"
                 data-testid="configuration-logo-path-error">
-                {{ 'configuration.validation.asset-path' | dm }}
+                {{ errorKey | dm }}
             </small>
         }
     </div>
-
-    @if (!$pathInvalid()) {
-        <div
-            class="flex items-center gap-3 rounded-md border border-surface p-3"
-            data-testid="configuration-logo-selected">
-            <img class="h-10 max-w-40 object-contain" [src]="$path()" [alt]="$fileName()" />
-            <span class="truncate text-sm">{{ $fileName() }}</span>
-        </div>
-    }
 </div>
 
 <div class="mt-6 flex items-center justify-between gap-2">
@@ -110,7 +131,6 @@
             data-testid="configuration-logo-cancel-btn" />
         <p-button
             [label]="'configuration.dialog.apply' | dm"
-            [disabled]="$pathInvalid() || $uploading()"
             (onClick)="apply()"
             data-testid="configuration-logo-apply-btn" />
     </div>

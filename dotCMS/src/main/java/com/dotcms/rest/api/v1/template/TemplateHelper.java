@@ -317,7 +317,7 @@ public class TemplateHelper {
                         containers.add(new ContainerView(container.get()));
                     } else {
 
-                        Logger.info(this, ()-> "Container id: " + containerIdOrPath +
+                        Logger.debug(this, ()-> "Container id: " + containerIdOrPath +
                                 " in layout: " + templateLayout.getTitle() + " does not exist!");
                     }
                 }

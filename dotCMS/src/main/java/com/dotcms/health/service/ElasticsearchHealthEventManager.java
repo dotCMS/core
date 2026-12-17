@@ -155,7 +155,7 @@ public class ElasticsearchHealthEventManager implements HealthEventManager {
             }
             
         } catch (Exception e) {
-            Logger.debug(this, "Error during Elasticsearch health ping: " + e.getMessage());
+            Logger.debug(this, () -> "Error during Elasticsearch health ping: " + e.getMessage());
             consecutiveFailures++;
             
             if (consecutiveFailures >= FAILURE_THRESHOLD && currentStatus.get() == HealthStatus.UP) {
@@ -177,7 +177,7 @@ public class ElasticsearchHealthEventManager implements HealthEventManager {
             }, Config.getIntProperty("health.check.elasticsearch.ping.timeout.ms", 3000), 
                "elasticsearch-ping");
         } catch (Exception e) {
-            Logger.debug(this, "Elasticsearch connectivity test failed: " + e.getMessage());
+            Logger.debug(this, () -> "Elasticsearch connectivity test failed: " + e.getMessage());
             return false;
         }
     }
@@ -224,7 +224,7 @@ public class ElasticsearchHealthEventManager implements HealthEventManager {
             }, Config.getIntProperty("health.check.elasticsearch.recovery.timeout.ms", 5000), 
                "elasticsearch-recovery-test");
         } catch (Exception e) {
-            Logger.debug(this, "Elasticsearch recovery test failed: " + e.getMessage());
+            Logger.debug(this, () -> "Elasticsearch recovery test failed: " + e.getMessage());
             return false;
         }
     }

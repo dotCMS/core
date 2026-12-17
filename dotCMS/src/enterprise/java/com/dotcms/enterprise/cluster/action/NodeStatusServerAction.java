@@ -52,7 +52,7 @@ public class NodeStatusServerAction implements ServerAction {
 			jsonObject.put(ServerAction.SUCCESS_STATE, "Info from the node gathered");
 			jsonObject.put(JSON_NODE_STATUS, jsonNodeStatusObject);
 			
-			Logger.info(NodeStatusServerAction.class, "Info from the node gathered");
+			Logger.debug(NodeStatusServerAction.class, "Info from the node gathered");
 			
 		} catch (Exception e) {
 			

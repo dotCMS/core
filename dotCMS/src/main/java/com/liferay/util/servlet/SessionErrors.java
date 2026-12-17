@@ -125,7 +125,7 @@ public class SessionErrors {
 		Iterator itr = iterator(ses);
 
 		while (itr.hasNext()) {
-			Logger.info(SessionErrors.class, itr.next().toString());
+			Logger.debug(SessionErrors.class, itr.next().toString());
 		}
 	}
 
@@ -238,7 +238,7 @@ public class SessionErrors {
 		Iterator itr = iterator(ses);
 
 		while (itr.hasNext()) {
-			Logger.info(SessionErrors.class, itr.next().toString());
+			Logger.debug(SessionErrors.class, itr.next().toString());
 		}
 	}
 

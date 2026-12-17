@@ -395,7 +395,9 @@ const POOL_FORKS = new Set(['libs/sdk/analytics', 'libs/sdk/experiments']);
  * access that fails `noPropertyAccessFromIndexSignature`.
  *
  * Added for issue #37670, where the content model became a discriminated union and the contract
- * worth protecting is entirely type-level.
+ * worth protecting is entirely type-level. `libs/data-access` joined for issue #38880: the
+ * dot-storage builders refuse a default without a check, and `withStoredState` refuses a state
+ * field of the wrong type, at compile time only (`src/lib/dot-storage/dot-storage.test-d.ts`).
  *
  * ONE LANDMINE, and it fails silently. The project's `tsconfig.spec.json` must list
  * `src/**\/*.test-d.ts` in `include`. The existing `src/**\/*.d.ts` entry does NOT cover it —
@@ -404,7 +406,7 @@ const POOL_FORKS = new Set(['libs/sdk/analytics', 'libs/sdk/experiments']);
  * program and therefore never reports a diagnostic for them. Verified the only way worth
  * trusting: delete an arm from the union and confirm the suite goes red.
  */
-const TYPECHECK = new Set(['libs/dotcms-models']);
+const TYPECHECK = new Set(['libs/dotcms-models', 'libs/data-access']);
 
 /** Jest environment -> Vitest. Absent means the project inherited the preset's jsdom. */
 function environmentFor(jestEnv) {

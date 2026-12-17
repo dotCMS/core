@@ -15,6 +15,8 @@ import {
 } from '@dotcms/dotcms-models';
 import { getFileMetadata, getFileVersion } from '@dotcms/utils';
 
+import { DotBulkUploadJobParameters, toBulkUploadActiveRun } from './dot-upload-file.job-mappers';
+
 import { DotJobQueueService } from '../dot-job-queue/dot-job-queue.service';
 import { DotUploadService } from '../dot-upload/dot-upload.service';
 import {
@@ -186,14 +188,9 @@ export class DotUploadFileService {
      */
     readActiveUploads(): Observable<DotBulkUploadActiveRun[]> {
         return this.#jobQueueService.readActiveJobs<
-            { userId?: string; baseType?: string; stagedFiles?: unknown[] },
+            DotBulkUploadJobParameters,
             DotBulkUploadActiveRun
-        >('assetBulkUpload', (job) => ({
-            id: job.id,
-            userId: job.parameters?.userId,
-            fileCount: job.parameters?.stagedFiles?.length ?? 0,
-            baseType: job.parameters?.baseType
-        }));
+        >('assetBulkUpload', toBulkUploadActiveRun);
     }
 
     /**

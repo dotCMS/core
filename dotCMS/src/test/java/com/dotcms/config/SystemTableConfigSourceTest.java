@@ -16,7 +16,8 @@ class SystemTableConfigSourceTest {
     static final List<String> PROVISIONING_KEYS = List.of(
             "REMOTE_CALL_SUBNET_BLACKLIST", "REMOTE_CALL_SUBNET_ALLOWLIST", "ALLOW_ACCESS_TO_PRIVATE_SUBNETS",
             "REMOTE_CALL_ALLOW_REDIRECTS", "REMOTE_CALL_ALLOW_IPV6", "TEMP_RESOURCE_BY_URL_ADMIN_ONLY",
-            "TEMP_RESOURCE_BY_URL_ALLOWED_EXTENSIONS");
+            "TEMP_RESOURCE_BY_URL_ALLOWED_EXTENSIONS", "ANALYTICS_TOKEN_REQUEST_KEY",
+            "ANALYTICS_TOKEN_REQUEST_ALLOW_HTTP");
 
     /**
      * The provisioning key set holds exactly the expected keys.

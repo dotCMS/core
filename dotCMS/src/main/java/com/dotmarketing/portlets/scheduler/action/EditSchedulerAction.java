@@ -42,7 +42,7 @@ public class EditSchedulerAction extends DotPortletAction {
 		throws Exception {
 	
 		String cmd = req.getParameter(Constants.CMD);
-        Logger.debug(this, "Inside EditSchedulerAction cmd=" + cmd);
+        Logger.debug(this, () -> "Inside EditSchedulerAction cmd=" + cmd);
 
 		//get the user
 		User user = _getUser(req);

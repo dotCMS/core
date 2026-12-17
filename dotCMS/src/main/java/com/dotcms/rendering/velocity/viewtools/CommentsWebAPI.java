@@ -119,7 +119,7 @@ public class CommentsWebAPI implements ViewTool {
 			try{
 				contentlet = conAPI.find(inode, APILocator.getUserAPI().getSystemUser(), true);
 			}catch(DotDataException e){
-				Logger.debug(this, "Unable to look up contentlet with inode " + inode, e);
+				Logger.debug(this, e, () -> "Unable to look up contentlet with inode " + inode);
 			}
 			validateComments(contentlet);
 			if(!InodeUtils.isSet(contentlet.getInode())){
@@ -430,7 +430,7 @@ public class CommentsWebAPI implements ViewTool {
 		try{
 			contentlet = conAPI.find(contentletInode, APILocator.getUserAPI().getSystemUser(), true);
 		}catch(DotDataException e){
-			Logger.debug(this, "validateComments for no inode : " + contentletInode);
+			Logger.debug(this, () -> "validateComments for no inode : " + contentletInode);
 		}
 		validateComments(contentlet);
 	}

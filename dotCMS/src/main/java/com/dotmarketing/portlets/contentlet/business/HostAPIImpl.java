@@ -53,6 +53,7 @@ import java.util.stream.Collectors;
 
 import static com.dotcms.util.DotPreconditions.checkNotEmpty;
 import static com.dotcms.util.DotPreconditions.checkNotNull;
+import static com.dotmarketing.util.Constants.DONT_RESPECT_FRONT_END_ROLES;
 
 /**
  * This API allows developers to access information related to Sites objects in your dotCMS content repository.
@@ -95,6 +96,36 @@ public class HostAPIImpl implements HostAPI, Flushable<Host> {
             this.hostFactory = FactoryLocator.getHostFactory();
         }
         return this.hostFactory;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @CloseDBIfOpened
+    public Optional<Host> resolveExistingSite(final String hostname, final User user,
+                                              final SiteFallback fallback)
+            throws DotDataException, DotSecurityException {
+        // The legacy findByName can return the default on errors, even before alias resolution.
+        Host site = getHostFactory().bySiteName(hostname, DONT_RESPECT_FRONT_END_ROLES);
+        // The name lookup also accepts site identifiers. An Origin is never a site ID.
+        if (site == null || !hostname.equalsIgnoreCase(site.getHostname())) {
+            site = getHostFactory().byAlias(hostname, DONT_RESPECT_FRONT_END_ROLES);
+        }
+
+        if (site == null && fallback == SiteFallback.DEFAULT_SITE) {
+            site = hostCache.getDefaultHost(DONT_RESPECT_FRONT_END_ROLES);
+            if (site == null) {
+                // Warm the site cache without using the default lookup's legacy recovery path.
+                site = findAllFromCache(user, DONT_RESPECT_FRONT_END_ROLES).stream()
+                        .filter(Host::isDefault)
+                        .findFirst().orElse(null);
+            }
+        }
+
+        if (site == null) {
+            return Optional.empty();
+        }
+        checkSitePermission(user, DONT_RESPECT_FRONT_END_ROLES, site);
+        return Optional.of(site);
     }
 
     @Override
@@ -647,7 +678,7 @@ public class HostAPIImpl implements HostAPI, Flushable<Host> {
         } catch (final DotSecurityException e) {
             final String errorMsg = String.format("An error occurred when User '%s' tried to delete Site '%s': %s",
                     deletingUser.getUserId(), site, e.getMessage());
-            Logger.error(this, errorMsg, e);
+            Logger.warnAndDebug(this.getClass(), errorMsg, e);
             throw new DotRuntimeException(errorMsg, e);
         }
 

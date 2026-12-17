@@ -197,8 +197,8 @@ public class EmbeddingsResource {
         try {
             context = AiHostResolver.resolve(request, siteOverride(request, siteId), user);
         } catch (final DotSecurityException e) {
-            Logger.error(this, "Caller cannot read the requested site '"
-                    + AiHostResolver.sanitize(siteId) + "'", e);
+            Logger.debug(this, e, () -> "Caller cannot read the requested site '"
+                    + AiHostResolver.sanitize(siteId) + "'");
             return errorResponse(new InferenceError(
                     "invalid_request_error", "Access denied to the requested site", "siteId", 403));
         } catch (final IllegalArgumentException e) {

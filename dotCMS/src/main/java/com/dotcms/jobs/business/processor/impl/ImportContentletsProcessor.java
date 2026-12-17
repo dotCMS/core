@@ -422,9 +422,9 @@ public class ImportContentletsProcessor implements JobProcessor, Validator, Canc
         // Read headers and process language columns for multilingual imports
         final CsvHeaderInfo headerInfo = readHeaders(job, language == null, csvReader);
 
-        Logger.info(this, String.format("-------- Starting Content Import %s -------- ",
+        Logger.debug(this, () -> String.format("-------- Starting Content Import %s -------- ",
                 preview ? "Preview" : "Process"));
-        Logger.info(this, String.format("-> Content Type: %s", contentType.variable()));
+        Logger.debug(this, () -> String.format("-> Content Type: %s", contentType.variable()));
         final ImmutableImportFileParams importFileParams = ImmutableImportFileParams.builder()
                 .preview(preview)
                 .importId(importId)
@@ -630,8 +630,8 @@ public class ImportContentletsProcessor implements JobProcessor, Validator, Canc
         try {
             totalCount = FileUtil.countFileLines(dotTempFile);
             if (totalCount == 0) {
-                Logger.info(this.getClass(),
-                        "No lines in CSV import file: " + dotTempFile.getName());
+                Logger.debug(this.getClass(),
+                        () -> "No lines in CSV import file: " + dotTempFile.getName());
             }
         } catch (Exception e) {
 

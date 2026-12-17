@@ -89,7 +89,7 @@ public class SystemHealthCheck extends HealthCheckBase {
             return true;
             
         } catch (Exception e) {
-            Logger.debug(this, "System health check failed: " + e.getMessage());
+            Logger.debug(this, () -> "System health check failed: " + e.getMessage());
             return false;
         }
     }
@@ -115,7 +115,7 @@ public class SystemHealthCheck extends HealthCheckBase {
             return cachedDiskInfo;
             
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get disk space info: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to get disk space info: " + e.getMessage());
             return null;
         }
     }
@@ -176,7 +176,7 @@ public class SystemHealthCheck extends HealthCheckBase {
                 long freeSpaceMB = root.getFreeSpace() / (1024 * 1024);
                 data.put("freeDiskMB", freeSpaceMB);
             } catch (Exception e) {
-                Logger.debug(this, "Failed to get disk space for structured data: " + e.getMessage());
+                Logger.debug(this, () -> "Failed to get disk space for structured data: " + e.getMessage());
             }
         }
         

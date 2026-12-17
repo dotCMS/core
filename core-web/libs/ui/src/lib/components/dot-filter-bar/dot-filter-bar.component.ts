@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, input } from '@angular/core';
 
 import { ButtonModule } from 'primeng/button';
 
@@ -47,6 +47,17 @@ export class DotFilterBarComponent {
      * and wrapping that in a local computed would add a layer that only forwards.
      */
     protected readonly filters = inject(DOT_FILTER_FACADE);
+
+    /**
+     * Message key for the button that returns the filters to their defaults.
+     *
+     * Defaults to Content Drive's "Clear all". A surface whose reset does more than clear passes
+     * its own wording: the Add Relationships dialog goes back to the locale and site it opened
+     * with, so it says "Reset".
+     */
+    readonly $clearAllLabel = input<string>('content-drive.filters.clear-all', {
+        alias: 'clearAllLabel'
+    });
 
     protected onClearAll(): void {
         this.filters.clearFilters();

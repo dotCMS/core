@@ -64,7 +64,7 @@ public class AccessTokenRenewRunnable implements Runnable {
         final TokenStatus tokenStatus = appWithStatus.getTokenStatus();
         Logger.debug(
             this,
-            String.format(
+            () -> String.format(
                 "Starting access token renew thread for clientId %s and tokenStatus %s",
                 clientId,
                 tokenStatus));
@@ -100,7 +100,7 @@ public class AccessTokenRenewRunnable implements Runnable {
                 Optional.ofNullable(found)
                     .ifPresentOrElse(
                         token -> {
-                                Logger.debug(this, String.format("Restoring ACCESS_TOKEN for clientId %s", clientId));
+                                Logger.debug(this, () -> String.format("Restoring ACCESS_TOKEN for clientId %s", clientId));
                                 AccessTokens.get().putAccessToken(token);
                             },
                         () -> AccessTokens.get().removeAccessToken(blocked));

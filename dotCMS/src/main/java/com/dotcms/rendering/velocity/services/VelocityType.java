@@ -23,6 +23,28 @@ public enum VelocityType {
     }
 
 
+    /**
+     * Tells whether a resource of this type is Velocity that dotCMS builds from an object edited in dotCMS: a
+     * container, template, page, content item, field, content type or site. The other types are files read by path,
+     * such as a {@code .vtl} or {@code .vm} file. {@link DotResourceLoader} makes the same split.
+     *
+     * @return {@code true} for a resource built from a stored object
+     */
+    public boolean isBuiltFromStoredObject() {
+        switch (this) {
+            case CONTAINER:
+            case CONTENT:
+            case FIELD:
+            case HTMLPAGE:
+            case TEMPLATE:
+            case CONTENT_TYPE:
+            case SITE:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     public static VelocityType resolveVelocityType(final String path) {
 ;        final String extension = UtilMethods.getFileExtension(path);
 

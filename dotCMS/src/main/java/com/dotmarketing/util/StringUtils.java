@@ -333,15 +333,22 @@ public class StringUtils {
         return builder;
     } // builder.
 
+    /**
+     * Lowercases space-delimited tokens that do not match the regex, preserving spaces.
+     */
     public static String lowercaseStringExceptMatchingTokens(final String query,
             final String regex) {
+        if (query.isEmpty()) {
+            return query;
+        }
 
         final StringTokenizer tokenizer = new StringTokenizer(query, " ", true);
         final StringBuilder loweredString = new StringBuilder();
+        final Matcher matcher = Pattern.compile(regex).matcher("");
 
-        while(tokenizer.hasMoreElements()) {
+        while (tokenizer.hasMoreElements()) {
             String token = tokenizer.nextToken();
-            if(!token.matches(regex)) {
+            if (!matcher.reset(token).matches()) {
                 token = token.toLowerCase();
             }
             loweredString.append(token);
@@ -349,8 +356,131 @@ public class StringUtils {
 
         return loweredString.toString();
     }
-    
-    
+
+    /**
+     * The value of a {@code "format"} member in a JSON search query, e.g. the {@code yyyy-MM} in
+     * {@code "date_histogram": {"field": "moddate", "format": "yyyy-MM"}}. Group 1 is the value,
+     * escaped characters included. The member name is matched in any case, because the query is
+     * lowercased around it anyway.
+     */
+    private static final Pattern JSON_FORMAT_VALUE = Pattern.compile(
+            "\"(?i:format)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+
+    /**
+     * Member names that mark an object as the place where {@code "format"} is a date or number
+     * pattern: an aggregation or {@code docvalue_fields} entry names its {@code field}, and a
+     * {@code range} query carries its bounds. Next to none of them, {@code "format"} is a field
+     * name, as in {@code {"term": {"format": "PDF"}}}, and its value is lowercased like any other.
+     */
+    private static final java.util.Set<String> FORMAT_OPTION_SIBLINGS =
+            java.util.Set.of("field", "gte", "gt", "lte", "lt", "from", "to");
+
+    /**
+     * Lowercases a JSON search query the way {@link #lowercaseStringExceptMatchingTokens(String, String)}
+     * does, except the values of its {@code "format"} options, which are kept as written.
+     *
+     * <p>dotCMS lowercases search queries so mixed-case field names and values match the lowercased
+     * index. A {@code format} option is a date or number pattern, where case is meaning: {@code MM} is
+     * the month and {@code mm} the minute, {@code HH} a 24-hour and {@code hh} a 12-hour clock. A
+     * lowercased {@code "format": "yyyy-MM"} prints {@code 2024-00} instead of {@code 2024-01} in a
+     * {@code date_histogram}, and parses the dates of a {@code range} query wrongly.</p>
+     *
+     * <p>A {@code "format"} value is kept only where it is such an option: in an object that also has
+     * one of {@link #FORMAT_OPTION_SIBLINGS}. A field that happens to be named {@code format}, as in
+     * {@code {"term": {"format": "PDF"}}}, is lowercased as before, and so is every other part of the
+     * query. A query that is not valid JSON is lowercased as before, whole.</p>
+     *
+     * @param query the JSON search query
+     * @param regex the tokens to leave as written, as for {@link #lowercaseStringExceptMatchingTokens}
+     * @return the lowercased query, with its {@code format} options unchanged
+     */
+    public static String lowercaseJsonQueryExceptFormats(final String query, final String regex) {
+        if (query == null || query.isEmpty()) {
+            return query;
+        }
+        final java.util.Set<Integer> keptValueOffsets = formatOptionValueOffsets(query);
+        if (keptValueOffsets.isEmpty()) {
+            return lowercaseStringExceptMatchingTokens(query, regex);
+        }
+        final Matcher matcher = JSON_FORMAT_VALUE.matcher(query);
+        final StringBuilder result = new StringBuilder(query.length());
+        int lowercasedUpTo = 0;
+        while (matcher.find()) {
+            // group 1 starts right after the value's opening quote
+            if (!keptValueOffsets.contains(matcher.start(1) - 1)) {
+                continue;
+            }
+            result.append(lowercaseStringExceptMatchingTokens(
+                    query.substring(lowercasedUpTo, matcher.start(1)), regex));
+            result.append(matcher.group(1));
+            lowercasedUpTo = matcher.end(1);
+        }
+        result.append(lowercaseStringExceptMatchingTokens(query.substring(lowercasedUpTo), regex));
+        return result.toString();
+    }
+
+    /**
+     * Finds the {@code "format"} values of {@code query} that are date or number options, as the
+     * character offsets of their opening quotes: string values of a {@code "format"} member (name in
+     * any case) whose object also has one of {@link #FORMAT_OPTION_SIBLINGS}, before or after it.
+     *
+     * @param query the JSON search query
+     * @return the offsets of the values to keep; empty when there is none or the query is not valid JSON
+     */
+    private static java.util.Set<Integer> formatOptionValueOffsets(final String query) {
+        final java.util.Set<Integer> kept = new java.util.HashSet<>();
+        final java.util.Deque<FormatScope> scopes = new java.util.ArrayDeque<>();
+        try (com.fasterxml.jackson.core.JsonParser parser =
+                     new com.fasterxml.jackson.core.JsonFactory().createParser(query)) {
+            String member = null;
+            com.fasterxml.jackson.core.JsonToken token;
+            while ((token = parser.nextToken()) != null) {
+                switch (token) {
+                    case START_OBJECT:
+                    case START_ARRAY:
+                        scopes.push(new FormatScope());
+                        break;
+                    case END_OBJECT:
+                        final FormatScope closed = scopes.pop();
+                        if (closed.hasOptionSibling) {
+                            kept.addAll(closed.formatValueOffsets);
+                        }
+                        break;
+                    case END_ARRAY:
+                        scopes.pop();
+                        break;
+                    case FIELD_NAME:
+                        member = parser.currentName();
+                        if (FORMAT_OPTION_SIBLINGS.contains(member.toLowerCase())) {
+                            scopes.peek().hasOptionSibling = true;
+                        }
+                        break;
+                    case VALUE_STRING:
+                        if (member != null && "format".equalsIgnoreCase(member) && !scopes.isEmpty()) {
+                            scopes.peek().formatValueOffsets.add(
+                                    (int) parser.currentTokenLocation().getCharOffset());
+                        }
+                        break;
+                    default:
+                        break;
+                }
+                if (token != com.fasterxml.jackson.core.JsonToken.FIELD_NAME) {
+                    member = null;
+                }
+            }
+        } catch (final java.io.IOException | RuntimeException e) {
+            Logger.debug(StringUtils.class, () -> "Query is not valid JSON, lowercased whole: " + e.getMessage());
+            return java.util.Set.of();
+        }
+        return kept;
+    }
+
+    /** The members seen so far in one JSON object or array, for {@link #formatOptionValueOffsets}. */
+    private static final class FormatScope {
+        private boolean hasOptionSibling;
+        private final List<Integer> formatValueOffsets = new ArrayList<>();
+    }
+
     /**
      * this is just a reference to the FileUtil methos, 
      * added for findability

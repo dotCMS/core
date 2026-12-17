@@ -72,7 +72,7 @@ public class UserHelper {
                         "User '" + user.getEmailAddress() + "' already has the role '" + role + "'. Skipping assignment...");
             }
         } else {
-            Logger.debug(this, "Role named '" + roleKey + "' does NOT exists in dotCMS. Ignoring it...");
+            Logger.debug(this, () -> "Role named '" + roleKey + "' does NOT exists in dotCMS. Ignoring it...");
         }
     }
 

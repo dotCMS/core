@@ -13,6 +13,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotcms.auth.providers.jwt.JsonWebTokenUtils;
 import com.dotcms.auth.providers.jwt.factories.JsonWebTokenFactory;
 import com.dotcms.datagen.UserDataGen;
@@ -590,7 +591,10 @@ public class LoginTokenInvalidationTest {
      * A session is registered with the session monitor as soon as the login stores the user id in
      * it, before the browser makes another request, so the session tools list it and can end it
      * right away. The servlet container hands the session's attribute events to the listener
-     * registered in web.xml; the session used here hands them over itself.
+     * registered in web.xml; the session used here hands them over itself. The container also
+     * puts the login request on the request thread-local, which the session monitor reads the
+     * remote address from, so this test does the same instead of reading whatever request an
+     * earlier test left there.
      */
     @Test
     public void test_doActionLogin_registersTheSessionWithTheSessionMonitor() throws Exception {
@@ -604,8 +608,14 @@ public class LoginTokenInvalidationTest {
         sessionRequest.setSession(new ListenedSession());
         final HttpServletRequest request = new MockAttributeRequest(sessionRequest).request();
 
-        assertTrue(APILocator.getLoginServiceAPI().doActionLogin(loginName(user), NEW_PASSWORD, false,
-                request, mock(HttpServletResponse.class)));
+        final HttpServletRequest previous = HttpServletRequestThreadLocal.INSTANCE.getRequest();
+        HttpServletRequestThreadLocal.INSTANCE.setRequest(request);
+        try {
+            assertTrue(APILocator.getLoginServiceAPI().doActionLogin(loginName(user), NEW_PASSWORD, false,
+                    request, mock(HttpServletResponse.class)));
+        } finally {
+            HttpServletRequestThreadLocal.INSTANCE.setRequest(previous);
+        }
 
         final HttpSession session = request.getSession(false);
         assertNotNull(session);
