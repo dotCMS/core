@@ -43,6 +43,7 @@
                 (onChange)="pickProtocol($event.value)"
                 ariaLabelledBy="pe-endpoint-form-type-label"
                 styleClass="w-full"
+                [disabled]="$state.requestingToken()"
                 data-testid="pe-endpoint-form-type" />
         </div>
     </div>
@@ -64,6 +65,7 @@
                     [placeholder]="'publishing-environments.endpoint-form.address.placeholder' | dm"
                     [value]="$state.address()"
                     (input)="patch({ address: inputValue($event) })"
+                    [disabled]="$state.requestingToken()"
                     data-testid="pe-endpoint-form-address" />
                 @if ($state.missing().includes(Field.ADDRESS)) {
                     <p-message
@@ -90,6 +92,7 @@
                     aria-required="true"
                     [value]="$state.port()"
                     (input)="patch({ port: inputValue($event) })"
+                    [disabled]="$state.requestingToken()"
                     data-testid="pe-endpoint-form-port" />
                 @if ($state.missing().includes(Field.PORT)) {
                     <p-message
@@ -168,6 +171,7 @@
                         autocomplete="username"
                         [value]="$state.login()"
                         (input)="patch({ login: inputValue($event) })"
+                        [disabled]="$state.requestingToken()"
                         data-testid="pe-get-token-login" />
                 </div>
                 <div class="field">
@@ -182,6 +186,7 @@
                         autocomplete="off"
                         [value]="$state.password()"
                         (input)="patch({ password: inputValue($event) })"
+                        [disabled]="$state.requestingToken()"
                         data-testid="pe-get-token-password" />
                 </div>
                 <div class="field">
@@ -196,6 +201,7 @@
                         name="expirationDays"
                         [value]="$state.expirationDays()"
                         (input)="setExpirationDays(+inputValue($event))"
+                        [disabled]="$state.requestingToken()"
                         data-testid="pe-get-token-days" />
                 </div>
                 @if ($state.getTokenError(); as error) {

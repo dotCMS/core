@@ -4,7 +4,7 @@ import {
     mockProvider,
     Spectator
 } from '@openng/spectator/vitest';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
@@ -413,6 +413,74 @@ describe('DotEndpointFormComponent', () => {
             expect(spectator.query(byTestId('pe-get-token-error'))).toContainText('Invalid login');
             expect(input('pe-get-token-password').value).toBe('');
             expect(input('pe-endpoint-form-token').value).toBe('typed-before');
+        });
+
+        it('keeps the password and locks what the request uses while it runs, then clears the password (FR-021)', () => {
+            const answer = new Subject<string>();
+            requestRemoteToken.mockReturnValue(answer.asObservable());
+            create({});
+            openGetToken();
+            type('pe-get-token-login', 'admin@dotcms.com');
+            type('pe-get-token-password', 'wrong');
+
+            click('pe-get-token-request');
+            spectator.detectChanges();
+
+            // Still there while the request runs, so a failure need not mean typing it again…
+            expect(input('pe-get-token-password').value).toBe('wrong');
+            // …and nothing the request already read can be changed and silently ignored.
+            for (const field of [
+                'pe-get-token-login',
+                'pe-get-token-password',
+                'pe-get-token-days',
+                'pe-endpoint-form-address',
+                'pe-endpoint-form-port'
+            ]) {
+                expect(input(field).disabled).toBe(true);
+            }
+
+            answer.error(
+                new HttpErrorResponse({ status: 401, error: { message: 'Invalid login' } })
+            );
+            spectator.detectChanges();
+
+            expect(input('pe-get-token-password').value).toBe('');
+            expect(input('pe-get-token-login').disabled).toBe(false);
+            expect(input('pe-endpoint-form-address').disabled).toBe(false);
+        });
+
+        it('stops the request on Cancel, so a late answer fills nothing', () => {
+            const answer = new Subject<string>();
+            requestRemoteToken.mockReturnValue(answer.asObservable());
+            create({});
+            openGetToken();
+            type('pe-get-token-login', 'admin@dotcms.com');
+            type('pe-get-token-password', 'admin');
+            click('pe-get-token-request');
+
+            click('pe-get-token-cancel');
+            spectator.detectChanges();
+
+            expect(answer.observed).toBe(false);
+            answer.next('late-token');
+            spectator.detectChanges();
+            expect(input('pe-endpoint-form-token').value).toBe('');
+            expect(spectator.query(byTestId('pe-get-token-form'))).toBeFalsy();
+            expect(input('pe-endpoint-form-address').disabled).toBe(false);
+        });
+
+        it('stops the request when Get Token is closed as a layer (Escape)', () => {
+            const answer = new Subject<string>();
+            requestRemoteToken.mockReturnValue(answer.asObservable());
+            create({});
+            openGetToken();
+            type('pe-get-token-login', 'admin@dotcms.com');
+            type('pe-get-token-password', 'admin');
+            click('pe-get-token-request');
+
+            spectator.component.closeInnerLayer();
+
+            expect(answer.observed).toBe(false);
         });
 
         it('is available while editing a saved endpoint', () => {

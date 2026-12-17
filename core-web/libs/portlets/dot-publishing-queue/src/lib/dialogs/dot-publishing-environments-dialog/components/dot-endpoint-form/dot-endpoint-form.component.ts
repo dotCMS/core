@@ -1,6 +1,16 @@
 import { patchState, signalState } from '@ngrx/signals';
+import { Subscription } from 'rxjs';
 
-import { Component, ElementRef, OnInit, computed, inject, input, output } from '@angular/core';
+import {
+    Component,
+    DestroyRef,
+    ElementRef,
+    OnInit,
+    computed,
+    inject,
+    input,
+    output
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { ButtonModule } from 'primeng/button';
@@ -70,6 +80,13 @@ const STATIC_ADDRESS = 'static.dotcms.com';
 })
 export class DotEndpointFormComponent implements OnInit {
     readonly #service = inject(DotPublishingEnvironmentsService);
+    /** The Get Token request in flight, stopped when the Get Token form closes. */
+    #tokenRequest: Subscription | null = null;
+
+    constructor() {
+        // A form closed with its dialog leaves no request behind.
+        inject(DestroyRef).onDestroy(() => this.#tokenRequest?.unsubscribe());
+    }
     readonly #messages = inject(DotMessageService);
     readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
 
@@ -237,9 +254,14 @@ export class DotEndpointFormComponent implements OnInit {
         patchState(this.$state, { getTokenError: null, getTokenOpen: true });
     }
 
-    /** Closes the Get Token form, forgetting the password. */
+    /**
+     * Closes the Get Token form, forgetting the password and stopping a request still running, so
+     * a late answer fills nothing in a form the user has left.
+     */
     closeGetToken(): void {
-        patchState(this.$state, { password: '', getTokenOpen: false });
+        this.#tokenRequest?.unsubscribe();
+        this.#tokenRequest = null;
+        patchState(this.$state, { password: '', getTokenOpen: false, requestingToken: false });
     }
 
     /**
@@ -264,7 +286,9 @@ export class DotEndpointFormComponent implements OnInit {
 
     /**
      * Requests a token from the receiving server for the address and port in the form. On success
-     * it fills the token field; either way the password is cleared at once (FR-021).
+     * it fills the token field. The password stays while the request runs, so a failure does not
+     * mean typing it again, and is cleared once the request finishes, whatever the outcome
+     * (FR-021). The template locks the fields the request already read until then.
      */
     requestToken(): void {
         const { protocol, address, port, login, password, expirationDays } = this.$state();
@@ -279,21 +303,24 @@ export class DotEndpointFormComponent implements OnInit {
             password,
             expirationDays
         };
-        patchState(this.$state, { password: '', getTokenError: null, requestingToken: true });
+        patchState(this.$state, { getTokenError: null, requestingToken: true });
 
-        this.#service
+        this.#tokenRequest?.unsubscribe();
+        this.#tokenRequest = this.#service
             .requestRemoteToken(request)
             .pipe(take(1))
             .subscribe({
                 next: (token) =>
                     patchState(this.$state, {
                         requestingToken: false,
+                        password: '',
                         token,
                         getTokenOpen: false
                     }),
                 error: (error: unknown) =>
                     patchState(this.$state, {
                         requestingToken: false,
+                        password: '',
                         getTokenError: serverMessage(error)
                     })
             });
