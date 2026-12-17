@@ -4,6 +4,7 @@ import { forkJoin, Observable, of, SubscriptionLike } from 'rxjs';
 import { Location, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
 import {
+    afterNextRender,
     ChangeDetectionStrategy,
     Component,
     computed,
@@ -11,6 +12,7 @@ import {
     effect,
     ElementRef,
     inject,
+    Injector,
     OnDestroy,
     signal,
     untracked,
@@ -811,7 +813,12 @@ export class DotContentDriveShellComponent implements OnDestroy {
         this.#syncDialog(this.#store.dialog);
         this.#onSiteSwitch(this.#store.siteSwitchCount);
         this.#reportMissingFolder(this.#store.missingFolder);
-        this.#reportSavedStateNotices(this.#store.savedStateNotices);
+        // After the first render: the toast starts listening in its own init, which runs after
+        // the shell's first effects, so a notice found while opening would be lost (#38092).
+        const injector = inject(Injector);
+        afterNextRender(() =>
+            this.#reportSavedStateNotices(this.#store.savedStateNotices, { injector })
+        );
         // Each of these reacts to its one signal only; whatever else it reads is a snapshot.
         this.#reportActionExecutionResult(this.#store.actionExecutionResult);
         this.#reportFolderDeleteRefusal(this.#store.folderDeleteRefusal);

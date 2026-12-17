@@ -6,7 +6,7 @@ import {
     SpyObject
 } from '@openng/spectator/vitest';
 import { MockComponent } from 'ng-mocks';
-import { NEVER, of, Subject, throwError } from 'rxjs';
+import { NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { Mock, Mocked, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Location } from '@angular/common';
@@ -1486,9 +1486,36 @@ describe('DotContentDriveShellComponent', () => {
             ]
         };
 
+        /**
+         * Change detection and the render tick after it, as the application runs them: the shell
+         * reports notices only once it has rendered.
+         */
+        const render = () => {
+            spectator.detectChanges();
+            spectator.flushEffects();
+        };
+
+        it('should send the notices found on opening only once the toast listens', () => {
+            // The toast subscribes in its own init, after the shell's first effects run; a
+            // message sent before that is lost.
+            let toastListening = false;
+            messageService.messageObserver = new Observable(() => {
+                toastListening = true;
+            });
+            const listeningAtSend: boolean[] = [];
+            messageService.add.mockImplementation(() => {
+                listeningAtSend.push(toastListening);
+            });
+
+            savedStateNoticesSignal.set([UNREADABLE]);
+            render();
+
+            expect(listeningAtSend).toEqual([true]);
+        });
+
         it('should warn that the last view could not be restored', () => {
             savedStateNoticesSignal.set([UNREADABLE]);
-            spectator.detectChanges();
+            render();
 
             expect(messageService.add).toHaveBeenCalledWith(
                 expect.objectContaining({
@@ -1500,7 +1527,7 @@ describe('DotContentDriveShellComponent', () => {
 
         it('should warn which values were removed, each as the user knows it', () => {
             savedStateNoticesSignal.set([DROPPED]);
-            spectator.detectChanges();
+            render();
 
             expect(spectator.inject(DotMessageService).get).toHaveBeenCalledWith(
                 'content-drive.saved-state.dropped',
@@ -1516,10 +1543,10 @@ describe('DotContentDriveShellComponent', () => {
 
         it('should show each notice once', () => {
             savedStateNoticesSignal.set([UNREADABLE]);
-            spectator.detectChanges();
+            render();
 
             savedStateNoticesSignal.set([UNREADABLE, DROPPED]);
-            spectator.detectChanges();
+            render();
 
             expect(messageService.add).toHaveBeenCalledTimes(2);
         });
