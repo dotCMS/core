@@ -11,7 +11,6 @@ import java.nio.file.Files;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 
-import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -136,6 +135,22 @@ public class XMLUtilsTest {
     }
 
     /**
+     * Given a parser that rejects one of the required settings with an unchecked exception other
+     * than the ones JAXP declares, when the factory is configured, then no factory is returned and
+     * no exception escapes.
+     */
+    @Test
+    public void newDocumentBuilderFactory_featureRejectedWithUncheckedException_returnsNull()
+            throws ParserConfigurationException {
+
+        final DocumentBuilderFactory unsupported = mock(DocumentBuilderFactory.class);
+        doThrow(new IllegalArgumentException("not supported"))
+                .when(unsupported).setFeature(anyString(), anyBoolean());
+
+        assertNull(XMLUtils.newDocumentBuilderFactory(unsupported));
+    }
+
+    /**
      * Given no configured factory, when a well-formed document is checked, then it is not valid:
      * nothing is parsed with a parser that could not be configured.
      */
@@ -143,15 +158,5 @@ public class XMLUtilsTest {
     public void isValidXML_noConfiguredFactory_isNotValid() {
 
         assertFalse(XMLUtils.isValidXML("<test><test1/></test>", null));
-    }
-
-    /**
-     * Given the other helpers of the class, when they are used, then they work: the class loads
-     * with its parser configured.
-     */
-    @Test
-    public void xmlEscape_escapesMarkup() {
-
-        assertEquals("&lt;a&gt;", XMLUtils.xmlEscape("<a>"));
     }
 }

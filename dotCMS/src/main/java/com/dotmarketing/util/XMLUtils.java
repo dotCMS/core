@@ -8,6 +8,7 @@ import org.xml.sax.InputSource;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.FactoryConfigurationError;
 import javax.xml.parsers.ParserConfigurationException;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
@@ -21,14 +22,33 @@ import java.util.regex.Pattern;
 
 public class XMLUtils {
 
-    private static final DocumentBuilderFactory factory  = newDocumentBuilderFactory(DocumentBuilderFactory.newInstance());
+    private static final DocumentBuilderFactory factory  = newDocumentBuilderFactory();
+
+    /**
+     * Creates the parser factory this class checks documents with. When no parser can be created,
+     * the problem is logged and {@code null} is returned, so the rest of this class keeps working
+     * and {@link #isValidXML(String)} reports every document as not valid.
+     *
+     * @return the configured factory, or {@code null} when none could be created or configured
+     */
+    private static DocumentBuilderFactory newDocumentBuilderFactory() {
+
+        try {
+            return newDocumentBuilderFactory(DocumentBuilderFactory.newInstance());
+        } catch (final FactoryConfigurationError e) {
+            Logger.error(XMLUtils.class, "Unable to create the XML parser, XML documents will not be"
+                    + " reported as valid: " + e.getMessage(), e);
+            return null;
+        }
+    }
 
     /**
      * Configures the factory used to check XML documents. Documents are read on their own: a
      * document type declaration is not accepted, and nothing outside the document is loaded (no
      * external entities, external DTDs or XInclude). When the parser in use does not support one of
-     * these settings, the problem is logged and {@code null} is returned, so the rest of this class
-     * keeps working and {@link #isValidXML(String)} reports every document as not valid.
+     * these settings, whatever it throws (a parser built for an older JAXP included), the problem is
+     * logged and {@code null} is returned, so the rest of this class keeps working and
+     * {@link #isValidXML(String)} reports every document as not valid.
      *
      * @param documentBuilderFactory the factory to configure
      * @return the configured factory, or {@code null} when it could not be configured
@@ -45,7 +65,7 @@ public class XMLUtils {
             documentBuilderFactory.setXIncludeAware(false);
             documentBuilderFactory.setExpandEntityReferences(false);
             return documentBuilderFactory;
-        } catch (final ParserConfigurationException | UnsupportedOperationException e) {
+        } catch (final ParserConfigurationException | RuntimeException | LinkageError e) {
             Logger.error(XMLUtils.class, "Unable to configure the XML parser, XML documents will not be"
                     + " reported as valid: " + e.getMessage(), e);
             return null;
