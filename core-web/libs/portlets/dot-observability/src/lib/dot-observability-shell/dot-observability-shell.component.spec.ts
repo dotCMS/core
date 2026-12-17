@@ -430,6 +430,18 @@ describe('DotObservabilityShellComponent', () => {
 
                 await vi.waitFor(() => expect(document.activeElement).toBe(opener));
             });
+
+            it('should give focus back to the opener when the dialog is closed from code', async () => {
+                const reject = spectator.query('.p-confirmdialog-reject-button', {
+                    root: true
+                }) as HTMLElement;
+                (reject.querySelector('button') ?? reject).focus();
+
+                spectator.inject(ConfirmationService, true).close();
+                spectator.detectChanges();
+
+                await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+            });
         });
     });
 
