@@ -26,6 +26,7 @@ import com.dotcms.util.CollectionsUtils;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Permission;
+import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.*;
 import com.dotmarketing.exception.AlreadyExistException;
 import com.dotmarketing.exception.DotDataException;
@@ -606,6 +607,12 @@ public class PublisherTest extends IntegrationTestBase {
         final User limitedUser = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
         final Folder folderPage = PublisherTestUtil.createFolder("testPushPublishFolderWithNothingInside");
         APILocator.getUserAPI().save(limitedUser,APILocator.systemUser(),false);
+        // a folder is published with its Edit permission
+        APILocator.getPermissionAPI().save(new Permission(folderPage.getPermissionId(),
+                APILocator.getRoleAPI().getUserRole(limitedUser).getId(),
+                PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT
+                        | PermissionAPI.PERMISSION_PUBLISH, true),
+                folderPage, APILocator.systemUser(), false);
 
         final PPBean ppBean = createPushPublishEnv(limitedUser);
         final PublisherAPI publisherAPI = PublisherAPI.getInstance();
