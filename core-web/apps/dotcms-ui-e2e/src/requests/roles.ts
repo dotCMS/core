@@ -90,3 +90,19 @@ export async function grantRolePermissions(
     );
     expect(response.status(), await response.text()).toBe(200);
 }
+
+/**
+ * Takes layouts away from a role through the REST API.
+ *
+ *   DELETE /api/v1/roles/layouts   { roleId, layoutIds }
+ */
+export async function takeLayoutsFromRole(
+    request: APIRequestContext,
+    roleId: string,
+    layoutIds: string[]
+): Promise<void> {
+    await request.delete('/api/v1/roles/layouts', {
+        headers: headers(),
+        data: { roleId, layoutIds }
+    });
+}
