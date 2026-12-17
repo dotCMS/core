@@ -21,6 +21,7 @@ import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.portal.struts.DotCustomLoginPostAction;
+import com.dotmarketing.util.Config;
 import com.dotmarketing.util.UUIDGenerator;
 import com.liferay.portal.model.User;
 import com.liferay.portal.util.PortalUtil;
@@ -185,16 +186,30 @@ public class LoginFactoryTest extends IntegrationTestBase {
     /**
      * Given: an account that an administrator deactivated, with its own right password.
      * When:  it tries to sign in, with and without a session.
-     * Then:  both login methods refuse it, before the password is even compared.
+     * Then:  both refuse it by default. Opting in permits password login, not cookie login.
      */
     @Test
-    public void test_doLogin_deactivatedAccount_isRefused() throws Exception {
+    public void inactiveLoginRequiresOptIn() throws Exception {
         final User user = userWithStoredPassword(PasswordFactoryProxy.generateHash(PASSWORD));
+        APILocator.getRoleAPI().addRoleToUser(TestUserUtils.getFrontendRole(), user);
         deactivate(user);
 
-        assertFalse(LoginFactory.doLogin(user.getEmailAddress(), PASSWORD));
-        assertFalse(LoginFactory.doLogin(user.getEmailAddress(), PASSWORD, false, requestWithSession(),
-                mock(HttpServletResponse.class)));
+        final String key = "ALLOW_INACTIVE_ACCOUNTS_TO_LOGIN";
+        final boolean previous = Config.getBooleanProperty(key, false);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        try {
+            Config.setProperty(key, false);
+            assertFalse(LoginFactory.doLogin(user.getEmailAddress(), PASSWORD));
+            assertFalse(LoginFactory.doLogin(user.getEmailAddress(), PASSWORD, false, requestWithSession(), response));
+
+            Config.setProperty(key, true);
+            assertTrue(LoginFactory.doLogin(user.getEmailAddress(), PASSWORD, false, requestWithSession(), response));
+            assertFalse(LoginFactory.doLogin(user.getEmailAddress(), PASSWORD, false, requestWithSession(), response, true));
+            assertFalse(LoginFactory.doCookieLogin(PublicEncryptionFactory.encryptString(user.getUserId()),
+                    requestWithSession(), response));
+        } finally {
+            Config.setProperty(key, previous);
+        }
     }
 
     /**

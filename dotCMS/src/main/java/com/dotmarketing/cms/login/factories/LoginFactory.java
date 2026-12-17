@@ -9,6 +9,7 @@ import com.dotcms.enterprise.de.qaware.heimdall.PasswordException;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.DuplicateUserException;
 import com.dotmarketing.business.LoginAsSession;
+import com.dotmarketing.business.RoleAPI;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
@@ -182,8 +183,8 @@ public class LoginFactory {
             	throw new NoSuchUserException();
             }
 
-            if (user.isNew() ||
-            		(!Config.getBooleanProperty("ALLOW_INACTIVE_ACCOUNTS_TO_LOGIN", false) && !user.isActive())) {
+            if (user.isNew() || (!user.isActive() && (skipPasswordCheck
+                    || !Config.getBooleanProperty("ALLOW_INACTIVE_ACCOUNTS_TO_LOGIN", false)))) {
         		SecurityLogger.logInfo(LoginFactory.class,"An invalid attempt to login to an inactive account as " + userName + " from IP: " + request.getRemoteAddr());
 
             	return false;
@@ -202,6 +203,10 @@ public class LoginFactory {
             }
 
             if (match) {
+                if (!hasLoginRole(user)) {
+                    SecurityLogger.logInfo(LoginFactory.class, "Login rejected: no frontend or backend role.");
+                    return false;
+                }
 
             	user.setLastLoginDate(new java.util.Date());
 				user.setLastLoginIP(request.getRemoteAddr());
@@ -215,14 +220,6 @@ public class LoginFactory {
 
             // if passwords match
             if (match) {
-                //finally we need to verify if they user can be identified as a front-end or back-end user.
-				if (null != user) {
-					if (!user.isFrontendUser() && !user.isBackendUser()) {
-						SecurityLogger.logInfo(LoginFactory.class, String.format("User `%s` can not be identified neither as front-end nor back-end user ", user.getUserId()));
-						return false;
-					}
-				}
-
             	final HttpSession session = PreventSessionFixationUtil.getInstance().preventSessionFixation(request, true);
             	session.removeAttribute(com.dotmarketing.util.WebKeys.VISITOR);
                 // session stuff
@@ -247,6 +244,24 @@ public class LoginFactory {
         return false;
     }
 
+
+    /**
+     * Checks login roles after the account and admin-site checks. For an opted-in inactive
+     * account, check membership without granting active-user permissions.
+     *
+     * @param user the authenticated account
+     * @return whether the account has a frontend or backend role
+     * @throws DotDataException if role membership cannot be read
+     */
+    private static boolean hasLoginRole(final User user) throws DotDataException {
+        if (user.isActive()) {
+            return user.isFrontendUser() || user.isBackendUser();
+        }
+
+        final RoleAPI roles = APILocator.getRoleAPI();
+        return !user.isAnonymousUser() && (roles.doesUserHaveRole(user, roles.loadFrontEndUserRole())
+                || roles.doesUserHaveRole(user, roles.loadBackEndUserRole()));
+    }
 
 	/**
     * Checks a user's credentials without creating a session. The password stored in dotCMS is
