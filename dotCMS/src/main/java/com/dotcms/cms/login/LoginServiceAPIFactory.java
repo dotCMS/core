@@ -21,7 +21,6 @@ import com.dotcms.business.CloseDBIfOpened;
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.dotcms.cost.RequestCost;
 import com.dotcms.cost.RequestPrices.Price;
-import com.dotcms.enterprise.LicenseUtil;
 import com.dotcms.exception.ExceptionUtil;
 import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.util.ReflectionUtils;
@@ -49,7 +48,6 @@ import com.liferay.portal.auth.PrincipalFinder;
 import com.liferay.portal.ejb.UserLocalManagerUtil;
 import com.liferay.portal.ejb.UserManagerUtil;
 import com.liferay.portal.events.EventsProcessor;
-import com.liferay.portal.language.LanguageException;
 import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.Company;
 import com.liferay.portal.model.User;
@@ -61,8 +59,6 @@ import com.liferay.portal.util.WebKeys;
 import com.liferay.util.InstancePool;
 import io.vavr.Lazy;
 import java.io.Serializable;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.time.Duration;
 import java.util.Date;
 import java.util.Iterator;
@@ -335,10 +331,6 @@ public class LoginServiceAPIFactory implements Serializable {
                 this.doAuthentication(userId, rememberMe, request, response);
                 authenticated = true;
                 final User logInUser = APILocator.getUserAPI().loadUserById(userId);
-                LicenseUtil.licenseExpiresMessage(logInUser);
-                if (Config.getBooleanProperty("show.lts.eol.message", false)) {
-                    messageLTSVersionEOL(logInUser);
-                }
                 new Thread(() -> {
                     try {
                         Thread.sleep(3000);
@@ -562,7 +554,7 @@ public class LoginServiceAPIFactory implements Serializable {
                                 PermissionAPI.PERMISSION_READ, user, DONT_RESPECT_FRONT_END_ROLES);
                 return hasPermission ? Optional.of(defaultSite) : Optional.empty();
             } catch (final DotSecurityException e) {
-                Logger.debug(this, String.format("User '%s' does not have permission to retrieve the Default Site: %s",
+                Logger.debug(this, () -> String.format("User '%s' does not have permission to retrieve the Default Site: %s",
                         user, ExceptionUtil.getErrorMessage(e)));
                 return Optional.empty();
             }
@@ -586,7 +578,7 @@ public class LoginServiceAPIFactory implements Serializable {
                     return APILocator.getPermissionAPI()
                             .doesUserHavePermission(site, PermissionAPI.PERMISSION_READ, user, DONT_RESPECT_FRONT_END_ROLES);
                 } catch (final DotDataException e) {
-                    Logger.debug(this, String.format("Failed to check READ permission of User " +
+                    Logger.debug(this, () -> String.format("Failed to check READ permission of User " +
                             "'%s' for Site '%s': %s", user, site, ExceptionUtil.getErrorMessage(e)));
                     return false;
                 }
@@ -916,56 +908,14 @@ public class LoginServiceAPIFactory implements Serializable {
     private void sendMessage(SystemMessageBuilder message, User user) {
         try {
             SystemMessageEventUtil.getInstance().pushMessage(message.create(), list(user.getUserId()));
-            Logger.info("", message.create().getMessage().toString());
+            Logger.debug("", () -> message.create().getMessage().toString());
         } catch (Exception e) {
             Logger.error(this, "Error sending message: " + e.getMessage(), e);
         }
     }
     
 
-    /**
-     * Message to show LTS version is reaching or already reached EOL.
-     * Must set the property date.lts.eol in dotmarketing-config.properties, the date should be in MM/dd/yyyy format.
-     * Must set the property show.lts.eol.message in dotmarketing-config.properties to true.
-     * If the user has the CMSAdmin role, show the message when the days left for LTS to EOL is less than 30.
-     * If the LTS already went EOL, show the message to everyone.
-     */
-    public static void messageLTSVersionEOL(final User user) throws DotDataException, LanguageException, ParseException {
-        final SimpleDateFormat dateFormat = new SimpleDateFormat("MM/dd/yyyy");
-        final Date dateLTSEOL = dateFormat.parse(Config.getStringProperty("date.lts.eol", "12/31/2099")); //LTS EOL Date
-        final long daysleftToEOL = DateUtil.diffDates(new Date(), dateLTSEOL).get("diffDays"); //days left for LTS to EOL
-        SystemMessageBuilder message = null;
-        if (APILocator.getRoleAPI().doesUserHaveRole(user, APILocator.getRoleAPI().loadCMSAdminRole()) && //check if user have CMSAdmin Role
-                (daysleftToEOL <= 30) && (daysleftToEOL > 0)) { //check if days left for LTS to EOL is less than 30 and over 0
-            //Message Admins that EOL is less than 30 days
-            message = new SystemMessageBuilder()
-                    .setMessage(LanguageUtil.format(
-                            user.getLocale(),
-                            "lts.expires.soon.message",
-                            daysleftToEOL))
-                    .setSeverity(MessageSeverity.WARNING)
-                    .setType(MessageType.SIMPLE_MESSAGE)
-                    .setLife(86400000);
-        }
-        //if LTS already EOL show message to everyone
-        if (daysleftToEOL <= 0) {
-            message = new SystemMessageBuilder()
-                    .setMessage(LanguageUtil.get(
-                            user.getLocale(),
-                            "lts.expired.message"))
-                    .setSeverity(MessageSeverity.ERROR)
-                    .setType(MessageType.SIMPLE_MESSAGE)
-                    .setLife(86400000);
-        }
-        if (null != message) {
-            final SystemMessageBuilder finalMessage = message;
-            DotConcurrentFactory.getInstance().getSubmitter().delay(() -> {
-                        SystemMessageEventUtil.getInstance().pushMessage(finalMessage.create(), list(user.getUserId()));
-                        Logger.info("", finalMessage.create().getMessage().toString());
-                    },
-                    3000, TimeUnit.MILLISECONDS);
-        }
-    }
+
 
 
 } // E:O:F:LoginServiceAPIFactory.

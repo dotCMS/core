@@ -294,7 +294,7 @@ public class FolderIntegrityChecker extends AbstractIntegrityChecker {
         try {
             folder = APILocator.getFolderAPI().find(oldFolderInode, APILocator.getUserAPI().getSystemUser(), false);
         } catch ( DotDataException e ) {
-            Logger.info(getClass(), "Folder not found. inode: " + oldFolderInode);
+            Logger.debug(getClass(), () -> "Folder not found. inode: " + oldFolderInode);
             return;
         }
 

@@ -1,0 +1,1365 @@
+{
+	"info": {
+		"_postman_id": "8b3e6a52-1f4d-4c7e-9d2a-6e0f5b7c3a91",
+		"name": "Observability Resource",
+		"description": "Who can read node health through /api/v1/observability and /api/v1/health/settings: only a CMS Administrator; an anonymous caller, a back-end user and a back-end user whose layout holds the Observability (Beta) portlet get 401 and no node data. Also checks the shape of the health, re-run and settings answers, and that GET /api/v1/health keeps its existing fields.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"item": [
+		{
+			"name": "Setup: a role whose only layout holds the Observability (Beta) portlet, and two users",
+			"item": [
+				{
+					"name": "Create the role",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"roleName\": \"Observability portlet only {{fixtureSuffix}}\",\n  \"roleKey\": \"observability-portlet-only-{{fixtureSuffix}}\",\n  \"canEditUsers\": true,\n  \"canEditPermissions\": false,\n  \"canEditLayouts\": true,\n  \"description\": \"Role whose only layout holds the Observability (Beta) portlet\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{serverURL}}/api/v1/roles",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"roles"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"// Random suffix so the names never collide with other collections or an earlier run",
+									"const suffix = Array.from({length: 12}, () => Math.floor(Math.random() * 16).toString(16)).join('');",
+									"pm.collectionVariables.set('fixtureSuffix', suffix);",
+									"pm.collectionVariables.set('fixturePassword', 'Obs-Pw-' + suffix + '-Aa1!');",
+									"pm.collectionVariables.set('portletEmail', 'observability' + suffix + '@dotcms.com');",
+									"pm.collectionVariables.set('backendEmail', 'backend' + suffix + '@dotcms.com');"
+								]
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"const json = pm.response.json();",
+									"pm.test(\"The role id is returned\", function () {",
+									"    pm.expect(json.entity.id).to.be.a('string').and.not.empty;",
+									"});",
+									"pm.collectionVariables.set('roleId', json.entity.id);"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Create the layout",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"name\": \"Observability portlet only {{fixtureSuffix}}\",\n  \"icon\": \"settings\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{serverURL}}/api/v1/layouts",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"layouts"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"const json = pm.response.json();",
+									"pm.test(\"The layout id is returned\", function () {",
+									"    pm.expect(json.entity.id).to.be.a('string').and.not.empty;",
+									"});",
+									"pm.collectionVariables.set('layoutId', json.entity.id);"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Put the Observability (Beta) portlet in the layout",
+					"request": {
+						"method": "PUT",
+						"header": [],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"portletIds\": [\n    \"observability-beta\"\n  ]\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{serverURL}}/api/v1/layouts/{{layoutId}}/portlets",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"layouts",
+								"{{layoutId}}",
+								"portlets"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Give the layout to the role",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"roleId\": \"{{roleId}}\",\n  \"layoutIds\": [\n    \"{{layoutId}}\"\n  ]\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{serverURL}}/api/v1/roles/layouts",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"roles",
+								"layouts"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Create the user who holds the Observability (Beta) portlet",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"firstName\": \"Observability\",\n  \"lastName\": \"{{fixtureSuffix}}\",\n  \"email\": \"{{portletEmail}}\",\n  \"password\": \"{{fixturePassword}}\",\n  \"active\": true,\n  \"roles\": [\n    \"DOTCMS_BACK_END_USER\"\n  ]\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{serverURL}}/api/v1/users",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"users"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"const json = pm.response.json();",
+									"pm.test(\"The user id is returned\", function () {",
+									"    pm.expect(json.entity.userID).to.be.a('string').and.not.empty;",
+									"});",
+									"pm.collectionVariables.set('portletUserId', json.entity.userID);",
+									"pm.sendRequest({",
+									"    url: pm.environment.get('serverURL') + '/api/v1/apitoken',",
+									"    method: 'POST',",
+									"    header: { Authorization: 'Bearer ' + pm.environment.get('jwt'), 'Content-Type': 'application/json' },",
+									"    body: { mode: 'raw', raw: JSON.stringify({",
+									"        userId: pm.collectionVariables.get('portletUserId'),",
+									"        expirationSeconds: 3600, network: '0.0.0.0/0',",
+									"        claims: { label: 'postman-permission-fixture' } }) }",
+									"}, function (err, response) {",
+									"    if (err || response.code !== 200) throw new Error('Fixture API token issuance failed');",
+									"    const token = response.json().entity.jwt;",
+									"    if (typeof token !== 'string' || !token.trim()) throw new Error('Missing fixture API token');",
+									"    pm.collectionVariables.set('portletJwt', token);",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Give the role to that user",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/roles/{{roleId}}/users/{{portletUserId}}",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"roles",
+								"{{roleId}}",
+								"users",
+								"{{portletUserId}}"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Create a back-end user without the role",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"firstName\": \"Backend\",\n  \"lastName\": \"{{fixtureSuffix}}\",\n  \"email\": \"{{backendEmail}}\",\n  \"password\": \"{{fixturePassword}}\",\n  \"active\": true,\n  \"roles\": [\n    \"DOTCMS_BACK_END_USER\"\n  ]\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{serverURL}}/api/v1/users",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"users"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"const json = pm.response.json();",
+									"pm.test(\"The user id is returned\", function () {",
+									"    pm.expect(json.entity.userID).to.be.a('string').and.not.empty;",
+									"});",
+									"pm.collectionVariables.set('backendUserId', json.entity.userID);",
+									"pm.sendRequest({",
+									"    url: pm.environment.get('serverURL') + '/api/v1/apitoken',",
+									"    method: 'POST',",
+									"    header: { Authorization: 'Bearer ' + pm.environment.get('jwt'), 'Content-Type': 'application/json' },",
+									"    body: { mode: 'raw', raw: JSON.stringify({",
+									"        userId: pm.collectionVariables.get('backendUserId'),",
+									"        expirationSeconds: 3600, network: '0.0.0.0/0',",
+									"        claims: { label: 'postman-permission-fixture' } }) }",
+									"}, function (err, response) {",
+									"    if (err || response.code !== 200) throw new Error('Fixture API token issuance failed');",
+									"    const token = response.json().entity.jwt;",
+									"    if (typeof token !== 'string' || !token.trim()) throw new Error('Missing fixture API token');",
+									"    pm.collectionVariables.set('backendJwt', token);",
+									"});"
+								]
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "A caller who is not a CMS Administrator gets 401 and no node data",
+			"item": [
+				{
+					"name": "anonymous caller",
+					"item": [
+						{
+							"name": "GET /api/v1/observability/health",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/observability/health",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"observability",
+										"health"
+									]
+								},
+								"auth": {
+									"type": "noauth"
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No node data is returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('serverId');",
+											"});"
+										]
+									}
+								}
+							]
+						},
+						{
+							"name": "POST /api/v1/observability/health/rerun",
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/observability/health/rerun",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"observability",
+										"health",
+										"rerun"
+									]
+								},
+								"auth": {
+									"type": "noauth"
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No node data is returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('serverId');",
+											"});"
+										]
+									}
+								}
+							]
+						},
+						{
+							"name": "GET /api/v1/health/settings",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/health/settings",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"health",
+										"settings"
+									]
+								},
+								"auth": {
+									"type": "noauth"
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No node data is returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('serverId');",
+											"});"
+										]
+									}
+								}
+							]
+						}
+					]
+				},
+				{
+					"name": "back-end user",
+					"item": [
+						{
+							"name": "GET /api/v1/observability/health",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/observability/health",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"observability",
+										"health"
+									]
+								},
+								"auth": {
+									"type": "bearer",
+									"bearer": [
+										{
+											"key": "token",
+											"value": "{{backendJwt}}",
+											"type": "string"
+										}
+									]
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No node data is returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('serverId');",
+											"});"
+										]
+									}
+								}
+							]
+						},
+						{
+							"name": "POST /api/v1/observability/health/rerun",
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/observability/health/rerun",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"observability",
+										"health",
+										"rerun"
+									]
+								},
+								"auth": {
+									"type": "bearer",
+									"bearer": [
+										{
+											"key": "token",
+											"value": "{{backendJwt}}",
+											"type": "string"
+										}
+									]
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No node data is returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('serverId');",
+											"});"
+										]
+									}
+								}
+							]
+						},
+						{
+							"name": "GET /api/v1/health/settings",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/health/settings",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"health",
+										"settings"
+									]
+								},
+								"auth": {
+									"type": "bearer",
+									"bearer": [
+										{
+											"key": "token",
+											"value": "{{backendJwt}}",
+											"type": "string"
+										}
+									]
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No node data is returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('serverId');",
+											"});"
+										]
+									}
+								}
+							]
+						},
+						{
+							"name": "Log out: end the session this caller started",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"auth": {
+									"type": "noauth"
+								},
+								"url": {
+									"raw": "{{serverURL}}/api/v1/logout",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"logout"
+									]
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"The logout call answers 200 (it also does without a session, so this does not show a session ended)\", function () {",
+											"    pm.response.to.have.status(200);",
+											"});"
+										]
+									}
+								}
+							]
+						}
+					]
+				},
+				{
+					"name": "user who holds the Observability (Beta) portlet but is not a CMS Administrator",
+					"item": [
+						{
+							"name": "GET /api/v1/observability/health",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/observability/health",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"observability",
+										"health"
+									]
+								},
+								"auth": {
+									"type": "bearer",
+									"bearer": [
+										{
+											"key": "token",
+											"value": "{{portletJwt}}",
+											"type": "string"
+										}
+									]
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No node data is returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('serverId');",
+											"});"
+										]
+									}
+								}
+							]
+						},
+						{
+							"name": "POST /api/v1/observability/health/rerun",
+							"request": {
+								"method": "POST",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/observability/health/rerun",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"observability",
+										"health",
+										"rerun"
+									]
+								},
+								"auth": {
+									"type": "bearer",
+									"bearer": [
+										{
+											"key": "token",
+											"value": "{{portletJwt}}",
+											"type": "string"
+										}
+									]
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No node data is returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('serverId');",
+											"});"
+										]
+									}
+								}
+							]
+						},
+						{
+							"name": "GET /api/v1/health/settings",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{serverURL}}/api/v1/health/settings",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"health",
+										"settings"
+									]
+								},
+								"auth": {
+									"type": "bearer",
+									"bearer": [
+										{
+											"key": "token",
+											"value": "{{portletJwt}}",
+											"type": "string"
+										}
+									]
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status code is 401\", function () {",
+											"    pm.response.to.have.status(401);",
+											"});",
+											"pm.test(\"No node data is returned\", function () {",
+											"    pm.expect(pm.response.text()).to.not.include('\"entity\"');",
+											"    pm.expect(pm.response.text()).to.not.include('serverId');",
+											"});"
+										]
+									}
+								}
+							]
+						},
+						{
+							"name": "Log out: end the session this caller started",
+							"request": {
+								"method": "GET",
+								"header": [],
+								"auth": {
+									"type": "noauth"
+								},
+								"url": {
+									"raw": "{{serverURL}}/api/v1/logout",
+									"host": [
+										"{{serverURL}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"logout"
+									]
+								}
+							},
+							"response": [],
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"The logout call answers 200 (it also does without a session, so this does not show a session ended)\", function () {",
+											"    pm.response.to.have.status(200);",
+											"});"
+										]
+									}
+								}
+							]
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "A CMS Administrator reads the health, re-runs the checks and reads the settings",
+			"item": [
+				{
+					"name": "GET /api/v1/observability/health",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/health",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"health"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"const entity = pm.response.json().entity;",
+									"const STATUSES = ['DOWN', 'DEGRADED', 'UNKNOWN', 'UP', 'SWITCHED_OFF'];",
+									"pm.test(\"The answer names the node and when it was built\", function () {",
+									"    pm.expect(entity.node.serverId).to.be.a('string').and.not.empty;",
+									"    pm.expect(entity.node.name).to.be.a('string').and.not.empty;",
+									"    pm.expect(new Date(entity.generatedAt).getTime()).to.not.be.NaN;",
+									"});",
+									"pm.test(\"The overall status and counts are present\", function () {",
+									"    pm.expect(['DOWN', 'DEGRADED', 'UNKNOWN', 'UP']).to.include(entity.overall.status);",
+									"    ['switchedOnCount', 'attentionCount', 'switchedOffCount'].forEach(function (key) {",
+									"        pm.expect(entity.overall[key]).to.be.a('number');",
+									"    });",
+									"    pm.expect(entity.overall.switchedOnCount + entity.overall.switchedOffCount).to.eql(entity.checks.length);",
+									"});",
+									"pm.test(\"Every check has the documented fields and no data map\", function () {",
+									"    pm.expect(entity.checks).to.be.an('array').and.not.empty;",
+									"    entity.checks.forEach(function (check) {",
+									"        pm.expect(check).to.have.all.keys('name', 'status', 'hasRun', 'message', 'error', 'lastChecked',",
+									"            'durationMs', 'liveness', 'readiness', 'failuresReportedAsDegraded', 'toleranceEnabled',",
+									"            'toleranceSeconds', 'maxConsecutiveFailures');",
+									"        pm.expect(STATUSES).to.include(check.status);",
+									"        if (!check.hasRun) {",
+									"            pm.expect(check.lastChecked).to.be.null;",
+									"            pm.expect(check.durationMs).to.be.null;",
+									"        }",
+									"    });",
+									"});",
+									"pm.test(\"Checks are sorted by seriousness, then by name\", function () {",
+									"    for (let i = 1; i < entity.checks.length; i++) {",
+									"        const a = entity.checks[i - 1], b = entity.checks[i];",
+									"        const order = STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status);",
+									"        pm.expect(order < 0 || (order === 0 && a.name <= b.name), a.name + \" before \" + b.name).to.be.true;",
+									"    }",
+									"});",
+									"pm.test(\"A plain read carries no re-run block\", function () {",
+									"    pm.expect(entity).to.not.have.property('rerun');",
+									"});",
+									"pm.collectionVariables.set('lastCheckedBefore', JSON.stringify(entity.checks.reduce(function (acc, check) {",
+									"    if (check.lastChecked) { acc[check.name] = check.lastChecked; }",
+									"    return acc;",
+									"}, {})));"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "POST /api/v1/observability/health/rerun",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/observability/health/rerun",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"observability",
+								"health",
+								"rerun"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"// Results are timestamped to the millisecond; wait so a re-run is visibly newer",
+									"setTimeout(function () {}, 1100);"
+								]
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"const entity = pm.response.json().entity;",
+									"const STATUSES = ['DOWN', 'DEGRADED', 'UNKNOWN', 'UP', 'SWITCHED_OFF'];",
+									"pm.test(\"The answer names the node and when it was built\", function () {",
+									"    pm.expect(entity.node.serverId).to.be.a('string').and.not.empty;",
+									"    pm.expect(entity.node.name).to.be.a('string').and.not.empty;",
+									"    pm.expect(new Date(entity.generatedAt).getTime()).to.not.be.NaN;",
+									"});",
+									"pm.test(\"The overall status and counts are present\", function () {",
+									"    pm.expect(['DOWN', 'DEGRADED', 'UNKNOWN', 'UP']).to.include(entity.overall.status);",
+									"    ['switchedOnCount', 'attentionCount', 'switchedOffCount'].forEach(function (key) {",
+									"        pm.expect(entity.overall[key]).to.be.a('number');",
+									"    });",
+									"    pm.expect(entity.overall.switchedOnCount + entity.overall.switchedOffCount).to.eql(entity.checks.length);",
+									"});",
+									"pm.test(\"Every check has the documented fields and no data map\", function () {",
+									"    pm.expect(entity.checks).to.be.an('array').and.not.empty;",
+									"    entity.checks.forEach(function (check) {",
+									"        pm.expect(check).to.have.all.keys('name', 'status', 'hasRun', 'message', 'error', 'lastChecked',",
+									"            'durationMs', 'liveness', 'readiness', 'failuresReportedAsDegraded', 'toleranceEnabled',",
+									"            'toleranceSeconds', 'maxConsecutiveFailures');",
+									"        pm.expect(STATUSES).to.include(check.status);",
+									"        if (!check.hasRun) {",
+									"            pm.expect(check.lastChecked).to.be.null;",
+									"            pm.expect(check.durationMs).to.be.null;",
+									"        }",
+									"    });",
+									"});",
+									"pm.test(\"Checks are sorted by seriousness, then by name\", function () {",
+									"    for (let i = 1; i < entity.checks.length; i++) {",
+									"        const a = entity.checks[i - 1], b = entity.checks[i];",
+									"        const order = STATUSES.indexOf(a.status) - STATUSES.indexOf(b.status);",
+									"        pm.expect(order < 0 || (order === 0 && a.name <= b.name), a.name + \" before \" + b.name).to.be.true;",
+									"    }",
+									"});",
+									"pm.test(\"The answer says when the re-run was asked for and whether it completed\", function () {",
+									"    pm.expect(entity.rerun.completed).to.be.a('boolean');",
+									"    pm.expect(new Date(entity.rerun.requestedAt).getTime()).to.not.be.NaN;",
+									"});",
+									"pm.test(\"The re-run recorded newer results\", function () {",
+									"    const before = JSON.parse(pm.collectionVariables.get('lastCheckedBefore') || '{}');",
+									"    let newer = 0;",
+									"    entity.checks.forEach(function (check) {",
+									"        if (check.lastChecked && before[check.name]) {",
+									"            pm.expect(new Date(check.lastChecked) >= new Date(before[check.name]), check.name).to.be.true;",
+									"            if (new Date(check.lastChecked) > new Date(before[check.name])) { newer++; }",
+									"        }",
+									"    });",
+									"    pm.expect(newer).to.be.above(0);",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "GET /api/v1/health/settings",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/health/settings",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"health",
+								"settings"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"const entity = pm.response.json().entity;",
+									"pm.test(\"One settings entry per check, with the documented fields\", function () {",
+									"    pm.expect(entity).to.be.an('array').and.not.empty;",
+									"    entity.forEach(function (settings) {",
+									"        pm.expect(settings).to.have.all.keys('name', 'switchedOff', 'liveness', 'readiness',",
+									"            'failuresReportedAsDegraded', 'toleranceEnabled', 'toleranceSeconds', 'maxConsecutiveFailures');",
+									"        pm.expect(settings.toleranceSeconds).to.be.a('number');",
+									"    });",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "GET /api/v1/health keeps its existing fields",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/health",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"health"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"const entity = pm.response.json().entity;",
+									"pm.test(\"The response has only the fields it had before\", function () {",
+									"    // version and releaseId come from build.properties and are left out when a server runs without it.",
+									"    pm.expect(entity).to.include.all.keys('checks', 'description', 'links', 'serviceId', 'status', 'timestamp');",
+									"    Object.keys(entity).forEach(function (key) {",
+									"        pm.expect(['checks', 'description', 'links', 'releaseId', 'serviceId', 'status', 'timestamp',",
+									"            'version']).to.include(key);",
+									"    });",
+									"    entity.checks.forEach(function (check) {",
+									"        Object.keys(check).forEach(function (key) {",
+									"            pm.expect(['name', 'status', 'message', 'error', 'lastChecked', 'durationMs',",
+									"                'monitorModeApplied', 'data']).to.include(key);",
+									"        });",
+									"    });",
+									"});"
+								]
+							}
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "Cleanup: remove the users, the role and the layout",
+			"item": [
+				{
+					"name": "Delete the Observability-portlet user",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/users/{{portletUserId}}",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"users",
+								"{{portletUserId}}"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Delete the back-end user",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/users/{{backendUserId}}",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"users",
+								"{{backendUserId}}"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Take the layout away from the role",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"roleId\": \"{{roleId}}\",\n  \"layoutIds\": [\n    \"{{layoutId}}\"\n  ]\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{serverURL}}/api/v1/roles/layouts",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"roles",
+								"layouts"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Delete the layout",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/layouts/{{layoutId}}",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"layouts",
+								"{{layoutId}}"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});"
+								]
+							}
+						}
+					]
+				},
+				{
+					"name": "Delete the role",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{serverURL}}/api/v1/roles/{{roleId}}",
+							"host": [
+								"{{serverURL}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"roles",
+								"{{roleId}}"
+							]
+						}
+					},
+					"response": [],
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});"
+								]
+							}
+						}
+					]
+				}
+			]
+		}
+	],
+	"auth": {
+		"type": "bearer",
+		"bearer": [
+			{
+				"key": "token",
+				"value": "{{jwt}}",
+				"type": "string"
+			}
+		]
+	},
+	"event": [
+		{
+			"listen": "prerequest",
+			"script": {
+				"type": "text/javascript",
+				"exec": [
+					"if (!pm.environment.get('jwt')) {",
+					"    throw new Error('Set environment jwt to a pre-issued dotCMS API token, or use the Node runner.');",
+					"}"
+				]
+			}
+		}
+	],
+	"variable": [
+		{
+			"key": "fixtureSuffix",
+			"value": ""
+		},
+		{
+			"key": "fixturePassword",
+			"value": ""
+		},
+		{
+			"key": "portletEmail",
+			"value": ""
+		},
+		{
+			"key": "backendEmail",
+			"value": ""
+		},
+		{
+			"key": "roleId",
+			"value": ""
+		},
+		{
+			"key": "layoutId",
+			"value": ""
+		},
+		{
+			"key": "portletUserId",
+			"value": ""
+		},
+		{
+			"key": "backendUserId",
+			"value": ""
+		},
+		{
+			"key": "portletJwt",
+			"value": ""
+		},
+		{
+			"key": "backendJwt",
+			"value": ""
+		},
+		{
+			"key": "lastCheckedBefore",
+			"value": ""
+		}
+	]
+}

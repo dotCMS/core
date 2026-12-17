@@ -34,7 +34,7 @@ public class DotResourceLoader extends ResourceLoader {
 
             VelocityResourceKey key = new VelocityResourceKey(filePath);
 
-            Logger.debug(this, "DotResourceLoader:\t: " + key);
+            Logger.debug(this, () -> "DotResourceLoader:\t: " + key);
 
             try {
                 switch (key.type) {

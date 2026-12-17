@@ -58,7 +58,7 @@ public class RulesCacheImpl extends RulesCache {
         try {
             rule = (Rule) this.cache.get(ruleId, getPrimaryGroup());
         } catch (DotCacheException e) {
-            Logger.debug(this, "RulesCache entry not found: " + ruleId);
+            Logger.debug(this, () -> "RulesCache entry not found: " + ruleId);
         }
         return rule;
     }
@@ -173,7 +173,7 @@ public class RulesCacheImpl extends RulesCache {
         try {
             condition = (Condition) this.cache.get(conditionId, CONDITIONS_CACHE);
         } catch (DotCacheException e) {
-            Logger.debug(this, "ConditionsCache entry not found: " + conditionId);
+            Logger.debug(this, () -> "ConditionsCache entry not found: " + conditionId);
         }
         return condition;
     }
@@ -251,7 +251,7 @@ public class RulesCacheImpl extends RulesCache {
         try {
             conditionGroup = (ConditionGroup) this.cache.get(conditionGroupId, CONDITION_GROUPS_CACHE);
         } catch (DotCacheException e) {
-            Logger.debug(this, "ConditionsCache entry not found: " + conditionGroupId);
+            Logger.debug(this, () -> "ConditionsCache entry not found: " + conditionGroupId);
         }
         return conditionGroup;
     }
@@ -328,7 +328,7 @@ public class RulesCacheImpl extends RulesCache {
         try {
             action = (RuleAction) this.cache.get(actionId, ACTIONS_CACHE);
         } catch (DotCacheException e) {
-            Logger.debug(this, "ActionsCache entry not found: " + actionId);
+            Logger.debug(this, () -> "ActionsCache entry not found: " + actionId);
         }
         return action;
     }

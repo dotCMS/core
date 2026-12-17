@@ -10,6 +10,8 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.portlets.contentlet.business.HostAPIImpl;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.contentlet.model.IndexPolicy;
+import com.dotmarketing.util.Logger;
+import com.liferay.portal.model.User;
 import java.util.Date;
 
 /**
@@ -128,4 +130,25 @@ public class SiteDataGen extends AbstractDataGen<Host> {
         this.modDate = modDate;
         return this;
     }
+
+    /**
+     * Archives and deletes a site, with its folders, content types and content, so a test can
+     * remove the data it created. A failure is logged, not thrown, so one leftover does not fail
+     * the test class.
+     *
+     * @param site the site to remove; {@code null} is ignored
+     */
+    public static void remove(final Host site) {
+        if (null == site) {
+            return;
+        }
+        try {
+            final User systemUser = APILocator.systemUser();
+            APILocator.getHostAPI().archive(site, systemUser, false);
+            APILocator.getHostAPI().delete(site, systemUser, false);
+        } catch (final Exception e) {
+            Logger.error(SiteDataGen.class, "Unable to remove Site " + site.getHostname(), e);
+        }
+    }
+
 }

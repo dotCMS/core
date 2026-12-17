@@ -233,8 +233,8 @@ public class ContentletWebAPIImpl implements ContentletWebAPI {
 
 		Contentlet currentContentlet = (Contentlet) contentletFormData.get(WebKeys.CONTENTLET_EDIT);
 
-		Logger.debug(this, "currentContentlet inode=" + currentContentlet.getInode());
-		Logger.debug(this, "contentlet inode=" + contentlet.getInode());
+		Logger.debug(this, () -> "currentContentlet inode=" + currentContentlet.getInode());
+		Logger.debug(this, () -> "contentlet inode=" + contentlet.getInode());
 
 		// it's a new contentlet. we should add to parents
 		// if it's a version the parents get copied on save asset method
@@ -249,7 +249,7 @@ public class ContentletWebAPIImpl implements ContentletWebAPI {
 			final VersionableAPI versionableAPI = APILocator.getVersionableAPI();
 
 			Identifier htmlParentId = identifierAPI.findFromInode(htmlpage_inode);
-			Logger.debug(this, "Added Contentlet to parent=" + htmlpage_inode);
+			Logger.debug(this, () -> "Added Contentlet to parent=" + htmlpage_inode);
 
 			Identifier containerParentId = null;
 			Container containerParent = null;
@@ -277,7 +277,7 @@ public class ContentletWebAPIImpl implements ContentletWebAPI {
 							contenletIdentifier, MultiTree.LEGACY_RELATION_TYPE); // todo: check if needs to persona
 					Logger.debug(this, "Getting multitree for=" + htmlpage_inode + " ," + containerParent.getInode()
 							+ " ," + contentlet.getIdentifier());
-					Logger.debug(this, "Coming from multitree parent1=" + multiTree.getParent1() + " parent2="
+					Logger.debug(this, () -> "Coming from multitree parent1=" + multiTree.getParent1() + " parent2="
 							+ multiTree.getParent2());
 
 					int contentletCount = APILocator.getMultiTreeAPI().getMultiTrees(htmlParentId).size();
@@ -306,7 +306,7 @@ public class ContentletWebAPIImpl implements ContentletWebAPI {
 										.getLanguage(contentletLang)
 										.getLanguage();
 								Logger.debug(this,
-										"Creating MultiTree failed: Contentlet with identifier "
+										() -> "Creating MultiTree failed: Contentlet with identifier "
 												+ pageIdentifier
 												+ " does not exist in "
 												+ language);
@@ -543,7 +543,7 @@ public class ContentletWebAPIImpl implements ContentletWebAPI {
 								", without an action.");
 				if (currentContentlet.isHost()) {
 
-					Logger.info(this, "Saving the Host");
+					Logger.debug(this, "Saving the Host");
 					currentContentlet.setInode(null);
                     currentContentlet.setIndexPolicy(IndexPolicyProvider.getInstance().forSingleContent());
 					currentContentlet = this.conAPI.checkin
@@ -1100,7 +1100,7 @@ public class ContentletWebAPIImpl implements ContentletWebAPI {
 					try{
 						cons.add(conAPI.find(inode, user, false));
 					}catch(Exception e){
-						Logger.debug(this,"Couldn't look up contentlet.  Assuming inode" + inode + "is not content");
+						Logger.debug(this,() -> "Couldn't look up contentlet.  Assuming inode" + inode + "is not content");
 					}
 				}
 				records.setRecords(cons);

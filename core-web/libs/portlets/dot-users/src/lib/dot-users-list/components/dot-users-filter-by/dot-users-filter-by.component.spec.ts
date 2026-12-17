@@ -22,7 +22,7 @@ import {
 } from '../../store/dot-users-list.store';
 
 const MESSAGES = {
-    'users.filter.by': 'Filter by',
+    'users.filter.role': 'Role',
     'users.filter.all-access': 'All access',
     'users.access.backend': 'Back-end',
     'users.access.frontend': 'Front-end',
@@ -59,11 +59,11 @@ describe('DotUsersFilterByComponent', () => {
         spectator.detectChanges();
     });
 
-    it('should render the "Filter by" chip', () => {
+    it('should render the chip titled "Role"', () => {
         const chip = spectator.query(byTestId('users-filter-by-chip'));
 
         expect(chip).toBeTruthy();
-        expect(chip?.textContent).toContain('Filter by');
+        expect(chip?.textContent).toContain('Role');
     });
 
     it('should push the selected role key to the store on change', () => {

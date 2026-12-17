@@ -185,7 +185,7 @@ public class IntegrityUtil {
     private static void addToZipFile(String fileName, ZipOutputStream zos, String zipEntryName)
             throws Exception {
         try {
-            Logger.info(IntegrityUtil.class, "Writing '" + fileName + "' to zip file");
+            Logger.debug(IntegrityUtil.class, () -> "Writing '" + fileName + "' to zip file");
 
             File file = new File(fileName);
             try (InputStream fis = Files.newInputStream(file.toPath())) {

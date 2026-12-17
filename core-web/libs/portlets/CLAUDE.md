@@ -30,10 +30,10 @@ Optional: Import dialog (CSV/file upload) — see `dot-tags-import/`.
 
 ## Key Rules
 
-- `untracked()` inside `effect()` to prevent infinite loops
+- A reaction to one signal is a `signalMethod`, not an `effect`. Inside an `effect` that reads several signals, wrap store method calls in `untracked()` to prevent loops, with a comment saying so (see [STATE_MANAGEMENT → Reacting to one signal](../../../docs/frontend/STATE_MANAGEMENT.md#reacting-to-one-signal-signalmethod-not-effect))
 - `take(1)` on one-shot HTTP calls (e.g. `loadById`, dialog saves). **Do NOT add `take(1)` inside `rxMethod`** — `rxMethod` manages subscription lifetime automatically; adding `take(1)` there breaks cancellation
 - Error handling: always `catchError` → `httpErrorManager.handle(error)` → `return EMPTY`
-- On error from CRUD actions, set status back to `'loaded'` (not `'error'`) so the list stays usable
+- On error from CRUD actions, set status back to `ComponentStatus.LOADED` (not `ComponentStatus.ERROR`) so the list stays usable
 - `DotHttpErrorManagerService.handle(error)` for all HTTP errors — no custom error UI
 - All user-facing text uses i18n keys via `DotMessagePipe` (`| dm`) or `DotMessageService.get()`
 - Key naming: `{feature}.{context}.{element}` (e.g., `tags.confirm.delete.header`)
@@ -205,14 +205,20 @@ pnpm nx generate @nx/angular:library --name=portlet \
 
 1. **tsconfig alias** in `core-web/tsconfig.base.json`: change generated `"portlet"` → `"@dotcms/portlets/dot-{feature}/portlet"`
 2. **project.json** `name`: change to `portlets-dot-{feature}-portlet`
-3. **jest.config.ts** `displayName`: change to `portlets-dot-{feature}-portlet`
-4. **tsconfig.spec.json**: add `isolatedModules: true` in `compilerOptions` (required for transitive deps) — not in the jest transform block
-5. **tsconfig.spec.json**: keep minimal — only `module`, `target`, `types`
+3. **Unit tests are Vitest with Spectator, not Jest.** Delete any generated `jest.config.ts` and
+   copy `vite.config.mts` from `libs/portlets/dot-network/`, replacing `dot-network` with
+   `dot-{feature}` (the cache directory, the test `name` `portlets-dot-{feature}-portlet`, the
+   JUnit output file and the coverage directory). `tools/generate-vite-configs.mjs` only converts
+   projects that still have a Jest config, so it skips a new library. Copy `src/test-setup.ts`
+   from the same library.
+4. **tsconfig.spec.json**: add `isolatedModules: true` in `compilerOptions` (required for transitive deps)
+5. **tsconfig.spec.json**: keep minimal — only `module`, `target`, `types` (`vitest/globals` among them) — and include
+   `src/**/*.ts`, as `dot-network` does
 6. **Delete** generated `README.md` and boilerplate component in `src/lib/portlet/`
-7. **Add the lib to the `@nx/jest/plugin` `include` list in `core-web/nx.json`** — that plugin
-   is scoped to an explicit allowlist, so until the new path is listed the project gets **no
-   `test` target at all** and `nx test <project>` fails with "Cannot find configuration for
-   task". Nothing warns you; the target is simply absent.
+7. **The `test` target is inferred** by the `@nx/vitest` plugin in `core-web/nx.json` from
+   `vite.config.mts`; there is no include list to edit. Confirm with
+   `pnpm nx test portlets-dot-{feature}-portlet -- --passWithNoTests` (Vitest exits 1 when a
+   project has no spec files yet).
 8. **Revert the generator's incidental reformatting.** `@nx/angular:library` rewrites
    `nx.json`, `tsconfig.base.json` and `.vscode/extensions.json` from 4-space to 2-space
    indentation. Only the tsconfig alias is a real change — restore the other files and add the
@@ -261,8 +267,7 @@ and fail later on `SerializationHelperTest`.
 | Do NOT | Do Instead |
 |--------|-----------|
 | Store opens dialogs or injects DialogService | Component opens dialogs, passes result to store |
-| Missing `untracked()` in effect | Wrap store method calls in `untracked()` |
-| Missing `isolatedModules: true` in jest config | Add it — transitive deps fail without it |
+| An `effect` that reacts to one signal, or calls store methods with no `untracked()` | A `signalMethod`; or `untracked()` with a comment in an effect that reads several signals |
 | Adding `"strict": true` to tsconfig.json | Omit — causes issues with Angular compiler |
 | Omitting `isolatedModules: true` from tsconfig.spec.json `compilerOptions` | Add it — transitive deps fail without it |
 | Hardcoded text in templates | Use `DotMessagePipe` (`| dm`) for all user-facing text |

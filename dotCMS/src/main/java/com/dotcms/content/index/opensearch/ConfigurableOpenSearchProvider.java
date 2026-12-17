@@ -93,7 +93,7 @@ class ConfigurableOpenSearchProvider {
             // The human-readable, masked configuration banner is logged once at startup by
             // IndexStartupValidator (alongside the connection outcome). Here we keep only a quiet
             // DEBUG line so runtime (re)builds remain observable without duplicating the banner.
-            Logger.debug(this.getClass(), "OpenSearch client built for endpoints: " + config.endpoints());
+            Logger.debug(this.getClass(), () -> "OpenSearch client built for endpoints: " + config.endpoints());
         } catch (Exception e) {
             Logger.error(this.getClass(), "Error building OpenSearch client", e);
             throw new DotRuntimeException("Failed to build OpenSearch client", e);

@@ -1,8 +1,14 @@
 @let field = $field();
 @let showLabel = $showLabel();
 @let fieldHasError = $hasError();
+@let isLoading = $isLoading();
+@let loadError = $loadError();
 
-<dot-card-field [hasError]="fieldHasError" [isRequired]="isRequired">
+<dot-card-field
+    [hasError]="fieldHasError"
+    [isRequired]="isRequired"
+    [loading]="isLoading"
+    [loadError]="loadError ? (loadError | dm) : null">
     @if (showLabel) {
         <label dotCardFieldLabel [variableName]="field.variable" [isRequired]="isRequired">
             {{ field.name }}
@@ -11,16 +17,25 @@
     <dot-card-field-content>
         <div class="flex flex-col gap-2">
             <div class="flex justify-between">
+                <!-- Both controls sit outside the FormGroup (standalone ngModel / plain
+                     output), so a disabled form does not reach them: for a read-only user the
+                     dropdown is disabled and the variable selector hidden, or they could switch
+                     to Code and type into Monaco (#38724 R4). Driven by the store's read-only
+                     signal, not the control, which is also disabled during every save. -->
                 <p-select
                     [options]="editorOptions"
                     [(ngModel)]="$selectedEditorDropdown"
                     [ngModelOptions]="{ standalone: true }"
+                    [disabled]="$isInteractionDisabled()"
                     (onChange)="onEditorChange($event.value)"
                     data-testId="editor-selector" />
 
-                <dot-language-variable-selector
-                    data-testid="language-variable-selector"
-                    (onSelectLanguageVariable)="onSelectLanguageVariable($event)" />
+                @if (!$hasNoPermission()) {
+                    <dot-language-variable-selector
+                        [disabled]="isLoading"
+                        data-testid="language-variable-selector"
+                        (onSelectLanguageVariable)="onSelectLanguageVariable($event)" />
+                }
             </div>
 
             <div class="flex flex-col">

@@ -56,6 +56,7 @@ import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotcms.rest.exception.NotFoundException;
 import com.dotcms.rest.exception.mapper.ExceptionMapperUtil;
+import com.dotcms.util.ContentSearchLimit;
 import com.dotcms.util.ConversionUtils;
 import com.dotcms.util.PaginationUtil;
 import com.dotcms.util.TimeMachineUtil;
@@ -102,10 +103,12 @@ import com.dotmarketing.portlets.templates.model.Template;
 import com.dotmarketing.portlets.workflows.model.WorkflowAction;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
+import com.dotmarketing.util.LuceneQueryUtils;
 import com.dotmarketing.util.PageMode;
 import com.dotmarketing.util.StringUtils;
 import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.WebKeys;
+import com.dotmarketing.util.json.JSONObject;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
@@ -152,6 +155,9 @@ public class PageResource {
     public static final String TM_HOST = "tm_host";
     public static final String DOT_CACHE = "dotcache";
     public static final String IS_PAGE_RESOURCE = "pageResource";
+
+    /** Most pages the path search returns in one call. */
+    static final int PAGE_SEARCH_LIMIT = 10;
 
     private final PageResourceHelper pageResourceHelper;
     private final WebResource webResource;
@@ -796,9 +802,12 @@ public class PageResource {
 
             return Response.ok(new ResponseEntityView<>(renderedPage)).build();
         } catch (final DoesNotExistException e) {
-            final String errorMsg = String.format("DoesNotExistException on PageResource.saveLayout. Parameters: [ %s ], [ %s ], [ %s ]: ",
-                    request, pageId, form);
-            Logger.error(this, errorMsg, e);
+            if (e.getCause() != null) {
+                // getPage wraps a failed lookup or variant checkout/checkin as not found; keep its stack
+                Logger.error(this.getClass(), "Page with Identifier '" + pageId + "' could not be loaded when saving its layout", e);
+            } else {
+                Logger.warnAndDebug(this.getClass(), "Page with Identifier '" + pageId + "' was not found when saving its layout", e);
+            }
             return ExceptionMapperUtil.createResponse("", "Unable to find page with Identifier: " + pageId, Response.Status.NOT_FOUND);
         } catch (final BadRequestException | DotDataException e) {
             final String errorMsg = String.format("%s on PageResource.saveLayout. Parameters: [ %s ], [ %s ], [ %s ]: ",
@@ -863,12 +872,11 @@ public class PageResource {
         } catch (DotSecurityException e) {
             final String errorMsg = String.format("DotSecurityException on PageResource.saveLayout, parameters:  %s, %s: ",
                     request, form);
-            Logger.error(this, errorMsg, e);
+            Logger.warnAndDebug(this.getClass(), errorMsg, e);
             throw new ForbiddenException(e);
         } catch (BadRequestException e) {
-            final String errorMsg = String.format("%s on PageResource.saveLayout, parameters:  %s, %s: ",
-                    e.getClass().getCanonicalName(), request, form);
-            Logger.error(this, errorMsg, e);
+            Logger.debug(this, e, () -> String.format("%s on PageResource.saveLayout, parameters:  %s, %s: ",
+                    e.getClass().getCanonicalName(), request, form));
             res = ExceptionMapperUtil.createResponse(e, Response.Status.BAD_REQUEST);
         }
 
@@ -1229,15 +1237,21 @@ public class PageResource {
     }
 
     /**
-     * Return all the page that contains the path parameter
+     * Returns the pages whose path contains the given text. At most {@value #PAGE_SEARCH_LIMIT}
+     * pages are returned.
      *
-     * @param request
-     * @param path path to filter, if it start with '//' then the path contains the site name
-     * @param liveQueryParam if it is true then return page only with live version, if it is false return both live and working version
-     * @param onlyLiveSites if it is true then filter page only from live sites
-     * @return
-     * @throws DotDataException throw if a DotDataException occur
-     * @throws DotSecurityException throw if the user don't have the right permissions
+     * @param request the current request
+     * @param response the current response
+     * @param path text the page path must contain; when it starts with {@code //}, the segment
+     *             after it is the site name and the rest is the path text. Required.
+     * @param liveQueryParam if true, only live versions are returned; if false, both live and
+     *                       working versions; when absent, the current page mode decides
+     * @param onlyLiveSites if true, only pages from live sites are returned
+     * @return the matching pages, as printable contentlet maps
+     * @throws DotDataException if the search fails
+     * @throws DotSecurityException if the user is not allowed to run the search
+     * @throws BadRequestException if {@code path} is missing or blank, or names no site after
+     *                             {@code //}
      */
     @Operation(
             operationId = "searchPages",
@@ -1250,6 +1264,7 @@ public class PageResource {
             @ApiResponse(responseCode = "200", description = "Pages matching the search criteria",
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ResponseEntityContentletMapsView.class))),
+            @ApiResponse(responseCode = "400", description = "The path is missing or blank, or names no site after '//'"),
             @ApiResponse(responseCode = "401", description = "Authentication required"),
             @ApiResponse(responseCode = "403", description = "User does not have required permissions")
     })
@@ -1273,6 +1288,10 @@ public class PageResource {
         final User user = initData.getUser();
 
         final boolean live = (liveQueryParam == null) ? PageMode.get(request).showLive : liveQueryParam;
+
+        if (!UtilMethods.isSet(path)) {
+            throw new BadRequestException("The 'path' query parameter is required");
+        }
 
         final String esQuery = getPageByPathESQuery(path);
 
@@ -1397,10 +1416,12 @@ public class PageResource {
     /**
      * Returns the list of personas with a flag that determine if the persona has been customized on a page or not.
      * { persona:Persona, personalized:boolean, pageId:String  }
-     * The caller must be a back-end user with READ permission on the page.
+     * The caller must be a back-end user with READ permission on the page. The page size is capped
+     * by {@link ContentSearchLimit} before the page offset and the pagination headers are worked out.
      *
      * @param request  the current request
      * @param response the current response
+     * @param perPage  the page size asked for
      * @param pageId   identifier of the page
      * @return paginated personas with their personalization flag for the page
      * @throws DotDataException      if the page or the personas cannot be loaded
@@ -1431,7 +1452,8 @@ public class PageResource {
             @QueryParam(PaginationUtil.FILTER)   final String filter,
             @Parameter(description = "Page number for pagination (zero-based)")
             @QueryParam(PaginationUtil.PAGE)     final int page,
-            @Parameter(description = "Number of results per page")
+            @Parameter(description = "Number of results per page. Values above the configured maximum "
+                    + "(10000 by default) are lowered to it")
             @QueryParam(PaginationUtil.PER_PAGE) final int perPage,
             @Parameter(description = "Field to order results by (default: title)")
             @DefaultValue("title") @QueryParam(PaginationUtil.ORDER_BY) final String orderbyParam,
@@ -1460,7 +1482,7 @@ public class PageResource {
 
         final PaginationUtil paginationUtil = new PaginationUtil(new PersonalizationPersonaPageViewPaginator());
 
-        return paginationUtil.getPage(request, user, filter, page, perPage, orderbyParam,
+        return paginationUtil.getPage(request, user, filter, page, ContentSearchLimit.cap(perPage), orderbyParam,
                 OrderDirection.valueOf(direction), extraParams);
     } // getPersonalizedPersonasOnPage
 
@@ -1490,28 +1512,61 @@ public class PageResource {
         }
     }
 
+    /**
+     * Builds the content index request that finds the pages whose path contains the given text.
+     * <p>
+     * A value starting with {@code //} names a site first: {@code //demo.dotcms.com/about-us}
+     * matches pages of {@code demo.dotcms.com} whose path contains {@code about-us}. Both parts
+     * are matched as literal text, and the request always asks for the first
+     * {@value #PAGE_SEARCH_LIMIT} hits.
+     *
+     * @param pathParam the path text, optionally prefixed with {@code //<site name>/}
+     * @return the request body, as JSON
+     * @throws BadRequestException if the value starts with {@code //} but names no site
+     */
     private String getPageByPathESQuery(final String pathParam) {
-        String hostFilter = "";
+        String hostName = null;
         String path;
 
         if (pathParam.startsWith("//")) {
             final String[] pathSplit = pathParam.split("/");
-            final String hostName = pathSplit[2];
-            hostFilter = String.format("+conhostName:%s", hostName);
+            if (pathSplit.length < 3 || !UtilMethods.isSet(pathSplit[2])) {
+                throw new BadRequestException("The 'path' query parameter names no site after '//'");
+            }
+            hostName = pathSplit[2];
             path = String.join("/", Arrays.copyOfRange(pathSplit, 3, pathSplit.length));
         } else {
             path = pathParam;
         }
 
-        path = path.replace("/", "\\\\/");
+        final StringBuilder luceneQuery = new StringBuilder("+basetype:5 +path:*")
+                .append(literalTerm(path)).append("* ");
+        if (null != hostName) {
+            luceneQuery.append("+conhostName:").append(literalTerm(hostName)).append(' ');
+        }
+        luceneQuery.append("languageid:1^10");
 
-        return String.format("{"
-                + "query: {"
-                + "query_string: {"
-                + "query: \"+basetype:5 +path:*%s* %s languageid:1^10\""
-                + "}"
-                + "}"
-                + "}", path, hostFilter);
+        return new JSONObject()
+                .put("query", new JSONObject()
+                        .put("query_string", new JSONObject().put("query", luceneQuery.toString())))
+                .put("size", PAGE_SEARCH_LIMIT)
+                .put("from", 0)
+                .toString();
+    }
+
+    /**
+     * Turns a value into a single literal term of a {@code query_string} query, so it is matched
+     * as plain text: {@code <} and {@code >} are left out, because the query syntax reads them as
+     * range signs and offers no way to keep them literal, and every other character with a
+     * meaning in the query syntax, and every whitespace character, is preceded by a backslash.
+     * Neither sign can appear in a page path or a site name.
+     *
+     * @param value the text to match
+     * @return the value, ready to place after {@code field:} in the query
+     */
+    private static String literalTerm(final String value) {
+        return LuceneQueryUtils.escape(value.replaceAll("[<>]", ""))
+                .replaceAll("(\\s)", "\\\\$1");
     }
 
     private Collection<Contentlet> applyFilters(

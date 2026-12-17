@@ -433,11 +433,6 @@
 		<servlet-class>com.dotmarketing.servlets.ajax.AjaxDirectorServlet</servlet-class>
 	</servlet>
 	
-	 <servlet>
-		<servlet-name>JSONTagsServlet</servlet-name>
-		<servlet-class>com.dotmarketing.servlets.JSONTagsServlet</servlet-class>
-	</servlet>
-    
     <servlet>
     	<servlet-name>CSSPreProcessServlet</servlet-name>
     	<servlet-class>com.dotcms.csspreproc.CSSPreProcessServlet</servlet-class>
@@ -467,6 +462,11 @@
 		<servlet-name>HealthProbeServlet</servlet-name>
 		<servlet-class>com.dotcms.health.servlet.HealthProbeServlet</servlet-class>
 		<load-on-startup>1</load-on-startup>
+	</servlet>
+
+	<servlet>
+		<servlet-name>ManagementMetricsServlet</servlet-name>
+		<servlet-class>com.dotcms.metrics.servlet.ManagementMetricsServlet</servlet-class>
 	</servlet>
 
     
@@ -587,10 +587,6 @@
 	</servlet-mapping>
 	
 	<servlet-mapping>
-		<servlet-name>JSONTagsServlet</servlet-name>
-		<url-pattern>/JSONTags/*</url-pattern>
-	</servlet-mapping>
-	<servlet-mapping>
 		<servlet-name>DotGraphQLHttpServlet</servlet-name>
 		<url-pattern>/api/v1/graphql</url-pattern>
 	</servlet-mapping>
@@ -615,6 +611,11 @@
 	<servlet-mapping>
 		<servlet-name>HealthProbeServlet</servlet-name>
 		<url-pattern>/dotmgt/health</url-pattern>
+	</servlet-mapping>
+
+	<servlet-mapping>
+		<servlet-name>ManagementMetricsServlet</servlet-name>
+		<url-pattern>/dotmgt/metrics</url-pattern>
 	</servlet-mapping>
 
 

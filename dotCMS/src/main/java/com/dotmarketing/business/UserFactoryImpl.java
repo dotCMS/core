@@ -243,6 +243,17 @@ public class UserFactoryImpl implements UserFactory {
         return getCountUsersByName(filter, roles, new UserAPI.FilteringParams.Builder().build());
     }
 
+    /**
+     * Counts the users matching the same criteria as {@link #getUsersByName(String, List, int, int,
+     * UserAPI.FilteringParams)}: name filter, Roles, the include flags and the account status in
+     * {@link UserAPI.FilteringParams#active()}, so the total always agrees with the listed rows.
+     *
+     * @param filter          Text the user ID, names or email must contain, or empty for all.
+     * @param roles           Roles the users must hold any of, or empty for no Role filter.
+     * @param filteringParams The remaining criteria.
+     *
+     * @return The number of matching users.
+     */
     @Override
     public long getCountUsersByName(final String filter, final List<Role> roles,
                                     final UserAPI.FilteringParams filteringParams) {
@@ -257,6 +268,7 @@ public class UserFactoryImpl implements UserFactory {
         if (isFilteredByName) {
             appendUserFilter(baseSql);
         }
+        appendActiveFilter(baseSql, filteringParams.active());
 
         baseSql.append(AND_DELETE_IN_PROGRESS);
         baseSql.append(DbConnectionFactory.getDBFalse());
@@ -306,6 +318,28 @@ public class UserFactoryImpl implements UserFactory {
     private static void addUserFilterParams(final DotConnect dotConnect, final String filter) {
         final String likeParam = "%" + filter.toLowerCase() + "%";
         userFilterExpressions().forEach(expression -> dotConnect.addParam(likeParam));
+    }
+
+    /**
+     * Appends the condition restricting results to one account status. The value is chosen by the
+     * caller's code, never taken from user text, so it is written as the database's boolean literal
+     * (like the {@code delete_in_progress} condition) and needs no bound parameter. A NULL
+     * {@code active_} counts as inactive, the way the user loads and the list shows it, so the active
+     * and inactive results always add up to the unfiltered list.
+     *
+     * @param sql    The query being built.
+     * @param active {@code true} for active users only, {@code false} for inactive users only, or
+     *               {@code null} to append nothing.
+     */
+    private static void appendActiveFilter(final StringBuilder sql, final Boolean active) {
+        if (null == active) {
+            return;
+        }
+        if (active) {
+            sql.append(" AND active_ = ").append(DbConnectionFactory.getDBTrue());
+        } else {
+            sql.append(" AND (active_ = ").append(DbConnectionFactory.getDBFalse()).append(" OR active_ IS NULL)");
+        }
     }
 
     /**
@@ -425,6 +459,21 @@ public class UserFactoryImpl implements UserFactory {
         return getUsersByName(filter, roles, start, limit, new UserAPI.FilteringParams.Builder().build());
     }
 
+    /**
+     * Returns a page of users matching the name filter, the Roles, the include flags and the account
+     * status in {@link UserAPI.FilteringParams#active()}, in the order the filtering params ask for.
+     * {@link #getCountUsersByName(String, List, UserAPI.FilteringParams)} applies the same criteria.
+     *
+     * @param filter          Text the user ID, names or email must contain, or empty for all.
+     * @param roles           Roles the users must hold any of, or empty for no Role filter.
+     * @param start           First row to return, or {@code -1} for the first.
+     * @param limit           Maximum number of rows, or {@code -1} for no limit.
+     * @param filteringParams The remaining criteria.
+     *
+     * @return The matching users.
+     *
+     * @throws DotDataException If the users cannot be read.
+     */
     @Override
     public List<User> getUsersByName(final String filter, final List<Role> roles, final int start,
                                      final int limit, final UserAPI.FilteringParams filteringParams) throws DotDataException {
@@ -440,6 +489,7 @@ public class UserFactoryImpl implements UserFactory {
         if (isFilteredByName) {
             appendUserFilter(baseSql);
         }
+        appendActiveFilter(baseSql, filteringParams.active());
         baseSql.append(AND_DELETE_IN_PROGRESS).append(DbConnectionFactory.getDBFalse());
 
         baseSql.append(" order by ").append(buildOrderByClause(filteringParams, userFullName));
@@ -536,6 +586,69 @@ public class UserFactoryImpl implements UserFactory {
         userCache.remove(id);
         HibernateUtil.addSyncCommitListener(() -> userCache.remove(id));
         return updated > 0;
+    }
+
+    /**
+     * Runs one atomic increment, so concurrent failed logins each add one. The user is evicted from the cache
+     * right away and again once the surrounding transaction commits, as in
+     * {@link #updateRememberMeToken(String, String)}.
+     */
+    @Override
+    public int incrementFailedLoginAttempts(final String userId) throws DotDataException {
+        final String id = storedUserId(userId);
+        final List<Map<String, Object>> rows = new DotConnect()
+                .setSQL("update user_ set failedloginattempts = coalesce(failedloginattempts, 0) + 1"
+                        + " where userid = ? returning failedloginattempts")
+                .addParam(id)
+                .loadObjectResults();
+        evictNowAndOnCommit(id);
+        return rows.isEmpty() ? 0 : ((Number) rows.get(0).get("failedloginattempts")).intValue();
+    }
+
+    /**
+     * The user is evicted from the cache right away and again once the surrounding transaction commits, as in
+     * {@link #updateRememberMeToken(String, String)}.
+     */
+    @Override
+    public void resetFailedLoginAttempts(final String userId) throws DotDataException {
+        final String id = storedUserId(userId);
+        new DotConnect().executeUpdate("update user_ set failedloginattempts = 0 where userid = ?", id);
+        evictNowAndOnCommit(id);
+    }
+
+    /**
+     * The user is evicted from the cache right away and again once the surrounding transaction commits, as in
+     * {@link #updateRememberMeToken(String, String)}.
+     */
+    @Override
+    public void requirePasswordReset(final String userId) throws DotDataException {
+        final String id = storedUserId(userId);
+        // Bound through addParam: executeUpdate(sql, true, id) would take the true as its logException argument
+        new DotConnect().setSQL("update user_ set passwordreset = ? where userid = ?")
+                .addParam(true)
+                .addParam(id)
+                .loadResult();
+        evictNowAndOnCommit(id);
+    }
+
+    /**
+     * @return the user id trimmed and lower-cased, the way ids are stored
+     * @throws DotDataException if {@code userId} is blank
+     */
+    private static String storedUserId(final String userId) throws DotDataException {
+        if (!UtilMethods.isSet(userId)) {
+            throw new DotDataException("Can't update a user without a userId");
+        }
+        return userId.trim().toLowerCase();
+    }
+
+    /**
+     * Evicts the user from the cache now, and again once the surrounding transaction commits (right away when none
+     * is open), so no node keeps a copy read before the commit.
+     */
+    private void evictNowAndOnCommit(final String id) throws DotDataException {
+        userCache.remove(id);
+        HibernateUtil.addSyncCommitListener(() -> userCache.remove(id));
     }
 
     private User createUser(final User user) throws DotDataException {

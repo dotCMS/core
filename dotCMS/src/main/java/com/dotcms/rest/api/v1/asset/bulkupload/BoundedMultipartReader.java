@@ -169,7 +169,7 @@ public class BoundedMultipartReader {
             if (!ExceptionUtil.causedBy(e, PerFileCeilingExceededException.class)) {
                 throw e;
             }
-            Logger.info(this, String.format(
+            Logger.debug(this, () -> String.format(
                     "'%s' crossed the staging layer's per-file ceiling of %d bytes; recorded as "
                             + "that file's own failure", part.fileName(), perFileCeiling));
             return StagedPart.refused(part.fileName(), BatchFailureReason.OVER_SIZE_LIMIT);

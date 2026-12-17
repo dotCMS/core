@@ -28,6 +28,7 @@ import { createFormBridge, FormBridge } from '@dotcms/edit-content-bridge';
 import { WINDOW } from '@dotcms/utils';
 
 import { DotEditContentStore } from '../../../../store/edit-content.store';
+import { CUSTOM_FIELD_LOAD_ERROR, DotFieldLoadable } from '../../../shared/field-loading.util';
 
 /**
  * Renders custom fields using the native web components approach.
@@ -53,7 +54,7 @@ import { DotEditContentStore } from '../../../../store/edit-content.store';
     ],
     imports: [ButtonModule, InputTextModule, DialogModule, ReactiveFormsModule]
 })
-export class NativeFieldComponent implements OnInit, OnDestroy {
+export class NativeFieldComponent implements OnInit, OnDestroy, DotFieldLoadable {
     /**
      * The DOM sanitizer to validate the template code structure.
      * Note: We use sanitize() for validation only, not for blocking scripts/styles,
@@ -114,6 +115,13 @@ export class NativeFieldComponent implements OnInit, OnDestroy {
      * Whether the custom field is mounted.
      */
     $isBridgeReady = signal(false);
+    /** Whether the template and its scripts are still being mounted. */
+    readonly #$isLoading = signal(true);
+    readonly $isLoading = this.#$isLoading.asReadonly();
+    /** Whether the template was rejected or one of its scripts failed to load. */
+    readonly #$loadFailed = signal(false);
+    /** Set when the field did not mount completely; it stays usable as far as it got. */
+    readonly $loadError = computed(() => (this.#$loadFailed() ? CUSTOM_FIELD_LOAD_ERROR : null));
     /**
      * References to style elements created by this component.
      */
@@ -213,7 +221,9 @@ export class NativeFieldComponent implements OnInit, OnDestroy {
 
         const templateCode = this.$templateCode();
 
-        if (!templateCode) {
+        // Blank is no template, not a broken one: nothing to mount and nothing to report.
+        if (!templateCode?.trim()) {
+            this.#$isLoading.set(false);
             return;
         }
 
@@ -221,6 +231,8 @@ export class NativeFieldComponent implements OnInit, OnDestroy {
         // SECURITY: This performs basic validation. Full sanitization must occur on the backend.
         if (!this.validateTemplateCode(templateCode)) {
             console.error('[NativeFieldComponent] Invalid template code structure');
+            this.#$loadFailed.set(true);
+            this.#$isLoading.set(false);
             return;
         }
 
@@ -228,6 +240,7 @@ export class NativeFieldComponent implements OnInit, OnDestroy {
 
         // If the container is already mounted, do nothing
         if (hostElement.innerHTML.length > 0) {
+            this.#$isLoading.set(false);
             return;
         }
 
@@ -295,7 +308,7 @@ export class NativeFieldComponent implements OnInit, OnDestroy {
         // SECURITY: Scripts are executed as-is. Content must be sanitized on the backend.
         // Consider implementing Content Security Policy (CSP) at the application level
         // to restrict script sources and execution contexts.
-        this.#insertScripts(scripts, hostElement);
+        this.#insertScripts(scripts, hostElement).finally(() => this.#$isLoading.set(false));
     });
 
     /**
@@ -340,7 +353,14 @@ export class NativeFieldComponent implements OnInit, OnDestroy {
             const settled = mustWait
                 ? new Promise<void>((resolve) => {
                       scriptElement.addEventListener('load', () => resolve(), { once: true });
-                      scriptElement.addEventListener('error', () => resolve(), { once: true });
+                      scriptElement.addEventListener(
+                          'error',
+                          () => {
+                              this.#$loadFailed.set(true);
+                              resolve();
+                          },
+                          { once: true }
+                      );
                   })
                 : null;
 

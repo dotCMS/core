@@ -45,7 +45,7 @@ public class XMLUtils {
         if(!needsPrologue(file)) {
             return false;
         }
-        Logger.info(XMLUtils.class, "prepending XML 1.1 prologue  to :" + file);
+        Logger.debug(XMLUtils.class, () -> "prepending XML 1.1 prologue  to :" + file);
         final File tempFile = new File(file.getParentFile(), "prologue" + file.getName());
         try(InputStream input = new SequenceInputStream(new ByteArrayInputStream(prologue.getBytes("UTF-8")), Files.newInputStream(file.toPath())); OutputStream output = Files.newOutputStream(tempFile.toPath()) ){
             IOUtils.copy(input, output );

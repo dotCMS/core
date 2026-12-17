@@ -270,7 +270,7 @@ public class BundleManagementResource {
                     .collect(Collectors.toList());
 
             if (!duplicateAssets.isEmpty()) {
-                Logger.info(this, String.format(
+                Logger.debug(this, String.format(
                         "Skipping %d asset(s) already in bundle '%s': %s",
                         duplicateAssets.size(), bundle.getId(), duplicateAssets));
             }

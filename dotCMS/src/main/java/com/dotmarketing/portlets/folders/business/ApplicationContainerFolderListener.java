@@ -89,8 +89,8 @@ public class ApplicationContainerFolderListener implements FolderListener {
                     }
                 } catch (DotSecurityException | DotDataException e) {
 
-                    Logger.debug(this, "The child: " + fileAssetName + " on the folder: " +
-                            containerFolder + ", has been removed, BUT the container could not be invalidated", e);
+                    Logger.debug(this, e, () -> "The child: " + fileAssetName + " on the folder: " +
+                            containerFolder + ", has been removed, BUT the container could not be invalidated");
                 }
             }
         }
@@ -148,8 +148,8 @@ public class ApplicationContainerFolderListener implements FolderListener {
                     }
                 } catch (DotSecurityException | DotDataException e) {
 
-                    Logger.debug(this, "The child: " + fileAssetName + " on the folder: " +
-                            containerFolder + ", has been removed, BUT the container could not be invalidated", e);
+                    Logger.debug(this, e, () -> "The child: " + fileAssetName + " on the folder: " +
+                            containerFolder + ", has been removed, BUT the container could not be invalidated");
                 }
             }
         }

@@ -208,15 +208,19 @@ public String getGravatar(String postedBy){
     }
 
     function doEdit(){
-        window.location="<portlet:actionURL windowState="<%= WindowState.MAXIMIZED.toString() %>">
-            <portlet:param name="struts_action" value="/ext/contentlet/edit_contentlet" />
-        <portlet:param name="inode" value="<%= String.valueOf(contentlet.getInode()) %>" />
-        <portlet:param name="cmd" value="edit" />
-        <portlet:param name="referer" value="<%= referer %>" />
-        </portlet:actionURL>";
-
-
-
+        // The admin opens the content in its side panel, above this dialog, and loads this task
+        // again once the panel saves or closes (#38303).
+        var customEvent = document.createEvent("CustomEvent");
+        // Not escaped: the inode is a server-generated UUID and the variable a validated content
+        // type variable, so neither can carry a quote or a script.
+        customEvent.initCustomEvent("ng-event", false, false,  {
+            name: "edit-contentlet",
+            data: {
+                inode: "<%= contentlet.getInode() %>",
+                contentType: "<%= contentlet.getContentType().variable() %>"
+            }
+        });
+        document.dispatchEvent(customEvent);
     }
 
 

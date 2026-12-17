@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, viewChild } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
+import { SkeletonModule } from 'primeng/skeleton';
 
 import {
     ContentTypeCustomField,
@@ -21,6 +22,7 @@ import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-ca
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
 import { BaseWrapperField } from '../shared/base-wrapper-field';
+import { INPUT_TEXT_HEIGHT, loadErrorOf, loadingOf } from '../shared/field-loading.util';
 
 /**
  * This component renders custom fields in the DotCMS content editor.
@@ -43,7 +45,8 @@ import { BaseWrapperField } from '../shared/base-wrapper-field';
         DotCardFieldFooterComponent,
         DotCardFieldLabelComponent,
         IframeFieldComponent,
-        NativeFieldComponent
+        NativeFieldComponent,
+        SkeletonModule
     ],
     templateUrl: './dot-edit-content-custom-field.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush
@@ -89,4 +92,19 @@ export class DotEditContentCustomFieldComponent extends BaseWrapperField<Content
      * Whether the render mode is IFRAME.
      */
     $isIframeStrategy = computed(() => this.$renderMode() === DotRenderModes.IFRAME);
+
+    protected readonly $iframeField = viewChild(IframeFieldComponent);
+
+    protected readonly $nativeField = viewChild(NativeFieldComponent);
+
+    protected override readonly $isLoading = loadingOf(this.$iframeField, this.$nativeField);
+
+    /** Set when the page or template did not load; the field stays usable. */
+    protected override readonly $loadError = loadErrorOf(this.$iframeField, this.$nativeField);
+
+    /** The page or scripts write the value outside change detection, possibly a task later. */
+    protected override readonly settleLoadingNextTask = true;
+
+    /** The loading skeleton is as tall as a text input, the usual custom field control. */
+    protected readonly skeletonHeight = INPUT_TEXT_HEIGHT;
 }

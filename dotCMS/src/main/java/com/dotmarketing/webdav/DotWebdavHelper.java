@@ -352,7 +352,7 @@ public class DotWebdavHelper {
 		} else {
 			uriAux = stripMapping(uriAux);
 			String hostName = getHostname(uriAux);
-			Logger.debug(this, "Method isFolder: the hostname is " + hostName);
+			Logger.debug(this, () -> "Method isFolder: the hostname is " + hostName);
 			Host host;
 			try {
 				host = hostAPI.findByName(hostName, user, false);
@@ -360,7 +360,7 @@ public class DotWebdavHelper {
 				Logger.error(DotWebdavHelper.class, e.getMessage(), e);
 				throw new IOException(e.getMessage(),e);
 			} catch (DotSecurityException e) {
-				Logger.error(DotWebdavHelper.class, e.getMessage(), e);
+				Logger.warnAndDebug(DotWebdavHelper.class, "Permission denied resolving the WebDAV site '" + hostName + "' or its folder", e);
 				throw new IOException(e.getMessage(),e);
 			}
 			if (host != null && InodeUtils.isSet(host.getInode())) {
@@ -407,14 +407,14 @@ public class DotWebdavHelper {
 			Logger.error(DotWebdavHelper.class, e.getMessage(), e);
 			throw new IOException(e.getMessage(),e);
 		} catch (DotSecurityException e) {
-			Logger.error(DotWebdavHelper.class, e.getMessage(), e);
+			Logger.warnAndDebug(DotWebdavHelper.class, "Permission denied resolving the WebDAV site '" + hostName + "' or its folder", e);
 			throw new IOException(e.getMessage(),e);
 		}
 
 		if(host == null){
 			Logger.debug(this, "isResource Method: Host is NULL");
 		}else{
-			Logger.debug(this, "isResource Method: host id is " + host.getIdentifier() + " and the host name is " + host.getHostname());
+			Logger.debug(this, () -> "isResource Method: host id is " + host.getIdentifier() + " and the host name is " + host.getHostname());
 		}
 		// Folder
 		String path = getPath(uri);
@@ -457,7 +457,7 @@ public class DotWebdavHelper {
 			Logger.error(DotWebdavHelper.class, e.getMessage(), e);
 			throw new IOException(e.getMessage(),e);
 		} catch (DotSecurityException e) {
-			Logger.error(DotWebdavHelper.class, e.getMessage(), e);
+			Logger.warnAndDebug(DotWebdavHelper.class, "Permission denied resolving the WebDAV site '" + hostName + "' or its folder", e);
 			throw new IOException(e.getMessage(),e);
 		}
 
@@ -502,7 +502,7 @@ public class DotWebdavHelper {
 			Logger.error(DotWebdavHelper.class, e.getMessage(), e);
 			throw new IOException(e.getMessage(),e);
 		} catch (DotSecurityException e) {
-			Logger.error(DotWebdavHelper.class, e.getMessage(), e);
+			Logger.warnAndDebug(DotWebdavHelper.class, "Permission denied resolving the WebDAV site '" + hostName + "' or its folder", e);
 			throw new IOException(e.getMessage(),e);
 		}
 
@@ -567,7 +567,7 @@ public class DotWebdavHelper {
 			Logger.error( DotWebdavHelper.class, e.getMessage(), e );
 			throw new IOException( e.getMessage() );
 		} catch ( DotSecurityException e ) {
-			Logger.error( DotWebdavHelper.class, e.getMessage(), e );
+			Logger.warnAndDebug( DotWebdavHelper.class, "Permission denied reading the site '" + parentFolder.getHostId() + "' of a WebDAV folder", e );
 			throw new IOException( e.getMessage() );
 		}
 
@@ -1023,7 +1023,7 @@ public class DotWebdavHelper {
 			Logger.error(DotWebdavHelper.class, e.getMessage(), e);
 			throw new IOException(e.getMessage(),e);
 		} catch (DotSecurityException e) {
-			Logger.error(DotWebdavHelper.class, e.getMessage(), e);
+			Logger.warnAndDebug(DotWebdavHelper.class, "Permission denied resolving the WebDAV site '" + hostName + "' or its folder", e);
 			throw new IOException(e.getMessage(),e);
 		}
 
@@ -1143,7 +1143,7 @@ public class DotWebdavHelper {
 								() -> "inode " + contentlet.getInode() + " size: " + (null != binary
 										? binary.length() : 0));
 						if(null == binary || binary.length() == 0){
-							Logger.debug(this, "deleting version " + contentlet.getInode());
+							Logger.debug(this, () -> "deleting version " + contentlet.getInode());
 							conAPI.deleteVersion(contentlet, user, false);
 							break;
 						}
@@ -1349,7 +1349,7 @@ public class DotWebdavHelper {
 			Logger.error(DotWebdavHelper.class, e.getMessage(), e);
 			throw new IOException(e.getMessage(),e);
 		} catch (DotSecurityException e) {
-			Logger.error(DotWebdavHelper.class, e.getMessage(), e);
+			Logger.warnAndDebug(DotWebdavHelper.class, "Permission denied resolving the WebDAV site '" + hostName + "' or its folder", e);
 			throw new IOException(e.getMessage(),e);
 		}
 
@@ -1407,7 +1407,7 @@ public class DotWebdavHelper {
 			Logger.error(DotWebdavHelper.class, e.getMessage(), e);
 			throw new IOException(e.getMessage(),e);
 		} catch (DotSecurityException e) {
-			Logger.error(DotWebdavHelper.class, e.getMessage(), e);
+			Logger.warnAndDebug(DotWebdavHelper.class, "Permission denied resolving the WebDAV site '" + hostName + "' or its folder", e);
 			throw new IOException(e.getMessage(),e);
 		}
 		if (isResource(resourceFromPath,user)) {
@@ -1529,7 +1529,7 @@ public class DotWebdavHelper {
 					}
 
 				} else {
-					Logger.debug(this, "Calling folder factory to move from " + fromPathStripped + " to " + toParentPath);
+					Logger.debug(this, () -> "Calling folder factory to move from " + fromPathStripped + " to " + toParentPath);
 					Folder fromFolder;
 					try {
 						fromFolder = folderAPI.findFolderByPath(getPath(fromPathStripped), host,user,false);
@@ -1542,7 +1542,7 @@ public class DotWebdavHelper {
 								"Calling folder factory to move from " + identifierAPI.find(
 										fromFolder.getIdentifier()).getPath() + " to "
 										+ toParentPath);
-						Logger.debug(this, "the from folder inode is " + fromFolder.getInode());
+						Logger.debug(this, () -> "the from folder inode is " + fromFolder.getInode());
 					}else{
 						Logger.debug(this, "The from folder is null");
 					}
@@ -1625,7 +1625,7 @@ public class DotWebdavHelper {
 			Logger.error(DotWebdavHelper.class, e.getMessage(), e);
 			throw new IOException(e.getMessage(),e);
 		} catch (DotSecurityException e) {
-			Logger.error(DotWebdavHelper.class, e.getMessage(), e);
+			Logger.warnAndDebug(DotWebdavHelper.class, "Permission denied resolving the WebDAV site '" + hostName + "' or its folder", e);
 			throw new IOException(e.getMessage(),e);
 		}
 		Folder folder = folderAPI.findFolderByPath(folderName, host,user,false);
@@ -2005,7 +2005,7 @@ public class DotWebdavHelper {
 					Logger.error(DotWebdavHelper.class, e.getMessage(), e);
 					throw new IOException(e.getMessage(),e);
 				} catch (DotSecurityException e) {
-					Logger.error(DotWebdavHelper.class, e.getMessage(), e);
+					Logger.warnAndDebug(DotWebdavHelper.class, "Permission denied resolving the WebDAV site '" + hostName + "' or its folder", e);
 					throw new IOException(e.getMessage(),e);
 				}
 				String path = getPath(folderUriAux);
@@ -2129,7 +2129,7 @@ public class DotWebdavHelper {
 			Logger.error(DotWebdavHelper.class, e.getMessage(), e);
 			throw new IOException(e.getMessage(),e);
 		} catch (DotSecurityException e) {
-			Logger.error(DotWebdavHelper.class, e.getMessage(), e);
+			Logger.warnAndDebug(DotWebdavHelper.class, "Permission denied resolving the WebDAV site '" + hostName + "' or its folder", e);
 			throw new IOException(e.getMessage(),e);
 		}
 		if (host != null && InodeUtils.isSet(host.getInode()) && InodeUtils.isSet(folder.getInode())) {

@@ -10,9 +10,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { signal } from '@angular/core';
 
-import { DotMessageService } from '@dotcms/data-access';
+import { DotESContentService, DotMessageService } from '@dotcms/data-access';
 import {
-    DOT_PALETTE_PERSIST_PREFERENCES,
+    DotPaletteListStore,
     DotUvePaletteListComponent,
     DotUVEPaletteListTypes
 } from '@dotcms/portlets/dot-ema/ui';
@@ -61,10 +61,7 @@ describe('DotContentDriveDialogContentTypeSelectorComponent', () => {
             }),
             {
                 provide: DotMessageService,
-                useValue: new MockDotMessageService({
-                    'dot.common.cancel': 'Cancel',
-                    'content-drive.dialog.content-type-selector.create': 'Create'
-                })
+                useValue: new MockDotMessageService({})
             }
         ],
         detectChanges: false
@@ -84,8 +81,17 @@ describe('DotContentDriveDialogContentTypeSelectorComponent', () => {
     });
 
     describe('palette preferences', () => {
-        it('should disable palette preference persistence so it never touches the UVE keys', () => {
-            expect(spectator.inject(DOT_PALETTE_PERSIST_PREFERENCES, true)).toBe(false);
+        // The picker shares the UVE palette's saved sort and favorites (spec FR-020): it provides
+        // the palette store and its search service, and nothing that turns saving off.
+        it('should provide only the palette store and the content search service', () => {
+            const providedTokens = spectator.debugElement.providerTokens.filter(
+                (token) => token !== DotContentDriveDialogContentTypeSelectorComponent
+            );
+
+            expect(providedTokens).toHaveLength(2);
+            expect(providedTokens).toEqual(
+                expect.arrayContaining([DotPaletteListStore, DotESContentService])
+            );
         });
     });
 
@@ -101,67 +107,61 @@ describe('DotContentDriveDialogContentTypeSelectorComponent', () => {
             expect(paletteList.$type).toBe(DotUVEPaletteListTypes.ALL_CONTENT_TYPES);
             expect(paletteList.$selectionMode).toBe(true);
         });
+
+        // Content Drive names both reasons a list can be empty: no types of that kind, or none
+        // the user may use. UVE's own message offers a link to create types, which is no help here
+        // (#38089, FR-014).
+        it.each([
+            DotUVEPaletteListTypes.ALL_CONTENT_TYPES,
+            DotUVEPaletteListTypes.ALL_CONTENT,
+            DotUVEPaletteListTypes.ALL_HTMLPAGE
+        ])("should give the palette list Content Drive's empty message for %s", (listType) => {
+            spectator.setInput('listType', listType);
+            spectator.detectChanges();
+
+            const paletteList = spectator.query(DotUvePaletteListComponent) as unknown as {
+                $emptyMessage: { title: string; message: string };
+            };
+
+            expect(paletteList.$emptyMessage).toEqual(
+                expect.objectContaining({
+                    title: 'content-drive.dialog.content-type-selector.empty.title',
+                    message: 'content-drive.dialog.content-type-selector.empty.message'
+                })
+            );
+        });
     });
 
-    describe('create button state', () => {
-        it('should disable the create button when nothing is selected', () => {
-            const createButton = spectator
-                .query(byTestId('content-type-selector-create'))
-                ?.querySelector('button');
-
-            expect(createButton?.disabled).toBe(true);
-        });
-
-        it('should enable the create button after a content type is selected', () => {
+    describe('create on click', () => {
+        // One click on a card creates: there is no confirm step (spec US1, FR-001). Where the new
+        // content goes is the navigation service's call, shared with `createContent` links; the
+        // picker only names the type.
+        it('should close the dialog and create the clicked type when a card is chosen', () => {
             spectator.triggerEventHandler(
                 DotUvePaletteListComponent,
                 'selectContentType',
                 SELECTED_VARIABLE
             );
-            spectator.detectChanges();
 
-            const createButton = spectator
-                .query(byTestId('content-type-selector-create'))
-                ?.querySelector('button');
-
-            expect(createButton?.disabled).toBe(false);
-        });
-    });
-
-    describe('create action', () => {
-        beforeEach(() => {
-            spectator.triggerEventHandler(
-                DotUvePaletteListComponent,
-                'selectContentType',
-                SELECTED_VARIABLE
-            );
-            spectator.detectChanges();
-        });
-
-        // Where the new content goes is the navigation service's call, shared with `createContent`
-        // links (#37759); the selector only names the type.
-        it('should ask the navigation service to create the chosen type and close the dialog', () => {
-            const createButton = spectator
-                .query(byTestId('content-type-selector-create'))
-                ?.querySelector('button');
-
-            spectator.click(createButton);
-
+            expect(store.closeDialog).toHaveBeenCalledTimes(1);
+            expect(navigationService.createContent).toHaveBeenCalledTimes(1);
             expect(navigationService.createContent).toHaveBeenCalledWith(SELECTED_VARIABLE);
-            expect(store.closeDialog).toHaveBeenCalled();
+        });
+
+        it('should not create anything until a card is chosen', () => {
+            expect(navigationService.createContent).not.toHaveBeenCalled();
+            expect(store.closeDialog).not.toHaveBeenCalled();
         });
     });
 
-    describe('cancel action', () => {
-        it('should close the dialog and not create content when Cancel is clicked', () => {
-            const cancelButton = spectator
-                .query(byTestId('content-type-selector-cancel'))
-                ?.querySelector('button');
+    describe('footer', () => {
+        // The dialog closes from its X or Escape (FR-002, FR-003), so the picker has no footer.
+        it('should not render a Create button', () => {
+            expect(spectator.query(byTestId('content-type-selector-create'))).toBeNull();
+        });
 
-            spectator.click(cancelButton);
-
-            expect(store.closeDialog).toHaveBeenCalled();
-            expect(navigationService.createContent).not.toHaveBeenCalled();
+        it('should not render a Cancel button', () => {
+            expect(spectator.query(byTestId('content-type-selector-cancel'))).toBeNull();
         });
     });
 });

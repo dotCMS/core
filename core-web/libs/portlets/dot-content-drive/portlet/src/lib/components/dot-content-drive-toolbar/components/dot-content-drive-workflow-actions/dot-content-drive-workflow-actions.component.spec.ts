@@ -18,7 +18,6 @@ import { DotContentDriveItem } from '@dotcms/dotcms-models';
 import { DotContentDriveWorkflowActionsComponent } from './dot-content-drive-workflow-actions.component';
 
 import { SUCCESS_MESSAGE_LIFE } from '../../../../shared/constants';
-import { DotContentDriveNavigationService } from '../../../../shared/services';
 import { DotContentDriveStore } from '../../../../store/dot-content-drive.store';
 import {
     ContentDriveWorkflowAction,
@@ -29,7 +28,6 @@ import {
 describe('DotContentDriveWorkflowActionsComponent', () => {
     let spectator: Spectator<DotContentDriveWorkflowActionsComponent>;
     let messageService: SpyObject<MessageService>;
-    let navigationService: SpyObject<DotContentDriveNavigationService>;
 
     const mockSelectedItems = signal<DotContentDriveItem[]>([]);
 
@@ -50,10 +48,6 @@ describe('DotContentDriveWorkflowActionsComponent', () => {
             }),
             mockProvider(DotMessageService, {
                 get: vi.fn().mockImplementation((key: string) => key)
-            }),
-            mockProvider(DotContentDriveNavigationService, {
-                editContent: vi.fn(),
-                editPage: vi.fn()
             })
         ],
         detectChanges: false
@@ -62,7 +56,6 @@ describe('DotContentDriveWorkflowActionsComponent', () => {
     beforeEach(() => {
         spectator = createComponent();
         messageService = spectator.inject(MessageService, true);
-        navigationService = spectator.inject(DotContentDriveNavigationService, true);
 
         vi.spyOn(messageService, 'add');
 
@@ -116,42 +109,27 @@ describe('DotContentDriveWorkflowActionsComponent', () => {
             });
         });
 
-        it('should show "Edit Content" button for single non-archived contentlet', () => {
+        // Editing is opened from the row or its context menu; the toolbar no longer offers it.
+        it.each([
+            ['content item', 'CONTENT'],
+            ['page', 'HTMLPAGE']
+        ])('should offer no toolbar button for a single %s', (_label, baseType) => {
             mockSelectedItems.set([
                 {
                     archived: false,
                     live: true,
                     working: false,
-                    baseType: 'CONTENT',
+                    baseType,
                     inode: 'test-inode-1'
                 } as DotContentDriveItem
             ]);
             spectator.detectChanges();
 
-            const editContentButton = spectator.query(
-                `[data-testid="workflow-action-${WORKFLOW_ACTION_ID.GOT_TO_EDIT_CONTENTLET}"]`
-            ) as HTMLElement;
+            const visible = spectator
+                .queryAll<HTMLElement>('[data-testid^="workflow-action-"]')
+                .filter((button) => button.style.display !== 'none');
 
-            expect(editContentButton?.style.display).not.toBe('none');
-        });
-
-        it('should show "Edit Page" button for single non-archived page', () => {
-            mockSelectedItems.set([
-                {
-                    archived: false,
-                    live: true,
-                    working: false,
-                    baseType: 'HTMLPAGE',
-                    inode: 'test-inode-1'
-                } as DotContentDriveItem
-            ]);
-            spectator.detectChanges();
-
-            const editPageButton = spectator.query(
-                `[data-testid="workflow-action-${WORKFLOW_ACTION_ID.GOT_TO_EDIT_PAGE}"]`
-            ) as HTMLElement;
-
-            expect(editPageButton?.style.display).not.toBe('none');
+            expect(visible).toEqual([]);
         });
 
         it('should show "Download" button for all assets', () => {
@@ -171,52 +149,6 @@ describe('DotContentDriveWorkflowActionsComponent', () => {
             ) as HTMLElement;
 
             expect(downloadButton?.style.display).not.toBe('none');
-        });
-    });
-
-    describe('Navigation Actions', () => {
-        it('should navigate to edit contentlet when "Edit Content" button is clicked', () => {
-            const mockItem = {
-                archived: false,
-                live: true,
-                working: false,
-                baseType: 'CONTENT',
-                inode: 'test-inode-1',
-                identifier: 'test-id'
-            } as DotContentDriveItem;
-
-            mockSelectedItems.set([mockItem]);
-            spectator.detectChanges();
-
-            const editContentButton = spectator.query(
-                `[data-testid="workflow-action-${WORKFLOW_ACTION_ID.GOT_TO_EDIT_CONTENTLET}"]`
-            );
-
-            spectator.click(editContentButton);
-
-            expect(navigationService.editContent).toHaveBeenCalledWith(mockItem);
-        });
-
-        it('should navigate to edit page when "Edit Page" button is clicked', () => {
-            const mockItem = {
-                archived: false,
-                live: true,
-                working: false,
-                baseType: 'HTMLPAGE',
-                inode: 'test-inode-1',
-                identifier: 'test-id'
-            } as DotContentDriveItem;
-
-            mockSelectedItems.set([mockItem]);
-            spectator.detectChanges();
-
-            const editPageButton = spectator.query(
-                `[data-testid="workflow-action-${WORKFLOW_ACTION_ID.GOT_TO_EDIT_PAGE}"]`
-            );
-
-            spectator.click(editPageButton);
-
-            expect(navigationService.editPage).toHaveBeenCalledWith(mockItem);
         });
     });
 
@@ -431,26 +363,26 @@ describe('DotContentDriveWorkflowActionsComponent', () => {
             mockSelectedItems.set([]);
             spectator.detectChanges();
 
-            let editButton = spectator.query(
-                `[data-testid="workflow-action-${WORKFLOW_ACTION_ID.GOT_TO_EDIT_CONTENTLET}"]`
+            let downloadButton = spectator.query(
+                `[data-testid="workflow-action-${WORKFLOW_ACTION_ID.DOWNLOAD}"]`
             ) as HTMLElement;
-            expect(editButton?.style.display).toBe('none');
+            expect(downloadButton?.style.display).toBe('none');
 
             mockSelectedItems.set([
                 {
                     archived: false,
                     live: false,
                     working: true,
-                    baseType: 'CONTENT',
+                    baseType: 'FILEASSET',
                     inode: 'test-inode-1'
                 } as DotContentDriveItem
             ]);
             spectator.detectChanges();
 
-            editButton = spectator.query(
-                `[data-testid="workflow-action-${WORKFLOW_ACTION_ID.GOT_TO_EDIT_CONTENTLET}"]`
+            downloadButton = spectator.query(
+                `[data-testid="workflow-action-${WORKFLOW_ACTION_ID.DOWNLOAD}"]`
             ) as HTMLElement;
-            expect(editButton?.style.display).not.toBe('none');
+            expect(downloadButton?.style.display).not.toBe('none');
         });
     });
 });

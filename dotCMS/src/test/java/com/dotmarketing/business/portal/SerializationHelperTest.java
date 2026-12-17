@@ -3,6 +3,11 @@ package com.dotmarketing.business.portal;
 import static org.junit.Assert.*;
 
 import com.dotmarketing.util.Logger;
+import com.dotmarketing.util.PortletID;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Properties;
 import java.util.List;
 import java.util.Optional;
 import org.junit.Before;
@@ -58,8 +63,6 @@ public class SerializationHelperTest {
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("tags")));
             assertTrue("PortletList should contain 'plugins' portlet",
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("plugins")));
-            assertTrue("PortletList should contain 'plugins-legacy' portlet",
-                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("plugins-legacy")));
             assertTrue("PortletList should contain 'publishing-queue' portlet",
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("publishing-queue")));
             assertTrue("PortletList should contain 'publishing-queue-beta' portlet",
@@ -70,18 +73,17 @@ public class SerializationHelperTest {
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("roles")));
             assertTrue("PortletList should contain 'tools' portlet",
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("tools")));
-            assertTrue("PortletList should contain 'users-legacy' portlet",
-                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("users-legacy")));
-            assertTrue("PortletList should contain 'roles-legacy' portlet",
-                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("roles-legacy")));
-            for (final String betaId : List.of("users-beta", "roles-beta", "tools-beta")) {
-                assertFalse("PortletList should no longer contain the '" + betaId + "' portlet",
-                        portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals(betaId)));
+            for (final String retiredId : List.of("users-beta", "roles-beta", "tools-beta",
+                    "users-legacy", "roles-legacy")) {
+                assertFalse("PortletList should no longer contain the '" + retiredId + "' portlet",
+                        portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals(retiredId)));
             }
             assertTrue("PortletList should contain 'configuration' portlet",
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("configuration")));
             assertTrue("PortletList should contain 'configuration-beta' portlet",
                     portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("configuration-beta")));
+            assertTrue("PortletList should contain 'network-beta' portlet",
+                    portletList.getPortlets().stream().anyMatch(p -> p.getPortletId().equals("network-beta")));
 
             // Check the Angular categories portlet
             Optional<DotPortlet> categoriesPortlet = portletList.getPortlets().stream()
@@ -100,12 +102,10 @@ public class SerializationHelperTest {
     /**
      * Given Scenario: the shipped {@code portlet.xml} after the Users, Roles and Tools portlets
      * were promoted.
-     * Expected Result: {@code users}, {@code roles} and {@code tools} are Angular portlets, and the
-     * old screens live on as {@code users-legacy} (the Struts User Admin action) and
-     * {@code roles-legacy} (the liferay JSP portlet pointing at the Roles &amp; Tools JSP).
+     * Expected Result: {@code users}, {@code roles} and {@code tools} are Angular portlets.
      */
     @Test
-    public void testUsersRolesToolsArePromotedAndLegacyScreensKept() throws IOException {
+    public void testUsersRolesToolsArePromoted() throws IOException {
         try (FileInputStream fis = new FileInputStream("src/main/webapp/WEB-INF/portlet.xml")) {
             final PortletList portletList = SerializationHelper.fromXml(PortletList.class, fis);
 
@@ -114,15 +114,36 @@ public class SerializationHelperTest {
                         "com.dotcms.spring.portlet.PortletController",
                         portlet(portletList, angularId).getPortletClass());
             }
-
-            final DotPortlet usersLegacy = portlet(portletList, "users-legacy");
-            assertEquals("com.liferay.portlet.StrutsPortlet", usersLegacy.getPortletClass());
-            assertEquals("/ext/useradmin/view_users", usersLegacy.initParams().get("view-action"));
-
-            final DotPortlet rolesLegacy = portlet(portletList, "roles-legacy");
-            assertEquals("com.liferay.portlet.JSPPortlet", rolesLegacy.getPortletClass());
-            assertEquals("/portlet/ext/roleadmin/view_roles.jsp", rolesLegacy.initParams().get("view-jsp"));
         }
+    }
+
+    /**
+     * Given Scenario: the opt-in Observability (Beta) portlet.
+     * Expected Result: {@code portlet.xml} declares {@code observability-beta} as an Angular portlet at
+     * {@code /observability-beta}, like {@code network-beta}; {@link PortletID} knows the id; and the
+     * portlet's title is "Observability (Beta)" under the same key pattern as {@code network-beta}.
+     */
+    @Test
+    public void testObservabilityBetaIsDeclaredLikeNetworkBeta() throws IOException {
+        try (FileInputStream fis = new FileInputStream("src/main/webapp/WEB-INF/portlet.xml")) {
+            final PortletList portletList = SerializationHelper.fromXml(PortletList.class, fis);
+            final DotPortlet networkBeta = portlet(portletList, "network-beta");
+            final DotPortlet observabilityBeta = portlet(portletList, "observability-beta");
+
+            assertEquals(networkBeta.getPortletClass(), observabilityBeta.getPortletClass());
+            assertEquals("com.dotcms.spring.portlet.PortletController", observabilityBeta.getPortletClass());
+            assertEquals("/observability-beta", observabilityBeta.getPortletUrl());
+        }
+
+        assertTrue("PortletID should know 'observability-beta'",
+                Arrays.stream(PortletID.values()).anyMatch(id -> "observability-beta".equals(id.toString())));
+
+        final Properties messages = new Properties();
+        try (FileInputStream fis = new FileInputStream("src/main/webapp/WEB-INF/messages/Language.properties")) {
+            messages.load(new InputStreamReader(fis, StandardCharsets.UTF_8));
+        }
+        assertEquals("Observability (Beta)",
+                messages.getProperty("com.dotcms.repackage.javax.portlet.title.observability-beta"));
     }
 
     /**
