@@ -43,13 +43,13 @@ export const appConfig: ApplicationConfig = {
     provideDotCMSClient({
       dotcmsUrl: environment.dotcmsUrl,
       authToken: environment.authToken,
-      siteId: environment.siteId,
-      // Optional: Custom HTTP client
-      httpClient: (http) => new AngularHttpClient(http)
+      siteId: environment.siteId
     })
   ]
 };
 ```
+
+To make requests through Angular's `HttpClient` instead of `fetch`, see [Custom HTTP Client Configuration](docs/configuration.md#custom-http-client-configuration).
 
 #### Using the Client
 
@@ -140,7 +140,7 @@ export class PagesComponent implements OnInit {
     #subscribeToPageUpdates(pageResponse: DotCMSPageResponse) {
         this.editablePageService
             .listen(pageResponse)
-            .subscribe(({ pageAsset }) => this.pageAsset.set(pageAsset));
+            .subscribe((response) => this.pageAsset.set(response?.pageAsset ?? null));
     }
 }
 ```

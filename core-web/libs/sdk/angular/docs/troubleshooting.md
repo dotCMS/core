@@ -76,7 +76,6 @@ Solutions to common problems with `@dotcms/angular`, and how to get more help.
 
     - Show detailed error messages
     - Highlight unmapped components
-    - Log component lifecycle events
 
 2. **Check Browser Console**
 

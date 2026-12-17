@@ -10,13 +10,13 @@ Components and directives for rendering and editing individual content: editable
 |--------------|---------------------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `contentlet` | `T extends DotCMSBasicContentlet`  | ✅       | The contentlet containing the editable field                                                                                                   |
 | `fieldName`  | `keyof T`                     | ✅       | Name of the field to edit, which must be a valid key of the contentlet type `T`                                                                |
-| `mode`       | `'plain' \| 'full'` | ❌       | `plain` (default): Supports text editing. Does not show style controls. <br/> `full`: Enables a bubble menu with style options. This mode only works with [`WYSIWYG` fields](https://dev.dotcms.com/docs/the-wysiwyg-field). |
-| `format`     | `'text' \| 'html'`  | ❌       | `text` (default): Renders HTML tags as plain text <br/> `html`: Interprets and renders HTML markup                                                                                                                          |
+| `mode`       | `'plain' \| 'minimal' \| 'full'` | ❌       | `plain` (default): Supports text editing. Does not show style controls. <br/> `minimal`: Bold, italic, underline, and link controls. <br/> `full`: Enables a bubble menu with style options. This mode only works with [`WYSIWYG` fields](https://dev.dotcms.com/docs/the-wysiwyg-field). |
+| `format`     | `'text' \| 'html'`  | ❌       | The format the editor uses when it loads and saves the field in edit mode: <br/> `text` (default): saved as plain text <br/> `html`: saved with HTML markup <br/> Outside the editor, the field's value is always rendered as HTML.                                                                                                                          |
 
 ### Usage
 
 ```typescript
-import { Component, Input } from '@angular/core';
+import { Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { DotCMSBasicContentlet } from '@dotcms/types';
@@ -24,7 +24,7 @@ import { DotCMSEditableTextComponent } from '@dotcms/angular';
 
 @Component({
     selector: 'app-your-component',
-    imports: [RouterLink, NgOptimizedImage, DotCMSEditableTextComponent],
+    imports: [RouterLink, DotCMSEditableTextComponent],
     template: `
         <div
             class="flex overflow-hidden relative justify-center items-center w-full h-96 bg-gray-200">
@@ -47,7 +47,7 @@ import { DotCMSEditableTextComponent } from '@dotcms/angular';
     `
 })
 export class MyBannerComponent {
-    @Input() contentlet: DotCMSBasicContentlet;
+    contentlet = input.required<DotCMSBasicContentlet & { link: string }>();
 }
 ```
 
@@ -68,7 +68,7 @@ The host element is the real semantic tag (`<ul>`, `<li>`, `<p>`, `<h1>`–`<h6>
 
 | Input             | Type                 | Required | Description                                                                                                |
 |-------------------|----------------------|----------|------------------------------------------------------------------------------------------------------------|
-| `blocks`          | `BlockEditorNode`               | ✅       | The [Block Editor](https://dev.dotcms.com/docs/block-editor) content to render                             |
+| `blocks`          | `BlockEditorNode`               | ❌       | The [Block Editor](https://dev.dotcms.com/docs/block-editor) content to render                             |
 | `customRenderers` | `CustomRenderer`                | ❌       | Custom rendering functions for specific [block types](https://dev.dotcms.com/docs/block-editor#BlockTypes) |
 | `class`           | `string`                        | ❌       | CSS class to apply to the container                                                                        |
 | `style`           | `string \| Record<string, string>` | ❌   | Inline styles for the container                                                                            |
@@ -81,7 +81,8 @@ import { DotCMSBlockEditorRendererNativeComponent } from '@dotcms/angular';
 
 const CUSTOM_RENDERERS = {
     customBlock: import('./custom-block.component').then((c) => c.CustomBlockComponent),
-    h1: import('./custom-h1.component').then((c) => c.CustomH1Component)
+    // keys are block types; a heading's level is in `node.attrs.level`
+    heading: import('./custom-heading.component').then((c) => c.CustomHeadingComponent)
 };
 
 @Component({
@@ -110,7 +111,7 @@ export class MyBannerComponent {
 
 | Input  | Type       | Required | Description                                                                                                                                                                                                         |
 |--------|------------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `when` | `UVE_MODE` | ✅       | The `UVE` mode when content should be displayed: <br/> `UVE_MODE.EDIT`: Only visible in edit mode <br/> `UVE_MODE.PREVIEW`: Only visible in preview mode <br/> `UVE_MODE.PUBLISHED`: Only visible in published mode |
+| `dotCMSShowWhen` (used as `*dotCMSShowWhen="UVE_MODE.EDIT"`) | `UVE_MODE` | ✅ | The `UVE` mode when content should be displayed (nothing is rendered until this input is set): <br/> `UVE_MODE.EDIT`: Only visible in edit mode <br/> `UVE_MODE.PREVIEW`: Only visible in preview mode <br/> `UVE_MODE.LIVE`: Only visible in the editor's live view <br/> Outside the Universal Visual Editor, the content is not shown. |
 
 ### Usage
 

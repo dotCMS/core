@@ -43,7 +43,7 @@ export class MyPageComponent implements OnInit {
 ### Layout Body Modes
 
 -   `production`: Performance-optimized mode that only renders content with explicitly mapped components, leaving unmapped content empty.
--   `development`: Debug-friendly mode that renders default components for unmapped content types and provides visual indicators and console logs for empty containers and missing mappings.
+-   `development`: Debug-friendly mode that renders default components for unmapped content types and shows on-page placeholders for empty containers and unmapped content types, and logs an error to the console when a container is missing from the page data. Inside the UVE, the `mode` input is ignored: development behavior is on in Edit mode and off in Preview and Live.
 
 ### Component Mapping
 
@@ -84,7 +84,7 @@ When you use the `listen` method, the service:
     - Blocks are added or removed
     - Layout changes are made
     - Components are moved
-5. Cleans up all listeners and connections on destroy
+5. Removes its content-change listener when you unsubscribe
 
 ### Usage
 
@@ -128,8 +128,8 @@ export class PageComponent implements OnInit, OnDestroy {
             if (getUVEState()) {
                 this.subscription = this.editablePageService
                     .listen(pageResponse)
-                    .subscribe(({ pageAsset }) => {
-                        this.pageAsset.set(pageAsset);
+                    .subscribe((response) => {
+                        this.pageAsset.set(response?.pageAsset ?? null);
                     });
             } else {
                 const { pageAsset } = pageResponse;

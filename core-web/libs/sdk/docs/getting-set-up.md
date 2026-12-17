@@ -66,7 +66,7 @@ The check never changes request or response behavior, and in several cases it lo
 > [!TIP]
 > **Troubleshooting:** if you run into any issue with the SDKs, check your logs for `[dotCMS SDK]` messages — the browser console for client-side code, your server logs for Node.js/SSR. Because each message is logged only once, look back to the start of the page load or server process, not just the most recent requests. **No message doesn't confirm compatibility**: for any of the reasons above, the check may not have run. If there's no message, compare your installed `@dotcms/*` version against your dotCMS version directly.
 
-`@dotcms/react` and `@dotcms/angular` make their requests through `@dotcms/client`, so they get this check automatically as long as you keep its default `FetchHttpClient`. If you supply your own transport — for example, an Angular `HttpClient`-based adapter passed to the provider's `httpClient` option — the check doesn't run.
+`@dotcms/react`, `@dotcms/angular` and `@dotcms/vue` make their requests through `@dotcms/client`, so they get this check automatically as long as you keep its default `FetchHttpClient`. If you supply your own transport — for example, an Angular `HttpClient`-based adapter passed to the provider's `httpClient` option — the check doesn't run.
 
 > [!NOTE]
 > If you're self-hosting and have customized [CORS headers](https://dev.dotcms.com/docs/cors-header-configuration), make sure browser-side SDK requests can still see `X-DotCMS-Version` and `X-DotCMS-Min-SDK` — otherwise the version check silently stops seeing them. The global default (`Access-Control-Expose-Headers: *`) exposes both, so most instances need no changes.

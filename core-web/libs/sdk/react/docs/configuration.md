@@ -19,7 +19,7 @@ export default defineConfig({
     server: {
         proxy: {
             '/dA': {
-                target: 'your-dotcms-instance.com',
+                target: 'https://your-dotcms-instance.com',
                 changeOrigin: true
             }
         }

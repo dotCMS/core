@@ -38,7 +38,7 @@ const components = {
 ### Layout Body Modes
 
 -   `production`: Performance-optimized mode that only renders content with explicitly mapped components, leaving unmapped content empty.
--   `development`: Debug-friendly mode that renders a fallback for unmapped content types and shows visual indicators for empty containers and missing mappings. **Inside the UVE, edit mode is detected automatically** — the editor `data-dot-*` metadata is always emitted regardless of the `mode` prop.
+-   `development`: Debug-friendly mode that renders a fallback for unmapped content types and shows visual indicators for empty containers and missing mappings. **Inside the UVE, the `mode` prop is ignored:** development behavior (editor `data-dot-*` metadata, fallbacks, empty-container placeholders) is on in Edit mode and off in Preview and Live.
 
 ### Component Mapping
 

@@ -53,10 +53,10 @@ const app = createApp(App);
 app.use(
     createDotCMSVue({
         dotcmsUrl: import.meta.env.VITE_DOTCMS_HOST,
-        authToken: import.meta.env.VITE_DOTCMS_AUTH_TOKEN, // Optional for public content
+        authToken: import.meta.env.VITE_DOTCMS_AUTH_TOKEN, // Required: an API token with read access
         siteId: import.meta.env.VITE_DOTCMS_SITE_ID, // Optional site identifier/name
         requestOptions: {
-            // The UVE needs fresh data so in-context edits are reflected immediately.
+            // Applies to content and navigation requests; page.get() forwards only `headers`.
             cache: 'no-cache'
         }
     })
@@ -65,7 +65,7 @@ app.use(
 app.mount('#app');
 ```
 
-Then, in any component:
+Then, in any component (top-level `await` in `<script setup>` needs a `<Suspense>` ancestor):
 
 ```vue
 <script setup lang="ts">

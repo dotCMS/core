@@ -7,8 +7,12 @@ Advanced configuration for `@dotcms/angular` projects. For installation and the 
 For advanced use cases, you can provide a custom HTTP client implementation that leverages Angular's `HttpClient`:
 
 ```ts
-import { HttpClient } from '@angular/common/http';
+import { ApplicationConfig } from '@angular/core';
+import { HttpClient, HttpErrorResponse, HttpHeaders, provideHttpClient } from '@angular/common/http';
+import { provideDotCMSClient } from '@dotcms/angular';
 import { BaseHttpClient, DotRequestOptions } from '@dotcms/types';
+import { firstValueFrom } from 'rxjs';
+import { environment } from './environments/environment';
 
 // Custom HTTP client using Angular's HttpClient
 class AngularHttpClient extends BaseHttpClient {
@@ -16,8 +20,24 @@ class AngularHttpClient extends BaseHttpClient {
     super();
   }
 
-  async request<T>(url: string, options?: DotRequestOptions): Promise<T> {
-    return this.http.get<T>(url).toPromise();
+  // Forward the method, body and headers (including Authorization) that the SDK passes in `options`,
+  // and throw DotHttpError on failure, as the BaseHttpClient contract requires.
+  async request<T>(url: string, options: DotRequestOptions = {}): Promise<T> {
+    try {
+      return await firstValueFrom(
+        this.http.request<T>(options.method ?? 'GET', url, {
+          body: options.body,
+          headers: new HttpHeaders(options.headers as Record<string, string>)
+        })
+      );
+    } catch (error) {
+      if (error instanceof HttpErrorResponse) {
+        throw error.status === 0
+          ? this.createNetworkError(error)
+          : this.createHttpError(error.status, error.statusText, undefined, error.error);
+      }
+      throw this.createNetworkError(error instanceof Error ? error : new Error(String(error)));
+    }
   }
 }
 
@@ -130,6 +150,7 @@ Once configured, you can use the `NgOptimizedImage` directive to render dotCMS i
 // src/components/my-dotcms-image.component.ts
 @Component({
   selector: 'my-dotcms-image',
+  imports: [NgOptimizedImage], // from '@angular/common'
   template: `
     <img [ngSrc]="imagePath" alt="Asset from dotCMS" width="400" height="300" />
   `,
@@ -193,9 +214,9 @@ export class OptimizedImageComponent {
 - **Performance**: Lower values = smaller file sizes = faster loading
 
 The image loader automatically handles:
-- **Automatic resizing** based on the `width` and `height` attributes
+- **Automatic resizing** based on the requested image width
 - **Quality optimization** with a default quality of 50 for better performance
-- **Language-specific images** using the current language context
+- **Language-specific images** via `loaderParams.languageId` (defaults to `1`)
 - **Responsive images** that adapt to different screen sizes
 - **Custom quality control** via the `loaderParams` attribute
 

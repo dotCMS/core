@@ -10,8 +10,8 @@ Components and hooks for rendering and editing individual content: editable text
 | ------------ | ------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `contentlet` | `T extends DotCMSBasicContentlet`  | ✅       | The contentlet containing the editable field                                                                                                   |
 | `fieldName`  | `keyof T`                     | ✅       | Name of the field to edit, which must be a valid key of the contentlet type `T`                                                                |
-| `mode`       | `'plain' \| 'full'` | ❌       | `plain` (default): Supports text editing. Does not show style controls. <br/> `full`: Enables a bubble menu with style options. This mode only works with [`WYSIWYG` fields](https://dev.dotcms.com/docs/the-wysiwyg-field). |
-| `format`     | `'text' \| 'html'`  | ❌       | `text` (default): Renders HTML tags as plain text <br/> `html`: Interprets and renders HTML markup                                                                                                                          |
+| `mode`       | `'plain' \| 'minimal' \| 'full'` | ❌       | `plain` (default): Supports text editing. Does not show style controls. <br/> `minimal`: Bold, italic, underline, and link controls. <br/> `full`: Enables a bubble menu with style options. This mode only works with [`WYSIWYG` fields](https://dev.dotcms.com/docs/the-wysiwyg-field). |
+| `format`     | `'text' \| 'html'`  | ❌       | The format the editor uses when it loads and saves the field in edit mode: <br/> `text` (default): saved as plain text <br/> `html`: saved with HTML markup <br/> Outside the editor, the field's value is always rendered as HTML.                                                                                                                          |
 
 ### Usage
 
@@ -19,7 +19,8 @@ Components and hooks for rendering and editing individual content: editable text
 import type { DotCMSBasicContentlet } from '@dotcms/types';
 import { DotCMSEditableText } from '@dotcms/react';
 
-const MyBannerComponent = ({ contentlet }: { contentlet: DotCMSBasicContentlet }) => {
+// Mapped components (in DotCMSLayoutBody's `components`) receive the contentlet's fields as props.
+const MyBannerComponent = (contentlet: DotCMSBasicContentlet & { link: string }) => {
     const { inode, title, link } = contentlet;
 
     return (
@@ -53,8 +54,8 @@ export default MyBannerComponent;
 
 | Input             | Type                 | Required | Default | Description                                                                                                |
 | ----------------- | -------------------- | -------- | ------- | ---------------------------------------------------------------------------------------------------------- |
-| `blocks`          | `BlockEditorContent` | ✅       | -       | The [Block Editor](https://dev.dotcms.com/docs/block-editor) content to render                             |
-| `customRenderers` | `CustomRenderers`    | ❌       | -       | Custom rendering functions for specific [block types](https://dev.dotcms.com/docs/block-editor#BlockTypes) |
+| `blocks`          | `BlockEditorNode`    | ✅       | -       | The [Block Editor](https://dev.dotcms.com/docs/block-editor) content to render                             |
+| `customRenderers` | `CustomRenderer`     | ❌       | -       | Custom rendering functions for specific [block types](https://dev.dotcms.com/docs/block-editor#BlockTypes) |
 | `className`       | `string`             | ❌       | -       | CSS class to apply to the container                                                                        |
 | `style`           | `CSSProperties`      | ❌       | -       | Inline styles for the container                                                                            |
 | `isDevMode`       | `boolean`            | ❌       | `false` | When `true`, shows a visible error message if the `blocks` data is invalid. When `false` (default), invalid blocks render nothing silently. |
@@ -62,21 +63,23 @@ export default MyBannerComponent;
 ### Usage
 
 ```tsx
-import type { DotCMSBasicContentlet } from '@dotcms/types';
+import type { BlockEditorNode, DotCMSBasicContentlet } from '@dotcms/types';
 import { DotCMSBlockEditorRenderer } from '@dotcms/react';
 
 import { MyCustomBannerBlock } from './MyCustomBannerBlock';
-import { MyCustomH1 } from './MyCustomH1';
+import { MyCustomHeading } from './MyCustomHeading';
 
 const CUSTOM_RENDERERS = {
     customBannerBlock: MyCustomBannerBlock,
-    h1: MyCustomH1
+    heading: MyCustomHeading // keys are block types; `node.attrs.level` holds the heading level
 };
 
-const DetailPage = ({ contentlet }: { contentlet: DotCMSBasicContentlet }) => {
+type Article = DotCMSBasicContentlet & { YOUR_BLOCK_EDITOR_FIELD: BlockEditorNode };
+
+const DetailPage = ({ contentlet }: { contentlet: Article }) => {
     return (
         <DotCMSBlockEditorRenderer
-            blocks={contentlet['YOUR_BLOCK_EDITOR_FIELD']}
+            blocks={contentlet.YOUR_BLOCK_EDITOR_FIELD}
             customRenderers={CUSTOM_RENDERERS}
         />
     );
@@ -90,10 +93,15 @@ const DetailPage = ({ contentlet }: { contentlet: DotCMSBasicContentlet }) => {
 ```tsx
 // app/article/page.tsx — server component
 import { DotCMSBlockEditorRenderer } from '@dotcms/react';
+import type { BlockEditorNode, DotCMSBasicContentlet } from '@dotcms/types';
+
+type Article = DotCMSBasicContentlet & { myBlockEditorField: BlockEditorNode };
 
 export default async function ArticlePage() {
     const { pageAsset } = await getDotCMSPage('/article');
-    const blocks = pageAsset.containers['...'].contentlets[0].blockEditorContent;
+    // contentlets are grouped by container UUID (e.g. 'uuid-1')
+    const [article] = pageAsset.containers['<container-id>'].contentlets['uuid-1'] as Article[];
+    const blocks = article.myBlockEditorField;
 
     return (
         <DotCMSBlockEditorRenderer
@@ -119,7 +127,7 @@ export default async function ArticlePage() {
 | Input      | Type        | Required | Description                                                                                                                                                                                                         |
 | ---------- | ----------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `children` | `ReactNode` | ✅       | Content to be conditionally rendered                                                                                                                                                                                |
-| `when`     | `UVE_MODE`  | ✅       | The `UVE` mode when content should be displayed: <br/> `UVE_MODE.EDIT`: Only visible in edit mode <br/> `UVE_MODE.PREVIEW`: Only visible in preview mode <br/> `UVE_MODE.PUBLISHED`: Only visible in published mode |
+| `when`     | `UVE_MODE`  | ❌ (default `UVE_MODE.EDIT`) | The `UVE` mode when content should be displayed: <br/> `UVE_MODE.EDIT`: Only visible in edit mode <br/> `UVE_MODE.PREVIEW`: Only visible in preview mode <br/> `UVE_MODE.LIVE`: Only visible in the editor's live view <br/> Outside the Universal Visual Editor, the content is not shown. |
 
 ### Usage
 
@@ -144,7 +152,7 @@ const MyComponent = () => {
 
 | Param  | Type       | Required | Description                                                                                                                                                                                                         |
 | ------ | ---------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `when` | `UVE_MODE` | ✅       | The `UVE` mode when content should be displayed: <br/> `UVE_MODE.EDIT`: Only visible in edit mode <br/> `UVE_MODE.PREVIEW`: Only visible in preview mode <br/> `UVE_MODE.PUBLISHED`: Only visible in published mode |
+| `when` | `UVE_MODE` | ✅       | The `UVE` mode when content should be displayed: <br/> `UVE_MODE.EDIT`: Only visible in edit mode <br/> `UVE_MODE.PREVIEW`: Only visible in preview mode <br/> `UVE_MODE.LIVE`: Only visible in the editor's live view <br/> Outside the Universal Visual Editor, the content is not shown. |
 
 ### Usage
 

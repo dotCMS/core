@@ -11,7 +11,7 @@ Components, composables and utilities for rendering and editing individual conte
 | `contentlet` | `T extends DotCMSBasicContentlet` | ✅   | -         | The contentlet containing the editable field                       |
 | `fieldName`  | `keyof T`                     | ✅       | -         | Name of the field to edit (must be a valid key of the contentlet)  |
 | `mode`       | `'plain' \| 'minimal' \| 'full'` | ❌    | `'plain'` | TinyMCE toolbar preset. `full` enables the full style bubble menu.  |
-| `format`     | `'text' \| 'html'`            | ❌       | `'text'`  | `text` renders HTML as plain text; `html` interprets HTML markup    |
+| `format`     | `'text' \| 'html'`            | ❌       | `'text'`  | The format the editor uses when it loads and saves the field in edit mode: `text` saves plain text, `html` keeps markup. Outside the editor, the value is always rendered as HTML. |
 
 ### Usage
 
@@ -20,6 +20,8 @@ Components, composables and utilities for rendering and editing individual conte
 import { DotCMSEditableText } from '@dotcms/vue';
 import type { DotCMSBasicContentlet } from '@dotcms/types';
 
+// Receives the whole contentlet, so use it as a child component. Components in
+// DotCMSLayoutBody's `components` map get the contentlet's fields as separate props instead.
 const props = defineProps<{ contentlet: DotCMSBasicContentlet }>();
 </script>
 
@@ -53,14 +55,14 @@ const props = defineProps<{ contentlet: DotCMSBasicContentlet }>();
 
 > **`className`/`style` vs native `class`/`style`:** the `className` and `style`
 > props mirror the React SDK so the same code shape works across frameworks. This
-> component renders one of two root elements (an error box or the content
-> container), so Vue's automatic attribute fallthrough does **not** apply — a
-> native `class="prose"` on the tag will not reach the container. Use the
-> `className` and `style` props to style the container:
+> component renders the content container, or, in development mode, an error
+> box for invalid blocks; a native `class` falls through to whichever one
+> renders. To style the content container specifically, use the `className`
+> and `style` props:
 >
 > ```vue
 > <DotCMSBlockEditorRenderer
->     :blocks="contentlet.body"
+>     :blocks="contentlet.myBlockEditorField"
 >     class-name="prose max-w-none"
 >     :style="{ marginTop: '1rem' }" />
 > ```
@@ -86,11 +88,11 @@ defineProps<CustomRendererProps>();
 <!-- DetailPage.vue -->
 <script setup lang="ts">
 import { DotCMSBlockEditorRenderer, type CustomRenderer } from '@dotcms/vue';
-import type { DotCMSBasicContentlet } from '@dotcms/types';
+import type { BlockEditorNode, DotCMSBasicContentlet } from '@dotcms/types';
 
 import CustomHeading from './CustomHeading.vue';
 
-const props = defineProps<{ contentlet: DotCMSBasicContentlet }>();
+const props = defineProps<{ contentlet: DotCMSBasicContentlet & { myBlockEditorField: BlockEditorNode } }>();
 
 const customRenderers: CustomRenderer = {
     heading: CustomHeading

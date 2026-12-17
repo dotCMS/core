@@ -20,7 +20,7 @@ Solutions to common problems with `@dotcms/vue`, and how to get more help.
 ### Missing Content
 
 1. **Components not rendering**: empty spaces where content should appear.
-    - **Solutions**: check the `components` map registration; verify content type variable names match exactly (case-sensitive); use `mode="development"` for detailed logging.
+    - **Solutions**: check the `components` map registration; verify content type variable names match exactly (case-sensitive); use `mode="development"` to show placeholders for unmapped content types.
 
 2. **Prop validation warnings** (e.g. *Invalid prop: type check failed for prop "modDate"*).
     - **Cause**: a content-type component declares props by extending the full contentlet type; dotCMS ships some system fields with types that differ from the defs.

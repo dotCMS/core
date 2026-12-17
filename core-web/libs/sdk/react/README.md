@@ -34,7 +34,7 @@ type DotCMSClient = ReturnType<typeof createDotCMSClient>;
 
 export const dotCMSClient: DotCMSClient = createDotCMSClient({
     dotcmsUrl: 'https://your-dotcms-instance.com',
-    authToken: 'your-auth-token', // Optional for public content
+    authToken: 'your-auth-token', // Required: an API token with read access
     siteId: 'your-site-id' // Optional site identifier/name
 });
 ```
@@ -64,8 +64,8 @@ const COMPONENTS_MAP = {
 };
 
 const MyPage = () => {
-    const [response, setResponse] = useState<DotCMSPageResponse | null>(null);
-    const { pageAsset } = useEditableDotCMSPage(response);
+    const [response, setResponse] = useState<DotCMSPageResponse>();
+    const { pageAsset } = useEditableDotCMSPage(response) ?? {};
 
     useEffect(() => {
         dotCMSClient.page.get('/').then((response) => {

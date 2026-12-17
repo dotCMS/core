@@ -8,8 +8,8 @@ Render dotCMS pages in React and keep them editable in the Universal Visual Edit
 
 | Input        | Type                     | Required | Default        | Description                                    |
 | ------------ | ------------------------ | -------- | -------------- | ---------------------------------------------- |
-| `page`       | `DotCMSPageAsset`        | ✅       | -              | The page asset containing the layout to render |
-| `components` | `DotCMSPageComponent`    | ✅       | `{}`           | [Map of content type → React component](#component-mapping)          |
+| `page`       | `DotCMSPageAsset \| undefined` | ✅ | -            | The page asset containing the layout to render (`undefined` until it loads) |
+| `components` | `Record<string, React.ComponentType<any>>` | ✅ | `{}`  | [Map of content type → React component](#component-mapping)          |
 | `mode`       | `DotCMSPageRendererMode` | ❌       | `'production'` | [Rendering mode ('production' or 'development')](#layout-body-modes) |
 | `slots`      | `Record<string, ReactNode>` | ❌    | `{}`           | Pre-rendered server component nodes keyed by contentlet identifier. See [`buildSlots`](#buildslots). |
 
@@ -30,7 +30,7 @@ export default async function Page() {
 'use client';
 
 export function PageView({ pageContent }) {
-    const { pageAsset } = useEditableDotCMSPage(pageContent);
+    const { pageAsset } = useEditableDotCMSPage(pageContent) ?? {};
     return <DotCMSLayoutBody page={pageAsset} components={pageComponents} />;
 }
 ```
@@ -62,7 +62,7 @@ Use `buildSlots` when you have Next.js async server components that need to fetc
 import { buildSlots, DotCMSLayoutBody } from '@dotcms/react';
 
 // BlogListContainer is an async server component that fetches its own data
-const slots = buildSlots(pageContent.pageAsset.containers, {
+const slots = await buildSlots(pageContent.pageAsset.containers, {
     BlogList: BlogListContainer,
 });
 
@@ -74,7 +74,7 @@ The layout renders the pre-rendered slot node for a contentlet if one exists, ot
 ### Layout Body Modes
 
 -   `production`: Performance-optimized mode that only renders content with explicitly mapped components, leaving unmapped content empty.
--   `development`: Debug-friendly mode that renders default components for unmapped content types and provides visual indicators and console logs for empty containers and missing mappings.
+-   `development`: Debug-friendly mode that renders default components for unmapped content types and shows on-page placeholders for empty containers and unmapped content types, and logs an error to the console when a container is missing from the page data. Inside the UVE, the `mode` prop is ignored: development behavior is on in Edit mode and off in Preview and Live.
 
 ### Component Mapping
 
@@ -148,7 +148,7 @@ To migrate:
 
 | Param          | Type                 | Required | Description                                   |
 | -------------- | -------------------- | -------- | --------------------------------------------- |
-| `pageResponse` | `DotCMSPageResponse` | ✅       | The page data object from `client.page.get()` |
+| `pageResponse` | `DotCMSPageResponse \| undefined` | ✅ | The page data object from `client.page.get()`. The hook returns `undefined` until a page response is available. |
 
 ### Service Lifecycle & Operations
 
@@ -178,7 +178,7 @@ const COMPONENTS_MAP = {
 };
 
 export function DotCMSPage({ pageResponse }: { pageResponse: DotCMSPageResponse }) {
-    const { pageAsset } = useEditableDotCMSPage(pageResponse);
+    const { pageAsset } = useEditableDotCMSPage(pageResponse) ?? {};
     return <DotCMSLayoutBody page={pageAsset} components={COMPONENTS_MAP} />;
 }
 ```

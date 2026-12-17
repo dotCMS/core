@@ -88,7 +88,7 @@ Solutions to common problems with `@dotcms/react`, and how to get more help.
             };
 
             export function DotCMSPage({ pageResponse }: { pageResponse: DotCMSPageResponse }) {
-                const { pageAsset } = useEditableDotCMSPage(pageResponse);
+                const { pageAsset } = useEditableDotCMSPage(pageResponse) ?? {};
                 return <DotCMSLayoutBody page={pageAsset} components={COMPONENTS_MAP} />;
             }
             ```
@@ -112,7 +112,6 @@ Solutions to common problems with `@dotcms/react`, and how to get more help.
 
     - Show detailed error messages
     - Highlight unmapped components
-    - Log component lifecycle events
 
 2. **Check Browser Console**
 
