@@ -156,7 +156,8 @@ test.describe('Observability keyboard', () => {
         await observability.noticeTurnOff.focus();
         await page.keyboard.press('Enter');
         await expect(observability.confirmDialog).toContainText('Second Admin');
-        expect(await focusIsInside(observability.confirmDialog)).toBe(true);
+        // PrimeNG moves focus in after the dialog's enter animation, so this waits for it.
+        await expect.poll(() => focusIsInside(observability.confirmDialog)).toBe(true);
         await page.keyboard.press('Escape');
 
         await expect(observability.notice).toBeVisible();

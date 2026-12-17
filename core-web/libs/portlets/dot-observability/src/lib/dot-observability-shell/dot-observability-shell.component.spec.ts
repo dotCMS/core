@@ -39,6 +39,7 @@ class SectionStubComponent {}
 const messages = {
     ...OBSERVABILITY_TEST_MESSAGES,
     'com.dotcms.repackage.javax.portlet.title.observability-beta': 'Observability (Beta)',
+    close: 'Close',
     'observability.access.checking': 'Checking your access',
     'observability.access.denied': 'Observability needs the CMS Administrator role.',
     'observability.access.disabled':
@@ -365,6 +366,17 @@ describe('DotObservabilityShellComponent', () => {
             const host = spectator.query(byTestId('observability-confirm-dialog'), { root: true });
             expect(host).toContainText('Second Admin turned this on.');
             expect(windowConfirm).not.toHaveBeenCalled();
+        });
+
+        it('should give the confirm dialog’s close button an accessible name', () => {
+            spectator.inject(ConfirmationService, true).confirm({
+                header: 'Turn off a change someone else made',
+                message: 'Second Admin turned this on. Turn it off for everyone?'
+            });
+            spectator.detectChanges();
+
+            const close = spectator.query('.p-dialog-close-button', { root: true });
+            expect(close).toHaveAttribute('aria-label', 'Close');
         });
     });
 

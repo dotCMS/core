@@ -73,6 +73,14 @@ export class DotObservabilityShellComponent {
 
     readonly #messages = inject(DotMessageService);
     readonly #now = injectTickingNow();
+
+    /**
+     * PrimeNG's confirm dialog does not pass its `closeAriaLabel` input on to the dialog it wraps,
+     * so the icon-only close button would have no name. The passthrough reaches that button.
+     */
+    protected readonly confirmDialogPt = {
+        pcCloseButton: { root: { 'aria-label': this.#messages.get('close') } }
+    };
     /** Changes seen with more than five minutes left, so crossing five minutes is said once. */
     readonly #watching = new Set<string>();
 
