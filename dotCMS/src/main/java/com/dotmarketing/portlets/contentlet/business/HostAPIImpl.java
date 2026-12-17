@@ -53,6 +53,7 @@ import java.util.stream.Collectors;
 
 import static com.dotcms.util.DotPreconditions.checkNotEmpty;
 import static com.dotcms.util.DotPreconditions.checkNotNull;
+import static com.dotmarketing.util.Constants.DONT_RESPECT_FRONT_END_ROLES;
 
 /**
  * This API allows developers to access information related to Sites objects in your dotCMS content repository.
@@ -95,6 +96,32 @@ public class HostAPIImpl implements HostAPI, Flushable<Host> {
             this.hostFactory = FactoryLocator.getHostFactory();
         }
         return this.hostFactory;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @CloseDBIfOpened
+    public Optional<Host> resolveExistingSite(final String hostname, final User user,
+                                              final SiteFallback fallback)
+            throws DotDataException, DotSecurityException {
+        // The legacy findByName can return the default on errors, even before alias resolution.
+        Host site = getHostFactory().bySiteName(hostname, DONT_RESPECT_FRONT_END_ROLES);
+        if (site == null) {
+            site = getHostFactory().byAlias(hostname, DONT_RESPECT_FRONT_END_ROLES);
+        }
+
+        if (site == null && fallback == SiteFallback.DEFAULT_SITE) {
+            site = hostCache.getDefaultHost(DONT_RESPECT_FRONT_END_ROLES);
+            if (site == null) {
+                site = lookupDefaultSite(hostType(), DONT_RESPECT_FRONT_END_ROLES).orElse(null);
+            }
+        }
+
+        if (site == null) {
+            return Optional.empty();
+        }
+        checkSitePermission(user, DONT_RESPECT_FRONT_END_ROLES, site);
+        return Optional.of(site);
     }
 
     @Override
@@ -722,6 +749,18 @@ public class HostAPIImpl implements HostAPI, Flushable<Host> {
         }
     }
 
+    /** Reads the configured default without triggering the site's automatic recovery path. */
+    private Optional<Host> lookupDefaultSite(final ContentType siteContentType,
+                                             final boolean respectFrontendRoles)
+            throws DotDataException, DotSecurityException {
+        final Field defaultField = siteContentType.fields().stream()
+                .filter(field -> Host.IS_DEFAULT_KEY.equalsIgnoreCase(field.variable()))
+                .findFirst()
+                .orElseThrow(() -> new DotDataException("Unable to locate field `isDefault` in the ContentType Host."));
+        return getHostFactory().findDefaultHost(
+                siteContentType.inode(), defaultField.dbColumn(), respectFrontendRoles);
+    }
+
     /**
      * Retrieves the default site if exists or creates a new one if required.
      * @param respectFrontendRoles If the User's front-end roles need to be taken into account in order to perform this
@@ -732,16 +771,7 @@ public class HostAPIImpl implements HostAPI, Flushable<Host> {
     private synchronized Host getOrCreateDefaultHost(final boolean respectFrontendRoles) throws DotDataException, DotSecurityException {
 
         final ContentType siteContentType = hostType();
-        final List<Field> fields = siteContentType.fields();
-        final Optional<Field> defaultField = fields.stream().filter(field -> "isDefault".equalsIgnoreCase(field.variable())).findFirst();
-
-        if(defaultField.isEmpty()){
-            final String message = "Unable to locate field `isDefault` in the ContentType Host.";
-            Logger.error(HostAPIImpl.class, message);
-            throw new DotDataException(message);
-        }
-        final Optional<Host> defaultHostOpt = this.getHostFactory().findDefaultHost(
-                siteContentType.inode(), defaultField.get().dbColumn(), respectFrontendRoles);
+        final Optional<Host> defaultHostOpt = lookupDefaultSite(siteContentType, respectFrontendRoles);
         if (defaultHostOpt.isPresent()) {
             return defaultHostOpt.get();
         }
@@ -749,7 +779,7 @@ public class HostAPIImpl implements HostAPI, Flushable<Host> {
         Host defaultHost = new Host();
         defaultHost.setDefault(true);
         defaultHost.setHostname("noDefault-"  + System.currentTimeMillis());
-        for (final Field field : fields) {
+        for (final Field field : siteContentType.fields()) {
             if (field.required() && UtilMethods.isSet(field.defaultValue())) {
                 defaultHost.setProperty(field.variable(), field.defaultValue());
             }

@@ -18,7 +18,6 @@ import com.dotmarketing.util.json.JSONObject;
 import io.vavr.control.Try;
 
 import javax.servlet.http.HttpServletRequest;
-import java.util.Map;
 import java.util.Optional;
 
 import static com.dotcms.jitsu.validators.ValidationErrorCode.INVALID_SITE_AUTH;
@@ -45,43 +44,30 @@ public class SiteAuthValidator implements AnalyticsValidator {
                 SiteAuthValidator.class.getSimpleName().equalsIgnoreCase(jsonValidatorBody.get(CUSTOM_VALIDATOR_ATTRIBUTE).toString());
     }
 
+    /** Validates a legacy event using the site from the current HTTP request. */
     @Override
     public void validate(final Object fieldValue) throws AnalyticsValidationException {
-        boolean isKeyValid = false;
-        final String siteAuth = Try.of(fieldValue::toString).getOrElse(BLANK);
         final HttpServletRequest request = HttpServletRequestThreadLocal.INSTANCE.getRequest();
-        Host currentSite = new Host();
+        if (request == null) {
+            throw new AnalyticsValidationException("Invalid Site Auth", INVALID_SITE_AUTH);
+        }
+        validate(fieldValue, ContentAnalyticsUtil.getSiteFromRequest(request));
+    }
+
+    /** Validates the Tag ID against the same site the proxy will attribute the event to. */
+    public void validate(final Object fieldValue, final Host currentSite) throws AnalyticsValidationException {
+        final String siteAuth = Try.of(fieldValue::toString).getOrElse(BLANK);
         try {
-            if (null != request) {
-                currentSite = ContentAnalyticsUtil.getSiteFromRequest(request);
-                final Optional<AppSecrets> secretsOpt =
-                        APILocator.getAppsAPI().getSecrets(ContentAnalyticsUtil.CONTENT_ANALYTICS_APP_KEY, respectSystemHostConfig, currentSite, APILocator.systemUser());
-                if (secretsOpt.isPresent()) {
-                    final Map<String, Secret> secretsMap = secretsOpt.get().getSecrets();
-                    if (null != secretsMap.get("siteAuth")) {
-                        final String siteAuthFromApp = secretsMap.get("siteAuth").getString();
-                        if (UtilMethods.isSet(siteAuthFromApp) && siteAuthFromApp.equals(siteAuth)) {
-                            isKeyValid = true;
-                        }
-                    }
-                }
-            } else {
-                Logger.warn(this, "HTTP Request object could not be retrieved");
+            final Optional<AppSecrets> secretsOpt = APILocator.getAppsAPI().getSecrets(
+                    ContentAnalyticsUtil.CONTENT_ANALYTICS_APP_KEY, respectSystemHostConfig,
+                    currentSite, APILocator.systemUser());
+            final Secret tag = secretsOpt.map(AppSecrets::getSecrets)
+                    .map(secrets -> secrets.get(ContentAnalyticsUtil.SITE_AUTH_KEY)).orElse(null);
+            if (tag != null && UtilMethods.isSet(tag.getString()) && tag.getString().equals(siteAuth)) {
+                return;
             }
-            // Matched on the CAUSE CHAIN rather than the thrown type. Since issue #36724 an
-            // unreadable secrets store raises instead of silently wiping itself, and that must
-            // surface as an ordinary validation failure here rather than escaping raw onto the
-            // analytics collection path. But SecretsStoreUnreadableException does not survive the
-            // journey: several `catch (Exception e) { throw new DotRuntimeException(e); }` layers
-            // sit between where it is raised and here -- SecretsKeyStoreHelper.loadValueFromStore
-            // being the one on this path -- so catching the specific type alone never matches in
-            // production.
-            //
-            // AnalyticsValidationException is deliberately NOT caught: it is this pipeline's own
-            // signal, raised by ContentAnalyticsUtil when the site cannot be resolved from the
-            // Origin/Referer headers, and already carries the message callers are meant to see.
-            // Catching Exception here swallowed it and re-wrapped it, which regressed
-            // AnalyticsValidatorUtilTest.
+            // An unreadable secrets store may be wrapped several times. Reject it as invalid
+            // credentials, but let unrelated runtime failures propagate.
         } catch (final DotDataException | DotSecurityException | DotRuntimeException e) {
 
             if (e instanceof DotRuntimeException
@@ -95,8 +81,6 @@ public class SiteAuthValidator implements AnalyticsValidator {
             Logger.warnAndDebug(SiteAuthValidator.class, errorMsg, e);
             throw new AnalyticsValidationException(errorMsg, INVALID_SITE_AUTH);
         }
-        if (!isKeyValid) {
-            throw new AnalyticsValidationException("Invalid Site Auth", INVALID_SITE_AUTH);
-        }
+        throw new AnalyticsValidationException("Invalid Site Auth", INVALID_SITE_AUTH);
     }
 }
