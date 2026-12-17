@@ -36,6 +36,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -577,6 +578,66 @@ public class HealthStateManagerSnapshotTest {
 
         assertSame(newer, healthStateManager.getHealthCheckResult("ordered").get());
         assertSame(window, healthStateManager.getToleranceManager().getFailureWindow("ordered"));
+    }
+
+    /**
+     * Given Scenario: a scheduled run of a check whose own execution waits in the queue of a busy
+     * scheduler pool, and a re-run of the same check that starts, runs and records Up in the
+     * meantime.
+     * Expected Result: once the pool frees up, the scheduled check runs, and its result, which is the
+     * later observation, is stored instead of being dropped because the run was queued earlier.
+     */
+    @Test
+    public void testScheduledRun_WhenItsCheckWaitsInAQueue_ShouldRecordTheLaterObservation()
+            throws Exception {
+        final AtomicBoolean busyPool = new AtomicBoolean();
+        final ScheduledExecutorService executor = schedulerPool();
+        final ScriptedCheck queued = registeredAndRun(new ScriptedCheck("queued-scheduled", true) {
+            @Override
+            protected CheckResult performCheck() {
+                final int run = calls.incrementAndGet();
+                return new CheckResult(run != 3, 1, run == 3 ? "scheduled run" : "refresh");
+            }
+
+            @Override
+            protected boolean supportsEventDriven() {
+                // Called by the scheduled run after it has started and before it queues its check: fill
+                // the pool, so the check waits behind these tasks
+                if (busyPool.getAndSet(false)) {
+                    for (int i = 0; i < HealthCheckConfig.THREAD_POOL_SIZE; i++) {
+                        executor.execute(() -> {
+                            try {
+                                release.await();
+                            } catch (final InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                            }
+                        });
+                    }
+                }
+                return false;
+            }
+        });
+
+        busyPool.set(true);
+        healthStateManager.triggerHealthCheck();
+        await().atMost(Duration.ofSeconds(5)).until(() -> !busyPool.get());
+        // A re-run has its own threads, so it runs while the scheduler pool is held
+        healthStateManager.rerunAll().get(5, TimeUnit.SECONDS);
+        assertEquals(2, queued.calls.get());
+        assertEquals(HealthStatus.UP, healthStateManager.getHealthCheckResult("queued-scheduled").get().status());
+
+        release.countDown();
+        await().atMost(Duration.ofSeconds(5)).until(() -> queued.calls.get() == 3);
+        // Give a result that is wrongly dropped, or recorded late, time to settle
+        await().pollDelay(Duration.ofMillis(500)).atMost(Duration.ofSeconds(2)).until(() -> true);
+
+        assertEquals(HealthStatus.DOWN, healthStateManager.getHealthCheckResult("queued-scheduled").get().status());
+    }
+
+    private ScheduledExecutorService schedulerPool() throws Exception {
+        final Field field = HealthStateManager.class.getDeclaredField("executor");
+        field.setAccessible(true);
+        return (ScheduledExecutorService) field.get(healthStateManager);
     }
 
     private static void assertRejected(final CompletableFuture<Void> rerun) throws Exception {
