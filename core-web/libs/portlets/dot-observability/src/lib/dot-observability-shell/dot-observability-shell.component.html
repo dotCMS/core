@@ -6,7 +6,10 @@
 </div>
 
 <!-- Rendered in place, so the host keeps its content for tests and assistive tools. -->
-<p-confirmdialog appendTo="self" data-testid="observability-confirm-dialog" />
+<p-confirmdialog
+    appendTo="self"
+    [pt]="confirmDialogPt"
+    data-testid="observability-confirm-dialog" />
 
 @switch (store.accessStatus()) {
     @case ('checking') {
