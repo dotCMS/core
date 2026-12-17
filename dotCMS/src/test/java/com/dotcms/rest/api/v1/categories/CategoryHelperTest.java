@@ -318,4 +318,35 @@ public class CategoryHelperTest {
         // Only the second row succeeded
         assertEquals(1, count);
     }
+
+    /**
+     * A file written with {@link CategoryCsvCells#toCell(String)}, as the export writes it, is read
+     * back with the original names, keys and variables, exactly, a leading tab or carriage return
+     * and trailing spaces included.
+     */
+    @Test
+    public void testImporter_readsBackExportedCells() throws IOException {
+        final String[][] values = {
+                {"=1+1", "a\"b", "-x"},
+                {"@y", "'=z", "+w\"v"},
+                {"'plain", "Plain", "\tTab"},
+                {"=x ", "\rRet", "-y"},
+        };
+        final String[] rows = new String[values.length];
+        for (int i = 0; i < values.length; i++) {
+            rows[i] = CategoryCsvCells.toCell(values[i][0]) + ","
+                    + CategoryCsvCells.toCell(values[i][1]) + ","
+                    + CategoryCsvCells.toCell(values[i][2]) + "," + i;
+        }
+
+        final List<CategoryDTO> result = CategoryImporter.from(csvReader(rows));
+
+        assertEquals(values.length, result.size());
+        for (int i = 0; i < values.length; i++) {
+            assertEquals(values[i][0], result.get(i).getCategoryName());
+            assertEquals(values[i][1], result.get(i).getKey());
+            assertEquals(values[i][2], result.get(i).getCategoryVelocityVarName());
+            assertEquals(String.valueOf(i), result.get(i).getSortOrder());
+        }
+    }
 }
