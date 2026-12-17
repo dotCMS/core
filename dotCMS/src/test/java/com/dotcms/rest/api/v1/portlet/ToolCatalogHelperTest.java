@@ -1,11 +1,9 @@
 package com.dotcms.rest.api.v1.portlet;
 
-import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.rest.api.v1.DotObjectMapperProvider;
 import com.dotmarketing.business.portal.PortletAPI;
 import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.util.Config;
-import com.dotmarketing.util.PortletID;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.liferay.portal.SystemException;
 import com.liferay.portal.model.Portlet;
@@ -76,39 +74,6 @@ public class ToolCatalogHelperTest {
 
     private List<String> ids(final List<ToolCatalogEntryView> rows) {
         return rows.stream().map(ToolCatalogEntryView::id).collect(Collectors.toList());
-    }
-
-    /**
-     * Given Scenario: the flag that hides the old Languages tool is on (its default).
-     * Expected Result: the {@code languages} portlet is not in the catalog.
-     */
-    @Test
-    public void catalog_excludesLanguagesWhenFlagOn() throws Exception {
-        allPortlets(portlet(PortletID.LANGUAGES.toString()), portlet("roles"));
-        Config.setProperty(FeatureFlagName.FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET, true);
-        try {
-            assertEquals(List.of("roles"), ids(helper.catalog(user)));
-        } finally {
-            Config.setProperty(FeatureFlagName.FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET, true);
-        }
-    }
-
-    /**
-     * Given Scenario: the flag that hides the old Languages tool is turned off at runtime.
-     * Expected Result: the {@code languages} portlet is in the catalog; the flag is read on every
-     * call, not cached at first use.
-     */
-    @Test
-    public void catalog_includesLanguagesWhenFlagOff() throws Exception {
-        allPortlets(portlet(PortletID.LANGUAGES.toString()), portlet("roles"));
-        Config.setProperty(FeatureFlagName.FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET, true);
-        try {
-            assertFalse(ids(helper.catalog(user)).contains("languages"));
-            Config.setProperty(FeatureFlagName.FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET, false);
-            assertTrue(ids(helper.catalog(user)).contains("languages"));
-        } finally {
-            Config.setProperty(FeatureFlagName.FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET, true);
-        }
     }
 
     /**

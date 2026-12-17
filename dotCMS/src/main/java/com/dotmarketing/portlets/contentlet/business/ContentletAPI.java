@@ -141,7 +141,7 @@ public interface ContentletAPI {
 	 */
 	default Contentlet move(Contentlet contentlet, User user, String hostAndFolderPath, boolean respectFrontendRoles) throws DotSecurityException, DotDataException {
 
-		Logger.info(this, "Move not implemented");
+		Logger.debug(this, "Move not implemented");
 		return contentlet;
 	}
 
@@ -159,7 +159,7 @@ public interface ContentletAPI {
 	 * @return Contentlet updated contentlet
 	 */
 	default Contentlet move(Contentlet contentlet, User user, Host host, String folderPath, boolean respectFrontendRoles) throws DotSecurityException, DotDataException {
-		Logger.info(this, "Move not implemented");
+		Logger.debug(this, "Move not implemented");
 		return contentlet;
 	}
 
@@ -176,7 +176,7 @@ public interface ContentletAPI {
 	 */
 	default Contentlet move(final Contentlet contentlet, final User user, final Host host, final Folder folder,
 					final boolean respectFrontendRoles) throws DotSecurityException, DotDataException {
-		Logger.info(this, "Move not implemented");
+		Logger.debug(this, "Move not implemented");
 		return contentlet;
 	}
 

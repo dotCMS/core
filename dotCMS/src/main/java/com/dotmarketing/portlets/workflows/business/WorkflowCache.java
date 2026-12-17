@@ -22,7 +22,14 @@ public abstract class WorkflowCache implements Cachable {
 
 	public abstract WorkflowScheme getScheme(String key);
 	abstract protected WorkflowStep getStep(String key);
-	abstract protected List<WorkflowStep> getSteps(Contentlet con);
+	/**
+	 * Returns the workflow steps cached for the content's identifier and language. This only
+	 * reads the cache: it never queries the database and never adds an entry.
+	 *
+	 * @param con the content, identified by its identifier and language
+	 * @return the cached steps, or null when none are cached
+	 */
+	public abstract List<WorkflowStep> getSteps(Contentlet con);
 	abstract protected WorkflowTask getTask(Contentlet key);
 	abstract protected List<WorkflowStep> addSteps(Contentlet contentlet, List<WorkflowStep> steps);
 	abstract protected WorkflowStep addStep(WorkflowStep step) ;

@@ -73,7 +73,7 @@ public class GuavaCache extends CacheProvider {
                 if ( key.endsWith(".size") ) {
                     int inMemory = Config.getIntProperty(key, 0);
                     availableCaches.add(cacheName.toLowerCase());
-                    Logger.info(this.getClass(), "***\t Cache Config Memory : " + cacheName + ": " + inMemory);
+                    Logger.debug(this.getClass(), () -> "***\t Cache Config Memory : " + cacheName + ": " + inMemory);
                 }
 
             }
@@ -271,7 +271,7 @@ public class GuavaCache extends CacheProvider {
                             size = Config.getIntProperty("cache." + DEFAULT_CACHE + ".size", 100);
                         }
 
-                        Logger.info(this.getClass(), "***\t Building Cache : " + cacheName + ", size:" + size + ",Concurrency:" + Config.getIntProperty("cache.concurrencylevel", 32));
+                        Logger.debug(this.getClass(), "***\t Building Cache : " + cacheName + ", size:" + size + ",Concurrency:" + Config.getIntProperty("cache.concurrencylevel", 32));
                         final CacheBuilder<Object, Object> cb = CacheBuilder
                                 .newBuilder()
                                 .maximumSize(size)
@@ -283,7 +283,7 @@ public class GuavaCache extends CacheProvider {
                         groups.put(cacheName, cache);
 
                     } else {
-                        Logger.info(this.getClass(), "***\t No Cache for   : " + cacheName + ", using " + DEFAULT_CACHE);
+                        Logger.debug(this.getClass(), "***\t No Cache for   : " + cacheName + ", using " + DEFAULT_CACHE);
                         cache = getCache(DEFAULT_CACHE);
                         groups.put(cacheName, cache);
                     }

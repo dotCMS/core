@@ -11,12 +11,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * CDI-based health check for Elasticsearch availability.
- * This check is marked as ReadinessCheck only since search issues should not
- * trigger pod restarts, just remove the instance from load balancing.
- * 
- * Extends HealthCheckBase to get DEGRADED_SAFE mode logic and tolerance integration.
- * This performs real connectivity tests to verify Elasticsearch is responding.
+ * Reports Search availability without failing readiness or liveness.
  */
 @ApplicationScoped
 public class ElasticsearchHealthCheck extends HealthCheckBase {
@@ -43,26 +38,21 @@ public class ElasticsearchHealthCheck extends HealthCheckBase {
     }
     
     /**
-     * Tests actual Elasticsearch connectivity by performing a cluster health check.
-     * This makes a real network call to verify Elasticsearch is responding.
+     * Checks the active search backend without collecting stats from every node.
      */
     private boolean testElasticsearchConnectivity() {
         try {
-            // Get the ES API
-            var esAPI = APILocator.getESIndexAPI();
-            if (esAPI == null) {
+            final var indexAPI = APILocator.getESIndexAPI();
+            if (indexAPI == null) {
                 return false;
             }
-            
-            // Perform a basic cluster health check - this makes a real network call
-            var clusterStats = esAPI.getClusterStats();
-            
-            // If we get here without exception, Elasticsearch is responding
-            return clusterStats != null;
+
+            final var health = indexAPI.getClusterHealthSummary();
+            return health != null && !health.timedOut();
             
         } catch (Exception e) {
             // Any exception means Elasticsearch is not responding properly
-            Logger.debug(this, "Elasticsearch cluster health check failed: " + e.getMessage());
+            Logger.debug(this, () -> "Elasticsearch cluster health check failed: " + e.getMessage());
             return false;
         }
     }
@@ -72,9 +62,14 @@ public class ElasticsearchHealthCheck extends HealthCheckBase {
         return "elasticsearch";
     }
     
+    /**
+     * Keeps Search failures visible without draining pods. An explicit disable still skips the check.
+     */
     @Override
-    protected HealthCheckMode getDefaultMode() {
-        return HealthCheckMode.MONITOR_MODE;
+    protected HealthCheckMode getMode() {
+        return super.getMode() == HealthCheckMode.DISABLED
+                ? HealthCheckMode.DISABLED
+                : HealthCheckMode.MONITOR_MODE;
     }
     
     @Override
@@ -91,7 +86,7 @@ public class ElasticsearchHealthCheck extends HealthCheckBase {
     }
     
     /**
-     * Important for readiness - search functionality is critical for content operations
+     * Reports Search degradation on readiness without failing the probe.
      */
     @Override
     public boolean isReadinessCheck() {

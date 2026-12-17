@@ -7,6 +7,7 @@ import {
 } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
+import { signal } from '@angular/core';
 import { By } from '@angular/platform-browser';
 
 import { Popover } from 'primeng/popover';
@@ -14,7 +15,7 @@ import { Tooltip } from 'primeng/tooltip';
 import { ZIndexUtils } from 'primeng/utils';
 
 import { DotMessageService } from '@dotcms/data-access';
-import { DotSearchInputComponent } from '@dotcms/ui';
+import { DOT_FILTER_FACADE, DotFilterFacade, DotSearchInputComponent } from '@dotcms/ui';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotContentDriveSearchInputComponent } from './dot-content-drive-search-input.component';
@@ -25,9 +26,16 @@ describe('DotContentDriveSearchInputComponent', () => {
     let spectator: Spectator<DotContentDriveSearchInputComponent>;
     let store: SpyObject<InstanceType<typeof DotContentDriveStore>>;
 
+    /** Bumped to ask the scope menu, like every filter overlay, to close. */
+    const closeOverlays = signal(0);
+
     const createComponent = createComponentFactory({
         component: DotContentDriveSearchInputComponent,
         providers: [
+            {
+                provide: DOT_FILTER_FACADE,
+                useValue: { $closeOverlays: closeOverlays } as Partial<DotFilterFacade>
+            },
             mockProvider(DotContentDriveStore, {
                 getFilterValue: vi.fn().mockReturnValue(undefined),
                 setGlobalSearch: vi.fn(),
@@ -456,5 +464,18 @@ describe('DotContentDriveSearchInputComponent', () => {
 
             expect(document.activeElement).not.toBe(field);
         });
+    });
+
+    // A Content Drive site switch asks for this: the panel was opened for the old site (#38089, FR-007).
+    it('closes the scope menu when the surface asks every filter overlay to close', () => {
+        spectator.detectChanges();
+        spectator.click(byTestId('search-scope-trigger'));
+        spectator.detectChanges();
+        expect(spectator.query(Popover)?.overlayVisible).toBe(true);
+
+        closeOverlays.update((count) => count + 1);
+        spectator.detectChanges();
+
+        expect(spectator.query(Popover)?.overlayVisible).toBe(false);
     });
 });

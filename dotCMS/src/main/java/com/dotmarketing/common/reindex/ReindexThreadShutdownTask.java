@@ -33,7 +33,7 @@ public class ReindexThreadShutdownTask implements ShutdownTask {
                     .shutdown();
                 Logger.debug(this, "ReindexThread executor shutdown initiated");
             } catch (Exception e) {
-                Logger.debug(this, "Could not shutdown ReindexThread executor: " + e.getMessage());
+                Logger.debug(this, () -> "Could not shutdown ReindexThread executor: " + e.getMessage());
             }
             
             // Give additional time for any in-flight operations to complete

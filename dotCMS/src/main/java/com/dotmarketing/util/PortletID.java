@@ -19,15 +19,14 @@ public enum PortletID {
     DIRECTOR,
     DYNAMIC_PLUGINS,
     PLUGINS,
-    PLUGINS_LEGACY("plugins-legacy"),
     ES_SEARCH,
     EVENTS,
     EVENTS_APPROVAL,
+    /** The Experiments tool; also gates the Variants REST resource that serves it. */
+    EXPERIMENTS,
     FOLDERS,
     FORMS, 
-    HTML_PAGES,
     JOBS,
-    LANGUAGES, 
     LEGACY_PAGE_VIEWS,
     LINKS,
     LINK_CHECKER,
@@ -35,26 +34,25 @@ public enum PortletID {
     MY_ACCOUNT,
     PERSONAS,
     PUBLISHING_QUEUE,
+    /**
+     * The Angular Publishing Queue portlet while it ships as a beta. When it is promoted, update the
+     * portlets accepted by {@code PublishingResource}.
+     */
+    PUBLISHING_QUEUE_BETA("publishing-queue-beta"),
     PUBLISHING_QUEUE_LEGACY("publishing-queue-legacy"),
     QUERY_TOOL,
     TAGS,
-    TAGS_LEGACY("tags-legacy"),
     TEMPLATES,
     TIME_MACHINE,
     REPORTS,
     RULES,
-    ROLES, 
+    /** The Angular Roles portlet. */
+    ROLES,
     SITES,
     SITE_BROWSER,
     SITE_SEARCH,
+    /** The Angular Users portlet. */
     USERS,
-    /**
-     * Beta-period alias of {@link #USERS}: the Angular Users portlet ships opt-in as
-     * {@code users-beta} (see {@code portlet.xml}). A gate meaning "can administer users" should accept
-     * either id while both portlets coexist, as {@code UserPaginator#canReadFullProfile} does; not every
-     * Users-portlet check has been widened to the beta id yet. Remove when the Angular portlet is promoted.
-     */
-    USERS_BETA("users-beta"),
     VANITY_URLS,
     WEB_EVENT_REGISTRATIONS,
     WEB_FORMS,
@@ -64,16 +62,9 @@ public enum PortletID {
     ANALYTICS_DASHBOARD,
     USAGE,
     VELOCITY_PLAYGROUND("velocity_playground"),
-    VELOCITY_PLAYGROUND_LEGACY("velocity_playground-legacy"),
     DOT_AUTH("dotAuth"),
     /** The Tools portlet, which owns the navigation sections and the tools inside them. */
     TOOLS,
-    /**
-     * Beta-period alias of {@link #TOOLS}. Every Tools gate accepts both ids while the Angular
-     * portlet ships opt-in as {@code tools-beta}. Remove when the Tools portlet is promoted
-     * (#37356).
-     */
-    TOOLS_BETA("tools-beta"),
     /**
      * Beta-period alias for the Network portlet. The cluster nodes endpoint accepts it alongside
      * {@link #CONFIGURATION} while the Angular Network portlet ships opt-in as {@code network-beta}.

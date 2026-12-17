@@ -2,6 +2,7 @@ package com.dotcms.filters.interceptor.dotcms;
 
 import com.dotcms.filters.interceptor.Result;
 import com.dotcms.filters.interceptor.WebInterceptor;
+import com.dotcms.security.ContentSecurityPolicyUtil;
 import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.util.HttpRequestDataUtil;
 import com.dotcms.util.SecurityUtils;
@@ -39,7 +40,7 @@ public class DefaultBackEndLoginRequiredWebInterceptor implements WebInterceptor
     // (/|$) -> a servlet mapped as /name/* also answers the bare /name
     private static final String DEFAULT_REQUIRED_URLS = "\\A/html/,\\A/c(/|$),\\A/servlets/," +
             "\\A/categoriesservlet(/|$),\\A/dwr(/|$),\\A/dotajaxdirector," +
-            "\\A/dotscheduledjobs,\\A/dotadmin/#/c/,\\A/jsontags(/|$),\\A/edit/," +
+            "\\A/dotscheduledjobs,\\A/dotadmin/#/c/,\\A/edit/," +
             "\\A/dotadmin/c/,\\A/servlet/";
 
     private UserWebAPI userWebAPI;
@@ -127,6 +128,8 @@ public class DefaultBackEndLoginRequiredWebInterceptor implements WebInterceptor
                     session.setAttribute(WebKeys.REDIRECT_AFTER_LOGIN, SecurityUtils
                             .stripReferer(request, completeRequestedURL));
                 }
+                // every path guarded here is back-end and the body is dotCMS's own page
+                ContentSecurityPolicyUtil.addBackendHeader(response);
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                 response.setContentType("text/html");
                 response.getWriter().print(unauthorizedHtmlResponse());

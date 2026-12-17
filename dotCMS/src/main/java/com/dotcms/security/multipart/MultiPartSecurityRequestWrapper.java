@@ -53,7 +53,7 @@ public class MultiPartSecurityRequestWrapper extends HttpServletRequestWrapper {
         Logger.debug(this, "Creating a MultiPartSecurityRequestWrapper");
         if(this.shouldCacheToDisk(request)) {
 
-            Logger.debug(this, String.format("File being uploaded is greater than %d bytes. It must be cached to disk...", CACHE_IF_LARGER.get()));
+            Logger.debug(this, () -> String.format("File being uploaded is greater than %d bytes. It must be cached to disk...", CACHE_IF_LARGER.get()));
             this.body = null;
             final Path tempFilePath = Files.createTempFile(Path.of(ConfigUtils.getAssetTempPath(),File.separator),"multipartSec", ".tmp");
             this.tmpFile = tempFilePath.toFile();

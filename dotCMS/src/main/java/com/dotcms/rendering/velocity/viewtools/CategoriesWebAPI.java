@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 
 import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpSession;
 
 import org.apache.velocity.context.Context;
 import org.apache.velocity.tools.view.context.ViewContext;
@@ -15,7 +14,6 @@ import org.apache.velocity.tools.view.tools.ViewTool;
 import com.dotmarketing.beans.Inode;
 import com.dotmarketing.beans.UserProxy;
 import com.dotmarketing.business.APILocator;
-import com.dotmarketing.business.NoSuchUserException;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
@@ -27,8 +25,8 @@ import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.util.InodeUtils;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
-import com.dotmarketing.util.WebKeys;
 import com.liferay.portal.model.User;
+import com.liferay.portal.util.PortalUtil;
 
 public class CategoriesWebAPI implements ViewTool {
 
@@ -44,23 +42,8 @@ public class CategoriesWebAPI implements ViewTool {
 		ViewContext context = (ViewContext) obj;
 		this.request = context.getRequest();
 		ctx = context.getVelocityContext();
-		HttpSession ses = request.getSession(false);
-		
-		if (ses != null) {
-			user = (User) ses.getAttribute(WebKeys.CMS_USER);
-			if (user == null && ses.getAttribute("USER_ID") != null) {
-				String userId = (String) ses.getAttribute("USER_ID");
-				try {
-					user = APILocator.getUserAPI().loadUserById(userId, APILocator.getUserAPI().getSystemUser(), false);
-				} catch (NoSuchUserException e) {
-					Logger.error(this, "A System error happend while trying to retrieve user  : " + userId, e);
-				} catch (DotDataException e) {
-					Logger.error(this, "A System error happend while trying to retrieve user  : " + userId, e);
-				} catch (DotSecurityException e) {
-					Logger.error(this, "A System error happend while trying to retrieve user  : " + userId, e);
-				}
-			}
-		}
+		// the session's user, checked against the current user record, or null when there is none
+		user = PortalUtil.getUser(request);
 	}
 
 	public List<Category> getChildrenCategoriesByKey(String key) {
@@ -70,12 +53,12 @@ public class CategoriesWebAPI implements ViewTool {
 		try {
 			Category cat = categoryAPI.findByKey(key, user, true);
 			if (null == cat || !InodeUtils.isSet(cat.getInode())) {
-				Logger.info(this, String.format("The category for key `%s` does not exist.",key));
+				Logger.debug(this, () -> String.format("The category for key `%s` does not exist.",key));
 				return new ArrayList<>();
 			}
 			return categoryAPI.getChildren(cat, user, true);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the categories with key : " + key);
+			Logger.debug(this, () -> "The logged in user cannot access the categories with key : " + key);
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve categories : ", de);
 		} catch (Exception e) {
@@ -92,7 +75,7 @@ public class CategoriesWebAPI implements ViewTool {
 		try {
 			return categoryAPI.findByKey(key, user, true);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the category");
+			Logger.debug(this, "The logged in user cannot access the category");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve category : ", de);
@@ -117,7 +100,7 @@ public class CategoriesWebAPI implements ViewTool {
 		try {
 			return categoryAPI.findByName(name, user, true);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the category");
+			Logger.debug(this, "The logged in user cannot access the category");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve the category : ", de);
@@ -132,7 +115,7 @@ public class CategoriesWebAPI implements ViewTool {
 		try {
 			return categoryAPI.getChildren(cat, user, true);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the categories");
+			Logger.debug(this, "The logged in user cannot access the categories");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve categories : ", de);
@@ -221,7 +204,7 @@ public class CategoriesWebAPI implements ViewTool {
 		try {
 			return categoryAPI.getChildren(cat, true, user, true);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the categories");
+			Logger.debug(this, "The logged in user cannot access the categories");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve categories : ", de);
@@ -244,7 +227,7 @@ public class CategoriesWebAPI implements ViewTool {
 			}
 			return categoryAPI.getChildren(cat, true, user, true);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the categories");
+			Logger.debug(this, "The logged in user cannot access the categories");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve categories : ", de);
@@ -260,7 +243,7 @@ public class CategoriesWebAPI implements ViewTool {
 		try {
 			return categoryAPI.getChildren(inode, true, user, true);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the categories");
+			Logger.debug(this, "The logged in user cannot access the categories");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve categories : ", de);
@@ -277,7 +260,7 @@ public class CategoriesWebAPI implements ViewTool {
 			inodeObj.setInode(inode);
 			return categoryAPI.getChildren(inodeObj, true, user, true);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the categories");
+			Logger.debug(this, "The logged in user cannot access the categories");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve categories : ", de);
@@ -292,7 +275,7 @@ public class CategoriesWebAPI implements ViewTool {
 		try {
 			return categoryAPI.getChildren(cat, true, "category_name", user, true);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the categories");
+			Logger.debug(this, "The logged in user cannot access the categories");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve categories : ", de);
@@ -307,7 +290,7 @@ public class CategoriesWebAPI implements ViewTool {
 		try {
 			return categoryAPI.getChildren(inode, true, "category_name", user, true);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the categories");
+			Logger.debug(this, "The logged in user cannot access the categories");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve categories : ", de);
@@ -324,7 +307,7 @@ public class CategoriesWebAPI implements ViewTool {
 			inodeObj.setInode(inode);
 			return categoryAPI.getChildren(inodeObj, true, "category_name", user, true);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the categories");
+			Logger.debug(this, "The logged in user cannot access the categories");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve categories : ", de);
@@ -349,7 +332,7 @@ public class CategoriesWebAPI implements ViewTool {
 			}
 			return children;
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the categories");
+			Logger.debug(this, "The logged in user cannot access the categories");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve categories : ", de);
@@ -402,7 +385,7 @@ public class CategoriesWebAPI implements ViewTool {
 			List<Category> children = categoryAPI.getChildren(cat, true, user, true);
 			return getAllActiveChildrenCategories(children, 1);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the categories");
+			Logger.debug(this, "The logged in user cannot access the categories");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve categories : ", de);
@@ -431,7 +414,7 @@ public class CategoriesWebAPI implements ViewTool {
 			List<Category> children = categoryAPI.getChildren(inode, true, user, true);
 			return getAllActiveChildrenCategories(children, 1);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the categories");
+			Logger.debug(this, "The logged in user cannot access the categories");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve categories : ", de);
@@ -461,7 +444,7 @@ public class CategoriesWebAPI implements ViewTool {
 			List<Category> children = categoryAPI.getChildren(parent, true, user, true);
 			return getAllActiveChildrenCategories(children, 1);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the categories");
+			Logger.debug(this, "The logged in user cannot access the categories");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve categories : ", de);
@@ -478,7 +461,7 @@ public class CategoriesWebAPI implements ViewTool {
 			inodeObj.setInode(inode);
 			return categoryAPI.getParents(inodeObj, user, true);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the categories");
+			Logger.debug(this, "The logged in user cannot access the categories");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve categories : ", de);
@@ -493,7 +476,7 @@ public class CategoriesWebAPI implements ViewTool {
 		try {
 			return categoryAPI.getParents(inodeObj, user, true);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the categories");
+			Logger.debug(this, "The logged in user cannot access the categories");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve categories : ", de);
@@ -508,7 +491,7 @@ public class CategoriesWebAPI implements ViewTool {
 		try {
 			return (Category) categoryAPI.find(inode, user, true);
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the category");
+			Logger.debug(this, "The logged in user cannot access the category");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve category : ", de);
@@ -551,7 +534,7 @@ public class CategoriesWebAPI implements ViewTool {
 			String key = category.get(0).getKey();
 			return key;
 		} catch (DotSecurityException se) {
-			Logger.info(this, "The logged in user cannot access the category");
+			Logger.debug(this, "The logged in user cannot access the category");
 			return null;
 		} catch (DotDataException de) {
 			Logger.error(this, "An error happening while trying to retrieve category : ", de);

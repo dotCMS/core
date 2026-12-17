@@ -6,6 +6,7 @@ import com.liferay.portal.model.User;
 
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 
 public interface UserFactory {
     /**
@@ -16,6 +17,18 @@ public interface UserFactory {
             throws DotDataException, com.dotmarketing.business.NoSuchUserException;
 
     User loadByUserEmail(String email) throws DotDataException;
+
+    /**
+     * Reads the user's record as it is stored in the data source right now, going past the user
+     * cache. {@link #loadUserById(String)} can return the cached instance, and a caller that
+     * changes that instance before saving it leaves the cache holding the new values already, so
+     * this method is the way to see what is stored before a save.
+     *
+     * @param userId the id of the user to read; trimmed and lower-cased like stored ids
+     * @return the stored {@link User}, or empty when the id is blank or no user has it
+     * @throws DotDataException if the record cannot be read
+     */
+    Optional<User> loadStoredUser(String userId) throws DotDataException;
 
     /**
      * Saves the user
@@ -50,6 +63,34 @@ public interface UserFactory {
      * @throws DotDataException if {@code userId} is blank or the update fails
      */
     boolean clearIcqId(String userId, String expectedValue) throws DotDataException;
+
+    /**
+     * Adds one to the user's count of failed logins with a single-column update, so the other user fields keep
+     * whatever is stored when the update runs, and evicts the user from the cache.
+     *
+     * @param userId the id of the user to update; trimmed and lower-cased like stored ids
+     * @return the stored count after the update, or 0 if no user has that id
+     * @throws DotDataException if {@code userId} is blank or the update fails
+     */
+    int incrementFailedLoginAttempts(String userId) throws DotDataException;
+
+    /**
+     * Sets the user's count of failed logins to zero with a single-column update, leaving the other user fields
+     * untouched, and evicts the user from the cache.
+     *
+     * @param userId the id of the user to update; trimmed and lower-cased like stored ids
+     * @throws DotDataException if {@code userId} is blank or the update fails
+     */
+    void resetFailedLoginAttempts(String userId) throws DotDataException;
+
+    /**
+     * Flags that the user has to choose a new password at their next login, with a single-column update that
+     * leaves the other user fields untouched, and evicts the user from the cache.
+     *
+     * @param userId the id of the user to update; trimmed and lower-cased like stored ids
+     * @throws DotDataException if {@code userId} is blank or the update fails
+     */
+    void requirePasswordReset(String userId) throws DotDataException;
 
     List<User> findAllUsers(int begin, int end) throws DotDataException;
 

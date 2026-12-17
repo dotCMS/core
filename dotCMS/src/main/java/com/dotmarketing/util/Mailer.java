@@ -333,7 +333,7 @@ public class Mailer {
 			 * the container Context
 			 */
 			Session session = APILocator.getMailApi().getMailSession();
-			Logger.debug(this, "Delivering mail using: " + session.getProperty("mail.smtp.host") + " as server.");
+			Logger.debug(this, () -> "Delivering mail using: " + session.getProperty("mail.smtp.host") + " as server.");
 			MimeMessage message = new MimeMessage(session);
 
 			applyHeaders(message);

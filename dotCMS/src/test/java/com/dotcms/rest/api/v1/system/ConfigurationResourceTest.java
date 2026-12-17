@@ -2,6 +2,7 @@ package com.dotcms.rest.api.v1.system;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -13,6 +14,8 @@ import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.WebResource;
+import com.dotcms.rest.exception.BadRequestException;
+import com.dotcms.rest.api.v1.drive.export.ContentDriveExportHelper;
 import com.dotmarketing.util.Config;
 
 import org.junit.jupiter.api.AfterEach;
@@ -24,6 +27,8 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.core.Response;
 import java.util.Map;
+import java.util.Set;
+import java.util.List;
 
 /**
  * Unit tests for {@link ConfigurationResource}.
@@ -58,9 +63,9 @@ public class ConfigurationResourceTest {
     void setUp() {
         // Open the Config mock BEFORE constructing ConfigurationResource so that
         // any static initializer that calls Config (WHITE_LIST, and
-        // JVMInfoResource.obfuscatePattern via isOnBlackList) receives a safe
+        // ObfuscationUtil.CUSTOM_PATTERN via isOnBlackList) receives a safe
         // default instead of null.  Without this, Pattern.compile(null) inside
-        // JVMInfoResource throws NullPointerException on first class load.
+        // ObfuscationUtil throws NullPointerException on first class load.
         //
         // Default answer: return the caller-supplied default (second argument)
         // for any getStringProperty / getStringArrayProperty call that is not
@@ -399,5 +404,64 @@ public class ConfigurationResourceTest {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> entityMap(final Response response) {
         return (Map<String, Object>) ((ResponseEntityView) response.getEntity()).getEntity();
+    }
+
+    // ── set: provisioning keys ───────────────────────────────────────────────
+
+    /**
+     * A request that names a key the server reads from the environment or the properties file
+     * only is refused as a whole, however the key is spelled.
+     */
+    @Test
+    void rejectProvisioningKeys_provisioningKeyInAnySpelling_throwsBadRequest() {
+        for (final String key : new String[]{"REMOTE_CALL_ALLOW_IPV6", "remote_call_allow_ipv6",
+                "DOT_TEMP_RESOURCE_BY_URL_ADMIN_ONLY"}) {
+            assertThrows(BadRequestException.class,
+                    () -> ConfigurationResource.rejectProvisioningKeys(List.of(NON_FLAG_KEY, key)), key);
+        }
+    }
+
+    /**
+     * Other keys, an empty request and a missing key set pass the check.
+     */
+    @Test
+    void rejectProvisioningKeys_otherKeys_passes() {
+        ConfigurationResource.rejectProvisioningKeys(List.of(NON_FLAG_KEY, "REMOTE_CALL_TIMEOUT"));
+        ConfigurationResource.rejectProvisioningKeys(List.of());
+        ConfigurationResource.rejectProvisioningKeys(null);
+    }
+    // ── CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS (#37900) ─────────────────────
+
+    /**
+     * Method to test: {@link ConfigurationResource#whiteList}
+     * Given scenario: An installation sets its own {@code CONFIGURATION_WHITE_LIST}, which replaces
+     *   the defaults and leaves the export's selection limit out.
+     * Expected result: The selection limit is still readable, so the Export button and the server
+     *   never disagree about it (FR-004a); the configured keys are kept.
+     */
+    @Test
+    void whiteList_customList_stillExposesTheExportSelectionLimit() {
+        final Set<String> allowed = ConfigurationResource.whiteList(new String[] {"CHARSET"});
+
+        assertTrue(allowed.contains(ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY));
+        assertTrue(allowed.contains("CHARSET"));
+    }
+
+    /**
+     * Method to test: {@link ConfigurationResource#getConfigVariables}
+     * Given scenario: The Content Drive export's selection limit is configured to 5.
+     * Expected result: The key is whitelisted and returned as set, so the Export button can read the
+     * same limit the server enforces.
+     */
+    @Test
+    void getConfigVariables_contentDriveExportSelectionLimit_isReturned() {
+        final String key = ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY;
+        // Non-flag keys are read with "NOT_FOUND" as the default, as EMAIL_SYSTEM_ADDRESS is
+        mockedConfig.when(() -> Config.getStringProperty(key, "NOT_FOUND")).thenReturn("5");
+
+        final Map<String, Object> entity =
+                entityMap(resource.getConfigVariables(request, response, key));
+
+        assertEquals("5", entity.get(key));
     }
 }

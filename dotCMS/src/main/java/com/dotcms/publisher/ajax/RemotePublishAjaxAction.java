@@ -1,6 +1,5 @@
 package com.dotcms.publisher.ajax;
 
-import com.dotcms.auth.BasicAuthentication;
 import com.dotcms.enterprise.publishing.staticpublishing.AWSS3Publisher;
 import com.dotcms.enterprise.publishing.staticpublishing.StaticPublisher;
 import com.dotcms.publisher.bundle.bean.Bundle;
@@ -37,7 +36,6 @@ import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.business.PermissionAPI;
-import com.dotmarketing.cms.login.factories.LoginFactory;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.exception.DotSecurityException;
@@ -129,22 +127,6 @@ public class RemotePublishAjaxAction extends AjaxAction {
 		try{
 			// Check permissions if the user has access to the CMS Maintenance Portlet
 			if (user == null) {
-				String userName = map.get("u") !=null
-					? map.get("u")
-						: map.get("user") !=null
-							? map.get("user")
-								: null;
-
-				String password = map.get("p") !=null
-					? map.get("p")
-							: map.get("passwd") !=null
-								? map.get("passwd")
-									: null;
-
-				// Only the compatibility mode may exchange URI credentials for a session.
-				if (BasicAuthentication.mode() == BasicAuthentication.Mode.ALL) {
-					LoginFactory.doLogin(userName, password, false, request, response);
-				}
 				user = (User) request.getSession().getAttribute(WebKeys.CMS_USER);
                 //Set the logged user in order to make it available from this action using the getUser() method
                 if ( user != null ) {
@@ -499,7 +481,9 @@ public class RemotePublishAjaxAction extends AjaxAction {
     }
 
     /**
-     * Downloads a Bundle file for a given bundle id.
+     * Downloads the compressed file of the bundle named by the {@code bid} URI parameter. The id
+     * must be a plain bundle id; when it is not, or there is no archive for it in the bundles
+     * directory, the response is a 404.
      *
      * @param request  HttpRequest
      * @param response HttpResponse
@@ -516,43 +500,23 @@ public class RemotePublishAjaxAction extends AjaxAction {
 			response.sendError(401);
 			return;
 		}
-        Map<String, String> map = getURIParams();
-        response.setContentType( "application/x-tgz" );
+        final Map<String, String> map = getURIParams();
+        final String bid = map.get( "bid" );
 
-        String bid = map.get( "bid" );
-
-        PublisherConfig config = new PublisherConfig();
-        config.setId( bid );
-        File bundleRoot = BundlerUtil.getBundleRoot( config );
-
-        ArrayList<File> list = new ArrayList<>( 1 );
-        list.add( bundleRoot );
-        File bundle = new File( bundleRoot + File.separator + ".." + File.separator + config.getId() + ".tar.gz" );
-        if ( !bundle.exists() ) {
-            response.sendError( 500, "No Bundle Found" );
+        final Optional<File> bundle = BundlerUtil.findBundleArchive( bid );
+        if ( bundle.isEmpty() ) {
+            response.sendError( HttpServletResponse.SC_NOT_FOUND, "No Bundle Found" );
             return;
         }
 
-        response.setHeader( "Content-Disposition", "attachment; filename=" + config.getId() + ".tar.gz" );
-        BufferedInputStream in = null;
+        response.setContentType( "application/x-tgz" );
+        response.setHeader( "Content-Disposition", "attachment; filename=" + bundle.get().getName().replaceAll( "[^\\w.-]", "_" ) );
+        response.setContentLengthLong( bundle.get().length() );
         try {
-            in = new BufferedInputStream( Files.newInputStream(bundle.toPath()) );
-            byte[] buf = new byte[4096];
-            int len;
-
-            while ( (len = in.read( buf, 0, buf.length )) != -1 ) {
-                response.getOutputStream().write( buf, 0, len );
-            }
+            Files.copy( bundle.get().toPath(), response.getOutputStream() );
         } catch ( Exception e ) {
             Logger.warn( this.getClass(), "Error Downloading Bundle.", e );
-        } finally {
-            try {
-                in.close();
-            } catch ( Exception ex ) {
-                Logger.warn( this.getClass(), "Error Closing Stream.", ex );
-            }
         }
-        return;
     }
 
     /**
@@ -788,10 +752,13 @@ public class RemotePublishAjaxAction extends AjaxAction {
 
     /**
      * Adds to an specific given bundle a given asset.
-     * <br/>If the given bundle does not exist a new onw will be created with that name
+     * <br/>If the given bundle does not exist a new onw will be created with that name.
+     * <br/>A bundle found by id must belong to the caller, unless the caller is a CMS
+     * Administrator; otherwise the request is answered with 403 and nothing is added.
      *
      * @param request  HttpRequest
      * @param response HttpResponse
+     * @throws IOException when the response cannot be written
      */
     public void addToBundle ( HttpServletRequest request, HttpServletResponse response ) throws IOException {
 
@@ -806,6 +773,14 @@ public class RemotePublishAjaxAction extends AjaxAction {
           
           // try by ID
           Bundle bundle=APILocator.getBundleAPI().getBundleById( bundleId );
+          if (bundle != null) {
+              try {
+                  APILocator.getBundleAPI().checkCanModifyBundle(bundle, getUser());
+              } catch (final DotSecurityException e) {
+                  response.sendError(HttpStatus.SC_FORBIDDEN);
+                  return;
+              }
+          }
           
           // if nothing, try by name
           if(bundle==null) {
@@ -1077,7 +1052,7 @@ public class RemotePublishAjaxAction extends AjaxAction {
                             } catch ( DotSecurityException e ) {
                                 Logger.error( getClass(), "User: " + getUser() + " does not have permission to access folder. Folder identifier: " + assetId );
                             } catch ( DotDataException e ) {
-                                Logger.info( getClass(), "FolderAPI.find(): Identifier is null" );
+                                Logger.debug( getClass(), "FolderAPI.find(): Identifier is null" );
                             }
 
                             if ( folder != null && UtilMethods.isSet( folder.getInode() ) ) {

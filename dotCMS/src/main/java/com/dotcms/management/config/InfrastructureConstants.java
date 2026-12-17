@@ -2,8 +2,7 @@ package com.dotcms.management.config;
 
 /**
  * Shared routing and port-validation constants for management endpoints.
- * Services derive paths used by the management filter from these constants so routing and
- * connector checks cannot drift. Service implementations and responses remain separate.
+ * Services and the management filter share routes. The connector check applies to the whole prefix.
  */
 public final class InfrastructureConstants {
     
@@ -19,7 +18,7 @@ public final class InfrastructureConstants {
     /** Metrics path suffix, also exposed by the service's endpoint constants. */
     public static final String METRICS_SUFFIX = "/metrics";
 
-    /** Shared metrics route used by both forwarding and connector validation. */
+    /** Metrics route shared by the filter and the metrics service. */
     public static final String METRICS_PATH = MANAGEMENT_PATH_PREFIX + METRICS_SUFFIX;
     
          /**
@@ -43,12 +42,21 @@ public final class InfrastructureConstants {
      }
     
     /**
-     * HTTP headers used for proxy detection.
+     * HTTP header names once read to decide which port a management request arrived on.
+     *
+     * @deprecated management access is decided by the connector that accepted the request, and
+     *             these headers are no longer read. Kept for code that still references them.
      */
+    @Deprecated
     public static final class Headers {
         private Headers() {}
-        
+
+        /** @deprecated no longer read; see {@link Headers}. */
+        @Deprecated
         public static final String X_FORWARDED_PORT = "X-Forwarded-Port";
+
+        /** @deprecated no longer read; see {@link Headers}. */
+        @Deprecated
         public static final String X_ORIGINAL_PORT = "X-Original-Port";
     }
     

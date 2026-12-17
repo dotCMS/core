@@ -1714,7 +1714,7 @@
 							}
 						],
 						"url": {
-							"raw": "{{serverURL}}/api/v1/workflow/actions/fire",
+							"raw": "{{serverURL}}/api/v1/workflow/actions/fire?indexPolicy=WAIT_FOR",
 							"host": [
 								"{{serverURL}}"
 							],
@@ -1724,6 +1724,12 @@
 								"workflow",
 								"actions",
 								"fire"
+							],
+							"query": [
+								{
+									"key": "indexPolicy",
+									"value": "WAIT_FOR"
+								}
 							]
 						},
 						"body": {
@@ -2526,7 +2532,33 @@
 									"});",
 									"pm.test(\"Rendered page includes the live version\", function () {",
 									"    pm.expect(entity.page.rendered).to.include(\"url-content-map-test-1-v1\");",
-									"});"
+									"});",
+									"",
+									"// Failure-path diagnostic only. If this render did not show the live version, render the same URL again without",
+									"// publishDate and read the content's database view, so the failure says whether the publish of the future-dated",
+									"// version made it live (database live=true on the v2 title) or only the render resolved the wrong version.",
+									"if (!String((entity.urlContentMap || {}).title).includes('url-content-map-test-1-v1')) {",
+									"    const auth = { key: 'Authorization', value: 'Bearer ' + pm.variables.get('jwt') };",
+									"    const server = pm.variables.replaceIn('{{serverURL}}');",
+									"    const id = pm.collectionVariables.get('urlMapContentOneId');",
+									"    const renderUrl = server + '/api/v1/page/render/' + pm.variables.get('urlMapContentOneUrl')",
+									"        + '?host_id=8a7d5e23-da1e-420a-b4f0-471e7da8ea2d&language_id=1&mode=LIVE';",
+									"    pm.sendRequest({ url: renderUrl, method: 'GET', header: [auth] }, function (renderErr, renderRes) {",
+									"        pm.sendRequest({ url: server + '/api/v1/content/' + id + '?depth=0', method: 'GET', header: [auth] }, function (dbErr, dbRes) {",
+									"            const parse = (res) => { try { return (res.json() || {}).entity || {}; } catch (e) { return { parseError: res.code + ' ' + res.text().slice(0, 200) }; } };",
+									"            const renderBody = renderErr ? {} : parse(renderRes);",
+									"            const rendered = renderErr ? 'request failed: ' + renderErr : (renderBody.parseError || (renderBody.urlContentMap || {}).title);",
+									"            const db = dbErr ? {} : parse(dbRes);",
+									"            pm.test('Diagnostic: URL map render without publishDate and database view of the content', function () {",
+									"                pm.expect.fail('With publishDate=' + pm.variables.get('currentDate') + ' the urlContentMap title was ' + (entity.urlContentMap || {}).title",
+									"                    + '. Same URL without publishDate: title=' + rendered",
+									"                    + '. Database view of ' + id + ': title=' + db.title + ', inode=' + db.inode + ', live=' + db.live + ', working=' + db.working + (db.parseError ? ' (unparsed response: ' + db.parseError + ')' : '')",
+									"                    + (dbErr ? ' (request failed: ' + dbErr + ')' : '')",
+									"                    + '. title=url-content-map-test-1-v2 with live=true means the publish of the future-dated version made it live.');",
+									"            });",
+									"        });",
+									"    });",
+									"}"
 								]
 							}
 						}
@@ -3004,7 +3036,35 @@
 									"",
 									"pm.test(\"page is null\", function () {",
 									"    pm.expect(pm.response.json().data.page).to.be.null;",
-									"});"
+									"});",
+									"",
+									"// Failure-path diagnostic only. The REST render above answers 404 from the database live flag, while the",
+									"// GraphQL page query finds URL map content through the live index alone. If the page came back, record what",
+									"// the live index and the database say about the unpublished contentlet, so the failure explains itself.",
+									"if (pm.response.json().data && pm.response.json().data.page) {",
+									"    const id = pm.collectionVariables.get('urlMapContentTwoId');",
+									"    const auth = { key: 'Authorization', value: 'Bearer ' + pm.variables.get('jwt') };",
+									"    const query = encodeURIComponent('+identifier:' + id + ' +live:true');",
+									"    pm.sendRequest({",
+									"        url: pm.variables.replaceIn('{{serverURL}}') + '/api/content/indexsearch/' + query + '/sortby/modDate/limit/5/offset/0',",
+									"        method: 'GET', header: [auth]",
+									"    }, function (indexErr, indexRes) {",
+									"        pm.sendRequest({",
+									"            url: pm.variables.replaceIn('{{serverURL}}') + '/api/v1/content/' + id + '?depth=0',",
+									"            method: 'GET', header: [auth]",
+									"        }, function (dbErr, dbRes) {",
+									"            const entity = (!dbErr && dbRes.json && (dbRes.json() || {}).entity) || {};",
+									"            pm.test('Diagnostic: index and database state of the unpublished URL map content', function () {",
+									"                pm.expect.fail('GraphQL returned a page for unpublished content ' + id",
+									"                    + '. Live-index hits for +identifier +live:true: '",
+									"                    + (indexErr ? 'request failed: ' + indexErr : indexRes.text().substring(0, 500))",
+									"                    + '. Database view: live=' + entity.live + ', working=' + entity.working + ', inode=' + entity.inode",
+									"                    + (dbErr ? ' (request failed: ' + dbErr + ')' : '')",
+									"                    + '. Live hits with database live=false mean the live index kept a stale document.');",
+									"            });",
+									"        });",
+									"    });",
+									"}"
 								]
 							}
 						}

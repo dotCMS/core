@@ -6,6 +6,8 @@ import com.dotcms.ai.db.EmbeddingsDTO;
 import com.dotcms.ai.rest.forms.CompletionsForm;
 import com.dotcms.ai.rest.forms.EmbeddingsForm;
 import com.dotcms.rest.WebResource;
+import com.dotcms.util.ContentSearchLimit;
+import com.google.common.annotations.VisibleForTesting;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.business.web.WebAPILocator;
@@ -52,8 +54,22 @@ public class EmbeddingsResource {
 
     private final ContentletAPI contentletAPI;
 
+    /**
+     * Creates the resource with the default {@link ContentletAPI}.
+     */
     public EmbeddingsResource() {
-        this.contentletAPI = APILocator.getContentletAPI();
+        this(APILocator.getContentletAPI());
+    }
+
+    /**
+     * Creates the resource with the given {@link ContentletAPI}, used to look up the content to
+     * embed.
+     *
+     * @param contentletAPI the content API to search with
+     */
+    @VisibleForTesting
+    EmbeddingsResource(final ContentletAPI contentletAPI) {
+        this.contentletAPI = contentletAPI;
     }
 
     /**
@@ -79,7 +95,8 @@ public class EmbeddingsResource {
      * Requires a back-end user with the CMS Administrator role, the same requirement as the other
      * administrative methods on this resource ({@code DELETE /db}, {@code GET /indexCount}). The
      * form may carry a {@code velocityTemplate} that is rendered server-side, so the endpoint is
-     * restricted to administrators.
+     * restricted to administrators. The matching content is read page by page, with the form's
+     * {@code limit} capped by {@link ContentSearchLimit} as the page size.
      *
      * @param request the HttpServletRequest object.
      * @param response the HttpServletResponse object.
@@ -111,6 +128,8 @@ public class EmbeddingsResource {
             final String requestHostId = WebAPILocator.getHostWebAPI().getCurrentHostNoThrow(request).getIdentifier();
             final EmbeddingsForm form = EmbeddingsForm.copy(embeddingsForm).requestHostId(requestHostId).build();
 
+            // Each page is read with the capped page size, and the next page starts right after it
+            final int pageSize = ContentSearchLimit.cap(form.limit);
             int added = 0;
             int newOffset = form.offset;
             for (int i = 0; i < 10000; i++) {
@@ -120,7 +139,7 @@ public class EmbeddingsResource {
                                 // Prepended, not appended: a query ending in an unbalanced
                                 // escape would consume the space before the clause.
                                 "+live:true " + form.query,
-                                form.limit,
+                                pageSize,
                                 newOffset,
                                 AiKeys.MODDATE,
                                 user,
@@ -128,7 +147,7 @@ public class EmbeddingsResource {
                 if (searchResults.isEmpty()) {
                     break;
                 }
-                newOffset += form.limit;
+                newOffset += pageSize;
 
                 final List<String> inodes = searchResults
                         .stream()
@@ -155,6 +174,12 @@ public class EmbeddingsResource {
 
     /**
      * Endpoint to delete embeddings.
+     * <p>
+     * Requires a back-end user with the CMS Administrator role, the same requirement as the other
+     * administrative methods on this resource ({@code POST /}, {@code DELETE /db},
+     * {@code GET /indexCount}). The check runs before the body is used, so it applies to both
+     * forms of the request: a {@code deleteQuery}, and the selector fields that name a store or the
+     * content whose rows are removed.
      *
      * @param request the HttpServletRequest object.
      * @param response the HttpServletResponse object.
@@ -169,7 +194,13 @@ public class EmbeddingsResource {
                                  @Context final HttpServletResponse response,
                                  final JSONObject json) {
 
-        final User user = new WebResource.InitBuilder(request, response).requiredBackendUser(true).init().getUser();
+        final User user = new WebResource.InitBuilder(request, response)
+                .requiredBackendUser(true)
+                .requiredRoles(Role.CMS_ADMINISTRATOR_ROLE)
+                .requestAndResponse(request, response)
+                .rejectWhenNoUser(true)
+                .init()
+                .getUser();
 
         if (UtilMethods.isSet(() -> json.optString(AiKeys.DELETE_QUERY))){
             final int numberDeleted =

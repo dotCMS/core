@@ -17,6 +17,9 @@ import static com.liferay.util.StringPool.BLANK;
 import com.dotcms.business.WrapInTransaction;
 import com.dotcms.content.elasticsearch.util.ESUtils;
 import com.dotcms.contenttype.exception.NotFoundInDbException;
+import com.dotcms.contenttype.model.field.BinaryField;
+import com.dotcms.contenttype.model.field.CategoryField;
+import com.dotcms.contenttype.model.field.TagField;
 import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.contenttype.transform.field.LegacyFieldTransformer;
@@ -28,6 +31,7 @@ import com.dotcms.enterprise.publishing.remote.handler.HandlerUtil.HandlerType;
 import com.dotcms.exception.ExceptionUtil;
 import com.dotcms.publisher.bundle.bean.Bundle;
 import com.dotcms.publisher.bundle.business.BundleAPI;
+import com.dotcms.featureflag.FeatureFlagName;
 import com.dotcms.publisher.pusher.PushPublisherConfig;
 import com.dotcms.publisher.pusher.wrapper.ContentWrapper;
 import com.dotcms.publisher.receiver.handler.IHandler;
@@ -37,8 +41,11 @@ import com.dotcms.publishing.PublisherConfig;
 import com.dotcms.rendering.velocity.services.PageLoader;
 import com.google.common.base.Strings;
 import com.dotcms.storage.FileMetadataAPI;
+import com.dotcms.storage.model.BasicMetadataFields;
+import com.dotcms.storage.model.ContentletMetadata;
 import com.dotcms.storage.model.Metadata;
 import com.dotcms.util.CollectionsUtils;
+import com.dotcms.util.PathContainmentUtil;
 import com.dotcms.util.xstream.XStreamHandler;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Identifier;
@@ -82,6 +89,8 @@ import com.dotmarketing.portlets.structure.model.Structure;
 import com.dotmarketing.tag.business.TagAPI;
 import com.dotmarketing.tag.model.Tag;
 import com.dotmarketing.tag.model.TagInode;
+import com.dotmarketing.portlets.workflows.business.WorkflowAPI.SystemAction;
+import com.dotmarketing.portlets.workflows.model.WorkflowTask;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.InodeUtils;
 import com.dotmarketing.util.Logger;
@@ -99,15 +108,19 @@ import io.vavr.Lazy;
 import io.vavr.Tuple3;
 import io.vavr.control.Try;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -185,7 +198,12 @@ public class ContentHandler implements IHandler {
 	    if(LicenseUtil.getLevel() < LicenseLevel.PROFESSIONAL.level) {
 			throw new RuntimeException("need an enterprise pro license to run this");
 		}
-		handle(bundleFolder, false);
+		try {
+			handle(bundleFolder, false);
+		} catch (final Exception e) {
+			clearWorkflowFired(this.config.getId());
+			throw e;
+		}
 	}
 
 	/**
@@ -228,7 +246,7 @@ public class ContentHandler implements IHandler {
                     APILocator.getReindexQueueAPI().addIdentifierReindex(cvinfo._1, Priority.STRUCTURE.dbValue());
                 } else {
 
-                    Logger.info(this,
+                    Logger.debug(this,
                             "Skipping reindex on related child content {title:" + (contentlet != null
                                     ? contentlet.getTitle() : "ukn content")
                                     + "},{id:"
@@ -255,6 +273,369 @@ public class ContentHandler implements IHandler {
 	}
 
 	/**
+	 * Whether this ingest lets the content API fire the content type's default workflow action when
+	 * the receiver publishes, unpublishes, archives or unarchives content. Read once per bundle from
+	 * {@link FeatureFlagName#FEATURE_FLAG_PUSH_PUBLISH_USE_DEFAULT_WORKFLOW_ON_RECEIVER}; off by
+	 * default.
+	 */
+	private boolean useDefaultWorkflow = false;
+
+	/**
+	 * A content API call that changes the state of a received content.
+	 */
+	@FunctionalInterface
+	private interface StateChange {
+		void apply(Contentlet content) throws DotDataException, DotSecurityException;
+	}
+
+	/**
+	 * Runs a state change (publish, unpublish, archive or unarchive) on a received content. When the
+	 * receiver-side workflow flag is on and the content type has a default action for the system
+	 * action that is available from the content's current step, the change runs on the receiver's
+	 * own current version of the content (the same language and variant) with
+	 * {@link Contentlet#DISABLE_WORKFLOW} lifted on a copy of it, so the content API fires that
+	 * action and the workflow step follows the new state. The receiver's version is used because
+	 * the bundle's copy carries the sender's state (live, archived), which would decide whether the
+	 * action is offered. When there is no such action a warning is logged and the change runs
+	 * exactly as it does with the flag off. The received content keeps its
+	 * {@link Contentlet#DISABLE_WORKFLOW} marker, so saving it still runs without workflow. An unpublish
+	 * of content the receiver does not hold live changes nothing, so it neither fires an action nor
+	 * warns.
+	 *
+	 * @param content      the received content, which carries {@link Contentlet#DISABLE_WORKFLOW}
+	 * @param systemAction the system action whose default workflow action should fire
+	 * @param change       the content API call to make
+	 * @throws DotDataException     an error occurred when interacting with the database
+	 * @throws DotSecurityException the user is not allowed to make the change
+	 */
+	private void withDefaultWorkflow(final Contentlet content, final SystemAction systemAction,
+			final StateChange change) throws DotDataException, DotSecurityException {
+		if (!this.useDefaultWorkflow) {
+			change.apply(content);
+			return;
+		}
+		// the content read from the bundle does not always carry the marker (the second pass reads it
+		// fresh), and without it the content API would fire the default action by itself on the direct
+		// calls below, for example an Unpublish on an item that is not live
+		content.setProperty(Contentlet.DISABLE_WORKFLOW, true);
+		final Contentlet target = this.receiverVersionOf(content);
+		if (SystemAction.UNPUBLISH == systemAction && !this.isLiveOnReceiver(target)) {
+			change.apply(content);
+			return;
+		}
+		if (!this.hasApplicableDefaultAction(target, systemAction)) {
+			Logger.warn(this, () -> "No default workflow action applies to " + systemAction
+					+ " for content " + content.getIdentifier() + " on language "
+					+ content.getLanguageId() + " (none is mapped, it is not available from the"
+					+ " content's current step, or it cannot be fired); changing its state directly");
+			change.apply(content);
+			return;
+		}
+		// a copy, because the lookup may return a cached instance that other threads share and the
+		// workflow marks it with the action and its progress; the received content keeps its marker
+		final Contentlet workflowTarget = new Contentlet(target);
+		workflowTarget.setVariantId(target.getVariantId());
+		workflowTarget.getMap().remove(Contentlet.DISABLE_WORKFLOW);
+		// the receiver's copy lacks the marker that keeps the ingest from validating (for example an
+		// expiry date already in the past), which the received content carries
+		if (null != content.getMap().get(Contentlet.DONT_VALIDATE_ME)) {
+			workflowTarget.setProperty(Contentlet.DONT_VALIDATE_ME, true);
+		}
+		final String taskBefore = this.taskStampOf(target);
+		change.apply(workflowTarget);
+		// the content API only fires the action when it carries the matching actionlet; firing
+		// saves the workflow task and its history, and only then must the bundled
+		// task not overwrite it, even when the action leads back to the same step
+		if (!Objects.equals(taskBefore, this.taskStampOf(target))) {
+			this.markWorkflowFired(content);
+		}
+	}
+
+	private String taskStampOf(final Contentlet content) {
+		try {
+			final WorkflowTask task = APILocator.getWorkflowAPI().findTaskByContentlet(content);
+			if (null == task) {
+				return null;
+			}
+			// firing an action adds a history entry, so the count moves even when the step and the
+			// modification date (to the millisecond) do not
+			return task.getStatus() + "@" + task.getModDate().getTime() + "#"
+					+ APILocator.getWorkflowAPI().findWorkflowHistory(task).size();
+		} catch (final DotDataException e) {
+			Logger.debug(this, () -> "Could not read the workflow task of " + content.getIdentifier()
+					+ ": " + e.getMessage());
+			return null;
+		}
+	}
+
+	/**
+	 * Receiver items whose workflow step was moved by a default action, per bundle, as
+	 * {@code identifier_language}. {@link ContentWorkflowHandler} reads it, after this handler has
+	 * run, to know when the bundled task's step must not overwrite the receiver's.
+	 */
+	private static final Map<String, Set<String>> WORKFLOW_FIRED = new java.util.concurrent.ConcurrentHashMap<>();
+
+	private void markWorkflowFired(final Contentlet content) {
+		WORKFLOW_FIRED.computeIfAbsent(this.config.getId(),
+				k -> java.util.concurrent.ConcurrentHashMap.newKeySet())
+				.add(content.getIdentifier() + "_" + content.getLanguageId());
+	}
+
+	/**
+	 * Tells whether the receiver's step of the content must be kept in the given bundle: a default
+	 * action moved it, or the receiver already held the bundle's live version so nothing changed.
+	 *
+	 * @param bundleId   the id of the bundle being received
+	 * @param identifier the receiver's content identifier
+	 * @param languageId the content's language
+	 * @return {@code true} if the receiver's workflow step must not be overwritten for it
+	 */
+	static boolean wasWorkflowFired(final String bundleId, final String identifier, final long languageId) {
+		final Set<String> fired = WORKFLOW_FIRED.get(bundleId);
+		return null != fired && fired.contains(identifier + "_" + languageId);
+	}
+
+	/**
+	 * Forgets what was recorded for a bundle once its workflow tasks have been imported.
+	 *
+	 * @param bundleId the id of the bundle being received
+	 */
+	public static void clearWorkflowFired(final String bundleId) {
+		WORKFLOW_FIRED.remove(bundleId);
+	}
+
+	/**
+	 * A default action that saves content (the System Workflow's does) leaves the receiver pointing
+	 * at a version of its own. When that version holds the same field values as the bundled one, the
+	 * bundle's working and live inodes are put back, so the receiver mirrors the sender's again and
+	 * the next delivery compares like with like. When an actionlet changed the content (for example
+	 * generated tags or descriptions) the receiver keeps the version the workflow saved, since
+	 * pointing back at the bundled one would drop those changes; that item is then not recognized as
+	 * already delivered, and the action runs again on a redelivery.
+	 *
+	 * @param info    the version info in the bundle
+	 * @param content the receiver's content that was just published
+	 * @return {@code true} if the receiver keeps the version the workflow saved, so later files of
+	 *         the same item must not point it back at the bundled one
+	 * @throws DotDataException     an error occurred when interacting with the database
+	 * @throws DotSecurityException the system user cannot read a version
+	 */
+	private boolean restoreBundledInodes(final ContentletVersionInfo info, final Contentlet content)
+			throws DotDataException, DotSecurityException {
+		final Optional<ContentletVersionInfo> received = this.versionableAPI.getContentletVersionInfo(
+				content.getIdentifier(), content.getLanguageId(), content.getVariantId());
+		if (received.isEmpty() || !InodeUtils.isSet(received.get().getLiveInode())
+				|| received.get().getLiveInode().equals(info.getLiveInode())) {
+			return false;
+		}
+		final User user = APILocator.systemUser();
+		final Contentlet saved = this.contentletAPI.find(received.get().getLiveInode(), user, false);
+		final Contentlet bundled = this.contentletAPI.find(info.getLiveInode(), user, false);
+		// a version that cannot be read is not known to be the same, so the workflow's version stays
+		if (null != saved && null != bundled && this.hasSameFieldValues(saved, bundled)) {
+			this.versionableAPI.saveContentletVersionInfo(info);
+			return false;
+		}
+		Logger.debug(this, () -> "The workflow changed the content " + content.getIdentifier()
+				+ ", so the receiver keeps the version it saved");
+		this.restoreBundledWorkingInode(info);
+		return true;
+	}
+
+	/**
+	 * Tells whether two versions hold the same value in every field of their content type. Binary
+	 * fields are compared by file name, size and bytes, because each version keeps its own copy;
+	 * tag fields by the names of the tags linked to each version; and category fields by the
+	 * categories each version is filed under. Any other field, including hidden fields and layout
+	 * fields (which hold no value), is compared by its value. Relationships are kept in another table
+	 * and are not compared.
+	 *
+	 * @param a one version
+	 * @param b the other version
+	 * @return {@code true} if no compared field differs
+	 * @throws DotDataException     an error occurred when reading the tags or categories
+	 * @throws DotSecurityException the system user cannot read the categories
+	 */
+	boolean hasSameFieldValues(final Contentlet a, final Contentlet b)
+			throws DotDataException, DotSecurityException {
+		for (final com.dotcms.contenttype.model.field.Field field : a.getContentType().fields()) {
+			final String var = field.variable();
+			final boolean same;
+			if (field instanceof BinaryField) {
+				same = this.hasSameBinary(a, b, var);
+			} else if (field instanceof TagField) {
+				same = this.tagNamesOf(a, var).equals(this.tagNamesOf(b, var));
+			} else if (field instanceof CategoryField) {
+				same = this.categoryIdsOf(a).equals(this.categoryIdsOf(b));
+			} else if (field instanceof com.dotcms.contenttype.model.field.RelationshipField) {
+				continue;
+			} else {
+				final Object valueA = a.getMap().get(var);
+				final Object valueB = b.getMap().get(var);
+				same = null == valueA || null == valueB ? valueA == valueB
+						: String.valueOf(valueA).equals(String.valueOf(valueB));
+			}
+			if (!same) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Points the receiver's working version at the bundle's when the bundle has a draft apart from
+	 * its live version, leaving the live version as it is.
+	 *
+	 * @param info the version info in the bundle
+	 * @throws DotDataException an error occurred when interacting with the database
+	 */
+	private void restoreBundledWorkingInode(final ContentletVersionInfo info) throws DotDataException {
+		if (!InodeUtils.isSet(info.getWorkingInode()) || info.getWorkingInode().equals(info.getLiveInode())) {
+			return;
+		}
+		final Optional<ContentletVersionInfo> received = this.versionableAPI.getContentletVersionInfo(
+				info.getIdentifier(), info.getLang(), info.getVariant());
+		if (received.isPresent() && !info.getWorkingInode().equals(received.get().getWorkingInode())) {
+			received.get().setWorkingInode(info.getWorkingInode());
+			this.versionableAPI.saveContentletVersionInfo(received.get());
+		}
+	}
+
+	private boolean hasSameBinary(final Contentlet a, final Contentlet b, final String var) {
+		final Try<File> readA = Try.of(() -> a.getBinary(var));
+		final Try<File> readB = Try.of(() -> b.getBinary(var));
+		if (readA.isFailure() || readB.isFailure()) {
+			// an unreadable binary is not known to be the same, so the workflow's version is kept
+			return false;
+		}
+		final File fileA = readA.get();
+		final File fileB = readB.get();
+		if (null == fileA || null == fileB) {
+			return fileA == fileB;
+		}
+		if (!fileA.getName().equals(fileB.getName()) || fileA.length() != fileB.length()) {
+			return false;
+		}
+		try {
+			return org.apache.commons.io.FileUtils.contentEquals(fileA, fileB);
+		} catch (final IOException e) {
+			Logger.debug(this, () -> "Could not compare the binaries of " + a.getIdentifier() + ": " + e.getMessage());
+			return false;
+		}
+	}
+
+	private Set<String> categoryIdsOf(final Contentlet content) throws DotDataException, DotSecurityException {
+		return APILocator.getCategoryAPI().getParents(content, APILocator.systemUser(), false).stream()
+				.map(Category::getInode).collect(Collectors.toSet());
+	}
+
+	private Set<String> tagNamesOf(final Contentlet content, final String var) throws DotDataException {
+		return this.tagAPI.getTagsByInodeAndFieldVarName(content.getInode(), var).stream()
+				.map(Tag::getTagName).collect(Collectors.toSet());
+	}
+
+	/**
+	 * Tells whether the bundle brings a live version the receiver does not hold as live yet.
+	 *
+	 * @param info       the version info in the bundle
+	 * @param identifier the receiver's content identifier
+	 * @param languageId the receiver's language of the content
+	 * @param variantId  the content's variant
+	 * @return {@code true} if the receiver has to publish the item
+	 * @throws DotDataException an error occurred when interacting with the database
+	 */
+	private boolean isPublishDue(final ContentletVersionInfo info, final String identifier,
+			final long languageId, final String variantId) throws DotDataException {
+		if (!InodeUtils.isSet(info.getLiveInode())) {
+			return false;
+		}
+		final Optional<ContentletVersionInfo> received = this.versionableAPI.getContentletVersionInfo(
+				identifier, languageId, variantId);
+		return received.isEmpty() || !InodeUtils.isSet(received.get().getLiveInode())
+				|| !received.get().getLiveInode().equals(info.getLiveInode());
+	}
+
+	private String versionKeyOf(final String identifier, final long languageId, final String variantId) {
+		return identifier + "_" + languageId + "_" + variantId;
+	}
+
+	/**
+	 * Tells whether the receiver already points at the very versions the bundle delivers: its
+	 * working and live inodes are the bundle's, and it holds the item live. The receiver restores the
+	 * bundle's inodes after every delivery, so this holds when the same state is delivered again,
+	 * and not for a newer draft or a draft that gets published later.
+	 *
+	 * @param info       the version info in the bundle
+	 * @param identifier the receiver's content identifier
+	 * @param languageId the receiver's language of the content
+	 * @param variantId  the content's variant
+	 * @return {@code true} if delivering this state again changes nothing on the receiver
+	 */
+	private boolean isRedelivery(final ContentletVersionInfo info, final String identifier,
+			final long languageId, final String variantId) {
+		if (!InodeUtils.isSet(info.getLiveInode()) || !InodeUtils.isSet(info.getWorkingInode())) {
+			return false;
+		}
+		return this.versionableAPI.getContentletVersionInfo(identifier, languageId, variantId)
+				.map(v -> info.getLiveInode().equals(v.getLiveInode())
+						&& info.getWorkingInode().equals(v.getWorkingInode()))
+				.orElse(false);
+	}
+
+	/**
+	 * Tells whether the receiver holds a live version of the content (same language and variant),
+	 * read from its version info rather than from the content's own state flags, which a received
+	 * copy takes from the sender.
+	 *
+	 * @param content the receiver's version of the content
+	 * @return {@code true} if a live version exists for the content's identifier and language
+	 */
+	private boolean isLiveOnReceiver(final Contentlet content) {
+		return this.versionableAPI.getContentletVersionInfo(content.getIdentifier(),
+				content.getLanguageId(), content.getVariantId()).map(info -> UtilMethods.isSet(info.getLiveInode()))
+				.orElse(false);
+	}
+
+	/**
+	 * Tells whether the content type of {@code content} has a default workflow action for the system
+	 * action that is available to the system user from the content's current step.
+	 *
+	 * @param content      the receiver's version of the content
+	 * @param systemAction the system action to look the default action up for
+	 * @return {@code true} if the content API would fire a default action for it
+	 */
+	private boolean hasApplicableDefaultAction(final Contentlet content, final SystemAction systemAction) {
+		try {
+			return APILocator.getWorkflowAPI().findActionMappedBySystemActionContentlet(content,
+					systemAction, APILocator.systemUser()).isPresent();
+		} catch (final DotDataException | DotSecurityException e) {
+			Logger.warn(this, "Could not look up the default workflow action for " + systemAction
+					+ " on content " + content.getIdentifier() + ": " + e.getMessage());
+			return false;
+		}
+	}
+
+	/**
+	 * Returns the working version of a received content (same language and variant) as the receiver
+	 * currently holds it, or the received content itself when the receiver has none yet.
+	 *
+	 * @param content the received content
+	 * @return the receiver's working version, or {@code content}
+	 */
+	private Contentlet receiverVersionOf(final Contentlet content) {
+		try {
+			final Contentlet current = this.contentletAPI.findContentletByIdentifier(
+					content.getIdentifier(), false, content.getLanguageId(),
+					content.getVariantId(), APILocator.systemUser(), false);
+			return null != current && UtilMethods.isSet(current.getInode()) ? current : content;
+		} catch (final DotDataException | DotSecurityException | DotStateException e) {
+			Logger.debug(this, e, () -> "The receiver has no version of content "
+					+ content.getIdentifier() + " yet; using the received one");
+			return content;
+		}
+	}
+
+	/**
 	 * Reads the information of the contentlets contained in the bundle and
 	 * saves them in the destination server.
 	 * 
@@ -275,6 +656,8 @@ public class ContentHandler implements IHandler {
 			throw new RuntimeException("need an enterprise pro license to run this");
 		}
 	    final User systemUser = userAPI.getSystemUser();
+	    this.useDefaultWorkflow = Config.getBooleanProperty(
+	            FeatureFlagName.FEATURE_FLAG_PUSH_PUBLISH_USE_DEFAULT_WORKFLOW_ON_RECEIVER, false);
         File workingOn=null;
         Contentlet content;
 		ContentWrapper wrapper = null;
@@ -284,6 +667,14 @@ public class ContentHandler implements IHandler {
     	try{
 	        final XStream xstream = XStreamHandler.newXStreamInstance();
 			final Set<Pair<String,Long>> pushedIdsToIgnore = new HashSet<>();
+			// items whose working and live inodes the receiver already pointed at before the first pass
+			// saved the bundled content (saving moves the working pointer), flag on only
+			final Set<String> redeliveries = new HashSet<>();
+			// items whose live version the receiver does not hold yet, decided before any file is saved
+			final Set<String> publishesDue = new HashSet<>();
+			final Set<String> decidedBeforeSaving = new HashSet<>();
+			// items whose receiver version the default workflow changed, and which later files must not undo
+			final Set<String> workflowVersionsKept = new HashSet<>();
             for (final File contentFile : contents) {
                 workingOn=contentFile;
 
@@ -297,6 +688,7 @@ public class ContentHandler implements IHandler {
 				if (Host.SYSTEM_HOST.equalsIgnoreCase(wrapper.getContent().getIdentifier())) {
 					return;
 				}
+				requireIdFormat(wrapper.getContent());
 
 				content = new Contentlet(wrapper.getContent());
 
@@ -362,6 +754,15 @@ public class ContentHandler implements IHandler {
 					final String contentInode = content.getInode();
 					final long languageId = content.getLanguageId();
 					if(wrapper.getOperation().equals(PushPublisherConfig.Operation.PUBLISH) && !isPushedContentArchived) {
+						final String itemKey = this.versionKeyOf(contentId, languageId, content.getVariantId());
+						// only the first file of an item is judged: saving it moves the receiver's pointers
+						if (this.useDefaultWorkflow && decidedBeforeSaving.add(itemKey)) {
+							if (this.isRedelivery(wrapper.getInfo(), contentId, languageId, content.getVariantId())) {
+								redeliveries.add(itemKey);
+							} else if (this.isPublishDue(wrapper.getInfo(), contentId, languageId, content.getVariantId())) {
+								publishesDue.add(itemKey);
+							}
+						}
 						// This operation (PUBLISH) publishes/un-publishes a Content that is NOT archived. The un-publishing
 						// is taken care of at the end of this handleContents() method
 						saveContent(content, folderOut, systemUser, wrapper, isHost,remoteLocalLanguages);
@@ -391,7 +792,7 @@ public class ContentHandler implements IHandler {
 						}
 
 						alreadyDeleted.add(contentId);
-						Logger.info(this, () -> "Content deleted: " + contentId
+						Logger.debug(this, () -> "Content deleted: " + contentId
 								+ " , inode: " + contentInode + " , language: " + languageId);
 					}
 				} catch (final FileAssetValidationException e1){
@@ -514,11 +915,34 @@ public class ContentHandler implements IHandler {
                         // publish or not publish the content
                         implicitPublish = wrapper.getInfo().getWorkingInode().equals(wrapper.getInfo().getLiveInode());
                     } else {
-                        final Optional<ContentletVersionInfo> local = APILocator.getVersionableAPI().getContentletVersionInfo(info.getIdentifier(), info.getLang());
+                        // with the flag on the received variant is the one compared; off keeps the previous lookup
+                        final Optional<ContentletVersionInfo> local = this.useDefaultWorkflow
+                                ? APILocator.getVersionableAPI().getContentletVersionInfo(info.getIdentifier(), info.getLang(), info.getVariant())
+                                : APILocator.getVersionableAPI().getContentletVersionInfo(info.getIdentifier(), info.getLang());
                         implicitPublish = local.isPresent() && InodeUtils.isSet(local.get().getIdentifier()) &&
                                 ((!InodeUtils.isSet(local.get().getLiveInode()) && InodeUtils.isSet(info.getLiveInode())) ||
                                         (InodeUtils.isSet(local.get().getLiveInode()) && InodeUtils.isSet(info.getLiveInode())
                                                 && !local.get().getLiveInode().equals(info.getLiveInode())));
+                        // the receiver already points at this very version, working and live (it restores the
+                        // bundle's inodes after every delivery), so nothing is published and no action fires:
+                        // the step it holds stays, as after the first delivery
+                        if (this.useDefaultWorkflow && redeliveries.contains(this.versionKeyOf(
+                                content.getIdentifier(), info.getLang(), info.getVariant()))) {
+                            implicitPublish = false;
+                            this.markWorkflowFired(content);
+                        }
+                        // the draft file of an item may be saved before its live file, which leaves the receiver
+                        // pointing at the bundle's live inode: the live file still has to publish it
+                        if (this.useDefaultWorkflow && content.getInode().equals(info.getLiveInode())
+                                && publishesDue.remove(this.versionKeyOf(
+                                content.getIdentifier(), info.getLang(), info.getVariant()))) {
+                            implicitPublish = true;
+                        }
+                        // a file that came earlier already ran the workflow and the receiver kept its version
+                        if (this.useDefaultWorkflow && workflowVersionsKept.contains(this.versionKeyOf(
+                                content.getIdentifier(), info.getLang(), info.getVariant()))) {
+                            implicitPublish = false;
+                        }
                     }
 
                     /*
@@ -559,7 +983,7 @@ public class ContentHandler implements IHandler {
                         // receiver must be unpublished as well
                         Logger.debug(this, () -> "*********************** identifier ready to unpublish: " + contentId);
                         try {
-                            contentletAPI.unpublish(content, systemUser, false);
+                            withDefaultWorkflow(content, SystemAction.UNPUBLISH, c -> contentletAPI.unpublish(c, systemUser, false));
                             // Setting live Inode to null equals unpublishing the content
                             info.setLiveInode(null);
                         } catch (final DotStateException e) {
@@ -570,7 +994,7 @@ public class ContentHandler implements IHandler {
 
                         Logger.debug(this, () -> "*********************** identifier ready to unpublish: " + contentId);
                         try{
-                            contentletAPI.unpublish(content, systemUser, false);
+                            withDefaultWorkflow(content, SystemAction.UNPUBLISH, c -> contentletAPI.unpublish(c, systemUser, false));
                         } catch (final DotStateException dpe) {
                             Logger.debug(this, "Content cannot unpublish while remote publishing which is probably because it didn't exist. Moving On", dpe);
                         }
@@ -584,7 +1008,14 @@ public class ContentHandler implements IHandler {
 
 
 					info.setIdentifier(localIdentifier);
-                    APILocator.getVersionableAPI().saveContentletVersionInfo(info);
+                    if (this.useDefaultWorkflow && workflowVersionsKept.contains(this.versionKeyOf(
+                            content.getIdentifier(), info.getLang(), info.getVariant()))) {
+                        // the receiver keeps the live version its workflow saved; only a distinct
+                        // working draft of the bundle is taken from this file
+                        this.restoreBundledWorkingInode(info);
+                    } else {
+                        APILocator.getVersionableAPI().saveContentletVersionInfo(info);
+                    }
 
 	                if(isHost) {
                     	final String hostIdentifier = content.getIdentifier();
@@ -605,9 +1036,30 @@ public class ContentHandler implements IHandler {
 
 	                // pushing live content requires some cleanup we have on contentletAPI.publish
 	                if(implicitPublish) {
-	                    content = contentletAPI.findContentletByIdentifier(content.getIdentifier(), false, content.getLanguageId(), systemUser, false);
+	                    // with the flag on the received variant is the one to publish; off keeps the previous lookup
+	                    // a newer draft is the working version, but the bundle's live version is the one to publish:
+	                    // the receiver works on the live version while the default action runs
+	                    final String bundledWorking = info.getWorkingInode();
+	                    final boolean draftApartFromLive = this.useDefaultWorkflow && !updateExisting
+	                            && InodeUtils.isSet(info.getLiveInode()) && !info.getLiveInode().equals(bundledWorking);
+	                    if (draftApartFromLive) {
+	                        info.setWorkingInode(info.getLiveInode());
+	                        APILocator.getVersionableAPI().saveContentletVersionInfo(info);
+	                        info.setWorkingInode(bundledWorking);
+	                    }
+	                    content = this.useDefaultWorkflow
+	                            ? contentletAPI.findContentletByIdentifier(content.getIdentifier(), false, content.getLanguageId(), content.getVariantId(), systemUser, false)
+	                            : contentletAPI.findContentletByIdentifier(content.getIdentifier(), false, content.getLanguageId(), systemUser, false);
 						content.setProperty(Contentlet.DISABLE_WORKFLOW, true);
-	                    contentletAPI.publish(content, systemUser, false);
+	                    withDefaultWorkflow(content, SystemAction.PUBLISH, c -> contentletAPI.publish(c, systemUser, false));
+						if (this.useDefaultWorkflow && !updateExisting
+								&& this.restoreBundledInodes(info, content)) {
+							workflowVersionsKept.add(this.versionKeyOf(
+									content.getIdentifier(), info.getLang(), info.getVariant()));
+						}
+						if (draftApartFromLive) {
+							this.restoreBundledWorkingInode(info);
+						}
 						Logger.debug(this, () -> "Content published: " + contentId
 								+ ", inode: " + contentInode + ", language: " + languageId);
 	                }
@@ -618,7 +1070,7 @@ public class ContentHandler implements IHandler {
 					workingOn,
 					(UtilMethods.isSet(wrapper) && UtilMethods.isSet(wrapper.getContent()) ? wrapper.getContent().getIdentifier() : "(empty)"),
 					(UtilMethods.isSet(wrapper) && UtilMethods.isSet(wrapper.getContent()) ? wrapper.getContent().getContentTypeId() : "(empty)"));
-			Logger.error(this.getClass(), errorMsg, e);
+			Logger.warnAndDebug(this.getClass(), errorMsg, e);
 			throw new DotPublishingException(errorMsg, e);
     	} catch (final Exception e){
 			final String errorMsg = String.format("An error occurred when processing Contentlet in '%s' with ID '%s': '%s'",
@@ -640,6 +1092,53 @@ public class ContentHandler implements IHandler {
 	 */
 	private boolean isNewInReceiver(final Contentlet content) {
 		return !UtilMethods.isSet(Try.of(() -> this.identifierAPI.find(content.getIdentifier()).getId()).getOrNull());
+	}
+
+	/**
+	 * Makes sure the inode and identifier of a content item read from a bundle are usable. The
+	 * inode names the folders the item's binaries are read from and written to, so it must have the
+	 * form of an id dotCMS generates ({@link InodeUtils#hasIdFormat(String)}). The identifier is only
+	 * used to find and create records, and check-in keeps an identifier the author chose, so any
+	 * value that is a plain name ({@link PathContainmentUtil#isPlainSegment(String)}: set, not
+	 * {@code .} or {@code ..}, and without slashes) is accepted.
+	 *
+	 * @param content The {@link Contentlet} as read from the bundle.
+	 *
+	 * @throws DotPublishingException If the inode or the identifier is not valid.
+	 */
+	private static void requireIdFormat(final Contentlet content) throws DotPublishingException {
+		if (!InodeUtils.hasIdFormat(content.getInode())
+				|| !PathContainmentUtil.isPlainSegment(content.getIdentifier())) {
+			throw new DotPublishingException("The bundle has a content item whose inode or identifier is not a valid id");
+		}
+	}
+
+	/**
+	 * Returns the file a bundle carries for a binary field of a content item, which the sender puts
+	 * in {@code assets/<i0>/<i1>/<inode>/<field>/}. Only a regular file whose real location is
+	 * inside the bundle's {@code assets} folder, which must itself be inside the bundle folder, is
+	 * returned: a link on any folder of that path that leads out of the bundle means no file.
+	 *
+	 * @param bundleFolder The folder the bundle was extracted to.
+	 * @param inode        The item's inode, already checked by {@link #requireIdFormat(Contentlet)}.
+	 * @param fieldVar     The variable name of the binary field.
+	 *
+	 * @return The file, or {@code null} if the bundle carries none for this field.
+	 */
+	private static File bundledBinary(final File bundleFolder, final String inode, final String fieldVar) {
+		final File assetsFolder = new File(bundleFolder, "assets");
+		final File binaryFolder = new File(assetsFolder, inode.charAt(0) + File.separator + inode.charAt(1)
+				+ File.separator + inode + File.separator + fieldVar);
+		final File[] files = binaryFolder.listFiles(
+				file -> Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS));
+		// The files come from an uploaded archive, so the check resolves the real location of the
+		// file (following any link in the folders above it) rather than judging the path alone. The
+		// assets folder is checked against the bundle folder too, since it may itself be a link
+		if (files == null || files.length == 0 || !PathContainmentUtil.isContainedIn(bundleFolder, assetsFolder)
+				|| !PathContainmentUtil.isContainedIn(assetsFolder, files[0])) {
+			return null;
+		}
+		return files[0];
 	}
 
 	/**
@@ -857,15 +1356,14 @@ public class ContentHandler implements IHandler {
 	    //Copy asset files to bundle folder keeping original folders structure
         for (final Field ff : fields) {
             if(ff.getFieldType().equals(Field.FieldType.BINARY.toString())) {
-                final String folderTree = inode.charAt(0)+File.separator+inode.charAt(1)+File.separator+
-                        inode+File.separator+ff.getVelocityVarName();
-
-                final File binaryFolder = new File(folderOut+File.separator+"assets"+File.separator+folderTree);
-				final File[] filesInFolder = binaryFolder.listFiles();
-
-                if(binaryFolder.exists() && filesInFolder!=null && filesInFolder.length > 0) {
-					content.setBinary(ff.getVelocityVarName(), filesInFolder[0]);
-				}
+                // The value read from the content XML is never used: only a file the bundle carries
+                // can become the binary. Without one, the item keeps the binary the receiver already
+                // stores for it, if any: for an item matched by a unique field it was put back by
+                // findUniqueContentMatch, and otherwise the check-in finds it by inode.
+                final String fieldVar = ff.getVelocityVarName();
+                final File bundled = bundledBinary(folderOut, inode, fieldVar);
+                content.setBinary(fieldVar,
+                        bundled != null || !updateExisting ? bundled : content.getBinary(fieldVar));
 			} else if ( ff.getFieldType().equals(Field.FieldType.TAG.toString()) ) {
 				// We don't want to rely on this value since it is not supposed to exist. So set it empty always
 				content.setStringProperty(ff.getVelocityVarName(), "");
@@ -899,7 +1397,7 @@ public class ContentHandler implements IHandler {
 
         //Saving the content
         if (content.isArchived()){
-            this.contentletAPI.unarchive(content, userToUse, !RESPECT_FRONTEND_ROLES);
+            withDefaultWorkflow(content, SystemAction.UNARCHIVE, c -> this.contentletAPI.unarchive(c, userToUse, !RESPECT_FRONTEND_ROLES));
         }
         content = this.contentletAPI.checkin(content, userToUse, !RESPECT_FRONTEND_ROLES);
 
@@ -1221,8 +1719,16 @@ public class ContentHandler implements IHandler {
 
 	/**
 	 * Checks whether saving the specified {@code tree} row would give its parent or its child more
-	 * related items than the relationship allows: one child per parent for {@code MANY_TO_ONE} and
-	 * {@code ONE_TO_ONE}, and one parent per child for {@code ONE_TO_MANY} and {@code ONE_TO_ONE}.
+	 * related items than the relationship allows: one child per parent and one parent per child for
+	 * {@code ONE_TO_ONE}, one parent per child for {@code ONE_TO_MANY}, and, for
+	 * {@code MANY_TO_ONE}, one related item per content of the type that holds the field the
+	 * relationship was created from.
+	 * <p>
+	 * A {@code MANY_TO_ONE} relationship can be stored with the field on either side. A field created
+	 * as many-to-one is stored with the related ("one") type as the parent and the field's type as
+	 * the child, so the child can have one parent only. A field on the parent whose cardinality is
+	 * changed to many-to-one keeps its sides, so the parent can have one child only
+	 * (<a href="https://github.com/dotCMS/core/issues/38538">#38538</a>).
 	 *
 	 * @param tree The {@code tree} row to check.
 	 *
@@ -1237,14 +1743,58 @@ public class ContentHandler implements IHandler {
 			return false;
 		}
 		final RELATIONSHIP_CARDINALITY cardinality = RELATIONSHIP_CARDINALITY.fromOrdinal(relationship.getCardinality());
-		final boolean oneChildPerParent = cardinality == RELATIONSHIP_CARDINALITY.MANY_TO_ONE
-				|| cardinality == RELATIONSHIP_CARDINALITY.ONE_TO_ONE;
-		final boolean oneParentPerChild = cardinality == RELATIONSHIP_CARDINALITY.ONE_TO_MANY
-				|| cardinality == RELATIONSHIP_CARDINALITY.ONE_TO_ONE;
+		final boolean manyToOneFromParent = cardinality == RELATIONSHIP_CARDINALITY.MANY_TO_ONE
+				&& isOriginatingFieldOnParent(relationship);
+		final boolean oneChildPerParent = cardinality == RELATIONSHIP_CARDINALITY.ONE_TO_ONE || manyToOneFromParent;
+		final boolean oneParentPerChild = cardinality == RELATIONSHIP_CARDINALITY.ONE_TO_ONE
+				|| cardinality == RELATIONSHIP_CARDINALITY.ONE_TO_MANY
+				|| (cardinality == RELATIONSHIP_CARDINALITY.MANY_TO_ONE && !manyToOneFromParent);
 		return (oneChildPerParent && this.hasOtherRelated(OTHER_CHILDREN_SQL, tree.getParent(), tree.getChild(),
 						tree.getRelationType()))
 				|| (oneParentPerChild && this.hasOtherRelated(OTHER_PARENTS_SQL, tree.getChild(), tree.getParent(),
 						tree.getRelationType()));
+	}
+
+	/**
+	 * Checks whether the field the relationship was created from, named in its
+	 * {@code <Content Type>.<field>} relation type, is on the parent type. When the parent and child
+	 * types differ, the Content Type in the relation type tells the side. A type related to itself
+	 * is told apart by the relation names: a field on the parent is stored as the child relation
+	 * name, and a field on the child as the parent relation name. A relationship that wasn't created
+	 * from a field, or whose side can't be told, is treated as having it on the child, which is how
+	 * dotCMS stores a relationship created as many-to-one.
+	 *
+	 * @param relationship The relationship to check.
+	 *
+	 * @return If the originating field is on the parent type, returns {@code true}.
+	 *
+	 * @throws DotDataException The parent Content Type couldn't be read. The bundle fails instead
+	 *                          of applying the relationship with the wrong side limited.
+	 */
+	private static boolean isOriginatingFieldOnParent(final Relationship relationship) throws DotDataException {
+		final String relationType = relationship.getRelationTypeValue();
+		final int separator = null == relationType ? -1 : relationType.indexOf('.');
+		if (separator < 0) {
+			return false;
+		}
+		final String typeVariable = relationType.substring(0, separator);
+		final String fieldVariable = relationType.substring(separator + 1);
+		if (!relationship.getParentStructureInode().equals(relationship.getChildStructureInode())) {
+			final String parentVariable;
+			try {
+				parentVariable = APILocator.getContentTypeAPI(APILocator.systemUser())
+						.find(relationship.getParentStructureInode()).variable();
+			} catch (final DotSecurityException e) {
+				throw new DotDataException(e);
+			}
+			return typeVariable.equalsIgnoreCase(parentVariable);
+		}
+		// For a type related to itself, deleting the originating field clears its relation name
+		// but keeps the relationship, so a cleared child relation name next to a different parent
+		// one still means the originating field was on the parent
+		return !fieldVariable.equals(relationship.getParentRelationName())
+				&& (fieldVariable.equals(relationship.getChildRelationName())
+						|| null == relationship.getChildRelationName());
 	}
 
 	private static final String OTHER_CHILDREN_SQL =
@@ -1269,7 +1819,8 @@ public class ContentHandler implements IHandler {
      * Based on the content coming from the sender environment, finds the correspondent content in the receiver
      * environment based on a unique field instead of using the Identifier equality approach. This will allow content
      * creators to update or delete a given piece of content based on the value of a unique field, instead of using the
-     * Identifier value.
+     * Identifier value. A matched content keeps the binaries the receiver stores for it: the binary values in the
+     * bundle's content XML are not copied.
      *
      * @param content              The {@link Contentlet} object coming from the bundle (sender environment).
      * @param fields               The list of fields in the content, based on its Content Type.
@@ -1344,7 +1895,22 @@ public class ContentHandler implements IHandler {
 							Pair.of(content.getIdentifier(), remoteLocalLanguages.getLeft()),
 							Pair.of(matchingContent.getIdentifier(), remoteLocalLanguages.getRight()));
 					final String identifier = matchingContent.getIdentifier();
+					// The binary values in the bundle's content XML are not used, so the receiver's
+					// binaries are read before the copy and put back after it. They're read now
+					// because the new inode below hides them from Contentlet#getBinary
+					final Map<String, File> receiverBinaries = new HashMap<>();
+					for (final Field field : fields) {
+						if (Field.FieldType.BINARY.toString().equals(field.getFieldType())) {
+							final String fieldVar = field.getVelocityVarName();
+							receiverBinaries.put(fieldVar, Try.of(() -> matchingContent.getBinary(fieldVar))
+									.getOrElseThrow(e -> new DotDataException(e.getMessage(), e)));
+						}
+					}
 					this.contentletAPI.copyProperties(matchingContent, content.getMap());
+					for (final Map.Entry<String, File> receiverBinary : receiverBinaries.entrySet()) {
+						Try.run(() -> matchingContent.setBinary(receiverBinary.getKey(), receiverBinary.getValue()))
+								.getOrElseThrow(e -> new DotDataException(e.getMessage(), e));
+					}
 					matchingContent.setIdentifier(identifier);
 					matchingContent.setInode(UUIDUtil.uuid());
 					matchingContent.setProperty(Contentlet.DONT_VALIDATE_ME, true);
@@ -1593,7 +2159,12 @@ public class ContentHandler implements IHandler {
 
 			if (isExistingContentLive) {
 				try {
-					contentletAPI.unpublish(content, user, !RESPECT_FRONTEND_ROLES);
+					if (isPushedContentArchived) {
+						withDefaultWorkflow(content, SystemAction.UNPUBLISH, c -> contentletAPI.unpublish(c, user, !RESPECT_FRONTEND_ROLES));
+					} else {
+						// a destroy removal has no workflow step to keep in sync
+						contentletAPI.unpublish(content, user, !RESPECT_FRONTEND_ROLES);
+					}
 				} catch (DotStateException dse) {
 					final String contentId = content.getIdentifier();
 					final String contentInode = content.getInode();
@@ -1609,7 +2180,7 @@ public class ContentHandler implements IHandler {
 			}
 
 			if (isPushedContentArchived) {
-				this.contentletAPI.archive(content, user, !RESPECT_FRONTEND_ROLES);
+				withDefaultWorkflow(content, SystemAction.ARCHIVE, c -> this.contentletAPI.archive(c, user, !RESPECT_FRONTEND_ROLES));
 			} else {
 				this.contentletAPI.destroy(content, user, !RESPECT_FRONTEND_ROLES);
 			}
@@ -1711,16 +2282,77 @@ public class ContentHandler implements IHandler {
 	}
 
 	/**
+	 * Replaces the saved version's binary metadata with the metadata the bundle carries.
+	 * {@code setMetadata} first removes everything stored for the version, so a binary field the
+	 * bundle has no metadata for, which the sender only leaves out when it has no file for that
+	 * field, would lose the metadata stored for it, custom attributes included. Those fields keep
+	 * what is stored when it holds metadata generated from the binary, full metadata included.
+	 * When it holds only custom attributes, as right after check-in, their metadata is generated
+	 * from the binary and merged with those attributes, and kept as stored when the binary
+	 * cannot be read, so generation skips the field. Generation happens before the replacement
+	 * because the file system storage does not overwrite a metadata file that already exists.
 	 *
-	 * @param contentlet
-	 * @param binariesMetadata
-	 * @throws DotDataException
+	 * @param contentlet       the {@link Contentlet} version just checked in
+	 * @param binariesMetadata the bundle's metadata by binary field; nothing changes when it is null
+	 * @throws DotDataException if the metadata cannot be generated, read or written
 	 */
-    private void persistMetadata(final Contentlet contentlet, final Map<String, Metadata> binariesMetadata)
+    @VisibleForTesting
+    void persistMetadata(final Contentlet contentlet, final Map<String, Metadata> binariesMetadata)
 			throws DotDataException {
-        if(null != binariesMetadata){
-           fileMetadataAPI.setMetadata(contentlet, binariesMetadata);
+        if (null == binariesMetadata) {
+            return;
         }
+        final Set<String> fieldsWithoutBundleMetadata = contentlet.getContentType()
+                .fields(BinaryField.class).stream()
+                .map(com.dotcms.contenttype.model.field.Field::variable)
+                .filter(fieldVar -> !binariesMetadata.containsKey(fieldVar)
+                        && null != contentlet.get(fieldVar))
+                .collect(Collectors.toSet());
+        final Map<String, Metadata> metadata = new HashMap<>(binariesMetadata);
+        final Map<String, Metadata> storedToGenerate = new HashMap<>();
+        for (final String fieldVar : fieldsWithoutBundleMetadata) {
+            final Metadata stored = fileMetadataAPI.getFullMetadataNoCache(contentlet, fieldVar);
+            if (hasGeneratedMetadata(stored)) {
+                metadata.put(fieldVar, stored);
+            } else {
+                // a HashMap, because there may be nothing stored for the field
+                storedToGenerate.put(fieldVar, stored);
+            }
+        }
+        if (!storedToGenerate.isEmpty()) {
+            final ContentletMetadata current;
+            try {
+                current = fileMetadataAPI.generateContentletMetadata(contentlet);
+            } catch (final IOException e) {
+                throw new DotDataException(e);
+            }
+            for (final Map.Entry<String, Metadata> entry : storedToGenerate.entrySet()) {
+                final String fieldVar = entry.getKey();
+                final Metadata generated = null != current.getFullMetadataMap().get(fieldVar)
+                        ? current.getFullMetadataMap().get(fieldVar)
+                        : current.getBasicMetadataMap().get(fieldVar);
+                // generation skips a field whose binary cannot be read: keep what is stored
+                final Metadata kept = null != generated ? generated : entry.getValue();
+                if (null != kept) {
+                    metadata.put(fieldVar, kept);
+                }
+            }
+        }
+        fileMetadataAPI.setMetadata(contentlet, metadata);
+    }
+
+    /**
+     * Whether stored metadata holds anything generated from the binary, as opposed to nothing
+     * at all or only the custom attributes (and the editable-as-text flag that comes with them)
+     * that check-in copies to a new version.
+     *
+     * @param stored the metadata read from storage, or null if none is stored
+     * @return true if it has at least one key that is neither a custom attribute nor that flag
+     */
+    private static boolean hasGeneratedMetadata(final Metadata stored) {
+        return null != stored && stored.getMap().keySet().stream()
+                .anyMatch(key -> !key.startsWith(Metadata.CUSTOM_PROP_PREFIX)
+                        && !BasicMetadataFields.EDITABLE_AS_TEXT.key().equals(key));
     }
 
 	private boolean getUniquePerSiteConfig(final Field field) {

@@ -205,7 +205,7 @@ public class PageScannerResource {
         final String upstreamUrl = buildUpstreamUrl(serviceUrl.get(), checkType);
 
         Logger.debug(PageScannerResource.class,
-                "Forwarding " + checkType.pathSegment() + " check to: " + upstreamUrl);
+                () -> "Forwarding " + checkType.pathSegment() + " check to: " + upstreamUrl);
 
         return forwardRequest(upstreamUrl, upstreamPayload, apiAuthToken);
     }
@@ -277,7 +277,7 @@ public class PageScannerResource {
 
             final int upstreamStatus = upstreamResponse.statusCode();
             Logger.debug(PageScannerResource.class,
-                    "Upstream responded with status: " + upstreamStatus);
+                    () -> "Upstream responded with status: " + upstreamStatus);
 
             // Never forward upstream auth errors — a 401/403 from the external
             // service would trigger client-side logout since the browser cannot

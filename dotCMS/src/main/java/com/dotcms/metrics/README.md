@@ -284,6 +284,9 @@ curl http://localhost:8090/dotmgt/metrics
 # A Docker host mapping of 9020:8090 still reaches the real management connector
 curl http://localhost:9020/dotmgt/metrics
 
+# Through a load balancer whose backend is the management connector (port 8090)
+curl https://dotcms-metrics.example.com/dotmgt/metrics
+
 # Application connectors do not grant metrics access through forwarding headers.
 # For remote monitoring, route to the management connector over verified TLS,
 # with narrow network permissions and authentication where required.

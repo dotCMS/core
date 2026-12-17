@@ -93,7 +93,7 @@ class ESContentletScrollImpl implements IndexContentletScroll {
 
             // Execute initial search
             final SearchResponse response = esClient.search(searchRequest, RequestOptions.DEFAULT);
-            this.scrollId = response.getScrollId();
+            checkResponse(response);
             final org.elasticsearch.search.SearchHits esSearchHits = response.getHits();
 
             // Convert to domain SearchHits
@@ -111,6 +111,7 @@ class ESContentletScrollImpl implements IndexContentletScroll {
             return results;
 
         }).getOrElseThrow(e -> {
+            close();
             if (e instanceof DotRuntimeException) {
                 return (DotRuntimeException) e;
             }
@@ -118,14 +119,14 @@ class ESContentletScrollImpl implements IndexContentletScroll {
         });
     }
 
+    /** Returns the next batch, rejecting an incomplete search result. */
     @Override
     public List<ContentletSearch> nextBatch() throws DotDataException {
-        // On the first call, return the cached first batch
         if (!firstBatchReturned) {
             firstBatchReturned = true;
-            Logger.debug(this.getClass(),
-                    () -> String.format("Returning first batch: size=%d", firstBatch.size()));
-            return firstBatch;
+            final List<ContentletSearch> batch = firstBatch;
+            firstBatch = null;
+            return batch;
         }
 
         // No more results
@@ -139,6 +140,7 @@ class ESContentletScrollImpl implements IndexContentletScroll {
                     .scroll(TimeValue.timeValueMinutes(SCROLL_KEEP_ALIVE_MINUTES.get()));
 
             final SearchResponse response = esClient.scroll(scrollRequest, RequestOptions.DEFAULT);
+            checkResponse(response);
             final org.elasticsearch.search.SearchHits esSearchHits = response.getHits();
 
             // Convert to domain SearchHits
@@ -158,6 +160,17 @@ class ESContentletScrollImpl implements IndexContentletScroll {
             }
             return new DotDataException("Error continuing scroll API: " + e.getMessage(), e);
         });
+    }
+
+    /** Keeps the newest cursor ID so even a failed response can be cleared. */
+    private void checkResponse(final SearchResponse response) {
+        final String responseId = response.getScrollId();
+        if (responseId != null) {
+            scrollId = responseId;
+        }
+        if (response.isTimedOut() || response.getFailedShards() > 0) {
+            throw new DotRuntimeException("Content scroll returned an incomplete search result");
+        }
     }
 
     @Override

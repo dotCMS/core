@@ -271,7 +271,7 @@ public abstract class BaseWebAssetAPI extends BaseInodeAPI {
 			ex.setMessage(String.format(errorMsg, currWebAsset.getTitle(), currWebAsset.getIdentifier()) + ex.getMessage());
 			throw ex;
 		} catch(DotSecurityException ex){
-			Logger.warn(BaseWebAssetAPI.class, String.format(errorMsg, currWebAsset.getTitle(), currWebAsset.getIdentifier()) + ex.getMessage(), ex);
+			Logger.warnAndDebug(BaseWebAssetAPI.class, String.format(errorMsg, currWebAsset.getTitle(), currWebAsset.getIdentifier()) + ex.getMessage(), ex);
 			throw new DotSecurityException(String.format(errorMsg, currWebAsset.getTitle(), currWebAsset.getIdentifier()) + ex.getMessage(), ex);
 		} catch (DotRuntimeException ex) {
 			Logger.warn(BaseWebAssetAPI.class, String.format(errorMsg, currWebAsset.getTitle(), currWebAsset.getIdentifier()) + ex.getMessage(), ex);

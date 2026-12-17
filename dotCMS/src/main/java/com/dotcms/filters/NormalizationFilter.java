@@ -80,8 +80,8 @@ public class NormalizationFilter implements Filter {
                 throw new IllegalArgumentException("Invalid URI passed:" + originalUri);
             }
         } catch (IllegalArgumentException iae) {
-            Logger.warnAndDebug(getClass(),
-                            "Invalid URI from:" + servletRequest.getRemoteAddr() + ", returning a 404", iae);
+            Logger.debug(this, iae, () -> "Invalid URI from: " + servletRequest.getRemoteAddr()
+                            + ", returning a 404: " + iae.getMessage());
             HttpServletResponse httpResponse = (HttpServletResponse) servletResponse;
             httpResponse.sendError(HttpServletResponse.SC_NOT_FOUND);
             return;

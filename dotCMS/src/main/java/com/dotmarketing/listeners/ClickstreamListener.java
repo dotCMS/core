@@ -45,7 +45,7 @@ public class ClickstreamListener implements ServletContextListener, HttpSessionL
   public void sessionCreated(HttpSessionEvent hse) {
     if (Config.getBooleanProperty("ENABLE_CLICKSTREAM_TRACKING", false)) {
       HttpSession session = hse.getSession();
-      Logger.debug(this, "Session " + session.getId() + " was created, adding a new clickstream.");
+      Logger.debug(this, () -> "Session " + session.getId() + " was created, adding a new clickstream.");
       Clickstream clickstream = new Clickstream();
       session.setAttribute("clickstream", clickstream);
       clickstreams.put(session.getId(), clickstream);
@@ -56,7 +56,7 @@ public class ClickstreamListener implements ServletContextListener, HttpSessionL
   public void sessionDestroyed(HttpSessionEvent hse) {
     if (Config.getBooleanProperty("ENABLE_CLICKSTREAM_TRACKING", false)) {
       HttpSession session = hse.getSession();
-      Logger.debug(this, "Session " + session.getId() + " was destroyed, logging the clickstream and removing it.");
+      Logger.debug(this, () -> "Session " + session.getId() + " was destroyed, logging the clickstream and removing it.");
       try {
 
         Clickstream clickstream = (Clickstream) clickstreams.get(session.getId());

@@ -91,6 +91,20 @@ describe('DotUsersService', () => {
         req.flush({ entity: [], errors: [], messages: [], permissions: [], i18nMessagesMap: {} });
     });
 
+    it('should send status when provided', () => {
+        spectator.service.getUsersPaginated({ status: 'inactive' }).subscribe();
+
+        const req = spectator.expectOne('/api/v1/users/filter?status=inactive', HttpMethod.GET);
+        req.flush({ entity: [], errors: [], messages: [], permissions: [], i18nMessagesMap: {} });
+    });
+
+    it('should not send status when it is undefined', () => {
+        spectator.service.getUsersPaginated({ status: undefined }).subscribe();
+
+        const req = spectator.expectOne('/api/v1/users/filter', HttpMethod.GET);
+        req.flush({ entity: [], errors: [], messages: [], permissions: [], i18nMessagesMap: {} });
+    });
+
     it('should send includeRoles=true when opted in (#37236)', () => {
         spectator.service.getUsersPaginated({ includeRoles: true }).subscribe();
 

@@ -139,7 +139,7 @@ public class SystemExitManager {
             return ShutdownCoordinator.getInstance() != null;
             
         } catch (Exception e) {
-            Logger.debug(SystemExitManager.class, "Coordinated shutdown not available: " + e.getMessage());
+            Logger.debug(SystemExitManager.class, () -> "Coordinated shutdown not available: " + e.getMessage());
             return false;
         }
     }

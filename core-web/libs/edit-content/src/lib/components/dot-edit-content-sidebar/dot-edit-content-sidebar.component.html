@@ -40,7 +40,6 @@
                 <p-button
                     icon="pi pi-times"
                     [label]="'close' | dm"
-                    [rounded]="true"
                     [outlined]="true"
                     size="small"
                     (click)="$store.exitCompareView()"
@@ -48,7 +47,6 @@
                 <p-button
                     icon="pi pi-history"
                     [label]="'edit.content.sidebar.history.restore' | dm"
-                    [rounded]="true"
                     size="small"
                     (click)="$store.restoreCurrentHistoricalVersion()"
                     data-testid="restore-compare-version-button" />
@@ -60,7 +58,6 @@
                 <p-button
                     icon="pi pi-times"
                     [label]="'close' | dm"
-                    [rounded]="true"
                     [outlined]="true"
                     size="small"
                     (click)="$store.exitHistoricalView()"
@@ -68,64 +65,140 @@
                 <p-button
                     icon="pi pi-history"
                     [label]="'edit.content.sidebar.history.restore' | dm"
-                    [rounded]="true"
                     size="small"
                     (click)="$store.restoreCurrentHistoricalVersion()"
                     data-testid="restore-historical-version-button" />
             </div>
         }
 
-        <!-- p-tabpanels stays padding-free; each tab content controls its own internal padding -->
+        <!-- p-tabpanels stays padding-free; each tab content controls its own internal padding.
+             It is also the scroll container: the tab nav above it is pinned and only the tab's
+             content scrolls (the old TabView `panels` passthrough that carried `overflow-auto`
+             is ignored by PrimeNG 21's p-tabs, which let the whole sidebar scroll instead). -->
         <p-tabpanels
-            class="flex h-full min-h-0 flex-1 flex-col bg-white! p-0! [&_.p-tabpanel]:p-0!">
+            class="flex h-full min-h-0 flex-1 flex-col overflow-y-auto bg-white! p-0! [&_.p-tabpanel]:p-0!">
             <p-tabpanel [value]="0" class="flex h-full min-h-0 flex-col">
                 <!-- Actions tab content — padding lives on this first inner wrapper -->
                 <div class="flex h-full min-h-0 flex-col px-4 pt-4">
-                    <!-- Lock / unlock button — separated from the workflow actions below
-                         by a divider, matching the sidebar's section separators. -->
+                    <!-- Lock section: the notice when someone else holds the lock, then the
+                         lock / release button, with no divider between them. Its bottom border
+                         separates it from the workflow actions below. Rendered once the
+                         release permission is known, so the button never flips from enabled to
+                         disabled (#38655). -->
+                    @let lockedByOther = $store.isLockedByAnotherUser();
+                    @let canLock = $store.canLock();
                     @if (
-                        !$store.isNew() && !$store.isViewingHistoricalVersion() && $store.canLock()
+                        !$store.isNew() &&
+                        !$store.isViewingHistoricalVersion() &&
+                        canLock !== null &&
+                        (canLock || lockedByOther)
                     ) {
+                        @let releaseBlocked = lockedByOther && !canLock;
                         <div
-                            class="mb-4 border-b border-surface-200 pb-4"
+                            class="mb-4 flex flex-col gap-3 border-b border-surface-200 pb-4"
                             data-testId="sidebar-lock-section">
-                            <!-- Secondary (gray) button for both states; the lock icon and label
-                                 switch between "Lock for Editing" and "Unlock". -->
-                            <button
-                                pButton
-                                type="button"
-                                severity="secondary"
-                                [fluid]="true"
-                                data-testId="sidebar-lock-button"
-                                [label]="
-                                    ($store.isLockedByAnotherUser()
-                                        ? 'Release-Lock'
-                                        : $store.isContentLocked()
-                                          ? 'Unlock'
-                                          : 'Make-Editable'
-                                    ) | dm
-                                "
-                                [icon]="$store.isContentLocked() ? 'pi pi-lock-open' : 'pi pi-lock'"
-                                [loading]="$store.isLocking()"
-                                [disabled]="$store.isLocking()"
-                                (click)="onLockAction()"></button>
+                            @if (lockedByOther) {
+                                <dot-edit-content-sidebar-notice
+                                    icon="lock"
+                                    data-testId="sidebar-lock-notice">
+                                    <span [innerHTML]="$store.lockNoticeMessage()"></span>
+                                </dot-edit-content-sidebar-notice>
+                            }
+                            <!-- A disabled button sends no mouse events, so the tooltip that
+                                 explains it lives on this wrapper, which can also take focus. -->
+                            <span
+                                class="block"
+                                [pTooltip]="'edit.content.locked.no.permission' | dm"
+                                [tooltipDisabled]="!releaseBlocked"
+                                tooltipPosition="bottom"
+                                [attr.tabindex]="releaseBlocked ? 0 : null"
+                                data-testId="sidebar-lock-button-wrapper">
+                                <!-- Secondary (gray) button for every state; the lock icon and
+                                     label switch between "Lock for Editing", "Unlock" and
+                                     "Release Lock". -->
+                                <button
+                                    pButton
+                                    type="button"
+                                    severity="secondary"
+                                    [fluid]="true"
+                                    data-testId="sidebar-lock-button"
+                                    [label]="
+                                        ($store.isLockedByAnotherUser()
+                                            ? 'Release-Lock'
+                                            : $store.isContentLocked()
+                                              ? 'Unlock'
+                                              : 'Make-Editable'
+                                        ) | dm
+                                    "
+                                    [icon]="
+                                        $store.isContentLocked() ? 'pi pi-lock-open' : 'pi pi-lock'
+                                    "
+                                    [loading]="$store.isLocking()"
+                                    [disabled]="$store.isLocking() || releaseBlocked"
+                                    (click)="onLockAction()"></button>
+                            </span>
                         </div>
                     }
 
-                    <!-- Workflow actions: full-width, stacked one above another. The divider above
-                         comes from the lock section; the bottom border + padding separate the
-                         actions from the collapsible sections. -->
-                    @if ($store.showWorkflowActions()) {
-                        <dot-workflow-actions
-                            class="border-b border-surface-200 pb-4"
-                            data-testId="sidebar-workflow-actions"
-                            [actions]="$store.getActions()"
-                            [stacked]="true"
-                            [loading]="$store.isSaving()"
-                            [disabled]="
-                                $store.isSaving() || $store.isLocking() || $store.isLoadingActions()
-                            "
-                            (actionFired)="workflowActionFired.emit($event)" />
+                    <!-- Workflow area: the action buttons, a placeholder while the editor or the
+                         lock permission loads, nothing for read-only content, or the selector when
+                         there is no action yet (assign schemes to the type, pick one, or "no
+                         actions"; #38648). The bottom border + padding separate it from the
+                         collapsible sections. -->
+                    @let workflowState = $store.workflowSelectionState();
+                    @switch (workflowState) {
+                        @case ('ok') {
+                            <!-- While an action saves, the lock changes or the actions reload,
+                                 neither the buttons nor the scheme switch can be used. -->
+                            @let isWorkflowBusy =
+                                $store.isSaving() ||
+                                $store.isLocking() ||
+                                $store.isLoadingActions();
+                            <!-- With 2+ schemes on new or reset content, the author can switch
+                                 the current one, as the old pencil allowed (#38648). -->
+                            @if ($store.canSwitchWorkflow()) {
+                                <dot-edit-content-sidebar-workflow-selector
+                                    class="pb-3"
+                                    state="select"
+                                    [selectOptions]="$store.workflowSelectOptions()"
+                                    [selectedSchemeId]="$store.currentSchemeId()"
+                                    [disabled]="isWorkflowBusy"
+                                    (schemeSelected)="$store.setSelectedWorkflow($event)"
+                                    data-testId="sidebar-workflow-switch" />
+                            }
+                            <dot-workflow-actions
+                                class="border-b border-surface-200 pb-4"
+                                data-testId="sidebar-workflow-actions"
+                                [actions]="$store.getActions()"
+                                [stacked]="true"
+                                [loading]="$store.isSaving()"
+                                [disabled]="isWorkflowBusy"
+                                (actionFired)="workflowActionFired.emit($event)" />
+                        }
+                        @case ('loading') {
+                            <div
+                                class="flex flex-col gap-2 border-b border-surface-200 pb-4"
+                                data-testId="sidebar-workflow-loading">
+                                <p-skeleton height="2.5rem" />
+                            </div>
+                        }
+                        @case ('none') {}
+                        @default {
+                            <dot-edit-content-sidebar-workflow-selector
+                                class="border-b border-surface-200 pb-4"
+                                [state]="workflowState"
+                                [contentTypeName]="$store.contentType()?.name ?? ''"
+                                [assignOptions]="$store.workflowAssign.options()"
+                                [assignOptionsLoading]="$store.isLoadingWorkflowAssignOptions()"
+                                [assigning]="$store.isAssigningWorkflow()"
+                                [selectOptions]="$store.workflowSelectOptions()"
+                                [canAccessWorkflowSchemes]="$store.canAccessWorkflowSchemes()"
+                                [assignRejected]="$store.isWorkflowAssignRejected()"
+                                (schemeSelected)="$store.setSelectedWorkflow($event)"
+                                (assign)="$store.assignWorkflowsToContentType($event)"
+                                (assignOptionsRequested)="$store.loadWorkflowSchemeOptions()"
+                                data-testId="sidebar-workflow-selector" />
+                        }
                     }
 
                     <!-- Content details section -->
@@ -142,9 +215,13 @@
                             data-testId="information" />
                     </dot-edit-content-sidebar-section>
 
+                    <!-- The Workflow section shows once a scheme is current; without it, Locales is
+                         the last section and drops the bottom border instead. -->
+                    @let showWorkflowSection = !!$store.currentSchemeId();
                     <dot-edit-content-sidebar-section
                         key="actions.locales"
-                        [title]="'edit.content.sidebar.locales' | dm">
+                        [title]="'edit.content.sidebar.locales' | dm"
+                        [class]="showWorkflowSection ? '' : '[&_.dot-section]:border-b-0'">
                         @let defaultLocale = $store.systemDefaultLocale();
                         @let currentLocale = $store.currentLocale();
                         @if ($store.isLoadingLocales() || (defaultLocale && currentLocale)) {
@@ -161,21 +238,20 @@
                     </dot-edit-content-sidebar-section>
 
                     <!-- Workflow section — last, so it drops the shared bottom border to avoid a
-                         divider dangling at the end of the tab. -->
-                    <dot-edit-content-sidebar-section
-                        key="actions.workflow"
-                        [title]="'edit.content.sidebar.workflow.title' | dm"
-                        class="[&_.dot-section]:border-b-0">
-                        <dot-edit-content-sidebar-workflow
-                            [workflowSelection]="$workflowSelection()"
-                            [(showDialog)]="$showDialog"
-                            (onSelectWorkflow)="$store.setSelectedWorkflow($event)"
-                            [resetWorkflowAction]="$store.getResetWorkflowAction()"
-                            (onResetWorkflow)="fireResetWorkflowAction($event)"
-                            [workflow]="$workflow()"
-                            [isLoading]="$store.isLoadingWorkflow()"
-                            data-testId="workflow" />
-                    </dot-edit-content-sidebar-section>
+                         divider dangling at the end of the tab. Hidden while no scheme is current:
+                         it would only show "Workflow -" (#38648). -->
+                    @if (showWorkflowSection) {
+                        <dot-edit-content-sidebar-section
+                            key="actions.workflow"
+                            [title]="'edit.content.sidebar.workflow.title' | dm"
+                            class="[&_.dot-section]:border-b-0">
+                            <dot-edit-content-sidebar-workflow
+                                [resetWorkflowAction]="$store.getResetWorkflowAction()"
+                                (onResetWorkflow)="fireResetWorkflowAction($event)"
+                                [workflow]="$workflow()"
+                                data-testId="workflow" />
+                        </dot-edit-content-sidebar-section>
+                    }
                 </div>
             </p-tabpanel>
             <p-tabpanel [value]="1" class="flex h-full min-h-0 flex-col">

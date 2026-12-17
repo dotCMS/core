@@ -2,8 +2,14 @@ package com.dotcms.mock;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.util.Collections;
+import java.util.List;
 import javax.servlet.ServletRequest;
 import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpSession;
 
 import org.junit.Test;
 
@@ -13,6 +19,7 @@ import com.dotcms.mock.request.MockAttributeRequest;
 import com.dotcms.mock.request.MockHeaderRequest;
 import com.dotcms.mock.request.MockHttpRequestUnitTest;
 import com.dotcms.mock.request.MockInternalRequest;
+import com.dotcms.mock.request.MockSession;
 import com.dotcms.mock.request.MockSessionRequest;
 /**
  * 
@@ -63,6 +70,24 @@ public class MockRequestTest extends UnitTestBase {
 		assertThat("request session gets an attribute", TEST.equals(request.getSession().getAttribute(TEST)));		
 	}
 	
+	/**
+	 * Copying a session must not carry over an attribute whose value reads back as null, so the
+	 * copy follows the servlet contract that a null value means the attribute is absent.
+	 */
+	@Test
+	public void testMockSessionCopySkipsAttributeThatReadsBackNull() {
+		final HttpSession source = mock(HttpSession.class);
+		when(source.getAttributeNames()).thenReturn(Collections.enumeration(List.of(TEST, "gone")));
+		when(source.getAttribute(TEST)).thenReturn(TEST);
+		when(source.getAttribute("gone")).thenReturn(null);
+
+		final MockSession copy = new MockSession(source);
+
+		assertThat("copy keeps the real attribute", TEST.equals(copy.getAttribute(TEST)));
+		assertThat("copy does not list the null attribute",
+				!Collections.list(copy.getAttributeNames()).contains("gone"));
+	}
+
 	@Test
 	public void testMockHttpRequest() {
 		HttpServletRequest request = 	new MockHttpRequestUnitTest(HOST,URI).request();

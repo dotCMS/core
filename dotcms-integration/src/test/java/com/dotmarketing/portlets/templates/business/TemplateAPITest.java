@@ -8258,4 +8258,355 @@ public class TemplateAPITest extends IntegrationTestBase {
         }
     }
 
+    /*
+     * Push publishing a drawn Template whose layout changed: the receiver saves it with
+     * TemplateSaveParameters#isUseHistory() = true, the way TemplateHandler does. The tests below cover
+     * a receiver that already got an earlier layout of the same Template, both from the original sender
+     * and from another receiver forwarding it, and layouts stored by receivers before the fix (which kept
+     * one extra copy of each Container's current UUID per receive).
+     */
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: the sender edits its layout in the editor (adds a row) and the receiver gets that layout
+     * Should: store the sender's version and every Container's history exactly as sent, so a later push
+     * of the same Template compares like with like
+     */
+    @Test
+    public void receivedLayout_storesSendersHistoryAndVersionUnchanged() throws DotDataException, DotSecurityException {
+        final Container container = new ContainerDataGen().nextPersisted();
+        final Template sender = newDrawnTemplate(singleContainerLayout(container));
+        final Host receiverSite = new SiteDataGen().nextPersisted();
+        final Template receiver = newDrawnTemplate(singleContainerLayout(container));
+        new HTMLPageDataGen(receiverSite, receiver).nextPersisted();
+
+        final TemplateLayout sentLayout = editAddingRow(sender, container);
+        receive(receiver, receiverSite, sentLayout);
+
+        final TemplateLayout storedLayout = storedLayout(receiver);
+        assertEquals(sentLayout.getVersion(), storedLayout.getVersion());
+        assertEquals(historiesByUUID(sentLayout), historiesByUUID(storedLayout));
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: the sender edits its layout twice, and the receiver gets each new layout from it in turn
+     * Should: keep the page's content in the Container that never moved, after both pushes
+     */
+    @Test
+    public void secondLayoutPushFromSameSender_keepsPageContent() throws DotDataException, DotSecurityException {
+        final Container container = new ContainerDataGen().nextPersisted();
+        final Template sender = newDrawnTemplate(singleContainerLayout(container));
+        final Host receiverSite = new SiteDataGen().nextPersisted();
+        final Template receiver = newDrawnTemplate(singleContainerLayout(container));
+        final HTMLPageAsset page = new HTMLPageDataGen(receiverSite, receiver).nextPersisted();
+        final Contentlet content = addContent(page, container, "1");
+
+        receive(receiver, receiverSite, editAddingRow(sender, container));
+        assertEquals(Map.of(content.getIdentifier(), "1"), contentByUUID(page));
+
+        receive(receiver, receiverSite, editAddingRow(sender, container));
+        assertEquals(Map.of(content.getIdentifier(), "1"), contentByUUID(page));
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: a first receiver gets the sender's new layout, then forwards its stored layout to a second
+     * receiver that still holds the previous one (A → B → C)
+     * Should: keep the second receiver's page content in the Container that never moved
+     */
+    @Test
+    public void receivedLayoutForwardedToNextReceiver_keepsPageContent() throws DotDataException, DotSecurityException {
+        final Container container = new ContainerDataGen().nextPersisted();
+        final Template sender = newDrawnTemplate(singleContainerLayout(container));
+        final Host firstReceiverSite = new SiteDataGen().nextPersisted();
+        final Template firstReceiver = newDrawnTemplate(singleContainerLayout(container));
+        new HTMLPageDataGen(firstReceiverSite, firstReceiver).nextPersisted();
+        final Host secondReceiverSite = new SiteDataGen().nextPersisted();
+        final Template secondReceiver = newDrawnTemplate(singleContainerLayout(container));
+        final HTMLPageAsset page = new HTMLPageDataGen(secondReceiverSite, secondReceiver).nextPersisted();
+        final Contentlet content = addContent(page, container, "1");
+
+        receive(firstReceiver, firstReceiverSite, editAddingRow(sender, container));
+        receive(secondReceiver, secondReceiverSite, storedLayout(firstReceiver));
+
+        assertEquals(Map.of(content.getIdentifier(), "1"), contentByUUID(page));
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: the receiver's stored layout got one extra history entry per Container from a receive
+     * before the fix, and the next layout adds a row on top, moving both existing instances down
+     * Should: move each instance's content to its new UUID instead of deleting it
+     */
+    @Test
+    public void storedLayoutInflatedByOneReceive_keepsAndMovesPageContent() throws DotDataException, DotSecurityException {
+        assertInflatedStoredLayoutKeepsAndMovesContent(list("1", "1", "1"), list("2", "2"));
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: as {@link #storedLayoutInflatedByOneReceive_keepsAndMovesPageContent()}, but the stored layout
+     * went through two receives before the fix (two extra entries per Container)
+     * Should: move each instance's content to its new UUID instead of deleting it
+     */
+    @Test
+    public void storedLayoutInflatedByTwoReceives_keepsAndMovesPageContent() throws DotDataException, DotSecurityException {
+        assertInflatedStoredLayoutKeepsAndMovesContent(list("1", "1", "1", "1"), list("2", "2", "2"));
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: the receiver holds a clean version 2 of the layout, and gets the same version from an
+     * environment whose copy got one extra history entry per Container from a receive before the fix
+     * Should: keep the page's content where it is
+     */
+    @Test
+    public void incomingLayoutInflatedBeforeFix_keepsPageContent() throws DotDataException, DotSecurityException {
+        final Container container = new ContainerDataGen().nextPersisted();
+        final Host site = new SiteDataGen().nextPersisted();
+        final Template receiver = newDrawnTemplate(twoRowLayout(container, list("1", "1"), list("2"), 2));
+        final HTMLPageAsset page = new HTMLPageDataGen(site, receiver).nextPersisted();
+        final Contentlet content1 = addContent(page, container, "1");
+        final Contentlet content2 = addContent(page, container, "2");
+
+        receive(receiver, site, twoRowLayout(container, list("1", "1", "1"), list("2", "2"), 2));
+
+        assertEquals(Map.of(content1.getIdentifier(), "1", content2.getIdentifier(), "2"), contentByUUID(page));
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: the receiver holds a clean version 2 of the layout, and the new layout removes the first row
+     * Should: delete the removed instance's content, and move the other instance's content to its new UUID
+     */
+    @Test
+    public void removedContainer_contentStillDeleted() throws DotDataException, DotSecurityException {
+        final Container container = new ContainerDataGen().nextPersisted();
+        final Host site = new SiteDataGen().nextPersisted();
+        final Template receiver = newDrawnTemplate(twoRowLayout(container, list("1", "1"), list("2"), 2));
+        final HTMLPageAsset page = new HTMLPageDataGen(site, receiver).nextPersisted();
+        addContent(page, container, "1");
+        final Contentlet content2 = addContent(page, container, "2");
+
+        receive(receiver, site, firstRowRemovedLayout(container));
+
+        assertEquals(Map.of(content2.getIdentifier(), "1"), contentByUUID(page));
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: the receiver's stored layout got one extra history entry per Container from a receive
+     * before the fix, and the new layout removes the first row
+     * Should: delete the removed instance's content and move the surviving instance's content to 1
+     */
+    @Test
+    public void removedContainerFromInflatedLayout_contentStillDeleted() throws DotDataException, DotSecurityException {
+        final Container container = new ContainerDataGen().nextPersisted();
+        final Host site = new SiteDataGen().nextPersisted();
+        final Template receiver = newDrawnTemplate(twoRowLayout(container, list("1", "1", "1"), list("2", "2"), 2));
+        final HTMLPageAsset page = new HTMLPageDataGen(site, receiver).nextPersisted();
+        addContent(page, container, "1");
+        final Contentlet keptContent = addContent(page, container, "2");
+
+        receive(receiver, site, firstRowRemovedLayout(container));
+
+        assertEquals(Map.of(keptContent.getIdentifier(), "1"), contentByUUID(page));
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: the receiver's stored version 3 got one extra history entry per Container from a receive before
+     * the fix (instance 1 {@code [1, 1]}, instance 2 {@code [1, 1, 2, 2]}), and version 4 removes instance 1
+     * and adds a new instance 1 on top ({@code [1]}), leaving instance 2 as it was. Read as if the incoming
+     * side carried the extra entries, the removed instance would look like the surviving one
+     * Should: delete the removed instance's content and keep the surviving instance's content in 2
+     */
+    @Test
+    public void removedContainerFromInflatedLayoutWithNewInstance_contentStillDeleted()
+            throws DotDataException, DotSecurityException {
+        final Container container = new ContainerDataGen().nextPersisted();
+        final Host site = new SiteDataGen().nextPersisted();
+        final Template receiver = newDrawnTemplate(twoRowLayout(container, list("1", "1"), list("1", "1", "2", "2"), 3));
+        final HTMLPageAsset page = new HTMLPageDataGen(site, receiver).nextPersisted();
+        addContent(page, container, "1");
+        final Contentlet keptContent = addContent(page, container, "2");
+
+        receive(receiver, site, twoRowLayout(container, list("1"), list("1", "1", "2", "2"), 4));
+
+        assertEquals(Map.of(keptContent.getIdentifier(), "2"), contentByUUID(page));
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: the receiver holds a clean version 2 where instance 1 used to be instance 2 ({@code [2, 1]}) and
+     * instance 2 was added in version 2 ({@code [2]}), and version 3 removes instance 2, leaving instance 1
+     * with {@code [2, 1, 1]}. Instance 1's history ends in a repeat and starts with the removed instance's
+     * UUID, so it also looks like the removed instance with one extra entry
+     * Should: still delete the removed instance's content, because instance 1 already matches its own
+     * history exactly, and keep instance 1's content where it is
+     */
+    @Test
+    public void removedContainerWhoseUUIDIsInAnotherInstancesHistory_contentStillDeleted()
+            throws DotDataException, DotSecurityException {
+        final Container container = new ContainerDataGen().nextPersisted();
+        final Host site = new SiteDataGen().nextPersisted();
+        final Template receiver = newDrawnTemplate(twoRowLayout(container, list("2", "1"), list("2"), 2));
+        final HTMLPageAsset page = new HTMLPageDataGen(site, receiver).nextPersisted();
+        final Contentlet keptContent = addContent(page, container, "1");
+        addContent(page, container, "2");
+
+        receive(receiver, site, new TemplateLayoutDataGen()
+                .addRow().addColumn(100).withContainer(container.getIdentifier(), "1", list("2", "1", "1"))
+                .version(3)
+                .next());
+
+        assertEquals(Map.of(keptContent.getIdentifier(), "1"), contentByUUID(page));
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: a layout is saved from the editor (no history), adding a row with a new Container instance
+     * Should: raise the version by one, add one history entry to the existing instance, and start the
+     * new instance's history with its UUID
+     */
+    @Test
+    public void editorLayoutSave_raisesVersionAndAddsOneHistoryEntry() throws DotDataException, DotSecurityException {
+        final Container container = new ContainerDataGen().nextPersisted();
+        final Template template = newDrawnTemplate(singleContainerLayout(container));
+
+        final TemplateLayout storedLayout = editAddingRow(template, container);
+
+        assertEquals(2, storedLayout.getVersion());
+        assertEquals(Map.of("1", list("1", "1"), "2", list("2")), historiesByUUID(storedLayout));
+    }
+
+    /**
+     * Receives, on a Template holding version 2 of a two-row layout whose histories are given, a version
+     * 3 that adds a row on top: instance 1 moves to 2 and instance 2 moves to 3.
+     */
+    private void assertInflatedStoredLayoutKeepsAndMovesContent(final List<String> storedHistory1,
+            final List<String> storedHistory2) throws DotDataException, DotSecurityException {
+        final Container container = new ContainerDataGen().nextPersisted();
+        final Host site = new SiteDataGen().nextPersisted();
+        final Template receiver = newDrawnTemplate(twoRowLayout(container, storedHistory1, storedHistory2, 2));
+        final HTMLPageAsset page = new HTMLPageDataGen(site, receiver).nextPersisted();
+        final Contentlet content1 = addContent(page, container, "1");
+        final Contentlet content2 = addContent(page, container, "2");
+
+        final TemplateLayout rowAddedOnTop = new TemplateLayoutDataGen()
+                .addRow().addColumn(100).withContainer(container.getIdentifier(), "1", list("1"))
+                .addRow().addColumn(100).withContainer(container.getIdentifier(), "2", list("1", "1", "2"))
+                .addRow().addColumn(100).withContainer(container.getIdentifier(), "3", list("2", "3"))
+                .version(3)
+                .next();
+        receive(receiver, site, rowAddedOnTop);
+
+        assertEquals(Map.of(content1.getIdentifier(), "2", content2.getIdentifier(), "3"), contentByUUID(page));
+    }
+
+    /** Version 3 of {@link #twoRowLayout} with the first row removed: instance 2 becomes instance 1. */
+    private static TemplateLayout firstRowRemovedLayout(final Container container) {
+        return new TemplateLayoutDataGen()
+                .addRow().addColumn(100).withContainer(container.getIdentifier(), "1", list("2", "1"))
+                .version(3)
+                .next();
+    }
+
+    /** A version 1 layout with one row holding instance 1 of the Container, history {@code [1]}. */
+    private static TemplateLayout singleContainerLayout(final Container container) {
+        return new TemplateLayoutDataGen()
+                .addRow().addColumn(100).withContainer(container.getIdentifier(), "1", list("1"))
+                .next();
+    }
+
+    /** A two-row layout with instances 1 and 2 of the Container and the given histories and version. */
+    private static TemplateLayout twoRowLayout(final Container container, final List<String> history1,
+            final List<String> history2, final int version) {
+        return new TemplateLayoutDataGen()
+                .addRow().addColumn(100).withContainer(container.getIdentifier(), "1", history1)
+                .addRow().addColumn(100).withContainer(container.getIdentifier(), "2", history2)
+                .version(version)
+                .next();
+    }
+
+    /** Persists a drawn Template with the given layout. */
+    private static Template newDrawnTemplate(final TemplateLayout layout) {
+        return new TemplateDataGen().drawed(true).drawedBody(layout).nextPersisted();
+    }
+
+    /** Puts a new contentlet on the page, in the given instance of the Container. */
+    private static Contentlet addContent(final HTMLPageAsset page, final Container container, final String uuid) {
+        final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted()).nextPersisted();
+        new MultiTreeDataGen().setPage(page).setContainer(container).setInstanceID(uuid).setContentlet(contentlet)
+                .nextPersisted();
+        return contentlet;
+    }
+
+    /**
+     * Saves the Template's layout from the editor (no history, like the Template REST endpoint), adding a
+     * row at the bottom with a new instance of the Container, and returns the layout it stored.
+     */
+    private static TemplateLayout editAddingRow(final Template template, final Container container)
+            throws DotDataException, DotSecurityException {
+        final TemplateLayout current = storedLayout(template);
+        final TemplateLayoutDataGen dataGen = new TemplateLayoutDataGen();
+        for (final ContainerUUID containerUUID : containersInOrder(current)) {
+            dataGen.addRow().addColumn(100).withContainer(containerUUID.getIdentifier(), containerUUID.getUUID(),
+                    containerUUID.getHistoryUUIDs());
+        }
+        final TemplateLayout edited = dataGen.addRow().addColumn(100)
+                .withContainer(container.getIdentifier(), ContainerUUID.UUID_DEFAULT_VALUE, list())
+                .next();
+
+        APILocator.getTemplateAPI().saveAndUpdateLayout(new TemplateSaveParameters.Builder()
+                .setNewTemplate(template)
+                .setNewLayout(edited)
+                .setSite(APILocator.getHostAPI().findDefaultHost(APILocator.systemUser(), false))
+                .build(), APILocator.systemUser(), false);
+
+        return storedLayout(template);
+    }
+
+    /**
+     * Saves the layout on the receiving Template the way push publishing does (TemplateHandler), from a
+     * fresh copy of it, as a bundle carries it as JSON.
+     */
+    private static void receive(final Template receiver, final Host site, final TemplateLayout sentLayout)
+            throws DotDataException, DotSecurityException {
+        APILocator.getTemplateAPI().saveAndUpdateLayout(new TemplateSaveParameters.Builder()
+                .setNewTemplate(receiver)
+                .setNewLayout(DotTemplateTool.getTemplateLayout(sentLayout.toString()))
+                .setSite(site)
+                .setUseHistory(true)
+                .build(), APILocator.systemUser(), false);
+    }
+
+    /** The layout stored for the Template's working version, read back from the database. */
+    private static TemplateLayout storedLayout(final Template template) throws DotDataException, DotSecurityException {
+        final Template working = APILocator.getTemplateAPI().findWorkingTemplate(template.getIdentifier(),
+                APILocator.systemUser(), false);
+        return DotTemplateTool.getTemplateLayout(working.getDrawedBody());
+    }
+
+    /** The layout's Container instances, row by row, as they appear in the body. */
+    private static List<ContainerUUID> containersInOrder(final TemplateLayout layout) {
+        return layout.getBody().getRows().stream()
+                .flatMap(row -> row.getColumns().stream())
+                .flatMap(column -> column.getContainers().stream())
+                .collect(Collectors.toList());
+    }
+
+    /** Each Container instance's UUID history, keyed by its current UUID. */
+    private static Map<String, List<String>> historiesByUUID(final TemplateLayout layout) {
+        return containersInOrder(layout).stream()
+                .collect(Collectors.toMap(ContainerUUID::getUUID, ContainerUUID::getHistoryUUIDs));
+    }
+
+    /** The page's content, as contentlet identifier → Container instance UUID. */
+    private static Map<String, String> contentByUUID(final HTMLPageAsset page) throws DotDataException {
+        return APILocator.getMultiTreeAPI().getMultiTrees(page.getIdentifier()).stream()
+                .collect(Collectors.toMap(MultiTree::getContentlet, MultiTree::getRelationType));
+    }
+
 }

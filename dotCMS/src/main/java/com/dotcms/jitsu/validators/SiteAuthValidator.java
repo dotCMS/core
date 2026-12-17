@@ -11,6 +11,7 @@ import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.json.JSONObject;
@@ -33,6 +34,11 @@ import static com.liferay.util.StringPool.BLANK;
  */
 public class SiteAuthValidator implements AnalyticsValidator {
 
+
+    private boolean respectSystemHostConfig = Config.getBooleanProperty("CONTENT_ANALYTICS_RESPECT_SYSTEM_HOST_CONFIG", true);
+
+
+
     @Override
     public boolean test(final JSONObject jsonValidatorBody) {
         return jsonValidatorBody.has(CUSTOM_VALIDATOR_ATTRIBUTE) &&
@@ -49,7 +55,7 @@ public class SiteAuthValidator implements AnalyticsValidator {
             if (null != request) {
                 currentSite = ContentAnalyticsUtil.getSiteFromRequest(request);
                 final Optional<AppSecrets> secretsOpt =
-                        APILocator.getAppsAPI().getSecrets(ContentAnalyticsUtil.CONTENT_ANALYTICS_APP_KEY, false, currentSite, APILocator.systemUser());
+                        APILocator.getAppsAPI().getSecrets(ContentAnalyticsUtil.CONTENT_ANALYTICS_APP_KEY, respectSystemHostConfig, currentSite, APILocator.systemUser());
                 if (secretsOpt.isPresent()) {
                     final Map<String, Secret> secretsMap = secretsOpt.get().getSecrets();
                     if (null != secretsMap.get("siteAuth")) {

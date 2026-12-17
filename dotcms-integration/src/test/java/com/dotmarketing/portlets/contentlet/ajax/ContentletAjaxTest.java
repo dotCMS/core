@@ -20,6 +20,8 @@ import com.dotcms.contenttype.model.type.SimpleContentType;
 import com.dotcms.contenttype.transform.field.LegacyFieldTransformer;
 import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.ContentletDataGen;
+import com.dotcms.util.ContentSearchLimit;
+import com.dotmarketing.util.Config;
 import com.dotcms.datagen.FieldDataGen;
 import com.dotcms.datagen.FileAssetDataGen;
 import com.dotcms.datagen.FolderDataGen;
@@ -77,6 +79,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -479,8 +482,112 @@ public class ContentletAjaxTest {
 		}
 	}
 
+	/**
+	 * <b>Method to Test:</b> {@link ContentletAjax#searchContentlets(String, List, List, boolean, boolean,
+	 * boolean, boolean, int, int, String, String, String)}<p>
+	 * <b>When:</b> a page of 5 is asked for three live items of one type, with a configured maximum of 2
+	 * search results<p>
+	 * <b>Should:</b> return 2 rows, while still counting all three matches
+	 */
+	@Test
+	public void test_searchContentlets_perPageAboveTheConfiguredMaximum_returnsTheMaximum() throws Exception {
+		setUpContext();
+		final ContentType contentType = new ContentTypeDataGen().nextPersisted();
+		final String previous = Config.getStringProperty(ContentSearchLimit.MAX_LIMIT_PROPERTY, null);
+		try {
+			addThreeLiveItems(contentType);
+			Config.setProperty(ContentSearchLimit.MAX_LIMIT_PROPERTY, "2");
+
+			final List results = new ContentletAjax().searchContentlets(contentType.inode(),
+					Collections.emptyList(), Collections.emptyList(), false, false, false, false,
+					1, 5, "moddate", null, null);
+
+			assertEquals(2, rowCount(results));
+			assertEquals(3L, ((Map) results.get(0)).get("total"));
+		} finally {
+			Config.setProperty(ContentSearchLimit.MAX_LIMIT_PROPERTY, previous);
+			contentTypeAPI.delete(contentType);
+		}
+	}
+
+	/**
+	 * <b>Method to Test:</b> {@link ContentletAjax#searchContentlet(String, List, List, boolean, boolean, int,
+	 * int, String)}<p>
+	 * <b>When:</b> a page of 5 is asked for three live items of one type, with a configured maximum of 2
+	 * search results<p>
+	 * <b>Should:</b> return 2 rows
+	 */
+	@Test
+	public void test_searchContentlet_perPageAboveTheConfiguredMaximum_returnsTheMaximum() throws Exception {
+		setUpContext();
+		final ContentType contentType = new ContentTypeDataGen().nextPersisted();
+		final String previous = Config.getStringProperty(ContentSearchLimit.MAX_LIMIT_PROPERTY, null);
+		try {
+			addThreeLiveItems(contentType);
+			Config.setProperty(ContentSearchLimit.MAX_LIMIT_PROPERTY, "2");
+
+			final List results = new ContentletAjax().searchContentlet(contentType.inode(),
+					Collections.emptyList(), Collections.emptyList(), false, false, 1, 5, "moddate");
+
+			assertEquals(2, rowCount(results));
+		} finally {
+			Config.setProperty(ContentSearchLimit.MAX_LIMIT_PROPERTY, previous);
+			contentTypeAPI.delete(contentType);
+		}
+	}
+
+	/**
+	 * <b>Method to Test:</b> {@link ContentletAjax#searchContentletsByUser(String, List, List, boolean,
+	 * boolean, boolean, boolean, int, String, int, User, HttpSession, String, String)}<p>
+	 * <b>When:</b> the content export asks for up to 100000 rows of three live items, with a configured
+	 * maximum of 2 search results<p>
+	 * <b>Should:</b> return all three rows, since the maximum applies to requests, not to the export
+	 */
+	@Test
+	public void test_searchContentletsByUser_exportPageSize_isNotLowered() throws Exception {
+		final ContentType contentType = new ContentTypeDataGen().nextPersisted();
+		final String previous = Config.getStringProperty(ContentSearchLimit.MAX_LIMIT_PROPERTY, null);
+		try {
+			addThreeLiveItems(contentType);
+			Config.setProperty(ContentSearchLimit.MAX_LIMIT_PROPERTY, "2");
+
+			final List results = new ContentletAjax().searchContentletsByUser(contentType.inode(),
+					Collections.emptyList(), Collections.emptyList(), false, false, false, false,
+					1, "moddate", 100000, systemUser, null, null, null);
+
+			assertEquals(3, rowCount(results));
+		} finally {
+			Config.setProperty(ContentSearchLimit.MAX_LIMIT_PROPERTY, previous);
+			contentTypeAPI.delete(contentType);
+		}
+	}
+
+	/**
+	 * Adds three live items to the given content type.
+	 *
+	 * @param contentType the content type
+	 */
+	private static void addThreeLiveItems(final ContentType contentType) {
+		for (int i = 0; i < 3; i++) {
+			new ContentletDataGen(contentType.id()).setPolicy(IndexPolicy.WAIT_FOR).nextPersistedAndPublish();
+		}
+	}
+
+	/** Entries a search result holds before its rows: the counters, the headers and the total. */
+	private static final int RESULT_ENTRIES_BEFORE_ROWS = 3;
+
+	/**
+	 * Counts the content rows of a search result.
+	 *
+	 * @param results the search result
+	 * @return the number of rows
+	 */
+	private static int rowCount(final List results) {
+		return results.size() - RESULT_ENTRIES_BEFORE_ROWS;
+	}
+
 	private static void setUpContext() {
-		setUpContext(APILocator.systemUser());
+		setUpContext(io.vavr.control.Try.of(com.dotcms.datagen.TestUserUtils::getAdminUser).get());
 	}
 
 	/**
@@ -773,6 +880,50 @@ public class ContentletAjaxTest {
 	}
 
 	/**
+	 * <b>Method to Test:</b> {@link ContentletAjax#saveContent(List, boolean, boolean, boolean)}<p>
+	 * <b>When:</b> new content is saved and the form carries a field whose name starts like a
+	 * binary column but is not one<p>
+	 * <b>Should:</b> save the content and leave the user's {@code tmp_binary} folder as it was
+	 */
+	@Test
+	public void test_saveContent_formFieldThatIsNotABinaryColumn_leavesTheUserTmpFolderAsItWas()
+			throws Exception {
+
+		final User user = new UserDataGen().nextPersisted();
+		final ContentType contentType = createEditableTypeWithBinaryField(user);
+		final File userTmpFolder = new File(APILocator.getFileAssetAPI().getRealAssetPathTmpBinary(),
+				user.getUserId());
+
+		try {
+			final String column = legacyFormName(contentType, "doc");
+			assertTrue(new File(userTmpFolder, column).mkdirs());
+			Files.write(new File(userTmpFolder, "notes.txt").toPath(),
+					"notes".getBytes(StandardCharsets.UTF_8));
+			final List<String> before = Arrays.asList(userTmpFolder.list());
+
+			final Map<String, Object> callbackData = saveThroughLegacyForm(setUpContext(user),
+					contentType, "",
+					column + File.separator + ".."
+							+ com.dotmarketing.util.WebKeys.CONTENTLET_FORM_NAME_VALUE_SEPARATOR
+							+ "notes.txt");
+
+			assertNull("The save should report no errors: " + callbackData,
+					callbackData.get("saveContentErrors"));
+			assertNotNull("The content should be saved: " + callbackData,
+					contentletAPI.find((String) callbackData.get("contentletInode"), systemUser, false));
+			assertTrue("Only a binary column has a folder to look in, found: "
+							+ Arrays.toString(userTmpFolder.list()),
+					before.containsAll(Arrays.asList(userTmpFolder.list())));
+			assertTrue(new File(userTmpFolder, "notes.txt").isFile());
+		} finally {
+			setUpContext();
+			FileUtil.deltree(userTmpFolder);
+			ContentTypeDataGen.remove(contentType);
+			removeUserAndPermissions(user);
+		}
+	}
+
+	/**
 	 * <b>Method to Test:</b> {@link ContentletAjax#cancelContentEdit(String, String, String, String)}<p>
 	 * <b>When:</b> a user without permissions on a file asset cancels an edit, and the user's
 	 * session holds the inode of that file asset under
@@ -900,10 +1051,12 @@ public class ContentletAjaxTest {
 
 	/**
 	 * Calls {@link ContentletAjax#saveContent(List, boolean, boolean, boolean)} the way the legacy
-	 * edit screen does for a new content of the given type, with the given binary field value.
+	 * edit screen does for a new content of the given type, with the given binary field value
+	 * and any other form fields to send along.
 	 */
 	private static Map<String, Object> saveThroughLegacyForm(final HttpServletRequest request,
-			final ContentType contentType, final String binaryValue) throws Exception {
+			final ContentType contentType, final String binaryValue,
+			final String... otherFormFields) throws Exception {
 
 		final String separator = com.dotmarketing.util.WebKeys.CONTENTLET_FORM_NAME_VALUE_SEPARATOR;
 		final List<String> formData = new ArrayList<>();
@@ -919,6 +1072,7 @@ public class ContentletAjaxTest {
 				formData.add(formName + separator + binaryValue);
 			}
 		}
+		formData.addAll(Arrays.asList(otherFormFields));
 
 		final HttpServletRequest previousRequest = HttpServletRequestThreadLocal.INSTANCE.getRequest();
 		HttpServletRequestThreadLocal.INSTANCE.setRequest(request);

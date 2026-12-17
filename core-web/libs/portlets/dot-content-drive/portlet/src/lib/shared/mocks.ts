@@ -1,3 +1,5 @@
+import { computed, Signal } from '@angular/core';
+
 import {
     DotCMSBaseTypesContentTypes,
     DotCMSContentType,
@@ -6,6 +8,8 @@ import {
     StructureTypeView
 } from '@dotcms/dotcms-models';
 import { createFakeContentType } from '@dotcms/utils-testing';
+
+import { DotContentDriveFilters, DotContentTypeCheck } from './models';
 
 export const MOCK_ITEMS: DotContentDriveItem[] = [
     { identifier: '123', title: 'Test Content 1', inode: 'inode-123' } as DotContentDriveItem,
@@ -99,3 +103,33 @@ export const MOCK_BASE_TYPES: StructureTypeView[] = [
     { name: 'FORM', label: 'FORM', types: null },
     { name: 'FileAsset', label: 'FileAsset', types: null }
 ];
+
+/**
+ * The store's single-content-type signals, derived from a spec's own filters and answers the way
+ * the store derives them, for a component spec that mocks the store (#38089).
+ *
+ * @param filters The spec's filters signal.
+ * @param checks The spec's answers for each content type.
+ * @returns `$singleContentType` and `$singleContentTypeCheck`, to spread into the store mock.
+ */
+export function mockSingleContentTypeSignals(
+    filters: Signal<DotContentDriveFilters>,
+    checks: Signal<Record<string, DotContentTypeCheck>>
+) {
+    const $singleContentType = computed(() => {
+        const contentTypes = filters().contentType;
+
+        return Array.isArray(contentTypes) && contentTypes.length === 1
+            ? contentTypes[0]
+            : undefined;
+    });
+
+    return {
+        $singleContentType,
+        $singleContentTypeCheck: computed(() => {
+            const variable = $singleContentType();
+
+            return variable ? checks()[variable] : undefined;
+        })
+    };
+}

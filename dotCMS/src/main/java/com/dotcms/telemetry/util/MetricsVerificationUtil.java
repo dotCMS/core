@@ -75,7 +75,7 @@ public class MetricsVerificationUtil {
      * @param context context description (e.g., "Before/After refactoring")
      */
     public static void logComparison(final MetricComparison comparison, final String context) {
-        Logger.info(MetricsVerificationUtil.class, String.format(
+        Logger.debug(MetricsVerificationUtil.class, () -> String.format(
             "=== Metric Comparison: %s ===\n" +
             "Before: %d unique metrics, %d total metric values\n" +
             "After:  %d unique metrics, %d total metric values\n" +

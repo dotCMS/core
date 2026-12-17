@@ -13,6 +13,7 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
+import com.liferay.portal.PortalException;
 import com.liferay.portal.model.User;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -64,6 +65,24 @@ public class HealthResource {
         this.webResource = new WebResource();
     }
     
+    /**
+     * Logs a failed access check. A rejected login reaches here either as a {@link SecurityException}
+     * without a cause or wrapping a Liferay {@link PortalException} (a wrong password, an unknown or
+     * inactive user); the caller already answers it with a 403, so it is logged at DEBUG. Any other
+     * cause, such as a {@code SystemException} or {@link DotDataException} from loading or saving the
+     * user during a Basic login, is a real failure and keeps ERROR with its stack.
+     *
+     * @param e       the security exception caught by the handler
+     * @param message what the handler was doing
+     */
+    private void logSecurityException(final SecurityException e, final String message) {
+        if (e.getCause() != null && !(e.getCause() instanceof PortalException)) {
+            Logger.error(this, message, e);
+        } else {
+            Logger.debug(this, e, () -> message + ": " + e.getMessage());
+        }
+    }
+
     /**
      * Checks if authentication is required for detailed health information.
      * Respects the health.detailed.authentication.required configuration.
@@ -135,7 +154,7 @@ public class HealthResource {
             Logger.error(this, "Error retrieving overall health status", e);
             return ExceptionMapperUtil.createResponse(e, Response.Status.INTERNAL_SERVER_ERROR);
         } catch (SecurityException e) {
-            Logger.error(this, "Security error retrieving overall health status", e);
+            logSecurityException(e, "Security error retrieving overall health status");
             return ExceptionMapperUtil.createResponse("", "Forbidden", Response.Status.FORBIDDEN);
         }
     }
@@ -299,7 +318,7 @@ public class HealthResource {
             Logger.error(this, "Error retrieving health check: " + checkName, e);
             return ExceptionMapperUtil.createResponse("", "Internal server error", Response.Status.INTERNAL_SERVER_ERROR);
         } catch (SecurityException e) {
-            Logger.error(this, "Security error retrieving health check: " + checkName, e);
+            logSecurityException(e, "Security error retrieving health check: " + checkName);
             return ExceptionMapperUtil.createResponse("", "Forbidden", Response.Status.FORBIDDEN);
         }
     }
@@ -351,7 +370,7 @@ public class HealthResource {
             Logger.error(this, "Error retrieving health check names", e);
             return ExceptionMapperUtil.createResponse(e, Response.Status.INTERNAL_SERVER_ERROR);
         } catch (SecurityException e) {
-            Logger.error(this, "Security error retrieving health check names", e);
+            logSecurityException(e, "Security error retrieving health check names");
             return ExceptionMapperUtil.createResponse("", "Forbidden", Response.Status.FORBIDDEN);
         }
     }
@@ -406,7 +425,7 @@ public class HealthResource {
             Logger.error(this, "Error retrieving system status", e);
             return ExceptionMapperUtil.createResponse(e, Response.Status.INTERNAL_SERVER_ERROR);
         } catch (SecurityException e) {
-            Logger.error(this, "Security error retrieving system status", e);
+            logSecurityException(e, "Security error retrieving system status");
             return ExceptionMapperUtil.createResponse("", "Forbidden", Response.Status.FORBIDDEN);
         }
     }
@@ -460,7 +479,7 @@ public class HealthResource {
             Logger.error(this, "Error refreshing health checks", e);
             return ExceptionMapperUtil.createResponse(e, Response.Status.INTERNAL_SERVER_ERROR);
         } catch (SecurityException e) {
-            Logger.error(this, "Security error refreshing health checks", e);
+            logSecurityException(e, "Security error refreshing health checks");
             return ExceptionMapperUtil.createResponse("", "Forbidden", Response.Status.FORBIDDEN);
         }
     }
@@ -525,7 +544,7 @@ public class HealthResource {
             Logger.error(this, "Error refreshing health check: " + checkName, e);
             return ExceptionMapperUtil.createResponse("", "Internal server error", Response.Status.INTERNAL_SERVER_ERROR);
         } catch (SecurityException e) {
-            Logger.error(this, "Security error refreshing health check: " + checkName, e);
+            logSecurityException(e, "Security error refreshing health check: " + checkName);
             return ExceptionMapperUtil.createResponse("", "Forbidden", Response.Status.FORBIDDEN);
         }
     }
