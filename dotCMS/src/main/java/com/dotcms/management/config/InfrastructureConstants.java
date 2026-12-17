@@ -45,12 +45,21 @@ public final class InfrastructureConstants {
      }
     
     /**
-     * HTTP headers used for proxy detection.
+     * HTTP header names once read to decide which port a management request arrived on.
+     *
+     * @deprecated management access is decided by the connector that accepted the request, and
+     *             these headers are no longer read. Kept for code that still references them.
      */
+    @Deprecated
     public static final class Headers {
         private Headers() {}
-        
+
+        /** @deprecated no longer read; see {@link Headers}. */
+        @Deprecated
         public static final String X_FORWARDED_PORT = "X-Forwarded-Port";
+
+        /** @deprecated no longer read; see {@link Headers}. */
+        @Deprecated
         public static final String X_ORIGINAL_PORT = "X-Original-Port";
     }
     

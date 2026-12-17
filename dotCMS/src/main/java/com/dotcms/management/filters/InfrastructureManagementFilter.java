@@ -9,6 +9,7 @@ import javax.servlet.*;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.function.UnaryOperator;
 
 /**
  * Generic infrastructure management filter for any management endpoints.
@@ -27,6 +28,45 @@ import java.io.IOException;
  * This enables multiple management services without filter changes.
  */
 public class InfrastructureManagementFilter implements Filter {
+
+    /** The last unusable management port value warned about, so the warning is not repeated per request. */
+    private volatile String lastInvalidPortValue;
+
+    /** Looks a name up in the process environment. */
+    private final UnaryOperator<String> environmentLookup;
+
+    /** Looks a name up in the JVM system properties. */
+    private final UnaryOperator<String> systemPropertyLookup;
+
+    /**
+     * Creates the filter as the container does, reading the process environment and the JVM
+     * system properties.
+     *
+     * <p>These two lookups read {@link System#getenv(String)} and
+     * {@link System#getProperty(String)} directly, a deliberate exception to reading settings
+     * through {@link Config}. The filter must use the value Tomcat binds the management connector
+     * to, and Tomcat reads only these two sources, the environment first. {@link Config} also
+     * reads the dotCMS configuration, and
+     * {@link com.dotmarketing.util.EnvironmentVariablesService} lets system properties override the
+     * environment, so either could name a different port than the connector's. Only
+     * {@code CMS_MANAGEMENT_PORT} is read this way (see {@link #getManagementPortFromEnvironment()}).</p>
+     */
+    public InfrastructureManagementFilter() {
+        this(System::getenv, System::getProperty);
+    }
+
+    /**
+     * Creates the filter with the given sources for the management port setting, so tests can
+     * supply their own values.
+     *
+     * @param environmentLookup    returns a process environment value by name, or {@code null}
+     * @param systemPropertyLookup returns a JVM system property by name, or {@code null}
+     */
+    InfrastructureManagementFilter(final UnaryOperator<String> environmentLookup,
+                                   final UnaryOperator<String> systemPropertyLookup) {
+        this.environmentLookup = environmentLookup;
+        this.systemPropertyLookup = systemPropertyLookup;
+    }
 
     @Override
     public void init(FilterConfig filterConfig) throws ServletException {
@@ -67,83 +107,74 @@ public class InfrastructureManagementFilter implements Filter {
     }
 
     /**
-     * Simple port validation for management endpoints.
-     * Uses the same CMS_MANAGEMENT_PORT environment variable that server.xml uses.
+     * Decides whether a management request may be served. It may when the connector that
+     * accepted the connection listens on the management port ({@code CMS_MANAGEMENT_PORT}, the
+     * same value server.xml uses), or when {@code management.port.strict.check.enabled} is false.
+     *
+     * <p>The decision uses {@link HttpServletRequest#getLocalPort()}, the port of the accepting
+     * connector. Request headers such as {@code X-Forwarded-Port} play no part, and neither does
+     * {@link HttpServletRequest#getServerPort()}, which reflects a connector's {@code proxyPort}
+     * or a value the remote IP valve sets from the request. A proxy that should reach these
+     * endpoints must forward to the management connector itself.</p>
+     *
+     * @param request the incoming request
+     * @return {@code true} when the request may be forwarded to the management servlet
      */
-    private boolean isManagementAccessAuthorized(HttpServletRequest request) {
-        int serverPort = request.getServerPort();
-        int managementPort = getManagementPortFromEnvironment();
-        
-        // Check if on management port
-        if (serverPort == managementPort) {
+    private boolean isManagementAccessAuthorized(final HttpServletRequest request) {
+        if (request.getLocalPort() == getManagementPortFromEnvironment()) {
             return true;
         }
-        
-        // Check proxy headers for Docker/proxy scenarios
-        String forwardedPort = request.getHeader(InfrastructureConstants.Headers.X_FORWARDED_PORT);
-        if (forwardedPort != null) {
-            try {
-                int proxyPort = Integer.parseInt(forwardedPort);
-                if (proxyPort == managementPort) {
-                    return true;
-                }
-            } catch (NumberFormatException e) {
-                // Invalid port header
-            }
-        }
-        
-        // Check alternative proxy headers
-        String originalPort = request.getHeader(InfrastructureConstants.Headers.X_ORIGINAL_PORT);
-        if (originalPort != null) {
-            try {
-                int proxyPort = Integer.parseInt(originalPort);
-                if (proxyPort == managementPort) {
-                    return true;
-                }
-            } catch (NumberFormatException e) {
-                // Invalid port header
-            }
-        }
-        
+
         // Check if management port enforcement is disabled (for development/testing)
-        boolean strictChecking = Config.getBooleanProperty(InfrastructureConstants.Ports.STRICT_CHECK_PROPERTY, true);
+        final boolean strictChecking = Config.getBooleanProperty(
+                InfrastructureConstants.Ports.STRICT_CHECK_PROPERTY, true);
         if (!strictChecking) {
             Logger.debug(this, "Management port strict checking disabled - allowing access");
             return true;
         }
-        
+
         return false;
     }
 
     /**
-     * Gets the management port from the same environment variable used by server.xml.
-     * This ensures we use the exact same port configuration without duplication.
-     * 
-     * server.xml uses: port="${CMS_MANAGEMENT_PORT:-8090}"
-     * We check both the direct environment variable and Config system for testing.
+     * Returns the management port, read the way Tomcat reads it to bind the management connector
+     * in server.xml ({@code port="${CMS_MANAGEMENT_PORT:-8090}"}): the {@code CMS_MANAGEMENT_PORT}
+     * environment variable, otherwise the {@code CMS_MANAGEMENT_PORT} JVM system property,
+     * otherwise the default 8090. setenv.sh registers Tomcat's environment property source, which
+     * Tomcat consults before the system properties, so the environment wins when both are set.
+     * A blank value, one that is not a number or one outside 1..65535 also gives the default,
+     * with a warning logged once per value.
+     *
+     * <p>The two sources are read directly, not through {@link Config} or
+     * {@link com.dotmarketing.util.EnvironmentVariablesService}: the dotCMS configuration (properties
+     * files, {@code DOT_}-prefixed variables) does not move the connector, and
+     * {@code EnvironmentVariablesService} lets system properties override the environment, the
+     * opposite of Tomcat's order. Either would let the filter and the connector disagree on the
+     * port.</p>
+     *
+     * @return the port the management connector listens on
      */
     private int getManagementPortFromEnvironment() {
-        // First check the exact same environment variable that server.xml uses
-        String portEnv = System.getenv(InfrastructureConstants.Ports.MANAGEMENT_PORT_PROPERTY);
-        if (portEnv != null && !portEnv.trim().isEmpty()) {
-            try {
-                return Integer.parseInt(portEnv.trim());
-            } catch (NumberFormatException e) {
-                Logger.warn(this, "Invalid CMS_MANAGEMENT_PORT environment variable: " + portEnv + 
-                          ", using default: " + InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT);
-            }
-        }
-        
-        // Fallback to Config system (handles DOT_ prefixed env vars and properties for testing)
-        try {
-            return Config.getIntProperty(InfrastructureConstants.Ports.MANAGEMENT_PORT_PROPERTY, 
-                                       InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT);
-        } catch (Exception e) {
-            // Handle ConversionException or other Config exceptions gracefully
-            Logger.warn(this, "Invalid CMS_MANAGEMENT_PORT configuration: " + e.getMessage() + 
-                      ", using default: " + InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT);
+        final String name = InfrastructureConstants.Ports.MANAGEMENT_PORT_PROPERTY;
+        final String environmentValue = environmentLookup.apply(name);
+        final String value = environmentValue != null ? environmentValue : systemPropertyLookup.apply(name);
+        if (value == null || value.isBlank()) {
             return InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT;
         }
+        try {
+            final int port = Integer.parseInt(value.trim());
+            if (port >= 1 && port <= 65535) {
+                return port;
+            }
+        } catch (final NumberFormatException e) {
+            // handled below, like an out-of-range value
+        }
+        if (!value.equals(lastInvalidPortValue)) {
+            lastInvalidPortValue = value;
+            Logger.warn(this, "CMS_MANAGEMENT_PORT is not a valid port number, using default: "
+                    + InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT);
+        }
+        return InfrastructureConstants.Ports.DEFAULT_MANAGEMENT_PORT;
     }
 
     /**
