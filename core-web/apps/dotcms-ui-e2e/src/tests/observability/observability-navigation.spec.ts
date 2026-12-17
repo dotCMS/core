@@ -74,6 +74,7 @@ test.describe('Observability navigation', () => {
     test('show the Metrics tab right after Health', async ({ page }) => {
         const observability = new ObservabilityPage(page);
         await observability.goto();
+        await expect(observability.tab('metrics')).toBeVisible();
 
         const tabs = page.locator('[data-testid^="observability-tab-"]');
         const ids = await tabs.evaluateAll((elements) =>
