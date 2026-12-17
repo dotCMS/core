@@ -1,6 +1,28 @@
 package com.dotcms.rest.tag;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.dotcms.rest.api.MultiPartUtils;
+import com.dotmarketing.beans.Host;
+import com.dotmarketing.portlets.contentlet.business.HostAPI;
+import com.dotmarketing.portlets.folders.business.FolderAPI;
+import com.dotmarketing.tag.business.TagAPI;
+import com.liferay.portal.model.User;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.stream.Collectors;
+import javax.servlet.http.HttpServletRequest;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+import org.mockito.MockedConstruction;
 
 import com.dotmarketing.tag.model.Tag;
 import java.io.ByteArrayOutputStream;
@@ -101,7 +123,7 @@ class TagsResourceHelperCsvTest {
     /**
      * Given tags whose names start with an operator, a plain name and a quoted name, when the
      * tags are written as a CSV export, then each name cell goes through the same cell rules and
-     * the Host ID column is written as stored.
+     * plain Host IDs are written unchanged.
      */
     @Test
     void csvExportWritesEachNameThroughTheCellRules() throws IOException {
@@ -118,6 +140,55 @@ class TagsResourceHelperCsvTest {
         assertEquals("\"Marketing\",\"SYSTEM_HOST\"", lines[2]);
         assertEquals("\"say \"\"hi\"\"\",\"48190c8c-42c4-46af-8d1a-0cd5db894797\"", lines[3]);
         assertEquals(4, lines.length);
+    }
+
+    /**
+     * Given a tag whose Host ID starts with a spreadsheet operator, when the tags are written as a
+     * CSV export, then the Host ID cell gets the same leading single quote as a name cell.
+     */
+    @Test
+    void csvExportWritesTheHostIdThroughTheCellRules() throws IOException {
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        TagsResourceHelper.writeTagsAsCsv(output, List.of(tag("Marketing", "=2+5")));
+
+        final String[] lines = output.toString(StandardCharsets.UTF_8).split("\\R");
+        assertEquals("\"Marketing\",\"'=2+5\"", lines[1]);
+    }
+
+    /**
+     * Given a file written by the CSV export, when the import reads it, then each tag is created
+     * with its original name and site, and the header row creates nothing.
+     */
+    @Test
+    void exportedFileImportsBackToTheSameNames(@TempDir final Path dir) throws Exception {
+        final List<String> names = List.of("=2+5", "-draft", "@team", "\tname", "Marketing");
+        final Path file = dir.resolve("tags.csv");
+        try (OutputStream output = Files.newOutputStream(file)) {
+            TagsResourceHelper.writeTagsAsCsv(output,
+                    names.stream().map(name -> tag(name, Host.SYSTEM_HOST)).collect(Collectors.toList()));
+        }
+
+        final TagAPI tagAPI = mock(TagAPI.class);
+        final HostAPI hostAPI = mock(HostAPI.class);
+        final User user = mock(User.class);
+        final Host site = mock(Host.class);
+        when(site.getIdentifier()).thenReturn(Host.SYSTEM_HOST);
+        when(hostAPI.find(Host.SYSTEM_HOST, user, true)).thenReturn(site);
+        when(tagAPI.getTagAndCreate(anyString(), anyString(), anyString())).thenReturn(new Tag());
+
+        final TagsResourceHelper.TagImportResult result;
+        try (MockedConstruction<MultiPartUtils> ignored = mockConstruction(MultiPartUtils.class)) {
+            result = new TagsResourceHelper(tagAPI, hostAPI, mock(FolderAPI.class))
+                    .importTagsInternal(file.toFile(), user, mock(HttpServletRequest.class));
+        }
+
+        final ArgumentCaptor<String> created = ArgumentCaptor.forClass(String.class);
+        verify(tagAPI, times(names.size()))
+                .getTagAndCreate(created.capture(), eq(""), eq(Host.SYSTEM_HOST));
+        assertEquals(names, created.getAllValues());
+        assertEquals(names.size(), result.successCount);
+        assertEquals(0, result.errors.size());
     }
 
     private static Tag tag(final String name, final String hostId) {

@@ -1,5 +1,6 @@
 package com.dotcms.rest.tag;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.exception.ExceptionUtil;
 import com.dotcms.rest.ErrorEntity;
 import com.dotcms.rest.TagResource;
@@ -74,7 +75,8 @@ public class TagsResourceHelper {
     }
 
     /**
-     * First characters that make a CSV cell open as text, with a leading single quote.
+     * First characters a spreadsheet reads as the start of an operation. A CSV cell that starts
+     * with one of them is written with a leading single quote, so it opens as text.
      */
     private static final String CSV_TEXT_PREFIXED_CHARS = "=+-@\t\r";
 
@@ -255,7 +257,8 @@ public class TagsResourceHelper {
     }
 
     /**
-     * Internal import tags implementation with detailed error tracking.
+     * Internal import tags implementation with detailed error tracking. Package-private so a
+     * test can read a file written by the export through the same loop.
      * 
      * @param inputFile The CSV file to process
      * @param user The user performing the import
@@ -265,7 +268,8 @@ public class TagsResourceHelper {
      * @throws DotDataException If database operations fail
      * @throws DotSecurityException If user lacks required permissions
      */
-    private TagImportResult importTagsInternal(final File inputFile, final User user, final HttpServletRequest request)
+    @VisibleForTesting
+    TagImportResult importTagsInternal(final File inputFile, final User user, final HttpServletRequest request)
             throws IOException, DotDataException, DotSecurityException {
         int lineNumber = 0;
         int successCount = 0;
@@ -553,8 +557,8 @@ public class TagsResourceHelper {
     }
 
     /**
-     * Writes tags as CSV to output stream: a header row, then one row per tag with its name
-     * (written through {@link #toCsvCell(String)}) and its Host ID, both quoted.
+     * Writes tags as CSV to output stream: a header row, then one row per tag with its name and
+     * its Host ID, each quoted and written through {@link #toCsvCell(String)}.
      *
      * @param output The output stream
      * @param tags   The list of tags to export
@@ -574,7 +578,7 @@ public class TagsResourceHelper {
             for (final Tag tag : tags) {
                 writer.printf("\"%s\",\"%s\"%n",
                     toCsvCell(tag.getTagName()),
-                    tag.getHostId()
+                    toCsvCell(tag.getHostId())
                 );
             }
             writer.flush();
@@ -650,8 +654,9 @@ public class TagsResourceHelper {
      * Returns the text of one quoted CSV cell for the given value. Each double quote is doubled,
      * and a value whose first character is one a spreadsheet reads as the start of an operation
      * ({@code =}, {@code +}, {@code -}, {@code @}, a tab or a carriage return) is prefixed with a
-     * single quote, so the cell opens as text. The import removes that quote again, so an
-     * exported file imports back to the same names.
+     * single quote, so the cell opens as text. The import removes every single and double quote
+     * from a cell, so a value that starts with one of those characters and holds no quote imports
+     * back unchanged. A value holding a quote, or a line break, comes back changed on import.
      *
      * @param value The cell value, may be {@code null}
      * @return The cell text, or an empty string when the value is {@code null}
