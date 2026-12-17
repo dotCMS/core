@@ -2,6 +2,7 @@ package com.dotcms.adminsite;
 
 
 import com.dotcms.business.SystemTableUpdatedKeyEvent;
+import com.dotcms.util.HttpRequestDataUtil;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
@@ -82,10 +83,10 @@ public class AdminSiteAPIImpl implements AdminSiteAPI {
         return Collections.unmodifiableMap(headers);
     }
 
+    /** Match the path the container dispatches, without the context path or path parameters. */
     @Override
     public boolean isAdminSiteUri(final HttpServletRequest request) {
-        // isAdminSiteUri(String) normalizes the uri, so no need to pre-normalize here
-        return isAdminSiteUri(request.getRequestURI());
+        return isAdminSiteUri(HttpRequestDataUtil.getDispatchPath(request));
     }
 
     @Override

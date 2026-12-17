@@ -4,8 +4,10 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -60,6 +62,23 @@ public class AdminSiteRequestFilterTest extends UnitTestBase {
         verify(mockAdminSiteAPI, never()).isAdminSiteUri(mockRequest);
         verify(mockAdminSiteAPI, never()).isAdminSite(mockRequest);
         assertEquals(HttpServletResponse.SC_OK, captureResponse.getStatus());
+    }
+
+    /** The container removes path parameters before dispatching to an admin resource. */
+    @Test
+    public void blocksAdminDispatch() throws IOException, ServletException {
+        final AdminSiteAPIImpl api = spy(new AdminSiteAPIImpl());
+        doReturn(true).when(api).isAdminSiteEnabled();
+        doReturn(false).when(api).isAdminSite(mockRequest);
+        doReturn(new String[]{"/dotadmin/"}).when(api).getAdminUris();
+        when(mockRequest.getRequestURI()).thenReturn("/dotadmin;v=1/index");
+        when(mockRequest.getServletPath()).thenReturn("/dotadmin");
+        when(mockRequest.getPathInfo()).thenReturn("/index");
+
+        new AdminSiteRequestFilter(api).doFilter(mockRequest, captureResponse, mockFilterChain);
+
+        assertEquals(HttpServletResponse.SC_NOT_FOUND, captureResponse.getStatus());
+        verify(mockFilterChain, never()).doFilter(mockRequest, captureResponse);
     }
 
     /**
