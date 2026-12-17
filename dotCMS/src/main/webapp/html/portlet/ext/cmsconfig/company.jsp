@@ -358,7 +358,15 @@
       <td>
          <div class="flex">
             <div class="form-horizontal">
+               <% final boolean adminSiteConfigured = APILocator.getAdminSiteAPI().isAdminSiteConfigured();
+                  if (adminSiteConfigured) { %>
                <dl>
+                  <dt><%= LanguageUtil.get(pageContext, "Admin-Site-Url") %></dt>
+                  <dd><%= Encode.forHtmlContent(company.getPortalURL()) %></dd>
+               </dl>
+               <% } %>
+               <%-- Branding saves read this widget even when the deployment controls the admin URL. --%>
+               <dl style="<%= adminSiteConfigured ? "display: none;" : "" %>">
                   <dt><%= LanguageUtil.get(pageContext, "portal-url") %></dt>
                   <dd><input dojoType="dijit.form.TextBox" id="companyPortalUrl" name="companyPortalUrl" size="25" type="text" value="<%= Encode.forHtmlAttribute(company.getOldPortalURL()) %>" style="width: 250px"></dd>
                </dl>
