@@ -93,15 +93,16 @@ public class ManagementMetricsServlet extends AbstractManagementServlet {
                 response.getWriter().write(MetricsEndpointConstants.Responses.SERVICE_UNAVAILABLE_MESSAGE);
                 return;
             }
+
+            // Collect before writing so a failed or empty scrape cannot commit a 200.
             final PrometheusMeterRegistry registry = service.get().getPrometheusRegistry();
-            if (registry == null) {
+            final String exposition = registry == null ? "" : registry.scrape();
+            if (exposition.isBlank()) {
                 response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
                 response.getWriter().write(MetricsEndpointConstants.Responses.REGISTRY_NOT_CONFIGURED_MESSAGE);
                 return;
             }
 
-            // Complete collection before obtaining the writer so a failure cannot commit a partial 200.
-            final String exposition = registry.scrape();
             response.getWriter().write(exposition);
         } catch (Exception e) {
             Logger.error(this, "Error serving Prometheus metrics", e);

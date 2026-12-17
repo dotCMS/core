@@ -20,6 +20,7 @@ import com.dotcms.rest.WebResource;
 import com.dotcms.rest.exception.SecurityException;
 import com.dotmarketing.util.Config;
 import com.liferay.portal.auth.PrincipalThreadLocal;
+import io.micrometer.prometheusmetrics.PrometheusConfig;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -126,6 +127,22 @@ class ManagementMetricsServletTest {
 
         verify(response).setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
         assertEquals("# Prometheus registry not configured\n", body.toString());
+    }
+
+    /** A registry created before startup fails must not produce an empty HTTP 200. */
+    @Test
+    void emptyRegistry_returns503() throws Exception {
+        final var empty = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        try {
+            when(service.getPrometheusRegistry()).thenReturn(empty);
+
+            servlet.service(request, response);
+
+            verify(response).setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+            assertEquals("# Prometheus registry not configured\n", body.toString());
+        } finally {
+            empty.close();
+        }
     }
 
     /** Scrape exceptions cannot put internal exception details in a response. */

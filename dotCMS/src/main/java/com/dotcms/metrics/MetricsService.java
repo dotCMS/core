@@ -69,7 +69,7 @@ public class MetricsService {
         MetricsConfig.logConfiguration();
         
         try {
-            configureRegistries();
+            final PrometheusMeterRegistry configured = configureRegistries();
             registerCommonMetrics();
             
             // Validate configuration after initialization
@@ -77,6 +77,8 @@ public class MetricsService {
                 Logger.warn(this, "Metrics Service initialized with configuration warnings - check logs for details");
             }
             
+            // Expose the registry to scrapers only after startup completes.
+            prometheusRegistry = configured;
             Logger.info(this, "Metrics Service initialized successfully");
         } catch (Exception e) {
             Logger.error(this, "Failed to initialize Metrics Service: " + e.getMessage(), e);
@@ -84,22 +86,22 @@ public class MetricsService {
     }
     
     /**
-     * Configure and register metric registries based on configuration.
+     * Registers the enabled exporters independently so a failure in one does not disable the other.
+     *
+     * @return the registered Prometheus registry, or null if disabled or configuration failed
      */
-    private void configureRegistries() {
-        // Configure Prometheus registry
+    private PrometheusMeterRegistry configureRegistries() {
+        PrometheusMeterRegistry configured = null;
         if (MetricsConfig.PROMETHEUS_ENABLED) {
             try {
-                // Use default config - no automatic servlet registration
-                prometheusRegistry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
-                
-                // Add common tags
+                final var registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
                 if (MetricsConfig.INCLUDE_COMMON_TAGS) {
-                    prometheusRegistry.config().commonTags(taggingService.getCommonTags());
+                    registry.config().commonTags(taggingService.getCommonTags());
                 }
-                
-                Metrics.addRegistry(prometheusRegistry);
-                registries.add(prometheusRegistry);
+
+                Metrics.addRegistry(registry);
+                registries.add(registry);
+                configured = registry;
                 
                 Logger.info(this, "Prometheus metrics registry configured");
             } catch (Exception e) {
@@ -128,6 +130,8 @@ public class MetricsService {
                 Logger.error(this, "Failed to configure JMX registry: " + e.getMessage(), e);
             }
         }
+
+        return configured;
     }
     
     /**
