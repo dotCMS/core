@@ -65,8 +65,8 @@ public class CMSConfigResource {
      *
      * @param request the current request
      * @param response the current response
-     * @param user user id for the legacy path-based login, usually empty
-     * @param password password for the legacy path-based login, usually empty
+     * @param user optional login name from the form body
+     * @param password optional credential from the form body
      * @param portalURL the portal URL
      * @param mx the mail domain
      * @param emailAddress the system sender address
@@ -220,8 +220,8 @@ public class CMSConfigResource {
      * is a CMS Administrator and has the Configuration portlet, the same rule as the
      * {@code /api/v1/configuration} endpoints.
      *
-     * @param user user id for the legacy path-based login, usually empty
-     * @param password password for the legacy path-based login, usually empty
+     * @param user optional login name from the form body
+     * @param password optional credential from the form body
      * @param request the current request
      * @param response the current response
      * @return the initialized request data
@@ -229,14 +229,17 @@ public class CMSConfigResource {
      */
     private InitDataObject initAsConfigurationAdministrator(final String user, final String password,
             final HttpServletRequest request, final HttpServletResponse response) {
-        return new WebResource.InitBuilder(webResource)
-                .params("user/" + user + "/password/" + password)
-                .requestAndResponse(request, response)
+        final InitDataObject initData = webResource.initWithFormCredentials(user, password, request, response,
+                PortletID.CONFIGURATION.toString());
+
+        final WebResource.InitBuilder permissions = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
                 .rejectWhenNoUser(true)
-                .requiredRoles(Role.CMS_ADMINISTRATOR_ROLE)
-                .requiredPortlet(PortletID.CONFIGURATION.toString())
-                .init();
+                .requiredRoles(Role.CMS_ADMINISTRATOR_ROLE);
+        webResource.checkAdminPermissions(permissions, initData.getUser());
+        webResource.checkAnonymousPermissions(permissions, initData.getUser());
+        webResource.checkRolePermissions(permissions, initData.getUser());
+        return initData;
     }
 
     /**
@@ -470,7 +473,8 @@ public class CMSConfigResource {
                                         @FormParam ("type") String type,
                                         @FormParam ("callback") String callback ) throws JSONException, IOException {
 
-        InitDataObject initData = webResource.init( "user/" + user + "/password/" + password, request, response, true, PortletID.CONFIGURATION.toString() );
+        InitDataObject initData = webResource.initWithFormCredentials(user, password, request, response,
+                PortletID.CONFIGURATION.toString());
 
         Map<String, String> paramsMap = initData.getParamsMap();
         paramsMap.put( "environment", environment );
@@ -552,7 +556,8 @@ public class CMSConfigResource {
                                      @FormParam ("type") String type,
                                      @FormParam ("callback") String callback ) throws JSONException, IOException {
 
-        InitDataObject initData = webResource.init( "user/" + user + "/password/" + password, request, response, true , PortletID.CONFIGURATION.toString());
+        InitDataObject initData = webResource.initWithFormCredentials(user, password, request, response,
+                PortletID.CONFIGURATION.toString());
 
         Map<String, String> paramsMap = initData.getParamsMap();
         paramsMap.put( "endPoint", endPoint );
