@@ -3543,7 +3543,8 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 
 					Logger.debug(this, () -> "The cached workflow step " + cachedStepId + " of content "
 							+ contentlet.getIdentifier() + " differs from the database step " + databaseStepId
-							+ "; validated action " + actionId + " against the database step");
+							+ "; validated action " + actionId
+							+ " against the database step (or the scheme's first step when it has none)");
 				}
 			} catch (DotSecurityException | LanguageException e) {
 				throw new DotDataException(e);
