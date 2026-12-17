@@ -131,12 +131,22 @@ public class FolderBulkDuplicateCancellationIT extends Junit5WeldBaseTest {
                     .pollInterval(100, TimeUnit.MILLISECONDS)
                     .until(() -> jobQueueManagerAPI.getJob(jobId).state() == wanted);
         } catch (final ConditionTimeoutException e) {
-            final Job job = jobQueueManagerAPI.getJob(jobId);
-            throw new AssertionError(String.format(
-                    "job %s did not reach %s within %ds %s: state=%s, executionNode=%s, "
-                            + "startedAt=%s, completedAt=%s, result=%s",
-                    jobId, wanted, seconds, phase, job.state(), job.executionNode(),
-                    job.startedAt(), job.completedAt(), job.result()), e);
+            final String waited = String.format("job %s did not reach %s within %ds %s",
+                    jobId, wanted, seconds, phase);
+            try {
+                final Job job = jobQueueManagerAPI.getJob(jobId);
+                throw new AssertionError(String.format(
+                        "%s: state=%s, executionNode=%s, startedAt=%s, completedAt=%s, result=%s",
+                        waited, job.state(), job.executionNode(), job.startedAt(),
+                        job.completedAt(), job.result()), e);
+            } catch (final AssertionError assertion) {
+                throw assertion;
+            } catch (final Exception lookup) {
+                // the job could not be read back: still say what timed out, and why we cannot say more
+                lookup.addSuppressed(e);
+                throw new AssertionError(waited + " (the job could not be read back: " + lookup + ")",
+                        lookup);
+            }
         }
     }
 
