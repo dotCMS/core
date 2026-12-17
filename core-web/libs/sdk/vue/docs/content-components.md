@@ -1,0 +1,183 @@
+# Vue SDK: Content Components
+
+Components, composables and utilities for rendering and editing individual content: editable text, Block Editor content, and content that shows only in certain editor modes. All components, composables and utilities are imported from `@dotcms/vue`.
+
+## DotCMSEditableText
+
+`DotCMSEditableText` enables inline editing of a single text field in dotCMS. Inside the UVE in edit mode it mounts a TinyMCE editor; everywhere else it renders the field's current value.
+
+| Prop         | Type                          | Required | Default   | Description                                                        |
+| ------------ | ----------------------------- | -------- | --------- | ------------------------------------------------------------------ |
+| `contentlet` | `T extends DotCMSBasicContentlet` | ✅   | -         | The contentlet containing the editable field                       |
+| `fieldName`  | `keyof T`                     | ✅       | -         | Name of the field to edit (must be a valid key of the contentlet)  |
+| `mode`       | `'plain' \| 'minimal' \| 'full'` | ❌    | `'plain'` | TinyMCE toolbar preset. `full` enables the full style bubble menu.  |
+| `format`     | `'text' \| 'html'`            | ❌       | `'text'`  | `text` renders HTML as plain text; `html` interprets HTML markup    |
+
+### Usage
+
+```vue
+<script setup lang="ts">
+import { DotCMSEditableText } from '@dotcms/vue';
+import type { DotCMSBasicContentlet } from '@dotcms/types';
+
+const props = defineProps<{ contentlet: DotCMSBasicContentlet }>();
+</script>
+
+<template>
+    <div class="banner">
+        <img :src="`/dA/${contentlet.inode}`" :alt="contentlet.title" />
+        <h2>
+            <DotCMSEditableText :contentlet="contentlet" field-name="title" />
+        </h2>
+    </div>
+</template>
+```
+
+### Editor Integration
+
+-   Detects UVE edit mode and enables inline TinyMCE editing.
+-   Sends the edited content back to the editor on blur, without opening the full content dialog.
+-   The TinyMCE script is loaded from your dotCMS instance (`dotCMSHost`), so no extra TinyMCE install is required.
+
+## DotCMSBlockEditorRenderer
+
+`DotCMSBlockEditorRenderer` renders [Block Editor](https://dev.dotcms.com/docs/block-editor) content from dotCMS, with support for custom block renderers.
+
+| Prop              | Type                        | Required | Default | Description                                                     |
+| ----------------- | --------------------------- | -------- | ------- | --------------------------------------------------------------- |
+| `blocks`          | `BlockEditorNode`           | ✅       | -       | The Block Editor field value to render                          |
+| `customRenderers` | `CustomRenderer`            | ❌       | -       | Custom Vue components for specific block types / content types  |
+| `className`       | `string`                    | ❌       | -       | CSS class applied to the container                              |
+| `style`           | `CSSProperties`             | ❌       | -       | Inline styles for the container                                 |
+| `isDevMode`       | `boolean`                   | ❌       | `false` | When `true`, shows a visible message for invalid/unknown blocks |
+
+> **`className`/`style` vs native `class`/`style`:** the `className` and `style`
+> props mirror the React SDK so the same code shape works across frameworks. This
+> component renders one of two root elements (an error box or the content
+> container), so Vue's automatic attribute fallthrough does **not** apply — a
+> native `class="prose"` on the tag will not reach the container. Use the
+> `className` and `style` props to style the container:
+>
+> ```vue
+> <DotCMSBlockEditorRenderer
+>     :blocks="contentlet.body"
+>     class-name="prose max-w-none"
+>     :style="{ marginTop: '1rem' }" />
+> ```
+
+### Usage
+
+A custom renderer is a Vue component that receives the block as a `node` prop and the rendered children in its default `<slot />`.
+
+```vue
+<!-- CustomHeading.vue -->
+<script setup lang="ts">
+import type { CustomRendererProps } from '@dotcms/vue';
+
+defineProps<CustomRendererProps>();
+</script>
+
+<template>
+    <h1 class="my-heading"><slot /></h1>
+</template>
+```
+
+```vue
+<!-- DetailPage.vue -->
+<script setup lang="ts">
+import { DotCMSBlockEditorRenderer, type CustomRenderer } from '@dotcms/vue';
+import type { DotCMSBasicContentlet } from '@dotcms/types';
+
+import CustomHeading from './CustomHeading.vue';
+
+const props = defineProps<{ contentlet: DotCMSBasicContentlet }>();
+
+const customRenderers: CustomRenderer = {
+    heading: CustomHeading
+};
+</script>
+
+<template>
+    <DotCMSBlockEditorRenderer
+        :blocks="contentlet.myBlockEditorField"
+        :custom-renderers="customRenderers" />
+</template>
+```
+
+### Recommendations
+
+-   Should not be used together with [`DotCMSEditableText`](#dotcmseditabletext) on the same field.
+-   Be mindful that the CSS cascade can affect the look and feel of your blocks.
+-   Only works with [Block Editor fields](https://dev.dotcms.com/docs/block-editor). For other text fields, use [`DotCMSEditableText`](#dotcmseditabletext).
+
+## DotCMSShow
+
+`DotCMSShow` conditionally renders its slot content based on the current UVE mode — useful for editor-only affordances like Edit or Reorder buttons.
+
+| Prop   | Type       | Required | Default          | Description                                              |
+| ------ | ---------- | -------- | ---------------- | -------------------------------------------------------- |
+| `when` | `UVE_MODE` | ❌       | `UVE_MODE.EDIT`  | The UVE mode in which the slot content should be shown   |
+
+### Usage
+
+```vue
+<script setup lang="ts">
+import { DotCMSShow } from '@dotcms/vue';
+import { UVE_MODE } from '@dotcms/types';
+</script>
+
+<template>
+    <DotCMSShow :when="UVE_MODE.EDIT">
+        <button>Edit</button>
+    </DotCMSShow>
+</template>
+```
+
+📚 Learn more about the `UVE_MODE` enum in the [dotCMS UVE documentation](https://dev.dotcms.com/docs/universal-visual-editor).
+
+## useDotCMSShowWhen
+
+`useDotCMSShowWhen` returns a reactive boolean for whether the current UVE mode matches — useful for mode-based logic outside of the template.
+
+| Param  | Type       | Required | Description                        |
+| ------ | ---------- | -------- | ---------------------------------- |
+| `when` | `UVE_MODE` | ✅       | The UVE mode to check against      |
+
+### Usage
+
+```vue
+<script setup lang="ts">
+import { useDotCMSShowWhen } from '@dotcms/vue';
+import { UVE_MODE } from '@dotcms/types';
+
+const isEditMode = useDotCMSShowWhen(UVE_MODE.EDIT); // Readonly<Ref<boolean>>
+</script>
+
+<template>
+    <button v-if="isEditMode">Edit</button>
+</template>
+```
+
+## toPlain
+
+`toPlain` deep-unwraps a Vue reactive value (refs / reactive proxies) into a plain, structured-clone-safe object. Use it before passing reactive data to UVE editor actions (`editContentlet`, `enableBlockEditorInline`, …) from `@dotcms/uve`, which send their argument to the editor via `postMessage`.
+
+```vue
+<script setup lang="ts">
+import { toPlain } from '@dotcms/vue';
+import { editContentlet } from '@dotcms/uve';
+import type { DotCMSBasicContentlet } from '@dotcms/types';
+
+const props = defineProps<{ contentlet: DotCMSBasicContentlet }>();
+
+const onEdit = () => editContentlet(toPlain(props.contentlet));
+</script>
+```
+
+## Related docs
+
+- [`@dotcms/vue` overview](../README.md)
+- [Configuration](configuration.md)
+- [Page Rendering](page-rendering.md)
+- [Troubleshooting](troubleshooting.md)
+- [Getting Set Up with the dotCMS SDKs](../../docs/getting-set-up.md)
