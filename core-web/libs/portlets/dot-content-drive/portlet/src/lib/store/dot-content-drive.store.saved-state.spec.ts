@@ -153,7 +153,9 @@ describe('DotContentDriveStore - saved state', () => {
                 useValue: {
                     get currentPortlet() {
                         return { id: portlet.id, url: '', parentMenuId: '' };
-                    }
+                    },
+                    // The real mapping, which reads nothing from the service.
+                    getPortletId: DotRouterService.prototype.getPortletId
                 }
             },
             provideHttpClient()
@@ -178,13 +180,25 @@ describe('DotContentDriveStore - saved state', () => {
         spectator.flushEffects();
     };
 
-    /** Browser Back or Forward to an address. */
-    const popstate = (url: string) => {
+    /** A location event, as `Location` reports it. */
+    const locationEvent = (url: string, type?: string) => {
         const subscribe = spectator.inject(Location).subscribe as Mock;
-        const handler = subscribe.mock.lastCall?.[0] as (event: { url: string }) => void;
-        handler({ url });
+        const handler = subscribe.mock.lastCall?.[0] as (event: {
+            url: string;
+            type?: string;
+        }) => void;
+        handler({ url, type });
         spectator.flushEffects();
     };
+
+    /** Browser Back or Forward to an address. */
+    const popstate = (url: string) => locationEvent(url);
+
+    /**
+     * The hash change a same-page link to the Drive fires. The router opens the Drive on it, and
+     * the store hears it after it was created.
+     */
+    const hashchange = (url: string) => locationEvent(url, 'hashchange');
 
     const notices = () => store.savedStateNotices();
     const droppedNotice = (values: unknown[]) =>
@@ -332,6 +346,39 @@ describe('DotContentDriveStore - saved state', () => {
 
             expect(store.currentSite()).toBe(MOCK_SITES[0]);
             expect(store.path()).toBe('/products/');
+        });
+
+        it('should keep the restored state when the link that opened the Drive reports its hash change', () => {
+            saveStates({ [SCREEN]: SAVED });
+            open();
+
+            hashchange('/c/content-drive');
+
+            expect(store.path()).toBe('/products/');
+            expect(store.sort()).toEqual(TITLE_SORT);
+        });
+
+        it('should keep the restored state when that hash change comes before the site loads', () => {
+            saveStates({ [SCREEN]: SAVED });
+            open({ site: null });
+
+            hashchange('/c/content-drive');
+            siteDetails.set(MOCK_SITES[0]);
+            spectator.flushEffects();
+
+            expect(store.path()).toBe('/products/');
+            expect(store.sort()).toEqual(TITLE_SORT);
+        });
+
+        it('should keep the saved state when Back or a link leaves the Drive for another portlet', () => {
+            open({ params: { path: '/blog/', sort: 'title:asc' } });
+
+            popstate('/content-types-angular');
+
+            expect(store.path()).toBe('/blog/');
+            expect(savedStates()).toEqual({
+                [SCREEN]: { ...DEFAULT_SAVED, path: '/blog/', sort: TITLE_SORT }
+            });
         });
 
         it('should not read the saved state on Back or Forward (FR-006)', () => {

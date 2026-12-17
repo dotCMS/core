@@ -1561,6 +1561,18 @@ describe('DotContentDriveStore - onInit', () => {
     });
 });
 
+/**
+ * The router as the Drive sees it on its own portlet, with the real address-to-portlet mapping,
+ * so Back and Forward within the Drive read as the Drive's (#38092).
+ */
+const contentDrivePortletRouter = {
+    provide: DotRouterService,
+    useValue: {
+        currentPortlet: { id: 'content-drive', url: '', parentMenuId: '' },
+        getPortletId: DotRouterService.prototype.getPortletId
+    }
+};
+
 /** Everything the store needs, around the route snapshot and site each block sets. */
 const storeOpeningProviders = (
     routeSnapshot: { queryParams: Record<string, string> },
@@ -1624,6 +1636,7 @@ describe('DotContentDriveStore - content types in the address that do not exist'
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            contentDrivePortletRouter,
             ...storeOpeningProviders(routeSnapshot, siteDetails),
             mockProvider(DotContentTypeService, { getContentTypeWithPermissions }),
             mockProvider(DotContentDriveService, { search }),
@@ -2429,6 +2442,7 @@ describe('DotContentDriveStore - Browser Back/Forward (popstate) re-hydration', 
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            contentDrivePortletRouter,
             // The store checks the content types an address names (#38089, FR-008c).
             mockProvider(DotContentTypeService, {
                 getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
@@ -4194,7 +4208,8 @@ describe('DotContentDriveStore - view type', () => {
                 useValue: {
                     get currentPortlet() {
                         return { id: portlet.id, url: '', parentMenuId: '' };
-                    }
+                    },
+                    getPortletId: DotRouterService.prototype.getPortletId
                 }
             }
         ]

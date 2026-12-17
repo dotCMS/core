@@ -1350,7 +1350,8 @@ export const DotContentDriveStore = signalStore(
                 // effect: that one re-runs when the site changes, and switching site must not undo
                 // a view the user picked since.
                 const openingParams = route.snapshot.queryParams;
-                const screen = viewTypeScreen(dotRouterService.currentPortlet?.id);
+                const portletId = dotRouterService.currentPortlet?.id;
+                const screen = viewTypeScreen(portletId);
                 patchState(store, {
                     viewTypeScreen: screen,
                     viewType: resolveViewType({
@@ -1467,6 +1468,22 @@ export const DotContentDriveStore = signalStore(
                  * turns into a fresh load.
                  */
                 locationSub = location.subscribe((event) => {
+                    // Back and Forward always fire `popstate`. A `hashchange` either follows one,
+                    // or comes from a same-page link to the Drive that the router already opened
+                    // it on; read, it would undo the saved state the Drive restored (#38092).
+                    if (event.type === 'hashchange') {
+                        return;
+                    }
+
+                    // Another portlet's address means the Drive is being left: the router
+                    // destroys it next, and following that address would save an empty view over
+                    // the user's (#38092, FR-010). Only the path is mapped, so the query is never
+                    // decoded here.
+                    const eventPath = event.url?.split('?')[0] ?? '';
+                    if (dotRouterService.getPortletId(eventPath) !== portletId) {
+                        return;
+                    }
+
                     // `viewType` is not read here: the view is a preference, so Back and Forward
                     // keep the one showing rather than the one the entry was saved with (#37930).
                     const params = new URLSearchParams(event.url?.split('?')[1] ?? '');
