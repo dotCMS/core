@@ -4,6 +4,8 @@ import com.dotcms.observability.metrics.Metric;
 import com.dotcms.observability.metrics.MetricPeriod;
 import com.dotcms.observability.metrics.MetricState;
 import com.dotcms.observability.metrics.MetricUnit;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 
@@ -35,7 +37,8 @@ public record MetricView(
         @Schema(description = "Real interval in seconds for LAST_INTERVAL figures, normally 60 to 65",
                 nullable = true, example = "62") Integer intervalSeconds,
         @Schema(description = "When the health check behind an AS_OF_CHECK figure last ran",
-                nullable = true) Instant asOf) {
+                nullable = true)
+        @JsonSerialize(using = ToStringSerializer.class) Instant asOf) {
 
     /**
      * Builds the view of one figure.

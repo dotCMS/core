@@ -1,6 +1,8 @@
 package com.dotcms.rest.api.v1.observability;
 
 import com.dotcms.observability.metrics.MetricsCollection;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.List;
@@ -18,7 +20,8 @@ import java.util.List;
 @Schema(description = "The node's key figures")
 public record MetricsView(
         @Schema(description = "The node that built this answer") NodeView node,
-        @Schema(description = "When the answer was built, server time") Instant generatedAt,
+        @Schema(description = "When the answer was built, server time")
+        @JsonSerialize(using = ToStringSerializer.class) Instant generatedAt,
         @Schema(description = "Whether metrics collection is switched on; when SWITCHED_OFF only the figures "
                 + "from health checks are listed") MetricsCollection collection,
         @Schema(description = "Whether the installation's configuration is managed, so the administrator "
