@@ -15,6 +15,8 @@ import static org.mockito.Mockito.when;
 
 import com.dotcms.datagen.EnvironmentDataGen;
 import com.dotcms.datagen.FolderDataGen;
+import com.dotcms.datagen.LayoutDataGen;
+import com.dotcms.datagen.RoleDataGen;
 import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
 import com.dotcms.publisher.bundle.bean.Bundle;
@@ -28,8 +30,10 @@ import com.dotcms.rest.WebResource;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.Layout;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Permissionable;
+import com.dotmarketing.business.Role;
 import com.dotmarketing.portlets.folders.model.Folder;
 import com.dotmarketing.util.json.JSONObject;
 import com.dotmarketing.exception.DotDataException;
@@ -556,6 +560,61 @@ public class AjaxDirectorServletIntegrationTest {
                     .anyMatch(env -> environment.getId().equals(env.getId())));
         } finally {
             APILocator.getBundleAPI().deleteBundle(bundle.getId());
+            APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
+        }
+    }
+
+    /**
+     * Given: a bundle owned by one back-end user, and a second back-end user who holds the
+     * publishing tool and may use an environment
+     * When: the second user sends the pushBundle command for that bundle
+     * Then: the bundle targets the environment
+     */
+    @Test
+    public void test_pushBundle_nonOwnerWithPublishingTool_linksEnvironment() throws Exception {
+        final User owner = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Layout layout = new LayoutDataGen().portletIds("publishing-queue").nextPersisted();
+        final Role role = new RoleDataGen().layout(layout).nextPersisted();
+        final User publisher = new UserDataGen().roles(TestUserUtils.getBackendRole(), role)
+                .nextPersisted();
+        final Bundle bundle = new Bundle("send-tool-" + System.nanoTime(), null, null,
+                owner.getUserId());
+        APILocator.getBundleAPI().saveBundle(bundle);
+        final Environment environment = environmentUsableBy(publisher);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+        try {
+            runAction(publisher, "pushBundle", publishBody(bundle.getId(), environment.getId()),
+                    response);
+
+            verify(response, never()).sendError(anyInt());
+            verify(response, never()).sendError(anyInt(), any());
+            assertTrue("The bundle should target the environment", APILocator.getEnvironmentAPI()
+                    .findEnvironmentsByBundleId(bundle.getId()).stream()
+                    .anyMatch(env -> environment.getId().equals(env.getId())));
+        } finally {
+            APILocator.getBundleAPI().deleteBundle(bundle.getId());
+            APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
+        }
+    }
+
+    /**
+     * Given: a back-end user who may use an environment
+     * When: the user sends the pushBundle command for a bundle id that does not exist
+     * Then: 403
+     */
+    @Test
+    public void test_pushBundle_missingBundle_returns403() throws Exception {
+        final User user = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Environment environment = environmentUsableBy(user);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+        try {
+            runAction(user, "pushBundle",
+                    publishBody(UUID.randomUUID().toString(), environment.getId()), response);
+
+            verify(response).sendError(HttpServletResponse.SC_FORBIDDEN);
+        } finally {
             APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
         }
     }

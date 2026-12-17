@@ -47,6 +47,7 @@ import javax.servlet.http.HttpServletResponse;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.Assert.*;
 
@@ -820,6 +821,37 @@ public class BundleManagementResourceIntegrationTest {
     @Test
     public void test_addAssets_pluginWithoutPluginsTool_reportsErrorAndAddsNothing() throws Exception {
         assertAssetRefused(newBackendUser(), "sample-plugin-" + System.currentTimeMillis() + ".jar");
+    }
+
+    /**
+     * Given: a back-end user holding the Plugins tool
+     * When: the user adds a plugin jar to a new bundle
+     * Then: the jar is added with no error
+     */
+    @Test
+    public void test_addAssets_pluginWithPluginsTool_isAdded() throws Exception {
+        assertAssetAdded(newBackendUserWithTool(PortletID.DYNAMIC_PLUGINS.toString()),
+                "sample-plugin-" + System.currentTimeMillis() + ".jar");
+    }
+
+    /**
+     * Given: a back-end user holding the Categories tool
+     * When: the user adds the categories to a new bundle
+     * Then: they are added with no error
+     */
+    @Test
+    public void test_addAssets_categoriesWithCategoriesTool_isAdded() throws Exception {
+        assertAssetAdded(newBackendUserWithTool(PortletID.CATEGORIES.toString()), "CAT");
+    }
+
+    /**
+     * Given: a back-end user who is not a CMS Administrator
+     * When: the user asks to add an identifier that matches no known asset to a new bundle
+     * Then: the asset is reported as an error and nothing is added to the bundle
+     */
+    @Test
+    public void test_addAssets_unresolvedIdentifierAsNonAdmin_reportsErrorAndAddsNothing() throws Exception {
+        assertAssetRefused(newBackendUser(), UUID.randomUUID().toString());
     }
 
     /**

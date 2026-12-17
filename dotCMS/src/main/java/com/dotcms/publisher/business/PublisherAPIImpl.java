@@ -386,7 +386,8 @@ public class PublisherAPIImpl extends PublisherAPI{
      * Tells whether the user may add an asset of the given type to a bundle, for the types whose
      * own permissions are not checked while the type is resolved. Users, plugins, categories,
      * languages and workflow schemes need the tool that manages them (a CMS Administrator holds
-     * every tool); a rule and a folder need the Publish permission on them. Every other type was
+     * every tool); a rule and a folder need the Publish permission on them; an identifier whose
+     * type could not be resolved is accepted from a CMS Administrator only. Every other type was
      * already checked while its type was resolved, or carries no permission of its own.
      *
      * @param type       the asset type resolved for the identifier
@@ -396,6 +397,9 @@ public class PublisherAPIImpl extends PublisherAPI{
      */
     private boolean canAddToBundle(final String type, final String identifier, final User user) {
         try {
+            if (!UtilMethods.isSet(type)) {
+                return APILocator.getUserAPI().isCMSAdmin(user);
+            }
             final String portletId = managingPortlet(type);
             if (portletId != null) {
                 return APILocator.getUserAPI().isCMSAdmin(user)
