@@ -60,6 +60,12 @@ public class PersonaAPITest {
   /** Filter that matches the key tag of every persona built by {@link PersonaDataGen}. */
   private static final String KEY_TAG_FILTER = "keyTag";
 
+  /**
+   * Creates the site and the four personas the tests count, after clearing leftovers from other
+   * tests, and checks that the API sees them on top of the baseline taken beforehand.
+   *
+   * @throws Exception if the data cannot be created or the totals do not match
+   */
   @BeforeClass
   public static void initData() throws Exception {
       IntegrationTestInitService.getInstance().init();
