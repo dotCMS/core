@@ -30,6 +30,7 @@ import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
@@ -271,8 +272,38 @@ public class ContentDriveFieldFilterTest extends IntegrationTestBase {
         angularWithTags = relate(angularWithTags, relationship, childNews);
         reactWithVue = relate(reactWithVue, relationship, childPress);
 
+        awaitSeededContentIndexed();
+
         Logger.info(ContentDriveFieldFilterTest.class,
                 "Field-filter test data ready under " + testAssetPath);
+    }
+
+    /**
+     * Waits, for a bounded time, until the index can find the current working version of every
+     * seeded contentlet. The filter queries read the index, and the re-check-in that adds the
+     * relationships gives the two parents new inodes, so a query that runs before the reindex has
+     * caught up returns only a subset of the items.
+     *
+     * @throws AssertionError with the expected and last seen counts if the index does not catch up
+     */
+    private static void awaitSeededContentIndexed() throws Exception {
+        final List<Contentlet> seeded =
+                List.of(angularWithTags, reactWithVue, angularNoTags, childNews, childPress);
+        final String query = "+inode:(" + seeded.stream().map(Contentlet::getInode)
+                .collect(Collectors.joining(" ")) + ")";
+        final long deadline = System.currentTimeMillis() + 60_000;
+        long seen = -1;
+        while (System.currentTimeMillis() < deadline) {
+            CacheLocator.getESQueryCache().clearCache();
+            CacheLocator.getOSQueryCache().clearCache();
+            seen = APILocator.getContentletAPI().indexCount(query, systemUser, false);
+            if (seen == seeded.size()) {
+                return;
+            }
+            Thread.sleep(250);
+        }
+        fail("Seeded content was not fully indexed within 60 seconds: expected "
+                + seeded.size() + " contentlets for " + query + " but the index counted " + seen);
     }
 
     /**
