@@ -193,7 +193,7 @@ public class InfrastructureManagementFilter implements Filter {
             requestURI.startsWith("/dotmgt/health")) {
             // Health endpoints → HealthProbeServlet
             servletPath = requestURI; // Direct mapping
-        } else if (requestURI.startsWith("/dotmgt/metrics")) {
+        } else if (requestURI.startsWith(InfrastructureConstants.METRICS_PATH)) {
             // Metrics endpoints → ManagementMetricsServlet  
             servletPath = requestURI; // Direct mapping
         } else {
