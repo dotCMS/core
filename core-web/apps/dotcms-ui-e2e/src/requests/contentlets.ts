@@ -189,22 +189,32 @@ export async function relateContent(
  * (`EditContentletAction` sets `CONTENT_EDITABLE` only for the lock owner), so a test that edits
  * in it locks the content first rather than clicking "Make Editable".
  *
+ * The endpoint looks the contentlet up in one language, read from the database (not the index).
+ * With no `language` it takes the request's language (a `language_id` parameter, the session's
+ * language, else the instance default), and a contentlet with no version in that language answers
+ * 404 "The contentlet ... and language ... does not exist" however long the caller waits. Pass
+ * the contentlet's own language so the answer does not depend on the request's.
+ *
  * @param request - Playwright APIRequestContext
  * @param inodeOrIdentifier - The contentlet to lock
+ * @param languageId - The language of the contentlet to lock; omit to use the request's language
  */
 export async function lockContentlet(
     request: APIRequestContext,
-    inodeOrIdentifier: string
+    inodeOrIdentifier: string,
+    languageId?: number
 ): Promise<void> {
-    const response = await request.put(`/api/v1/content/_lock/${inodeOrIdentifier}`, {
+    const query = languageId === undefined ? '' : `?language=${languageId}`;
+    const response = await request.put(`/api/v1/content/_lock/${inodeOrIdentifier}${query}`, {
         headers: {
             Authorization: generateBase64Credentials(admin1.username, admin1.password)
         }
     });
 
-    expect(response.status(), `failed to lock ${inodeOrIdentifier}: ${await response.text()}`).toBe(
-        200
-    );
+    expect(
+        response.status(),
+        `failed to lock ${inodeOrIdentifier} (language ${languageId ?? 'of the request'}): ${await response.text()}`
+    ).toBe(200);
 }
 
 /**
