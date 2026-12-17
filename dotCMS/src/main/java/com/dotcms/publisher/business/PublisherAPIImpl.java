@@ -14,6 +14,7 @@ import com.dotcms.system.event.local.business.LocalSystemEventsAPI;
 import com.dotcms.system.event.local.type.publish.AddedToQueueEvent;
 import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.FactoryLocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.cms.factories.PublicCompanyFactory;
 import com.dotmarketing.common.db.DotConnect;
@@ -476,7 +477,7 @@ public class PublisherAPIImpl extends PublisherAPI{
                 }
                 // an experiment's rule is published like the experiment: with Publish on its page
                 final Optional<Experiment> experiment = UtilMethods.isSet(rule.getParent())
-                        ? APILocator.getExperimentsAPI().find(rule.getParent(), APILocator.systemUser())
+                        ? FactoryLocator.getExperimentsFactory().find(rule.getParent())
                         : Optional.empty();
                 if (experiment.isPresent()) {
                     final Contentlet page = APILocator.getContentletAPI()
