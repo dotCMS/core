@@ -8466,6 +8466,162 @@ public class TemplateAPITest extends IntegrationTestBase {
 
     /**
      * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: the receiver holds a clean version 1 with instances 1 and 2 of one Container and instance 1 of
+     * another, and gets a version 2 that adds a new instance of the first Container above the others, from
+     * an environment whose copy got one extra history entry per Container from a receive before the fix. The
+     * new instance's history ({@code [1, 1]}) then matches the stored instance 1 exactly
+     * Should: move each instance's content to its new UUID (1 to 2, 2 to 3), leave the new instance empty,
+     * and keep the other Container's content where it is
+     */
+    @Test
+    public void incomingLayoutInflatedWithInstanceAddedAbove_movesEachContentToItsInstance()
+            throws DotDataException, DotSecurityException {
+        assertInflatedLayoutWithInstanceAddedAboveMovesContent(1);
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: as {@link #incomingLayoutInflatedWithInstanceAddedAbove_movesEachContentToItsInstance()}, but the
+     * incoming copy went through two receives before the fix (two extra entries per Container), so the new
+     * instance's history no longer matches any stored instance exactly
+     * Should: move each instance's content to its new UUID, and keep the other Container's content
+     */
+    @Test
+    public void incomingLayoutInflatedTwiceWithInstanceAddedAbove_movesEachContentToItsInstance()
+            throws DotDataException, DotSecurityException {
+        assertInflatedLayoutWithInstanceAddedAboveMovesContent(2);
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: the receiver holds a clean version 1 with a single instance of a Container ({@code [1]}), and gets a
+     * version 2 that adds a new instance above it, from an environment whose copy got one extra history entry
+     * per Container from a receive before the fix. The new instance ({@code [1, 1]}) matches the stored one
+     * exactly, and the moved instance ({@code [1, 2, 2]}) matches it once the extra entry is left out: one pair
+     * each way
+     * Should: move the content to the moved instance (2) and leave the new instance empty
+     */
+    @Test
+    public void incomingLayoutInflatedWithOnlyInstanceMovedDown_movesContentToItsInstance()
+            throws DotDataException, DotSecurityException {
+        final Container container = new ContainerDataGen().nextPersisted();
+        final Host site = new SiteDataGen().nextPersisted();
+        final Template receiver = newDrawnTemplate(singleContainerLayout(container));
+        final HTMLPageAsset page = new HTMLPageDataGen(site, receiver).nextPersisted();
+        final Contentlet content = addContent(page, container, "1");
+
+        receive(receiver, site, twoRowLayout(container, list("1", "1"), list("1", "2", "2"), 2));
+
+        assertEquals(Map.of(content.getIdentifier(), "2"), contentByUUID(page));
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: the receiver holds a clean version 1 with instances 1 and 2 of a Container, and gets a version 2
+     * that adds two new instances above them, from an environment whose copy got one extra history entry per
+     * Container from a receive before the fix. The two new instances ({@code [1, 1]}, {@code [2, 2]}) match
+     * the stored ones exactly, as many pairs as the moved instances make once the extra entry is left out
+     * Should: move each instance's content to its new UUID (1 to 3, 2 to 4) and leave the new instances empty
+     */
+    @Test
+    public void incomingLayoutInflatedWithTwoInstancesAddedAbove_movesEachContentToItsInstance()
+            throws DotDataException, DotSecurityException {
+        final Container container = new ContainerDataGen().nextPersisted();
+        final Host site = new SiteDataGen().nextPersisted();
+        final Template receiver = newDrawnTemplate(twoRowLayout(container, list("1"), list("2"), 1));
+        final HTMLPageAsset page = new HTMLPageDataGen(site, receiver).nextPersisted();
+        final Contentlet content1 = addContent(page, container, "1");
+        final Contentlet content2 = addContent(page, container, "2");
+
+        receive(receiver, site, new TemplateLayoutDataGen()
+                .addRow().addColumn(100).withContainer(container.getIdentifier(), "1", list("1", "1"))
+                .addRow().addColumn(100).withContainer(container.getIdentifier(), "2", list("2", "2"))
+                .addRow().addColumn(100).withContainer(container.getIdentifier(), "3", list("1", "3", "3"))
+                .addRow().addColumn(100).withContainer(container.getIdentifier(), "4", list("2", "4", "4"))
+                .version(2)
+                .next());
+
+        assertEquals(Map.of(content1.getIdentifier(), "3", content2.getIdentifier(), "4"), contentByUUID(page));
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: the receiver holds a clean version 1 with instances 1 and 2 of a Container, and gets a version 2
+     * that removes instance 1 (instance 2 moves up to 1, {@code [2, 1, 1]}) and adds a new instance below it
+     * ({@code [2, 2]}), from an environment whose copy got one extra history entry per Container from a receive
+     * before the fix. The new instance matches the stored instance 2 exactly, as many pairs as the moved
+     * instance makes once the extra entry is left out
+     * Should: delete the removed instance's content and move instance 2's content to 1
+     */
+    @Test
+    public void incomingLayoutInflatedWithInstanceRemovedAndAdded_contentStillDeleted()
+            throws DotDataException, DotSecurityException {
+        final Container container = new ContainerDataGen().nextPersisted();
+        final Host site = new SiteDataGen().nextPersisted();
+        final Template receiver = newDrawnTemplate(twoRowLayout(container, list("1"), list("2"), 1));
+        final HTMLPageAsset page = new HTMLPageDataGen(site, receiver).nextPersisted();
+        addContent(page, container, "1");
+        final Contentlet keptContent = addContent(page, container, "2");
+
+        receive(receiver, site, twoRowLayout(container, list("2", "1", "1"), list("2", "2"), 2));
+
+        assertEquals(Map.of(keptContent.getIdentifier(), "1"), contentByUUID(page));
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: the receiver holds a clean version 3 whose two instances never moved ({@code [1, 1, 1]} and
+     * {@code [2, 2, 2]}), and gets a clean version 4 that leaves them where they are. Both histories end in
+     * repeats, as inflated ones do, but their lengths only line up as exact matches
+     * Should: keep the page's content where it is
+     */
+    @Test
+    public void unchangedInstancesAcrossManySaves_keepPageContent() throws DotDataException, DotSecurityException {
+        final Container container = new ContainerDataGen().nextPersisted();
+        final Host site = new SiteDataGen().nextPersisted();
+        final Template receiver = newDrawnTemplate(
+                twoRowLayout(container, list("1", "1", "1"), list("2", "2", "2"), 3));
+        final HTMLPageAsset page = new HTMLPageDataGen(site, receiver).nextPersisted();
+        final Contentlet content1 = addContent(page, container, "1");
+        final Contentlet content2 = addContent(page, container, "2");
+
+        receive(receiver, site, twoRowLayout(container, list("1", "1", "1", "1"), list("2", "2", "2", "2"), 4));
+
+        assertEquals(Map.of(content1.getIdentifier(), "1", content2.getIdentifier(), "2"), contentByUUID(page));
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
+     * When: the receiver holds a clean version 1 with one instance each of two different Containers, and gets
+     * an unchanged version 2 from an environment whose copy got one extra history entry per Container from a
+     * receive before the fix
+     * Should: keep the page's content where it is
+     */
+    @Test
+    public void incomingLayoutInflatedWithDistinctContainers_keepsPageContent()
+            throws DotDataException, DotSecurityException {
+        final Container container1 = new ContainerDataGen().nextPersisted();
+        final Container container2 = new ContainerDataGen().nextPersisted();
+        final Host site = new SiteDataGen().nextPersisted();
+        final Template receiver = newDrawnTemplate(new TemplateLayoutDataGen()
+                .addRow().addColumn(100).withContainer(container1.getIdentifier(), "1", list("1"))
+                .addRow().addColumn(100).withContainer(container2.getIdentifier(), "1", list("1"))
+                .next());
+        final HTMLPageAsset page = new HTMLPageDataGen(site, receiver).nextPersisted();
+        final Contentlet content1 = addContent(page, container1, "1");
+        final Contentlet content2 = addContent(page, container2, "1");
+
+        receive(receiver, site, new TemplateLayoutDataGen()
+                .addRow().addColumn(100).withContainer(container1.getIdentifier(), "1", list("1", "1", "1"))
+                .addRow().addColumn(100).withContainer(container2.getIdentifier(), "1", list("1", "1", "1"))
+                .version(2)
+                .next());
+
+        assertEquals(Map.of(content1.getIdentifier(), "1", content2.getIdentifier(), "1"), contentByUUID(page));
+    }
+
+    /**
+     * Method to test: {@link TemplateAPI#saveAndUpdateLayout(TemplateSaveParameters, User, boolean)}
      * When: a layout is saved from the editor (no history), adding a row with a new Container instance
      * Should: raise the version by one, add one history entry to the existing instance, and start the
      * new instance's history with its UUID
@@ -8503,6 +8659,51 @@ public class TemplateAPITest extends IntegrationTestBase {
         receive(receiver, site, rowAddedOnTop);
 
         assertEquals(Map.of(content1.getIdentifier(), "2", content2.getIdentifier(), "3"), contentByUUID(page));
+    }
+
+    /**
+     * Receives, on a Template holding a clean version 1 with instances 1 and 2 of one Container and instance 1
+     * of another, a version 2 that adds a new instance of the first Container on top, with the given number
+     * of extra entries at the end of every history, as receives before the fix left them.
+     */
+    private void assertInflatedLayoutWithInstanceAddedAboveMovesContent(final int extraEntries)
+            throws DotDataException, DotSecurityException {
+        final Container repeated = new ContainerDataGen().nextPersisted();
+        final Container other = new ContainerDataGen().nextPersisted();
+        final Host site = new SiteDataGen().nextPersisted();
+        final Template receiver = newDrawnTemplate(new TemplateLayoutDataGen()
+                .addRow().addColumn(100).withContainer(repeated.getIdentifier(), "1", list("1"))
+                .addRow().addColumn(100).withContainer(repeated.getIdentifier(), "2", list("2"))
+                .addRow().addColumn(100).withContainer(other.getIdentifier(), "1", list("1"))
+                .next());
+        final HTMLPageAsset page = new HTMLPageDataGen(site, receiver).nextPersisted();
+        final Contentlet content1 = addContent(page, repeated, "1");
+        final Contentlet content2 = addContent(page, repeated, "2");
+        final Contentlet otherContent = addContent(page, other, "1");
+
+        receive(receiver, site, new TemplateLayoutDataGen()
+                .addRow().addColumn(100)
+                .withContainer(repeated.getIdentifier(), "1", withExtraEntries(list("1"), extraEntries))
+                .addRow().addColumn(100)
+                .withContainer(repeated.getIdentifier(), "2", withExtraEntries(list("1", "2"), extraEntries))
+                .addRow().addColumn(100)
+                .withContainer(repeated.getIdentifier(), "3", withExtraEntries(list("2", "3"), extraEntries))
+                .addRow().addColumn(100)
+                .withContainer(other.getIdentifier(), "1", withExtraEntries(list("1", "1"), extraEntries))
+                .version(2)
+                .next());
+
+        assertEquals(Map.of(content1.getIdentifier(), "2", content2.getIdentifier(), "3",
+                otherContent.getIdentifier(), "1"), contentByUUID(page));
+    }
+
+    /** The history with the given number of extra copies of its last UUID, as a receive before the fix added. */
+    private static List<String> withExtraEntries(final List<String> history, final int extraEntries) {
+        final List<String> inflated = new ArrayList<>(history);
+        for (int extra = 0; extra < extraEntries; extra++) {
+            inflated.add(history.get(history.size() - 1));
+        }
+        return inflated;
     }
 
     /** Version 3 of {@link #twoRowLayout} with the first row removed: instance 2 becomes instance 1. */
