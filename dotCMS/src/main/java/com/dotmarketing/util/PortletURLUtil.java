@@ -90,7 +90,7 @@ public class PortletURLUtil {
 			portletURL.setSecure(req.isSecure());
 
 			if (_params != null) {
-				Logger.debug(Config.class, "Setting params=" + _params);
+				Logger.debug(Config.class, () -> "Setting params=" + _params);
 				portletURL.setParameters(_params);
 			}
 
@@ -131,7 +131,7 @@ public class PortletURLUtil {
 			portletURL.setSecure(req.isSecure());
 
 			if (_params != null) {
-				Logger.debug(PortletURLUtil.class, "Setting params=" + _params);
+				Logger.debug(PortletURLUtil.class, () -> "Setting params=" + _params);
 				portletURL.setParameters(_params);
 			}
 		} catch (Exception e) {

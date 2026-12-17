@@ -1,26 +1,19 @@
 package com.dotmarketing.servlets.ajax;
 
 import static junit.framework.TestCase.assertTrue;
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertFalse;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.verify;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.dotcms.api.web.HttpServletRequestThreadLocal;
-import com.dotcms.auth.LoginLockout;
+import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
-import com.dotcms.filters.interceptor.Result;
-import com.dotcms.filters.interceptor.dotcms.DefaultBackEndLoginRequiredWebInterceptor;
-import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
-import com.dotcms.mock.request.MockParameterRequest;
 import com.dotcms.publisher.bundle.bean.Bundle;
 import com.dotcms.publisher.business.DotPublisherException;
 import com.dotcms.publisher.business.PublishQueueElement;
@@ -33,146 +26,44 @@ import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
-import com.dotmarketing.util.CompanyUtils;
-import com.dotmarketing.util.Config;
 import com.dotmarketing.util.DateUtil;
-import com.liferay.portal.auth.PrincipalThreadLocal;
-import com.liferay.portal.model.Company;
-import com.liferay.portal.model.User;
-import com.liferay.portal.util.WebKeys;
+import com.dotmarketing.util.ConfigUtils;
 import com.google.common.collect.ImmutableMap;
+import com.liferay.portal.model.User;
 import com.rainerhahnekamp.sneakythrow.Sneaky;
 import com.tngtech.java.junit.dataprovider.DataProvider;
 import com.tngtech.java.junit.dataprovider.DataProviderRunner;
 import com.tngtech.java.junit.dataprovider.UseDataProvider;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.Reader;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import javax.servlet.ServletException;
+import javax.servlet.ServletOutputStream;
+import javax.servlet.WriteListener;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
-import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
 @RunWith(DataProviderRunner.class)
 public class AjaxDirectorServletIntegrationTest {
-
-    private static final List<User> urlLoginUsers = new ArrayList<>();
-
-    /** Removes only the disposable URL-login accounts and their lockout state. */
-    @AfterClass
-    public static void cleanUpUrlLoginUsers() throws Exception {
-        for (final User user : urlLoginUsers) {
-            try {
-                LoginLockout.getInstance().clear(user.getUserId());
-            } finally {
-                UserDataGen.remove(user);
-            }
-        }
-        urlLoginUsers.clear();
-    }
-
-    /** Exercises real password verification and Ajax dispatch, not a mocked WebResource. */
-    @Test
-    public void legacyUrlLoginWorksOnlyWithBothCompatibilitySettings() throws Exception {
-        final String previousMode = Config.getStringProperty("ALLOW_BASIC_AUTH", null);
-        final String previousUrlCredentials = Config.getStringProperty("ALLOW_USERNAME_PASSWORD_AS_URL_PARAMS", null);
-        final String previousForceSsl = Config.getStringProperty("FORCE_SSL_ON_RESP_API", null);
-        final String previousPrincipal = PrincipalThreadLocal.getName();
-        final HttpServletRequest previousRequest = HttpServletRequestThreadLocal.INSTANCE.getRequest();
-        final String password = "Ajax-" + UUID.randomUUID() + "A1!";
-        final User user = new UserDataGen()
-                .roles(APILocator.getRoleAPI().loadCMSAdminRole(),
-                        APILocator.getRoleAPI().loadBackEndUserRole()).nextPersisted();
-        urlLoginUsers.add(user);
-        APILocator.getUserAPI().updatePassword(user, password, APILocator.systemUser(), false);
-        assertTrue("Fixture must be a real back-end user", user.isBackendUser());
-        assertTrue("Fixture password must be stored through the password API",
-                APILocator.getLoginServiceAPI().passwordMatch(password,
-                        APILocator.getUserAPI().loadUserById(user.getUserId())));
-        final String username = Company.AUTH_TYPE_EA.equals(CompanyUtils.getDefaultCompany().getAuthType())
-                ? user.getEmailAddress() : user.getUserId();
-        try {
-            Config.setProperty("FORCE_SSL_ON_RESP_API", false);
-            for (final String[] keys : new String[][]{{"u", "p"}, {"user", "passwd"}, {"user", "password"}}) {
-                for (final String transport : new String[]{"path", "query"}) {
-                    // user/password query fields were not a legacy Ajax login spelling.
-                    if ("query".equals(transport) && "password".equals(keys[1])) {
-                        continue;
-                    }
-                    Config.setProperty("ALLOW_BASIC_AUTH", "ALL");
-                    Config.setProperty("ALLOW_USERNAME_PASSWORD_AS_URL_PARAMS", true);
-                    assertUrlLogin(user, username, password, keys, transport, true);
-                    assertUrlLogin(user, username, "wrong-" + password, keys, transport, false);
-                    Config.setProperty("ALLOW_USERNAME_PASSWORD_AS_URL_PARAMS", false);
-                    assertUrlLogin(user, username, password, keys, transport, false);
-                    Config.setProperty("ALLOW_USERNAME_PASSWORD_AS_URL_PARAMS", true);
-                    for (final String mode : new String[]{"NONE", "JWT_TOKEN"}) {
-                        Config.setProperty("ALLOW_BASIC_AUTH", mode);
-                        assertUrlLogin(user, username, password, keys, transport, false);
-                    }
-                }
-            }
-        } finally {
-            Config.setProperty("ALLOW_BASIC_AUTH", previousMode);
-            Config.setProperty("ALLOW_USERNAME_PASSWORD_AS_URL_PARAMS", previousUrlCredentials);
-            Config.setProperty("FORCE_SSL_ON_RESP_API", previousForceSsl);
-            PrincipalThreadLocal.setName(previousPrincipal);
-            HttpServletRequestThreadLocal.INSTANCE.setRequest(previousRequest);
-        }
-    }
-
-    /** Runs a fresh, cookie-free request through the unchanged path filter and real Ajax servlet. */
-    private void assertUrlLogin(final User user, final String username, final String password,
-            final String[] keys, final String transport, final boolean allowed) throws Exception {
-        final String endpoint = "/DotAjaxDirector/com.dotcms.publisher.ajax.RemotePublishAjaxAction/cmd/action";
-        final String path = endpoint + ("path".equals(transport)
-                ? "/" + keys[0] + "/" + username + "/" + keys[1] + "/" + password : "");
-        final Map<String, String> query = "query".equals(transport)
-                ? Map.of(keys[0], username, keys[1], password) : Map.of();
-        final HttpServletRequest request = spy(new MockParameterRequest(
-                new MockHttpRequestIntegrationTest("localhost", path).request(), query).request());
-        when(request.getReader()).thenReturn(new BufferedReader(new StringReader("")));
-        when(request.getMethod()).thenReturn("GET");
-        when(request.getServletPath()).thenReturn("/DotAjaxDirector");
-        when(request.getPathInfo()).thenReturn(path.substring("/DotAjaxDirector".length()));
-        final HttpServletResponse response = mock(HttpServletResponse.class);
-        HttpServletRequestThreadLocal.INSTANCE.setRequest(request);
-        final DefaultBackEndLoginRequiredWebInterceptor interceptor =
-                new DefaultBackEndLoginRequiredWebInterceptor();
-        interceptor.init();
-        try {
-            assertEquals(Result.NEXT, interceptor.intercept(request, response));
-            new AjaxDirectorServlet(new WebResource()).service(request, response);
-            if (allowed) {
-                assertEquals(user.getUserId(), request.getAttribute(WebKeys.USER_ID));
-                verify(response, never()).sendError(anyInt());
-                verify(response, never()).sendError(anyInt(), anyString());
-            } else {
-                verify(response).sendError(HttpServletResponse.SC_UNAUTHORIZED);
-                assertNull(request.getAttribute(WebKeys.USER));
-            }
-        } finally {
-            final HttpSession session = request.getSession(false);
-            if (session != null) {
-                session.invalidate();
-            }
-        }
-    }
 
     @BeforeClass
     public static void prepare() throws Exception {
@@ -363,5 +254,194 @@ public class AjaxDirectorServletIntegrationTest {
         } finally {
             testCase.getDisposer().dispose();
         }
+    }
+
+    /**
+     * Given: a bundle owned by one back-end user
+     * When: a different back-end user, who is not a CMS Administrator, adds an asset to it through
+     * the add-to-bundle action, selecting the bundle by id
+     * Then: 403, and nothing is added to the bundle
+     */
+    @Test
+    public void test_addToBundle_nonOwnerBundleId_returns403AndAddsNothing() throws Exception {
+        final User owner = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final User otherUser = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Bundle bundle = new Bundle("add-to-bundle-non-owner-" + System.currentTimeMillis(),
+                null, null, owner.getUserId());
+        APILocator.getBundleAPI().saveBundle(bundle);
+        final String assetIdentifier = UUID.randomUUID().toString();
+
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        final WebResource webResource = mock(WebResource.class);
+        final InitDataObject dataObject = mock(InitDataObject.class);
+        when(dataObject.getUser()).thenReturn(otherUser);
+        when(webResource.init(nullable(String.class), anyBoolean(), any(HttpServletRequest.class),
+                anyBoolean(), any()))
+                .thenReturn(dataObject);
+        when(request.getReader()).thenReturn(new BufferedReader(new StringReader("{\n"
+                + "    \"assetIdentifier\": \"" + assetIdentifier + "\",\n"
+                + "    \"bundleSelect\": \"" + bundle.getId() + "\"\n"
+                + "}")));
+        when(request.getRequestURI()).thenReturn(
+                "/DotAjaxDirector/com.dotcms.publisher.ajax.RemotePublishAjaxAction/cmd/addToBundle");
+        when(request.getSession()).thenReturn(mock(HttpSession.class));
+        when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+
+        try {
+            new AjaxDirectorServlet(webResource).service(request, response);
+
+            verify(response).sendError(HttpServletResponse.SC_FORBIDDEN);
+            assertTrue("Nothing should be added to the bundle", PublisherAPI.getInstance()
+                    .getQueueElementsByBundleId(bundle.getId()).isEmpty());
+        } finally {
+            APILocator.getBundleAPI().deleteBundle(bundle.getId());
+        }
+    }
+
+    /**
+     * Given: an archive directly in the bundles directory under a plain id
+     * When: a back-end user with the publishing tool downloads it through the legacy download
+     * action, naming it in the URI path the way the audit-detail page does
+     * Then: the archive's bytes are streamed and no bundle directory is created
+     */
+    @Test
+    public void test_downloadBundle_plainId_streamsArchive() throws Exception {
+        final String bundleId = "download-plain-" + System.currentTimeMillis();
+        final File bundlesDir = new File(ConfigUtils.getBundlePath());
+        final File archive = new File(bundlesDir, bundleId + ".tar.gz");
+        final byte[] content = "archive".getBytes(StandardCharsets.UTF_8);
+        Files.write(archive.toPath(), content);
+
+        final ByteArrayOutputStream body = new ByteArrayOutputStream();
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getOutputStream()).thenReturn(servletOutputStream(body));
+
+        try {
+            new AjaxDirectorServlet(downloadWebResource()).service(downloadRequest(
+                    "/DotAjaxDirector/com.dotcms.publisher.ajax.RemotePublishAjaxAction/cmd/downloadBundle/bid/"
+                            + bundleId, null), response);
+
+            verify(response, never()).sendError(anyInt());
+            verify(response, never()).sendError(anyInt(), any());
+            assertArrayEquals("The archive should be streamed as stored", content, body.toByteArray());
+            verify(response).setContentType("application/x-tgz");
+            verify(response).setHeader("Content-Disposition",
+                    "attachment; filename=" + bundleId + ".tar.gz");
+            verify(response).setContentLengthLong(content.length);
+            assertFalse("No bundle directory should be created",
+                    new File(bundlesDir, bundleId).exists());
+        } finally {
+            Files.deleteIfExists(archive.toPath());
+        }
+    }
+
+    /**
+     * Given: a plain bundle id with no archive in the bundles directory
+     * When: the legacy download action is asked for it
+     * Then: 404, nothing is streamed, and no bundle directory is created
+     */
+    @Test
+    public void test_downloadBundle_missingArchive_returns404() throws Exception {
+        final String bundleId = "download-missing-" + System.currentTimeMillis();
+        final File bundleDir = new File(ConfigUtils.getBundlePath(), bundleId);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+
+        try {
+            new AjaxDirectorServlet(downloadWebResource()).service(downloadRequest(
+                    "/DotAjaxDirector/com.dotcms.publisher.ajax.RemotePublishAjaxAction/cmd/downloadBundle/bid/"
+                            + bundleId, null), response);
+
+            verify(response).sendError(HttpServletResponse.SC_NOT_FOUND, "No Bundle Found");
+            verify(response, never()).getOutputStream();
+            assertFalse("No bundle directory should be created", bundleDir.exists());
+        } finally {
+            Files.deleteIfExists(bundleDir.toPath());
+        }
+    }
+
+    /**
+     * Given: an archive two levels above the bundles directory
+     * When: the legacy download action gets a bundle id made of a parent segment and that
+     * archive's name
+     * Then: 404, nothing is streamed, and no directory is created for the id
+     */
+    @Test
+    public void test_downloadBundle_idWithParentSegment_returns404() throws Exception {
+        final String name = "download-parent-" + System.currentTimeMillis();
+        final File bundlesDir = new File(ConfigUtils.getBundlePath());
+        final File archive = new File(bundlesDir.getParentFile().getParentFile(), name + ".tar.gz");
+        Files.write(archive.toPath(), "archive".getBytes(StandardCharsets.UTF_8));
+        final File expectedNotCreated = new File(bundlesDir.getParentFile(), name);
+
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+
+        try {
+            new AjaxDirectorServlet(downloadWebResource()).service(downloadRequest(
+                    "/DotAjaxDirector/com.dotcms.publisher.ajax.RemotePublishAjaxAction/cmd/downloadBundle",
+                    ".." + File.separator + name), response);
+
+            verify(response).sendError(HttpServletResponse.SC_NOT_FOUND, "No Bundle Found");
+            verify(response, never()).getOutputStream();
+            assertFalse("No directory should be created for the id", expectedNotCreated.exists());
+        } finally {
+            Files.deleteIfExists(archive.toPath());
+            Files.deleteIfExists(expectedNotCreated.toPath());
+        }
+    }
+
+    /**
+     * A {@link WebResource} that resolves every request to the admin user, who holds the
+     * publishing tool.
+     */
+    private static WebResource downloadWebResource() throws DotDataException {
+        final User admin = TestUserUtils.getAdminUser();
+        final WebResource webResource = mock(WebResource.class);
+        final InitDataObject dataObject = mock(InitDataObject.class);
+        when(dataObject.getUser()).thenReturn(admin);
+        when(webResource.init(nullable(String.class), anyBoolean(), any(HttpServletRequest.class),
+                anyBoolean(), any()))
+                .thenReturn(dataObject);
+        return webResource;
+    }
+
+    /**
+     * A request for the given URI; when {@code bid} is set it is also sent as a request parameter.
+     */
+    private static HttpServletRequest downloadRequest(final String uri, final String bid)
+            throws IOException {
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getRequestURI()).thenReturn(uri);
+        when(request.getReader()).thenReturn(new BufferedReader(new StringReader("")));
+        when(request.getSession()).thenReturn(mock(HttpSession.class));
+        if (bid == null) {
+            when(request.getParameterNames()).thenReturn(Collections.emptyEnumeration());
+        } else {
+            when(request.getParameterNames()).thenReturn(Collections.enumeration(List.of("bid")));
+            when(request.getParameter("bid")).thenReturn(bid);
+        }
+        return request;
+    }
+
+    /**
+     * A {@link ServletOutputStream} that writes into the given buffer.
+     */
+    private static ServletOutputStream servletOutputStream(final ByteArrayOutputStream buffer) {
+        return new ServletOutputStream() {
+            @Override
+            public void write(final int b) {
+                buffer.write(b);
+            }
+
+            @Override
+            public boolean isReady() {
+                return true;
+            }
+
+            @Override
+            public void setWriteListener(final WriteListener writeListener) {
+                // not used
+            }
+        };
     }
 }

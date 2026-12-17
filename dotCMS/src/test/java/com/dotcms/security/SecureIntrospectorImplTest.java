@@ -1,5 +1,6 @@
 package com.dotcms.security;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -13,8 +14,11 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Map;
+import javax.crypto.spec.SecretKeySpec;
 import javax.servlet.ServletContext;
 import javax.servlet.ServletRequestWrapper;
 import javax.servlet.ServletResponseWrapper;
@@ -25,7 +29,17 @@ import javax.servlet.http.HttpServletResponseWrapper;
 import javax.servlet.http.HttpSession;
 import com.dotcms.rendering.velocity.viewtools.VelocityRequestWrapper;
 import com.dotcms.rendering.velocity.viewtools.VelocitySessionWrapper;
+import com.dotmarketing.beans.Host;
+import com.dotmarketing.beans.Identifier;
+import com.dotmarketing.beans.Inode;
+import com.dotmarketing.portlets.containers.model.Container;
+import com.dotmarketing.portlets.contentlet.model.Contentlet;
+import com.dotmarketing.portlets.fileassets.business.FileAsset;
+import com.dotmarketing.portlets.folders.model.Folder;
+import com.dotmarketing.portlets.templates.model.Template;
 import com.dotmarketing.util.Config;
+import com.liferay.portal.model.Company;
+import com.liferay.portal.model.CompanyModel;
 import org.apache.velocity.util.introspection.SecureIntrospectorImpl;
 import org.junit.Test;
 
@@ -214,9 +228,9 @@ public class SecureIntrospectorImplTest {
     }
 
     /**
-     * Servlet-container internals, embedded interpreters and the alternate reflection, naming
-     * and process APIs must be denied, including implementations reached only through their
-     * type hierarchy.
+     * Servlet-container internals, embedded interpreters and the alternate reflection, naming,
+     * process and desktop/OS-integration APIs must be denied, including implementations reached
+     * only through their type hierarchy.
      */
     @Test
     public void container_interpreter_and_alternate_reflection_types_are_denied() throws Exception {
@@ -224,6 +238,8 @@ public class SecureIntrospectorImplTest {
         assertDenied(java.lang.invoke.MethodHandle.class, "invokeWithArguments");
         assertDenied(ProcessHandle.current().getClass(), "info");
         assertDenied(javax.naming.InitialContext.class, "lookup");
+        assertDenied(java.awt.Desktop.class, "open");
+        assertDenied(java.awt.Desktop.class, "browse");
         assertDeniedIfPresent("bsh.Interpreter", "eval");
         assertDeniedIfPresent("org.apache.tomcat.SimpleInstanceManager", "newInstance");
         assertDeniedIfPresent("org.apache.catalina.core.DefaultInstanceManager", "newInstance");
@@ -255,6 +271,54 @@ public class SecureIntrospectorImplTest {
         assertDenied(VelocitySessionWrapper.class, "getServletContext");
         assertDeniedIfPresent("org.apache.catalina.connector.RequestFacade", "getServletContext");
         assertDeniedIfPresent("org.apache.catalina.session.StandardSessionFacade", "getServletContext");
+    }
+
+    /**
+     * The company key is only for server code: a template can read a company's other values, including the key
+     * digest, but not the key itself, whichever way it got hold of the company.
+     */
+    @Test
+    public void company_key_accessors_are_denied() {
+        assertDenied(Company.class, "getKey");
+        assertDenied(Company.class, "getKeyObj");
+        assertDenied(CompanyModel.class, "getKey");
+        assertAllowed(Company.class, "getKeyDigest");
+        assertAllowed(Company.class, "getEmailAddress");
+        assertAllowed(Company.class, "getName");
+        assertAllowed(Company.class, "getPortalURL");
+    }
+
+    /**
+     * Template helpers that resolve a property path by reflection refuse a path that reads the company key at any
+     * step, and still read every other path.
+     */
+    @Test
+    public void property_paths_through_the_company_key_are_refused() throws Exception {
+        final Company company = new Company("sample.company");
+        company.setName("Sample Company");
+        company.setKeyObj(new SecretKeySpec("0123456789abcdef".getBytes(StandardCharsets.UTF_8), "AES"));
+        final Map<String, Object> holder = new HashMap<>();
+        holder.put("company", company);
+        holder.put("key", "a map value");
+
+        assertRefused(company, "key");
+        assertRefused(company, "key.bytes[0]");
+        assertRefused(company, "keyObj.encoded[0]");
+        assertRefused(holder, "company.key.bytes[0]");
+        assertEquals("Sample Company", SecureIntrospectorImpl.readPropertyPath(company, "name"));
+        assertEquals(company.getKeyDigest(), SecureIntrospectorImpl.readPropertyPath(company, "keyDigest"));
+        assertEquals("a map value", SecureIntrospectorImpl.readPropertyPath(holder, "key"));
+        assertEquals("Sample Company", SecureIntrospectorImpl.readPropertyPath(holder, "company.name"));
+    }
+
+    private void assertRefused(final Object bean, final String path) throws Exception {
+        try {
+            SecureIntrospectorImpl.readPropertyPath(bean, path);
+        } catch (final SecureIntrospectorImpl.RestrictedPropertyException e) {
+            return;
+        }
+        // The value is not printed, so a failure does not write part of a key to the build log
+        throw new AssertionError("the path " + path + " must be refused");
     }
 
     /**
@@ -447,5 +511,49 @@ public class SecureIntrospectorImplTest {
             return; // not on this test classpath; the prefix check is covered by the JDK types above
         }
         assertDenied(clazz, method);
+    }
+
+    /**
+     * On content, site, container, template, inode, folder and identifier objects, only methods that read count as
+     * reads; setters and the other changing methods count as changes.
+     */
+    @Test
+    public void model_objects_only_allow_reads() {
+        for (final Class<?> type : new Class<?>[] {Contentlet.class, Host.class, FileAsset.class,
+                Container.class, Template.class, Inode.class, Folder.class, Identifier.class}) {
+            assertTrue(type + " setModUser", SecureIntrospectorImpl.isModelMutator(type, "setModUser"));
+        }
+        for (final String change : new String[] {"setProperty", "setStringProperty", "markAsDirty",
+                "resetActionId", "cleanup"}) {
+            assertTrue(change, SecureIntrospectorImpl.isModelMutator(Contentlet.class, change));
+        }
+        for (final String change : new String[] {"setCode", "setPreLoop", "setPostLoop", "copy"}) {
+            assertTrue(change, SecureIntrospectorImpl.isModelMutator(Container.class, change));
+        }
+        for (final String change : new String[] {"setBody", "setDrawedBody", "setHeadCode"}) {
+            assertTrue(change, SecureIntrospectorImpl.isModelMutator(Template.class, change));
+        }
+        for (final String change : new String[] {"addChild", "deleteParent", "setiDate"}) {
+            assertTrue(change, SecureIntrospectorImpl.isModelMutator(Inode.class, change));
+        }
+
+        for (final String read : new String[] {"getModUser", "getMap", "get", "getTitle", "isLive", "hasVersion",
+                "toString", "equals", "hashCode", "needsReindex", "validateMe"}) {
+            assertFalse(read, SecureIntrospectorImpl.isModelMutator(Contentlet.class, read));
+        }
+        assertFalse(SecureIntrospectorImpl.isModelMutator(Container.class, "getCode"));
+        assertFalse(SecureIntrospectorImpl.isModelMutator(Template.class, "compareTo"));
+        assertFalse(SecureIntrospectorImpl.isModelMutator(Identifier.class, "exists"));
+    }
+
+    /**
+     * Objects that are not model objects keep their setters: a template's own maps and lists, and value types.
+     */
+    @Test
+    public void other_objects_keep_their_setters() {
+        assertFalse(SecureIntrospectorImpl.isModelMutator(HashMap.class, "put"));
+        assertFalse(SecureIntrospectorImpl.isModelMutator(ArrayList.class, "add"));
+        assertFalse(SecureIntrospectorImpl.isModelMutator(StringBuilder.class, "setLength"));
+        assertFalse(SecureIntrospectorImpl.isModelMutator(null, "setModUser"));
     }
 }

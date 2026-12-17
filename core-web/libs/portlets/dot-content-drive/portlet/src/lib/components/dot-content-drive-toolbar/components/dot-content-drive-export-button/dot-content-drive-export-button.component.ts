@@ -1,0 +1,240 @@
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+
+import { MessageService } from 'primeng/api';
+import { ButtonModule } from 'primeng/button';
+
+import { finalize } from 'rxjs/operators';
+
+import { DotContentDriveExportService, DotMessageService } from '@dotcms/data-access';
+import { DotCMSBaseTypesContentTypes, DotContentDriveExportRequest } from '@dotcms/dotcms-models';
+import { getDownloadLink } from '@dotcms/utils';
+
+import {
+    ERROR_MESSAGE_LIFE,
+    SUCCESS_MESSAGE_LIFE,
+    WARNING_MESSAGE_LIFE
+} from '../../../../shared/constants';
+import {
+    DOT_CONTENT_DRIVE_EXPORT_MODE,
+    DOT_CONTENT_TYPE_CHECK_STATUS,
+    DotContentDriveExportMode,
+    DotContentDriveStatus
+} from '../../../../shared/models';
+import { DotContentDriveExportStateService } from '../../../../shared/services';
+import { DotContentDriveStore } from '../../../../store/dot-content-drive.store';
+import { excludeFolders, toFolderAssetPaths } from '../../../../utils/action-center';
+import { isFolder } from '../../../../utils/functions';
+
+/**
+ * The toolbar's Export button. With nothing selected it downloads the listing as a CSV when the
+ * listing is filtered to one content type (filter mode). With anything selected it downloads the
+ * selected folders and contentlets (selection mode): one CSV when every row is of one content
+ * type, otherwise a zip with one CSV per content type.
+ *
+ * It reads the store, and keeps whether an export is running in
+ * `DotContentDriveExportStateService`, which outlives it; it adds nothing to the store, which is at
+ * the `signalStore` feature limit.
+ */
+@Component({
+    selector: 'dot-content-drive-export-button',
+    imports: [ButtonModule],
+    templateUrl: './dot-content-drive-export-button.component.html',
+    changeDetection: ChangeDetectionStrategy.OnPush
+})
+export class DotContentDriveExportButtonComponent {
+    readonly #store = inject(DotContentDriveStore);
+    readonly #exportService = inject(DotContentDriveExportService);
+    readonly #messageService = inject(MessageService);
+    readonly #dotMessageService = inject(DotMessageService);
+    readonly #exportState = inject(DotContentDriveExportStateService);
+
+    /**
+     * True from a click on Export until that export answers, so no second export can start
+     * meanwhile, even from a button mounted after the first one was destroyed.
+     */
+    protected readonly $exporting = this.#exportState.$exporting;
+
+    /**
+     * The mode the toolbar shows the button in, so the button changes mode together with the
+     * buttons around it rather than ahead of them (#38089). Left out, the selection decides.
+     */
+    readonly $mode = input<DotContentDriveExportMode | undefined>(undefined, { alias: 'mode' });
+
+    /**
+     * Selection mode applies whenever anything is selected, whatever the listing is filtered to:
+     * the Form rule is filter mode's, and the server drops Form contentlets from a selection.
+     */
+    protected readonly $selectionMode = computed<boolean>(() => {
+        const mode = this.$mode();
+
+        return mode
+            ? mode === DOT_CONTENT_DRIVE_EXPORT_MODE.SELECTION
+            : this.#store.selectedItems().length > 0;
+    });
+
+    /**
+     * The selection limit the server enforces, read once in the shared state so a button mounted
+     * later does not start from the default (`CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS`).
+     */
+    readonly #maxSelectedItems = this.#exportState.$maxSelectedItems;
+
+    /** More items are selected than the server accepts in one export. */
+    readonly #selectionTooLarge = computed<boolean>(
+        () => this.#store.selectedItems().length > this.#maxSelectedItems()
+    );
+
+    /**
+     * Filter mode is offered when nothing is selected and the listing is filtered to exactly one
+     * type that is not a Form: Forms export through the Forms portlet, not here. It stays hidden
+     * until the store has the type's answer, which it asks for every filtered type (#38089).
+     */
+    protected readonly $filterModeVisible = computed<boolean>(() => {
+        const check = this.#store.$singleContentTypeCheck();
+
+        return (
+            !this.$selectionMode() &&
+            check?.status === DOT_CONTENT_TYPE_CHECK_STATUS.FOUND &&
+            check.contentType.baseType !== DotCMSBaseTypesContentTypes.FORM
+        );
+    });
+
+    /**
+     * Disabled while an export runs, and when the loaded listing has nothing to export: it holds no
+     * contentlet and no loaded page reports more content. A listing still loading keeps it enabled,
+     * since its items are not known yet.
+     */
+    protected readonly $filterModeDisabled = computed<boolean>(() => {
+        if (this.$exporting()) {
+            return true;
+        }
+
+        if (this.#store.status() !== DotContentDriveStatus.LOADED) {
+            return false;
+        }
+
+        const hasContentlet = this.#store.items().some((item) => !isFolder(item));
+        const hasMoreContent = this.#store.pages().some((page) => page.hasMoreContent);
+
+        return !hasContentlet && !hasMoreContent;
+    });
+
+    /** Whether the button shows: in selection mode always, in filter mode on its own rule. */
+    protected readonly $visible = computed<boolean>(
+        () => this.$selectionMode() || this.$filterModeVisible()
+    );
+
+    /**
+     * Disabled while an export runs. In selection mode, also when more items are selected than the
+     * server accepts; in filter mode, when the loaded listing has nothing to export.
+     */
+    protected readonly $disabled = computed<boolean>(() => {
+        if (!this.$selectionMode()) {
+            return this.$filterModeDisabled();
+        }
+
+        return this.$exporting() || this.#selectionTooLarge();
+    });
+
+    /**
+     * The button's label, which tells the two exports apart: "Export results" for the filtered
+     * list (filter mode), "Export selected" for the picked items (selection mode).
+     */
+    protected readonly $label = computed<string>(() =>
+        this.#dotMessageService.get(
+            this.$selectionMode()
+                ? 'content-drive.export.button.selected'
+                : 'content-drive.export.button.results'
+        )
+    );
+
+    /**
+     * Exports what the button stands for and downloads the file under the name the server gave it,
+     * then confirms with a toast that carries the number of exported items and files. When nothing
+     * readable matched, a warning toast says so; when the export fails, an error toast shows the
+     * server's message. Neither downloads anything.
+     *
+     * In selection mode the request carries the browsed site and the selected folders and contentlets; in
+     * filter mode, the listing request the store holds.
+     *
+     * The request is not tied to this component's lifetime: the user may change the selection
+     * while the file is being built, which can remove the button, and the download should still
+     * arrive.
+     */
+    protected onExport(): void {
+        if (this.$disabled()) {
+            return;
+        }
+
+        const body = this.#buildRequest();
+
+        this.#exportState.start();
+
+        this.#exportService
+            .export(body)
+            .pipe(finalize(() => this.#exportState.end()))
+            .subscribe({
+                next: (result) => {
+                    if (result.kind !== 'file') {
+                        this.#messageService.add({
+                            severity: 'warn',
+                            summary: this.#dotMessageService.get(
+                                'content-drive.toast.export-empty'
+                            ),
+                            life: WARNING_MESSAGE_LIFE
+                        });
+
+                        return;
+                    }
+
+                    const link = getDownloadLink(result.blob, result.fileName);
+                    link.click();
+                    this.#exportState.releaseLater(link.href);
+
+                    this.#messageService.add({
+                        severity: 'success',
+                        summary: this.#dotMessageService.get('content-drive.toast.export-success'),
+                        detail: this.#dotMessageService.get(
+                            'content-drive.toast.export-success-detail',
+                            String(result.contentlets),
+                            String(result.files)
+                        ),
+                        life: SUCCESS_MESSAGE_LIFE
+                    });
+                },
+                // The service already turned the response into the server's message
+                error: (error: Error) => {
+                    this.#messageService.add({
+                        severity: 'error',
+                        summary: this.#dotMessageService.get('content-drive.toast.export-error'),
+                        detail: error.message,
+                        life: ERROR_MESSAGE_LIFE
+                    });
+                }
+            });
+    }
+
+    /**
+     * The export body for the current mode. Selection mode sends the selected folders as asset
+     * paths on the browsed site, such as `//demo.dotcms.com/blog/`, so each exports everything
+     * below it, and the selected contentlets with one entry per selected language version.
+     */
+    #buildRequest(): DotContentDriveExportRequest {
+        if (!this.$selectionMode()) {
+            return { query: this.#store.$request() };
+        }
+
+        const site = this.#store.currentSite();
+        const selectedItems = this.#store.selectedItems();
+
+        return {
+            siteId: site?.identifier ?? '',
+            selection: {
+                folders: toFolderAssetPaths(selectedItems, site?.hostname ?? ''),
+                contentlets: excludeFolders(selectedItems).map(({ identifier, languageId }) => ({
+                    identifier,
+                    languageId
+                }))
+            }
+        };
+    }
+}

@@ -117,7 +117,7 @@ public class Config {
             if (!isWatching.get()) {
                 try {
 
-                    Logger.debug(APILocator.class, "Start watching: " + fileToRead);
+                    Logger.debug(APILocator.class, () -> "Start watching: " + fileToRead);
                     fileWatcherAPI.watchFile(fileToRead, () -> _loadProperties());
                     isWatching.set(true);
                 } catch (IOException e) {
@@ -150,7 +150,7 @@ public class Config {
         initWatcherAPI();
         if (null != fileWatcherAPI) {
 
-            Logger.debug(APILocator.class, "Stop watching: " + fileToRead);
+            Logger.debug(APILocator.class, () -> "Stop watching: " + fileToRead);
             fileWatcherAPI.stopWatchingFile(fileToRead);
         }
     }
@@ -748,11 +748,32 @@ public class Config {
     }
 
     /**
-     * @param name
-     * @param defaultVal
-     * @return
+     * Returns a boolean property, looking in the environment, then the system table, then the properties files.
+     *
+     * @param name       the property name
+     * @param defaultVal the value to return when the property is not set anywhere
+     * @return the property value, or {@code defaultVal}
      */
-    public static boolean getBooleanProperty(String name, boolean defaultVal) {
+    public static boolean getBooleanProperty(final String name, final boolean defaultVal) {
+        return getBooleanProperty(name, defaultVal, true);
+    }
+
+    /**
+     * Returns a boolean property the same way {@link #getBooleanProperty(String, boolean)} does, except that the
+     * system table is never consulted: only the environment and the properties files are read. Use it for a switch
+     * that is read at moments of start-up when the system-table source does not exist yet, or may be asked for from
+     * inside the system-table read itself, so that every caller gets the same answer whenever it asks.
+     *
+     * @param name       the property name
+     * @param defaultVal the value to return when the property is not set in the environment or properties files
+     * @return the property value, or {@code defaultVal}
+     */
+    public static boolean getBooleanPropertyIgnoringSystemTable(final String name, final boolean defaultVal) {
+        return getBooleanProperty(name, defaultVal, false);
+    }
+
+    private static boolean getBooleanProperty(final String name, final boolean defaultVal,
+            final boolean useSystemTable) {
 
         final String envKey = envKey(name);
 
@@ -773,7 +794,7 @@ public class Config {
             return propsSupplier.get();
         }
 
-        final String valueString = getSystemTableValue(envKey, name);
+        final String valueString = useSystemTable ? getSystemTableValue(envKey, name) : null;
         if (null != valueString) {
             return Boolean.parseBoolean(valueString);
         }

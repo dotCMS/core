@@ -42,6 +42,7 @@ import com.liferay.portal.model.User;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -97,6 +98,8 @@ public class DotAuthResource {
 
     /** Sentinel path value representing the SYSTEM_HOST row (the global default). */
     public static final String SYSTEM_HOST_SENTINEL = "SYSTEM_HOST";
+    /** SAML app field holding the extra accepted assertion consumer URLs. */
+    private static final String SAML_ADDITIONAL_ACS_URLS_KEY = "additionalAcsUrls";
     private static final int OIDC_DISCOVERY_MAX_RESPONSE_BYTES = 1024 * 1024;
     private static final int SAML_METADATA_MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
     /** Redirects followed by the metadata/discovery proxy; each hop is validated before it is requested. */
@@ -203,8 +206,8 @@ public class DotAuthResource {
                     rows);
             return Response.ok(new ResponseEntityDotAuthSitesView(entity)).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), "Error listing dotAuth sites", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error listing dotAuth sites", e);
         }
     }
 
@@ -247,7 +250,20 @@ public class DotAuthResource {
                 final ProtocolConfig config = ownConfig.get();
                 ssoProtocol = config.protocol;
                 ssoConfigured = true;
-                ssoValues = config.values;
+                // The runtime resolves each SAML property per key, so a site row without
+                // additionalAcsUrls still accepts the System Host's list. Show that effective
+                // list so an administrator can see what is accepted. Only this one key is merged
+                // in: copying every inherited value would expose System Host extras and, on the
+                // next save, pin them into this site's row.
+                final Map<String, Object> effectiveValues = new LinkedHashMap<>(config.values);
+                if (config.protocol == DotAuthProtocol.SAML) {
+                    final ProtocolHandler activeHandler = handlers.get(config.protocol);
+                    appsAPI.getSecrets(activeHandler.appKey(), true, host, user)
+                            .map(activeHandler::maskedValues)
+                            .map(values -> values.get(SAML_ADDITIONAL_ACS_URLS_KEY))
+                            .ifPresent(urls -> effectiveValues.put(SAML_ADDITIONAL_ACS_URLS_KEY, urls));
+                }
+                ssoValues = effectiveValues;
             }
 
             if (!ssoConfigured && !host.isSystemHost()) {
@@ -271,9 +287,8 @@ public class DotAuthResource {
                     new DotAuthConfigView(hostId, host.isSystemHost() ? null : host.getHostname(), ssoProtocol,
                             ssoConfigured, ssoInherited, ssoValues, headlessValues))).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     String.format("Error loading dotAuth config for hostId `%s`", hostId), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     }
 
@@ -349,9 +364,8 @@ public class DotAuthResource {
                             user.getUserId(), chosen, hostId));
             return Response.ok(new ResponseEntityStringView(OK)).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     String.format("Error saving dotAuth config for hostId `%s`", hostId), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     }
 
@@ -386,9 +400,8 @@ public class DotAuthResource {
                             user.getUserId(), hostId));
             return Response.noContent().build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     String.format("Error clearing dotAuth config for hostId `%s`", hostId), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     }
 
@@ -423,8 +436,8 @@ public class DotAuthResource {
                     String.format("User %s saved headless config", user.getUserId()));
             return Response.ok(new ResponseEntityStringView(OK)).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), "Error saving headless config", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error saving headless config", e);
         }
     }
 
@@ -453,8 +466,8 @@ public class DotAuthResource {
                     String.format("User %s cleared headless config", user.getUserId()));
             return Response.noContent().build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), "Error clearing headless config", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error clearing headless config", e);
         }
     }
 
@@ -499,11 +512,20 @@ public class DotAuthResource {
                             "attachment; filename=dotauth-appSecrets.export")
                     .build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), "Error exporting dotAuth AppSecrets", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error exporting dotAuth AppSecrets", e);
         }
     }
 
+    /**
+     * Imports an encrypted export of dotAuth app secrets. The password that encrypted the file
+     * is sent in a JSON part named {@code json}.
+     *
+     * @param request the current request
+     * @param response the current response
+     * @param form the export file and its password
+     * @return how many secrets were imported
+     */
     @POST
     @Path("/import")
     @JSONP
@@ -525,6 +547,12 @@ public class DotAuthResource {
     })
     public final Response importDotAuthSecrets(@Context final HttpServletRequest request,
                                                @Context final HttpServletResponse response,
+                                               @RequestBody(
+                                                       description = DotAuthSecretsImportSchema.DESCRIPTION,
+                                                       required = true,
+                                                       content = @Content(
+                                                               mediaType = MediaType.MULTIPART_FORM_DATA,
+                                                               schema = @Schema(implementation = DotAuthSecretsImportSchema.class)))
                                                final FormDataMultiPart form) {
         try {
             final User user = initUser(request, response);
@@ -553,8 +581,8 @@ public class DotAuthResource {
                     String.format("User %s imported %s dotAuth AppSecrets", user.getUserId(), imported));
             return Response.ok(new ResponseEntityView<>(Map.of("imported", imported))).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), "Error importing dotAuth AppSecrets", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error importing dotAuth AppSecrets", e);
         }
     }
 
@@ -607,8 +635,8 @@ public class DotAuthResource {
                     String.format("User %s ran dotAuth OIDC discovery", user.getUserId()));
             return Response.ok(new ResponseEntityView<>(entity)).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), "Error discovering dotAuth OIDC metadata", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error discovering dotAuth OIDC metadata", e);
         }
     }
 
@@ -648,8 +676,8 @@ public class DotAuthResource {
                     String.format("User %s fetched SAML metadata from %s", user.getUserId(), url));
             return Response.ok(new ResponseEntityView<>(Map.of("xml", xml))).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), "Error fetching SAML metadata", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error fetching SAML metadata", e);
         }
     }
 
@@ -732,9 +760,8 @@ public class DotAuthResource {
                             "attachment; filename=\"saml-sp-metadata-" + safeHost + ".xml\"")
                     .build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Error generating SAML SP metadata for " + hostId, e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     }
 
@@ -804,8 +831,8 @@ public class DotAuthResource {
                     String.format("User %s revoked all dotAuth sessionRefs", user.getUserId()));
             return Response.ok(new ResponseEntityStringView(OK)).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), "Error revoking dotAuth sessionRefs", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error revoking dotAuth sessionRefs", e);
         }
     }
 
@@ -917,7 +944,7 @@ public class DotAuthResource {
             final File parent = file.getParentFile();
             if (!file.delete()) {
                 Logger.debug(DotAuthResource.class,
-                        "Unable to remove uploaded dotAuth import file `" + file.getAbsolutePath() + "`");
+                        () -> "Unable to remove uploaded dotAuth import file `" + file.getAbsolutePath() + "`");
             }
             if (parent != null && parent.isDirectory() && parent.getName().startsWith("tmp_upload")) {
                 parent.delete();

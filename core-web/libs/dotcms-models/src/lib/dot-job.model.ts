@@ -220,6 +220,32 @@ export interface DotActiveJobEntry<P> {
     parameters?: P;
 }
 
+/** One run as `GET /api/v1/jobs/{jobId}/status` returns it: the active-listing entry plus its result. */
+export interface DotJob<P> extends DotActiveJobEntry<P> {
+    queueName?: string;
+    result?: {
+        metadata?: Record<string, unknown>;
+        errorDetail?: { message?: string };
+    };
+}
+
+/**
+ * The answer to one job status read: the job, `gone` when the server no longer knows it (or it is
+ * not the reader's), or `error` for any other failure.
+ */
+export type DotJobStatusAnswer<P> =
+    | { kind: 'job'; job: DotJob<P> }
+    | { kind: 'gone' }
+    | { kind: 'error' };
+
+/** The Content Drive run types whose outcome the Drive recovers after a reload or a reconnect. */
+export type DotDriveRunType = 'upload' | 'delete' | 'duplicate' | 'import';
+
+/** A Content Drive run remembered in the browser until its outcome is shown. */
+export interface DotDriveRunRecord {
+    type: DotDriveRunType;
+}
+
 /**
  * Whether a run is actually working, as opposed to merely not finished.
  *
@@ -302,6 +328,11 @@ export interface DotFolderBulkDeleteCompletedEvent extends Partial<
 export interface DotFolderDeleteActiveRun {
     id: string;
     state: DotJobState;
+    /**
+     * Who submitted the run. Absent if it recorded none. Every author's runs mark folders busy;
+     * this tells the submitter's own apart, which only they are sent the completion of.
+     */
+    userId?: string;
     /** The folders this run was submitted to delete. Empty if the run recorded none. */
     paths: string[];
 }

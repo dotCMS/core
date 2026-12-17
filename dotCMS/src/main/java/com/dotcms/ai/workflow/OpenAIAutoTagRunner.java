@@ -1,5 +1,7 @@
 package com.dotcms.ai.workflow;
 
+import com.dotcms.api.web.HttpServletRequestThreadLocal;
+import com.dotcms.auth.SystemUserScope;
 import com.dotcms.ai.app.AppConfig;
 import com.dotcms.ai.app.ConfigService;
 import com.dotcms.ai.util.ContentToStringUtil;
@@ -12,6 +14,7 @@ import com.dotcms.api.system.event.message.builder.SystemMessageBuilder;
 import com.dotcms.contenttype.model.field.Field;
 import com.dotcms.contenttype.model.field.TagField;
 import com.dotcms.exception.ExceptionUtil;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DotRuntimeException;
@@ -31,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import javax.servlet.http.HttpServletRequest;
 
 /**
  * The OpenAIAutoTagRunner class is responsible for running workflows that automatically tag content using OpenAI.
@@ -105,7 +109,7 @@ public class OpenAIAutoTagRunner implements Runnable {
             }
 
             if (tryArray.isEmpty()) {
-                Logger.info(this.getClass(), "No keywords found, returning :" + workingContentlet.getTitle());
+                Logger.debug(this.getClass(), "No keywords found, returning :" + workingContentlet.getTitle());
                 return;
             }
 
@@ -129,25 +133,48 @@ public class OpenAIAutoTagRunner implements Runnable {
         throw new DotRuntimeException(e);
     }
 
+    /**
+     * Builds the tagging prompt for the contentlet and sends it to the AI service, acting inside a system
+     * user scope when the runner's user is the built-in account. The content's text is evaluated as Velocity
+     * for the prompt, but it cannot change the content being processed.
+     *
+     * @param workingContentlet the {@link Contentlet} to tag
+     * @param contentToTag the content's text
+     * @return the AI service's answer
+     * @throws Exception if the prompt cannot be built or the AI service call fails
+     */
     private String openAIRequest(final Contentlet workingContentlet, final String contentToTag) throws Exception {
-        final Context ctx = VelocityContextFactory.getMockContext(workingContentlet, user);
-        final String systemPrompt = this.limitTags ? SYSTEM_PROMPT_TAGGING_CONSTRAIN : SYSTEM_PROMPT_TAGGING_FREEFORM;
-        final Set<String> constrainTags = this.limitTags ? APILocator.getTagAPI().findTopTags(workingContentlet.getHost()) : Set.of();
-        ctx.put("constrainTags", String.join("\n", constrainTags));
+        final HttpServletRequest previousRequest = HttpServletRequestThreadLocal.INSTANCE.getRequest();
+        try (SystemUserScope ignored = SystemUserScope.openIfSystemUser(user)) {
+            final Context ctx = VelocityContextFactory.getMockContext(workingContentlet, user);
+            // Building the context may render an HTML page, which leaves its own server-built request bound to
+            // the thread; put back what was there so that request is not taken for the caller's.
+            HttpServletRequestThreadLocal.INSTANCE.setRequest(previousRequest);
+            final String systemPrompt = this.limitTags ? SYSTEM_PROMPT_TAGGING_CONSTRAIN : SYSTEM_PROMPT_TAGGING_FREEFORM;
+            final Set<String> constrainTags = this.limitTags ? APILocator.getTagAPI().findTopTags(workingContentlet.getHost()) : Set.of();
+            ctx.put("constrainTags", String.join("\n", constrainTags));
 
-        final String parsedSystemPrompt = VelocityUtil.eval(systemPrompt, ctx);
-        final String parsedContentPrompt = VelocityUtil.eval(contentToTag, ctx);
+            final String parsedSystemPrompt = VelocityUtil.eval(systemPrompt, ctx);
+            final String parsedContentPrompt;
+            // The text was written by whoever edited the content, so it may not change the content this action is
+            // processing
+            try (TemplateEditableObject noneEditable = TemplateEditableObject.open(null)) {
+                parsedContentPrompt = VelocityUtil.eval(contentToTag, ctx);
+            }
 
-        final Host host = Try.of(() -> APILocator.getHostAPI().find(workingContentlet.getHost(), user, false)).getOrNull();
-        final AppConfig appConfig = ConfigService.INSTANCE.config(host);
-        final JSONObject openAIResponse = APILocator.getDotAIAPI().getCompletionsAPI(appConfig)
-                .prompt(parsedSystemPrompt, parsedContentPrompt, null, 0f, 2000, user.getUserId());
+            final Host host = Try.of(() -> APILocator.getHostAPI().find(workingContentlet.getHost(), user, false)).getOrNull();
+            final AppConfig appConfig = ConfigService.INSTANCE.config(host);
+            final JSONObject openAIResponse = APILocator.getDotAIAPI().getCompletionsAPI(appConfig)
+                    .prompt(parsedSystemPrompt, parsedContentPrompt, null, 0f, 2000, user.getUserId());
 
-        return openAIResponse.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
+            return openAIResponse.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
+        } finally {
+            HttpServletRequestThreadLocal.INSTANCE.setRequest(previousRequest);
+        }
     }
 
     private JSONArray parseJsonResponse(final String responseIn) {
-        Logger.debug(this.getClass(),"---- response ----- \n" + responseIn + "\n/---- response -----");
+        Logger.debug(this.getClass(),() -> "---- response ----- \n" + responseIn + "\n/---- response -----");
         final String response = responseIn.replaceAll("\\R+", " ");
         final String finalResponse = response.substring(response.indexOf("{"), response.lastIndexOf("}") + 1);
         return Try.of(() -> new JSONObject(finalResponse).getJSONArray("keywords")).getOrElseThrow(BadAIJsonFormatException::new);

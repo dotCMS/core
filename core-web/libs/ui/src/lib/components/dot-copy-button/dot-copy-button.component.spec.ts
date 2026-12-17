@@ -68,6 +68,41 @@ describe('DotCopyButtonComponent', () => {
         }));
     });
 
+    describe('accessible name', () => {
+        it('names an icon-only button after its tooltip', () => {
+            spectator.setInput('tooltipText', 'Copy URL');
+            spectator.detectChanges();
+
+            expect(
+                spectator.query(byTestId('copy-to-clipboard'))?.querySelector('button')
+            ).toHaveAttribute('aria-label', 'Copy URL');
+        });
+
+        it('names an icon-only button "Copy" when it has no tooltip', () => {
+            expect(
+                spectator.query(byTestId('copy-to-clipboard'))?.querySelector('button')
+            ).toHaveAttribute('aria-label', 'Copy');
+        });
+
+        it('names an icon-only Material Symbols button too', () => {
+            spectator.setInput('iconStyle', 'material-symbols-rounded');
+            spectator.detectChanges();
+
+            expect(
+                spectator.query(byTestId('copy-to-clipboard'))?.querySelector('button')
+            ).toHaveAttribute('aria-label', 'Copy');
+        });
+
+        it('leaves a labelled button to be named by its label', () => {
+            spectator.setInput('label', 'Copy link');
+            spectator.detectChanges();
+
+            expect(
+                spectator.query(byTestId('copy-to-clipboard'))?.querySelector('button')
+            ).not.toHaveAttribute('aria-label');
+        });
+    });
+
     describe('with tooltip', () => {
         const TOOLTIP_SHOW_DELAY = 800;
 

@@ -1,5 +1,6 @@
 package com.dotcms.rest;
 
+import com.dotcms.auth.InteractiveUserPolicy;
 import com.dotcms.auth.BasicAuthentication;
 import com.dotcms.auth.BasicAuthentication.Mode;
 import com.dotcms.auth.dotAuth.rest.DotAuthSessionCredentialProcessor;
@@ -368,7 +369,8 @@ public  class WebResource {
         checkForceSSL(request);
         if (PortalUtil.getUser(request) == null
                 && (StringUtils.isNotEmpty(username) || StringUtils.isNotEmpty(password))) {
-            final User user = authenticateUser(username, password, request, response, userAPI);
+            final User user = InteractiveUserPolicy.refuseIfNotEligible(
+                    authenticateUser(username, password, request, response, userAPI), request, null);
             if (user == null) {
                 throw new SecurityException("Invalid credentials", Response.Status.UNAUTHORIZED);
             }
@@ -669,7 +671,9 @@ public  class WebResource {
             final String source = credentialSource;
             final String attemptedUsername = userPass.get().username;
             try {
-                user = authenticateUser(userPass.get().username, userPass.get().password, request, response, userAPI);
+                user = InteractiveUserPolicy.refuseIfNotEligible(
+                        authenticateUser(userPass.get().username, userPass.get().password, request, response, userAPI),
+                        request, null);
             } catch (SecurityException e) {
                 // The anonymous fallback only covers header-replayed credentials (BASIC/DOTAUTH).
                 // An explicit request-parameter login (user/password) must still fail hard so it is
@@ -692,11 +696,13 @@ public  class WebResource {
         if(null == user) {
             // dotAuth session-ref bearer — short-circuits when the credential carries the
             // `dsr_` prefix; returns null for any other bearer so the JWT processor runs next.
-            user = this.dotAuthSessionCredentialProcessor.processAuthHeaderFromSessionRef(request);
+            user = InteractiveUserPolicy.refuseIfNotEligible(
+                    this.dotAuthSessionCredentialProcessor.processAuthHeaderFromSessionRef(request), request, null);
         }
 
         if(null == user) {
-            user = this.jsonWebTokenAuthCredentialProcessor.processAuthHeaderFromJWT(request);
+            user = InteractiveUserPolicy.refuseIfNotEligible(
+                    this.jsonWebTokenAuthCredentialProcessor.processAuthHeaderFromJWT(request), request, null);
         }
 
         /*
@@ -707,11 +713,13 @@ public  class WebResource {
 
 
         if(user == null ) {
-            user = getBackUserFromRequest(request, userWebAPI);
+            user = InteractiveUserPolicy.refuseIfNotEligible(
+                    getBackUserFromRequest(request, userWebAPI), request, null);
         }
 
         if(user == null) {
-            user = getFrontEndUserFromRequest(request, userWebAPI);
+            user = InteractiveUserPolicy.refuseIfNotEligible(
+                    getFrontEndUserFromRequest(request, userWebAPI), request, null);
         }
         
         if(user==null) {

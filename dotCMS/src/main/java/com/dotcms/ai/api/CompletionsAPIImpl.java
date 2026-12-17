@@ -49,7 +49,7 @@ import java.util.stream.Collectors;
  */
 public class CompletionsAPIImpl implements CompletionsAPI {
 
-    private static String DEFAULT_AI_MAX_NUMBER_OF_TOKENS = "AI_DEFAULT_MAX_NUMBER_OF_TOKENS";
+    private static final String DEFAULT_AI_MAX_NUMBER_OF_TOKENS = "AI_DEFAULT_MAX_NUMBER_OF_TOKENS";
     public static final Lazy<Integer> DEFAULT_AI_MAX_NUMBER_OF_TOKENS_VALUE =
             Lazy.of(() -> Config.getIntProperty(DEFAULT_AI_MAX_NUMBER_OF_TOKENS, 16384));
 
@@ -187,20 +187,41 @@ public class CompletionsAPIImpl implements CompletionsAPI {
         json.put(AiKeys.MESSAGES, messages);
     }
 
+    /**
+     * Builds the request sent to the model for a content-grounded summary. The matching content is
+     * untrusted, so it is kept apart from instructions: it is neutralised and placed in a labelled
+     * data block that only the text template receives, the system template is rendered without the
+     * question or the content, and the system message always ends with a fixed guard instruction.
+     * When the content is too long for the model, only the content is shortened, so the data block
+     * stays closed and the question is never cut.
+     *
+     * @param form          the summarize request
+     * @param searchResults the matching chunks; left untouched, because the response is built from them
+     * @return the request payload for the model
+     * @throws DotRuntimeException when there is no question or content, or when the question and the
+     *                             templates alone exceed the model's token budget
+     */
     private JSONObject buildRequestJson(final CompletionsForm form, final List<EmbeddingsDTO> searchResults) {
         final ResolvedModel resolvedModel = resolveModel(form);
 
         // aggregate matching results into text
         final StringBuilder supportingContent = new StringBuilder();
         searchResults.forEach(s -> supportingContent.append(s.extractedText).append(" "));
+        if (UtilMethods.isEmpty(form.prompt) || UtilMethods.isEmpty(supportingContent.toString())) {
+            throw new DotRuntimeException("no prompt or supporting content to summarize found");
+        }
+        final String content = RetrievedContentPrompt.neutralise(supportingContent.toString());
 
-        final String systemPrompt = getSystemPrompt(form.prompt, supportingContent.toString());
-        String textPrompt = getTextPrompt(form.prompt, supportingContent.toString());
+        final String systemPrompt = RetrievedContentPrompt.withGuard(getSystemPrompt());
 
-        final int systemPromptTokens = countTokens(systemPrompt);
-        textPrompt = reduceStringToTokenSize(
-                textPrompt,
-                resolvedModel.maxTokens - form.responseLengthTokens - systemPromptTokens);
+        // only the content is shortened to fit; the rendered prompt is never cut
+        final int budget = resolvedModel.maxTokens - form.responseLengthTokens - countTokens(systemPrompt);
+        final int templateTokens = countTokens(getTextPrompt(form.prompt, RetrievedContentPrompt.wrap("")));
+        if (budget - templateTokens <= 0) {
+            throw new DotRuntimeException("the question is too long for the model's token budget");
+        }
+        final String fittedContent = reduceStringToTokenSize(content, budget - templateTokens);
+        final String textPrompt = getTextPrompt(form.prompt, RetrievedContentPrompt.wrap(fittedContent));
 
         final JSONObject json = new JSONObject();
         json.put(AiKeys.STREAM, form.stream);
@@ -265,11 +286,15 @@ public class CompletionsAPIImpl implements CompletionsAPI {
         }
     }
 
-    private String getPrompt(final String prompt, final String supportingContent, final AppKeys key) {
-        if (UtilMethods.isEmpty(prompt) || UtilMethods.isEmpty(supportingContent)) {
-            throw new DotRuntimeException("no prompt or supporting content to summarize found");
-        }
-
+    /**
+     * Renders one of the site's completion templates with Velocity.
+     *
+     * @param key               which template to render
+     * @param prompt            the value of {@code $prompt}
+     * @param supportingContent the value of {@code $supportingContent}
+     * @return the rendered template
+     */
+    private String renderTemplate(final AppKeys key, final String prompt, final String supportingContent) {
         final String resolvedPrompt = config.getConfig(key);
         final HttpServletRequest requestProxy = new FakeHttpRequest("localhost", "/").request();
         final HttpServletResponse responseProxy = new BaseResponse().response();
@@ -281,12 +306,26 @@ public class CompletionsAPIImpl implements CompletionsAPI {
         return Try.of(() -> VelocityUtil.eval(resolvedPrompt, ctx)).getOrElseThrow(DotRuntimeException::new);
     }
 
-    private String getSystemPrompt(final String prompt, final String supportingContent) {
-        return getPrompt(prompt, supportingContent, AppKeys.COMPLETION_ROLE_PROMPT);
+    /**
+     * Renders the site's completion system template. The question and the retrieved content are
+     * never given to it: {@code $prompt} and {@code $supportingContent} render empty, so neither can
+     * reach the system message.
+     *
+     * @return the rendered system template, possibly blank
+     */
+    private String getSystemPrompt() {
+        return renderTemplate(AppKeys.COMPLETION_ROLE_PROMPT, "", "");
     }
 
+    /**
+     * Renders the site's completion text template, which becomes the user message.
+     *
+     * @param prompt            the user's question
+     * @param supportingContent the retrieved content, already wrapped in its data block
+     * @return the rendered text template
+     */
     private String getTextPrompt(final String prompt, final String supportingContent) {
-        return getPrompt(prompt, supportingContent, AppKeys.COMPLETION_TEXT_PROMPT);
+        return renderTemplate(AppKeys.COMPLETION_TEXT_PROMPT, prompt, supportingContent);
     }
 
     private int countTokens(final String testString) {
@@ -296,11 +335,13 @@ public class CompletionsAPIImpl implements CompletionsAPI {
                 .orElseGet(() -> Math.max(1, testString.length() / 4));
     }
 
-    /***
-     * Reduce prompt to fit the maxTokenSize of the model
-     * @param incomingString the String to be reduced
-     * @param maxTokenSize the max token size
-     * @return the reduced string
+    /**
+     * Shortens text to fit the model's token limit by dropping words from the end, about a tenth
+     * of the remaining words at a time and always at least one, until it fits or no words are left.
+     *
+     * @param incomingString the text to shorten
+     * @param maxTokenSize   the most tokens the text may use; must be greater than 0
+     * @return the text unchanged when it already fits, otherwise its shortened beginning
      */
     private String reduceStringToTokenSize(final String incomingString, final int maxTokenSize) {
         if (maxTokenSize <= 0) {
@@ -316,12 +357,13 @@ public class CompletionsAPIImpl implements CompletionsAPI {
         String textToKeep = null;
         for (int i = 0; i < 10000; i++) {
             // decrease by 10%
-            int toRemove = Math.round(wordsToKeep.length * .1f);
+            // at least one word, or a text of four words or fewer would never shrink
+            int toRemove = Math.max(1, Math.round(wordsToKeep.length * .1f));
 
             wordsToKeep = ArrayUtils.subarray(wordsToKeep, 0, wordsToKeep.length - toRemove);
             textToKeep = String.join(" ", wordsToKeep);
             tokenCount = countTokens(textToKeep);
-            if (tokenCount < maxTokenSize) {
+            if (tokenCount < maxTokenSize || wordsToKeep.length == 0) {
                 break;
             }
         }
@@ -358,8 +400,8 @@ public class CompletionsAPIImpl implements CompletionsAPI {
      * request to OpenAI. this can be different according to the request parameters
      */
     private static class ResolvedModel {
-        private String name;
-        private int maxTokens;
+        private final String name;
+        private final int maxTokens;
 
         private ResolvedModel(final String name, final int maxTokens) {
             this.name = name;

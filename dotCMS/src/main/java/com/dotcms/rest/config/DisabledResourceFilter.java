@@ -35,7 +35,7 @@ public class DisabledResourceFilter  implements ContainerRequestFilter {
             final Status status = annotation.status();
             final String message = Utils.isEmpty(annotation.message()) ? status.getReasonPhrase() : annotation.message();
             requestContext.abortWith(Response.status(annotation.status()).entity(message).build());
-            Logger.debug(this.getClass(), "Resource " + resourceClass.getName() + " is marked disabled.");
+            Logger.debug(this.getClass(), () -> "Resource " + resourceClass.getName() + " is marked disabled.");
         }
     }
 }

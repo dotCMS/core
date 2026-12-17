@@ -28,6 +28,7 @@ import com.dotcms.rest.SearchForm;
 import com.dotcms.rest.SearchView;
 import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.util.CollectionsUtils;
+import com.dotcms.util.ContentSearchLimit;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotcms.variant.model.Variant;
 import com.dotmarketing.beans.Host;
@@ -2355,6 +2356,50 @@ public class ContentResourceTest extends IntegrationTestBase {
     }
 
     /**
+     * Method to test: {@link ContentResource#getContent(HttpServletRequest, HttpServletResponse, String)}
+     * Given scenario: the same items, asked for by inode rather than by query. An inode names one exact
+     * version, so this lookup resolves no variant of its own: the caller already named the version it wants.
+     * Expected result: an anonymous caller is answered as if the version on the named variant did not exist,
+     * while the version on the default variant is still returned. The controls run first: a back-end caller
+     * reaches the named variant by inode, and the anonymous caller reaches the default one.
+     */
+    @Test
+    public void test_getContentByInode_anonymousUser_isScopedToTheDefaultVariant() throws Exception {
+        final VariantContentFixture fixture = createVariantContentFixture();
+        try {
+            final User anonymous = userAPI.getAnonymousUser();
+            final String namedVariantInode = fixture.onBothVariantsNamedVersion.getInode();
+
+            assertEquals("fixture problem: a back-end caller does not reach the version on the named "
+                            + "variant by inode, so there is nothing here for an anonymous caller to reach",
+                    1, countByInode(TestUserUtils.getAdminUser(), namedVariantInode));
+            assertEquals("the version on the default variant must still be returned by inode", 1,
+                    countByInode(anonymous, fixture.onBothVariants.getInode()));
+
+            assertEquals("a caller without back-end access must not reach a version on another variant "
+                    + "by naming its inode", 0, countByInode(anonymous, namedVariantInode));
+        } finally {
+            deleteContentTypes(List.of(fixture.contentType));
+        }
+    }
+
+    /**
+     * Counts what GET /api/content/inode/&lt;inode&gt; returns for the given user.
+     *
+     * @param caller the user asking for the version
+     * @param inode the version's inode
+     * @return the number of contentlets returned
+     * @throws Exception if the call fails
+     */
+    private int countByInode(final User caller, final String inode) throws Exception {
+        final Response endpointResponse = new ContentResource().getContent(createHttpRequest(null, caller),
+                mock(HttpServletResponse.class), "/inode/" + inode);
+        assertEquals(String.valueOf(endpointResponse.getEntity()), Status.OK.getStatusCode(),
+                endpointResponse.getStatus());
+        return new JSONObject(endpointResponse.getEntity().toString()).getJSONArray("contentlets").length();
+    }
+
+    /**
      * One content type holding three live items — one on the default variant, one on a named variant, and one
      * that is live on both at once — all readable by the anonymous role, so the only thing separating them in
      * a query is the variant.
@@ -2433,6 +2478,106 @@ public class ContentResourceTest extends IntegrationTestBase {
         assertEquals(String.valueOf(endpointResponse.getEntity()), Status.OK.getStatusCode(),
                 endpointResponse.getStatus());
         return new JSONObject(endpointResponse.getEntity().toString()).getJSONArray("contentlets").length();
+    }
+
+    /**
+     * Method to test: {@link ContentResource#search}
+     * Given scenario: three live items of one type and a configured maximum of 2 search results.
+     * Expected result: a request for 5 of them returns 2.
+     */
+    @Test
+    public void test_search_limitAboveTheConfiguredMaximum_returnsTheMaximum() throws Exception {
+        final ContentType type = new ContentTypeDataGen().host(host).nextPersisted();
+        try {
+            addThreeLiveItems(type);
+            withConfiguredMaximum(2, () -> assertEquals(2, searchHitCount(new ContentResource().search(
+                    createHttpRequest(null, null), mock(HttpServletResponse.class), false,
+                    new SearchForm.Builder().query("+contentType:" + type.variable()).limit(5).build()))));
+        } finally {
+            deleteContentTypes(List.of(type));
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentResource#getContent(HttpServletRequest, HttpServletResponse, String)}
+     * Given scenario: three live items of one type and a configured maximum of 2 search results.
+     * Expected result: a query with a limit of 5 returns 2.
+     */
+    @Test
+    public void test_getContent_queryLimitAboveTheConfiguredMaximum_returnsTheMaximum() throws Exception {
+        final ContentType type = new ContentTypeDataGen().host(host).nextPersisted();
+        try {
+            addThreeLiveItems(type);
+            withConfiguredMaximum(2, () -> {
+                final Response endpointResponse = new ContentResource().getContent(createHttpRequest(null, null),
+                        mock(HttpServletResponse.class), "/query/+contentType:" + type.variable() + "/limit/5");
+                assertEquals(String.valueOf(endpointResponse.getEntity()), Status.OK.getStatusCode(),
+                        endpointResponse.getStatus());
+                assertEquals(2, new JSONObject(endpointResponse.getEntity().toString())
+                        .getJSONArray("contentlets").length());
+            });
+        } finally {
+            deleteContentTypes(List.of(type));
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentResource#indexSearch}
+     * Given scenario: three live items of one type and a configured maximum of 2 search results.
+     * Expected result: an index search with a limit of 5 returns 2 entries.
+     */
+    @Test
+    public void test_indexSearch_limitAboveTheConfiguredMaximum_returnsTheMaximum() throws Exception {
+        final ContentType type = new ContentTypeDataGen().host(host).nextPersisted();
+        try {
+            addThreeLiveItems(type);
+            withConfiguredMaximum(2, () -> {
+                final Response endpointResponse = new ContentResource().indexSearch(createHttpRequest(null, null),
+                        mock(HttpServletResponse.class), "+contentType:" + type.variable(), "modDate", 5, 0,
+                        null, null);
+                assertEquals(String.valueOf(endpointResponse.getEntity()), Status.OK.getStatusCode(),
+                        endpointResponse.getStatus());
+                assertEquals(2, new JSONArray(endpointResponse.getEntity().toString()).length());
+            });
+        } finally {
+            deleteContentTypes(List.of(type));
+        }
+    }
+
+    /**
+     * Adds three live items on the test site to the given content type.
+     *
+     * @param type the content type
+     */
+    private void addThreeLiveItems(final ContentType type) {
+        for (int i = 0; i < 3; i++) {
+            new ContentletDataGen(type.id()).host(host).setPolicy(IndexPolicy.WAIT_FOR)
+                    .nextPersistedAndPublish();
+        }
+    }
+
+    /**
+     * Runs the given check with the maximum number of search results set to the given value,
+     * restoring the previous value afterwards.
+     *
+     * @param maximum the maximum to configure
+     * @param check the check to run
+     * @throws Exception if the check fails
+     */
+    private static void withConfiguredMaximum(final int maximum, final Check check) throws Exception {
+        final String previous = Config.getStringProperty(ContentSearchLimit.MAX_LIMIT_PROPERTY, null);
+        Config.setProperty(ContentSearchLimit.MAX_LIMIT_PROPERTY, String.valueOf(maximum));
+        try {
+            check.run();
+        } finally {
+            Config.setProperty(ContentSearchLimit.MAX_LIMIT_PROPERTY, previous);
+        }
+    }
+
+    /** A check that may throw. */
+    @FunctionalInterface
+    private interface Check {
+        void run() throws Exception;
     }
 
     /**

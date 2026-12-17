@@ -2,6 +2,8 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { AbstractControl, FormControl, FormGroup, Validators } from '@angular/forms';
+
 type SpyInstance = ReturnType<typeof vi.spyOn>;
 
 import {
@@ -22,6 +24,7 @@ import {
     generatePreviewUrl,
     getFieldVariablesParsed,
     getStoredUIState,
+    getTabErrorCounts,
     isFilteredType,
     isSingleColumnLayout,
     isValidJson,
@@ -1026,7 +1029,7 @@ describe('Utils Functions', () => {
                 const state = getStoredUIState();
                 expect(state).toEqual({
                     view: 'form',
-                    activeTab: 0,
+                    lastTab: null,
                     isSidebarOpen: true,
                     activeSidebarTab: 0,
                     isBetaMessageVisible: true,
@@ -1036,7 +1039,7 @@ describe('Utils Functions', () => {
 
             it('should return stored state from sessionStorage merged with defaults', () => {
                 const mockState = {
-                    activeTab: 2,
+                    lastTab: { identifier: 'first-blog', title: 'SEO', index: 1 },
                     isSidebarOpen: false,
                     activeSidebarTab: 1,
                     isBetaMessageVisible: true
@@ -1051,13 +1054,40 @@ describe('Utils Functions', () => {
                 });
             });
 
+            // #38858 defect 6: sessionStorage written before the fix holds one `activeTab` for
+            // every contentlet. It is dropped, so no contentlet reopens on it.
+            it('should drop the old shared activeTab saved before the remembered tab', () => {
+                sessionStorage.setItem(
+                    UI_STORAGE_KEY,
+                    JSON.stringify({ activeTab: 3, isSidebarOpen: false })
+                );
+
+                const state = getStoredUIState();
+
+                expect(state).not.toHaveProperty('activeTab');
+                expect(state.lastTab).toBe(null);
+                expect(state.isSidebarOpen).toBe(false);
+            });
+
+            it.each([
+                ['a string', 'SEO'],
+                ['an object without an identifier', { title: 'SEO', index: 1 }],
+                ['a negative index', { identifier: 'first-blog', title: 'SEO', index: -1 }],
+                ['a non-numeric index', { identifier: 'first-blog', title: 'SEO', index: '1' }],
+                ['a missing title', { identifier: 'first-blog', index: 1 }]
+            ])('should forget a malformed lastTab (%s)', (_label, lastTab) => {
+                sessionStorage.setItem(UI_STORAGE_KEY, JSON.stringify({ lastTab }));
+
+                expect(getStoredUIState().lastTab).toBe(null);
+            });
+
             it('should return default state and warn when sessionStorage has invalid JSON', () => {
                 sessionStorage.setItem(UI_STORAGE_KEY, 'invalid-json');
 
                 const state = getStoredUIState();
                 expect(state).toEqual({
                     view: 'form',
-                    activeTab: 0,
+                    lastTab: null,
                     isSidebarOpen: true,
                     activeSidebarTab: 0,
                     isBetaMessageVisible: true,
@@ -1083,7 +1113,7 @@ describe('Utils Functions', () => {
                 const state = getStoredUIState();
                 expect(state).toEqual({
                     view: 'form',
-                    activeTab: 0,
+                    lastTab: null,
                     isSidebarOpen: true,
                     activeSidebarTab: 0,
                     isBetaMessageVisible: true,
@@ -1851,6 +1881,109 @@ describe('Utils Functions', () => {
         it('should return null when there is no lock', () => {
             expect(resolveLocker({} as never)).toBeNull();
             expect(resolveLocker(null)).toBeNull();
+        });
+    });
+
+    // A failed save must point the author at the tabs holding errors (#38655).
+    describe('getTabErrorCounts', () => {
+        // Tab 0 holds text1, text2 and text3; tab 1 holds text11. `multiselect` is a field of the
+        // content type with no place in the layout, so it belongs to no tab.
+        const tabs = transformFormDataFn(MOCK_CONTENTTYPE_2_TABS);
+
+        const buildForm = (
+            invalid: string[],
+            options: { omit?: string[]; controls?: Record<string, AbstractControl> } = {}
+        ) => {
+            const controls: Record<string, AbstractControl> = {};
+            ['text1', 'text2', 'text3', 'text11', 'multiselect']
+                .filter((variable) => !options.omit?.includes(variable))
+                .forEach((variable) => {
+                    controls[variable] =
+                        options.controls?.[variable] ??
+                        (invalid.includes(variable)
+                            ? new FormControl('', Validators.required)
+                            : new FormControl('value'));
+                });
+
+            return new FormGroup(controls);
+        };
+
+        /** A control that breaks two rules at once: too short and not a number. */
+        const twoRulesBroken = () =>
+            new FormControl('abc', [Validators.minLength(5), Validators.pattern(/^\d+$/)]);
+
+        it('should return an empty map when every field is valid', () => {
+            expect(getTabErrorCounts(tabs, buildForm([]), {})).toEqual(new Map());
+        });
+
+        it('should count the only tab with an invalid field', () => {
+            expect(getTabErrorCounts([tabs[0]], buildForm(['text2']), {})).toEqual(
+                new Map([[0, 1]])
+            );
+        });
+
+        it('should list every tab with an error, in ascending order', () => {
+            const counts = getTabErrorCounts(tabs, buildForm(['text11', 'text1']), {});
+
+            expect([...counts.entries()]).toEqual([
+                [0, 1],
+                [1, 1]
+            ]);
+        });
+
+        it('should add up the invalid fields of a tab', () => {
+            expect(getTabErrorCounts(tabs, buildForm(['text1', 'text3']), {})).toEqual(
+                new Map([[0, 2]])
+            );
+        });
+
+        it('should count every rule a field breaks', () => {
+            const form = buildForm([], { controls: { text11: twoRulesBroken() } });
+
+            expect(getTabErrorCounts(tabs, form, {})).toEqual(new Map([[1, 2]]));
+        });
+
+        it('should add the rules of every field of the tab', () => {
+            const form = buildForm(['text1'], { controls: { text2: twoRulesBroken() } });
+
+            expect(getTabErrorCounts(tabs, form, {})).toEqual(new Map([[0, 3]]));
+        });
+
+        // A group is invalid through its children and carries no errors of its own.
+        it('should count an invalid control without errors of its own as one', () => {
+            const group = new FormGroup({ inner: new FormControl('', Validators.required) });
+            const form = buildForm([], { controls: { text11: group } });
+
+            expect(getTabErrorCounts(tabs, form, {})).toEqual(new Map([[1, 1]]));
+        });
+
+        it('should skip a field with no form control', () => {
+            const form = buildForm(['text11'], { omit: ['text1'] });
+
+            expect(getTabErrorCounts(tabs, form, {})).toEqual(new Map([[1, 1]]));
+        });
+
+        it('should ignore a field that is in no tab', () => {
+            expect(getTabErrorCounts(tabs, buildForm(['multiselect']), {})).toEqual(new Map());
+        });
+
+        it('should skip a disabled control', () => {
+            const form = buildForm(['text11']);
+            form.get('text11')?.disable();
+
+            expect(getTabErrorCounts(tabs, form, {})).toEqual(new Map());
+        });
+
+        it('should skip a field hidden by a custom field script', () => {
+            const form = buildForm(['text1', 'text11']);
+
+            expect(getTabErrorCounts(tabs, form, { text11: true })).toEqual(new Map([[0, 1]]));
+        });
+
+        it('should count a field whose hidden flag is false', () => {
+            expect(getTabErrorCounts(tabs, buildForm(['text11']), { text11: false })).toEqual(
+                new Map([[1, 1]])
+            );
         });
     });
 });

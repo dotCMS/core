@@ -3,6 +3,7 @@ package com.dotcms.rest;
 import com.dotcms.api.web.HttpServletRequestImpersonator;
 import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotcms.content.filter.ContentFieldFilter;
+import com.dotcms.content.filter.PropertyTreeFilter;
 import com.dotcms.contenttype.business.BaseTypeToContentTypeStrategy;
 import com.dotcms.contenttype.business.BaseTypeToContentTypeStrategyResolver;
 import com.dotcms.contenttype.model.field.CategoryField;
@@ -14,6 +15,7 @@ import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.contenttype.transform.field.LegacyFieldTransformer;
 import com.dotcms.rendering.velocity.WidgetRenderer;
 import com.dotcms.rendering.velocity.viewtools.content.util.ContentUtils;
+import com.dotcms.util.ContentSearchLimit;
 import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.util.JsonUtil;
 import com.dotmarketing.beans.Host;
@@ -119,6 +121,22 @@ public class ContentHelper {
                                                 final Map<String, Object> stringObjectMap) {
 
         return this.mapToContentletPopulator.populate(contentlet, stringObjectMap);
+    }
+
+    /**
+     * Populate the contentlet from the map, resolving relationship targets on behalf of the given
+     * user rather than the request bound to the current thread. Use this from front-end view tools,
+     * where the request belongs to the site visitor and not the saving user (private-issues#930).
+     * @param contentlet      {@link Contentlet}
+     * @param stringObjectMap Map
+     * @param user            the user on whose behalf the save runs
+     * @return Contentlet
+     */
+    public Contentlet populateContentletFromMap(final Contentlet contentlet,
+                                                final Map<String, Object> stringObjectMap,
+                                                final User user) {
+
+        return this.mapToContentletPopulator.populate(contentlet, stringObjectMap, user);
     }
 
 
@@ -282,25 +300,28 @@ public class ContentHelper {
     }
 
     /**
+     * Runs a content search for a REST request and returns the matching contents as JSON, along
+     * with the total number of matches and how long the count and the load took. The requested
+     * {@code limit} is capped by {@link ContentSearchLimit}.
      *
-     * @param request
-     * @param response
-     * @param query
-     * @param resultsSize
-     * @param userForPull
-     * @param pageMode
-     * @param offset
-     * @param limit
-     * @param sort
-     * @param tmDate
-     * @param render
-     * @param user
-     * @param depth
-     * @param language
-     * @param allCategoriesInfo
-     * @return
-     * @throws DotDataException
-     * @throws DotSecurityException
+     * @param request           the current request
+     * @param response          the current response
+     * @param query             the Lucene query to run; nothing is searched when it is empty
+     * @param userForPull       the {@link User} the contents are searched for
+     * @param pageMode          the {@link PageMode} that decides live or working content and
+     *                          whether front-end roles are respected
+     * @param offset            the number of matches to skip
+     * @param limit             the number of matches asked for by the caller
+     * @param sort              the sort clause
+     * @param tmDate            the Time Machine date, or {@code null}
+     * @param render            whether rendered content is included
+     * @param user              the {@link User} the JSON is built for
+     * @param depth             how deep related contents are included, -1 for none
+     * @param language          the language of related contents
+     * @param allCategoriesInfo whether full category information is included
+     * @return the search result
+     * @throws DotDataException     if the search fails
+     * @throws DotSecurityException if the user cannot run the search
      */
     public SearchView pullContent(HttpServletRequest request, HttpServletResponse response,
                                    String query, User userForPull, PageMode pageMode, int offset, int limit,
@@ -318,7 +339,8 @@ public class ContentHelper {
             afterAPISearchPull = Calendar.getInstance().getTimeInMillis();
 
             startAPIPull = Calendar.getInstance().getTimeInMillis();
-            List<Contentlet> contentlets = ContentUtils.pull(query, offset, limit, sort, userForPull, tmDate, pageMode.respectAnonPerms);
+            List<Contentlet> contentlets = ContentUtils.pull(query, offset, ContentSearchLimit.cap(limit), sort,
+                    userForPull, tmDate, pageMode.respectAnonPerms);
             resultJson = getJSONObject(contentlets, request, response, render, user, depth, pageMode.respectAnonPerms, language, pageMode.showLive, allCategoriesInfo);
 
             afterAPIPull = Calendar.getInstance().getTimeInMillis();
@@ -451,9 +473,8 @@ public class ContentHelper {
      * @param allCategoriesInfo If information about Categories must be included, set to {@code true}.
      * @param hydrateRelated    If related content must be hydrated into the result, set to {@code true}.
      *
-     * @return The representation of the Contentlet as a {@link JSONObject}, with the properties configured in
-     * {@link ContentFieldFilter} masked or removed when the user is neither a CMS administrator nor a back-end
-     * user.
+     * @return The representation of the Contentlet as a {@link JSONObject}, with every property. Responses
+     * apply {@link ContentFieldFilter} to the finished result with {@link #filterForCaller(JSONObject, User)}.
      *
      * @throws JSONException        An error occurred when generating the JSON object.
      * @throws IOException          An error occurred when generating the printable Contentlet map.
@@ -484,7 +505,7 @@ public class ContentHelper {
             if (Arrays.binarySearch(ignoreFields, key) < 0) {
                 if (jsonFields.contains(key)) {
                     Logger.debug(ContentResource.class,
-                            key + " is a json field: " + map.get(key).toString());
+                            () -> key + " is a json field: " + map.get(key).toString());
                     jsonObject.put(key, new JSONObject(contentlet.getKeyValueProperty(key)));
                 } else if (isCategoryField(type, key) && map.get(key) instanceof Collection) {
                     final Collection<?> categoryList = (Collection<?>) map.get(key);
@@ -526,8 +547,23 @@ public class ContentHelper {
         jsonObject.put("__icon__", UtilHTML.getIconClass(contentlet));
         jsonObject.put("contentTypeIcon", type.icon());
         jsonObject.put("variant", contentlet.getVariantId());
-        // Filter last, once every property has been added, so none of them can bypass the masking
-        return ContentFieldFilter.forUser(user).apply(jsonObject);
+        return jsonObject;
+    }
+
+    /**
+     * Prepares a finished content response for the user it is sent to: the properties configured in
+     * {@link ContentFieldFilter} are masked or removed, in the contentlets and in their related content at
+     * every depth, when the user is neither a CMS administrator nor a back-end user. It is applied to the
+     * response rather than while each contentlet is built, because the same builder also serves page
+     * rendering and other callers whose results must not depend on who asked first.
+     *
+     * @param json the finished response
+     * @param user the {@link User} the response is sent to
+     * @return a filtered copy of the response, or the response itself when nothing is filtered for the user
+     */
+    public static JSONObject filterForCaller(final JSONObject json, final User user) {
+        return (JSONObject) PropertyTreeFilter.filter(json, ContentFieldFilter.forUser(user),
+                PropertyTreeFilter.storedContentTypes());
     }
 
     public JSONObject addRelationshipsToJSON(final HttpServletRequest request,
@@ -617,8 +653,13 @@ public class ContentHelper {
 
             try {
                 relationship = relationshipAPI.getRelationshipFromField(field, user);
-            }catch(DotDataException | DotSecurityException e){
-                Logger.warn("Error getting relationship for field " + field, e.getMessage(), e);
+            } catch (final DotSecurityException e) {
+                Logger.debug(this, () -> "User may not read the relationship of field '" + field.variable()
+                        + "': " + e.getMessage());
+                continue;
+            } catch (final DotDataException e) {
+                Logger.warn(this, "Error getting the relationship of field '" + field.variable() + "': "
+                        + e.getMessage(), e);
                 continue;
             }
 

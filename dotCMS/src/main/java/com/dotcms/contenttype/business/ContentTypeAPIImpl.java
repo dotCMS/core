@@ -395,6 +395,12 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
             null == user ? "anonymous" : user.getUserId(), type.id()));
   }
 
+  /**
+   * {@inheritDoc}
+   * <p>
+   * The offset and limit are applied by the query after it sorts every matching type, so a page
+   * follows the requested order across the whole list, and a page past the end is empty.
+   */
   @CloseDBIfOpened
   @Override
   public List<ContentType> find(final List<String> varNames, final String filter, final int offset, final int limit,
@@ -410,10 +416,7 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
     if (UtilMethods.isSet(filter)) {
       contentTypeList = this.contentTypeFactory.find(lowercaseVarNames, filter.toLowerCase(), offset, limit, orderBy);
     } else if (offset > 0 || limit > 0) {
-      int adjustedLimit = offset + limit;
-      adjustedLimit = Math.min(adjustedLimit, lowercaseVarNames.size());
-      final List<String> varNamesSubList = lowercaseVarNames.subList(offset, adjustedLimit);
-      contentTypeList = this.contentTypeFactory.find(varNamesSubList, null, internalOffset, internalLimit, orderBy);
+      contentTypeList = this.contentTypeFactory.find(lowercaseVarNames, null, offset, limit, orderBy);
     } else {
       contentTypeList = this.contentTypeFactory.find(lowercaseVarNames, null, internalOffset, internalLimit, orderBy);
     }
@@ -428,7 +431,7 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
     try {
       return perms.filterCollection(this.contentTypeFactory.findAll(), PermissionAPI.PERMISSION_READ, respectFrontendRoles, user);
     } catch (DotSecurityException e) {
-      Logger.warn(this.getClass(), e.getMessage(), e);
+      Logger.warnAndDebug(this.getClass(), "Could not filter the Content Types by READ permission, returning an empty list", e);
       return ImmutableList.of();
     }
 
@@ -452,7 +455,7 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
       return perms.filterCollection(this.contentTypeFactory.findAll(orderBy), PermissionAPI.PERMISSION_READ, respectFrontendRoles,
           user);
     } catch (DotSecurityException e) {
-      Logger.warn(this.getClass(), e.getMessage(), e);
+      Logger.warnAndDebug(this.getClass(), "Could not filter the Content Types by READ permission, returning an empty list", e);
       return ImmutableList.of();
     }
 
@@ -506,7 +509,7 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
               condition, base.getType(), ContentTypeFactory.MOD_DATE_COLUMN, -1, 0, includeSystemTypes),
               PermissionAPI.PERMISSION_READ, this.respectFrontendRoles, this.user).size();
     } catch (final DotSecurityException e) {
-      Logger.error(this, String.format("An error occurred when getting the Content Type count for Sites " +
+      Logger.warnAndDebug(this.getClass(), String.format("An error occurred when getting the Content Type count for Sites " +
               "[ %s ] with condition [ %s ]: %s", siteIds, condition, ExceptionUtil.getErrorMessage(e)), e);
       throw new DotStateException(e);
     }
@@ -1166,7 +1169,7 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
         }
       }
     } catch (NotFoundInDbException notThere) {
-      Logger.info(this, "Content type not found with given id: " + contentType.id() + ". Continuing...");
+      Logger.debug(this, "Content type not found with given id: " + contentType.id() + ". Continuing...");
     }
 
     return transactionalSave(newFields, newFieldVariables, contentType);
@@ -1246,7 +1249,7 @@ public class ContentTypeAPIImpl implements ContentTypeAPI {
 
             fieldAPI.delete(oldField);
           } else {
-            Logger.info(this, "Can't delete Field because is fixed: " + oldField.name() + " with ID: " + oldField.id()
+            Logger.debug(this, "Can't delete Field because is fixed: " + oldField.name() + " with ID: " + oldField.id()
                 + ", from Content Type: " + contentTypeToSave.name());
             varNamesCantDelete.put(oldField.variable(), oldField);
           }

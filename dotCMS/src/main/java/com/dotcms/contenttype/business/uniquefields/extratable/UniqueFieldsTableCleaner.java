@@ -70,11 +70,11 @@ public class UniqueFieldsTableCleaner {
             final ContentType contentType = APILocator.getContentTypeAPI(APILocator.systemUser())
                     .find(contentlet.getContentTypeId());
 
-            Logger.debug(UniqueFieldsTableCleaner.class, "Cleaning up Content Type with id " + contentlet.getContentTypeId());
+            Logger.debug(UniqueFieldsTableCleaner.class, () -> "Cleaning up Content Type with id " + contentlet.getContentTypeId());
 
             boolean hasUniqueField = hasUniqueField(contentType);
 
-            Logger.info(UniqueFieldsTableCleaner.class, "Has unique field: " + hasUniqueField);
+            Logger.debug(UniqueFieldsTableCleaner.class, () -> "Has unique field: " + hasUniqueField);
 
             if (hasUniqueField) {
                 uniqueFieldValidationStrategyResolver.get().cleanUp(contentlet, event.isDeleteAllVariant());

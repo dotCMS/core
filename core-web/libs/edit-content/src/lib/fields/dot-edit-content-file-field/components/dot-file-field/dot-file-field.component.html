@@ -1,13 +1,19 @@
+@let isLoading = $isLoading();
+
 <div
     data-testId="file-field-container"
     class="dot-file-field__container"
     [class.dot-file-field__container--vertical]="$vertical()"
     [class.dot-file-field__container--disabled]="$isDisabled()"
     [class.dot-file-field__container--uploading]="store.isUploading()"
+    [class.dot-file-field__container--loading]="isLoading"
     [class.border-color-error]="$hasError()">
-    @switch (store.fileStatus()) {
+    <!-- While the stored asset loads the empty state shows, inert, under the overlay: there
+         may or may not be a file. -->
+    @switch (isLoading ? 'init' : store.fileStatus()) {
         @case ('init') {
             <div
+                [attr.inert]="isLoading ? '' : null"
                 class="dot-file-field__drop-zone"
                 [class.dot-file-field__drop-zone--active]="store.dropZoneActive()"
                 [class.dot-file-field__drop-zone--disabled]="$isDisabled()">
@@ -31,7 +37,7 @@
                         [uiMessage]="store.uiMessage()"
                         [disabled]="$isDisabled()">
                         <button
-                            (click)="inputFile.click()"
+                            (click)="chooseFile(inputFile)"
                             [disabled]="$isDisabled()"
                             class="dot-file-field__choose-file-btn"
                             data-testId="choose-file-btn"
@@ -48,7 +54,7 @@
                 store.allowCreateFile() ||
                 store.allowGenerateImg()
             ) {
-                <div class="dot-file-field__actions">
+                <div class="dot-file-field__actions" [attr.inert]="isLoading ? '' : null">
                     @if (store.allowURLImport()) {
                         <p-button
                             (click)="showImportUrlDialog()"
@@ -126,5 +132,8 @@
                     data-testId="preview" />
             }
         }
+    }
+    @if (isLoading) {
+        <dot-field-loading-overlay [message]="$loadingMessageKey() | dm" />
     }
 </div>

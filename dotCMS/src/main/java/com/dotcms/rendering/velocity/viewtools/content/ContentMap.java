@@ -6,6 +6,7 @@ import com.dotcms.contenttype.model.field.FieldVariable;
 import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotcms.contenttype.transform.field.LegacyFieldTransformer;
 import com.dotcms.rendering.velocity.services.VelocityType;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotcms.rendering.velocity.viewtools.ContentsWebAPI;
 import com.dotcms.rest.api.v1.DotObjectMapperProvider;
@@ -190,7 +191,9 @@ public class ContentMap implements Serializable {
 
 	/**
 	 * Returns the value of the specified field on this content returned by the {@link ContentTool} ViewTool. This method
-	 * allows you to choose whether the value must have its Velocity code parsed or not.
+	 * allows you to choose whether the value must have its Velocity code parsed or not. Parsed code cannot change any
+	 * content, site, container or template object, even inside a workflow action's editing scope (see
+	 * {@link TemplateEditableObject}).
 	 *
 	 * @param fieldVariableName The Velocity Variable Name for the specified field.
 	 * @param parseVelocity     If potential Velocity code must be parsed, set this to {@code true}.
@@ -207,7 +210,7 @@ public class ContentMap implements Serializable {
 					try{
 						return new ContentMap(conAPI.findContentletByIdentifier( content.getHost() ,!EDIT_OR_PREVIEW_MODE, APILocator.getLanguageAPI().getDefaultLanguage().getId(), user, true ),user,EDIT_OR_PREVIEW_MODE,host,context);
 					} catch (final IndexOutOfBoundsException e) {
-						Logger.debug(this, String.format("Unable to get the Site object from content with ID '%s'",
+						Logger.debug(this, () -> String.format("Unable to get the Site object from content with ID '%s'",
 								this.content.getIdentifier()));
 						return null;
 					}
@@ -232,6 +235,12 @@ public class ContentMap implements Serializable {
 					}
 					return null;
 
+				}else if("map".equals(fieldVariableName) && !content.getMap().containsKey(fieldVariableName)){
+					// $item.map.fieldName, written for $estool.esSearch results (contentlets), keeps
+					// working when the item is a ContentMap. Reached only when the content type has
+					// no field named "map", so such a field still wins (#38914). Read-only: the map is the
+					// contentlet's own, possibly cached, and scripts receive a Java map as a writable proxy.
+					return java.util.Collections.unmodifiableMap(content.getMap());
 				}else{
 					return content.getMap().get(fieldVariableName);
 				}
@@ -271,15 +280,17 @@ public class ContentMap implements Serializable {
                 if (asset == null || UtilMethods.isEmpty(asset.getInode())) {
                     return null;
                 }
+                // Printed in a template, the resolved asset gives the identifier the field stores, as the raw
+                // contentlet prints it, so "/dA/$content.image" renders the same on both
                 if (asset.isFileAsset()) {
-                    FileAssetMap fam = FileAssetMap.of(asset);
+                    FileAssetMap fam = FileAssetMap.of(asset).printingStoredValue(fid);
                     // Store file asset map into fieldValueMap
                     addFieldValue(f, fam);
                     return fam;
                 }
                 if (asset.isDotAsset()) {
                     BinaryMap binmap = new BinaryMap(asset,
-							asset.getContentType().fieldMap().get("asset"), context);
+							asset.getContentType().fieldMap().get("asset"), context, fid);
                     // Store file asset map into fieldValueMap
                     addFieldValue(f, binmap);
                     return binmap;
@@ -314,7 +325,7 @@ public class ContentMap implements Serializable {
 				if(InodeUtils.isSet(identifier.getId())){
 					return identifier.getURI();
 				}else{
-					Logger.debug(this, String.format("Value of URL field '%s' could not be retrieved from page with ID" +
+					Logger.debug(this, () -> String.format("Value of URL field '%s' could not be retrieved from page with ID" +
 															 " '%s'. It might not exist in the 'identifier' table.",
 							fieldVariableName, this.content.getIdentifier()));
 				}
@@ -345,7 +356,7 @@ public class ContentMap implements Serializable {
 					try{
 						return new ContentMap(conAPI.findContentletByIdentifier( content.getHost() ,!EDIT_OR_PREVIEW_MODE, APILocator.getLanguageAPI().getDefaultLanguage().getId(), user, true ),user,EDIT_OR_PREVIEW_MODE,host,context);
 					} catch (final IndexOutOfBoundsException e) {
-						Logger.debug(this, String.format("Unable to get the Site object from content with ID '%s'",
+						Logger.debug(this, () -> String.format("Unable to get the Site object from content with ID '%s'",
 								this.content.getIdentifier()));
 						return null;
 					}
@@ -417,7 +428,11 @@ public class ContentMap implements Serializable {
 				StringWriter sw = new StringWriter();
 
 				template = ve.getTemplate((EDIT_OR_PREVIEW_MODE ? PageMode.PREVIEW_MODE.name():PageMode.LIVE.name()) + File.separator + content.getInode() + File.separator + f.getInode() + "." + VelocityType.FIELD.fileExtension);
-				template.merge(context, sw);
+				// The field's code was written by whoever edited this content, not by the workflow action that may be
+				// reading it, so it may not change the content that action is processing
+				try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
+					template.merge(context, sw);
+				}
 				ret = sw.toString();
 			}
 			return ret;
@@ -585,9 +600,16 @@ public class ContentMap implements Serializable {
 		return result;
 	}
 
-	private Field retriveField(String fieldVariableName) throws Exception{
-		if(fieldMap == null){
-			fieldMap = UtilMethods.convertListToHashMap(fields, "getVelocityVarName", String.class);
+	/**
+	 * Looks up a field by its Velocity name, indexing fields on first use.
+	 */
+	private Field retriveField(String fieldVariableName) {
+		if (fieldMap == null) {
+			final Map<String, Field> index = new HashMap<>();
+			for (final Field field : fields) {
+				index.put(field.getVelocityVarName(), field);
+			}
+			fieldMap = index;
 		}
 		return fieldMap.get(fieldVariableName);
 	}
@@ -654,5 +676,112 @@ public class ContentMap implements Serializable {
 	 */
 	public Contentlet getContentObject() {
 		return this.content;
+	}
+
+	// The methods below answer, on a content map, the calls a template makes on a raw Contentlet, the
+	// element type $estool.esSearch returns, so a template moved to $estool.search keeps rendering.
+	// Each one takes an argument or reads a property no field can be named after (see
+	// FieldFactoryImpl.RESERVED_FIELD_VARS), because a no-argument getter wins over get(String) when
+	// Velocity resolves $content.name: a getter named after a field a content type can have would hide
+	// that field's value from every existing template. Each one answers exactly what the Contentlet
+	// answers: the stored value, with none of the resolution get(String) applies.
+
+	/**
+	 * Returns the stored value of a field or property as text, as {@link Contentlet#getStringProperty(String)}
+	 * does: an image or file field gives the identifier it stores, a date its {@code toString()}, and Velocity code
+	 * in a text field is not run. Use {@code $content.fieldName} for the resolved value.
+	 *
+	 * @param fieldVarName the field's variable name, or a content property such as {@code identifier}
+	 * @return the stored value as text, or {@code null} if there is none
+	 */
+	public String getStringProperty(final String fieldVarName) {
+		return this.content.getStringProperty(fieldVarName);
+	}
+
+	/**
+	 * Returns the stored value of a numeric field or property, as {@link Contentlet#getLongProperty(String)} does.
+	 *
+	 * @param fieldVarName the field's variable name
+	 * @return the stored number, or {@code 0} if there is none
+	 */
+	public long getLongProperty(final String fieldVarName) {
+		return this.content.getLongProperty(fieldVarName);
+	}
+
+	/**
+	 * Returns the stored value of a true/false field or property, as {@link Contentlet#getBoolProperty(String)} does.
+	 *
+	 * @param fieldVarName the field's variable name
+	 * @return the stored value, or {@code false} if there is none
+	 */
+	public boolean getBoolProperty(final String fieldVarName) {
+		return this.content.getBoolProperty(fieldVarName);
+	}
+
+	/**
+	 * Returns the stored value of a date field or property, as {@link Contentlet#getDateProperty(String)} does.
+	 *
+	 * @param fieldVarName the field's variable name, or a content property such as {@code modDate}
+	 * @return the stored date, or {@code null} if there is none
+	 */
+	public Date getDateProperty(final String fieldVarName) {
+		return this.content.getDateProperty(fieldVarName);
+	}
+
+	/**
+	 * Returns the stored value of a decimal field, as {@link Contentlet#getFloatProperty(String)} does.
+	 *
+	 * @param fieldVarName the field's variable name
+	 * @return the stored number
+	 */
+	public float getFloatProperty(final String fieldVarName) {
+		return this.content.getFloatProperty(fieldVarName);
+	}
+
+	/**
+	 * Returns the entries of a key/value field as a map, as {@link Contentlet#getKeyValueProperty(String)} does.
+	 *
+	 * @param fieldVarName the key/value field's variable name
+	 * @return the field's entries
+	 */
+	public Map<String, Object> getKeyValueProperty(final String fieldVarName) {
+		return this.content.getKeyValueProperty(fieldVarName);
+	}
+
+	/**
+	 * Returns the content's identifier. {@code identifier} is a reserved variable name, so no field can be hidden by
+	 * this getter, and {@code $content.identifier} prints what it printed before.
+	 *
+	 * @return the identifier
+	 */
+	public String getIdentifier() {
+		return this.content.getIdentifier();
+	}
+
+	/**
+	 * Returns the inode of this version of the content. {@code inode} is a reserved variable name.
+	 *
+	 * @return the inode
+	 */
+	public String getInode() {
+		return this.content.getInode();
+	}
+
+	/**
+	 * Returns the id of the content's language. {@code languageId} is a reserved variable name.
+	 *
+	 * @return the language id
+	 */
+	public long getLanguageId() {
+		return this.content.getLanguageId();
+	}
+
+	/**
+	 * Returns when this version of the content was last changed. {@code modDate} is a reserved variable name.
+	 *
+	 * @return the last modification date
+	 */
+	public Date getModDate() {
+		return this.content.getModDate();
 	}
 }

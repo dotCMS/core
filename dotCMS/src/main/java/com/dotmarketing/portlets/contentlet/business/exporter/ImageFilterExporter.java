@@ -6,18 +6,23 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.Collection;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
-import com.dotcms.api.web.HttpServletResponseThreadLocal;
 import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.image.ImageEngine;
 import com.dotmarketing.image.filter.ImageFilter;
 import com.dotmarketing.image.filter.ImageFilterAPI;
 import com.dotmarketing.image.filter.PDFImageFilter;
+import com.dotmarketing.image.filter.StrictImageReader;
+import com.dotmarketing.image.gif.GifDecoder;
+import com.dotmarketing.image.vips.VipsManager;
+import com.dotmarketing.util.WebKeys;
 import com.dotmarketing.portlets.contentlet.business.BinaryContentExporter;
 import com.dotmarketing.portlets.contentlet.business.BinaryContentExporterException;
 import com.dotmarketing.util.Config;
@@ -38,142 +43,225 @@ import io.vavr.control.Try;
 
 public class ImageFilterExporter implements BinaryContentExporter {
     
-    private final int allowedRequests = Config.getIntProperty("IMAGE_GENERATION_SIMULTANEOUS_REQUESTS", 10);
+    private static final int DEFAULT_GENERATION_LIMIT = 10;
+    // Exporters can be created per request, so generation and recovery share a per-instance limit.
+    private static final Semaphore semaphore = new Semaphore(Math.max(1,
+            Try.of(() -> Config.getIntProperty("IMAGE_GENERATION_SIMULTANEOUS_REQUESTS", DEFAULT_GENERATION_LIMIT))
+                    .getOrElse(DEFAULT_GENERATION_LIMIT)));
+    private static final long MIN_VALID_FILE_LENGTH = 50L;
 
-    private final Semaphore semaphore  = new Semaphore(allowedRequests);
-
-    /**
-     * Selects the image engine per the {@code IMAGE_API_USE_LIBVIPS} feature flag. The choice only
-     * affects which {@link ImageFilter} subclasses {@code resolveFilters} returns — the URL parameter
-     * contract is identical for both engines.
-     */
-    // package-visible for tests that pin the feature-flag selection behaviour
+    /** Resolve the active engine without changing the URL parameter contract. */
     ImageFilterAPI imageFilterAPI() {
         return ImageEngine.resolve();
     }
 
-    /*
-     * (non-Javadoc)
-     * 
-     * @see
-     * com.dotmarketing.portlets.contentlet.business.BinaryContentExporter#exportContent(java.io.File,
-     * java.util.Map)
-     */
-    public BinaryContentExporterData exportContent(File file, final Map<String, String[]> parameters)
-                    throws BinaryContentExporterException {
-
-        final String fileExtension = UtilMethods.getFileExtension(file.getName());
-        if (UtilMethods.isVectorImage(fileExtension)) {
-            Logger.info(this.getClass(), "Skipping vector image transformation for " + fileExtension);
+    /** Serve a cached rendition or reserve capacity for the entire filter chain. */
+    @Override
+    public BinaryContentExporterData exportContent(File file, final Map<String, String[]> input)
+            throws BinaryContentExporterException {
+        final String extension = UtilMethods.getFileExtension(file.getName());
+        if (UtilMethods.isVectorImage(extension)) {
+            Logger.debug(getClass(), () -> "Skipping vector image transformation for " + extension);
             return new BinaryContentExporterData(file);
         }
 
-        Class<? extends ImageFilter> errorClass = ImageFilter.class;
         try {
-
-            final Map<String,Class<? extends ImageFilter>> filters = imageFilterAPI().resolveFilters(parameters);
-            parameters.put("filter", filters.keySet().toArray(new String[0]));
-            parameters.put("filters", filters.keySet().toArray(new String[0]));
-            
-            // run pdf filter first (if a pdf)
-            if(!filters.isEmpty() && "pdf".equals(fileExtension) && !filters.containsKey("pdf")) {
-                file = runFilter(new PDFImageFilter(), file, parameters);
+            final Map<String, String[]> parameters = new LinkedHashMap<>(input);
+            final Map<String, Class<? extends ImageFilter>> resolved = imageFilterAPI().resolveFilters(parameters);
+            if (resolved.isEmpty()) {
+                return new BinaryContentExporterData(file);
             }
-            
-            Optional<File> tempFile = alreadyGenerated(filters.values(), file, parameters);
-
-            //short circuit if we already have it generated locally
-            if (tempFile.isPresent()) {
-                return new BinaryContentExporterData(tempFile.get());
+            final List<ImageFilter> filters = new ArrayList<>();
+            if ("pdf".equalsIgnoreCase(extension) && !resolved.containsKey("pdf")) {
+                filters.add(new PDFImageFilter());
+            }
+            for (final Class<? extends ImageFilter> type : resolved.values()) {
+                filters.add(type.getDeclaredConstructor().newInstance());
+            }
+            parameters.put("filter", resolved.keySet().toArray(String[]::new));
+            parameters.put("filters", parameters.get("filter"));
+            final boolean shared = ConfigUtils.isDotGeneratedSharedCompleted();
+            final File cached = cachedResult(filters, file, new LinkedHashMap<>(parameters), shared);
+            if (cached != null) {
+                return new BinaryContentExporterData(cached);
+            }
+            if (!semaphore.tryAcquire()) {
+                throw new ImageGenerationBusyException();
             }
 
-            // SHARED_COMPLETED: if another instance (or this instance, pre-restart) already published
-            // this exact rendition to the shared store, serve it directly and skip regeneration.
-            if (ConfigUtils.isDotGeneratedSharedCompleted()) {
-                final File shared = toSharedFile(finalResultFile(filters.values(), file, parameters));
-                if (shared != null && shared.exists() && shared.length() >= MIN_VALID_FILE_LENGTH) {
-                    return new BinaryContentExporterData(shared);
+            try {
+                for (final ImageFilter filter : filters) {
+                    final File output = filter.prepare(file, file, parameters);
+                    if (output == null) {
+                        throw new DotRuntimeException("Missing input for " + filter.getClass().getSimpleName());
+                    }
+                    if (!output.equals(file)) {
+                        file = filter.runFilter(file, parameters);
+                    }
                 }
-            }
-
-            for (final Class<? extends ImageFilter> filter : filters.values()) {
-                errorClass=filter;
-                final ImageFilter imageFilter =  filter.getDeclaredConstructor().newInstance();
-
-                file = runFilter(imageFilter, file, parameters);
-            }
-
-            // The final rendition is ready locally under dotsecure; publish it to the shared store on a
-            // background virtual thread so the request returns immediately and no other instance — nor a
-            // restart of this one — has to regenerate it.
-            if (ConfigUtils.isDotGeneratedSharedCompleted()) {
-                publishToShared(file);
-            }
-
-            return new BinaryContentExporterData(file);
-        } catch (Exception e) {
-
-            Logger.warnAndDebug(errorClass,  e);
-            throw new BinaryContentExporterException(e.getMessage(), e);
-        }
-
-    }
-    
-    
-    private File runFilter(ImageFilter imageFilter, final File fileIn,final Map<String, String[]> parameters)  {
-        
-        boolean canRun=false;
-        try {
-            
-            canRun = semaphore.tryAcquire();
-            Logger.debug(getClass(), "Image permits/requests : " + allowedRequests + "/" + (allowedRequests-semaphore.availablePermits()));
-            
-            if(!canRun) {
-                Logger.warn(getClass(), "Image permits exhausted : " + allowedRequests + "/" + (allowedRequests-semaphore.availablePermits()));
-                
-                Try.run(()->HttpServletResponseThreadLocal.INSTANCE.getResponse().setHeader("cache-control", "max-age=0"));
-                
-                return fileIn;
-                
-            }
-
-            return imageFilter.runFilter(fileIn, parameters);
-        } 
-        finally {
-            if(canRun) {
+                if (shared) {
+                    publishToShared(file);
+                }
+                return new BinaryContentExporterData(file);
+            } catch (RuntimeException e) {
+                recoverIntermediate(file);
+                throw e;
+            } finally {
                 semaphore.release();
             }
+        } catch (ImageGenerationBusyException e) {
+            throw e;
+        } catch (Exception e) {
+            Logger.warnAndDebug(getClass(), e);
+            throw new BinaryContentExporterException(e.getMessage(), e);
         }
     }
 
-    /** Renditions smaller than this are treated as missing/corrupt (matches the legacy guard). */
-    private static final long MIN_VALID_FILE_LENGTH = 50L;
-
-    private Optional<File> alreadyGenerated(final Collection<Class<? extends ImageFilter>> clazzes, final File fileIn,
-                    final Map<String, String[]> parameters)  {
-
-        final File fileToReturn = finalResultFile(clazzes, fileIn, parameters);
-
-        if (fileToReturn == null || ! fileToReturn.exists() ||  fileToReturn.length() < MIN_VALID_FILE_LENGTH) {
-            return Optional.empty();
+    /** Check the failed step's input under the generation permit, without masking the failure. */
+    private static void recoverIntermediate(final File input) {
+        try {
+            discardBrokenIntermediate(input);
+        } catch (RuntimeException e) {
+            Logger.warnAndDebug(ImageFilterExporter.class,
+                    "Damaged-intermediate check failed for " + input + ": " + e.getMessage(), e);
         }
-        return Optional.of(fileToReturn);
+    }
+
+    /** Raster formats the pure-JVM decoders can verify when libvips is off; others are never discarded. */
+    private static final Set<String> JVM_VERIFIABLE_EXTENSIONS = Set.of("png", "jpg", "jpeg", "gif", "webp");
+
+    /**
+     * When a step fails, {@code input} is the file that step was reading. If that file is a cached
+     * dotGenerated intermediate that no longer decodes (e.g. a short or damaged write), delete it so the
+     * next request regenerates it; otherwise every request reusing it keeps failing.
+     *
+     * @param input the file the failed step was reading
+     */
+    static void discardBrokenIntermediate(final File input) {
+        discardBrokenIntermediate(input, new File(ConfigUtils.getDotGeneratedPath()));
     }
 
     /**
-     * Resolves the final cache file for a filter chain WITHOUT running any pixel work or checking
-     * existence — it walks {@link ImageFilter#getResultsFile} through every filter exactly as the
-     * generation loop would, returning the path the last filter would write to.
+     * Same as {@link #discardBrokenIntermediate(File)}, with the cache folder given explicitly.
+     *
+     * <p>Only a {@code dotGenerated_*} file inside {@code cacheRoot} is ever deleted, so an asset's own
+     * binary (or an upload that happens to be named {@code dotGenerated_*}) is never touched. With
+     * libvips the check runs natively and covers every format it reads (WebP, AVIF...); without it,
+     * the JVM decoders check PNG, JPEG and WebP, and a GIF (by its signature, whatever its extension)
+     * must decode every frame, as the legacy GIF resize requires.</p>
+     *
+     * <p>The file is deleted only if it is still the one that was checked: a request that republished a
+     * healthy rendition under the same name in the meantime replaced the file, and that one is kept.</p>
+     *
+     * @param input the file the failed step was reading
+     * @param cacheRoot the local rendition cache the intermediate must live in
      */
-    private File finalResultFile(final Collection<Class<? extends ImageFilter>> clazzes, final File fileIn,
-                    final Map<String, String[]> parameters) {
-        File fileToReturn = fileIn;
-        for (final Class<? extends ImageFilter> filter : clazzes) {
-            final ImageFilter imageFilter =
-                    Try.of(() -> filter.getDeclaredConstructor().newInstance()).getOrElseThrow(DotRuntimeException::new);
-            fileToReturn = imageFilter.getResultsFile(fileToReturn, parameters);
+    // package-visible for tests
+    static void discardBrokenIntermediate(final File input, final File cacheRoot) {
+        if (input == null || !input.isFile() || !input.getName().startsWith(WebKeys.GENERATED_FILE)
+                || !isInside(input, cacheRoot)) {
+            return;
         }
-        return fileToReturn;
+        final boolean vips = VipsManager.isEnabled();
+        if (!vips && !JVM_VERIFIABLE_EXTENSIONS.contains(UtilMethods.getFileExtension(input.getName()).toLowerCase())) {
+            return;
+        }
+        final Optional<String> checked = identityOf(input);
+        // with libvips the intermediate was written by this engine, so failing to decode it means it is damaged
+        final boolean damaged = vips ? !VipsManager.decodesFully(input) : !decodesOnJvm(input);
+        if (damaged && checked.isPresent() && checked.equals(identityOf(input)) && input.delete()) {
+            Logger.warn(ImageFilterExporter.class,
+                    "Discarded a damaged image intermediate so it is regenerated: " + input);
+        }
+    }
+
+    /**
+     * Tells whether the JVM decoders read a file fully: its first image without a truncation warning
+     * and, for a GIF, every frame with the same {@link GifDecoder} check as the legacy GIF resize. A
+     * decoder exception (a frame without a color table, for example) counts as not decoding.
+     *
+     * @param file the intermediate
+     * @return true when the file decodes
+     */
+    private static boolean decodesOnJvm(final File file) {
+        return Try.run(() -> StrictImageReader.read(file)).isSuccess()
+                && (!isGif(file) || Try.of(() -> new GifDecoder().read(file.getAbsolutePath()) == GifDecoder.STATUS_OK)
+                        .getOrElse(false));
+    }
+
+    /**
+     * Identifies the file currently at a path by its file key (device and inode where the filesystem
+     * has one), modification time and size, so a replacement published under the same name is told
+     * apart from the file that was checked.
+     *
+     * @param file a file
+     * @return its identity, or empty when it cannot be read
+     */
+    private static Optional<String> identityOf(final File file) {
+        return Try.of(() -> {
+            final java.nio.file.attribute.BasicFileAttributes attributes =
+                    Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes.class);
+            return attributes.fileKey() + "|" + attributes.lastModifiedTime().toMillis() + "|" + attributes.size();
+        }).toJavaOptional();
+    }
+
+    /**
+     * Tells whether a file starts with the GIF signature. The legacy resize can write animated GIF bytes
+     * to a rendition named {@code .png}, so the extension is not enough.
+     *
+     * @param file a file
+     * @return true when the file starts with {@code GIF8}
+     */
+    private static boolean isGif(final File file) {
+        return Try.of(() -> {
+            try (java.io.InputStream in = Files.newInputStream(file.toPath())) {
+                final byte[] head = in.readNBytes(4);
+                return head.length == 4 && head[0] == 'G' && head[1] == 'I' && head[2] == 'F' && head[3] == '8';
+            }
+        }).getOrElse(false);
+    }
+
+    /**
+     * Tells whether a file lives under a folder, comparing real paths so {@code ..} or a symlink cannot
+     * escape it.
+     *
+     * @param file a file
+     * @param root a folder
+     * @return true when the file's real path is inside the folder's real path
+     */
+    private static boolean isInside(final File file, final File root) {
+        return Try.of(() -> file.getCanonicalFile().toPath().startsWith(root.getCanonicalFile().toPath()))
+                .getOrElse(false);
+    }
+
+    /** Resolve normalized cache paths without rendering missing intermediate images. */
+    private File cachedResult(final List<ImageFilter> filters, final File source,
+            final Map<String, String[]> parameters, final boolean shared) {
+        File path = source;
+        for (final ImageFilter filter : filters) {
+            final File sharedInput = shared && !path.equals(source) && !valid(path)
+                    ? toSharedFile(path) : null;
+            try {
+                path = filter.cachePath(path, valid(sharedInput) ? sharedInput : path, parameters);
+            } catch (RuntimeException e) {
+                // Retry under the permit so a failed metadata read can trigger recovery.
+                return null;
+            }
+            // shortcut: a cold node can miss a shared final result; cache intermediate metadata if needed.
+            if (path == null) {
+                return null;
+            }
+        }
+        if (valid(path)) {
+            return path;
+        }
+        final File sharedResult = shared ? toSharedFile(path) : null;
+        return valid(sharedResult) ? sharedResult : null;
+    }
+
+    /** Ignore absent, empty, or incomplete cache files. */
+    private static boolean valid(final File file) {
+        return file != null && file.isFile() && file.length() >= MIN_VALID_FILE_LENGTH;
     }
 
     /**
@@ -232,7 +320,9 @@ public class ImageFilterExporter implements BinaryContentExporter {
         if (!publishInFlight.add(key)) {
             return;
         }
-        final File sharedTmpDir = new File(ConfigUtils.getAssetTempPath());
+        // staged inside the shared rendition store, so the final move is a rename on the same mount;
+        // BinaryCleanupJob sweeps this folder, so a copy abandoned by a killed process is removed
+        final File sharedTmpDir = new File(ConfigUtils.getDotGeneratedSharedStagingPath());
         Thread.ofVirtual().name("dotGenerated-share").start(() -> {
             try {
                 copyToShared(localFinal, shared, sharedTmpDir);
@@ -248,12 +338,10 @@ public class ImageFilterExporter implements BinaryContentExporter {
      *
      * <p>{@code sharedTmpDir} <b>must live on the same filesystem (the shared mount) as
      * {@code shared}</b>: the move is attempted as an {@link StandardCopyOption#ATOMIC_MOVE} and only
-     * a same-filesystem rename can satisfy that. The caller passes {@link ConfigUtils#getAssetTempPath()}
-     * (the shared {@code tmp_upload} dir under the assets root), which sits on the same mount as the
-     * shared {@code dotGenerated} store. If the filesystem cannot do an atomic move, it falls back to a
-     * non-atomic replace. The staged temp file is uniquely named (so two cluster instances cannot
-     * collide) and is removed if the publish fails. Package-visible and synchronous for tests; the
-     * virtual-thread hand-off lives in {@link #publishToShared(File)}.</p>
+     * a same-filesystem rename can satisfy that. The caller passes
+     * {@link ConfigUtils#getDotGeneratedSharedStagingPath()}, a folder inside the shared rendition store
+     * that {@code BinaryCleanupJob} sweeps. The staged file is uniquely named (so two cluster instances
+     * cannot collide) and is removed if the publish fails.</p>
      */
     static void copyToShared(final File localFinal, final File shared, final File sharedTmpDir) {
         Path tmp = null;
@@ -264,7 +352,7 @@ public class ImageFilterExporter implements BinaryContentExporter {
             Files.copy(localFinal.toPath(), tmp, StandardCopyOption.REPLACE_EXISTING);
             moveIntoPlace(tmp, shared.toPath());
             tmp = null; // moved; nothing to clean up
-            Logger.debug(ImageFilterExporter.class, "published rendition to shared store: " + shared);
+            Logger.debug(ImageFilterExporter.class, () -> "published rendition to shared store: " + shared);
         } catch (Exception e) {
             Logger.warnAndDebug(ImageFilterExporter.class,
                     "failed to publish rendition to shared store " + shared + ": " + e.getMessage(), e);
@@ -277,12 +365,17 @@ public class ImageFilterExporter implements BinaryContentExporter {
     }
 
     /**
-     * Moves {@code tmp} onto {@code target} atomically when the filesystem supports it, falling back to
-     * a non-atomic replace otherwise.
+     * Moves {@code tmp} onto {@code target} atomically, replacing any previous file. Staging and target
+     * share the shared store's filesystem, so the move is a rename; only if a folder inside the store is
+     * mounted separately does it fall back to a non-atomic replace.
+     *
+     * @param tmp the fully written staging file
+     * @param target the published rendition
+     * @throws IOException if the file cannot be moved
      */
     private static void moveIntoPlace(final Path tmp, final Path target) throws IOException {
         try {
-            Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE);
+            Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (AtomicMoveNotSupportedException e) {
             Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
         }

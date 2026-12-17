@@ -128,7 +128,7 @@ public class XMLToolboxManager implements ToolboxManager
         if (validateToolInfo(info))
         {
             toolinfo.add(info);
-            LOG.info("Added "+info.getKey()+" ("+info.getClassname()+") to the toolbox.");
+            LOG.debug("Added "+info.getKey()+" ("+info.getClassname()+") to the toolbox.");
         }
     }
 

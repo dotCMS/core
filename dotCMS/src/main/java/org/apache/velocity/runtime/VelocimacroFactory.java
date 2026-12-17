@@ -146,7 +146,7 @@ public class VelocimacroFactory
 
              if (libfiles == null)
              {
-                 Logger.debug(this,"\"" + RuntimeConstants.VM_LIBRARY +
+                 Logger.debug(this,() -> "\"" + RuntimeConstants.VM_LIBRARY +
                      "\" is not set.  Trying default library: " +
                      RuntimeConstants.VM_LIBRARY_DEFAULT);
 
@@ -199,7 +199,7 @@ public class VelocimacroFactory
 
                          vmManager.setRegisterFromLib(true);
 
-                         Logger.debug(this,"adding VMs from VM library : " + lib);
+                         Logger.debug(this,() -> "adding VMs from VM library : " + lib);
 
                          try
                          {
@@ -496,7 +496,7 @@ public class VelocimacroFactory
         }
         if (Logger.isDebugEnabled(this.getClass()))
         {
-            Logger.debug(this,"added VM "+name+": source="+sourceTemplate);
+            Logger.debug(this,() -> "added VM "+name+": source="+sourceTemplate);
         }
         return true;
     }
@@ -556,7 +556,7 @@ public class VelocimacroFactory
                  * some macro
                  */ 
                 if (Logger.isDebugEnabled(this.getClass()))
-                    Logger.debug(this,"VM addition rejected : "+name+" : inline not allowed to replace existing VM");
+                    Logger.debug(this,() -> "VM addition rejected : "+name+" : inline not allowed to replace existing VM");
                 return false;
             }
         }
@@ -638,7 +638,7 @@ public class VelocimacroFactory
 
                             if (ft > tt)
                             {
-                                Logger.debug(this,"auto-reloading VMs from VM library : " + lib);
+                                Logger.debug(this,() -> "auto-reloading VMs from VM library : " + lib);
 
                                 /*
                                  * when there are VMs in a library that invoke each other, there are

@@ -11,6 +11,7 @@ import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.browser.ajax.BrowserAjax;
 import com.dotmarketing.util.Logger;
+import com.dotmarketing.util.PortletID;
 import com.dotmarketing.util.SecurityLogger;
 import com.liferay.portal.PortalException;
 import com.liferay.portal.SystemException;
@@ -42,50 +43,29 @@ public class DwrUtil {
     }
 
     /**
-     * Validates if the logged in user has the required permissions to access the users portlet
+     * Rejects a caller who does not hold the Users portlet.
      *
-     * @param loggedInUser User to validate
+     * @param loggedInUser the {@link User} making the DWR call
+     * @throws DotSecurityException when there is no user or the user lacks the portlet
+     * @throws DotDataException     if the user's portlet access cannot be resolved
      */
     public static void validateUsersPortletPermissions(final User loggedInUser)
             throws DotSecurityException, DotDataException {
 
-        validatePortletPermissions("users", loggedInUser);
+        validatePortletPermissions(PortletID.USERS.toString(), loggedInUser);
     }
 
     /**
-     * Validates if the logged in user has the required permissions to access the roles portlet
+     * Rejects a caller who does not hold the Roles portlet.
      *
-     * @param loggedInUser User to validate
+     * @param loggedInUser the {@link User} making the DWR call
+     * @throws DotSecurityException when there is no user or the user lacks the portlet
+     * @throws DotDataException     if the user's portlet access cannot be resolved
      */
     public static void validateRolesPortletPermissions(final User loggedInUser)
             throws DotSecurityException, DotDataException {
 
-        validatePortletPermissions("roles", loggedInUser);
-    }
-
-    /**
-     * Rejects a caller who may not see which users hold a role: it takes an administrator, or a
-     * user with both the Roles and the Users portlets, the rule in
-     * {@link com.dotmarketing.business.RoleAPI#canReadRoleMembership(User)} that the REST listings
-     * apply as well.
-     *
-     * @param loggedInUser the user making the DWR call
-     * @throws DotSecurityException when there is no user or the user lacks the privilege
-     * @throws DotDataException     if the user's portlet access cannot be resolved
-     */
-    public static void validateRoleMembershipPermissions(final User loggedInUser)
-            throws DotSecurityException, DotDataException {
-
-        if (null == loggedInUser) {
-            throw new DotSecurityException("A logged in User is required to list the users of a Role");
-        }
-        if (!APILocator.getRoleAPI().canReadRoleMembership(loggedInUser)) {
-            final String errorMessage = String.format(
-                    "User [%s] does not have permissions to list the users of a Role",
-                    loggedInUser.getUserId());
-            SecurityLogger.logInfo(DwrUtil.class, errorMessage);
-            throw new DotSecurityException(errorMessage);
-        }
+        validatePortletPermissions(PortletID.ROLES.toString(), loggedInUser);
     }
 
     /**

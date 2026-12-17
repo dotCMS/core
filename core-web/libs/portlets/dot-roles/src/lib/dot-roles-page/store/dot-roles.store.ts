@@ -147,8 +147,8 @@ export const DotRolesStore = signalStore(
         isSearching: computed(() => searchResults() !== null),
 
         /**
-         * Tool groups effectively granted — direct plus inherited. Drives the
-         * "N tools granted" line in the detail header.
+         * Tool groups granted to the selected role (tool groups are not
+         * inherited). Drives the "N tools granted" line in the detail header.
          *
          * Counts tool *groups*, not the individual portlets inside them. The
          * header copy says "tools" because that is the user-facing name for a
@@ -375,10 +375,10 @@ export const DotRolesStore = signalStore(
 
                     return {
                         members: Array.from(byUserId.values()),
-                        // Same rule as loadToolGroups: an ancestor we could not
-                        // query is not an ancestor with no members. A silently
-                        // short roster is worse than a visible failure when the
-                        // admin is auditing who has access.
+                        // An ancestor we could not query is not an ancestor
+                        // with no members. A silently short roster is worse
+                        // than a visible failure when the admin is auditing
+                        // who has access.
                         unverified: batches.some((batch) => batch.failed)
                     };
                 })
@@ -436,8 +436,8 @@ export const DotRolesStore = signalStore(
         // Also used post-grant / post-remove to refresh the list.
         const loadMembers = rxMethod<{ id: string; silent?: boolean }>(
             pipe(
-                // Same rule as loadToolGroups: `silent` reconciles in the
-                // background after a grant/revoke. Flipping to LOADING there
+                // `silent` reconciles in the background after a grant/revoke,
+                // as in loadToolGroups. Flipping to LOADING there
                 // swaps the whole table for the skeleton and back, which reads
                 // as the member list blinking on every grant.
                 tap(({ silent }) => {
@@ -456,9 +456,9 @@ export const DotRolesStore = signalStore(
 
                     return roster$.pipe(
                         tap(({ members, unverified }) => {
-                            // Same guard as loadToolGroups: a response for a
-                            // role the admin already navigated away from must
-                            // not repaint the current role's member list.
+                            // A response for a role the admin already navigated
+                            // away from must not repaint the current role's
+                            // member list (loadToolGroups has the same guard).
                             if (store.selectedRoleId() !== role.id) {
                                 return;
                             }
@@ -533,15 +533,14 @@ export const DotRolesStore = signalStore(
          * answers the question the tab asks:
          *   - the catalog (`/v1/roles/layouts`) is the only source of
          *     `portletTitles`, so it drives every row and its display;
-         *   - `/v1/roles/{id}/layouts` returns direct grants only (the BE
-         *     query is `where role_id = ?`, no hierarchy walk), so effective
-         *     grants are assembled by walking the ancestor chain, exactly as
-         *     `loadMembers` does for users.
+         *   - `/v1/roles/{id}/layouts` returns the tool groups granted
+         *     directly to the role, which is what the tab shows as granted.
          *
-         * Each row is tagged with the CLOSEST ancestor that grants it (the
-         * chain is ordered `[role, parent, grandparent, ...]`), so a direct
-         * grant always wins over an inherited one and the Granted From chip
-         * names the role the admin has to edit to revoke it.
+         * Tool groups are NOT inherited, unlike members: the server gives a
+         * user only the tool groups of the roles assigned to it directly
+         * (`LayoutAPIImpl#loadLayoutsForUser`), never an ancestor's. Reading
+         * the ancestors here would show access the role's members don't
+         * have, and lock the one grant the server honours.
          */
         const loadToolGroups = rxMethod<{ id: string; silent?: boolean }>(
             pipe(
@@ -553,62 +552,12 @@ export const DotRolesStore = signalStore(
                         patchState(store, { toolGroupsStatus: 'LOADING' });
                     }
                 }),
-                switchMap((role) => {
-                    const searchTree = store.isSearching() ? (store.searchResults() ?? []) : [];
-                    const chain = collectAncestorChain(
-                        mergeTreesForLookup(store.roles(), searchTree),
-                        role
-                    );
-
-                    // Same rule as loadMembers: with no chain we cannot tell
-                    // which ancestors grant what, and rendering the catalog
-                    // anyway would show every inherited group unchecked.
-                    if (chain.length === 0) {
-                        patchState(store, { toolGroupsStatus: 'ERROR' });
-
-                        return EMPTY;
-                    }
-
-                    const grants$ = forkJoin(
-                        chain.map((node) =>
-                            rolesService.getToolGroups(node.id).pipe(
-                                map((groups) => ({
-                                    node,
-                                    ids: new Set(groups.map((group) => group.id)),
-                                    failed: false
-                                })),
-                                catchError((error) => {
-                                    httpErrorManager.handle(error);
-
-                                    // Keep the other ancestors usable, but
-                                    // remember this one is unknown — see the
-                                    // `failed` handling below.
-                                    return of({
-                                        node,
-                                        ids: new Set<string>(),
-                                        failed: true
-                                    });
-                                })
-                            )
-                        )
-                    );
-
-                    return forkJoin({
+                switchMap((role) =>
+                    forkJoin({
                         catalog: rolesService.getAllToolGroups(),
-                        grants: grants$
+                        grants: rolesService.getToolGroups(role.id)
                     }).pipe(
                         tap(({ catalog, grants }) => {
-                            const toolGroups = catalog.map<DotRoleToolGroupRow>((group) => {
-                                const source = grants.find((grant) => grant.ids.has(group.id));
-
-                                return {
-                                    ...group,
-                                    granted: !!source,
-                                    grantedFromRoleId: source?.node.id ?? null,
-                                    grantedFromRoleName: source?.node.name ?? null
-                                };
-                            });
-
                             // The role may have changed while this was in
                             // flight — writing here would show one role's tool
                             // groups under another's name, and the next toggle
@@ -617,16 +566,14 @@ export const DotRolesStore = signalStore(
                                 return;
                             }
 
-                            // If an ancestor check failed we cannot tell "not
-                            // granted" from "could not verify". Rendering the
-                            // grid anyway would show inherited groups unchecked,
-                            // and an admin trusting it would create a redundant
-                            // direct grant for something the role already has.
-                            const unverified = grants.some((grant) => grant.failed);
+                            const grantedIds = new Set(grants.map((group) => group.id));
 
                             patchState(store, {
-                                toolGroups,
-                                toolGroupsStatus: unverified ? 'ERROR' : 'LOADED'
+                                toolGroups: catalog.map<DotRoleToolGroupRow>((group) => ({
+                                    ...group,
+                                    granted: grantedIds.has(group.id)
+                                })),
+                                toolGroupsStatus: 'LOADED'
                             });
                         }),
                         catchError((error) => {
@@ -635,8 +582,8 @@ export const DotRolesStore = signalStore(
 
                             return EMPTY;
                         })
-                    );
-                })
+                    )
+                )
             )
         );
 
@@ -743,17 +690,14 @@ export const DotRolesStore = signalStore(
             },
 
             /**
-             * Persist the tool groups granted directly to the selected role.
+             * Persist the tool groups granted to the selected role.
              *
-             * `toolGroupIds` must be the COMPLETE set of direct grants after
-             * the toggle, not a delta — the endpoint is a full replace and
-             * drops anything missing from the payload. Inherited grants are
-             * deliberately excluded: they belong to the ancestor, and sending
-             * them here would silently promote them to direct grants on this
-             * role.
+             * `toolGroupIds` must be the COMPLETE set of the role's grants
+             * after the toggle, not a delta — the endpoint is a full replace
+             * and drops anything missing from the payload.
              *
-             * Reloads on success so the Granted From chips and the header
-             * count reflect what the backend actually stored.
+             * Reloads on success so the rows and the header count reflect what
+             * the backend actually stored.
              */
             async saveToolGroups(toolGroupIds: string[]): Promise<boolean> {
                 const roleId = store.selectedRoleId();
@@ -763,35 +707,16 @@ export const DotRolesStore = signalStore(
 
                 const previous = store.toolGroups();
                 const wanted = new Set(toolGroupIds);
-                const selectedRoleName = store.selectedRole()?.name ?? null;
 
-                // Paint the toggle immediately. The row already knows enough to
-                // show the right thing: a checked group is granted by the role
-                // we are editing. Un-checking a group an ancestor ALSO grants
-                // is the one case we cannot resolve locally — the row only
-                // keeps its closest source — so the reconcile below restores
-                // the inherited chip a moment later.
+                // Paint the toggle immediately: the set being saved is the
+                // whole truth about the role's grants, so every row can be
+                // resolved locally.
                 patchState(store, {
                     toolGroupsSaving: true,
-                    toolGroups: previous.map((group) => {
-                        if (wanted.has(group.id)) {
-                            return {
-                                ...group,
-                                granted: true,
-                                grantedFromRoleId: roleId,
-                                grantedFromRoleName: selectedRoleName
-                            };
-                        }
-
-                        return group.grantedFromRoleId === roleId
-                            ? {
-                                  ...group,
-                                  granted: false,
-                                  grantedFromRoleId: null,
-                                  grantedFromRoleName: null
-                              }
-                            : group;
-                    })
+                    toolGroups: previous.map((group) => ({
+                        ...group,
+                        granted: wanted.has(group.id)
+                    }))
                 });
 
                 try {
@@ -808,8 +733,8 @@ export const DotRolesStore = signalStore(
                     // still running.
                     if (store.selectedRoleId() === roleId) {
                         patchState(store, { toolGroupsSaving: false });
-                        // Silent: reconciles inherited chips and the header
-                        // count without the table leaving the loaded state.
+                        // Silent: reconciles the rows and the header count
+                        // without the table leaving the loaded state.
                         loadToolGroups({ id: roleId, silent: true });
                     }
 
@@ -958,7 +883,7 @@ export const DotRolesStore = signalStore(
                         //
                         // Awaited rather than dispatched through `loadRootRoles`
                         // so the tree is in place before the selection below
-                        // needs it: `loadToolGroups` resolves the ancestor chain
+                        // needs it: the Users tab resolves the ancestor chain
                         // out of `roles`, and against a tree that doesn't hold
                         // the role yet that chain comes back empty and the tab
                         // lands on its "could not verify" state.
@@ -993,9 +918,8 @@ export const DotRolesStore = signalStore(
                             // The slices below still hold the PREVIOUS role's
                             // data. `selectRole` clears them; seeding the
                             // selection by hand has to as well, or the Tools
-                            // tab keeps painting the old role's grants —
-                            // Granted From chips included — under the new
-                            // role's name. The Users tab reloads itself off a
+                            // tab keeps painting the old role's grants under
+                            // the new role's name. The Users tab reloads itself off a
                             // `selectedRole` effect, the Tools tab has no such
                             // effect, hence the explicit load.
                             members: [],

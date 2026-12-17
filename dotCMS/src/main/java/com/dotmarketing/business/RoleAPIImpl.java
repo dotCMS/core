@@ -657,13 +657,39 @@ public class RoleAPIImpl implements RoleAPI {
 		return this.doesUserHaveRoles(userId, roleIds);
 	}
 
+	/**
+	 * A CMS Administrator may read role membership, and so may a user who holds both the Roles and
+	 * the Users portlets.
+	 *
+	 * @param user the {@link User} making the request
+	 * @return {@code true} when the user may read role membership
+	 * @throws DotDataException if the user's portlet access cannot be resolved
+	 */
 	@Override
 	public boolean canReadRoleMembership(final User user) throws DotDataException {
 
 		final LayoutAPI layoutAPI = APILocator.getLayoutAPI();
 		return user.isAdmin() ||
-				(layoutAPI.doesUserHaveAccessToPortlet(PortletID.ROLES.toString(), user) &&
-						layoutAPI.doesUserHaveAccessToUsersPortlet(user));
+				(layoutAPI.doesUserHaveAccessToPortlet(PortletID.ROLES.toString(), user)
+						&& layoutAPI.doesUserHaveAccessToUsersPortlet(user));
+	}
+
+	/**
+	 * A CMS Administrator may read roles, and so may a user who holds the Roles portlet
+	 * ({@code roles}) or the Users portlet ({@code users}, as decided by
+	 * {@link LayoutAPI#doesUserHaveAccessToUsersPortlet(User)}).
+	 *
+	 * @param user the {@link User} making the request
+	 * @return {@code true} when the user may read roles
+	 * @throws DotDataException if the user's portlet access cannot be resolved
+	 */
+	@Override
+	public boolean canReadRoles(final User user) throws DotDataException {
+
+		final LayoutAPI layoutAPI = APILocator.getLayoutAPI();
+		return user.isAdmin()
+				|| layoutAPI.doesUserHaveAccessToPortlet(PortletID.ROLES.toString(), user)
+				|| layoutAPI.doesUserHaveAccessToUsersPortlet(user);
 	}
 
 	@CloseDBIfOpened

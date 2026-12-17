@@ -58,7 +58,7 @@ public class JarHolder
 
         if (Logger.isDebugEnabled(this.getClass()))
         {
-            Logger.debug(this,"JarHolder: initialized JAR: " + urlpath);
+            Logger.debug(this,() -> "JarHolder: initialized JAR: " + urlpath);
         }
     }
 
@@ -71,7 +71,7 @@ public class JarHolder
         {
             if (Logger.isDebugEnabled(this.getClass()))
             {
-                Logger.debug(this,"JarHolder: attempting to connect to " + urlpath);
+                Logger.debug(this,() -> "JarHolder: attempting to connect to " + urlpath);
             }
             URL url = new URL( urlpath );
             conn = (JarURLConnection) url.openConnection();

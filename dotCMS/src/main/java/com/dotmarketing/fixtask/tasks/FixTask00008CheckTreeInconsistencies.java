@@ -60,7 +60,7 @@ public class FixTask00008CheckTreeInconsistencies  implements FixTask {
 				Logger.debug(CMSMaintenanceFactory.class, "Running query for tree: " + query);
 				db.setSQL(query);
 				List<Map<String, String>> treeChildren = db.getResults();
-				Logger.debug(CMSMaintenanceFactory.class, "Found " + treeChildren.size() + " Tree");
+				Logger.debug(CMSMaintenanceFactory.class, () -> "Found " + treeChildren.size() + " Tree");
 				int total = treeChildren.size();
 				
 				//Tree Query (Child)
@@ -68,7 +68,7 @@ public class FixTask00008CheckTreeInconsistencies  implements FixTask {
 				Logger.debug(CMSMaintenanceFactory.class,"Running query for tree: " + query);
 				db.setSQL(query);
 				List<HashMap<String, String>> treeParents = db.getResults();
-				Logger.debug(CMSMaintenanceFactory.class,"Found " + treeParents.size() + " Tree");
+				Logger.debug(CMSMaintenanceFactory.class,() -> "Found " + treeParents.size() + " Tree");
 				total += treeParents.size();				
 				
 				Logger.info(CMSMaintenanceFactory.class,"Total number of assets: " + total);
@@ -99,7 +99,7 @@ public class FixTask00008CheckTreeInconsistencies  implements FixTask {
 				Logger.info(CMSMaintenanceFactory.class,"Fixing " + treeChildren.size()+ " tree entries");
 				for (Map<String, String> tree : treeChildren) 
 				{				    
-				    Logger.debug(CMSMaintenanceFactory.class,"Running query: "+ fix4TreeQuery);					
+				    Logger.debug(CMSMaintenanceFactory.class,() -> "Running query: "+ fix4TreeQuery);					
 				    try
 				    {
 				    	db.setSQL(fix4TreeQuery);

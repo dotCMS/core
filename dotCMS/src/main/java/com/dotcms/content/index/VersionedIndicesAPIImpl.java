@@ -5,6 +5,7 @@ import com.dotcms.business.WrapInTransaction;
 import com.dotcms.content.index.IndexTag;
 import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.business.DotCacheAdministrator;
+import com.dotmarketing.db.HibernateUtil;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
@@ -27,7 +28,7 @@ import java.util.stream.Collectors;
 public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
 
     private final IndicesFactory indicesFactory;
-    private static final Cache cache = new Cache();
+    private final Cache cache;
 
     /**
      * Constructor for CDI injection.
@@ -36,7 +37,20 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
      */
     @Inject
     public VersionedIndicesAPIImpl(IndicesFactory indicesFactory) {
+        this(indicesFactory, CacheLocator.getCacheAdministrator());
+    }
+
+    /**
+     * Builds the API over a given cache administrator, so a test can observe what is cached and
+     * what is invalidated.
+     *
+     * @param indicesFactory the factory used for database operations
+     * @param cacheAdmin     the cache administrator that holds the pointers
+     */
+    VersionedIndicesAPIImpl(final IndicesFactory indicesFactory,
+            final DotCacheAdministrator cacheAdmin) {
         this.indicesFactory = indicesFactory;
+        this.cache = new Cache(cacheAdmin);
     }
 
     /**
@@ -51,7 +65,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
     @CloseDBIfOpened
     @Override
     public Optional<VersionedIndices> loadIndices(String version) throws DotDataException {
-        Logger.debug(this, "Loading indices for version: " + version);
+        Logger.debug(this, () -> "Loading indices for version: " + version);
 
         // Cache holds the canonical tagged form — same as what the DB returns.
         VersionedIndices cached = cache.get(version);
@@ -91,26 +105,30 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
      *
      * <p>Callers may pass any accepted form (logical, cluster-prefixed, with or without the
      * {@code .os} tag). This method calls {@link #tagOS} to ensure the tag is present before
-     * INSERT — idempotent on already-tagged names — and caches whatever the caller passed in.
-     * In the normal production flow the names arrive already tagged via {@code toPhysicalName},
-     * so {@code tagOS} is a belt-and-suspenders guard.</p>
+     * INSERT — idempotent on already-tagged names. In the normal production flow the names arrive
+     * already tagged via {@code toPhysicalName}, so {@code tagOS} is a belt-and-suspenders guard.</p>
+     *
+     * <p>The cached pointers are dropped, not overwritten: every node keeps its own copy, and only a
+     * cache removal reaches the other nodes, so overwriting it here would leave them writing to and
+     * reading from the indices they had before (issue #38916). This node drops its copy at once, so
+     * its next read in this transaction goes to the database. The removal every node hears about
+     * runs once the transaction commits, so the reloads that follow it see the new row. If the
+     * transaction rolls back, this node drops its copy again, since a read in between may have
+     * cached the uncommitted row.</p>
      */
     @WrapInTransaction
     @Override
     public void saveIndices(VersionedIndices indicesInfo) throws DotDataException {
-        Logger.debug(this, "Saving indices with embedded version: " + indicesInfo.version());
+        Logger.debug(this, () -> "Saving indices with embedded version: " + indicesInfo.version());
 
         // Apply the .os tag idempotently before INSERT (DB row uses the canonical tagged form).
         final VersionedIndices tagged = tagOS(indicesInfo);
         indicesFactory.saveIndices(tagged);
 
-        // Cache the same canonical tagged form persisted to the DB so a cache hit and a
-        // post-eviction DB reload return identical names. tagOS is idempotent, so callers that
-        // already pass tagged names (the normal toPhysicalName flow) are unaffected.
-        cache.put(tagged);
-
-        // Invalidate the all-versions cache since it's now stale.
-        cache.invalidateAllVersionsCache();
+        final String version = tagged.version();
+        cache.removeLocally(version);
+        HibernateUtil.addSyncCommitListener(() -> cache.remove(version));
+        HibernateUtil.addRollbackListener(() -> cache.removeLocally(version));
     }
 
     /**
@@ -119,7 +137,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
     @WrapInTransaction
     @Override
     public void removeVersion(String version) throws DotDataException {
-        Logger.debug(this, "Removing version: " + version);
+        Logger.debug(this, () -> "Removing version: " + version);
 
         // Remove from database
         indicesFactory.removeVersion(version);
@@ -134,7 +152,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
     @CloseDBIfOpened
     @Override
     public boolean versionExists(String version) throws DotDataException {
-        Logger.debug(this, "Checking if version exists: " + version);
+        Logger.debug(this, () -> "Checking if version exists: " + version);
         return indicesFactory.versionExists(version);
     }
 
@@ -144,7 +162,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
     @CloseDBIfOpened
     @Override
     public int getIndicesCount(String version) throws DotDataException {
-        Logger.debug(this, "Getting indices count for version: " + version);
+        Logger.debug(this, () -> "Getting indices count for version: " + version);
         return indicesFactory.getIndicesCount(version);
     }
 
@@ -152,7 +170,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
      * {@inheritDoc}
      */
     public Instant extractTimestamp(String indexName) throws DotDataException {
-        Logger.debug(this, "Extracting timestamp from index name: " + indexName);
+        Logger.debug(this, () -> "Extracting timestamp from index name: " + indexName);
 
         if (!UtilMethods.isSet(indexName)) {
             throw new DotDataException("Index name cannot be null or empty");
@@ -216,7 +234,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
     @CloseDBIfOpened
     @Override
     public Optional<VersionedIndices> loadDefaultVersionedIndices() throws DotDataException {
-        Logger.debug(this, "Loading default versioned indices for version: " + VersionedIndices.OPENSEARCH_3X);
+        Logger.debug(this, () -> "Loading default versioned indices for version: " + VersionedIndices.OPENSEARCH_3X);
         return loadIndices(VersionedIndices.OPENSEARCH_3X);
     }
 
@@ -252,7 +270,7 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
      */
     public void clearCache() {
         cache.clearCache();
-        Logger.info(this, "VersionedIndicesAPI cache cleared");
+        Logger.debug(this, "VersionedIndicesAPI cache cleared");
     }
 
     /**
@@ -286,10 +304,12 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
         private static final String LEGACY_KEY = "legacy_indices";
 
         /**
-         * Constructor that initializes the cache with dotCMS cache administrator.
+         * Builds the cache over the given dotCMS cache administrator.
+         *
+         * @param cacheAdmin the cache administrator that stores the entries
          */
-        public Cache() {
-            this.cacheAdmin = CacheLocator.getCacheAdministrator();
+        Cache(final DotCacheAdministrator cacheAdmin) {
+            this.cacheAdmin = cacheAdmin;
         }
 
         /**
@@ -384,6 +404,31 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
         }
 
         /**
+         * Drops the cached indices of one version, and the all-versions list, from this node only.
+         * Used before the change is committed, when telling the other nodes would be too early.
+         *
+         * <p>The cache administrator stores keys and groups lowercased, but its
+         * {@code removeLocalOnly} passes them through unchanged, so they are lowercased here the
+         * same way {@code put} and {@code remove} do it; otherwise the call misses the entry.</p>
+         *
+         * @param version the version to drop from this node's cache
+         */
+        public void removeLocally(final String version) {
+            if (!UtilMethods.isSet(version)) {
+                return;
+            }
+
+            // Same case folding as ChainableCacheAdministratorImpl.put/remove (default locale).
+            final String group = primaryGroup.toLowerCase();
+            try {
+                cacheAdmin.removeLocalOnly((VERSION_KEY_PREFIX + version).toLowerCase(), group, false);
+                cacheAdmin.removeLocalOnly(ALL_VERSIONS_KEY.toLowerCase(), group, false);
+            } catch (Exception ex) {
+                Logger.warn(this, "Error removing locally cached indices for version: " + version, ex);
+            }
+        }
+
+        /**
          * Retrieves cached legacy (non-versioned) indices.
          *
          * @return the cached legacy VersionedIndices or null if not found
@@ -422,17 +467,6 @@ public class VersionedIndicesAPIImpl implements VersionedIndicesAPI {
                 cacheAdmin.flushGroup(primaryGroup);
             } catch (Exception ex) {
                 Logger.warn(this, "Error clearing cache", ex);
-            }
-        }
-
-        /**
-         * Invalidates only the all-versions cache entry while preserving individual version caches.
-         */
-        public void invalidateAllVersionsCache() {
-            try {
-                cacheAdmin.remove(ALL_VERSIONS_KEY, primaryGroup);
-            } catch (Exception ex) {
-                Logger.debug(this, "Error invalidating all versions cache", ex);
             }
         }
     }

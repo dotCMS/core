@@ -87,10 +87,34 @@ Only add the property to `dotmarketing-config.properties` when the default must 
 (for example when a frontend reader treats an absent property as enabled); otherwise the Javadoc
 and the read site are enough.
 
+## Interactive User Resolution — Upgrade Note
+
+A client request or session that resolves to the built-in `system` account is treated as having no
+authenticated user. Server-side flows (page rendering, jobs, workflow scripts, static publishing) are
+unchanged: they act as that account through `SystemUserScope`. API tokens already issued for the
+account stop authenticating. Other users are unaffected.
+
+`USER_RESOLUTION_EXCLUDE_SYSTEM_USER` (default `true`) is a rollback aid only. Set it to `false`
+(or `DOT_USER_RESOLUTION_EXCLUDE_SYSTEM_USER=false` in the environment) to restore the previous
+behavior; it is read on every call, so no restart is needed, and one warning is logged per JVM
+while it is off. Turning it off disables the refusal in every place that applies it: the shared
+resolver, the request/session wrapper, `WebResource.authenticate` and the credential processors.
+
 ## Config Class Resolution Order
 1. **Environment variables** (with `DOT_` prefix)
 2. **System table** (database)
 3. **Properties files** (all files are loaded)
+
+**Provisioning keys skip the System table.** The keys in `SystemTableConfigSource.PROVISIONING_KEYS`
+(the remote-call address policy: `REMOTE_CALL_SUBNET_BLACKLIST`, `REMOTE_CALL_SUBNET_ALLOWLIST`,
+`REMOTE_CALL_ALLOW_IPV6`, `REMOTE_CALL_ALLOW_REDIRECTS`, `ALLOW_ACCESS_TO_PRIVATE_SUBNETS`, and the
+download-by-URL settings `TEMP_RESOURCE_BY_URL_ADMIN_ONLY` and `TEMP_RESOURCE_BY_URL_ALLOWED_EXTENSIONS`, and the
+Content Analytics Read Token settings `ANALYTICS_TOKEN_REQUEST_KEY` and `ANALYTICS_TOKEN_REQUEST_ALLOW_HTTP`)
+are read from the environment and the properties files only. A System table row for one of them has
+no effect, `/api/v1/system-table` refuses to store the key (it can still be read and deleted, so a
+stale row can be cleaned up), and `PUT /api/v1/configuration` refuses to set it at runtime. Add a key
+to that set when a setting must not be changeable from inside the running application;
+`SystemTableConfigSource.isProvisioningKey(key)` is the single check every path uses.
 
 ## Anonymous Content API Access — Upgrade Note
 
@@ -146,11 +170,8 @@ Migrate clients to an `Authorization: Bearer` header or the designated login end
 legacy compatibility, set `ALLOW_USERNAME_PASSWORD_AS_URL_PARAMS=true` (environment variable:
 `DOT_ALLOW_USERNAME_PASSWORD_AS_URL_PARAMS=true`). This opt-in remains subordinate to
 `ALLOW_BASIC_AUTH`: `NONE` still rejects credentials, `JWT_TOKEN` permits API JWTs only, and `ALL`
-also permits passwords. Legacy Ajax password/session fallbacks require both this opt-in and `ALL`;
-their existing permission and lockout checks are unchanged. Ajax aliases are authenticated before
-strict servlet initialization can reject the request; existing back-office path restrictions still
-apply, and this setting does not allow-list any additional Ajax paths. Their merged path/query/form parameter
-maps share the same gate; this does not disable the designated body-based login endpoints.
+also permits passwords. The opt-in applies to REST, not Ajax. Ajax actions accept only an existing
+session or an authentication header, even when both settings permit REST URL credentials.
 
 **Secrets in URLs remain unsafe:** accepting or rejecting a request does not redact the incoming
 URL from Tomcat, reverse-proxy or other access logs. Stop sending secrets in URLs; rotate exposed

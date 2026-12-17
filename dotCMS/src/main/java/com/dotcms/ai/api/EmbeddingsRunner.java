@@ -137,7 +137,7 @@ class EmbeddingsRunner implements Runnable {
 
         final String normalizedContent = initial.trim();
         if (this.embeddingsAPI.embeddingExists(this.contentlet.getInode(), this.indexName, normalizedContent)) {
-            Logger.info(this, String.format("Embedding already exists for content " +
+            Logger.debug(this, () -> String.format("Embedding already exists for content " +
                             "'%s' with Inode '%s'", this.contentlet.getTitle(), this.contentlet.getInode()));
             return;
         }
@@ -148,7 +148,7 @@ class EmbeddingsRunner implements Runnable {
                         normalizedContent,
                         UtilMethods.extractUserIdOrNull(APILocator.systemUser()));
         if (embeddings._2.isEmpty()) {
-            Logger.info(this.getClass(), String.format("No tokens for Content Type " +
+            Logger.debug(this.getClass(), () -> String.format("No tokens for Content Type " +
                     "'%s'. Normalized content: %s", this.contentlet.getContentType().variable(), normalizedContent));
             return;
         }

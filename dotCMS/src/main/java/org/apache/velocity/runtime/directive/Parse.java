@@ -37,6 +37,10 @@ import org.apache.velocity.runtime.RuntimeServices;
 import org.apache.velocity.runtime.parser.node.Node;
 import org.apache.velocity.runtime.parser.node.SimpleNode;
 
+import com.dotcms.api.web.HttpServletRequestThreadLocal;
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
+import com.dotcms.rendering.velocity.viewtools.RestrictedViewToolAccess;
+import javax.servlet.http.HttpServletRequest;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.VelocityUtil;
 
@@ -115,6 +119,11 @@ public class Parse extends InputBase
      *  iterates through the argument list and renders every
      *  argument that is appropriate.  Any non appropriate
      *  arguments are logged, but render() continues.
+     *
+     * <p>A resource built from a container, template, page, content item, field, content type or site runs with
+     * nothing editable (see {@link TemplateEditableObject#openForResource(String)}): inside a workflow action its
+     * Velocity cannot change the content being processed. A file such as a {@code .vtl} keeps the caller's scope.</p>
+     *
      * @param context
      * @param writer
      * @param node
@@ -145,7 +154,7 @@ public class Parse extends InputBase
         RuntimeServices rsvc=VelocityUtil.getEngine().getRuntimeServices();
         if (value == null && Logger.isDebugEnabled(this.getClass()))
         {
-            Logger.debug(this,"#parse(): null argument at " +
+            Logger.debug(this,() -> "#parse(): null argument at " +
                     VelocityException.formatFileString(this));
         }
 
@@ -196,7 +205,9 @@ public class Parse extends InputBase
 
         Template t = null;
 
-        try
+        // A stored object's loader may evaluate the object's Velocity, such as a page's template body, so loading
+        // runs with nothing editable, as rendering it does below
+        try (TemplateEditableObject dotLoadScope = TemplateEditableObject.openForResource(arg))
         {
             t = rsvc.getTemplate( arg, getInputEncoding(context) );
         }
@@ -256,6 +267,17 @@ public class Parse extends InputBase
         /*
          *  and render it
          */
+        // The parsed resource carries Velocity of its own, written by whoever last saved it.
+        // While that code runs the author on the request is that user, so the view tools it
+        // calls are judged on who wrote the code and not on the name this directive was given:
+        // the name is the caller's to choose, but the code it resolves to is not.
+        final HttpServletRequest dotRequest = HttpServletRequestThreadLocal.INSTANCE.getRequest();
+        final Object dotPreviousAuthor =
+                RestrictedViewToolAccess.announceRenderingAuthorOf(dotRequest, arg);
+        // A resource built from a stored object holds Velocity written by whoever edited that object, so it runs
+        // with nothing editable: inside a workflow action it cannot change the content being processed. A file,
+        // such as a .vtl file the script names, keeps the caller's scope.
+        final TemplateEditableObject dotStoredScope = TemplateEditableObject.openForResource(arg);
         try
         {
             preRender(context);
@@ -294,6 +316,11 @@ public class Parse extends InputBase
         }
         finally
         {
+            if (dotStoredScope != null)
+            {
+                dotStoredScope.close();
+            }
+            RestrictedViewToolAccess.restoreRenderingAuthor(dotRequest, dotPreviousAuthor);
             context.popCurrentTemplateName();
             postRender(context);
         }

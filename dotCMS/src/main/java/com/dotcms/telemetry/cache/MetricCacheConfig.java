@@ -92,7 +92,7 @@ public class MetricCacheConfig {
                 context, profile, profileStr));
             return profile;
         } catch (final IllegalArgumentException e) {
-            Logger.warn(this, String.format("Invalid telemetry profile '%s' in property %s, using default: %s",
+            Logger.warnAndDebug(this.getClass(), String.format("Invalid telemetry profile '%s' in property %s, using default: %s",
                 profileStr, propertyName, defaultValue), e);
             return defaultValue;
         }

@@ -151,7 +151,7 @@ public class FieldHandlerStrategyFactory {
     private void doNothingStrategy(final Contentlet contentlet, final Field field, final Object value) throws DotContentletStateException {
 
         Logger.debug(this,
-                "No strategy to set contentlet field value on field type" + field.getClass().getName() + " with value: " + value);
+                () -> "No strategy to set contentlet field value on field type" + field.getClass().getName() + " with value: " + value);
     }
 
     /**

@@ -1,13 +1,11 @@
 package com.dotmarketing.servlets.ajax;
 
-import com.dotcms.auth.BasicAuthentication;
-import com.dotcms.rest.AnonymousAccess;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.WebResource;
 import com.dotmarketing.util.Logger;
-import com.dotmarketing.util.UtilMethods;
 import com.google.common.annotations.VisibleForTesting;
 import com.liferay.portal.model.User;
+import com.liferay.util.StringPool;
 import java.io.IOException;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -36,28 +34,7 @@ public abstract class AjaxAction {
 		this.webResource = webResource;
 	}
 
-	/**
-	 * Authenticates before dispatch, resolving explicitly enabled legacy aliases before the strict
-	 * user check. The normal SSL, authentication and action permission checks remain in place.
-	 *
-	 * @param request incoming request
-	 * @param response outgoing response
-	 */
-	public void init(final HttpServletRequest request, final HttpServletResponse response){
-        if (BasicAuthentication.allowUrlCredentials()
-                && BasicAuthentication.mode() == BasicAuthentication.Mode.ALL) {
-            setURIParams(request);
-            final String username = params.getOrDefault("u", params.get("user"));
-            final String password = params.getOrDefault("p", params.get("passwd"));
-            if (UtilMethods.isSet(username) && UtilMethods.isSet(password)) {
-                final Map<String, String> credentials = new HashMap<>(params);
-                credentials.put("user", username);
-                credentials.put("password", password);
-                this.user = webResource.initWithMap(credentials, request, response,
-                        AnonymousAccess.NONE, null).getUser();
-                return;
-            }
-        }
+	public void init(HttpServletRequest request, HttpServletResponse response){
 		setUser( request);
 		setURIParams(request);
 	}
@@ -103,8 +80,21 @@ public abstract class AjaxAction {
         this.user = user;
     }
 
-	public void setUser(HttpServletRequest request){
-		final InitDataObject initData = webResource.init(request.getRequestURI(), true, request, true, null);
+	/**
+	 * Resolves the caller through {@link WebResource} — the session, a bearer token or the Basic
+	 * header, under the {@code ALLOW_BASIC_AUTH} policy — and keeps them on this action.
+	 *
+	 * <p>The request URI is deliberately not handed over as the parameter string. That overload
+	 * reads a user name and a password out of the parameters before it looks at any header, so an
+	 * ajax request whose own path spelled out {@code user} and {@code password} would authenticate
+	 * from the URI, where credentials also reach the access log, the browser history, proxies and
+	 * the next request's {@code Referer}. No action reads its parameters from here; each one takes
+	 * them from {@link #getURIParams()}.</p>
+	 *
+	 * @param request the request this action is serving
+	 */
+	public void setUser(final HttpServletRequest request){
+		final InitDataObject initData = webResource.init(StringPool.BLANK, true, request, true, null);
 	    this.user = initData.getUser();
 	}
 	

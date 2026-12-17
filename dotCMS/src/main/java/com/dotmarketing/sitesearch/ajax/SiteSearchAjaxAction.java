@@ -1,6 +1,5 @@
 package com.dotmarketing.sitesearch.ajax;
 
-import com.dotcms.auth.BasicAuthentication;
 import com.dotcms.content.index.IndexTimestamp;
 import java.io.IOException;
 import java.net.URLDecoder;
@@ -16,7 +15,6 @@ import com.dotcms.enterprise.publishing.sitesearch.SiteSearchConfig;
 import com.dotcms.enterprise.publishing.sitesearch.SiteSearchPublishStatus;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.cms.factories.PublicCompanyFactory;
-import com.dotmarketing.cms.login.factories.LoginFactory;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.quartz.ScheduledTask;
 import com.dotmarketing.servlets.ajax.AjaxAction;
@@ -50,7 +48,7 @@ public class SiteSearchAjaxAction extends AjaxAction {
 	/**
 	 * Checks that the caller has access to the Site Search portlet and invokes the command named in
 	 * the request, as long as it is one of {@link #SUPPORTED_COMMANDS}; any other command is
-	 * answered with a 403. URL password login additionally requires an explicit compatibility opt-in.
+	 * answered with a 403.
 	 *
 	 * @param request  the current request
 	 * @param response the current response
@@ -78,13 +76,6 @@ public class SiteSearchAjaxAction extends AjaxAction {
 		try {
 			// Check permissions if the user has access to the Site Search portlet
 			if (user == null || !APILocator.getLayoutAPI().doesUserHaveAccessToPortlet("site-search", user)) {
-				// URL login requires both compatibility settings; normal session checks still apply.
-				if (BasicAuthentication.allowUrlCredentials()
-						&& BasicAuthentication.mode() == BasicAuthentication.Mode.ALL) {
-					String userName = map.get("u");
-					String password = map.get("p");
-					LoginFactory.doLogin(userName, password, false, request, response);
-				}
 				user = (User) request.getSession().getAttribute(WebKeys.CMS_USER);
 				if(user==null) {
 				    setUser(request);
@@ -179,7 +170,9 @@ public class SiteSearchAjaxAction extends AjaxAction {
 		        def=Boolean.parseBoolean(map.get("default"));
 		}
 		catch(Exception e){
-			Logger.warn(this, e.getMessage(), e);
+			// a parameter in the request does not parse; the index is created with the defaults
+			Logger.warnAndDebug(this.getClass(),
+					"Invalid site search index parameter, using the defaults: " + e.getMessage(), e);
 		}
 
 		String indexName = SiteSearchAPI.ES_SITE_SEARCH_NAME + "_" + IndexTimestamp.now();

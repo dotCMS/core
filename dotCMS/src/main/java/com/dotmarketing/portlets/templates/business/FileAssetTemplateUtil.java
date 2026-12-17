@@ -332,7 +332,7 @@ public class FileAssetTemplateUtil {
                 }
             }
         } catch(ParseErrorException e) {
-            Logger.error(this, "Parsing error, setting the meta data of the template: " + template.getName() +
+            Logger.warnAndDebug(this.getClass(), "Parsing error, setting the meta data of the template: " + template.getName() +
                     ", velocity code: " + metaInfoVTLContent, e);
         }
     }

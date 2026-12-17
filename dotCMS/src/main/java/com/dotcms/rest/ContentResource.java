@@ -1,6 +1,7 @@
 package com.dotcms.rest;
 
 import com.dotcms.content.filter.ContentFieldFilter;
+import com.dotcms.content.filter.PropertyTreeFilter;
 import com.dotcms.contenttype.model.field.RelationshipField;
 import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotcms.contenttype.model.type.ContentType;
@@ -15,8 +16,10 @@ import com.dotcms.rest.api.v1.content.LockStatusFields;
 import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotcms.rest.exception.mapper.ExceptionMapperUtil;
+import com.dotcms.rest.filter.UserPropertiesResponseFilter;
 import com.dotcms.variant.business.web.VariantWebAPI;
 import com.dotmarketing.business.web.WebAPILocator;
+import com.dotcms.util.ContentSearchLimit;
 import com.dotcms.util.xstream.XStreamHandler;
 import com.dotcms.uuid.shorty.ShortyId;
 import com.dotcms.uuid.shorty.ShortyIdAPI;
@@ -270,7 +273,13 @@ public class ContentResource {
         final SearchView searchView = this.contentHelper.pullContent(request, response, realQuery,
                 userForPull, pageMode, offset, limit, sort, tmDate, render, user, depth,
                 language, allCategoriesInfo);
-        return Response.ok(new ResponseEntityView<>(searchView)).build();
+        // Filtered here, while still a JSONObject, so the response filter does not parse and rebuild it
+        final SearchView callerView = new SearchView(searchView.getResultsSize(), searchView.getQueryTook(),
+                searchView.getContentTook(), new JsonObjectView(
+                        ContentHelper.filterForCaller(searchView.getJsonObjectView().getJsonObject(), user)),
+                searchView.getWarnings());
+        return Response.ok(UserPropertiesResponseFilter.markFiltered(request,
+                new ResponseEntityView<>(callerView))).build();
     }
 
     /**
@@ -280,7 +289,7 @@ public class ContentResource {
      * @param request request object
      * @param query lucene query
      * @param sortBy field to sortby
-     * @param limit how many results return
+     * @param limit how many results to return, capped by {@link ContentSearchLimit}
      * @param offset how many results skip
      * @return json array of objects. each object with inode and identifier
      */
@@ -318,7 +327,8 @@ public class ContentResource {
             @PathParam("query") String query,
             @Parameter(description = "Field name to sort results by")
             @PathParam("sortby") String sortBy,
-            @Parameter(description = "Maximum number of results to return")
+            @Parameter(description = "Maximum number of results to return. Values above the configured "
+                    + "maximum (10000 by default) are lowered to it")
             @PathParam("limit") int limit,
             @Parameter(description = "Number of results to skip for pagination")
             @PathParam("offset") int offset,
@@ -343,7 +353,7 @@ public class ContentResource {
 
         try {
             List<ContentletSearch> searchIndex = APILocator.getContentletAPI()
-                    .searchIndex(query, limit, offset, sortBy, initData.getUser(), true);
+                    .searchIndex(query, ContentSearchLimit.cap(limit), offset, sortBy, initData.getUser(), true);
             JSONArray array = new JSONArray();
             for (ContentletSearch cs : searchIndex) {
                 array.put(new JSONObject()
@@ -763,10 +773,13 @@ public class ContentResource {
 
 
     /**
+     * Returns content found by identifier, inode, Lucene query or relationship, using the
+     * slash-delimited parameters of the path. The {@code limit} parameter (10 when not given) is
+     * capped by {@link ContentSearchLimit}.
      *
-     * @param request
-     * @param response
-     * @param params
+     * @param request the current request
+     * @param response the current response
+     * @param params the slash-delimited {@code key/value} parameters of the path
      * @return Contentlets that match the search criteria in json or xml format.
      *         When `depth` param is set to:
      *         0 --> The contentlet object will contain the identifiers of the related contentlets
@@ -838,7 +851,7 @@ public class ContentResource {
         final long language = toLong(paramsMap.get(RESTParams.LANGUAGE.getValue()),
                 () -> APILocator.getLanguageAPI().getDefaultLanguage().getId());
         /* Limit and Offset Parameters Handling, if not passed, using default */
-        final int limit = toInt(limitStr, () -> 10);
+        final int limit = ContentSearchLimit.cap(toInt(limitStr, () -> 10));
         final int offset = toInt(offsetStr, () -> 0);
         final boolean live = (paramsMap.get(RESTParams.LIVE.getValue()) == null ||
                 !"false".equals(paramsMap.get(RESTParams.LIVE.getValue())));
@@ -891,9 +904,12 @@ public class ContentResource {
                     contentlets.add(contentlet);
                 }
             } else if (inodePassed) {
+                // An inode names one exact version, so there is no variant to resolve: a caller
+                // that cannot name its own variant is answered as if the version did not exist.
                 final Contentlet contentlet = APILocator.getContentletAPI()
                         .find(inode, user, respectFrontendRoles);
-                if (contentlet != null){
+                if (contentlet != null && WebAPILocator.getVariantWebAPI()
+                        .canReadVariant(contentlet.getVariantId(), user)){
                     contentlets.add(contentlet);
                 }
             } else if (UtilMethods.isSet(related)){
@@ -925,7 +941,7 @@ public class ContentResource {
                         .pull(processQuery(scopedQuery), offset, limit, orderBy, user, tmDate);
             }
         } catch (final DotSecurityException e) {
-            Logger.debug(this, "Permission error: " + e.getMessage(), e);
+            Logger.debug(this, e, () -> "Permission error: " + e.getMessage());
             return ExceptionMapperUtil.createResponse(new DotStateException("No Permissions"), Response.Status.FORBIDDEN);
         } catch (final Exception e) {
             if (idPassed) {
@@ -1128,8 +1144,10 @@ public class ContentResource {
         m.put("__icon__", UtilHTML.getIconClass(contentlet));
         m.put("contentTypeIcon", type.icon());
 
-        // Filter last, once every property has been added, so none of them can bypass the masking
-        return ContentFieldFilter.forUser(user).apply(m);
+        // Filter last, once every property has been added, so none of them can bypass the masking, and with the
+        // content type, so the contentlets embedded in a Story Block are filtered as in the JSON response
+        return PropertyTreeFilter.filterContentletProperties(type.id(), m, ContentFieldFilter.forUser(user),
+                PropertyTreeFilter.storedContentTypes());
     }
 
     /**
@@ -1179,8 +1197,13 @@ public class ContentResource {
 
             try{
                 relationship = relationshipAPI.getRelationshipFromField(field, user);
-            }catch(DotDataException | DotSecurityException e){
-                Logger.warn("Error getting relationship for field " + field, e.getMessage(), e);
+            } catch (final DotSecurityException e) {
+                Logger.debug(this, () -> "User may not read the relationship of field '" + field.variable()
+                        + "': " + e.getMessage());
+                continue;
+            } catch (final DotDataException e) {
+                Logger.warn(this, "Error getting the relationship of field '" + field.variable() + "': "
+                        + e.getMessage(), e);
                 continue;
             }
 
@@ -1334,20 +1357,21 @@ public class ContentResource {
     }
 
     /**
-     * Creates a json object (as string) of a list of contentlets
-     * @param cons
-     * @param request
-     * @param response
-     * @param render
-     * @param user
-     * @param depth
-     * @param respectFrontendRoles
-     * @param language
-     * @param live
-     * @param allCategoriesInfo
-     * @return
-     * @throws IOException
-     * @throws DotDataException
+     * Creates the JSON response (as text) for a list of contentlets, with their related content up to the
+     * given depth, prepared for the user it is sent to by {@link ContentHelper#filterForCaller(JSONObject, User)}
+     * and marked as filtered, so {@link UserPropertiesResponseFilter} does not process it again.
+     *
+     * @param cons                 the contentlets to return
+     * @param request              the current request
+     * @param response             the current response
+     * @param render               {@code "true"} to include the rendered code of a widget
+     * @param user                 the {@link User} the response is sent to
+     * @param depth                how many levels of related content to include
+     * @param respectFrontendRoles whether front-end roles are respected when loading related content
+     * @param language             the language of the related content
+     * @param live                 whether the live versions of related content are returned
+     * @param allCategoriesInfo    {@code true} to include the key, name and description of every category
+     * @return the JSON response as text
      */
     private String getJSON(final List<Contentlet> cons, final HttpServletRequest request,
             final HttpServletResponse response, final String render, final User user,
@@ -1355,7 +1379,7 @@ public class ContentResource {
             final boolean live, final boolean allCategoriesInfo){
         final JSONObject json = this.contentHelper.getJSONObject(cons, request, response, render, user,
                 depth, respectFrontendRoles, language, live, allCategoriesInfo);
-        return json.toString();
+        return UserPropertiesResponseFilter.markFiltered(request, ContentHelper.filterForCaller(json, user).toString());
     }
 
     public class MapEntryConverter implements Converter {
@@ -1579,7 +1603,8 @@ public class ContentResource {
                     }
                 } catch (JSONException e) {
 
-                    Logger.error(this.getClass(), "Error processing JSON for Stream", e);
+                    // the JSON part of the request does not parse, and the caller is answered with 400
+                    Logger.debug(this.getClass(), "Error processing JSON for Stream", e);
 
                     Response.ResponseBuilder responseBuilder = Response.status(HttpStatus.SC_BAD_REQUEST);
                     responseBuilder.entity(e.getMessage());
@@ -1863,14 +1888,15 @@ public class ContentResource {
             }
         } catch (JSONException e) {
 
-            Logger.error(this.getClass(), "Error processing JSON for Stream", e);
+            // the JSON body of the request does not parse, and the caller is answered with 400
+            Logger.debug(this.getClass(), "Error processing JSON for Stream", e);
 
             Response.ResponseBuilder responseBuilder = Response.status(HttpStatus.SC_BAD_REQUEST);
             responseBuilder.entity(e.getMessage());
             return responseBuilder.build();
         } catch (Exception e) {
-            Logger.error(this.getClass(), "Error processing Stream", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error processing Stream", e);
         }
 
         return saveContent(contentlet, init);

@@ -86,7 +86,7 @@ public class ViewCMSMaintenanceAction extends DotPortletAction {
 			ActionMapping mapping, ActionForm form, PortletConfig config,
 			RenderRequest req, RenderResponse res)
 	throws Exception {
-		Logger.debug(this, "Running ViewCMSMaintenanceAction!!!! = " + req.getWindowState());
+		Logger.debug(this, () -> "Running ViewCMSMaintenanceAction!!!! = " + req.getWindowState());
 
 		// Set the asset paths
         try {

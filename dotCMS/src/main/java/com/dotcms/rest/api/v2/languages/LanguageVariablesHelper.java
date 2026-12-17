@@ -60,7 +60,7 @@ public class LanguageVariablesHelper {
         final int count = languageVariableAPI.countVariablesByKey();
         final Map<String, List<LanguageVariableExt>> variablesGroupedByKey = languageVariableAPI.findVariablesGroupedByKey(offset, limit, null);
         variablesGroupedByKey.forEach((key,variables) -> buildVariablesTable(key, variables, allLanguages, table, renderNulls));
-        table.forEach((k,v) -> Logger.debug(this, "Key: " + k ));
+        table.forEach((k,v) -> Logger.debug(this, () -> "Key: " + k ));
         return ImmutableLanguageVariablePageView.builder().variables(table).total(count).build();
     }
 
