@@ -2,9 +2,12 @@ package com.dotcms.rest.api.v1.system.websocket;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.dotcms.api.system.event.Payload;
@@ -13,6 +16,9 @@ import com.dotcms.api.system.event.SystemEvent;
 import com.dotcms.api.system.event.SystemEventProcessorFactory;
 import com.dotcms.api.system.event.SystemEventType;
 import com.dotmarketing.util.Config;
+import com.liferay.portal.model.User;
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -129,14 +135,138 @@ class SystemEventsWebSocketEndPointTest {
                 "What a slow socket was sent must still be written, in order");
     }
 
+    /**
+     * A session that closes while its event is being checked keeps no sender: the close removes
+     * the sender, and a send that was already past its open check must not put it back, because
+     * nothing would ever remove it again.
+     */
+    @Test
+    void aSessionThatClosesDuringTheSendKeepsNoSender() {
+        final AtomicBoolean open = new AtomicBoolean(true);
+        final Session raw = socket("closing");
+        when(raw.isOpen()).thenAnswer(invocation -> open.get());
+        final SessionWrapper session = new SessionWrapper(raw, mock(User.class), "user-session");
+
+        final PayloadVerifierFactory verifiers = mock(PayloadVerifierFactory.class);
+        final SystemEventsWebSocketEndPoint endPoint = endPointWith(session, verifiers);
+        // The session closes while the end-point checks whether it may see the event.
+        when(verifiers.getVerifier(any(Payload.class))).thenAnswer(invocation -> {
+            open.set(false);
+            endPoint.closedConnection(session);
+            return null;
+        });
+
+        endPoint.sendSystemEvent(event(SystemEventType.NOTIFICATION));
+
+        assertFalse(endPoint.hasSender("closing"),
+                "A sender recreated for a closed session is never removed");
+    }
+
+    /**
+     * When writes complete on the thread that started them, a long queue is still written in full
+     * and in order, without the stack growing with the queue.
+     */
+    @Test
+    void sendsALongQueueWhenWritesCompleteAtOnce() {
+        final List<Object> written = new ArrayList<>();
+        final List<SendHandler> held = new ArrayList<>();
+        final RemoteEndpoint.Async remote = mock(RemoteEndpoint.Async.class);
+        doAnswer(invocation -> {
+            written.add(invocation.getArgument(0));
+            final SendHandler handler = invocation.getArgument(1);
+            if (held.isEmpty()) {
+                // The first write is slow, so the rest queue up behind it.
+                held.add(handler);
+            } else {
+                handler.onResult(new SendResult());
+            }
+            return null;
+        }).when(remote).sendObject(any(), any(SendHandler.class));
+        final Session session = mock(Session.class);
+        when(session.getId()).thenReturn("inline");
+        when(session.isOpen()).thenReturn(true);
+        when(session.getAsyncRemote()).thenReturn(remote);
+
+        final SessionMessageSender sender = new SessionMessageSender(session);
+        final List<Object> sent = new ArrayList<>();
+        for (int i = 0; i < 20000; i++) {
+            sent.add(i);
+            sender.send(i);
+        }
+        held.get(0).onResult(new SendResult());
+
+        assertEquals(sent, written, "Every message must be written once, in order");
+    }
+
+    /**
+     * A session that closes while a write is in progress gets nothing more: the failed write is
+     * not retried and the messages behind it are not written.
+     */
+    @Test
+    void stopsWritingToASessionThatClosedMidWrite() {
+        final AtomicBoolean open = new AtomicBoolean(true);
+        final List<SendHandler> inProgress = new ArrayList<>();
+        final RemoteEndpoint.Async remote = mock(RemoteEndpoint.Async.class);
+        doAnswer(invocation -> {
+            inProgress.add(invocation.getArgument(1));
+            return null;
+        }).when(remote).sendObject(any(), any(SendHandler.class));
+        final Session session = mock(Session.class);
+        when(session.getId()).thenReturn("dropped");
+        when(session.isOpen()).thenAnswer(invocation -> open.get());
+        when(session.getAsyncRemote()).thenReturn(remote);
+
+        final SessionMessageSender sender = new SessionMessageSender(session);
+        sender.send("first");
+        sender.send("second");
+        sender.send("third");
+
+        open.set(false);
+        inProgress.get(0).onResult(new SendResult(new IOException("Connection reset")));
+
+        verify(remote, times(1)).sendObject(any(), any(SendHandler.class));
+    }
+
+    /** A session that closes, or reports an error, no longer holds a sender. */
+    @Test
+    void forgetsTheSenderOfASessionThatClosesOrFails() throws Exception {
+        final Session closing = socket("closes");
+        final Session failing = socket("fails");
+        final ConcurrentLinkedQueue<Session> sessions = new ConcurrentLinkedQueue<>(
+                List.of(closing, failing));
+        final SystemEventsWebSocketEndPoint endPoint = new SystemEventsWebSocketEndPoint(
+                sessions, processors(), mock(PayloadVerifierFactory.class));
+
+        endPoint.sendSystemEvent(event(SystemEventType.NOTIFICATION));
+        assertTrue(endPoint.hasSender("closes"), "Sending creates the session's sender");
+        assertTrue(endPoint.hasSender("fails"), "Sending creates the session's sender");
+
+        endPoint.closedConnection(closing);
+        endPoint.error(failing, new IOException("Broken pipe"));
+
+        assertFalse(endPoint.hasSender("closes"), "A closed session must not keep its sender");
+        assertFalse(endPoint.hasSender("fails"), "A failed session must not keep its sender");
+        waitForWrites();
+    }
+
     /** An end-point with one registered session and no event processors. */
     private SystemEventsWebSocketEndPoint endPointWith(final Session session) {
-        final SystemEventProcessorFactory processors = mock(SystemEventProcessorFactory.class);
-        when(processors.createProcessor(any())).thenReturn(null);
+        return endPointWith(session, mock(PayloadVerifierFactory.class));
+    }
+
+    /** An end-point with one registered session, no event processors and these verifiers. */
+    private SystemEventsWebSocketEndPoint endPointWith(final Session session,
+            final PayloadVerifierFactory verifiers) {
         final ConcurrentLinkedQueue<Session> sessions = new ConcurrentLinkedQueue<>();
         sessions.add(session);
-        return new SystemEventsWebSocketEndPoint(sessions, processors,
-                mock(PayloadVerifierFactory.class));
+        return new SystemEventsWebSocketEndPoint(sessions, processors(), verifiers);
+    }
+
+    /** Event processors that leave every event as it is. */
+    private SystemEventProcessorFactory processors() {
+        final SystemEventProcessorFactory processors = mock(SystemEventProcessorFactory.class);
+        when(processors.createProcessor(any())).thenReturn(null);
+        return processors;
     }
 
     /**

@@ -16,6 +16,7 @@ import javax.websocket.*;
 import javax.websocket.server.ServerEndpoint;
 import java.io.IOException;
 import java.io.Serializable;
+import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Date;
@@ -133,7 +134,9 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 	 * <p>
 	 * The ping does not go through the session's {@link SessionMessageSender}: it is a control
 	 * frame, which Tomcat sends between data messages, waiting for one in progress to finish
-	 * rather than refusing it.
+	 * rather than refusing it. A ping that cannot be sent within Tomcat's blocking send timeout
+	 * (a client that stopped reading) makes Tomcat close the session and throw a
+	 * {@link SocketTimeoutException}; the close also reaches {@link #closedConnection(Session)}.
 	 *
 	 * @param session the session to ping
 	 */
@@ -159,14 +162,16 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 			}
 		} catch (IOException e) {
 
-			if (Logger.isErrorEnabled(this.getClass())) {
+			if (ExceptionUtil.causedBy(e, SocketTimeoutException.class, TimeoutException.class,
+					ExecutionException.class))  {
+
+				// A client that stopped reading: expected, and Tomcat has closed the session.
+				Logger.debug(this, () -> "The ping to WebSocket session " + session.getId()
+						+ " timed out: " + e.getMessage());
+				this.forget(session);
+			} else if (Logger.isErrorEnabled(this.getClass())) {
 
 				Logger.error(this.getClass(), e.getMessage(), e);
-			}
-
-			if (ExceptionUtil.causedBy(e, TimeoutException.class, ExecutionException.class))  {
-
-				this.forget(session);
 			}
 		} catch (Exception e) {
 			if (Logger.isErrorEnabled(this.getClass())) {
@@ -258,6 +263,17 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 	}
 
 	/**
+	 * Whether a sender is held for the session with this id.
+	 *
+	 * @param sessionId the session's id
+	 * @return true while the end-point holds a sender for that session
+	 */
+	@VisibleForTesting
+	boolean hasSender(final String sessionId) {
+		return this.senders.containsKey(sessionId);
+	}
+
+	/**
 	 * Removes a session from the ones events are sent to, together with its sender and any
 	 * message still waiting in it.
 	 *
@@ -295,9 +311,15 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 
 					if (this.apply (event, session)) {
 
-						this.senders.computeIfAbsent(session.getId(),
-								id -> new SessionMessageSender(session))
-								.send(this.processEvent(session, event));
+						final SessionMessageSender sender = this.senders.computeIfAbsent(
+								session.getId(), id -> new SessionMessageSender(session));
+						sender.send(this.processEvent(session, event));
+						// Tomcat marks a session closed before calling closedConnection, so a
+						// session that closed after the check above has either been forgotten
+						// already, which the insert may have undone, or is closed now.
+						if (!session.isOpen()) {
+							this.senders.remove(session.getId(), sender);
+						}
 					} else {
 
 						Logger.debug(this, () -> "The event: " + event

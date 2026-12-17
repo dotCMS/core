@@ -23,6 +23,13 @@ import javax.websocket.Session;
 final class SessionMessageSender {
 
     private final Session session;
+    // prune: unbounded per-session queue, never drops (ordering and no-loss are required). Ceiling:
+    // a client that stops reading holds its queue until the next ping times out and Tomcat closes
+    // the session, about 60 s (dotcms.websocket.millis.pingpong) plus 20 s (blocking send timeout)
+    // plus 20 s for each stuck session pinged before it; about 1 KB per job event, 0 when idle.
+    // With dotcms.websocket.usepingpong off and no idle timeout, nothing closes it until TCP
+    // gives up (15 minutes or more). Revisit if sessions are seen held that long, or if pings
+    // are turned off in production.
     private final Queue<Object> pending = new ConcurrentLinkedQueue<>();
     private final AtomicBoolean writing = new AtomicBoolean(false);
     /**
