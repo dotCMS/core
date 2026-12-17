@@ -46,7 +46,10 @@ export function createEndpoint(
 export function createEnvironmentsServiceMock() {
     return {
         getEnvironments: vi.fn<Service['getEnvironments']>(),
-        getEndpointStatus: vi.fn<Service['getEndpointStatus']>(() => of([])),
+        // A receiver that says nothing: shown as the plain "—", as if no status were asked.
+        getEndpointStatus: vi.fn<Service['getEndpointStatus']>((_environmentId, endpointId) =>
+            of({ endpointId, status: 'NOT_APPLICABLE', reason: null, checkedAt: null })
+        ),
         createEnvironment: vi.fn<Service['createEnvironment']>(),
         updateEnvironment: vi.fn<Service['updateEnvironment']>(),
         deleteEnvironment: vi.fn<Service['deleteEnvironment']>(),

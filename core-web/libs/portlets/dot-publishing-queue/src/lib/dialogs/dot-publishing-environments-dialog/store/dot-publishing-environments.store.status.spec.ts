@@ -54,8 +54,8 @@ const reported = (
 describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
     let spectator: SpectatorService<InstanceType<typeof DotPublishingEnvironmentsStore>>;
     let store: InstanceType<typeof DotPublishingEnvironmentsStore>;
-    /** One pending answer per environment, answered by each test. */
-    let answers: Record<string, Subject<DotEndpointStatus[]>>;
+    /** One pending answer per endpoint, answered by each test. */
+    let answers: Record<string, Subject<DotEndpointStatus>>;
 
     const service = createEnvironmentsServiceMock();
 
@@ -72,18 +72,22 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
         ]
     });
 
-    /** Answers the pending status request of an environment. */
-    function answer(environmentId: string, statuses: DotEndpointStatus[]): void {
-        answers[environmentId].next(statuses);
-        answers[environmentId].complete();
+    /** Answers the pending status request of each endpoint the statuses name. */
+    function answer(...statuses: DotEndpointStatus[]): void {
+        for (const status of statuses) {
+            answers[status.endpointId].next(status);
+            answers[status.endpointId].complete();
+        }
     }
 
     beforeEach(() => {
-        answers = { 'env-a': new Subject(), 'env-b': new Subject() };
+        answers = { a1: new Subject(), a2: new Subject(), b1: new Subject() };
         service.getEnvironments.mockReset().mockReturnValue(of(structuredClone(LISTING)));
         service.getEndpointStatus
             .mockReset()
-            .mockImplementation((id: string) => answers[id].asObservable());
+            .mockImplementation((_environmentId: string, endpointId: string) =>
+                answers[endpointId].asObservable()
+            );
         service.integrityStatus
             .mockReset()
             .mockReturnValue(of({ status: 'nopresent', message: '' }));
@@ -94,17 +98,27 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
         store.load();
     });
 
-    it('asks once for the status of the environment selected when the dialog opens', () => {
-        expect(service.getEndpointStatus).toHaveBeenCalledTimes(1);
-        expect(service.getEndpointStatus).toHaveBeenCalledWith('env-a');
+    it('asks once for each dotCMS receiver of the environment selected when the dialog opens', () => {
+        expect(service.getEndpointStatus).toHaveBeenCalledTimes(2);
+        expect(service.getEndpointStatus).toHaveBeenCalledWith('env-a', 'a1');
+        expect(service.getEndpointStatus).toHaveBeenCalledWith('env-a', 'a2');
+        // A static endpoint has no receiver to ask.
+        expect(service.getEndpointStatus).not.toHaveBeenCalledWith('env-a', 's3');
     });
 
     it('asks once when another environment is selected, and not again for the same one', () => {
         store.select('env-b');
         store.select('env-b');
 
-        expect(service.getEndpointStatus).toHaveBeenCalledTimes(2);
-        expect(service.getEndpointStatus).toHaveBeenLastCalledWith('env-b');
+        expect(service.getEndpointStatus).toHaveBeenCalledTimes(3);
+        expect(service.getEndpointStatus).toHaveBeenLastCalledWith('env-b', 'b1');
+    });
+
+    it('shows each answer as it arrives, so a slow receiver holds back only its own row', () => {
+        answer(reported('a1', 'SUCCESS'));
+
+        expect(store.endpointStatus('env-a', 'a1')).toEqual({ kind: 'success' });
+        expect(store.endpointStatus('env-a', 'a2')).toEqual({ kind: 'checking' });
     });
 
     it('shows the neutral dash, not Checking…, for a static endpoint while the answer is pending', () => {
@@ -115,11 +129,7 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
     it('shows Checking… until the answer arrives, then each outcome', () => {
         expect(store.endpointStatus('env-a', 'a1')).toEqual({ kind: 'checking' });
 
-        answer('env-a', [
-            reported('a1', 'SUCCESS'),
-            reported('a2', 'FAILED', 'TOKEN_EXPIRED'),
-            reported('s3', 'NOT_APPLICABLE')
-        ]);
+        answer(reported('a1', 'SUCCESS'), reported('a2', 'FAILED', 'TOKEN_EXPIRED'));
 
         expect(store.endpointStatus('env-a', 'a1')).toEqual({ kind: 'success' });
         expect(store.endpointStatus('env-a', 'a2')).toEqual({
@@ -129,11 +139,14 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
         expect(store.endpointStatus('env-a', 's3')).toEqual({ kind: 'none' });
     });
 
-    it('reports a failed status request and shows its endpoints as not available', () => {
+    it('reports a failed status request once and shows those endpoints as not available', () => {
         const error = new HttpErrorResponse({ status: 500 });
 
-        answers['env-a'].error(error);
+        answers['a1'].error(error);
+        answers['a2'].error(error);
 
+        // One report for the environment, not one per endpoint.
+        expect(spectator.inject(DotHttpErrorManagerService).handle).toHaveBeenCalledTimes(1);
         expect(spectator.inject(DotHttpErrorManagerService).handle).toHaveBeenCalledWith(error);
         expect(store.endpointStatus('env-a', 'a1')).toEqual({ kind: 'notAvailable' });
         expect(store.endpointStatus('env-a', 'a2')).toEqual({ kind: 'notAvailable' });
@@ -142,7 +155,7 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
     });
 
     it('reports a receiver whose answer says nothing about the key as not available (FR-035b)', () => {
-        answer('env-a', [reported('a1', 'NOT_AVAILABLE'), reported('s3', 'NOT_APPLICABLE')]);
+        answer(reported('a1', 'NOT_AVAILABLE'));
 
         expect(store.endpointStatus('env-a', 'a1')).toEqual({ kind: 'notAvailable' });
         // A static endpoint has no receiver to ask: a plain "—".
@@ -151,8 +164,8 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
 
     it('ignores an answer for an environment that is no longer selected', () => {
         store.select('env-b');
-        answer('env-a', [reported('a1', 'SUCCESS')]);
-        answers['env-a'] = new Subject();
+        answer(reported('a1', 'SUCCESS'));
+        answers['a1'] = new Subject();
 
         store.select('env-a');
 
@@ -160,7 +173,7 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
     });
 
     it('shows Unsaved for a new endpoint, and for one whose address, port or key changed', () => {
-        answer('env-a', [reported('a1', 'SUCCESS'), reported('a2', 'SUCCESS')]);
+        answer(reported('a1', 'SUCCESS'), reported('a2', 'SUCCESS'));
         const created = store.addEndpoint('env-a', {
             name: 'New',
             protocol: 'http',
@@ -195,7 +208,7 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
     });
 
     it('keeps the status of an endpoint that was only switched off', () => {
-        answer('env-a', [reported('a1', 'SUCCESS')]);
+        answer(reported('a1', 'SUCCESS'));
 
         store.setEndpointEnabled('env-a', 'a1', false);
 
@@ -210,11 +223,11 @@ describe('DotPublishingEnvironmentsStore — endpoint status (US7)', () => {
         });
 
         expect(store.selectedId()).toBe(created);
-        expect(service.getEndpointStatus).not.toHaveBeenCalledWith(created);
+        expect(service.getEndpointStatus).not.toHaveBeenCalledWith(created, expect.anything());
     });
 
     it('shows Checking… while an integrity check of the endpoint runs', () => {
-        answer('env-a', [reported('a1', 'SUCCESS')]);
+        answer(reported('a1', 'SUCCESS'));
 
         store.checkIntegrity('env-a', 'a1');
 

@@ -147,8 +147,8 @@ export interface DotPublishingEnvironmentsState {
     conflictMessage: { kind: DotConflictMessageKind; message: string } | null;
     /** The last status the server reported for each endpoint, by endpoint id. */
     statuses: Record<string, DotEndpointStatus>;
-    /** The environment whose endpoint status is being asked for, if any. */
-    statusFor: string | null;
+    /** The endpoints whose status is being asked for, by id; each one waits only for its own receiver. */
+    statusChecking: string[];
 }
 
 /**

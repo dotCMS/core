@@ -67,17 +67,19 @@ export class DotPublishingEnvironmentsService {
     }
 
     /**
-     * Whether this server can push to each endpoint of a saved environment. The server checks the
-     * receivers at once and reuses a result for a short while, so asking again soon is cheap.
+     * Whether this server can push to one endpoint of a saved environment. Asked once per endpoint,
+     * so a slow receiver delays only its own answer. The server reuses a result for a short while,
+     * so asking again soon is cheap.
      *
      * @param environmentId the environment id
-     * @returns the status of each endpoint
+     * @param endpointId    the endpoint id
+     * @returns the endpoint's status
      */
-    getEndpointStatus(environmentId: string): Observable<DotEndpointStatus[]> {
+    getEndpointStatus(environmentId: string, endpointId: string): Observable<DotEndpointStatus> {
         return this.#http
             .get<
-                DotCMSResponse<DotEndpointStatus[]>
-            >(`/api/v1/environments/${environmentId}/endpoints/_status`)
+                DotCMSResponse<DotEndpointStatus>
+            >(`/api/v1/environments/${environmentId}/endpoints/${endpointId}/_status`)
             .pipe(map((response) => response.entity));
     }
 

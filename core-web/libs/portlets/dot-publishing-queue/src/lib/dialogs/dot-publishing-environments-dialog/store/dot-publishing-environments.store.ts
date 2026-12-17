@@ -1,5 +1,5 @@
 import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
-import { EMPTY, Observable, Subscription, defer, from, of, timer } from 'rxjs';
+import { EMPTY, Observable, Subscription, defer, from, merge, of, timer } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, computed, inject } from '@angular/core';
@@ -22,6 +22,7 @@ import {
     DotPublishingEnvironmentsService
 } from '@dotcms/data-access';
 import {
+    DotEndpointStatus,
     DotEndpointStatusValue,
     DotIntegrityFixSide,
     DotIntegrityProcessStatus,
@@ -73,7 +74,7 @@ const initialState: DotPublishingEnvironmentsState = {
     conflicts: null,
     conflictMessage: null,
     statuses: {},
-    statusFor: null
+    statusChecking: []
 };
 
 /** How often a running integrity check is followed, as the legacy tab follows it. */
@@ -475,7 +476,7 @@ export const DotPublishingEnvironmentsStore = signalStore(
         const license = inject(DotLicenseService);
         /** Integrity checks being followed, by endpoint id. */
         const polls = new Map<string, Subscription>();
-        /** The status request in flight; only the selected environment's answer is kept. */
+        /** The status requests in flight, one per endpoint; only the selected environment's answers are kept. */
         let statusRequest: Subscription | null = null;
         /** The reload after a Save with unknown outcomes, retried until the server answers. */
         let reload: Subscription | null = null;
@@ -709,8 +710,9 @@ export const DotPublishingEnvironmentsStore = signalStore(
         }
 
         /**
-         * Asks for the status of the endpoints of a saved environment. An answer that arrives
-         * after another environment was selected is dropped.
+         * Asks for the status of each dotCMS receiver of a saved environment, one request per
+         * endpoint, so a slow or unreachable receiver holds back only its own row (FR-035). Answers
+         * that arrive after another environment was selected are dropped.
          *
          * @param environmentId the environment, or `null` when none is selected
          */
@@ -718,61 +720,49 @@ export const DotPublishingEnvironmentsStore = signalStore(
             statusRequest?.unsubscribe();
             statusRequest = null;
             if (!environmentId || environmentId.startsWith(TEMP_ID_PREFIX)) {
-                patchState(store, { statusFor: null });
+                patchState(store, { statusChecking: [] });
 
                 return;
             }
-            patchState(store, { statusFor: environmentId });
-            statusRequest = service
-                .getEndpointStatus(environmentId)
-                .pipe(take(1))
-                .subscribe({
-                    next: (statuses) => {
-                        if (store.selectedId() !== environmentId) {
-                            return;
-                        }
-                        patchState(store, {
-                            statusFor: null,
-                            statuses: {
-                                ...store.statuses(),
-                                ...Object.fromEntries(statuses.map((s) => [s.endpointId, s]))
-                            }
-                        });
-                    },
-                    // Reported, and its receivers shown as not available rather than as "—".
-                    error: (error: HttpErrorResponse) => {
-                        httpErrorManager.handle(error);
-                        if (store.selectedId() !== environmentId) {
-                            if (store.statusFor() === environmentId) {
-                                patchState(store, { statusFor: null });
+            const endpointIds =
+                store
+                    .saved()
+                    .find((env) => env.id === environmentId)
+                    ?.endpoints.filter((ep) => isDotCMSReceiver(ep.protocol))
+                    .map((ep) => ep.id) ?? [];
+            patchState(store, { statusChecking: endpointIds });
+            let reported = false;
+            statusRequest = merge(
+                ...endpointIds.map((endpointId) =>
+                    service.getEndpointStatus(environmentId, endpointId).pipe(
+                        take(1),
+                        map((status): DotEndpointStatus => ({ ...status, endpointId })),
+                        // Reported once per environment, and the receiver shown as not available
+                        // rather than as "—".
+                        catchError((error: HttpErrorResponse) => {
+                            if (!reported) {
+                                reported = true;
+                                httpErrorManager.handle(error);
                             }
 
-                            return;
-                        }
-                        const receivers =
-                            store
-                                .saved()
-                                .find((env) => env.id === environmentId)
-                                ?.endpoints.filter((ep) => isDotCMSReceiver(ep.protocol)) ?? [];
-                        patchState(store, {
-                            statusFor: null,
-                            statuses: {
-                                ...store.statuses(),
-                                ...Object.fromEntries(
-                                    receivers.map((ep) => [
-                                        ep.id,
-                                        {
-                                            endpointId: ep.id,
-                                            status: DotEndpointStatusValue.NOT_AVAILABLE,
-                                            reason: null,
-                                            checkedAt: null
-                                        }
-                                    ])
-                                )
-                            }
-                        });
-                    }
+                            return of<DotEndpointStatus>({
+                                endpointId,
+                                status: DotEndpointStatusValue.NOT_AVAILABLE,
+                                reason: null,
+                                checkedAt: null
+                            });
+                        })
+                    )
+                )
+            ).subscribe((status) => {
+                if (store.selectedId() !== environmentId) {
+                    return;
+                }
+                patchState(store, {
+                    statusChecking: store.statusChecking().filter((id) => id !== status.endpointId),
+                    statuses: { ...store.statuses(), [status.endpointId]: status }
                 });
+            });
         }
 
         /**
@@ -1112,7 +1102,7 @@ export const DotPublishingEnvironmentsStore = signalStore(
                 if (!isDotCMSReceiver(working.protocol)) {
                     return { kind: DotEndpointStatusKind.NONE };
                 }
-                if (store.statusFor() === environmentId) {
+                if (store.statusChecking().includes(endpointId)) {
                     return { kind: DotEndpointStatusKind.CHECKING };
                 }
                 const reported = store.statuses()[endpointId];

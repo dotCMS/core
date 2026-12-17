@@ -183,6 +183,68 @@ public class EnvironmentsResource {
     }
 
     /**
+     * Checks whether one endpoint of an environment can receive pushes. The dialog asks once per
+     * endpoint, so a slow or unreachable receiver delays only its own answer and not the status of
+     * the other endpoints.
+     *
+     * @param request       the HTTP request
+     * @param response      the HTTP response
+     * @param environmentId the environment the endpoint belongs to
+     * @param endpointId    the endpoint
+     * @return the endpoint's status
+     * @throws DotDataException if the environment or its endpoints cannot be read
+     */
+    @Operation(summary = "Checks whether one endpoint of an environment can receive pushes",
+            description = "Asks the endpoint's dotCMS receiver whether it accepts the endpoint's key, with a read " +
+                    "that changes nothing on the receiver. Same check, limits and kept results as the status of " +
+                    "every endpoint of the environment, for a single endpoint, so a slow receiver delays only its " +
+                    "own answer. A Static endpoint reports NOT_APPLICABLE. For CMS Admins and users with the " +
+                    "Configuration tool; requires a Professional license.",
+            responses = {
+                    @ApiResponse(responseCode = "200",
+                            content = @Content(mediaType = "application/json",
+                                    schema = @Schema(implementation = ResponseEntityOneEndpointStatusView.class)),
+                            description = "The status of the endpoint."),
+                    @ApiResponse(responseCode = "401", description = "No authenticated backend user."),
+                    @ApiResponse(responseCode = "403",
+                            description = "The user is neither a CMS Admin nor has the Configuration tool, or the license is below Professional."),
+                    @ApiResponse(responseCode = "404",
+                            description = "The environment does not exist, or the endpoint is not one of its endpoints.")
+            })
+    @GET
+    @Path("/{environmentId}/endpoints/{endpointId}/_status")
+    @NoCache
+    @Produces(MediaType.APPLICATION_JSON)
+    public ResponseEntityOneEndpointStatusView oneEndpointStatus(
+            @Context final HttpServletRequest request,
+            @Context final HttpServletResponse response,
+            @Parameter(description = "Environment id", required = true)
+            @PathParam("environmentId") final String environmentId,
+            @Parameter(description = "Endpoint id", required = true)
+            @PathParam("endpointId") final String endpointId) throws DotDataException {
+
+        final InitDataObject initData = new WebResource.InitBuilder(webResource)
+                .requiredBackendUser(true)
+                .requiredFrontendUser(false)
+                .requestAndResponse(request, response)
+                .rejectWhenNoUser(true)
+                .init();
+        checkManageAccess(initData.getUser());
+
+        if (APILocator.getEnvironmentAPI().findEnvironmentById(environmentId) == null) {
+            throw new DoesNotExistException("Environment " + environmentId + " does not exist");
+        }
+        final PublishingEndPoint endpoint = APILocator.getPublisherEndPointAPI()
+                .findSendingEndPointsByEnvironment(environmentId).stream()
+                .filter(candidate -> candidate.getId().equals(endpointId))
+                .findFirst()
+                .orElseThrow(() -> new DoesNotExistException(
+                        "Endpoint " + endpointId + " is not an endpoint of environment " + environmentId));
+        return new ResponseEntityOneEndpointStatusView(
+                EndpointStatusService.getInstance().statusOf(List.of(endpoint)).get(0));
+    }
+
+    /**
      * Refuses users who may not manage environments: anyone who is neither a CMS Admin nor has the
      * Configuration tool, and everyone below the Professional license level.
      *

@@ -547,6 +547,72 @@ public class EndpointStatusResourceTest {
     }
 
     /**
+     * Method to Test: {@link EnvironmentsResource#oneEndpointStatus(HttpServletRequest, HttpServletResponse, String, String)}
+     * Given: an environment with two endpoints on a receiver that accepts their tokens
+     * When:  the status of one of them is checked
+     * Should: report that endpoint's status and ask the receiver about it alone, so one slow
+     *         receiver cannot hold back the status of the others.
+     */
+    @Test
+    public void test_oneEndpointStatus_checksOnlyThatEndpoint() {
+        stubProbe(aResponse().withStatus(404));
+        final Environment environment = newEnvironment();
+        final PublishingEndPoint endpoint = newEndpoint(environment, receiver.port(), SECRET_KEY);
+        newEndpoint(environment, receiver.port(), SECRET_KEY);
+
+        final EndpointStatusView status = oneStatusAs(adminUser, environment, endpoint.getId());
+
+        assertEquals(endpoint.getId(), status.endpointId());
+        assertEquals("SUCCESS", status.status());
+        receiver.verify(exactly(1), getRequestedFor(urlPathMatching(PROBE_PATH)));
+    }
+
+    /**
+     * Method to Test: {@link EnvironmentsResource#oneEndpointStatus(HttpServletRequest, HttpServletResponse, String, String)}
+     * Given: an endpoint that belongs to another environment
+     * When:  its status is checked through this environment
+     * Should: answer not found, and nothing is sent to the receiver.
+     */
+    @Test
+    public void test_oneEndpointStatus_endpointOfAnotherEnvironment_isNotFound() {
+        stubProbe(aResponse().withStatus(404));
+        final Environment environment = newEnvironment();
+        final PublishingEndPoint elsewhere = newEndpoint(newEnvironment(), receiver.port(), SECRET_KEY);
+
+        assertThrows(DoesNotExistException.class,
+                () -> oneStatusAs(adminUser, environment, elsewhere.getId()));
+        receiver.verify(exactly(0), getRequestedFor(urlPathMatching(PROBE_PATH)));
+    }
+
+    /**
+     * Method to Test: {@link EnvironmentsResource#oneEndpointStatus(HttpServletRequest, HttpServletResponse, String, String)}
+     * Given: an environment id that does not exist
+     * When:  the status of an endpoint in it is checked
+     * Should: answer not found.
+     */
+    @Test
+    public void test_oneEndpointStatus_unknownEnvironment_isNotFound() {
+        assertThrows(DoesNotExistException.class, () -> resource.oneEndpointStatus(requestAs(adminUser),
+                mock(HttpServletResponse.class), UUIDGenerator.generateUuid(), UUIDGenerator.generateUuid()));
+    }
+
+    /**
+     * Method to Test: {@link EnvironmentsResource#oneEndpointStatus(HttpServletRequest, HttpServletResponse, String, String)}
+     * Given: a backend user who is neither a CMS Admin nor has the Configuration tool
+     * When:  they check the status of an endpoint
+     * Should: be refused, and nothing is sent to the receiver.
+     */
+    @Test
+    public void test_oneEndpointStatus_nonManager_isForbidden() {
+        stubProbe(aResponse().withStatus(404));
+        final Environment environment = newEnvironment();
+        final PublishingEndPoint endpoint = newEndpoint(environment, receiver.port(), SECRET_KEY);
+
+        assertThrows(ForbiddenException.class, () -> oneStatusAs(backendUser, environment, endpoint.getId()));
+        receiver.verify(exactly(0), getRequestedFor(urlPathMatching(PROBE_PATH)));
+    }
+
+    /**
      * Stubs the receiver's answer to the probe.
      *
      * @param answer the answer
@@ -579,6 +645,26 @@ public class EndpointStatusResourceTest {
         try {
             return resource.endpointStatus(requestAs(user), mock(HttpServletResponse.class),
                     environment.getId()).getEntity();
+        } catch (final RuntimeException e) {
+            throw e;
+        } catch (final Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Checks the status of one endpoint of an environment as the given user.
+     *
+     * @param user        the acting user
+     * @param environment the environment
+     * @param endpointId  the endpoint
+     * @return its status
+     */
+    private static EndpointStatusView oneStatusAs(final User user, final Environment environment,
+                                                  final String endpointId) {
+        try {
+            return resource.oneEndpointStatus(requestAs(user), mock(HttpServletResponse.class),
+                    environment.getId(), endpointId).getEntity();
         } catch (final RuntimeException e) {
             throw e;
         } catch (final Exception e) {

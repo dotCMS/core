@@ -11117,6 +11117,46 @@ paths:
       summary: Checks whether the endpoints of an environment can receive pushes
       tags:
       - Environment
+  /v1/environments/{environmentId}/endpoints/{endpointId}/_status:
+    get:
+      description: "Asks the endpoint's dotCMS receiver whether it accepts the endpoint's\
+        \ key, with a read that changes nothing on the receiver. Same check, limits\
+        \ and kept results as the status of every endpoint of the environment, for\
+        \ a single endpoint, so a slow receiver delays only its own answer. A Static\
+        \ endpoint reports NOT_APPLICABLE. For CMS Admins and users with the Configuration\
+        \ tool; requires a Professional license."
+      operationId: oneEndpointStatus
+      parameters:
+      - description: Environment id
+        in: path
+        name: environmentId
+        required: true
+        schema:
+          type: string
+      - description: Endpoint id
+        in: path
+        name: endpointId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityOneEndpointStatusView"
+          description: The status of the endpoint.
+        "401":
+          description: No authenticated backend user.
+        "403":
+          description: "The user is neither a CMS Admin nor has the Configuration\
+            \ tool, or the license is below Professional."
+        "404":
+          description: "The environment does not exist, or the endpoint is not one\
+            \ of its endpoints."
+      summary: Checks whether one endpoint of an environment can receive pushes
+      tags:
+      - Environment
   /v1/esindex:
     get:
       operationId: getIndexStatus
@@ -37939,6 +37979,29 @@ components:
       properties:
         entity:
           $ref: "#/components/schemas/OAuthExchangeView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityOneEndpointStatusView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/EndpointStatusView"
         errors:
           type: array
           items:
