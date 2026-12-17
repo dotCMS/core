@@ -1,20 +1,37 @@
 package com.dotcms.rendering.velocity.viewtools;
 
-import com.dotmarketing.util.UtilMethods;
-import com.liferay.util.StringPool;
-import org.apache.velocity.tools.view.tools.ViewTool;
+import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotmarketing.util.Mailer;
-
+import com.liferay.util.StringPool;
 import java.util.Map;
+import javax.servlet.http.HttpServletRequest;
+import org.apache.velocity.tools.view.context.ViewContext;
+import org.apache.velocity.tools.view.tools.ViewTool;
 
 /**
  * Simple Email Sender ViewTool for DotCMS
+ * <p>
+ * Sending email and handing out a {@link Mailer} are only available to code whose author may use
+ * the restricted view tools, as decided by
+ * {@link RestrictedViewToolAccess#renderingAuthorHasAccess(HttpServletRequest)}: code last saved
+ * by a CMS Administrator or a user with the Scripting Developer role. For any other author
+ * {@link #sendEmail} returns an error text without building a message, and {@link #getMailer()}
+ * returns {@code null}.
  * 
  * @author Christopher Falzone <cfalzone@edinboro.edu>
  * @author Jason Tesser
  * @version 1.9.1
  */
 public class MailerTool implements ViewTool {
+
+    /**
+     * Text returned by {@link #sendEmail} when the author of the code being rendered may not use
+     * this tool.
+     */
+    static final String NOT_ALLOWED_MESSAGE =
+            "Sending email is not allowed for the author of this code";
+
+    private HttpServletRequest request;
 
     /**
      * Sends an email
@@ -61,9 +78,13 @@ public class MailerTool implements ViewTool {
      * @param message the message to send
      * @param html Whether or not to send it in HTML
      * @param customHeaders Map containing custom headers with header names as keys and header values as values
-     * @return Empty if Successful, or the error message otherwise
+     * @return Empty if Successful, or the error message otherwise; an error message as well, with
+     * nothing built, when the author of the code being rendered may not use this tool
      */
     public String sendEmail(final String to, final String from, final String subject, final String message, final boolean html, final Map<String, String> customHeaders) {
+        if (!authorHasAccess()) {
+            return NOT_ALLOWED_MESSAGE;
+        }
         final Mailer mailer = new Mailer();
         final String[] froms = from.split(" ");
         if (froms.length == 2) {
@@ -96,14 +117,43 @@ public class MailerTool implements ViewTool {
     }
 
     /**
-     * Init Method for the viewtool
+     * Keeps the request this tool is bound to, so each call can tell who wrote the code being
+     * rendered. Anything other than a {@link ViewContext} keeps none, and each call then uses the
+     * request being served on the current thread.
+     *
+     * @param initData the {@link ViewContext} of the render, when the tool is bound per request
      */
-    public void init(Object obj) {
-
+    @Override
+    public void init(final Object initData) {
+        this.request = initData instanceof ViewContext
+                ? ((ViewContext) initData).getRequest()
+                : null;
     }
-    
+
+    /**
+     * Returns a new {@link Mailer} for code whose author may use this tool.
+     *
+     * @return a new {@link Mailer}, or {@code null} when the author of the code being rendered may
+     * not use this tool
+     */
     public Mailer getMailer() {
-        
+        if (!authorHasAccess()) {
+            return null;
+        }
         return new Mailer();
+    }
+
+    /**
+     * Tells whether the author of the code being rendered may use this tool.
+     *
+     * @return {@code true} only when {@link RestrictedViewToolAccess} grants access for the
+     * request this tool is bound to, or the current thread's request when it is bound to none;
+     * {@code false} with no request at all
+     */
+    private boolean authorHasAccess() {
+        final HttpServletRequest current = null != this.request
+                ? this.request
+                : HttpServletRequestThreadLocal.INSTANCE.getRequest();
+        return RestrictedViewToolAccess.renderingAuthorHasAccess(current);
     }
 }
