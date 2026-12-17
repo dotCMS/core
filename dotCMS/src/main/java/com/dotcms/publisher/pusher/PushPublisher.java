@@ -235,9 +235,15 @@ public class PushPublisher extends Publisher {
 						ThreadContext.put(ENDPOINT_NAME, ENDPOINT_NAME + "=" + endpoint.getServerName());
 						ThreadContext.put(BUNDLE_ID, BUNDLE_ID + "=" + bundle.getName());
 
-						if (endpoint.hasAuthKey() && retriveEndpointKey(endpoint).isEmpty()) {
+						// The key is resolved once, so the check below and the Authorization header
+						// always come from the same read of the key.
+						final Optional<String> requestToken = endpoint.hasAuthKey()
+								? AuthCredentialPushPublishUtil.INSTANCE.getRequestToken(endpoint)
+								: Optional.empty();
+
+						if (endpoint.hasAuthKey() && requestToken.isEmpty()) {
 							// A value is stored but it holds no key (empty, blank, or a key file that cannot be
-							// used). Fail this attempt with a clear message instead of letting the token
+							// used or read). Fail this attempt with a clear message instead of letting the token
 							// lookup fail; the stored key and the queue are left alone, so the bundle is
 							// retried once a key is saved.
 							if (currentStatusHistory.getNumTries() >= PublisherQueueJob.MAX_NUM_TRIES) {
@@ -261,7 +267,7 @@ public class PushPublisher extends Publisher {
 
 							Response response = webTarget.request(MediaType.APPLICATION_JSON)
 									.header("Content-Disposition", contentDisposition)
-									.header("Authorization", AuthCredentialPushPublishUtil.INSTANCE.getRequestToken(endpoint).get())
+									.header("Authorization", requestToken.get())
 									.post(Entity.entity(bundleStream, MediaType.APPLICATION_OCTET_STREAM_TYPE));
 
 							if (response.getStatus() == HttpStatus.SC_OK) {
