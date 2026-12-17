@@ -2,14 +2,13 @@ import { LoginPage, ObservabilityPage } from '@pages';
 import { expect, test } from '@playwright/test';
 import { createLayoutWithPortlets, deleteLayout } from '@requests/layouts';
 import {
-    addUserToRole,
     createRole,
     deleteRole,
-    giveLayoutsToRole,
+    grantRoleLayouts,
     takeLayoutsFromRole,
     TestRole
 } from '@requests/roles';
-import { createUser, deleteUser, testPassword, TestUser } from '@requests/users';
+import { createUser, deleteUser, TestUser } from '@requests/users';
 import { uniqueSuffix } from '@utils/utils';
 
 /**
@@ -21,24 +20,25 @@ test.describe('Observability access', () => {
     let role: TestRole | null = null;
     let layoutId: string | null = null;
     let user: TestUser | null = null;
-    let password = '';
 
     test.beforeEach(async ({ request }) => {
         const suffix = uniqueSuffix();
-        password = testPassword();
         role = await createRole(request, `E2EObservability${suffix}`, { canEditLayouts: true });
         layoutId = await createLayoutWithPortlets(request, `E2E Observability ${suffix}`, [
             'observability-beta'
         ]);
-        await giveLayoutsToRole(request, role.id, [layoutId]);
-        user = await createUser(request, {
-            firstName: `E2EObservability${suffix}`,
-            lastName: 'User',
-            email: `e2eobservability${suffix}@dotcms.test`,
-            active: true,
-            password
-        });
-        await addUserToRole(request, role.id, user.userId);
+        await grantRoleLayouts(request, role.id, [layoutId]);
+        // The role's key is its name, which is how createUser gives the user the role.
+        user = await createUser(
+            request,
+            {
+                firstName: `E2EObservability${suffix}`,
+                lastName: 'User',
+                email: `e2eobservability${suffix}@dotcms.test`,
+                active: true
+            },
+            [role.name]
+        );
     });
 
     test.afterEach(async ({ request }) => {
@@ -71,7 +71,7 @@ test.describe('Observability access', () => {
         });
         const page = await context.newPage();
         try {
-            await new LoginPage(page).login((user as TestUser).email, password);
+            await new LoginPage(page).login((user as TestUser).email, (user as TestUser).password);
             const observability = new ObservabilityPage(page);
             const requests = observability.recordObservabilityRequests();
 
