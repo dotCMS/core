@@ -2413,6 +2413,33 @@ public class PublishingResourceIntegrationTest {
     }
 
     /**
+     * Method to Test: {@link PublishingResource#pushBundle}
+     * Given: a Remove (expire) push with no filterKey, which the push dialog leaves empty because
+     *        Remove does not use a filter
+     * When: pushBundle called
+     * Then: the push is accepted with the default filter, as the legacy push path accepts it
+     */
+    @Test
+    public void test_pushBundle_expireWithoutFilterKey_usesDefaultFilter() throws Exception {
+        final Environment env = createEnvironmentWithPermission("push-expire-nofilter-env");
+        final String bundleId = createBundleForPush("push-expire-nofilter-bundle");
+
+        final PushBundleForm form = new PushBundleForm(
+                "expire",
+                null,
+                formatISO8601(Instant.now().plusSeconds(60)),
+                List.of(env.getId()),
+                ""
+        );
+
+        final ResponseEntityPushBundleResultView result = publishingResource.pushBundle(
+                mockAuthenticatedRequest(), response, bundleId, form);
+
+        assertNotNull("A Remove without a filter should be accepted", result);
+        assertEquals("expire", result.getEntity().operation());
+    }
+
+    /**
      * Given: Invalid date format
      * When: pushBundle called
      * Then: BadRequestException thrown (400)

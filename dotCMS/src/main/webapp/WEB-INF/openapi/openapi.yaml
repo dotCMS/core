@@ -35523,7 +35523,8 @@ components:
           example: 2025-04-15T14:30:00-05:00
         filterKey:
           type: string
-          description: Push publishing filter key
+          description: "Push publishing filter key (required for publish/publishexpire).\
+            \ Left empty for expire, which uses the default filter."
           example: ForcePush.yml
         operation:
           type: string
@@ -35543,7 +35544,6 @@ components:
           example: 2025-03-15T14:30:00-05:00
       required:
       - environments
-      - filterKey
       - operation
     PushBundleResultView:
       type: object
