@@ -20,6 +20,7 @@ import com.dotcms.publishing.FilterDescriptor;
 import com.dotcms.publishing.PublishStatus;
 import com.dotcms.publishing.PublisherAPIImplTest;
 import com.dotcms.publishing.PublisherConfig;
+import com.dotcms.publishing.PublisherConfig.DeliveryStrategy;
 import com.dotcms.publishing.PublisherConfig.Operation;
 import com.dotcms.repackage.org.apache.struts.Globals;
 import com.dotcms.util.CollectionsUtils;
@@ -620,6 +621,113 @@ public class PublisherTest extends IntegrationTestBase {
         Map<String, Object> response = publisherAPI.addContentsToPublish(Arrays.asList(folderPage.getIdentifier()), bundle.getId(), new Date(), limitedUser);
         assertTrue(response.size() > 0);
         assertEquals(0, response.get("errors"));
+    }
+
+    /**
+     * Method to test: {@link PublisherAPI#addContentsToPublish(List, String, Date, User, DeliveryStrategy, boolean)}
+     * Given Scenario: a limited user adds, in all-or-nothing mode, a folder they may publish and a
+     * user record they may not add (they lack the Users tool)
+     * ExpectedResult: the refused record is reported and neither asset is queued
+     */
+    @Test
+    public void addingAllOrNothing_withOneRefusedAsset_queuesNone() throws Exception {
+        final User limitedUser = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Folder folder = folderPublishableBy(limitedUser, "allOrNothingRefused");
+        final String userRecord = "user_" + limitedUser.getUserId();
+        final Bundle bundle = bundleWithoutEnvironment(limitedUser);
+        try {
+            final Map<String, Object> response = PublisherAPI.getInstance().addContentsToPublish(
+                    List.of(folder.getIdentifier(), userRecord), bundle.getId(), farFuture(),
+                    limitedUser, DeliveryStrategy.ALL_ENDPOINTS, true);
+
+            assertEquals(1, response.get("errors"));
+            assertTrue("Nothing of the bundle should be queued, got " + queuedAssets(bundle.getId()),
+                    queuedAssets(bundle.getId()).isEmpty());
+        } finally {
+            removeBundle(bundle);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherAPI#addContentsToPublish(List, String, Date, User, DeliveryStrategy, boolean)}
+     * Given Scenario: a limited user adds, in all-or-nothing mode, two folders they may publish
+     * ExpectedResult: no error, and both folders are queued
+     */
+    @Test
+    public void addingAllOrNothing_withEveryAssetAllowed_queuesAll() throws Exception {
+        final User limitedUser = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Folder first = folderPublishableBy(limitedUser, "allOrNothingFirst");
+        final Folder second = folderPublishableBy(limitedUser, "allOrNothingSecond");
+        final Bundle bundle = bundleWithoutEnvironment(limitedUser);
+        try {
+            final Map<String, Object> response = PublisherAPI.getInstance().addContentsToPublish(
+                    List.of(first.getIdentifier(), second.getIdentifier()), bundle.getId(), farFuture(),
+                    limitedUser, DeliveryStrategy.ALL_ENDPOINTS, true);
+
+            assertEquals(0, response.get("errors"));
+            assertEquals(Set.of(first.getIdentifier(), second.getIdentifier()),
+                    new HashSet<>(queuedAssets(bundle.getId())));
+        } finally {
+            removeBundle(bundle);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherAPI#addContentsToPublish(List, String, Date, User, DeliveryStrategy, boolean)}
+     * Given Scenario: a limited user adds, asset by asset (not all-or-nothing), a folder they may
+     * publish and a user record they may not add
+     * ExpectedResult: the refused record is reported and the folder is still queued
+     */
+    @Test
+    public void addingPerAsset_withOneRefusedAsset_queuesTheOther() throws Exception {
+        final User limitedUser = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Folder folder = folderPublishableBy(limitedUser, "perAssetRefused");
+        final String userRecord = "user_" + limitedUser.getUserId();
+        final Bundle bundle = bundleWithoutEnvironment(limitedUser);
+        try {
+            final Map<String, Object> response = PublisherAPI.getInstance().addContentsToPublish(
+                    List.of(folder.getIdentifier(), userRecord), bundle.getId(), farFuture(),
+                    limitedUser, DeliveryStrategy.ALL_ENDPOINTS, false);
+
+            assertEquals(1, response.get("errors"));
+            assertEquals(List.of(folder.getIdentifier()), queuedAssets(bundle.getId()));
+        } finally {
+            removeBundle(bundle);
+        }
+    }
+
+    /** A new folder the given user may publish (Read, Edit and Publish on it). */
+    private static Folder folderPublishableBy(final User user, final String name) throws Exception {
+        final Folder folder = PublisherTestUtil.createFolder(name + System.currentTimeMillis());
+        APILocator.getPermissionAPI().save(new Permission(folder.getPermissionId(),
+                APILocator.getRoleAPI().getUserRole(user).getId(),
+                PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT
+                        | PermissionAPI.PERMISSION_PUBLISH, true),
+                folder, APILocator.systemUser(), false);
+        return folder;
+    }
+
+    /** A new bundle owned by the given user, sent to no environment. */
+    private static Bundle bundleWithoutEnvironment(final User user) throws DotDataException {
+        final Bundle bundle = new Bundle("queue-mode-" + System.nanoTime(), null, null, user.getUserId());
+        APILocator.getBundleAPI().saveBundle(bundle);
+        return bundle;
+    }
+
+    /** A publish date the queue job does not reach while the test runs. */
+    private static Date farFuture() {
+        final Calendar calendar = Calendar.getInstance();
+        calendar.add(Calendar.YEAR, 50);
+        return calendar.getTime();
+    }
+
+    private static List<String> queuedAssets(final String bundleId) throws DotPublisherException {
+        return PublisherAPI.getInstance().getQueueElementsByBundleId(bundleId).stream()
+                .map(PublishQueueElement::getAsset).collect(Collectors.toList());
+    }
+
+    private static void removeBundle(final Bundle bundle) throws DotDataException {
+        APILocator.getBundleAPI().deleteBundleAndDependencies(bundle.getId(), APILocator.systemUser());
     }
 
     /**

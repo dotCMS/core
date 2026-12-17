@@ -3,6 +3,15 @@ package com.dotcms.rest.api.v1.publishing;
 import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FolderDataGen;
+import com.dotcms.datagen.ExperimentDataGen;
+import com.dotcms.datagen.HTMLPageDataGen;
+import com.dotcms.datagen.SiteDataGen;
+import com.dotcms.datagen.TemplateDataGen;
+import com.dotcms.experiments.model.Experiment;
+import com.dotmarketing.beans.Host;
+import com.dotmarketing.portlets.htmlpageasset.model.HTMLPageAsset;
+import com.dotmarketing.portlets.rules.model.Rule;
+import com.dotmarketing.portlets.templates.model.Template;
 import com.dotcms.datagen.LanguageDataGen;
 import com.dotcms.datagen.LayoutDataGen;
 import com.dotcms.datagen.RoleDataGen;
@@ -913,6 +922,34 @@ public class BundleManagementResourceIntegrationTest {
                         | PermissionAPI.PERMISSION_PUBLISH, true);
         APILocator.getPermissionAPI().save(permission, folder, APILocator.systemUser(), false);
         assertAssetAdded(user, folder.getIdentifier());
+    }
+
+    /**
+     * Given: a back-end user who may edit a page (Read and Edit on it) and is not an administrator
+     * When: the user adds the rule of an experiment on that page to a new bundle
+     * Then: the rule is added with no error
+     */
+    @Test
+    public void test_addAssets_experimentRuleAsPageEditor_isAdded() throws Exception {
+        final Host site = new SiteDataGen().nextPersisted();
+        final Template template = new TemplateDataGen().site(site).nextPersisted();
+        final HTMLPageAsset page = new HTMLPageDataGen(site, template).nextPersisted();
+        final Experiment experiment = new ExperimentDataGen().page(page).nextPersisted();
+
+        final Rule rule = new Rule();
+        rule.setName("experiment-rule-" + System.nanoTime());
+        rule.setParent(experiment.id().orElseThrow());
+        rule.setFireOn(Rule.FireOn.EVERY_PAGE);
+        rule.setEnabled(true);
+        APILocator.getRulesAPI().saveRuleNoParentCheck(rule, APILocator.systemUser(), false);
+
+        final User editor = newBackendUser();
+        APILocator.getPermissionAPI().save(new Permission(page.getPermissionId(),
+                APILocator.getRoleAPI().getUserRole(editor).getId(),
+                PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT, true),
+                page, APILocator.systemUser(), false);
+
+        assertAssetAdded(editor, rule.getId());
     }
 
     /**

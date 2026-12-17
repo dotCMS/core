@@ -316,7 +316,9 @@ public class RemotePublishAjaxAction extends AjaxAction {
 	 * Allows users to re-send either failed or successful bundles to the
 	 * specified publishing environments. In order to do this, the bundle is
 	 * sent once again to the publisher queue job which will try to remote
-	 * publish it.
+	 * publish it. Every asset the user included in the bundle is queued again,
+	 * or none of them: a bundle with any asset the user may not add is reported
+	 * as not retried.
 	 * 
 	 * @param request
 	 *            - The {@link HttpServletRequest} object.
@@ -493,14 +495,23 @@ public class RemotePublishAjaxAction extends AjaxAction {
                     }
                 }
                 
-                //Now depending of the operation lets add it to the queue job
+                //Now depending of the operation lets add it to the queue job: every asset of the
+                //bundle or none, so the bundle is never re-sent in part
+                final Map<String, Object> queueResult;
                 if ( config.getOperation().equals( PushPublisherConfig.Operation.PUBLISH ) ) {
-					publisherAPI.addContentsToPublish(new ArrayList<>(identifiers), bundleId, new Date(),
-							getUser(), deliveryStrategy);
+					queueResult = publisherAPI.addContentsToPublish(new ArrayList<>(identifiers), bundleId,
+							new Date(), getUser(), deliveryStrategy, true);
 				} else {
-					publisherAPI.addContentsToUnpublish(new ArrayList<>(identifiers), bundleId, new Date(),
-							getUser(), deliveryStrategy);
+					queueResult = publisherAPI.addContentsToUnpublish(new ArrayList<>(identifiers), bundleId,
+							new Date(), getUser(), deliveryStrategy, true);
 				}
+                final Object queueErrors = queueResult != null ? queueResult.get( "errors" ) : null;
+                if ( queueErrors instanceof Integer && (Integer) queueErrors > 0 ) {
+                    Logger.debug( this.getClass(), () -> "Bundle " + bundleId + " was not retried: "
+                            + queueErrors + " of its assets could not be added to the Publishing Queue" );
+                    appendMessage( responseMessage, "publisher_retry.error.adding.to.queue", bundleId, true );
+                    continue;
+                }
                 //Success...
                 appendMessage( responseMessage, "publisher_retry.success", bundleId, false );
             } catch ( Exception e ) {

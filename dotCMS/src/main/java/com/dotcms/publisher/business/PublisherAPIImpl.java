@@ -131,6 +131,20 @@ public class PublisherAPIImpl extends PublisherAPI{
     	return addAssetsToQueue(identifiers, bundleId, unpublishDate, user, DELETE_ELEMENT, deliveryStrategy);
     }
 
+	@Override
+    public Map<String, Object> addContentsToPublish(final List<String> identifiers, final String bundleId,
+			final Date publishDate, final User user, final DeliveryStrategy deliveryStrategy,
+			final boolean allOrNothing) throws DotPublisherException {
+    	return addAssetsToQueue(identifiers, bundleId, publishDate, user, ADD_OR_UPDATE_ELEMENT, deliveryStrategy, allOrNothing);
+    }
+
+	@Override
+    public Map<String, Object> addContentsToUnpublish(final List<String> identifiers, final String bundleId,
+			final Date unpublishDate, final User user, final DeliveryStrategy deliveryStrategy,
+			final boolean allOrNothing) throws DotPublisherException {
+    	return addAssetsToQueue(identifiers, bundleId, unpublishDate, user, DELETE_ELEMENT, deliveryStrategy, allOrNothing);
+    }
+
     @Override
 	public Map<String, Object> saveBundleAssets(List<String> identifiers, String bundleId,
 			User user) throws DotPublisherException {
@@ -158,6 +172,8 @@ public class PublisherAPIImpl extends PublisherAPI{
 	 *            - The current user.
 	 * @param operationType
 	 *            - Publish/Un-publish.
+	 * @param deliveryStrategy
+	 *            - Send the bundle to all end-points, or to the failed ones only.
 	 * @return A map with the results of the operation, this map contains 3
 	 *         properties:
 	 *         <ul>
@@ -179,6 +195,33 @@ public class PublisherAPIImpl extends PublisherAPI{
 												 final User user,
 												 final long operationType,
 												 final DeliveryStrategy deliveryStrategy) throws DotPublisherException {
+		return addAssetsToQueue(identifiers, bundleId, operationDate, user, operationType, deliveryStrategy, false);
+	}
+
+	/**
+	 * Adds the given identifiers to the Push Publish Queue, like
+	 * {@link #addAssetsToQueue(List, String, Date, User, long, DeliveryStrategy)}. Every identifier
+	 * is resolved and checked before any is added. With {@code allOrNothing}, none is added when
+	 * any one of them is reported as an error, so an existing bundle is never re-sent in part.
+	 *
+	 * @param identifiers      identifiers to add to the Push Publish Queue
+	 * @param bundleId         the id of the bundle the assets will be part of
+	 * @param operationDate    when to apply the operation
+	 * @param user             the current user
+	 * @param operationType    publish, un-publish, or added by browsing
+	 * @param deliveryStrategy send the bundle to all end-points, or to the failed ones only
+	 * @param allOrNothing     add every identifier or none of them
+	 * @return the same summary map as the method above
+	 * @throws DotPublisherException an error occurred during the analysis of the data being added
+	 */
+	@WrapInTransaction
+	public Map<String, Object> addAssetsToQueue(final List<String> identifiers,
+												 final String bundleId,
+												 final Date operationDate,
+												 final User user,
+												 final long operationType,
+												 final DeliveryStrategy deliveryStrategy,
+												 final boolean allOrNothing) throws DotPublisherException {
 
         //Map to store the results and errors adding Assets to que Queue
         final Map<String, Object> resultMap = new HashMap<>();
@@ -186,6 +229,8 @@ public class PublisherAPIImpl extends PublisherAPI{
 
     	  if ( identifiers != null ) {
     		  String idToProcess = null;
+    		  // (identifier, resolved type) pairs, inserted once every identifier has been checked
+    		  final List<Map.Entry<String, String>> assetsToAdd = new ArrayList<>();
 
               try {
 				  Collection<String> assets = getAssets(bundleId);
@@ -197,8 +242,6 @@ public class PublisherAPIImpl extends PublisherAPI{
 						throw new AssetAlreadyLinkWithBundleException( user, identifier );
 					  }
 
-                      DotConnect dc = new DotConnect();
-                      dc.setSQL( INSERTSQL );
                       PermissionAPI strPerAPI = APILocator.getPermissionAPI();
 
                       String type = "";
@@ -302,6 +345,22 @@ public class PublisherAPIImpl extends PublisherAPI{
                           continue;
                       }
 
+                      assetsToAdd.add( Map.entry( identifier, type ) );
+                  }
+
+                  if ( allOrNothing && !errorsList.isEmpty() ) {
+                      Logger.debug( this, () -> "No asset was added to bundle " + bundleId + ": "
+                              + errorsList.size() + " of its assets could not be added" );
+                      assetsToAdd.clear();
+                  }
+
+                  for ( final Map.Entry<String, String> asset : assetsToAdd ) {
+                      final String identifier = asset.getKey();
+                      final String type = asset.getValue();
+                      idToProcess = identifier;
+
+                      final DotConnect dc = new DotConnect();
+                      dc.setSQL( INSERTSQL );
                       String action = operationType==ADD_OR_UPDATE_ELEMENT?"Publish":operationType==DELETE_ELEMENT?"Delete":"Added by Browsing";
                       dc.addParam( operationType );
 
@@ -409,8 +468,8 @@ public class PublisherAPIImpl extends PublisherAPI{
             if (PusheableAsset.RULE.getType().equals(type)) {
                 final Rule rule = APILocator.getRulesAPI()
                         .getRuleById(identifier, APILocator.systemUser(), false);
-                return rule != null
-                        && permissionAPI.doesUserHavePermission(rule, PermissionAPI.PERMISSION_PUBLISH, user);
+                return rule != null && APILocator.getRulesAPI()
+                        .doesUserHaveRulePermission(rule, PermissionAPI.PERMISSION_PUBLISH, user, false);
             }
             if (PusheableAsset.FOLDER.getType().equals(type)) {
                 final Folder folder = APILocator.getFolderAPI()

@@ -140,6 +140,42 @@ public abstract class PublisherAPI {
 	public abstract Map<String, Object> addContentsToUnpublish(List<String> identifiers, String bundleId, Date unpublishDate, User user, DeliveryStrategy deliveryStrategy) throws DotPublisherException;
 
 	/**
+	 * Registers the given pusheable assets into a bundle <b>for publishing</b>, like
+	 * {@link #addContentsToPublish(List, String, Date, User, DeliveryStrategy)}. With
+	 * {@code allOrNothing}, every asset is checked first and none is added when the user may not
+	 * add any one of them; this is what re-sending an existing bundle needs, so that it is never
+	 * sent in part.
+	 *
+	 * @param identifiers      the pusheable assets to include in the bundle
+	 * @param bundleId         the ID of the bundle
+	 * @param publishDate      when the bundle is pushed
+	 * @param user             the user performing this action
+	 * @param deliveryStrategy send the bundle to all end-points, or to the failed ones only
+	 * @param allOrNothing     add every asset or none of them
+	 * @return a summary {@link Map}: error messages, error count, bundle id and total assets
+	 * @throws DotPublisherException an error occurred when adding an asset to the queue
+	 */
+	public abstract Map<String, Object> addContentsToPublish(List<String> identifiers, String bundleId, Date publishDate, User user, DeliveryStrategy deliveryStrategy, boolean allOrNothing) throws DotPublisherException;
+
+	/**
+	 * Registers the given pusheable assets into a bundle <b>for un-publishing</b>, like
+	 * {@link #addContentsToUnpublish(List, String, Date, User, DeliveryStrategy)}. With
+	 * {@code allOrNothing}, every asset is checked first and none is added when the user may not
+	 * add any one of them; this is what re-sending an existing bundle needs, so that it is never
+	 * sent in part.
+	 *
+	 * @param identifiers      the pusheable assets to include in the bundle
+	 * @param bundleId         the ID of the bundle
+	 * @param unpublishDate    when the bundle is pushed
+	 * @param user             the user performing this action
+	 * @param deliveryStrategy send the bundle to all end-points, or to the failed ones only
+	 * @param allOrNothing     add every asset or none of them
+	 * @return a summary {@link Map}: error messages, error count, bundle id and total assets
+	 * @throws DotPublisherException an error occurred when adding an asset to the queue
+	 */
+	public abstract Map<String, Object> addContentsToUnpublish(List<String> identifiers, String bundleId, Date unpublishDate, User user, DeliveryStrategy deliveryStrategy, boolean allOrNothing) throws DotPublisherException;
+
+	/**
 	 * Persists the relationship between a List of assets and the bundle that
 	 * they were added to.
 	 * 

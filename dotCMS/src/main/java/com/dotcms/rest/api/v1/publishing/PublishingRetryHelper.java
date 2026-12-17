@@ -42,6 +42,7 @@ import java.util.Collection;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Helper class for retrying failed or successful publishing bundles.
@@ -269,7 +270,8 @@ public class PublishingRetryHelper {
     }
 
     /**
-     * Retry a push publishing bundle.
+     * Retry a push publishing bundle. Every asset the user included in the bundle is queued again,
+     * or none of them: the retry fails when the user may not add any one of them.
      */
     private RetryResultDTO retryPushBundle(
             final String bundleId,
@@ -345,14 +347,17 @@ public class PublishingRetryHelper {
             }
         }
 
-        // Add to appropriate queue based on operation
+        // Add to appropriate queue based on operation: every asset of the bundle or none, so the
+        // bundle is never re-sent in part
+        final Map<String, Object> queueResult;
         if (config.getOperation().equals(PushPublisherConfig.Operation.PUBLISH)) {
-            publisherAPI.addContentsToPublish(
-                    new ArrayList<>(identifiers), bundleId, new Date(), user, deliveryStrategy);
+            queueResult = publisherAPI.addContentsToPublish(
+                    new ArrayList<>(identifiers), bundleId, new Date(), user, deliveryStrategy, true);
         } else {
-            publisherAPI.addContentsToUnpublish(
-                    new ArrayList<>(identifiers), bundleId, new Date(), user, deliveryStrategy);
+            queueResult = publisherAPI.addContentsToUnpublish(
+                    new ArrayList<>(identifiers), bundleId, new Date(), user, deliveryStrategy, true);
         }
+        failIfAssetsNotQueued(bundleId, queueResult);
 
         Logger.info(this, String.format("Successfully re-queued bundle %s with %d assets for %s",
                 bundleId, identifiers.size(), config.getOperation().name()));
@@ -364,6 +369,24 @@ public class PublishingRetryHelper {
                 deliveryStrategy,
                 identifiers.size()
         );
+    }
+
+    /**
+     * Fails the retry when the queue reported any of the bundle's assets as an error, in which
+     * case none of them was queued.
+     *
+     * @param bundleId    the bundle being retried
+     * @param queueResult the summary returned when the bundle's assets were queued
+     * @throws DotPublisherException when any asset of the bundle could not be queued
+     */
+    private void failIfAssetsNotQueued(final String bundleId, final Map<String, Object> queueResult)
+            throws DotPublisherException {
+        final Object errors = queueResult != null ? queueResult.get("errors") : null;
+        if (errors instanceof Integer && (Integer) errors > 0) {
+            throw new DotPublisherException(String.format(
+                    "Bundle '%s' was not retried: %d of its assets could not be added to the queue",
+                    bundleId, (Integer) errors));
+        }
     }
 
     /**
