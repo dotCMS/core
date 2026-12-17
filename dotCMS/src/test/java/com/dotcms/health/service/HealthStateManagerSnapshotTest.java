@@ -535,6 +535,50 @@ public class HealthStateManagerSnapshotTest {
         healthStateManager.rerunAll().get(5, TimeUnit.SECONDS);
     }
 
+    /**
+     * Given Scenario: past the startup phase, a re-run of a check that is held up and will report Down,
+     * and a later refresh of the same check that starts after it, reports Up and finishes first.
+     * Expected Result: when the held-up run finishes last, the stored result is still the later
+     * run's, the check's failure window is not advanced by the older result, and the re-run still
+     * completes normally.
+     */
+    @Test
+    public void testRerunAll_WhenAnOlderRunFinishesAfterANewerOne_ShouldKeepTheNewerResult()
+            throws Exception {
+        for (final String flag : new String[]{"livenessFirstSuccess", "readinessFirstSuccess"}) {
+            final Field field = HealthStateManager.class.getDeclaredField(flag);
+            field.setAccessible(true);
+            ((AtomicBoolean) field.get(healthStateManager)).set(true);
+        }
+        // Completes the move to the operational phase, which clears every failure window
+        registeredAndRun(new ScriptedCheck("passing", true));
+        final ScriptedCheck ordered = registeredAndRun(new ScriptedCheck("ordered", true) {
+            @Override
+            protected CheckResult performCheck() throws InterruptedException {
+                final int run = calls.incrementAndGet();
+                if (run == 2) {
+                    release.await();
+                }
+                return new CheckResult(run != 2, 1, run == 2 ? "older run" : "newer run");
+            }
+        });
+
+        final CompletableFuture<Void> rerun = healthStateManager.rerunAll();
+        await().atMost(Duration.ofSeconds(5)).until(() -> ordered.calls.get() == 2);
+        healthStateManager.forceRefreshHealthCheck("ordered", true);
+        assertEquals(3, ordered.calls.get());
+        final HealthCheckResult newer = healthStateManager.getHealthCheckResult("ordered").get();
+        assertEquals(HealthStatus.UP, newer.status());
+        final HealthCheckFailureWindow window =
+                healthStateManager.getToleranceManager().getFailureWindow("ordered");
+
+        release.countDown();
+        rerun.get(5, TimeUnit.SECONDS);
+
+        assertSame(newer, healthStateManager.getHealthCheckResult("ordered").get());
+        assertSame(window, healthStateManager.getToleranceManager().getFailureWindow("ordered"));
+    }
+
     private static void assertRejected(final CompletableFuture<Void> rerun) throws Exception {
         try {
             rerun.get(1, TimeUnit.SECONDS);
