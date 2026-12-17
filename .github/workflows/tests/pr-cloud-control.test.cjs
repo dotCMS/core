@@ -1,7 +1,7 @@
 // Offline tests for the actual github-script blocks; no API calls or credentials.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const path = require('node:path');
 const os = require('node:os');
 const { test } = require('node:test');
@@ -92,11 +92,86 @@ test('both entry points serialize publishing per PR without cancelling an active
     }
 });
 
-test('queued publishers check the current PR SHA before discovering artifacts or writing image tags', () => {
+function publisherShell() {
     const publisher = fs.readFileSync(path.join(root, '.github/workflows/cicd_comp_publish-pr-test-image.yml'), 'utf8');
     const step = publisher.split('      - name: Resolve artifact run and tag\n')[1].split('      - name:')[0];
-    const shell = step.split('        run: |\n')[1].split('\n')
+    return step.split('        run: |\n')[1].split('\n')
         .map(line => line.startsWith('          ') ? line.slice(10) : line).join('\n');
+}
+
+function resolveLabel(t, scenario) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-image-wait-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const output = path.join(dir, 'output');
+    fs.writeFileSync(output, '');
+
+    const build = scenario === 'failed'
+        ? { status: 'completed', conclusion: 'failure' }
+        : { status: 'in_progress', conclusion: null };
+    // Advance the build on sleep. Run the publisher's actual --jq filters on fixture responses.
+    const fixtures = `
+sleep() { touch waited; }
+gh() {
+  case "$*" in
+    *pulls/1234*)
+      local sha=$SHA
+      if [[ $SCENARIO == stale && -f waited ]]; then sha=$NEW_SHA; fi
+      printf '{"head":{"sha":"%s"}}' "$sha" ;;
+    *runs/789/artifacts*)
+      if [[ $SCENARIO == ready || ( -f waited && $SCENARIO =~ ^(delayed|stale)$ ) ]]; then
+        echo '{"artifacts":[{"name":"docker-build-context","expired":false}]}'
+      else
+        echo '{"artifacts":[]}'
+      fi ;;
+    *runs/789/jobs*) echo '${JSON.stringify({ jobs: [{ name: 'PR Build / Initial Artifact Build', ...build }] })}' ;;
+    *head_sha=$SHA*) echo '${JSON.stringify({ workflow_runs: [{ id: 789, ...build }] })}' ;;
+    *) echo "Unexpected GitHub call: $*" >&2; return 1 ;;
+  esac | jq -r "\${!#}"
+}
+`;
+    const result = spawnSync('bash', ['--norc', '-e', '-c', fixtures + publisherShell()], {
+        cwd: dir, encoding: 'utf8', timeout: 10000, env: {
+            PATH: process.env.PATH, GITHUB_OUTPUT: output, SCENARIO: scenario,
+            SHA: 'a'.repeat(40), NEW_SHA: 'b'.repeat(40), REPO: 'dotcms/core', PR: '1234',
+            BRANCH: 'feature/test', RUN_ID_IN: '', GITHUB_RUN_ID: '42',
+        },
+    });
+    assert.ifError(result.error);
+    return { status: result.status, log: result.stdout + result.stderr,
+        values: fs.readFileSync(output, 'utf8'), waited: fs.existsSync(path.join(dir, 'waited')) };
+}
+
+for (const scenario of ['ready', 'delayed']) {
+    test(`label publisher resolves a ${scenario} build context for the requested commit`, t => {
+        const { status, log, values, waited } = resolveLabel(t, scenario);
+        assert.equal(status, 0, log);
+        assert.match(values, /^run_id=789$/m, log);
+        assert.match(values, /dotcms\/dotcms-test:pr-1234-feature-test_aaaaaaa/);
+        assert.equal(waited, scenario === 'delayed');
+    });
+}
+
+for (const scenario of ['failed', 'timeout']) {
+    test(`label publisher fails when the build cannot provide a context: ${scenario}`, t => {
+        const { status, log, values, waited } = resolveLabel(t, scenario);
+        assert.notEqual(status, 0, log);
+        assert.match(log, scenario === 'failed' ? /fail/i : /timeout|timed out/i);
+        assert.match(log, /aaaaaaa/);
+        assert.equal(waited, scenario === 'timeout');
+        assert.doesNotMatch(values, /found=true|tags<</);
+    });
+}
+
+test('label publisher skips a superseded commit after waiting for its context', t => {
+    const { status, log, values, waited } = resolveLabel(t, 'stale');
+    assert.equal(status, 0, log);
+    assert.equal(waited, true, log);
+    assert.match(values, /^found=false$/m);
+    assert.doesNotMatch(values, /tags<</);
+});
+
+test('queued publishers check the current PR SHA before discovering artifacts or writing image tags', () => {
+    const shell = publisherShell();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-publish-guard-'));
     try {
         fs.writeFileSync(path.join(dir, 'gh'), `#!/usr/bin/env bash
