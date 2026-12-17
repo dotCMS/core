@@ -10640,7 +10640,7 @@ paths:
         "401":
           description: "id_token failed validation (signature, iss, aud, exp, or nonce)"
         "403":
-          description: Resolved dotCMS user exists but is not active
+          description: "Origin, user or admin-site login policy forbids the exchange"
         "404":
           description: Exchange endpoint not found
         "503":

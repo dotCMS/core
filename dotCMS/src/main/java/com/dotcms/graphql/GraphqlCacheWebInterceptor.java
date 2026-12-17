@@ -274,9 +274,8 @@ public class GraphqlCacheWebInterceptor implements WebInterceptor {
      */
     private DotCMSMockRequest getRequestCopy(final HttpRequestReaderWrapper wrapper) {
         final HttpSession session = wrapper.getSession(false);
-        final DotCMSMockRequest requestCopy = session == null
-                ? new DotCMSMockRequest()
-                : new DotCMSMockRequestWithSession(new MockSession(session), wrapper.isSecure());
+        final DotCMSMockRequest requestCopy = new DotCMSMockRequestWithSession(
+                session == null ? null : new MockSession(session), wrapper.isSecure());
         requestCopy.setContent(wrapper.getRawRequest().get());
         requestCopy.setParameterMap(wrapper.getParameterMap());
         requestCopy.setMethod(wrapper.getMethod());

@@ -8,6 +8,7 @@ import com.dotcms.enterprise.PasswordFactoryProxy;
 import com.dotcms.enterprise.de.qaware.heimdall.PasswordException;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.DuplicateUserException;
+import com.dotmarketing.business.LoginAsSession;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
@@ -84,27 +85,27 @@ public class LoginFactory {
                     return true;
                 }
 
-				final HttpSession session = PreventSessionFixationUtil.getInstance().preventSessionFixation(request, true);
+                final boolean backend = user.isBackendUser() || user.isAdmin();
+                if (!backend && !user.isFrontendUser()) {
+                    return false;
+                }
 
-				if(user.isBackendUser() || user.isAdmin()){
-					session.setAttribute(WebKeys.CMS_USER, user);
-					session.removeAttribute(com.dotmarketing.util.WebKeys.VISITOR);
-					session.setAttribute(com.liferay.portal.util.WebKeys.USER_ID, user.getUserId());
-					session.setAttribute(com.liferay.portal.util.WebKeys.USER, user);
-					request.setAttribute(com.liferay.portal.util.WebKeys.USER_ID, user.getUserId());
-					request.setAttribute(com.liferay.portal.util.WebKeys.USER, user);
-					session.setAttribute(WebKeys.CMS_USER, user);
-					SecurityLogger.logInfo(LoginFactory.class,"Successful login name:" + user.getFullName() + " id:+" + user.getUserId() +" email:" + user.getEmailAddress());
-					session.setAttribute(WebKeys.CMS_USER, user);
-					return true;
-				}
+                // Session rotation copies attributes, including any previous Login As identity.
+                final HttpSession session = PreventSessionFixationUtil.getInstance().preventSessionFixation(request, true);
+                session.removeAttribute(com.liferay.portal.util.WebKeys.PRINCIPAL_USER_ID);
+                session.removeAttribute(LoginAsSession.SESSION_KEY);
+                if (backend) {
+                    session.removeAttribute(WebKeys.VISITOR);
+                    session.setAttribute(com.liferay.portal.util.WebKeys.USER_ID, user.getUserId());
+                } else {
+                    session.removeAttribute(com.liferay.portal.util.WebKeys.USER_ID);
+                }
 
-				if(user.isFrontendUser()){
-					SecurityLogger.logInfo(LoginFactory.class,"Successful front end login name:" + user.getFullName() + " id:+" + user.getUserId() +" email:" + user.getEmailAddress());
-					session.setAttribute(WebKeys.CMS_USER, user);
-					return true;
-				}
-				return false;
+                session.setAttribute(WebKeys.CMS_USER, user);
+                request.setAttribute(com.liferay.portal.util.WebKeys.USER_ID, user.getUserId());
+                request.setAttribute(com.liferay.portal.util.WebKeys.USER, user);
+                SecurityLogger.logInfo(LoginFactory.class, "Successful cookie/SSO login for user " + user.getUserId());
+                return true;
 
             });
         } catch (Throwable e) {

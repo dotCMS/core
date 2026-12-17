@@ -2,11 +2,14 @@ package com.dotmarketing.cms.login.factories;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import com.dotcms.IntegrationTestBase;
+import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
+import com.dotcms.mock.request.DotCMSMockRequestWithSession;
 import com.dotcms.mock.request.MockAttributeRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
@@ -20,6 +23,8 @@ import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.portal.struts.DotCustomLoginPostAction;
 import com.dotmarketing.util.UUIDGenerator;
 import com.liferay.portal.model.User;
+import com.liferay.portal.util.PortalUtil;
+import com.liferay.portal.util.WebKeys;
 import java.util.ArrayList;
 import java.util.List;
 import javax.servlet.http.HttpServletRequest;
@@ -154,6 +159,27 @@ public class LoginFactoryTest extends IntegrationTestBase {
 
         assertFalse(LoginFactory.passwordMatch(stored, user));
         assertTrue(LoginFactory.passwordMatch(PASSWORD, user));
+    }
+
+    /** Switching to a frontend-only account must replace both the request and session identity. */
+    @Test
+    public void ssoReplacesPreviousUser() throws Exception {
+        final User previous = TestUserUtils.getAdminUser();
+        final User frontend = new UserDataGen().roles(TestUserUtils.getFrontendRole()).nextPersisted();
+        createdUsers.add(frontend);
+        final HttpServletRequest request = requestWithSession();
+        request.getSession().setAttribute(WebKeys.USER, previous);
+        request.getSession().setAttribute(WebKeys.USER_ID, previous.getUserId());
+        assertEquals(previous.getUserId(), PortalUtil.getUser(request).getUserId());
+
+        assertTrue(LoginFactory.doCookieLogin(PublicEncryptionFactory.encryptString(frontend.getUserId()),
+                request, mock(HttpServletResponse.class)));
+
+        assertEquals(frontend.getUserId(), PortalUtil.getUserId(request));
+        assertEquals(frontend.getUserId(), PortalUtil.getUser(request).getUserId());
+        assertNull(request.getSession().getAttribute(WebKeys.USER_ID));
+        final HttpServletRequest next = new DotCMSMockRequestWithSession(request.getSession(), request.isSecure());
+        assertEquals(frontend.getUserId(), PortalUtil.getUser(next).getUserId());
     }
 
     /**

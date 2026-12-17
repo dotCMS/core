@@ -2,6 +2,7 @@ package com.dotcms.graphql;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -23,6 +24,7 @@ import com.dotcms.cms.login.LoginServiceAPI;
 import com.dotcms.enterprise.license.LicenseManager;
 import com.dotcms.filters.interceptor.Result;
 import com.dotcms.mock.request.DotCMSMockRequest;
+import com.dotcms.mock.request.DotCMSMockRequestWithSession;
 import com.dotcms.mock.response.MockHttpWriterCaptureResponse;
 import com.dotcms.rest.exception.SecurityException;
 import com.dotmarketing.business.CacheLocator;
@@ -89,7 +91,7 @@ public class GraphqlCacheWebInterceptorTest {
         when(cache.getAndRefresh(anyString(), any(), any())).thenAnswer(call ->
                 Optional.of(call.<Supplier<String>>getArgument(1).get()));
 
-        final DotCMSMockRequest request = new DotCMSMockRequest();
+        final DotCMSMockRequest request = new DotCMSMockRequestWithSession(null, true);
         request.setMethod("POST");
         request.setContent("{\"query\":\"{ content { title } }\"}");
         request.addHeader(GraphqlCacheWebInterceptor.GRAPHQL_CACHE_REFRESH_PARAM, "true");
@@ -104,6 +106,8 @@ public class GraphqlCacheWebInterceptorTest {
              MockedConstruction<DotGraphQLHttpServlet> servlets = mockConstruction(DotGraphQLHttpServlet.class,
                      (servlet, ignored) -> doAnswer(call -> {
                          assertSame(call.getArgument(0), local.getRequest());
+                         assertTrue(local.getRequest().isSecure());
+                         assertNull(local.getRequest().getSession(false));
                          assertEquals(Boolean.FALSE, local.getRequest().getAttribute(AdminSiteAPI._ADMIN_SITE_HOST_REQUESTED));
                          throw failure;
                      }).when(servlet).doPost(any(), any()))) {
