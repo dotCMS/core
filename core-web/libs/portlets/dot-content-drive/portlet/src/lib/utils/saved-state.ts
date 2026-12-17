@@ -34,7 +34,11 @@ const DROPPED_KIND_BY_FILTER_KEY: Partial<
     workflow: DOT_CONTENT_DRIVE_DROPPED_KIND.WORKFLOW
 };
 
-const NOTHING_SAVED: DotContentDriveSavedStateRead = { state: null, unreadable: false, dropped: [] };
+const NOTHING_SAVED: DotContentDriveSavedStateRead = {
+    state: null,
+    unreadable: false,
+    dropped: []
+};
 
 const UNREADABLE: DotContentDriveSavedStateRead = { ...NOTHING_SAVED, unreadable: true };
 
