@@ -925,31 +925,63 @@ public class BundleManagementResourceIntegrationTest {
     }
 
     /**
-     * Given: a back-end user who may edit a page (Read and Edit on it) and is not an administrator
+     * Given: a back-end user who may publish a page (Read, Edit and Publish on it) and is not an
+     * administrator
      * When: the user adds the rule of an experiment on that page to a new bundle
      * Then: the rule is added with no error
      */
     @Test
-    public void test_addAssets_experimentRuleAsPageEditor_isAdded() throws Exception {
+    public void test_addAssets_experimentRuleAsPagePublisher_isAdded() throws Exception {
+        final HTMLPageAsset page = newPage();
+        final Rule rule = newExperimentRule(page);
+        final User publisher = newBackendUser();
+        grantOnPage(page, publisher, PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT
+                | PermissionAPI.PERMISSION_PUBLISH);
+
+        assertAssetAdded(publisher, rule.getId());
+    }
+
+    /**
+     * Given: a back-end user who may edit a page (Read and Edit on it) but not publish it
+     * When: the user asks to add the rule of an experiment on that page to a new bundle
+     * Then: the rule is reported as an error and nothing is added to the bundle
+     */
+    @Test
+    public void test_addAssets_experimentRuleAsPageEditorWithoutPublish_reportsErrorAndAddsNothing()
+            throws Exception {
+        final HTMLPageAsset page = newPage();
+        final Rule rule = newExperimentRule(page);
+        final User editor = newBackendUser();
+        grantOnPage(page, editor, PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT);
+
+        assertAssetRefused(editor, rule.getId());
+    }
+
+    /** A page on a new site. */
+    private static HTMLPageAsset newPage() {
         final Host site = new SiteDataGen().nextPersisted();
         final Template template = new TemplateDataGen().site(site).nextPersisted();
-        final HTMLPageAsset page = new HTMLPageDataGen(site, template).nextPersisted();
-        final Experiment experiment = new ExperimentDataGen().page(page).nextPersisted();
+        return new HTMLPageDataGen(site, template).nextPersisted();
+    }
 
+    /** Persists, as the system user, an experiment on the page and a rule belonging to it. */
+    private static Rule newExperimentRule(final HTMLPageAsset page) throws Exception {
+        final Experiment experiment = new ExperimentDataGen().page(page).nextPersisted();
         final Rule rule = new Rule();
         rule.setName("experiment-rule-" + System.nanoTime());
         rule.setParent(experiment.id().orElseThrow());
         rule.setFireOn(Rule.FireOn.EVERY_PAGE);
         rule.setEnabled(true);
         APILocator.getRulesAPI().saveRuleNoParentCheck(rule, APILocator.systemUser(), false);
+        return rule;
+    }
 
-        final User editor = newBackendUser();
+    /** Grants the given permission bits on the page to the user's own role. */
+    private static void grantOnPage(final HTMLPageAsset page, final User user, final int bits)
+            throws Exception {
         APILocator.getPermissionAPI().save(new Permission(page.getPermissionId(),
-                APILocator.getRoleAPI().getUserRole(editor).getId(),
-                PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT, true),
+                APILocator.getRoleAPI().getUserRole(user).getId(), bits, true),
                 page, APILocator.systemUser(), false);
-
-        assertAssetAdded(editor, rule.getId());
     }
 
     /**

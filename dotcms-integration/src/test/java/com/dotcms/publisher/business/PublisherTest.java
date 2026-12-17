@@ -644,7 +644,7 @@ public class PublisherTest extends IntegrationTestBase {
             assertTrue("Nothing of the bundle should be queued, got " + queuedAssets(bundle.getId()),
                     queuedAssets(bundle.getId()).isEmpty());
         } finally {
-            removeBundle(bundle);
+            removeTestData(bundle, limitedUser, folder);
         }
     }
 
@@ -668,7 +668,32 @@ public class PublisherTest extends IntegrationTestBase {
             assertEquals(Set.of(first.getIdentifier(), second.getIdentifier()),
                     new HashSet<>(queuedAssets(bundle.getId())));
         } finally {
-            removeBundle(bundle);
+            removeTestData(bundle, limitedUser, first, second);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherAPI#addContentsToUnpublish(List, String, Date, User, DeliveryStrategy, boolean)}
+     * Given Scenario: a limited user adds for un-publishing, in all-or-nothing mode, a folder they
+     * may publish and a user record they may not add
+     * ExpectedResult: the refused record is reported and neither asset is queued
+     */
+    @Test
+    public void addingAllOrNothingForUnpublish_withOneRefusedAsset_queuesNone() throws Exception {
+        final User limitedUser = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Folder folder = folderPublishableBy(limitedUser, "allOrNothingUnpublish");
+        final String userRecord = "user_" + limitedUser.getUserId();
+        final Bundle bundle = bundleWithoutEnvironment(limitedUser);
+        try {
+            final Map<String, Object> response = PublisherAPI.getInstance().addContentsToUnpublish(
+                    List.of(folder.getIdentifier(), userRecord), bundle.getId(), farFuture(),
+                    limitedUser, DeliveryStrategy.ALL_ENDPOINTS, true);
+
+            assertEquals(1, response.get("errors"));
+            assertTrue("Nothing of the bundle should be queued, got " + queuedAssets(bundle.getId()),
+                    queuedAssets(bundle.getId()).isEmpty());
+        } finally {
+            removeTestData(bundle, limitedUser, folder);
         }
     }
 
@@ -692,7 +717,7 @@ public class PublisherTest extends IntegrationTestBase {
             assertEquals(1, response.get("errors"));
             assertEquals(List.of(folder.getIdentifier()), queuedAssets(bundle.getId()));
         } finally {
-            removeBundle(bundle);
+            removeTestData(bundle, limitedUser, folder);
         }
     }
 
@@ -726,8 +751,14 @@ public class PublisherTest extends IntegrationTestBase {
                 .map(PublishQueueElement::getAsset).collect(Collectors.toList());
     }
 
-    private static void removeBundle(final Bundle bundle) throws DotDataException {
+    /** Removes the bundle, then the folders and the user a queue-mode test created. */
+    private static void removeTestData(final Bundle bundle, final User user, final Folder... folders)
+            throws Exception {
         APILocator.getBundleAPI().deleteBundleAndDependencies(bundle.getId(), APILocator.systemUser());
+        for (final Folder folder : folders) {
+            APILocator.getFolderAPI().delete(folder, APILocator.systemUser(), false);
+        }
+        UserDataGen.remove(user);
     }
 
     /**

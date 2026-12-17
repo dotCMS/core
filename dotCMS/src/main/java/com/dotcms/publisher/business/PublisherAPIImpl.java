@@ -23,6 +23,7 @@ import com.dotmarketing.db.HibernateUtil;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotHibernateException;
 import com.dotmarketing.exception.DotSecurityException;
+import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.folders.model.Folder;
 import com.dotmarketing.portlets.htmlpageasset.model.HTMLPageAsset;
 import com.dotmarketing.portlets.structure.factories.StructureFactory;
@@ -445,7 +446,8 @@ public class PublisherAPIImpl extends PublisherAPI{
      * Tells whether the user may add an asset of the given type to a bundle, for the types whose
      * own permissions are not checked while the type is resolved. Users, plugins, categories,
      * languages and workflow schemes need the tool that manages them (a CMS Administrator holds
-     * every tool); a rule and a folder need the Publish permission on them; an identifier whose
+     * every tool); a rule needs the Rules API's Publish check on it, and Publish on the page of the
+     * experiment it belongs to, if any; a folder needs the Publish permission on it; an identifier whose
      * type could not be resolved is accepted from a CMS Administrator only. Every other type was
      * already checked while its type was resolved, or carries no permission of its own.
      *
@@ -468,8 +470,21 @@ public class PublisherAPIImpl extends PublisherAPI{
             if (PusheableAsset.RULE.getType().equals(type)) {
                 final Rule rule = APILocator.getRulesAPI()
                         .getRuleById(identifier, APILocator.systemUser(), false);
-                return rule != null && APILocator.getRulesAPI()
-                        .doesUserHaveRulePermission(rule, PermissionAPI.PERMISSION_PUBLISH, user, false);
+                if (rule == null || !APILocator.getRulesAPI()
+                        .doesUserHaveRulePermission(rule, PermissionAPI.PERMISSION_PUBLISH, user, false)) {
+                    return false;
+                }
+                // an experiment's rule is published like the experiment: with Publish on its page
+                final Optional<Experiment> experiment = UtilMethods.isSet(rule.getParent())
+                        ? APILocator.getExperimentsAPI().find(rule.getParent(), APILocator.systemUser())
+                        : Optional.empty();
+                if (experiment.isPresent()) {
+                    final Contentlet page = APILocator.getContentletAPI()
+                            .findContentletByIdentifierAnyLanguage(experiment.get().pageId());
+                    return page != null
+                            && permissionAPI.doesUserHavePermission(page, PermissionAPI.PERMISSION_PUBLISH, user);
+                }
+                return true;
             }
             if (PusheableAsset.FOLDER.getType().equals(type)) {
                 final Folder folder = APILocator.getFolderAPI()
