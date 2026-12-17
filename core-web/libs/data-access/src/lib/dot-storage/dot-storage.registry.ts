@@ -4,16 +4,18 @@ import {
     DotCMSContentType,
     DotDriveRunRecord,
     DotDriveRunType,
+    DotDriveSavedStates,
     DotPaletteSortOption,
     DotPaletteViewMode
 } from '@dotcms/dotcms-models';
-import { asArrayOf, Check, isPlainObject, oneOf } from '@dotcms/utils';
+import { asArrayOf, asString, Check, isPlainObject, oneOf } from '@dotcms/utils';
 
 import { registerEntries } from './dot-storage.core';
 import {
     contract,
     DotStorageEntry,
     DotStorageTree,
+    handoff,
     preference,
     reportDeclarationError
 } from './dot-storage.entries';
@@ -176,6 +178,18 @@ const asDriveViewTypes: Check<Record<string, DotDriveViewType>> = (raw) => {
 };
 
 /**
+ * Stands for Content Drive's saved states when what was stored is not an object of states by
+ * screen (#38092, FR-025). The check hands it over instead of rejecting the value, so the read
+ * neither deletes it nor returns the default, and the Drive can tell the user before it replaces
+ * it. Compare by identity.
+ */
+export const DOT_DRIVE_UNREADABLE_SAVED_STATES: DotDriveSavedStates = Object.freeze({});
+
+/** Content Drive's saved states: any object, each screen judged by the Drive (FR-025a). */
+const asDriveSavedStates: Check<DotDriveSavedStates> = (raw) =>
+    isPlainObject(raw) ? raw : DOT_DRIVE_UNREADABLE_SAVED_STATES;
+
+/**
  * Accepts a push-publishing bundle: an object with a string `id` and `name`. The rest is kept as
  * it is, since the legacy dialog stores the whole bundle.
  */
@@ -200,7 +214,17 @@ export const DOT_STORAGE = defineDotStorage({
          * The view the user last picked with the view switcher, by the portlet id of the screen
          * hosting the Drive, so the Drive and each custom tool remember their own.
          */
-        viewType: preference<Record<string, DotDriveViewType>>({}, asDriveViewTypes)
+        viewType: preference<Record<string, DotDriveViewType>>({}, asDriveViewTypes),
+        /**
+         * The last search, filters, folder, sort and tree toggle, by the portlet id of the screen
+         * hosting the Drive, so the Drive opens where the user left it (#38092).
+         */
+        savedStates: preference<DotDriveSavedStates>({}, asDriveSavedStates),
+        /**
+         * The content type last opened in the Content Types editor, which Content Drive offers
+         * once on its next visit in this tab (#38092, FR-026).
+         */
+        editorContentType: handoff<string>(asString)
     },
     legacy: {
         /**

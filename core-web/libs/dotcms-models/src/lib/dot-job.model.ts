@@ -247,6 +247,12 @@ export interface DotDriveRunRecord {
 }
 
 /**
+ * Content Drive's saved states, by the portlet id of the screen showing the Drive (#38092). Each
+ * screen's value is judged field by field by the Drive, so it is kept as it was stored.
+ */
+export type DotDriveSavedStates = Record<string, unknown>;
+
+/**
  * Whether a run is actually working, as opposed to merely not finished.
  *
  * Use this — never `state !== 'SUCCESS'` — when deciding whether a run's targets should be shown
