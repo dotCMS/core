@@ -1,13 +1,21 @@
 package com.dotmarketing.util;
 
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
+import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class XMLUtilsTest {
+
+    @Rule
+    public TemporaryFolder temporaryFolder = new TemporaryFolder();
 
     @Test
     public void isValidXML_null_Test() throws IOException {
@@ -33,5 +41,61 @@ public class XMLUtilsTest {
 
         assertTrue(XMLUtils.isValidXML("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n" +
                 "<test><test1/></test>"));
+    }
+
+    /**
+     * Given a well-formed identity provider metadata document with namespaces and no document type
+     * declaration, when it is checked, then it is valid.
+     */
+    @Test
+    public void isValidXML_metadataWithoutDoctype_isValid() {
+
+        assertTrue(XMLUtils.isValidXML("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                + "<md:EntityDescriptor xmlns:md=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"https://idp.example.com/metadata\">"
+                + "<md:IDPSSODescriptor protocolSupportEnumeration=\"urn:oasis:names:tc:SAML:2.0:protocol\">"
+                + "<md:SingleSignOnService Binding=\"urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect\" Location=\"https://idp.example.com/sso\"/>"
+                + "</md:IDPSSODescriptor></md:EntityDescriptor>"));
+    }
+
+    /**
+     * Given a document whose document type declaration defines only an internal entity, when it
+     * is checked, then it is not valid: document type declarations are not accepted.
+     */
+    @Test
+    public void isValidXML_doctypeWithInternalEntity_isNotValid() {
+
+        assertFalse(XMLUtils.isValidXML("<?xml version=\"1.0\"?>\n"
+                + "<!DOCTYPE test [<!ENTITY name \"value\">]>\n"
+                + "<test>&name;</test>"));
+    }
+
+    /**
+     * Given a document whose document type declaration defines an entity read from a local file
+     * that exists and holds plain text, when it is checked, then it is not valid.
+     */
+    @Test
+    public void isValidXML_doctypeWithFileEntity_isNotValid() throws IOException {
+
+        final File text = temporaryFolder.newFile("entity.txt");
+        Files.write(text.toPath(), "plain text".getBytes(StandardCharsets.UTF_8));
+
+        assertFalse(XMLUtils.isValidXML("<?xml version=\"1.0\"?>\n"
+                + "<!DOCTYPE test [<!ENTITY name SYSTEM \"" + text.toURI() + "\">]>\n"
+                + "<test>&name;</test>"));
+    }
+
+    /**
+     * Given a document whose document type declaration points at a local DTD file that exists and
+     * is well formed, when it is checked, then it is not valid.
+     */
+    @Test
+    public void isValidXML_doctypeWithFileDtd_isNotValid() throws IOException {
+
+        final File dtd = temporaryFolder.newFile("test.dtd");
+        Files.write(dtd.toPath(), "<!ELEMENT test (#PCDATA)>".getBytes(StandardCharsets.UTF_8));
+
+        assertFalse(XMLUtils.isValidXML("<?xml version=\"1.0\"?>\n"
+                + "<!DOCTYPE test SYSTEM \"" + dtd.toURI() + "\">\n"
+                + "<test>value</test>"));
     }
 }

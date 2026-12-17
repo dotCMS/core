@@ -5,7 +5,9 @@ import org.apache.commons.io.IOUtils;
 import org.xml.sax.InputSource;
 
 import javax.xml.parsers.DocumentBuilder;
+import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -18,7 +20,31 @@ import java.util.regex.Pattern;
 
 public class XMLUtils {
 
-    private static final DocumentBuilderFactory factory  = DocumentBuilderFactory.newInstance();
+    private static final DocumentBuilderFactory factory  = newDocumentBuilderFactory();
+
+    /**
+     * Creates the factory used to check XML documents. Documents are read on their own: a document
+     * type declaration is not accepted, and nothing outside the document is loaded (no external
+     * entities, external DTDs or XInclude).
+     *
+     * @return the configured {@link DocumentBuilderFactory}
+     */
+    private static DocumentBuilderFactory newDocumentBuilderFactory() {
+
+        final DocumentBuilderFactory documentBuilderFactory = DocumentBuilderFactory.newInstance();
+        try {
+            documentBuilderFactory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+            documentBuilderFactory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            documentBuilderFactory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            documentBuilderFactory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            documentBuilderFactory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+        } catch (final ParserConfigurationException e) {
+            throw new DotRuntimeException("Unable to configure the XML parser", e);
+        }
+        documentBuilderFactory.setXIncludeAware(false);
+        documentBuilderFactory.setExpandEntityReferences(false);
+        return documentBuilderFactory;
+    }
 
 	/**
 	 * This will take the three pre-defined entities in XML 1.0 (used
@@ -73,9 +99,11 @@ public class XMLUtils {
     }
 
     /**
-     * Returns true if the XML is schemeless valid
-     * @param xml {@link String}
-     * @return boolean
+     * Tells whether a string is a well-formed XML document. No schema is checked, and a document
+     * that carries a document type declaration is not accepted.
+     *
+     * @param xml the document to check
+     * @return true when the document is well formed and has no document type declaration
      */
 	public static boolean isValidXML (final String xml) {
 
