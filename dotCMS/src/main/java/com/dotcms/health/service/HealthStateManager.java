@@ -665,13 +665,15 @@ public class HealthStateManager {
     
     /**
      * Runs a single health check synchronously (blocking version). Its result is recorded only if no run of the
-     * check that started later has recorded one (see {@link #recordIfNewest}).
+     * check that started later has recorded one (see {@link #recordIfNewest}); a run starts when its check begins
+     * executing.
      *
      * @param healthCheck the check to run
      */
     private void runSingleHealthCheckBlocking(HealthCheck healthCheck) {
         String checkName = healthCheck.getName();
-        final long runStart = runStartSequence.incrementAndGet();
+        // Taken here, and again when the check starts running on the executor, which can be later
+        final AtomicLong runStart = new AtomicLong(runStartSequence.incrementAndGet());
         
         try {
             // Try event-driven result first for faster failure detection
@@ -683,7 +685,7 @@ public class HealthStateManager {
                     Logger.debug(this, () -> "Using event-driven result for " + checkName + ": " + eventDrivenResult.status());
                     
                     // Apply tolerance and safety mode handling 
-                    recordIfNewest(checkName, runStart, () -> processHealthCheckResult(eventDrivenResult, healthCheck));
+                    recordIfNewest(checkName, runStart.get(), () -> processHealthCheckResult(eventDrivenResult, healthCheck));
                     return; // Use event-driven result, skip traditional polling
                 }
             }
@@ -697,6 +699,7 @@ public class HealthStateManager {
             try {
                 // Create a future with timeout for the health check
                 CompletableFuture<HealthCheckResult> future = CompletableFuture.supplyAsync(() -> {
+                    runStart.set(runStartSequence.incrementAndGet());
                     try {
                         return healthCheck.check();
                     } catch (Exception e) {
@@ -721,12 +724,12 @@ public class HealthStateManager {
             
             // Apply tolerance and safety mode handling
             final HealthCheckResult checked = result;
-            recordIfNewest(checkName, runStart, () -> processHealthCheckResult(checked, healthCheck));
+            recordIfNewest(checkName, runStart.get(), () -> processHealthCheckResult(checked, healthCheck));
             
         } catch (Exception e) {
             Logger.error(this, "Unexpected error in blocking health check for " + checkName, e);
             HealthCheckResult errorResult = createErrorResult(checkName, e);
-            recordIfNewest(checkName, runStart, () -> processHealthCheckResult(errorResult, healthCheck));
+            recordIfNewest(checkName, runStart.get(), () -> processHealthCheckResult(errorResult, healthCheck));
         }
     }
     
@@ -1007,8 +1010,12 @@ public class HealthStateManager {
         allHealthChecks.remove(removed);
         livenessChecks.remove(removed);
         readinessChecks.remove(removed);
-        healthResults.remove(name);
-        recordedRunStart.remove(name);
+        // One atomic step with the recording of a result, so a run finishing now cannot leave a result without
+        // its start number
+        recordedRunStart.compute(name, (checkName, recorded) -> {
+            healthResults.remove(checkName);
+            return null;
+        });
         healthCache.invalidateAll();
         return true;
     }
@@ -1164,18 +1171,21 @@ public class HealthStateManager {
      * callbacks and the refresh paths. The framework timeout counts from when the check is queued, so a pool whose
      * threads are all held shows in the probes after one check timeout. A re-run uses
      * {@link #runSingleHealthCheckAsync(HealthCheck)} instead. Its result is recorded only if no run of the check
-     * that started later has recorded one (see {@link #recordIfNewest}).
+     * that started later has recorded one (see {@link #recordIfNewest}); a run starts when its check begins
+     * executing, which on a busy pool is later than when it was queued.
      *
      * @param healthCheck the check to run
      */
     private void runSingleHealthCheck(HealthCheck healthCheck) {
         String checkName = healthCheck.getName();
-        final long runStart = runStartSequence.incrementAndGet();
+        // Taken here, and again when the check starts running on the executor, which can be later when the pool is
+        // busy: the number must order what the runs observed, and a run observes when its check executes
+        final AtomicLong runStart = new AtomicLong(runStartSequence.incrementAndGet());
         
         // Skip expensive health checks during shutdown to avoid accessing services that are shutting down
         if (shouldSkipHealthCheckDuringShutdown(healthCheck)) {
             Logger.debug(this, () -> "Skipping health check during shutdown: " + checkName);
-            recordIfNewest(checkName, runStart, () -> createShutdownSkippedResult(checkName));
+            recordIfNewest(checkName, runStart.get(), () -> createShutdownSkippedResult(checkName));
             return;
         }
         
@@ -1188,7 +1198,7 @@ public class HealthStateManager {
                 Logger.debug(this, () -> "Using event-driven result for " + checkName + ": " + eventDrivenResult.status());
                 
                 // Apply tolerance and safety mode handling 
-                recordIfNewest(checkName, runStart, () -> processHealthCheckResult(eventDrivenResult, healthCheck));
+                recordIfNewest(checkName, runStart.get(), () -> processHealthCheckResult(eventDrivenResult, healthCheck));
                 healthCache.invalidateAll();
                 checkForOperationalTransition();
                 return; // Use event-driven result, skip traditional polling
@@ -1200,6 +1210,7 @@ public class HealthStateManager {
         
         // Framework-level timeout handling with CompletableFuture
         CompletableFuture<HealthCheckResult> future = CompletableFuture.supplyAsync(() -> {
+            runStart.set(runStartSequence.incrementAndGet());
             try {
                 // Health check can block and be slow - this runs in background thread
                 // Slow execution accurately reflects dependency performance
@@ -1243,7 +1254,7 @@ public class HealthStateManager {
                         .lastChecked(Instant.now())
                         .build();
                     
-                    recordIfNewest(checkName, runStart, () -> processHealthCheckResult(timeoutResult, healthCheck));
+                    recordIfNewest(checkName, runStart.get(), () -> processHealthCheckResult(timeoutResult, healthCheck));
                 } else {
                     // Health check succeeded - reset timeout warning flag for this check
                     timeoutWarningLogged.remove(checkName);
@@ -1251,7 +1262,7 @@ public class HealthStateManager {
                     Logger.debug(this, () -> "Health check completed: " + checkName + " - status: " + result.status() + " - duration: " + result.durationMs() + "ms");
                     
                     // Apply tolerance and safety mode handling
-                    recordIfNewest(checkName, runStart, () -> processHealthCheckResult(result, healthCheck));
+                    recordIfNewest(checkName, runStart.get(), () -> processHealthCheckResult(result, healthCheck));
                 }
                 
                 healthCache.invalidateAll();
