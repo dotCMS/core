@@ -1,0 +1,204 @@
+package com.dotcms.rest.api.v1.system.websocket;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.dotcms.api.system.event.Payload;
+import com.dotcms.api.system.event.PayloadVerifierFactory;
+import com.dotcms.api.system.event.SystemEvent;
+import com.dotcms.api.system.event.SystemEventProcessorFactory;
+import com.dotcms.api.system.event.SystemEventType;
+import com.dotmarketing.util.Config;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import javax.websocket.RemoteEndpoint;
+import javax.websocket.SendHandler;
+import javax.websocket.SendResult;
+import javax.websocket.Session;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Unit tests for how {@link SystemEventsWebSocketEndPoint} writes events to a connected socket.
+ *
+ * A socket writes one message at a time. Tomcat refuses a send that starts while the previous one
+ * is still being written, and reports the refusal only through the {@code Future} the send
+ * returns, so a sender that does not wait loses the second of two events that arrive together.
+ * A job completion pushes two at once to the same user (its completion event and the
+ * notification), which is how a page could miss a completion it was waiting for.
+ */
+class SystemEventsWebSocketEndPointTest {
+
+    /** How long the fake socket takes to write one message. */
+    private static final long WRITE_MILLIS = 200;
+
+    private final ScheduledExecutorService writer = Executors.newSingleThreadScheduledExecutor();
+    private final List<Object> delivered = new CopyOnWriteArrayList<>();
+    /** Holds every write until it opens; open unless a test closes it. */
+    private CountDownLatch gate = new CountDownLatch(0);
+    private String pingPongBefore;
+
+    @BeforeEach
+    void setUp() {
+        pingPongBefore = Config.getStringProperty(
+                SystemEventsWebSocketEndPoint.DOTCMS_WEBSOCKET_USEPINGPONG, null);
+        Config.setProperty(SystemEventsWebSocketEndPoint.DOTCMS_WEBSOCKET_USEPINGPONG, false);
+    }
+
+    @AfterEach
+    void tearDown() {
+        writer.shutdownNow();
+        Config.setProperty(SystemEventsWebSocketEndPoint.DOTCMS_WEBSOCKET_USEPINGPONG,
+                pingPongBefore);
+    }
+
+    /**
+     * Two events sent one straight after the other both reach the socket, in order, although the
+     * first is still being written when the second is sent.
+     */
+    @Test
+    void sendsEveryEventWhenTheyArriveWhileTheSocketIsWriting() throws Exception {
+        final SystemEventsWebSocketEndPoint endPoint = endPointWith(socket("s1"));
+        final SystemEvent completion = event(SystemEventType.BULK_FOLDER_DUPLICATE_COMPLETED);
+        final SystemEvent notification = event(SystemEventType.NOTIFICATION);
+
+        endPoint.sendSystemEvent(completion);
+        endPoint.sendSystemEvent(notification);
+
+        waitForWrites();
+        assertEquals(List.of(completion, notification), delivered,
+                "Every event sent to the socket must be written, in order");
+    }
+
+    /**
+     * Events pushed from two threads at the same moment, as a job's completion and its
+     * notification are, all reach the socket.
+     */
+    @Test
+    void sendsEveryEventPushedFromTwoThreadsAtOnce() throws Exception {
+        final SystemEventsWebSocketEndPoint endPoint = endPointWith(socket("s1"));
+        final SystemEvent completion = event(SystemEventType.BULK_UPLOAD_COMPLETED);
+        final SystemEvent notification = event(SystemEventType.NOTIFICATION);
+
+        final Thread first = new Thread(() -> endPoint.sendSystemEvent(completion));
+        final Thread second = new Thread(() -> endPoint.sendSystemEvent(notification));
+        first.start();
+        second.start();
+        first.join(TimeUnit.SECONDS.toMillis(10));
+        second.join(TimeUnit.SECONDS.toMillis(10));
+
+        waitForWrites();
+        assertEquals(2, delivered.size(),
+                "Both events must be written, but the socket received " + delivered);
+    }
+
+    /**
+     * Sending does not wait for a socket to finish writing, so one slow client cannot hold up
+     * the events for everyone else; what it was sent is written once the socket catches up.
+     */
+    @Test
+    void sendingDoesNotWaitForASlowSocket() throws Exception {
+        gate = new CountDownLatch(1);
+        final SystemEventsWebSocketEndPoint endPoint = endPointWith(socket("slow"));
+        final SystemEvent first = event(SystemEventType.BULK_UPLOAD_COMPLETED);
+        final SystemEvent second = event(SystemEventType.NOTIFICATION);
+
+        final Thread sender = new Thread(() -> {
+            endPoint.sendSystemEvent(first);
+            endPoint.sendSystemEvent(second);
+        });
+        sender.start();
+        sender.join(TimeUnit.SECONDS.toMillis(5));
+
+        assertFalse(sender.isAlive(), "Sending must return while the socket is still writing");
+        gate.countDown();
+        waitForWrites();
+        assertEquals(List.of(first, second), delivered,
+                "What a slow socket was sent must still be written, in order");
+    }
+
+    /** An end-point with one registered session and no event processors. */
+    private SystemEventsWebSocketEndPoint endPointWith(final Session session) {
+        final SystemEventProcessorFactory processors = mock(SystemEventProcessorFactory.class);
+        when(processors.createProcessor(any())).thenReturn(null);
+        final ConcurrentLinkedQueue<Session> sessions = new ConcurrentLinkedQueue<>();
+        sessions.add(session);
+        return new SystemEventsWebSocketEndPoint(sessions, processors,
+                mock(PayloadVerifierFactory.class));
+    }
+
+    /**
+     * A session whose asynchronous remote behaves as Tomcat's does: a write takes a while, and a
+     * send that starts during it fails through the returned future or the send handler, never by
+     * throwing.
+     */
+    private Session socket(final String id) {
+        final AtomicBoolean writing = new AtomicBoolean(false);
+        final RemoteEndpoint.Async remote = mock(RemoteEndpoint.Async.class);
+        when(remote.sendObject(any())).thenAnswer(invocation -> {
+            final CompletableFuture<Void> written = new CompletableFuture<>();
+            write(writing, invocation.getArgument(0), result -> {
+                if (result.isOK()) {
+                    written.complete(null);
+                } else {
+                    written.completeExceptionally(result.getException());
+                }
+            });
+            return written;
+        });
+        doAnswer(invocation -> {
+            write(writing, invocation.getArgument(0), invocation.getArgument(1));
+            return null;
+        }).when(remote).sendObject(any(), any(SendHandler.class));
+
+        final Session session = mock(Session.class);
+        when(session.getId()).thenReturn(id);
+        when(session.isOpen()).thenReturn(true);
+        when(session.getAsyncRemote()).thenReturn(remote);
+        return session;
+    }
+
+    /**
+     * Writes one message after {@link #WRITE_MILLIS} and once {@link #gate} is open, or refuses
+     * it at once if a write is in progress, reporting either outcome to the handler.
+     */
+    private void write(final AtomicBoolean writing, final Object message,
+            final SendHandler handler) {
+        if (!writing.compareAndSet(false, true)) {
+            handler.onResult(new SendResult(new IllegalStateException(
+                    "The remote endpoint was in state [TEXT_FULL_WRITING] "
+                            + "which is an invalid state for called method")));
+            return;
+        }
+        final CountDownLatch writeGate = gate;
+        writer.schedule(() -> {
+            writeGate.await(10, TimeUnit.SECONDS);
+            delivered.add(message);
+            writing.set(false);
+            handler.onResult(new SendResult());
+            return null;
+        }, WRITE_MILLIS, TimeUnit.MILLISECONDS);
+    }
+
+    /** An event of the given type, visible to everyone. */
+    private SystemEvent event(final SystemEventType type) {
+        return new SystemEvent(type, new Payload(type.name()));
+    }
+
+    /** Lets any write still in progress finish before the deliveries are read. */
+    private void waitForWrites() throws Exception {
+        writer.schedule(() -> null, WRITE_MILLIS * 5, TimeUnit.MILLISECONDS).get();
+    }
+}

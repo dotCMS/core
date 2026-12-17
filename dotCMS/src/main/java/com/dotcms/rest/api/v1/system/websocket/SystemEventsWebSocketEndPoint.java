@@ -20,7 +20,9 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Queue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -48,6 +50,8 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 
 
 	private final Queue<Session> queue;
+	/** One sender per open session, keyed by session id, so writes to a session never overlap. */
+	private final ConcurrentMap<String, SessionMessageSender> senders = new ConcurrentHashMap<>();
 	private final SystemEventProcessorFactory systemEventProcessorFactory;
     private final PayloadVerifierFactory payloadVerifierFactory;
     private final static ForbiddenCloseCode FORBIDDEN_CLOSE_CODE = new ForbiddenCloseCode();
@@ -92,6 +96,9 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 						-1);  // ten seconds by default.
 	} // SystemEventsWebSocketEndPoint.
 
+	/**
+	 * Pings every open session and forgets the ones that have closed.
+	 */
 	private void processPingPongQueue () {
 
 		Logger.debug(this,
@@ -108,7 +115,7 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 		}
 
 		if (!closedSessions.isEmpty()) {
-			this.queue.removeAll(closedSessions);
+			closedSessions.forEach(this::forget);
 		}
 	}
 
@@ -121,6 +128,15 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 		}
 	} // onPong.
 
+	/**
+	 * Pings one session, and forgets it if the ping timed out.
+	 * <p>
+	 * The ping does not go through the session's {@link SessionMessageSender}: it is a control
+	 * frame, which Tomcat sends between data messages, waiting for one in progress to finish
+	 * rather than refusing it.
+	 *
+	 * @param session the session to ping
+	 */
 	private void doPing (final Session session) {
 
 		// wait for N seconds
@@ -150,7 +166,7 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 
 			if (ExceptionUtil.causedBy(e, TimeoutException.class, ExecutionException.class))  {
 
-				this.queue.remove(session);
+				this.forget(session);
 			}
 		} catch (Exception e) {
 			if (Logger.isErrorEnabled(this.getClass())) {
@@ -217,23 +233,49 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 		}
 	} // open.
 
+	/**
+	 * Stops sending to a session that failed.
+	 *
+	 * @param session the session that reported the error
+	 * @param t       what went wrong
+	 */
 	@OnError
 	public void error(final Session session, final Throwable t) {
 		Logger.debug(this, () -> "Error on the session: " + session + ", error: " + t);
-		queue.remove(session);
+		this.forget(session);
 	}
 
+	/**
+	 * Stops sending to a session that closed.
+	 *
+	 * @param session the session that closed
+	 */
 	@OnClose
 	public void closedConnection(Session session) {
 
 		Logger.debug(this, () -> "Closing the session: " + session);
-		queue.remove(session);
+		this.forget(session);
+	}
+
+	/**
+	 * Removes a session from the ones events are sent to, together with its sender and any
+	 * message still waiting in it.
+	 *
+	 * @param session the session to forget
+	 */
+	private void forget(final Session session) {
+		this.queue.remove(session);
+		this.senders.remove(session.getId());
 	}
 
 	/**
 	 * Sends the specified {@link SystemEvent} object to all the clients
 	 * (front-end or back-end services) that are registered to this Websocket
 	 * end-point.
+	 * <p>
+	 * Each session's messages go through its {@link SessionMessageSender}, which writes them one
+	 * at a time and in order without making this loop wait, so an event sent while another is
+	 * still being written to the same session is not lost.
 	 * 
 	 * @param event
 	 *            - A new System Event that has been generated.
@@ -253,8 +295,9 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 
 					if (this.apply (event, session)) {
 
-						session.getAsyncRemote().sendObject
-								(this.processEvent(session, event));
+						this.senders.computeIfAbsent(session.getId(),
+								id -> new SessionMessageSender(session))
+								.send(this.processEvent(session, event));
 					} else {
 
 						Logger.debug(this, () -> "The event: " + event
@@ -264,7 +307,7 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 			}
 
 			if (!closedSessions.isEmpty()) {
-				this.queue.removeAll(closedSessions);
+				closedSessions.forEach(this::forget);
 			}
 		} catch (Throwable e) {
 
