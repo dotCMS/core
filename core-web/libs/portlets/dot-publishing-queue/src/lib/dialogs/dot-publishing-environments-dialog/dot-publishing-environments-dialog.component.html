@@ -225,60 +225,53 @@
 
                         @if (store.banner(); as banner) {
                             @if (banner.environmentId === environment.id) {
+                                <!-- PrimeNG's own close button sits at the banner's right edge,
+                                     centred on the text; a button inside the content cannot, as
+                                     the content is only as wide as its text. -->
                                 <p-message
                                     severity="error"
                                     role="status"
+                                    [closable]="true"
+                                    [pt]="{
+                                        closeButton: {
+                                            'aria-label': 'publishing-environments.close' | dm,
+                                            'data-testid': 'pe-integrity-banner-dismiss'
+                                        }
+                                    }"
+                                    (onClose)="store.dismissBanner()"
                                     data-testid="pe-integrity-banner">
-                                    <div class="flex w-full items-start gap-3">
-                                        <div class="flex flex-1 flex-col gap-1">
-                                            @switch (banner.kind) {
-                                                @case (BannerKind.COULD_NOT_START) {
-                                                    <span class="font-semibold">
-                                                        {{
-                                                            'publishing-environments.integrity.could-not-start'
-                                                                | dm
-                                                        }}
-                                                    </span>
+                                    <div class="flex flex-col gap-1">
+                                        @switch (banner.kind) {
+                                            @case (BannerKind.COULD_NOT_START) {
+                                                <span class="font-semibold">
+                                                    {{
+                                                        'publishing-environments.integrity.could-not-start'
+                                                            | dm
+                                                    }}
+                                                </span>
+                                                <span>{{ banner.message }}</span>
+                                            }
+                                            @case (BannerKind.CHECK_FAILED) {
+                                                <span class="font-semibold">
+                                                    {{
+                                                        'publishing-environments.integrity.failed'
+                                                            | dm
+                                                    }}
+                                                </span>
+                                                <span>{{ banner.message }}</span>
+                                            }
+                                            @case (BannerKind.HISTORY_NOT_DELETED) {
+                                                <span>
+                                                    {{
+                                                        'publishing-environments.push-history.not-deleted'
+                                                            | dm
+                                                    }}
+                                                </span>
+                                                @if (banner.message) {
                                                     <span>{{ banner.message }}</span>
-                                                }
-                                                @case (BannerKind.CHECK_FAILED) {
-                                                    <span class="font-semibold">
-                                                        {{
-                                                            'publishing-environments.integrity.failed'
-                                                                | dm
-                                                        }}
-                                                    </span>
-                                                    <span>{{ banner.message }}</span>
-                                                }
-                                                @case (BannerKind.HISTORY_NOT_DELETED) {
-                                                    <span>
-                                                        {{
-                                                            'publishing-environments.push-history.not-deleted'
-                                                                | dm
-                                                        }}
-                                                    </span>
-                                                    @if (banner.message) {
-                                                        <span>{{ banner.message }}</span>
-                                                    }
                                                 }
                                             }
-                                        </div>
-                                        <p-button
-                                            [text]="true"
-                                            [rounded]="true"
-                                            severity="secondary"
-                                            size="small"
-                                            [ariaLabel]="'publishing-environments.close' | dm"
-                                            (onClick)="store.dismissBanner()"
-                                            data-testid="pe-integrity-banner-dismiss">
-                                            <ng-template #icon>
-                                                <span
-                                                    class="material-symbols-rounded"
-                                                    aria-hidden="true">
-                                                    close
-                                                </span>
-                                            </ng-template>
-                                        </p-button>
+                                        }
                                     </div>
                                 </p-message>
                             }

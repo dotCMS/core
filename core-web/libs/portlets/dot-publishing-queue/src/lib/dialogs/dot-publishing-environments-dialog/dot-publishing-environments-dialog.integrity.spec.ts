@@ -31,6 +31,7 @@ import { DotPublishingEnvironmentsStore } from './store/dot-publishing-environme
 import { createEnvironmentsStoreStub } from './testing/dot-publishing-environments.mocks';
 
 const MESSAGES = {
+    'publishing-environments.close': 'Close',
     'publishing-environments.integrity.checking': 'Checking integrity…',
     'publishing-environments.integrity.checking.body': 'Comparing {0} with this environment.',
     'publishing-environments.integrity.could-not-start': 'Integrity check could not start',
@@ -243,6 +244,27 @@ describe('DotPublishingEnvironmentsDialogComponent — push history and integrit
                 'Receiver unreachable'
             );
             click('pe-integrity-banner-dismiss');
+            expect(storeStub.dismissBanner).toHaveBeenCalled();
+        });
+
+        it("closes the red banner with PrimeNG's own close button, at the banner's edge and named", () => {
+            banner.set({
+                kind: 'couldNotStart',
+                environmentId: 'env-one',
+                endpointName: 'A',
+                message: 'Receiver unreachable'
+            });
+            spectator.detectChanges();
+
+            // PrimeNG places its own close button at the banner's right edge, centred on the text.
+            const close = spectator.query<HTMLButtonElement>(
+                '[data-testid="pe-integrity-banner"] button.p-message-close-button'
+            );
+            expect(close).not.toBeNull();
+            expect(close?.getAttribute('data-testid')).toBe('pe-integrity-banner-dismiss');
+            expect(close?.getAttribute('aria-label')).toBe('Close');
+
+            spectator.click(close as HTMLButtonElement);
             expect(storeStub.dismissBanner).toHaveBeenCalled();
         });
 
