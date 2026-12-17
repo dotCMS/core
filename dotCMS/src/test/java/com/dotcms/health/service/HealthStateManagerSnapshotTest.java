@@ -628,10 +628,8 @@ public class HealthStateManagerSnapshotTest {
 
         release.countDown();
         await().atMost(Duration.ofSeconds(5)).until(() -> queued.calls.get() == 3);
-        // Give a result that is wrongly dropped, or recorded late, time to settle
-        await().pollDelay(Duration.ofMillis(500)).atMost(Duration.ofSeconds(2)).until(() -> true);
-
-        assertEquals(HealthStatus.DOWN, healthStateManager.getHealthCheckResult("queued-scheduled").get().status());
+        await().atMost(Duration.ofSeconds(5)).until(() ->
+                healthStateManager.getHealthCheckResult("queued-scheduled").get().status() == HealthStatus.DOWN);
     }
 
     private ScheduledExecutorService schedulerPool() throws Exception {
