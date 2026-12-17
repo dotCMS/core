@@ -3,6 +3,12 @@ import { ObservabilityPage } from '@pages';
 import { expect, Page, test } from '@playwright/test';
 import { ensurePortletInMenu } from '@requests/menu';
 
+import {
+    attentionResponse,
+    emptyAuditResponse,
+    notInThisVersionResponse,
+    switchedOffResponse
+} from './helpers/audit-responses';
 import { degradedResponse, emptyResponse } from './helpers/health-responses';
 
 /**
@@ -113,4 +119,57 @@ test.describe('Observability accessibility', () => {
             });
         });
     }
+
+    test.describe('audit section', () => {
+        test('loading state has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            const release = await observability.holdAudit();
+            await observability.goto('audit');
+            await expect(page.getByTestId('audit-loading')).toBeVisible();
+
+            await expectNoViolations(page);
+            release();
+        });
+
+        const loadedStates = [
+            {
+                name: 'not available in this version',
+                entity: notInThisVersionResponse,
+                testId: 'audit-not-in-this-version'
+            },
+            { name: 'counts with attention', entity: attentionResponse, testId: 'audit-attention' },
+            { name: 'switched off', entity: switchedOffResponse, testId: 'audit-switched-off' },
+            { name: 'empty', entity: emptyAuditResponse, testId: 'audit-empty' }
+        ];
+
+        for (const state of loadedStates) {
+            test(`${state.name} state has no WCAG 2.1 AA violations`, async ({ page }) => {
+                const observability = new ObservabilityPage(page);
+                await observability.mockAudit(state.entity());
+                await observability.goto('audit');
+                await expect(page.getByTestId(state.testId)).toBeVisible();
+
+                await expectNoViolations(page);
+            });
+        }
+
+        test('error state has no WCAG 2.1 AA violations', async ({ page }) => {
+            const observability = new ObservabilityPage(page);
+            await observability.mockAuditFailure(500);
+            await observability.goto('audit');
+            await expect(page.getByTestId('audit-error')).toBeVisible();
+
+            await expectNoViolations(page);
+        });
+    });
+
+    test('overview audit card with attention has no WCAG 2.1 AA violations', async ({ page }) => {
+        const observability = new ObservabilityPage(page);
+        await observability.mockHealth(degradedResponse());
+        await observability.mockAudit(attentionResponse());
+        await observability.goto('overview');
+        await expect(page.getByTestId('overview-audit-attention')).toBeVisible();
+
+        await expectNoViolations(page);
+    });
 });
