@@ -1294,4 +1294,34 @@ public class ContentTypeHelper implements Serializable {
                         type.baseType().name(), type.icon()))
                 .collect(Collectors.toList());
     }
+
+    /**
+     * Lists the base types that have at least one non-system content type the user can read: the
+     * ones a "new content" menu can offer without leading to an empty list of types (#38089,
+     * Content Drive's New menu). The content types are listed without a permission check and
+     * then filtered for the user in one batch, since listing them as the user would check each
+     * type on its own. Only base types this server offers are returned, in the order
+     * {@link #getBaseContentTypeNames(Locale)} lists them, so Form and Persona appear only on a
+     * Standard or Enterprise license.
+     *
+     * @param user the {@link User} whose READ permission decides the list
+     * @return the base type names, possibly empty, never {@code null}
+     * @throws DotDataException     if the content types or their permissions can't be read
+     * @throws DotSecurityException if the user's permissions can't be checked
+     * @throws LanguageException    if the base type labels can't be read
+     */
+    public List<String> getAvailableBaseTypes(final User user)
+            throws DotDataException, DotSecurityException, LanguageException {
+        final List<ContentType> types =
+                APILocator.getContentTypeAPI(APILocator.systemUser(), false).findAll();
+        final Set<String> readable = APILocator.getPermissionAPI()
+                .filterCollection(types, PermissionAPI.PERMISSION_READ, user, false)
+                .stream()
+                .filter(type -> !type.system())
+                .map(type -> type.baseType().name())
+                .collect(Collectors.toSet());
+        return this.getBaseContentTypeNames(Locale.getDefault()).keySet().stream()
+                .filter(readable::contains)
+                .collect(Collectors.toList());
+    }
 }

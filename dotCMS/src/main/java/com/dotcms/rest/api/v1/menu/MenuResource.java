@@ -16,11 +16,13 @@ import com.dotcms.rest.WebResource;
 import com.dotcms.rest.annotation.AccessControlAllowOrigin;
 import com.dotcms.rest.annotation.InitRequestRequired;
 import com.dotcms.rest.annotation.NoCache;
+import com.dotcms.rest.api.v1.authentication.ResponseUtil;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotcms.rest.exception.mapper.ExceptionMapperUtil;
 import com.dotmarketing.business.*;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
+import com.dotmarketing.util.Logger;
 import com.liferay.portal.language.LanguageException;
 import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.User;
@@ -133,6 +135,13 @@ public class MenuResource implements Serializable {
 			res = ExceptionMapperUtil.createResponse(e, Response.Status.INTERNAL_SERVER_ERROR);
         } catch (Exception e) {
 
+            // the exception below only builds the response; this is the one record of the failure.
+            // An expected outcome, such as an expired session, is not a failure.
+            if (ResponseUtil.isExpectedOutcome(e)) {
+                Logger.debug(this.getClass(), "Unable to build the menu: " + e.getMessage(), e);
+            } else {
+                Logger.warn(this.getClass(), "Unable to build the menu: " + e.getMessage(), e);
+            }
             res = ExceptionMapperUtil.createResponse(new ForbiddenException(e), Response.Status.INTERNAL_SERVER_ERROR);
         }
 

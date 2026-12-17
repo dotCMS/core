@@ -24,6 +24,7 @@ import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.Pagination;
 import com.dotcms.rest.ResponseEntityPaginatedDataView;
+import com.dotcms.rest.ResponseEntityListStringView;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.ResponseEntityListMapView;
 import com.dotcms.rest.WebResource;
@@ -67,6 +68,7 @@ import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.json.JSONException;
 import com.dotmarketing.util.json.JSONObject;
 import com.google.common.collect.ImmutableMap;
+import com.liferay.portal.language.LanguageException;
 import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.User;
 import com.liferay.util.StringPool;
@@ -1589,6 +1591,68 @@ public class ContentTypeResource implements Serializable {
 			Logger.error(this, e.getMessage(), e);
 		}
 		return response;
+	}
+
+	/**
+	 * Lists the base types that have at least one non-system content type the current user can
+	 * read. Content Drive's New menu offers only these, so it never leads to an empty list of
+	 * content types (#38089).
+	 *
+	 * @param request  the HTTP servlet request
+	 * @param response the HTTP servlet response
+	 * @return the base type names, in the order {@code GET /basetypes} lists them; possibly empty
+	 * @throws DotDataException     if the content types or their permissions can't be read
+	 * @throws DotSecurityException if the user can't list content types
+	 * @throws LanguageException    if the base type labels can't be read
+	 */
+	@GET
+	@Path("/basetypes/_available")
+	@JSONP
+	@NoCache
+	@Produces({MediaType.APPLICATION_JSON})
+	@Operation(
+			operationId = "getAvailableBaseTypes",
+			summary = "Lists the base types the user has content types of",
+			description = "Returns the names of the base types that have at least one non-system "
+					+ "content type the current user can read: the same content types the general "
+					+ "listing would show for that base type. Base types are in the order "
+					+ "`GET /basetypes` lists them, and only those offered on this license. Empty "
+					+ "when the user can read no content type.",
+			tags = {"Content Type"},
+			responses = {
+					@ApiResponse(
+							responseCode = "200",
+							description = "The base types the user has content types of (possibly empty).",
+							content = @Content(
+									mediaType = MediaType.APPLICATION_JSON,
+									schema = @Schema(implementation = ResponseEntityListStringView.class),
+									examples = @ExampleObject(value = "{\n"
+											+ "  \"entity\": [\"CONTENT\", \"FILEASSET\", \"HTMLPAGE\"],\n"
+											+ "  \"errors\": [],\n"
+											+ "  \"i18nMessagesMap\": {},\n"
+											+ "  \"messages\": [],\n"
+											+ "  \"permissions\": []\n"
+											+ "}")
+							)
+					),
+					@ApiResponse(responseCode = "401", description = "Unauthorized: Invalid or missing user authentication."),
+					@ApiResponse(responseCode = "500", description = "Internal Server Error: The content types could not be read.")
+			}
+	)
+	public ResponseEntityListStringView getAvailableBaseTypes(
+			@Context final HttpServletRequest request,
+			@Context final HttpServletResponse response)
+			throws DotDataException, DotSecurityException, LanguageException {
+
+		final InitDataObject initData = new WebResource.InitBuilder(this.webResource)
+				.requiredBackendUser(true)
+				.requiredFrontendUser(false)
+				.requestAndResponse(request, response)
+				.rejectWhenNoUser(true)
+				.init();
+
+		return new ResponseEntityListStringView(
+				this.contentTypeHelper.getAvailableBaseTypes(initData.getUser()));
 	}
 
 	@GET

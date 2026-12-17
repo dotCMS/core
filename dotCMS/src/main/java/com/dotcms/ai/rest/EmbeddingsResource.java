@@ -174,6 +174,12 @@ public class EmbeddingsResource {
 
     /**
      * Endpoint to delete embeddings.
+     * <p>
+     * Requires a back-end user with the CMS Administrator role, the same requirement as the other
+     * administrative methods on this resource ({@code POST /}, {@code DELETE /db},
+     * {@code GET /indexCount}). The check runs before the body is used, so it applies to both
+     * forms of the request: a {@code deleteQuery}, and the selector fields that name a store or the
+     * content whose rows are removed.
      *
      * @param request the HttpServletRequest object.
      * @param response the HttpServletResponse object.
@@ -188,7 +194,13 @@ public class EmbeddingsResource {
                                  @Context final HttpServletResponse response,
                                  final JSONObject json) {
 
-        final User user = new WebResource.InitBuilder(request, response).requiredBackendUser(true).init().getUser();
+        final User user = new WebResource.InitBuilder(request, response)
+                .requiredBackendUser(true)
+                .requiredRoles(Role.CMS_ADMINISTRATOR_ROLE)
+                .requestAndResponse(request, response)
+                .rejectWhenNoUser(true)
+                .init()
+                .getUser();
 
         if (UtilMethods.isSet(() -> json.optString(AiKeys.DELETE_QUERY))){
             final int numberDeleted =

@@ -139,6 +139,109 @@ types in this release.
 > from VTL; the bean aliases are. Every VTL snippet below is written the way it must
 > appear in a template.
 
+<a id="estool-writing-a-new-template"></a>
+
+### Writing a new template
+
+`$estool` has two calls. Pick by what the template shows:
+
+| You need | Call | What comes back |
+|----------|------|-----------------|
+| Content to render: titles, URLs, images, any field | `$estool.search($query)` | A list of content maps (the same objects `$dotcontent` returns), plus the index response in `.response` |
+| Only counts, aggregations or identifiers | `$estool.raw($query)` | The index response alone; no content is loaded from the database |
+
+A list of content with `search`:
+
+```velocity
+#set($query = '{
+  "query": { "query_string": { "query": "+contentType:Blog +live:true" } },
+  "sort":  [ { "blog.postingDate": "desc" } ],
+  "size": 10, "from": 0
+}')
+#set($results = $estool.search($query))
+Showing $results.size() of $results.response.hits.totalHits.value
+#foreach($post in $results)
+  <a href="$post.urlMap">$post.title</a> ($post.postingDate)
+#end
+```
+
+Each item is a content map: `$post.title`, `$post.urlMap`, an image field's `$post.image.shortyUrl`,
+and so on. `size` and `from` page the results; `totalHits` is the number that matched.
+
+Aggregations, with a nested one, using `raw`:
+
+```velocity
+#set($query = '{
+  "query": { "query_string": { "query": "+live:true" } },
+  "size": 0,
+  "aggs": {
+    "by_type": {
+      "terms": { "field": "contenttype_dotraw", "size": 10 },
+      "aggs": { "by_month": { "date_histogram": { "field": "moddate", "calendar_interval": "month", "format": "yyyy-MM", "min_doc_count": 1 } } }
+    }
+  }
+}')
+#set($r = $estool.raw($query))
+#foreach($type in $r.aggregations.by_type.buckets)
+  $type.key: $type.docCount
+  #foreach($month in $type.aggregations.by_month.buckets)
+    $month.keyAsString: $month.docCount
+  #end
+#end
+```
+
+Things that surprise people:
+
+- **A `raw` hit carries no fields.** `$hit.sourceAsMap` holds only `identifier` and `inode`. To show
+  a field, use `search`, or load the content: `$dotcontent.find($hit.sourceAsMap.identifier).title`.
+- **The query is lowercased before it runs.** Name aggregations in lower case (`by_type`, not
+  `byType`): an aggregation declared `byType` comes back as `bytype`, and `$r.aggregations.byType`
+  is empty. Field names and values are lowercased too. The one exception is a date or number
+  `format` (in an aggregation, `docvalue_fields` or a `range` query), which keeps its case, so
+  `"yyyy-MM"` still means year and month.
+- **Date buckets.** On a `date_histogram` bucket, `$bucket.keyAsString` is the date as the query's
+  `format` printed it (`2024-01`), or in the index's default date format when the query sets none.
+  `$bucket.key` and `$bucket.keyAsNumber` are the same date in epoch milliseconds, for when the
+  template formats it itself: `$date.format('MMMM yyyy', $date.toDate($bucket.keyAsNumber))`.
+  The same holds for date buckets in Site Search aggregations. A template that read the
+  milliseconds from `keyAsString` should read `keyAsNumber` instead.
+- **A missing name renders nothing.** A `#foreach` over a name that does not exist produces no
+  output and no error. When a loop renders empty, check the spelling and the case first.
+
+<a id="estool-moving-from-essearch"></a>
+
+### Moving from `esSearch` to `search`
+
+A template that calls `$estool.esSearch` / `$estool.esRaw` keeps working in every phase, including
+Phase 3, so there is no need to migrate it immediately (see
+[how the deprecated calls keep working](#estool-essearch-esraw)). They are deprecated, though:
+write new templates with `search` and `raw`, and move existing ones when convenient.
+
+The replacements are `search` and `raw`, in that pairing. Most templates move by changing the call name alone; these read the same with
+both calls:
+
+- the response, directly or through `$json.generate`, including `.aggregations.get("asMap").<name>`
+  at any level, `totalHits`, `$hit.sourceAsMap` and every bucket's `key`, `keyAsString` and
+  `docCount`, date buckets included;
+- on each item, `$c.getStringProperty("x")` and the other typed getters (`getLongProperty`,
+  `getBoolProperty`, `getDateProperty`, `getFloatProperty`), `$c.getIdentifier()`, `$c.getInode()`,
+  `$c.getLanguageId()` and `$c.getModDate()`;
+- an image or file field printed as text, as in `/dA/$c.image`: the stored identifier.
+
+What still differs is the item itself. `esSearch` returns the stored content, while `search` returns
+content maps, the objects `$dotcontent` returns, which resolve some fields into objects:
+
+| Template reads, on an item | With `esSearch` | With `search` | Change it to |
+|----------------------------|-----------------|---------------|--------------|
+| A select, radio, multi-select or checkbox field (`$c.color`) | The stored value, so `#if($c.color == "blue")` matches | A helper object, so `==` against a string does not match | `$c.color.selectValue` (select, radio) or `$c.colors.selectedValues` (multi-select, checkbox), or `$c.contentObject.getStringProperty("color")` for the stored value |
+| A binary field printed as text (`$c.file`) | The stored value | A description of the file | Read what the template needs from it, for example `$c.file.rawUri` or `$c.file.name` |
+| A relationship or category field | Not resolved | The related content (content maps) or the categories, as objects | Loop over the objects |
+
+`$c.contentObject` is the stored content behind a content map, for any value a template needs
+exactly as `esSearch` returned it.
+
+The subsections below are the reference for what changed in each call.
+
 ### `$estool.search(query)`
 
 | | Before | After |
@@ -169,8 +272,8 @@ that field's value.
 
 ### `$estool.esSearch(query)` / `$estool.esRaw(query)` — keep working in every phase
 
-Both calls are deprecated, but they are **not** going away and existing templates do not have to
-be rewritten. In Phase 3, and by default in Phase 2, they return the same neutral types as
+Both calls are deprecated, but they keep working and existing templates do not have to be
+rewritten right away. In Phase 3, and by default in Phase 2, they return the same neutral types as
 `$estool.search` / `$estool.raw` (`ContentSearchResults` of `Contentlet` for `esSearch`,
 `ContentSearchResponse` for `esRaw`), and those types answer to the Elasticsearch member names:
 `$r.hits.totalHits`, `$r.took`, `$hit.sourceAsMap`, `$agg.buckets`, `$bucket.keyAsString`,
@@ -205,6 +308,22 @@ Where the engines differ, the neutral types print what Elasticsearch printed: a 
 no metadata (`$!agg.metadata` prints nothing), and a numeric histogram key keeps its decimal form
 (`1.0`).
 
+**`$json.generate(...)` of the aggregations.** Elasticsearch's aggregations are not a map, so
+`$json.generate` printed them as `{"asMap": {<name>: ...}, "fragment": true}`, and templates written
+for it read `$results.aggregations.get("asMap").<name>.buckets` (bucket sub-aggregations the same
+way, `$bucket.aggregations.get("asMap")`). What `esSearch` / `esRaw` return prints that same shape
+(#39024), whether the template generates the whole response, `$r.aggregations` or a single bucket:
+each aggregation prints `name`, `type`, `metadata`, its buckets (or a metric's `value` /
+`valueAsString`) and `fragment`; each bucket prints `key`, `keyAsString`, `docCount`,
+`aggregations` and `fragment`. Known differences: terms aggregations do not print
+`docCountError` / `sumOfOtherDocCounts`, which are not captured; a date bucket prints its key as
+epoch-milliseconds, as `$bucket.key` does; and a `top_hits` aggregation prints its hits in the
+neutral hit shape. Note that on the generated JSON `.asMap` is the JSON
+object's own `getAsMap()`, not the `asMap` key — use `.get("asMap")`, as on Elasticsearch. Reading
+the aggregations directly, without `$json.generate` (`$r.aggregations.by_folder.buckets`,
+`.asMap`, `.get(...)`, `entrySet()`, `asList()`), works as before. `$estool.search` /
+`$estool.raw` are not affected: `$json.generate` keeps keying their aggregations by name (#36435).
+
 Two consequences reach every caller of the neutral types, not only these templates. On OpenSearch,
 metric aggregations (avg, sum, min, max, cardinality, value_count) now appear in the aggregation
 tree, as they always did on Elasticsearch; before, the OpenSearch conversion dropped them, so a
@@ -220,7 +339,8 @@ warning starts with `[VTL-COMPAT]`, so `grep '\[VTL-COMPAT\]' dotcms.log` lists 
 and pages. The log is not a complete list: Velocity calls
 the warning only for a plain reference (`$r.member`), not for a quiet one (`$!r.member`) nor for one
 tested in `#if($r.member)`, because `event_handler.invalid_references.quiet` and `.tested` are off by
-default. The read-only audit (#37520) reports every use across a whole instance.
+default. To find every call across an instance, search stored templates, containers and `.vtl`
+files for `esSearch` / `esRaw`; the log lists only the ones a page has rendered.
 
 **From Java.** `ESContentTool.esSearch` / `esRaw` now return `Object`: Java code that called them
 directly must cast, or better, call `search` / `raw`. The `ContentletAPI` methods
@@ -273,10 +393,9 @@ On each `SearchHit`: `$hit.id`, `$hit.index`, `$hit.score`, `$hit.sourceAsMap`,
 > whole tree; each value exposes `.buckets`, and each bucket exposes `.key`,
 > `.keyAsString`, `.keyAsNumber`, `.docCount` and its own nested `.aggregations`.
 
-> **Aggregation names come back lowercased.** Both `search` and `raw` fold the whole query
-> to lower case before running it (`StringUtils.lowercaseStringExceptMatchingTokens`, the
-> same call the deprecated methods made), so an aggregation declared as `"tagAgg"` is keyed
-> `tagagg` in the response. Looking it up by the name you wrote returns `null`, and a
+> **Aggregation names come back lowercased.** Both `search` and `raw` fold the query to
+> lower case before running it, as the deprecated methods do, so an aggregation declared as
+> `"tagAgg"` is keyed `tagagg` in the response. Only a date or number `format` keeps its case. Looking it up by the name you wrote returns `null`, and a
 > `#foreach` over `null` renders nothing rather than failing.
 
 <a id="json-output-replacing-tostring"></a>
@@ -324,6 +443,19 @@ scores and index names come from the engine that answered.
 | `$estool.raw($q).toString()` consumed as JSON | Keeps working; `$json.generate($estool.raw($q))` gives the neutral shape |
 | `$estool.raw($q).toString()` parsed as an ES response | Keeps working for the envelope; scores and index names are the engine's own |
 | A JS library that parses ES JSON | Keeps working for the envelope, or build the payload the library needs explicitly, as above |
+
+### REST: `/api/es/raw` and `/api/es/search` — histogram keys
+
+These endpoints write a numeric `histogram` bucket key (`key` and `key_as_string`) without
+decimals when it is a whole number (`"50"`), as before. A fractional key now keeps its decimals
+(`"50.5"`); it used to be truncated, so with a fractional `interval` two buckets came back with the
+same key. Only clients that use a fractional interval see a change.
+
+A `date_histogram` bucket's `key_as_string` is the date as the query's `format` printed it
+(`"2024-01"`), or in the index's default date format when the query sets none, as Elasticsearch
+wrote it before the neutral search types. For a while it was the date in epoch milliseconds; a
+client that read the milliseconds from `key_as_string` should read `key`, which stays in epoch
+milliseconds. `terms` keys are unchanged.
 
 ---
 
@@ -373,6 +505,6 @@ These classes replace the Elasticsearch-specific types in the public API:
 |-------|--------|
 | Now (this release) | `esSearch` / `esSearchRaw` marked `@Deprecated(forRemoval = true)`. New `search` / `searchRaw` methods available. |
 | OpenSearch cutover | `esSearch`, `esSearchRaw`, and ES-specific return types removed. Plugins that have not migrated will **fail to compile**. |
-| Velocity, every phase | `$estool.esSearch` / `$estool.esRaw` stay deprecated and bridged: they keep working in every phase, including Phase 3 (section 3). Removal comes in a later, announced release. |
+| Velocity, every phase | `$estool.esSearch` / `$estool.esRaw` stay deprecated and bridged: they keep working in every phase, including Phase 3 (section 3). |
 
 Migrate as soon as possible to get the full migration window.

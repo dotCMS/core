@@ -41,7 +41,11 @@ describe('DotConfigurationLogoDialogComponent', () => {
                     'configuration.validation.asset-path':
                         'Use an asset path that starts with /dA/.',
                     'configuration.validation.asset-not-found': 'No image was found at this path.',
-                    'configuration.validation.required': 'This field is required.'
+                    'configuration.validation.required': 'This field is required.',
+                    'configuration.logo-dialog.drop': 'Drag and drop an image here, or',
+                    'configuration.logo-dialog.browse': 'choose a file',
+                    'configuration.logo-dialog.drop.suffix': 'to upload.',
+                    'configuration.logo-dialog.replace': 'replace'
                 })
             },
             mockProvider(DynamicDialogRef, { close: vi.fn() }),
@@ -123,6 +127,158 @@ describe('DotConfigurationLogoDialogComponent', () => {
         });
     });
 
+    describe('drop zone', () => {
+        const dropzoneIcon = () =>
+            spectator.query(byTestId('configuration-logo-dropzone-icon')) as HTMLElement;
+
+        it('invites to drag and drop or choose a file when there is no logo', () => {
+            open('');
+
+            const text = spectator.query(byTestId('configuration-logo-dropzone-text'));
+
+            expect(text?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+                'Drag and drop an image here, or choose a file to upload.'
+            );
+            expect(dropzoneIcon()).toHaveText('upload');
+        });
+
+        it('opens the file picker on click', () => {
+            open('/dA/logo-id/asset/logo.svg');
+            const choose = vi.spyOn(spectator.query(FileUpload) as FileUpload, 'choose');
+
+            spectator.click(byTestId('configuration-logo-dropzone'));
+
+            expect(choose).toHaveBeenCalled();
+        });
+
+        it('opens with the invitation even when there is a current logo', async () => {
+            open('/dA/logo-id/asset/logo.svg');
+            await spectator.fixture.whenStable();
+
+            expect(spectator.query(byTestId('configuration-logo-dropzone-text'))).toExist();
+            expect(spectator.query(byTestId('configuration-logo-preview'))).not.toExist();
+            expect(spectator.query(byTestId('configuration-logo-path'))).toHaveValue(
+                '/dA/logo-id/asset/logo.svg'
+            );
+        });
+
+        it('shows the selected logo inside the drop zone, with its name and a replace link', () => {
+            open('/dA/logo-id/asset/logo.svg');
+            spectator.typeInElement(
+                '/dA/new-id/asset/brand.svg',
+                byTestId('configuration-logo-path')
+            );
+            spectator.detectChanges();
+            const dropzone = spectator.query(
+                byTestId('configuration-logo-dropzone')
+            ) as HTMLElement;
+
+            expect(dropzone.querySelector('img')).toHaveAttribute(
+                'src',
+                '/dA/new-id/asset/brand.svg'
+            );
+            expect(dropzone).toContainText('brand.svg');
+            expect(dropzone).toContainText('replace');
+            expect(spectator.query(byTestId('configuration-logo-dropzone-text'))).not.toExist();
+        });
+
+        it('shows an uploaded image inside the drop zone', () => {
+            open('/dA/logo-id/asset/logo.svg');
+
+            selectFile(new File(['<svg/>'], 'brand.svg', { type: 'image/svg+xml' }));
+
+            expect(spectator.query(byTestId('configuration-logo-preview'))).toHaveAttribute(
+                'src',
+                '/dA/new-id/asset/brand.svg'
+            );
+        });
+
+        it('shows the dotCMS logo inside the drop zone once it is chosen', () => {
+            open('/dA/logo-id/asset/custom.png', true);
+
+            spectator.click(dotcmsLogoButton());
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('configuration-logo-preview'))).toHaveAttribute(
+                'src',
+                STOCK_LOGO
+            );
+        });
+
+        it('goes back to the invitation when the path returns to the current logo', () => {
+            open('/dA/logo-id/asset/logo.svg');
+            spectator.typeInElement(
+                '/dA/new-id/asset/brand.svg',
+                byTestId('configuration-logo-path')
+            );
+            spectator.detectChanges();
+
+            spectator.typeInElement(
+                '/dA/logo-id/asset/logo.svg',
+                byTestId('configuration-logo-path')
+            );
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('configuration-logo-preview'))).not.toExist();
+        });
+
+        it('has no preview box outside the drop zone', () => {
+            open('/dA/logo-id/asset/logo.svg');
+            spectator.typeInElement(
+                '/dA/new-id/asset/brand.svg',
+                byTestId('configuration-logo-path')
+            );
+            spectator.detectChanges();
+            const dropzone = spectator.query(
+                byTestId('configuration-logo-dropzone')
+            ) as HTMLElement;
+
+            expect(spectator.queryAll('img').filter((img) => !dropzone.contains(img))).toHaveLength(
+                0
+            );
+        });
+
+        it('goes back to the invitation when the path has no image behind it', () => {
+            open('');
+            spectator.typeInElement(
+                '/dA/doesnotexist/asset/x.png',
+                byTestId('configuration-logo-path')
+            );
+            spectator.detectChanges();
+
+            spectator.dispatchFakeEvent(
+                spectator.query(byTestId('configuration-logo-preview')) as HTMLElement,
+                'error'
+            );
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('configuration-logo-preview'))).not.toExist();
+            expect(spectator.query(byTestId('configuration-logo-dropzone-text'))).toExist();
+        });
+
+        it('goes back to the invitation when the path is not an asset path', () => {
+            open('');
+            spectator.typeInElement('/application/logo.svg', byTestId('configuration-logo-path'));
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('configuration-logo-preview'))).not.toExist();
+            expect(spectator.query(byTestId('configuration-logo-dropzone-text'))).toExist();
+        });
+
+        it('shows a spinning icon and stays disabled while uploading', () => {
+            open('/dA/logo-id/asset/logo.svg');
+            vi.mocked(
+                spectator.inject(DotConfigurationAssetService).uploadImage
+            ).mockReturnValueOnce(new Subject<string>());
+
+            selectFile(new File(['<svg/>'], 'brand.svg', { type: 'image/svg+xml' }));
+
+            expect(dropzoneIcon()).toHaveText('progress_activity');
+            expect(dropzoneIcon()).toHaveClass('animate-spin');
+            expect(spectator.query(byTestId('configuration-logo-dropzone'))).toBeDisabled();
+        });
+    });
+
     it('lets the picker offer the common web image formats', () => {
         open('/dA/logo-id/asset/logo.svg');
 
@@ -137,14 +293,13 @@ describe('DotConfigurationLogoDialogComponent', () => {
         expect(LOGO_ACCEPT).not.toMatch(/pdf|zip/);
     });
 
-    it('starts with the current logo selected', async () => {
+    it('starts with the current logo in the path field', async () => {
         open('/dA/logo-id/asset/logo.svg');
         await spectator.fixture.whenStable();
 
         expect(spectator.query(byTestId('configuration-logo-path'))).toHaveValue(
             '/dA/logo-id/asset/logo.svg'
         );
-        expect(spectator.query(byTestId('configuration-logo-selected'))).toContainText('logo.svg');
     });
 
     it('uploads a file and applies its asset path', () => {
@@ -249,7 +404,7 @@ describe('DotConfigurationLogoDialogComponent', () => {
         );
     });
 
-    it('reports a failed upload and keeps the current logo', () => {
+    it('reports a failed upload and keeps the current logo', async () => {
         open('/dA/logo-id/asset/logo.svg');
         const error = new Error('upload failed');
         vi.mocked(spectator.inject(DotConfigurationAssetService).uploadImage).mockReturnValueOnce(
@@ -257,9 +412,12 @@ describe('DotConfigurationLogoDialogComponent', () => {
         );
 
         selectFile(new File(['x'], 'brand.png'));
+        await spectator.fixture.whenStable();
 
         expect(spectator.inject(DotHttpErrorManagerService).handle).toHaveBeenCalledWith(error);
-        expect(spectator.query(byTestId('configuration-logo-selected'))).toContainText('logo.svg');
+        expect(spectator.query(byTestId('configuration-logo-path'))).toHaveValue(
+            '/dA/logo-id/asset/logo.svg'
+        );
     });
 
     it('closes without a value on cancel', () => {
@@ -275,16 +433,24 @@ describe('DotConfigurationLogoDialogComponent', () => {
     });
 
     describe('an asset path with no image behind it', () => {
+        const openWithMissingImage = () => {
+            open('/dA/logo-id/asset/logo.svg');
+            spectator.typeInElement(
+                '/dA/doesnotexist/asset/x.png',
+                byTestId('configuration-logo-path')
+            );
+            spectator.detectChanges();
+        };
         const brokenPreview = () => {
             spectator.dispatchFakeEvent(
-                spectator.query('[data-testid="configuration-logo-selected"] img') as HTMLElement,
+                spectator.query(byTestId('configuration-logo-preview')) as HTMLElement,
                 'error'
             );
             spectator.detectChanges();
         };
 
         it('says nothing until Apply is clicked', () => {
-            open('/dA/doesnotexist/asset/x.png');
+            openWithMissingImage();
 
             brokenPreview();
 
@@ -293,7 +459,7 @@ describe('DotConfigurationLogoDialogComponent', () => {
         });
 
         it('says so on Apply and stays open', () => {
-            open('/dA/doesnotexist/asset/x.png');
+            openWithMissingImage();
             brokenPreview();
 
             spectator.click(applyButton());
@@ -310,7 +476,7 @@ describe('DotConfigurationLogoDialogComponent', () => {
         });
 
         it('clears the error once another path is typed', () => {
-            open('/dA/doesnotexist/asset/x.png');
+            openWithMissingImage();
             brokenPreview();
             spectator.click(applyButton());
             spectator.detectChanges();

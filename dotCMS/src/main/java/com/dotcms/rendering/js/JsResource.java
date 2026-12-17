@@ -544,8 +544,8 @@ public class JsResource {
             return processRequest(new RequestParams(request, response, uriInfo, folderName, pathParam, httpMethod, bodyMap),
                     binaries.toArray(new File[0]));
         }  catch(Exception e) {
-            Logger.error(this,"Exception on JS endpoint. POST method: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception on JS endpoint. POST method: " + e.getMessage(), e);
         }
     }
 
@@ -618,8 +618,8 @@ public class JsResource {
             }
         }  catch(Exception e) {
 
-            Logger.error(this,"Exception on Javascript endpoint. " + httpMethod.name() + "  method: " + e.getMessage(), e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception on Javascript endpoint. " + httpMethod.name() + "  method: " + e.getMessage(), e);
         }
     }
 

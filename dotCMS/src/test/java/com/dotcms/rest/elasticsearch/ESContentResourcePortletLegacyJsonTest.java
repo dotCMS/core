@@ -114,11 +114,12 @@ public class ESContentResourcePortletLegacyJsonTest {
      * Method to test: {@code ESContentResourcePortlet#toLegacyEsJson}
      * Given Scenario: a numeric histogram whose keys the neutral model keeps in decimal form
      *          ({@code "50.0"}, {@code "50.5"}), as both engines now produce them.
-     * ExpectedResult: every key is written as before this change, truncated to an integer
-     *          ({@code "50"}, in both {@code key} and {@code key_as_string}), fractional keys included.
+     * ExpectedResult: an integral key is written as before, without decimals ({@code "50"});
+     *          a fractional key keeps its decimals ({@code "50.5"}), so two buckets never share a key.
+     *          Both rules apply to {@code key} and {@code key_as_string}.
      */
     @Test
-    public void toLegacyEsJson_numericHistogramKeys_areWrittenAsBefore() throws Exception {
+    public void toLegacyEsJson_numericHistogramKeys_integralAsBeforeFractionalKept() throws Exception {
         final Aggregation histogram = Aggregation.builder().name("by_len").type("histogram")
                 .buckets(List.of(AggregationBucket.builder().key("50.0").docCount(2).build(),
                         AggregationBucket.builder().key("50.5").docCount(1).build()))
@@ -134,18 +135,19 @@ public class ESContentResourcePortletLegacyJsonTest {
                 .getJSONObject("histogram#by_len").getJSONArray("buckets").getJSONObject(1);
         assertEquals("50", buckets0.get("key"));
         assertEquals("50", buckets0.get("key_as_string"));
-        assertEquals("50", buckets1.get("key"));
+        assertEquals("50.5", buckets1.get("key"));
+        assertEquals("50.5", buckets1.get("key_as_string"));
     }
 
     /**
      * Method to test: {@code ESContentResourcePortlet#toLegacyEsJson}
      * Given Scenario: a {@code date_histogram} bucket that now carries the engine-formatted key
      *          ({@code 2024-01-15}) for Velocity.
-     * ExpectedResult: this endpoint keeps writing the epoch-millis in both {@code key} and
-     *          {@code key_as_string}, as it did before (#38766: no change to this JSON).
+     * ExpectedResult: {@code key} stays the epoch-millis and {@code key_as_string} is the formatted
+     *          date, as Elasticsearch's own response printed it (#39024).
      */
     @Test
-    public void toLegacyEsJson_dateHistogramKeys_areWrittenAsBefore() throws Exception {
+    public void toLegacyEsJson_dateHistogramKeys_matchElasticsearch() throws Exception {
         final long epochMillis = 1705276800000L;
         final Aggregation histogram = Aggregation.builder().name("by_day").type("date_histogram")
                 .buckets(List.of(AggregationBucket.fromOS(
@@ -160,7 +162,7 @@ public class ESContentResourcePortletLegacyJsonTest {
         final JSONObject bucket = toLegacyEsJson(response).getJSONObject("aggregations")
                 .getJSONObject("date_histogram#by_day").getJSONArray("buckets").getJSONObject(0);
         assertEquals(String.valueOf(epochMillis), bucket.get("key"));
-        assertEquals(String.valueOf(epochMillis), bucket.get("key_as_string"));
+        assertEquals("2024-01-15", bucket.get("key_as_string"));
     }
 
     /**

@@ -41,6 +41,16 @@ describe('DotConfigurationColorFieldComponent', () => {
         spectator = createComponent();
     });
 
+    it('names the color swatch after its field, not PrimeNG\'s generic "Select a color"', () => {
+        render();
+
+        const swatch = spectator.query('[data-testid="configuration-color-picker"] input');
+        const labelId = swatch?.getAttribute('aria-labelledby') ?? '';
+
+        expect(labelId).not.toBe('');
+        expect(spectator.query(`[id="${labelId}"]`)).toHaveText('Primary color');
+    });
+
     it('labels the hex input', () => {
         render();
 

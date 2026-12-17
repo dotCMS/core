@@ -90,6 +90,29 @@ export const DOT_CONFIGURATION_DEFAULTS: Pick<
     backgroundImage: '/html/images/backgrounds/bg-11.jpg'
 };
 
+/**
+ * Portal URL and system email address Restore Defaults puts back in the form: the ones the
+ * starter data ships, empty starter included.
+ */
+export const DOT_CONFIGURATION_OUTBOUND_DEFAULTS: Pick<
+    DotConfigurationBranding,
+    'portalURL' | 'emailAddress'
+> = {
+    portalURL: 'localhost',
+    emailAddress: 'dotCMS Website <website@dotcms.com>'
+};
+
+/**
+ * Language, time zone and sign-in method Restore Defaults puts back in the form: the ones the
+ * starter data ships, empty starter included.
+ */
+export const DOT_CONFIGURATION_LOCALE_DEFAULTS: DotConfigurationLocale = {
+    languageId: 'en_US',
+    timeZoneId: 'UTC'
+};
+
+export const DOT_CONFIGURATION_AUTH_TYPE_DEFAULT = DotCompanyAuthType.EMAIL_ADDRESS;
+
 /** The login backgrounds dotCMS ships, in the order the gallery shows them. */
 export const BUNDLED_BACKGROUNDS: readonly string[] = Array.from(
     { length: 11 },
@@ -108,9 +131,18 @@ export function backgroundThumbnail(path: string): string {
 
 const HEX_COLOR = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
-// Either `Name <address>` or a bare address. Written without nested quantifiers so it runs in
-// linear time; the server's own parser is the final word.
-const SENDER_EMAIL = /^(?:[^<>]*<[^\s<>@]+@[^\s<>@]+>|[^\s<>@]+@[^\s<>@]+)$/;
+// Either `Name <address>` or a bare address, whose domain has at least one dot. Written without
+// nested quantifiers so it runs in linear time; the server's own parser is the final word.
+const SENDER_EMAIL =
+    /^(?:[^<>]*<[^\s<>@]+@[^\s<>@.]+(?:\.[^\s<>@.]+)+>|[^\s<>@]+@[^\s<>@.]+(?:\.[^\s<>@.]+)+)$/;
+
+// A host name or IPv4 address, optionally with an http(s) scheme, a port and a path. The server
+// adds https:// to a portal URL without a scheme, so `localhost` and `demo.dotcms.com` are valid.
+const PORTAL_URL =
+    /^(?:https?:\/\/)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::(?:6553[0-5]|655[0-2]\d|65[0-4]\d{2}|6[0-4]\d{3}|[1-5]\d{4}|[1-9]\d{0,3}))?(?:\/\S*)?$/i;
+
+/** Longest portal URL or sender the server stores: the Company columns are varchar(100). */
+const MAX_COMPANY_FIELD_LENGTH = 100;
 
 const ASSET_PATH = /^\/dA\//;
 
@@ -227,13 +259,20 @@ export function validate(
         errors.secondaryColor = 'configuration.validation.color';
     }
 
-    if (!branding.portalURL.trim()) {
+    const portalURL = branding.portalURL.trim();
+    if (!portalURL) {
         errors.portalURL = 'configuration.validation.required';
-    } else if (/[<>]/.test(branding.portalURL)) {
+    } else if (/[<>]/.test(portalURL)) {
         errors.portalURL = 'configuration.validation.portal-url';
+    } else if (portalURL.length > MAX_COMPANY_FIELD_LENGTH) {
+        errors.portalURL = 'configuration.validation.max-length';
+    } else if (!PORTAL_URL.test(portalURL)) {
+        errors.portalURL = 'configuration.validation.portal-url-format';
     }
 
-    if (!isValidSender(branding.emailAddress)) {
+    if (branding.emailAddress.trim().length > MAX_COMPANY_FIELD_LENGTH) {
+        errors.emailAddress = 'configuration.validation.max-length';
+    } else if (!isValidSender(branding.emailAddress)) {
         errors.emailAddress = 'configuration.validation.email';
     }
 

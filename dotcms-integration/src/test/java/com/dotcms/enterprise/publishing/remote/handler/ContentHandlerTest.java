@@ -16,6 +16,7 @@ import com.dotcms.contenttype.model.field.FieldBuilder;
 import com.dotcms.contenttype.model.field.TagField;
 import com.dotcms.contenttype.model.field.TextField;
 import com.dotcms.contenttype.model.type.ContentType;
+import com.dotcms.datagen.CategoryDataGen;
 import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FieldDataGen;
@@ -23,7 +24,6 @@ import com.dotcms.datagen.FilterDescriptorDataGen;
 import com.dotcms.datagen.LanguageDataGen;
 import com.dotcms.datagen.TestDataUtils;
 import com.dotcms.datagen.VariantDataGen;
-import com.dotcms.variant.VariantAPI;
 import com.dotcms.variant.model.Variant;
 import com.dotcms.datagen.WorkflowActionClassDataGen;
 import com.dotcms.datagen.WorkflowActionDataGen;
@@ -43,6 +43,7 @@ import com.dotmarketing.portlets.workflows.business.SystemWorkflowConstants;
 import com.dotmarketing.portlets.workflows.business.WorkflowAPI;
 import com.dotmarketing.portlets.workflows.business.WorkflowAPIOsgiService;
 import com.dotmarketing.portlets.workflows.model.WorkflowAction;
+import com.dotmarketing.portlets.workflows.model.WorkflowHistory;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClassParameter;
 import com.dotmarketing.portlets.workflows.model.WorkflowComment;
@@ -79,11 +80,13 @@ import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.cache.FieldsCache;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.common.model.ContentletSearch;
+import com.dotmarketing.portlets.categories.model.Category;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.tag.model.Tag;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.ConfigUtils;
+import com.dotmarketing.util.InodeUtils;
 import com.dotmarketing.util.UUIDGenerator;
 import org.apache.commons.lang3.tuple.Pair;
 import com.thoughtworks.xstream.XStream;
@@ -1048,6 +1051,197 @@ public class ContentHandlerTest {
 
     /**
      * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on and the content type's default Publish action sets a field,
+     * saves the content and publishes it, as an actionlet that generates tags or descriptions does.
+     * Expected Result: The item is live on the version the workflow saved, with the field the
+     * actionlet set: the receiver must not point back at the bundled version and lose it.
+     */
+    @Test
+    public void TEST_FLAG_ON_KEEPS_THE_VERSION_SAVED_BY_AN_ACTIONLET_THAT_CHANGES_THE_CONTENT()
+            throws Exception {
+        final String generated = "generated-" + UUIDGenerator.shorty();
+        final WorkflowScheme scheme = setTitleSaveAndPublishScheme(generated);
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .workflowId(scheme.getId()).nextPersisted();
+        try {
+            APILocator.getWorkflowAPI().saveSchemeIdsForContentType(contentType, Set.of(scheme.getId()));
+            final WorkflowAction publish = publishActionOf(scheme);
+            APILocator.getWorkflowAPI().mapSystemActionToWorkflowActionForContentType(
+                    WorkflowAPI.SystemAction.PUBLISH, publish, contentType);
+            final Contentlet item = persistedDraft(contentType);
+
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+
+            assertTrue("The item must be live", isLive(item));
+            final Contentlet liveVersion = APILocator.getContentletAPI().find(
+                    versionInfoOf(item).getLiveInode(), APILocator.systemUser(), false);
+            assertEquals("The live version must carry what the actionlet set", generated,
+                    liveVersion.getStringProperty("title"));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+            WorkflowDataGen.remove(scheme);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#hasSameFieldValues(Contentlet, Contentlet)}
+     * Given scenario: Two versions of an item whose only difference is the file in a binary field.
+     * Expected Result: They are reported as different, so the receiver keeps the version a workflow
+     * saved; identical versions are reported as the same.
+     */
+    @Test
+    public void TEST_FLAG_ON_VERSIONS_WITH_A_DIFFERENT_BINARY_HAVE_DIFFERENT_FIELD_VALUES() throws Exception {
+        final ContentType contentType = binaryContentType();
+        try {
+            final Contentlet first = persistedSource(contentType, "first file");
+            final Contentlet longer = persistedSource(contentType, "a much longer second file");
+            first.setStringProperty("title", "same");
+            longer.setStringProperty("title", "same");
+            final ContentHandler handler = new ContentHandler(new PublisherConfig());
+
+            assertTrue("A version equals itself", handler.hasSameFieldValues(first, first));
+            assertFalse("A different binary must make the versions differ",
+                    handler.hasSameFieldValues(first, longer));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#hasSameFieldValues(Contentlet, Contentlet)}
+     * Given scenario: Two versions of an item that differ only in the tags of a tag field.
+     * Expected Result: They are reported as different.
+     */
+    @Test
+    public void TEST_FLAG_ON_VERSIONS_WITH_DIFFERENT_TAGS_HAVE_DIFFERENT_FIELD_VALUES() throws Exception {
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .field(new FieldDataGen().type(TagField.class).velocityVarName("tags").next())
+                .nextPersisted();
+        try {
+            final Contentlet first = new ContentletDataGen(contentType)
+                    .setProperty("title", "same").setProperty("tags", "tag-a-" + UUIDGenerator.shorty())
+                    .nextPersisted();
+            final Contentlet second = new ContentletDataGen(contentType)
+                    .setProperty("title", "same").setProperty("tags", "tag-b-" + UUIDGenerator.shorty())
+                    .nextPersisted();
+            final ContentHandler handler = new ContentHandler(new PublisherConfig());
+
+            assertTrue("A version equals itself", handler.hasSameFieldValues(first, first));
+            assertFalse("Different tags must make the versions differ",
+                    handler.hasSameFieldValues(first, second));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#hasSameFieldValues(Contentlet, Contentlet)}
+     * Given scenario: Two versions whose binaries have the same file name and the same size but
+     * different bytes.
+     * Expected Result: They are reported as different.
+     */
+    @Test
+    public void TEST_FLAG_ON_VERSIONS_WITH_A_BINARY_OF_THE_SAME_NAME_AND_SIZE_BUT_OTHER_BYTES_DIFFER()
+            throws Exception {
+        final ContentType contentType = binaryContentType();
+        try {
+            final Contentlet first = persistedSource(contentType, "aaaa");
+            final Contentlet second = persistedSource(contentType, "bbbb");
+            first.setStringProperty("title", "same");
+            second.setStringProperty("title", "same");
+
+            assertFalse("Other bytes must make the versions differ",
+                    new ContentHandler(new PublisherConfig()).hasSameFieldValues(first, second));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#hasSameFieldValues(Contentlet, Contentlet)}
+     * Given scenario: Two versions that differ only in the category they are filed under.
+     * Expected Result: They are reported as different.
+     */
+    @Test
+    public void TEST_FLAG_ON_VERSIONS_WITH_DIFFERENT_CATEGORIES_HAVE_DIFFERENT_FIELD_VALUES() throws Exception {
+        final String key = "cat" + UUIDGenerator.shorty().replace("-", "");
+        final Category child1 = new CategoryDataGen().setCategoryName(key + "1").setKey(key + "1")
+                .setCategoryVelocityVarName(key + "1").next();
+        final Category child2 = new CategoryDataGen().setCategoryName(key + "2").setKey(key + "2")
+                .setCategoryVelocityVarName(key + "2").next();
+        final Category parent = new CategoryDataGen().setCategoryName(key).setKey(key)
+                .setCategoryVelocityVarName(key).children(child1, child2).nextPersisted();
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .addCategory(parent).nextPersisted();
+        try {
+            final Category saved1 = APILocator.getCategoryAPI().findByKey(key + "1", APILocator.systemUser(), false);
+            final Category saved2 = APILocator.getCategoryAPI().findByKey(key + "2", APILocator.systemUser(), false);
+            final Contentlet first = new ContentletDataGen(contentType).setProperty("title", "same")
+                    .addCategory(saved1).nextPersisted();
+            final Contentlet second = new ContentletDataGen(contentType).setProperty("title", "same")
+                    .addCategory(saved2).nextPersisted();
+            final ContentHandler handler = new ContentHandler(new PublisherConfig());
+
+            assertTrue("A version equals itself", handler.hasSameFieldValues(first, first));
+            assertFalse("Different categories must make the versions differ",
+                    handler.hasSameFieldValues(first, second));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+            CategoryDataGen.delete(parent, true);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#hasSameFieldValues(Contentlet, Contentlet)}
+     * Given scenario: Two versions that differ only in the value of a hidden field.
+     * Expected Result: They are reported as different.
+     */
+    @Test
+    public void TEST_FLAG_ON_VERSIONS_WITH_A_DIFFERENT_HIDDEN_FIELD_HAVE_DIFFERENT_FIELD_VALUES() throws Exception {
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .field(new FieldDataGen().type(com.dotcms.contenttype.model.field.HiddenField.class)
+                        .velocityVarName("secret").next())
+                .nextPersisted();
+        try {
+            final Contentlet first = new ContentletDataGen(contentType).setProperty("title", "same")
+                    .setProperty("secret", "one").nextPersisted();
+            final Contentlet second = new ContentletDataGen(contentType).setProperty("title", "same")
+                    .setProperty("secret", "two").nextPersisted();
+            final ContentHandler handler = new ContentHandler(new PublisherConfig());
+
+            assertTrue("A version equals itself", handler.hasSameFieldValues(first, first));
+            assertFalse("A different hidden value must make the versions differ",
+                    handler.hasSameFieldValues(first, second));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#hasSameFieldValues(Contentlet, Contentlet)}
+     * Given scenario: One version has no value in a text field and the other holds the text "null".
+     * Expected Result: They are reported as different.
+     */
+    @Test
+    public void TEST_FLAG_ON_AN_EMPTY_FIELD_AND_THE_TEXT_NULL_HAVE_DIFFERENT_FIELD_VALUES() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet empty = new ContentletDataGen(contentType).nextPersisted();
+            final Contentlet text = new ContentletDataGen(contentType).setProperty("title", "null").nextPersisted();
+
+            assertFalse("A missing value and the text null must differ",
+                    new ContentHandler(new PublisherConfig()).hasSameFieldValues(empty, text));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
      * Given scenario: The flag is on and the sender pushes the removal of an item that deletes it
      * on the receiver (not an archive).
      * Expected Result: The item is destroyed exactly as without the flag, with no error.
@@ -1231,10 +1425,20 @@ public class ContentHandlerTest {
      */
     private static void ingestWithFlag(final boolean flag, final Contentlet item, final boolean live,
             final boolean archived, final PushPublisherConfig.Operation operation) throws Exception {
+        ingestWithFlag(flag, item, live, archived, operation, null, null);
+    }
+
+    /**
+     * Same as above, but the bundle's version info carries the given working and live inodes when
+     * they are not {@code null}, as the sender sends them when the receiver's own versions differ.
+     */
+    private static void ingestWithFlag(final boolean flag, final Contentlet item, final boolean live,
+            final boolean archived, final PushPublisherConfig.Operation operation,
+            final String workingInode, final String liveInode) throws Exception {
         final File bundleFolder = newBundleFolder();
         final boolean previous = Config.getBooleanProperty(RECEIVER_WORKFLOW_FLAG, false);
         try {
-            writeStateBundle(bundleFolder, item, live, archived, operation);
+            writeStateBundle(bundleFolder, item, live, archived, operation, workingInode, liveInode);
             new File(bundleFolder, "assets").mkdirs();
             Config.setProperty(RECEIVER_WORKFLOW_FLAG, flag);
             handlerFor(bundleFolder).handle(bundleFolder);
@@ -1261,6 +1465,17 @@ public class ContentHandlerTest {
     private static void writeStateBundle(final File bundleFolder, final Contentlet source,
             final boolean live, final boolean archived, final PushPublisherConfig.Operation operation,
             final String workingInode, final String liveInode) throws Exception {
+        writeStateBundle(bundleFolder, "0-content.content.xml", source, live, archived, operation,
+                workingInode, liveInode);
+    }
+
+    /**
+     * Same as above, writing the content file under the given name, so a bundle can hold several.
+     */
+    private static void writeStateBundle(final File bundleFolder, final String fileName,
+            final Contentlet source, final boolean live, final boolean archived,
+            final PushPublisherConfig.Operation operation, final String workingInode,
+            final String liveInode) throws Exception {
         final ContentletVersionInfo stored = APILocator.getVersionableAPI()
                 .getContentletVersionInfo(source.getIdentifier(), source.getLanguageId(),
                         source.getVariantId()).orElseThrow();
@@ -1284,7 +1499,7 @@ public class ContentHandlerTest {
         wrapper.setBinariesMetadata(new HashMap<>());
         wrapper.setOperation(operation);
         wrapper.setLanguage(APILocator.getLanguageAPI().getLanguage(source.getLanguageId()));
-        FileUtils.writeStringToFile(new File(bundleFolder, "working/1/0-content.content.xml"),
+        FileUtils.writeStringToFile(new File(bundleFolder, "working/1/" + fileName),
                 XStreamHandler.newXStreamInstance().toXML(wrapper), StandardCharsets.UTF_8);
     }
 
@@ -1783,10 +1998,9 @@ public class ContentHandlerTest {
             assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
 
             final Contentlet liveVersion = freshOf(item);
-            final Contentlet draft = ContentletDataGen.createNewVersion(liveVersion,
-                    VariantAPI.DEFAULT_VARIANT, null);
-            // the receiver never saw the draft: put its working version back
-            APILocator.getVersionableAPI().setWorking(liveVersion);
+            // a newer draft the sender has and the receiver has never stored: an inode of its own
+            final Contentlet draft = new Contentlet(liveVersion);
+            draft.setInode(UUIDGenerator.generateUuid());
 
             ingestWithTask(draft, true, senderStep, draft.getInode(), liveVersion.getInode());
 
@@ -1794,6 +2008,387 @@ public class ContentHandlerTest {
         } finally {
             ContentTypeDataGen.remove(contentType);
         }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the content type uses the System Workflow, whose default
+     * Publish action saves a new version of the item on the receiver, and the same live version is
+     * delivered a second time (the bundle still carries the sender's inodes).
+     * Expected Result: The second delivery fires nothing: the receiver gains no version and no
+     * workflow history entry (AC-006).
+     */
+    @Test
+    public void TEST_FLAG_ON_REDELIVERY_ON_THE_SYSTEM_WORKFLOW_FIRES_NOTHING_AGAIN() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String sentInode = item.getInode();
+
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+            final int versionsAfterFirst = versionsOf(item);
+            final int historyAfterFirst = historySizeOf(item);
+            assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH,
+                    sentInode, sentInode);
+
+            assertTrue("The item must stay live", isLive(item));
+            assertEquals("No new version must be saved", versionsAfterFirst, versionsOf(item));
+            assertEquals("No action must fire", historyAfterFirst, historySizeOf(item));
+            assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the content type uses the System Workflow, and a draft that
+     * the receiver stored earlier (while it held an older live version) is published on the sender
+     * without a new version, so the bundle carries the same inode as the earlier draft push.
+     * Expected Result: The default Publish action fires: the item is Published and live on the
+     * version just delivered. Having stored the inode before must not make it a redelivery.
+     */
+    @Test
+    public void TEST_FLAG_ON_A_STORED_DRAFT_PUBLISHED_WITHOUT_A_NEW_VERSION_FIRES_PUBLISH()
+            throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String liveInode = item.getInode();
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+
+            final Contentlet draft = new Contentlet(freshOf(item));
+            draft.setInode(UUIDGenerator.generateUuid());
+            ingestWithFlag(true, draft, false, false, PushPublisherConfig.Operation.PUBLISH,
+                    draft.getInode(), liveInode);
+            final int historyBefore = historySizeOf(item);
+
+            ingestWithFlag(true, draft, true, false, PushPublisherConfig.Operation.PUBLISH,
+                    draft.getInode(), draft.getInode());
+
+            assertEquals("Publish must have fired", historyBefore + 1, historySizeOf(item));
+            assertEquals(SystemWorkflowConstants.WORKFLOW_PUBLISHED_STEP_ID, stepIdOf(item));
+            assertEquals("The receiver must point at the delivered version", draft.getInode(),
+                    versionInfoOf(item).getLiveInode());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the content type uses the System Workflow, the receiver holds
+     * the item live after a first delivery, and the sender pushes a newer unpublished draft while
+     * its live version stays the same.
+     * Expected Result: Nothing is published: no action fires and the live version is untouched.
+     */
+    @Test
+    public void TEST_FLAG_ON_AN_UNPUBLISHED_DRAFT_OVER_A_LIVE_ITEM_FIRES_NOTHING() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String liveInode = item.getInode();
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+            final int historyBefore = historySizeOf(item);
+            final int versionsBefore = versionsOf(item);
+
+            final Contentlet liveVersion = freshOf(item);
+            final Contentlet draft = new Contentlet(liveVersion);
+            draft.setInode(UUIDGenerator.generateUuid());
+            // the sender bundles both versions: the draft and the live one it still has
+            ingestWithFlag(true, draft, false, false, PushPublisherConfig.Operation.PUBLISH,
+                    draft.getInode(), liveInode);
+            ingestWithFlag(true, liveVersion, true, false, PushPublisherConfig.Operation.PUBLISH,
+                    draft.getInode(), liveInode);
+
+            assertEquals("No action must fire", historyBefore, historySizeOf(item));
+            assertEquals("Only the draft is added", versionsBefore + 1, versionsOf(item));
+            assertEquals(liveInode, versionInfoOf(item).getLiveInode());
+            assertEquals(draft.getInode(), versionInfoOf(item).getWorkingInode());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the content type uses the System Workflow, the receiver holds
+     * the item live after a first delivery, and the sender pushes, live version file first, a newer unpublished draft while
+     * its live version stays the same.
+     * Expected Result: Nothing is published: no action fires and the live version is untouched.
+     */
+    @Test
+    public void TEST_FLAG_ON_AN_UNPUBLISHED_DRAFT_OVER_A_LIVE_ITEM_FIRES_NOTHING_WHEN_THE_LIVE_FILE_COMES_FIRST() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String liveInode = item.getInode();
+            ingestWithFlag(true, item, true, false, PushPublisherConfig.Operation.PUBLISH);
+            final int historyBefore = historySizeOf(item);
+            final int versionsBefore = versionsOf(item);
+
+            final Contentlet liveVersion = freshOf(item);
+            final Contentlet draft = new Contentlet(liveVersion);
+            draft.setInode(UUIDGenerator.generateUuid());
+            // the sender bundles both versions: the draft and the live one it still has
+            ingestPairWithFlag(liveVersion, true, draft, false, draft.getInode(), liveInode);
+
+            assertEquals("No action must fire", historyBefore, historySizeOf(item));
+            assertEquals("Only the draft is added", versionsBefore + 1, versionsOf(item));
+            assertEquals(liveInode, versionInfoOf(item).getLiveInode());
+            assertEquals(draft.getInode(), versionInfoOf(item).getWorkingInode());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the default Publish action sets the title, saves and publishes,
+     * and the sender bundles, live version file first, a newer draft over that live version.
+     * Expected Result: The item stays live on the version the workflow saved: the draft file that
+     * follows must not point the receiver back at the bundled live version.
+     */
+    @Test
+    public void TEST_FLAG_ON_KEEPS_THE_ACTIONLET_VERSION_WHEN_A_DRAFT_FILE_FOLLOWS_THE_LIVE_FILE() throws Exception {
+        final String generated = "generated-" + UUIDGenerator.shorty();
+        final WorkflowScheme scheme = setTitleSaveAndPublishScheme(generated);
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .workflowId(scheme.getId()).nextPersisted();
+        try {
+            APILocator.getWorkflowAPI().saveSchemeIdsForContentType(contentType, Set.of(scheme.getId()));
+            final WorkflowAction publish = publishActionOf(scheme);
+            APILocator.getWorkflowAPI().mapSystemActionToWorkflowActionForContentType(
+                    WorkflowAPI.SystemAction.PUBLISH, publish, contentType);
+            final Contentlet item = persistedDraft(contentType);
+            final Contentlet draft = new Contentlet(item);
+            draft.setInode(UUIDGenerator.generateUuid());
+
+            ingestPairWithFlag(item, true, draft, false, draft.getInode(), item.getInode());
+
+            assertTrue("The item must have a live version", InodeUtils.isSet(versionInfoOf(item).getLiveInode()));
+            final Contentlet liveVersion = APILocator.getContentletAPI().find(
+                    versionInfoOf(item).getLiveInode(), APILocator.systemUser(), false);
+            assertEquals("The live version must keep what the actionlet set", generated,
+                    liveVersion.getStringProperty("title"));
+            assertEquals("The sender's newer draft must stay the working version", draft.getInode(),
+                    versionInfoOf(item).getWorkingInode());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+            WorkflowDataGen.remove(scheme);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the default Publish action sets the title, saves and publishes,
+     * and the sender bundles, draft file first, then the live version it sits over.
+     * Expected Result: The default Publish action still fires, whatever the order of the two files:
+     * the live version carries what its actionlets set.
+     */
+    @Test
+    public void TEST_FLAG_ON_FIRES_THE_DEFAULT_PUBLISH_WHEN_THE_DRAFT_FILE_COMES_FIRST() throws Exception {
+        final String generated = "generated-" + UUIDGenerator.shorty();
+        final WorkflowScheme scheme = setTitleSaveAndPublishScheme(generated);
+        final ContentType contentType = new ContentTypeDataGen()
+                .field(new FieldDataGen().type(TextField.class).velocityVarName("title").next())
+                .workflowId(scheme.getId()).nextPersisted();
+        try {
+            APILocator.getWorkflowAPI().saveSchemeIdsForContentType(contentType, Set.of(scheme.getId()));
+            final WorkflowAction publish = publishActionOf(scheme);
+            APILocator.getWorkflowAPI().mapSystemActionToWorkflowActionForContentType(
+                    WorkflowAPI.SystemAction.PUBLISH, publish, contentType);
+            final Contentlet item = persistedDraft(contentType);
+            final Contentlet draft = new Contentlet(item);
+            draft.setInode(UUIDGenerator.generateUuid());
+
+            ingestPairWithFlag(draft, false, item, true, draft.getInode(), item.getInode());
+
+            assertTrue("The item must have a live version", InodeUtils.isSet(versionInfoOf(item).getLiveInode()));
+            final Contentlet liveVersion = APILocator.getContentletAPI().find(
+                    versionInfoOf(item).getLiveInode(), APILocator.systemUser(), false);
+            assertEquals("The live version must keep what the actionlet set", generated,
+                    liveVersion.getStringProperty("title"));
+            assertEquals("The sender's newer draft must stay the working version", draft.getInode(),
+                    versionInfoOf(item).getWorkingInode());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+            WorkflowDataGen.remove(scheme);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the content type uses the System Workflow, and the sender
+     * bundles a live version and a newer draft with other content, live file first.
+     * Expected Result: The receiver publishes the bundled live version: the live version holds the
+     * live content and the draft stays the working version.
+     */
+    @Test
+    public void TEST_FLAG_ON_PUBLISHES_THE_LIVE_VERSION_NOT_THE_DRAFT_WHEN_THE_LIVE_FILE_COMES_FIRST() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String liveTitle = item.getStringProperty("title");
+            final Contentlet draft = new Contentlet(item);
+            draft.setInode(UUIDGenerator.generateUuid());
+            draft.setStringProperty("title", "draft-" + UUIDGenerator.shorty());
+
+            ingestPairWithFlag(item, true, draft, false, draft.getInode(), item.getInode());
+
+            final Contentlet liveVersion = APILocator.getContentletAPI().find(
+                    versionInfoOf(item).getLiveInode(), APILocator.systemUser(), false);
+            assertEquals("The live version must hold the live content, not the draft's", liveTitle,
+                    liveVersion.getStringProperty("title"));
+            assertEquals("The draft must stay the working version", draft.getInode(),
+                    versionInfoOf(item).getWorkingInode());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the content type uses the System Workflow, and the sender
+     * bundles a live version and a newer draft with other content, draft file first.
+     * Expected Result: The receiver publishes the bundled live version: the live version holds the
+     * live content and the draft stays the working version.
+     */
+    @Test
+    public void TEST_FLAG_ON_PUBLISHES_THE_LIVE_VERSION_NOT_THE_DRAFT_WHEN_THE_DRAFT_FILE_COMES_FIRST() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            final String liveTitle = item.getStringProperty("title");
+            final Contentlet draft = new Contentlet(item);
+            draft.setInode(UUIDGenerator.generateUuid());
+            draft.setStringProperty("title", "draft-" + UUIDGenerator.shorty());
+
+            ingestPairWithFlag(draft, false, item, true, draft.getInode(), item.getInode());
+
+            final Contentlet liveVersion = APILocator.getContentletAPI().find(
+                    versionInfoOf(item).getLiveInode(), APILocator.systemUser(), false);
+            assertEquals("The live version must hold the live content, not the draft's", liveTitle,
+                    liveVersion.getStringProperty("title"));
+            assertEquals("The draft must stay the working version", draft.getInode(),
+                    versionInfoOf(item).getWorkingInode());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    private static WorkflowAction publishActionOf(final WorkflowScheme scheme) throws Exception {
+        return APILocator.getWorkflowAPI().findActions(scheme, APILocator.systemUser()).stream()
+                .filter(a -> "Publish".equals(a.getName())).findFirst().orElseThrow();
+    }
+
+    /**
+     * Creates a scheme whose Publish action sets the title to {@code generated}, saves the content
+     * and publishes it, as an actionlet that generates content does.
+     */
+    private static WorkflowScheme setTitleSaveAndPublishScheme(final String generated) throws Exception {
+        final WorkflowScheme scheme = new WorkflowDataGen().name("recv-" + UUIDGenerator.shorty()).nextPersisted();
+        final WorkflowStep draft = new WorkflowStepDataGen(scheme.getId()).name("Draft").order(0).nextPersisted();
+        final WorkflowStep live = new WorkflowStepDataGen(scheme.getId()).name("Live").order(1).nextPersisted();
+        final WorkflowAction publish = new WorkflowActionDataGen(scheme.getId(), draft.getId())
+                .name("Publish").nextStep(live.getId())
+                .showOn(EnumSet.allOf(WorkflowState.class)).nextPersisted();
+        final WorkflowActionClass setValue = new WorkflowActionClassDataGen(publish.getId())
+                .actionClass(com.dotmarketing.portlets.workflows.actionlet.SetValueActionlet.class)
+                .order(0).nextPersisted();
+        final WorkflowActionClassParameter field = new WorkflowActionClassParameter();
+        field.setActionClassId(setValue.getId());
+        field.setKey("field");
+        field.setValue("title");
+        final WorkflowActionClassParameter value = new WorkflowActionClassParameter();
+        value.setActionClassId(setValue.getId());
+        value.setKey("value");
+        value.setValue(generated);
+        APILocator.getWorkflowAPI().saveWorkflowActionClassParameters(List.of(field, value),
+                APILocator.systemUser());
+        new WorkflowActionClassDataGen(publish.getId())
+                .actionClass(com.dotmarketing.portlets.workflows.actionlet.SaveContentActionlet.class)
+                .order(1).nextPersisted();
+        new WorkflowActionClassDataGen(publish.getId()).actionClass(PublishContentActionlet.class)
+                .order(2).nextPersisted();
+        return scheme;
+    }
+
+    /**
+     * Ingests one bundle with two content files, in the order given, as a sender that has a newer
+     * draft over a live version sends them. Both carry the same version info.
+     */
+    private static void ingestPairWithFlag(final Contentlet first, final boolean firstLive,
+            final Contentlet second, final boolean secondLive, final String workingInode,
+            final String liveInode) throws Exception {
+        final File bundleFolder = newBundleFolder();
+        final boolean previous = Config.getBooleanProperty(RECEIVER_WORKFLOW_FLAG, false);
+        try {
+            writeStateBundle(bundleFolder, "0-content.content.xml", first, firstLive, false,
+                    PushPublisherConfig.Operation.PUBLISH, workingInode, liveInode);
+            writeStateBundle(bundleFolder, "1-content.content.xml", second, secondLive, false,
+                    PushPublisherConfig.Operation.PUBLISH, workingInode, liveInode);
+            new File(bundleFolder, "assets").mkdirs();
+            Config.setProperty(RECEIVER_WORKFLOW_FLAG, true);
+            handlerFor(bundleFolder).handle(bundleFolder);
+        } finally {
+            Config.setProperty(RECEIVER_WORKFLOW_FLAG, previous);
+            FileUtils.deleteQuietly(bundleFolder);
+        }
+    }
+
+    /**
+     * The receiver's version info of the item (default variant).
+     */
+    private static ContentletVersionInfo versionInfoOf(final Contentlet item) throws Exception {
+        return APILocator.getVersionableAPI().getContentletVersionInfo(item.getIdentifier(),
+                item.getLanguageId(), item.getVariantId()).orElseThrow();
+    }
+
+    /**
+     * Method to test: {@link ContentHandler#handle(File)}
+     * Given scenario: The flag is on, the receiver holds an archived item that is not live, and the
+     * sender pushes it again no longer archived (still not live).
+     * Expected Result: Only the Unarchive action fires. The Unpublish action must not run: there is
+     * nothing live to unpublish.
+     */
+    @Test
+    public void TEST_FLAG_ON_UNARCHIVE_DOES_NOT_ALSO_RUN_THE_UNPUBLISH_ACTION() throws Exception {
+        final ContentType contentType = titleContentType();
+        try {
+            final Contentlet item = persistedDraft(contentType);
+            // a receiver item that has been through workflow, so the Archive action is offered
+            fire(item, SystemWorkflowConstants.WORKFLOW_PUBLISH_ACTION_ID);
+            fire(freshOf(item), SystemWorkflowConstants.WORKFLOW_UNPUBLISH_ACTION_ID);
+            fire(freshOf(item), SystemWorkflowConstants.WORKFLOW_ARCHIVE_ACTION_ID);
+            assertTrue("Precondition: archived", isArchived(item));
+
+            ingestWithFlag(true, freshOf(item), false, false, PushPublisherConfig.Operation.PUBLISH);
+
+            assertFalse("The item must no longer be archived", isArchived(item));
+            final WorkflowTask task = APILocator.getWorkflowAPI().findTaskByContentlet(freshOf(item));
+            final List<String> actions = APILocator.getWorkflowAPI().findWorkflowHistory(task).stream()
+                    .map(WorkflowHistory::getActionId).collect(Collectors.toList());
+            assertTrue("Unarchive must have run. Ran: " + actions,
+                    actions.contains(SystemWorkflowConstants.WORKFLOW_UNARCHIVE_ACTION_ID));
+            assertEquals("Unpublish must have run only before the push, by the setup",
+                    1L, actions.stream().filter(
+                            SystemWorkflowConstants.WORKFLOW_UNPUBLISH_ACTION_ID::equals).count());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * How many versions of the item the receiver holds.
+     */
+    private static int versionsOf(final Contentlet item) throws Exception {
+        return APILocator.getContentletAPI().findAllVersions(
+                APILocator.getIdentifierAPI().find(item.getIdentifier()), APILocator.systemUser(),
+                false).size();
     }
 
     /**

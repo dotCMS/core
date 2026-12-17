@@ -1,5 +1,5 @@
 <div class="field">
-    <label [for]="inputId()" data-testid="configuration-color-label">
+    <label [id]="$labelId()" [for]="inputId()" data-testid="configuration-color-label">
         {{ labelKey() | dm }}
     </label>
     <div class="flex items-center gap-2">
@@ -9,7 +9,7 @@
             [ngModel]="$pickerValue()"
             [disabled]="disabled()"
             (onChange)="onPickerChange($event)"
-            [attr.aria-label]="labelKey() | dm"
+            [pt]="$swatchPt()"
             data-testid="configuration-color-picker" />
         <input
             pInputText
