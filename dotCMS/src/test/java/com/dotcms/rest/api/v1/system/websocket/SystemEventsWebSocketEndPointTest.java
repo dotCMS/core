@@ -86,7 +86,7 @@ class SystemEventsWebSocketEndPointTest {
         endPoint.sendSystemEvent(completion);
         endPoint.sendSystemEvent(notification);
 
-        waitForWrites();
+        waitForDeliveries(2);
         assertEquals(List.of(completion, notification), delivered,
                 "Every event sent to the socket must be written, in order");
     }
@@ -108,7 +108,7 @@ class SystemEventsWebSocketEndPointTest {
         first.join(TimeUnit.SECONDS.toMillis(10));
         second.join(TimeUnit.SECONDS.toMillis(10));
 
-        waitForWrites();
+        waitForDeliveries(2);
         assertEquals(2, delivered.size(),
                 "Both events must be written, but the socket received " + delivered);
     }
@@ -133,7 +133,7 @@ class SystemEventsWebSocketEndPointTest {
 
         assertFalse(sender.isAlive(), "Sending must return while the socket is still writing");
         gate.countDown();
-        waitForWrites();
+        waitForDeliveries(2);
         assertEquals(List.of(first, second), delivered,
                 "What a slow socket was sent must still be written, in order");
     }
@@ -276,8 +276,8 @@ class SystemEventsWebSocketEndPointTest {
         endPoint.open(failing);
 
         endPoint.sendSystemEvent(event(SystemEventType.NOTIFICATION));
-        assertTrue(endPoint.hasSender("closes"), "Sending creates the session's sender");
-        assertTrue(endPoint.hasSender("fails"), "Sending creates the session's sender");
+        assertTrue(endPoint.hasSender("closes"), "Opening the session creates its sender");
+        assertTrue(endPoint.hasSender("fails"), "Opening the session creates its sender");
 
         endPoint.closedConnection(closing);
         endPoint.error(failing, new IOException("Broken pipe"));
@@ -370,6 +370,20 @@ class SystemEventsWebSocketEndPointTest {
     /** An event of the given type, visible to everyone. */
     private SystemEvent event(final SystemEventType type) {
         return new SystemEvent(type, new Payload(type.name()));
+    }
+
+    /**
+     * Waits until the socket has received at least the given number of messages, or ten seconds
+     * have passed, so the assertion that follows does not depend on how fast the writer thread runs.
+     *
+     * @param expected the number of messages the test expects to be written
+     * @throws InterruptedException if the wait is interrupted
+     */
+    private void waitForDeliveries(final int expected) throws InterruptedException {
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (delivered.size() < expected && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
     }
 
     /** Lets any write still in progress finish before the deliveries are read. */
