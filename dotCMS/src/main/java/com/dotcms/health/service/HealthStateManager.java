@@ -33,6 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 
@@ -57,6 +58,12 @@ public class HealthStateManager {
     private static final Object INSTANCE_LOCK = new Object();
     
     private final ConcurrentHashMap<String, HealthCheckResult> healthResults = new ConcurrentHashMap<>();
+
+    /** Hands out run start numbers; a run that starts later gets a higher number, for every check. */
+    private final AtomicLong runStartSequence = new AtomicLong();
+
+    /** The start number of the run whose result {@link #healthResults} holds, per check. */
+    private final ConcurrentHashMap<String, Long> recordedRunStart = new ConcurrentHashMap<>();
     
     // Caffeine-based health response cache - handles all timing, refresh, and concurrency automatically
     private final Cache<String, HealthResponse> healthCache;
@@ -657,10 +664,14 @@ public class HealthStateManager {
     }
     
     /**
-     * Runs a single health check synchronously (blocking version)
+     * Runs a single health check synchronously (blocking version). Its result is recorded only if no run of the
+     * check that started later has recorded one (see {@link #recordIfNewest}).
+     *
+     * @param healthCheck the check to run
      */
     private void runSingleHealthCheckBlocking(HealthCheck healthCheck) {
         String checkName = healthCheck.getName();
+        final long runStart = runStartSequence.incrementAndGet();
         
         try {
             // Try event-driven result first for faster failure detection
@@ -672,8 +683,7 @@ public class HealthStateManager {
                     Logger.debug(this, () -> "Using event-driven result for " + checkName + ": " + eventDrivenResult.status());
                     
                     // Apply tolerance and safety mode handling 
-                    HealthCheckResult processedResult = processHealthCheckResult(eventDrivenResult, healthCheck);
-                    healthResults.put(checkName, processedResult);
+                    recordIfNewest(checkName, runStart, () -> processHealthCheckResult(eventDrivenResult, healthCheck));
                     return; // Use event-driven result, skip traditional polling
                 }
             }
@@ -710,14 +720,13 @@ public class HealthStateManager {
             }
             
             // Apply tolerance and safety mode handling
-            HealthCheckResult processedResult = processHealthCheckResult(result, healthCheck);
-            healthResults.put(checkName, processedResult);
+            final HealthCheckResult checked = result;
+            recordIfNewest(checkName, runStart, () -> processHealthCheckResult(checked, healthCheck));
             
         } catch (Exception e) {
             Logger.error(this, "Unexpected error in blocking health check for " + checkName, e);
             HealthCheckResult errorResult = createErrorResult(checkName, e);
-            HealthCheckResult processedResult = processHealthCheckResult(errorResult, healthCheck);
-            healthResults.put(checkName, processedResult);
+            recordIfNewest(checkName, runStart, () -> processHealthCheckResult(errorResult, healthCheck));
         }
     }
     
@@ -749,13 +758,13 @@ public class HealthStateManager {
         if (blocking) {
             // Execute the health check synchronously to get fresh result
             CompletableFuture<Void> refreshFuture = CompletableFuture.runAsync(() -> {
+                final long runStart = runStartSequence.incrementAndGet();
                 Logger.debug(this, () -> String.format("Executing health check: %s", healthCheckName));
                 HealthCheckResult result = healthCheck.get().check();
                 Logger.debug(this, () -> String.format("Health check %s completed with status: %s", healthCheckName, result.status()));
                 
                 // Process and store the result
-                HealthCheckResult processedResult = processHealthCheckResult(result, healthCheck.get());
-                updateHealthCheckResult(healthCheckName, processedResult);
+                recordIfNewest(healthCheckName, runStart, () -> processHealthCheckResult(result, healthCheck.get()));
                 
                 // Invalidate all affected cache entries - Caffeine will recompute on next access
                 invalidateAffectedCaches(healthCheckName);
@@ -788,13 +797,13 @@ public class HealthStateManager {
         } else {
             // Execute asynchronously - just run the check and invalidate
             CompletableFuture<Void> refreshFuture = CompletableFuture.runAsync(() -> {
+                final long runStart = runStartSequence.incrementAndGet();
                 Logger.debug(this, () -> String.format("Executing health check asynchronously: %s", healthCheckName));
                 HealthCheckResult result = healthCheck.get().check();
                 Logger.debug(this, () -> String.format("Async health check %s completed with status: %s", healthCheckName, result.status()));
                 
                 // Process and store the result
-                HealthCheckResult processedResult = processHealthCheckResult(result, healthCheck.get());
-                updateHealthCheckResult(healthCheckName, processedResult);
+                recordIfNewest(healthCheckName, runStart, () -> processHealthCheckResult(result, healthCheck.get()));
                 
                 // Invalidate caches - they'll be recomputed on next access
                 invalidateAffectedCaches(healthCheckName);
@@ -999,6 +1008,7 @@ public class HealthStateManager {
         livenessChecks.remove(removed);
         readinessChecks.remove(removed);
         healthResults.remove(name);
+        recordedRunStart.remove(name);
         healthCache.invalidateAll();
         return true;
     }
@@ -1070,6 +1080,7 @@ public class HealthStateManager {
 
         // Clear all cached data
         healthResults.clear();
+        recordedRunStart.clear();
         healthCache.invalidateAll();
         
         Logger.info(this, "HealthStateManager shutdown completed");
@@ -1152,18 +1163,19 @@ public class HealthStateManager {
      * Runs one health check in the background and records its result, for the schedule, the probes, the event
      * callbacks and the refresh paths. The framework timeout counts from when the check is queued, so a pool whose
      * threads are all held shows in the probes after one check timeout. A re-run uses
-     * {@link #runSingleHealthCheckAsync(HealthCheck)} instead.
+     * {@link #runSingleHealthCheckAsync(HealthCheck)} instead. Its result is recorded only if no run of the check
+     * that started later has recorded one (see {@link #recordIfNewest}).
      *
      * @param healthCheck the check to run
      */
     private void runSingleHealthCheck(HealthCheck healthCheck) {
         String checkName = healthCheck.getName();
+        final long runStart = runStartSequence.incrementAndGet();
         
         // Skip expensive health checks during shutdown to avoid accessing services that are shutting down
         if (shouldSkipHealthCheckDuringShutdown(healthCheck)) {
             Logger.debug(this, () -> "Skipping health check during shutdown: " + checkName);
-            HealthCheckResult shutdownResult = createShutdownSkippedResult(checkName);
-            updateHealthCheckResult(checkName, shutdownResult);
+            recordIfNewest(checkName, runStart, () -> createShutdownSkippedResult(checkName));
             return;
         }
         
@@ -1176,8 +1188,7 @@ public class HealthStateManager {
                 Logger.debug(this, () -> "Using event-driven result for " + checkName + ": " + eventDrivenResult.status());
                 
                 // Apply tolerance and safety mode handling 
-                HealthCheckResult processedResult = processHealthCheckResult(eventDrivenResult, healthCheck);
-                healthResults.put(checkName, processedResult);
+                recordIfNewest(checkName, runStart, () -> processHealthCheckResult(eventDrivenResult, healthCheck));
                 healthCache.invalidateAll();
                 checkForOperationalTransition();
                 return; // Use event-driven result, skip traditional polling
@@ -1232,8 +1243,7 @@ public class HealthStateManager {
                         .lastChecked(Instant.now())
                         .build();
                     
-                    HealthCheckResult processedResult = processHealthCheckResult(timeoutResult, healthCheck);
-                    healthResults.put(checkName, processedResult);
+                    recordIfNewest(checkName, runStart, () -> processHealthCheckResult(timeoutResult, healthCheck));
                 } else {
                     // Health check succeeded - reset timeout warning flag for this check
                     timeoutWarningLogged.remove(checkName);
@@ -1241,8 +1251,7 @@ public class HealthStateManager {
                     Logger.debug(this, () -> "Health check completed: " + checkName + " - status: " + result.status() + " - duration: " + result.durationMs() + "ms");
                     
                     // Apply tolerance and safety mode handling
-                    HealthCheckResult processedResult = processHealthCheckResult(result, healthCheck);
-                    healthResults.put(checkName, processedResult);
+                    recordIfNewest(checkName, runStart, () -> processHealthCheckResult(result, healthCheck));
                 }
                 
                 healthCache.invalidateAll();
@@ -1258,7 +1267,9 @@ public class HealthStateManager {
      * threads says nothing about the dependency the check measures, so it must not change what the probes report.
      * The returned future completes once the result, or the framework timeout result, has been recorded; it is
      * already complete when the check is skipped during shutdown or answered from an event-driven result. An
-     * event-driven result is recorded only when the check has no recorded result yet.
+     * event-driven result is recorded only when the check has no recorded result yet. A run's result is recorded
+     * only if no run of the check that started later has recorded one (see {@link #recordIfNewest}); a run
+     * that is superseded still completes normally, and the check keeps the newer result.
      *
      * @param healthCheck the check to run
      * @return a future that completes when the check's result is recorded, and completes exceptionally when the
@@ -1266,12 +1277,14 @@ public class HealthStateManager {
      */
     private CompletableFuture<Void> runSingleHealthCheckAsync(HealthCheck healthCheck) {
         String checkName = healthCheck.getName();
+        // The run's start number: taken here for the paths that answer at once, and again when the check starts
+        // running on a re-run thread, because what the check observes is from then, not from when it was queued
+        final AtomicLong runStart = new AtomicLong(runStartSequence.incrementAndGet());
         
         // Skip expensive health checks during shutdown to avoid accessing services that are shutting down
         if (shouldSkipHealthCheckDuringShutdown(healthCheck)) {
             Logger.debug(this, () -> "Skipping health check during shutdown: " + checkName);
-            HealthCheckResult shutdownResult = createShutdownSkippedResult(checkName);
-            updateHealthCheckResult(checkName, shutdownResult);
+            recordIfNewest(checkName, runStart.get(), () -> createShutdownSkippedResult(checkName));
             return CompletableFuture.completedFuture(null);
         }
         
@@ -1291,8 +1304,7 @@ public class HealthStateManager {
                 Logger.debug(this, () -> "Using event-driven result for " + checkName + ": " + eventDrivenResult.status());
                 
                 // Apply tolerance and safety mode handling 
-                HealthCheckResult processedResult = processHealthCheckResult(eventDrivenResult, healthCheck);
-                healthResults.put(checkName, processedResult);
+                recordIfNewest(checkName, runStart.get(), () -> processHealthCheckResult(eventDrivenResult, healthCheck));
                 healthCache.invalidateAll();
                 checkForOperationalTransition();
                 return CompletableFuture.completedFuture(null); // Use event-driven result, skip traditional polling
@@ -1316,6 +1328,7 @@ public class HealthStateManager {
             if (!started.complete(null)) {
                 return; // already recorded as not having had a thread in time
             }
+            runStart.set(runStartSequence.incrementAndGet());
             future.orTimeout(timeoutMs, TimeUnit.MILLISECONDS);
             try {
                 // Health check can block and be slow - this runs in background thread
@@ -1376,8 +1389,7 @@ public class HealthStateManager {
                         .lastChecked(Instant.now())
                         .build();
                     
-                    HealthCheckResult processedResult = processHealthCheckResult(timeoutResult, healthCheck);
-                    healthResults.put(checkName, processedResult);
+                    recordIfNewest(checkName, runStart.get(), () -> processHealthCheckResult(timeoutResult, healthCheck));
                 } else {
                     // Health check succeeded - reset timeout warning flag for this check
                     timeoutWarningLogged.remove(checkName);
@@ -1385,8 +1397,7 @@ public class HealthStateManager {
                     Logger.debug(this, () -> "Health check completed: " + checkName + " - status: " + result.status() + " - duration: " + result.durationMs() + "ms");
                     
                     // Apply tolerance and safety mode handling
-                    HealthCheckResult processedResult = processHealthCheckResult(result, healthCheck);
-                    healthResults.put(checkName, processedResult);
+                    recordIfNewest(checkName, runStart.get(), () -> processHealthCheckResult(result, healthCheck));
                 }
                 
                 healthCache.invalidateAll();
@@ -1504,8 +1515,29 @@ public class HealthStateManager {
         return healthCheck instanceof HealthCheckBase baseCheck ? baseCheck.applyMonitorMode(result) : result;
     }
 
-    private void updateHealthCheckResult(String checkName, HealthCheckResult result) {
-        healthResults.put(checkName, result);
+    /**
+     * Records a check run's result unless a run of the same check that started later has already recorded one, so
+     * a run that was slow can never replace the result of a newer run. The comparison and the write are one atomic
+     * step per check, so two runs finishing together cannot both pass it. The result is built inside that step,
+     * which means a result that is dropped never reaches the tolerance manager and so does not advance the
+     * check's failure window. A dropped result is not an error: the check's newer result stands.
+     *
+     * @param checkName the name of the check the run belongs to
+     * @param runStart the run's start number from {@link #runStartSequence}
+     * @param result builds the result to store, with tolerance and safety mode applied; called only when the
+     *               result is going to be recorded
+     */
+    private void recordIfNewest(final String checkName, final long runStart,
+            final Supplier<HealthCheckResult> result) {
+        recordedRunStart.compute(checkName, (name, recorded) -> {
+            if (recorded != null && recorded > runStart) {
+                Logger.debug(this, () -> "Dropping the result of an older run of " + name
+                        + " because a run that started later has already recorded one");
+                return recorded;
+            }
+            healthResults.put(name, result.get());
+            return runStart;
+        });
     }
     
     /**
