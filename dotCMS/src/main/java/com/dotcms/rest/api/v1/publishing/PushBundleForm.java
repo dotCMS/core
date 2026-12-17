@@ -60,9 +60,9 @@ public class PushBundleForm extends Validated {
     private List<String> environments;
 
     @Schema(
-            description = "Push publishing filter key (required for publish/publishexpire). " +
-                    "Left empty for expire, which uses the default filter.",
-            example = "ForcePush.yml"
+            description = "Push publishing filter key",
+            example = "ForcePush.yml",
+            requiredMode = Schema.RequiredMode.REQUIRED
     )
     private String filterKey;
 
@@ -95,13 +95,6 @@ public class PushBundleForm extends Validated {
         this.filterKey = filterKey;
     }
 
-    /**
-     * Rejects a push the server cannot run: a missing or unknown operation, a missing date the
-     * operation needs, a date not in ISO 8601 with an offset, no environment, or no filter for an
-     * operation that publishes. Remove (expire) may leave the filter empty.
-     *
-     * @throws BadRequestException when the form is not valid
-     */
     @Override
     public void checkValid() {
         super.checkValid();
@@ -142,11 +135,9 @@ public class PushBundleForm extends Validated {
             throw new BadRequestException("At least one environment ID is required");
         }
 
-        // A filter decides what a push collects, so publish and publishexpire need one. Remove
-        // (expire) collects nothing: the push dialog leaves the filter empty for it, and the
-        // default filter is used, as on the legacy push path.
-        if (!"expire".equals(normalizedOperation) && !UtilMethods.isSet(filterKey)) {
-            throw new BadRequestException("filterKey is required for " + normalizedOperation + " operation");
+        // Validate filterKey
+        if (!UtilMethods.isSet(filterKey)) {
+            throw new BadRequestException("filterKey is required");
         }
     }
 

@@ -14,13 +14,20 @@ import { DotPushPublishData, PushBundleForm, PushBundleOperation } from '@dotcms
  * Date conversion uses the user-selected `timezoneId` so the BE receives the
  * intended wall-clock time + offset (mirrors `PublishingJobsHelper#parseISO8601Date`
  * server-side).
+ *
+ * The form empties the filter on a Remove. The server requires one for every operation and uses
+ * the default filter for a key it does not know, so `defaultFilterKey` fills that gap.
+ *
+ * @param value            the push-publish form value
+ * @param defaultFilterKey the filter to send when the form has none
+ * @returns the request body
  */
-export function toPushBundleForm(value: DotPushPublishData): PushBundleForm {
+export function toPushBundleForm(value: DotPushPublishData, defaultFilterKey = ''): PushBundleForm {
     const operation = value.pushActionSelected as PushBundleOperation;
     const form: PushBundleForm = {
         operation,
         environments: value.environment,
-        filterKey: value.filterKey ?? ''
+        filterKey: value.filterKey || defaultFilterKey
     };
 
     if (

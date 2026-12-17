@@ -1,5 +1,5 @@
 import { patchState, signalState } from '@ngrx/signals';
-import { EMPTY } from 'rxjs';
+import { EMPTY, Observable, of } from 'rxjs';
 
 import { Component, DestroyRef, Injector, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -13,7 +13,7 @@ import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 import { TooltipModule } from 'primeng/tooltip';
 
-import { catchError, finalize, take } from 'rxjs/operators';
+import { catchError, finalize, map, switchMap, take } from 'rxjs/operators';
 
 /* eslint-disable @nx/enforce-module-boundaries */
 // `DotPushPublishFormComponent` lives in apps/dotcms-ui (not yet promoted to
@@ -26,7 +26,8 @@ import {
     DotContentEditor,
     DotHttpErrorManagerService,
     DotMessageService,
-    DotPublishingQueueService
+    DotPublishingQueueService,
+    DotPushPublishFiltersService
 } from '@dotcms/data-access';
 import {
     BundleAssetView,
@@ -119,6 +120,7 @@ const EXPIRE_BEFORE_PUBLISH_WARNING = 'publishing-queue.setup-bundle.warning.exp
 })
 export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
     readonly #publishingService = inject(DotPublishingQueueService);
+    readonly #filtersService = inject(DotPushPublishFiltersService);
     readonly #httpErrorManager = inject(DotHttpErrorManagerService);
     readonly #confirmationService = inject(ConfirmationService);
     readonly #dotMessageService = inject(DotMessageService);
@@ -409,9 +411,14 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
         }
 
         this.$isSending.set(true);
-        this.#publishingService
-            .pushBundle(this.bundleId, toPushBundleForm(value))
+        this.#defaultFilterKey(value.filterKey)
             .pipe(
+                switchMap((defaultFilterKey) =>
+                    this.#publishingService.pushBundle(
+                        this.bundleId,
+                        toPushBundleForm(value, defaultFilterKey)
+                    )
+                ),
                 take(1),
                 catchError((error) => {
                     this.#httpErrorManager.handle(error);
@@ -420,6 +427,24 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
                 finalize(() => this.$isSending.set(false))
             )
             .subscribe(() => this.#dialogRef?.close());
+    }
+
+    /**
+     * The default filter's key, asked for only when the form has no filter, as on a Remove. The
+     * server requires a filter for every operation, and the default is what it uses for an
+     * unknown one, so sending it changes nothing about the push.
+     *
+     * @param chosen the filter the form has, if any
+     * @returns the default filter's key, or an empty string when the form has one or none is default
+     */
+    #defaultFilterKey(chosen: string | undefined): Observable<string> {
+        if (chosen) {
+            return of('');
+        }
+
+        return this.#filtersService
+            .get()
+            .pipe(map((filters) => filters.find((filter) => filter.defaultFilter)?.key ?? ''));
     }
 
     /** Loads the items again after a failed load. */

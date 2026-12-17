@@ -94,7 +94,20 @@ describe('toPushBundleForm', () => {
         expect(form.expireDate).toBe('2026-01-20T18:00:00+00:00');
     });
 
-    it('sends no filter key when none was chosen', () => {
+    it('sends no filter key when none was chosen and no default is given', () => {
         expect(toPushBundleForm(formValue({ filterKey: undefined })).filterKey).toBe('');
+    });
+
+    // The form empties the filter on a Remove; every server version accepts the default filter.
+    it('sends the default filter key when the form has none', () => {
+        expect(toPushBundleForm(formValue({ filterKey: '' }), 'default.yml').filterKey).toBe(
+            'default.yml'
+        );
+    });
+
+    it('keeps the chosen filter key over the default', () => {
+        expect(
+            toPushBundleForm(formValue({ filterKey: 'ForcePush.yml' }), 'default.yml').filterKey
+        ).toBe('ForcePush.yml');
     });
 });

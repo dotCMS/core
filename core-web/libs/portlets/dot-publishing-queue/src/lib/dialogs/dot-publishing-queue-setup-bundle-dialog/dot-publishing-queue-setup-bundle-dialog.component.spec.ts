@@ -776,6 +776,26 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
             expect(dialogRef.close).toHaveBeenCalled();
         });
 
+        // The form empties the filter on a Remove. Sending the default filter, which the server
+        // uses for an empty one anyway, keeps the push valid for every server version.
+        it('sends a Remove with the default filter, which the form leaves empty', () => {
+            spectator.component.onOpenConfigureStep();
+            spectator.component.onConfigureFormValue({
+                ...validForm,
+                pushActionSelected: 'expire',
+                filterKey: ''
+            } as never);
+            spectator.component.onConfigureFormValid(true);
+
+            spectator.component.onSend();
+
+            expect(service.pushBundle).toHaveBeenCalledWith(
+                'bundle-1',
+                expect.objectContaining({ operation: 'expire', filterKey: 'ContentDeps.yml' })
+            );
+            expect(dialogRef.close).toHaveBeenCalled();
+        });
+
         it('keeps the dialog open and reports the error when the push fails', () => {
             const error = new Error('boom');
             (service.pushBundle as Mock).mockReturnValueOnce(throwError(() => error));
