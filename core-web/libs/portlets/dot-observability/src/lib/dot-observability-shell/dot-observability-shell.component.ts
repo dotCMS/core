@@ -93,7 +93,13 @@ export class DotObservabilityShellComponent {
         // (the notice's Turn off button, a section's action) is remembered here and refocused.
         inject(ConfirmationService)
             .requireConfirmation$.pipe(takeUntilDestroyed())
-            .subscribe(() => {
+            .subscribe((confirmation) => {
+                // close() emits null, and a second confirm() comes from inside the open dialog:
+                // neither names the control that opened it.
+                if (!confirmation || this.#confirmOpener) {
+                    return;
+                }
+
                 const active = this.#document.activeElement;
                 this.#confirmOpener = active instanceof HTMLElement ? active : null;
             });
