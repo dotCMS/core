@@ -25,10 +25,13 @@ final class SessionMessageSender {
     private final Session session;
     // prune: unbounded per-session queue, never drops (ordering and no-loss are required). Ceiling:
     // a client that stops reading holds its queue until the next ping times out and Tomcat closes
-    // the session, about 60 s (dotcms.websocket.millis.pingpong) plus 20 s (blocking send timeout)
-    // plus 20 s for each stuck session pinged before it; about 1 KB per job event, 0 when idle.
-    // With dotcms.websocket.usepingpong off and no idle timeout, nothing closes it until TCP
-    // gives up (15 minutes or more). Revisit if sessions are seen held that long, or if pings
+    // the session, about 60 s (dotcms.websocket.millis.pingpong) plus 20 s (Tomcat's blocking send
+    // timeout) plus 20 s for each stuck session pinged before it. Setting
+    // dotcms.websocket.millis.ping.timeout above 0 also sets the async send timeout, which bounds a
+    // stuck write. Events are usually shared between sessions, so a queued message costs a session
+    // mostly its queue node; frames measured locally were about 0.5 KB, and an idle page gets none.
+    // With dotcms.websocket.usepingpong off and no idle timeout, nothing closes such a session until
+    // TCP gives up (15 minutes or more). Revisit if sessions are seen held that long, or if pings
     // are turned off in production.
     private final Queue<Object> pending = new ConcurrentLinkedQueue<>();
     private final AtomicBoolean writing = new AtomicBoolean(false);

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -19,7 +20,9 @@ import com.dotmarketing.util.Config;
 import com.liferay.portal.model.User;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -136,30 +139,65 @@ class SystemEventsWebSocketEndPointTest {
     }
 
     /**
-     * A session that closes while its event is being checked keeps no sender: the close removes
-     * the sender, and a send that was already past its open check must not put it back, because
-     * nothing would ever remove it again.
+     * A session that closes while an event to it is being checked keeps no sender. Tomcat runs the
+     * close handler while the session still reports itself open, and only marks it closed after,
+     * so a send that was already past its open check must not bring the sender back: nothing
+     * would ever remove it again.
      */
     @Test
     void aSessionThatClosesDuringTheSendKeepsNoSender() {
         final AtomicBoolean open = new AtomicBoolean(true);
-        final Session raw = socket("closing");
-        when(raw.isOpen()).thenAnswer(invocation -> open.get());
-        final SessionWrapper session = new SessionWrapper(raw, mock(User.class), "user-session");
+        final Session session = socket("closing");
+        when(session.isOpen()).thenAnswer(invocation -> open.get());
 
         final PayloadVerifierFactory verifiers = mock(PayloadVerifierFactory.class);
         final SystemEventsWebSocketEndPoint endPoint = endPointWith(session, verifiers);
-        // The session closes while the end-point checks whether it may see the event.
+        // The close handler runs while the end-point checks whether the session may see the
+        // event, and the session still reports itself open, as Tomcat's does while closing.
         when(verifiers.getVerifier(any(Payload.class))).thenAnswer(invocation -> {
-            open.set(false);
             endPoint.closedConnection(session);
             return null;
         });
 
         endPoint.sendSystemEvent(event(SystemEventType.NOTIFICATION));
+        open.set(false);
 
         assertFalse(endPoint.hasSender("closing"),
                 "A sender recreated for a closed session is never removed");
+    }
+
+    /** An event for a session that was never registered through open() is dropped, not queued. */
+    @Test
+    void dropsAnEventForASessionNotYetRegistered() throws Exception {
+        final Session session = socket("unregistered");
+        final SystemEventsWebSocketEndPoint endPoint = new SystemEventsWebSocketEndPoint(
+                new ConcurrentLinkedQueue<>(List.of(session)), processors(),
+                mock(PayloadVerifierFactory.class));
+
+        endPoint.sendSystemEvent(event(SystemEventType.NOTIFICATION));
+
+        waitForWrites();
+        assertFalse(endPoint.hasSender("unregistered"), "Sending must not create a sender");
+        verify(session.getAsyncRemote(), never()).sendObject(any(), any(SendHandler.class));
+        assertEquals(List.of(), delivered, "Nothing may be written to an unregistered session");
+    }
+
+    /**
+     * An event for a session whose close handler has run is dropped, not queued, although the
+     * session still reports itself open while Tomcat finishes closing it.
+     */
+    @Test
+    void dropsAnEventForASessionThatHasClosed() throws Exception {
+        final Session session = socket("closed");
+        final SystemEventsWebSocketEndPoint endPoint = endPointWith(session);
+        endPoint.closedConnection(session);
+
+        endPoint.sendSystemEvent(event(SystemEventType.NOTIFICATION));
+
+        waitForWrites();
+        assertFalse(endPoint.hasSender("closed"), "Sending must not bring the sender back");
+        verify(session.getAsyncRemote(), never()).sendObject(any(), any(SendHandler.class));
+        assertEquals(List.of(), delivered, "Nothing may be written to a closed session");
     }
 
     /**
@@ -232,10 +270,10 @@ class SystemEventsWebSocketEndPointTest {
     void forgetsTheSenderOfASessionThatClosesOrFails() throws Exception {
         final Session closing = socket("closes");
         final Session failing = socket("fails");
-        final ConcurrentLinkedQueue<Session> sessions = new ConcurrentLinkedQueue<>(
-                List.of(closing, failing));
         final SystemEventsWebSocketEndPoint endPoint = new SystemEventsWebSocketEndPoint(
-                sessions, processors(), mock(PayloadVerifierFactory.class));
+                new ConcurrentLinkedQueue<>(), processors(), mock(PayloadVerifierFactory.class));
+        endPoint.open(closing);
+        endPoint.open(failing);
 
         endPoint.sendSystemEvent(event(SystemEventType.NOTIFICATION));
         assertTrue(endPoint.hasSender("closes"), "Sending creates the session's sender");
@@ -254,12 +292,16 @@ class SystemEventsWebSocketEndPointTest {
         return endPointWith(session, mock(PayloadVerifierFactory.class));
     }
 
-    /** An end-point with one registered session, no event processors and these verifiers. */
+    /**
+     * An end-point with no event processors and these verifiers, with the session opened on it
+     * as Tomcat opens one: through {@link SystemEventsWebSocketEndPoint#open(Session)}.
+     */
     private SystemEventsWebSocketEndPoint endPointWith(final Session session,
             final PayloadVerifierFactory verifiers) {
-        final ConcurrentLinkedQueue<Session> sessions = new ConcurrentLinkedQueue<>();
-        sessions.add(session);
-        return new SystemEventsWebSocketEndPoint(sessions, processors(), verifiers);
+        final SystemEventsWebSocketEndPoint endPoint = new SystemEventsWebSocketEndPoint(
+                new ConcurrentLinkedQueue<>(), processors(), verifiers);
+        endPoint.open(session);
+        return endPoint;
     }
 
     /** Event processors that leave every event as it is. */
@@ -297,6 +339,9 @@ class SystemEventsWebSocketEndPointTest {
         when(session.getId()).thenReturn(id);
         when(session.isOpen()).thenReturn(true);
         when(session.getAsyncRemote()).thenReturn(remote);
+        when(session.getUserProperties()).thenReturn(new HashMap<>(Map.of(
+                SystemEventsWebSocketEndPoint.USER, mock(User.class),
+                SystemEventsWebSocketEndPoint.USER_SESSION_ID, "user-session-" + id)));
         return session;
     }
 

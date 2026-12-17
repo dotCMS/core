@@ -51,7 +51,10 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 
 
 	private final Queue<Session> queue;
-	/** One sender per open session, keyed by session id, so writes to a session never overlap. */
+	/**
+	 * One sender per open session, keyed by session id, so writes to a session never overlap.
+	 * Created when the session opens and removed by {@link #forget(Session)}, never anywhere else.
+	 */
 	private final ConcurrentMap<String, SessionMessageSender> senders = new ConcurrentHashMap<>();
 	private final SystemEventProcessorFactory systemEventProcessorFactory;
     private final PayloadVerifierFactory payloadVerifierFactory;
@@ -183,6 +186,12 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 
 
 
+	/**
+	 * Registers a session opened by a logged-in user, with the sender its events are written
+	 * through, or closes it as forbidden when it carries no user.
+	 *
+	 * @param session the session that opened
+	 */
 	@OnOpen
 	public void open(final Session session) {
 
@@ -203,7 +212,11 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 
 				userSessionId = (String)session.getUserProperties().get(USER_SESSION_ID);
 				user 		  = (User) session.getUserProperties().get(USER);
-				this.queue.add(new SessionWrapper(session, user, userSessionId));
+				final SessionWrapper registered = new SessionWrapper(session, user, userSessionId);
+				// The sender is made here and only here, so once forget() removes it nothing
+				// can bring it back for a session that is closing.
+				this.senders.put(session.getId(), new SessionMessageSender(registered));
+				this.queue.add(registered);
 				isLoggedIn = true;
 				Logger.debug(this, "New session open: " + session +
 										", with user: " + user.getEmailAddress());
@@ -291,7 +304,9 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 	 * <p>
 	 * Each session's messages go through its {@link SessionMessageSender}, which writes them one
 	 * at a time and in order without making this loop wait, so an event sent while another is
-	 * still being written to the same session is not lost.
+	 * still being written to the same session is not lost. An event for a session without a
+	 * sender (not registered through {@link #open(Session)}, or already closed) is dropped with
+	 * a DEBUG line and never queued.
 	 * 
 	 * @param event
 	 *            - A new System Event that has been generated.
@@ -311,14 +326,15 @@ public class SystemEventsWebSocketEndPoint implements Serializable {
 
 					if (this.apply (event, session)) {
 
-						final SessionMessageSender sender = this.senders.computeIfAbsent(
-								session.getId(), id -> new SessionMessageSender(session));
-						sender.send(this.processEvent(session, event));
-						// Tomcat marks a session closed before calling closedConnection, so a
-						// session that closed after the check above has either been forgotten
-						// already, which the insert may have undone, or is closed now.
-						if (!session.isOpen()) {
-							this.senders.remove(session.getId(), sender);
+						final Object message = this.processEvent(session, event);
+						final SessionMessageSender sender = this.senders.get(session.getId());
+						if (null != sender) {
+							sender.send(message);
+						} else {
+							// Not registered yet, or closing: dropped, never queued.
+							Logger.debug(this, () -> "The event: " + event
+									+ " was dropped for session " + session.getId()
+									+ ", which is not registered or has closed");
 						}
 					} else {
 
