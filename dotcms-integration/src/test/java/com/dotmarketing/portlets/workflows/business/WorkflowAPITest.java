@@ -72,6 +72,8 @@ import com.dotmarketing.portlets.workflows.actionlet.UnpublishContentActionlet;
 import com.dotmarketing.portlets.workflows.actionlet.WorkFlowActionlet;
 import com.dotmarketing.portlets.workflows.business.WorkflowAPI.SystemAction;
 import com.dotmarketing.portlets.workflows.model.SystemActionWorkflowActionMapping;
+import com.dotmarketing.db.DbConnectionFactory;
+import com.dotmarketing.db.HibernateUtil;
 import com.dotmarketing.portlets.workflows.model.WorkflowAction;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClass;
 import com.dotmarketing.portlets.workflows.model.WorkflowActionClassParameter;
@@ -114,6 +116,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static com.dotmarketing.portlets.workflows.business.BaseWorkflowIntegrationTest.createContentTypeAndAssignPermissions;
 import static com.dotmarketing.portlets.workflows.model.WorkflowState.ARCHIVED;
@@ -3934,6 +3937,76 @@ public class WorkflowAPITest extends IntegrationTestBase {
                 }
         );
         contentletAPI.checkin(out, user, false);
+    }
+
+    /**
+     * Method to test: {@link WorkflowAPI#validateActionStepAndWorkflow(Contentlet, User)}
+     * Given scenario: inside one transaction the content's task moves from the New step to the Archived
+     * step, and meanwhile another thread reads the task, which caches the committed New step.
+     * Expected result: the Unarchive action, offered only by the Archived step, is accepted, because the step
+     * this transaction sees wins over the stale cached one. An action that neither step offers is still
+     * rejected.
+     */
+    @Test
+    public void validateActionStepAndWorkflow_staleCachedStep_usesStepOfCurrentTransaction()
+            throws Exception {
+
+        final WorkflowScheme scheme = TestWorkflowUtils.getSystemWorkflow();
+        final ContentType contentType = new ContentTypeDataGen().workflowId(scheme.getId()).nextPersisted();
+        try {
+            final Contentlet contentlet = new ContentletDataGen(contentType.id()).nextPersisted();
+            final WorkflowStep newStep = workflowAPI.findStep(SystemWorkflowConstants.WORKFLOW_NEW_STEP_ID);
+            final WorkflowStep archivedStep = workflowAPI.findStep(SystemWorkflowConstants.WORKFLOW_ARCHIVE_STEP_ID);
+            final String unarchiveActionId = SystemWorkflowConstants.WORKFLOW_UNARCHIVE_ACTION_ID;
+            assertNull("Unarchive must not be offered by the New step",
+                    workflowAPI.findAction(unarchiveActionId, newStep.getId(), user));
+
+            final Set<String> offeredByEitherStep = new HashSet<>();
+            workflowAPI.findActions(newStep, user).forEach(action -> offeredByEitherStep.add(action.getId()));
+            workflowAPI.findActions(archivedStep, user).forEach(action -> offeredByEitherStep.add(action.getId()));
+            final String actionInNeitherStepId = workflowAPI.findActions(scheme, user).stream()
+                    .map(WorkflowAction::getId).filter(id -> !offeredByEitherStep.contains(id))
+                    .findFirst().orElseThrow(() -> new AssertionError("The scheme has no action outside both steps"));
+
+            workflowAPI.saveWorkflowTask(workflowAPI.createWorkflowTask(contentlet, user, newStep, "stale step", ""));
+
+            HibernateUtil.startTransaction();
+            try {
+                workflowAPI.saveWorkflowTask(workflowAPI.createWorkflowTask(contentlet, user, archivedStep, "stale step", ""));
+
+                // Another thread, on its own connection, reads the committed task and caches it.
+                final AtomicReference<Object> otherThreadResult = new AtomicReference<>();
+                final Thread otherThread = new Thread(() -> {
+                    try {
+                        otherThreadResult.set(workflowAPI.findTaskByContentlet(contentlet).getStatus());
+                    } catch (final Exception e) {
+                        otherThreadResult.set(e);
+                    } finally {
+                        DbConnectionFactory.closeSilently();
+                    }
+                });
+                otherThread.start();
+                otherThread.join();
+                assertEquals("The other thread must see and cache the committed step",
+                        newStep.getId(), otherThreadResult.get());
+
+                contentlet.setActionId(unarchiveActionId);
+                workflowAPI.validateActionStepAndWorkflow(contentlet, user);
+
+                contentlet.setActionId(actionInNeitherStepId);
+                try {
+                    workflowAPI.validateActionStepAndWorkflow(contentlet, user);
+                    fail("An action offered by neither step must be rejected: " + actionInNeitherStepId);
+                } catch (final IllegalArgumentException expected) {
+                    // the action is not available in the step the content is in
+                }
+            } finally {
+                HibernateUtil.rollbackTransaction();
+                contentlet.setActionId(null);
+            }
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
     }
 
     /**
