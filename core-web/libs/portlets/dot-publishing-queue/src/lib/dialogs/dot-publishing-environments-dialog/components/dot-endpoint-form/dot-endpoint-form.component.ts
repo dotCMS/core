@@ -1,5 +1,5 @@
 import { patchState, signalState } from '@ngrx/signals';
-import { Subscription } from 'rxjs';
+import { Subscription, TimeoutError } from 'rxjs';
 
 import {
     Component,
@@ -20,7 +20,7 @@ import { SelectModule } from 'primeng/select';
 import { TextareaModule } from 'primeng/textarea';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 
-import { take } from 'rxjs/operators';
+import { take, timeout } from 'rxjs/operators';
 
 import { DotMessageService, DotPublishingEnvironmentsService } from '@dotcms/data-access';
 import { DotEndpointProtocol, DotEndpointValues } from '@dotcms/dotcms-models';
@@ -56,6 +56,12 @@ const ALL_PROTOCOLS: DotEndpointProtocol[] = Object.values(DotEndpointProtocol);
 
 /** Address the legacy form gives static endpoints, which have no receiver. */
 const STATIC_ADDRESS = 'static.dotcms.com';
+
+/**
+ * How long Get Token waits for the receiving server. The server asks it with no timeout of its
+ * own, so without this a receiver that never answers leaves the request spinning forever.
+ */
+const GET_TOKEN_TIMEOUT_MS = 30_000;
 
 /**
  * Adds or edits an endpoint of an environment. dotCMS receivers take an address, a port and an
@@ -288,7 +294,8 @@ export class DotEndpointFormComponent implements OnInit {
      * Requests a token from the receiving server for the address and port in the form. On success
      * it fills the token field. The password stays while the request runs, so a failure does not
      * mean typing it again, and is cleared once the request finishes, whatever the outcome
-     * (FR-021). The template locks the fields the request already read until then.
+     * (FR-021). The template locks the fields the request already read until then. A receiver
+     * that does not answer within {@link GET_TOKEN_TIMEOUT_MS} is given up on, with a message.
      */
     requestToken(): void {
         const { protocol, address, port, login, password, expirationDays } = this.$state();
@@ -308,7 +315,7 @@ export class DotEndpointFormComponent implements OnInit {
         this.#tokenRequest?.unsubscribe();
         this.#tokenRequest = this.#service
             .requestRemoteToken(request)
-            .pipe(take(1))
+            .pipe(take(1), timeout(GET_TOKEN_TIMEOUT_MS))
             .subscribe({
                 next: (token) =>
                     patchState(this.$state, {
@@ -321,7 +328,10 @@ export class DotEndpointFormComponent implements OnInit {
                     patchState(this.$state, {
                         requestingToken: false,
                         password: '',
-                        getTokenError: serverMessage(error)
+                        getTokenError:
+                            error instanceof TimeoutError
+                                ? this.#messages.get('publishing-environments.get-token.no-answer')
+                                : serverMessage(error)
                     })
             });
     }

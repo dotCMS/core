@@ -4,7 +4,7 @@ import {
     mockProvider,
     Spectator
 } from '@openng/spectator/vitest';
-import { of, Subject, throwError } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
@@ -19,6 +19,8 @@ import { MockDotMessageService } from '@dotcms/utils-testing';
 import { DotEndpointFormComponent } from './dot-endpoint-form.component';
 
 const MESSAGES = {
+    'publishing-environments.get-token.no-answer':
+        "The receiving server didn't respond. Check the address, port and protocol.",
     'publishing-environments.type.http': 'Dynamic dotCMS HTTP',
     'publishing-environments.type.https': 'Dynamic dotCMS HTTPS',
     'publishing-environments.type.awss3': 'Static AWS S3',
@@ -481,6 +483,33 @@ describe('DotEndpointFormComponent', () => {
             spectator.component.closeInnerLayer();
 
             expect(answer.observed).toBe(false);
+        });
+
+        it('gives up on a receiver that does not answer, says so and unlocks the form', () => {
+            vi.useFakeTimers();
+            try {
+                requestRemoteToken.mockReturnValue(NEVER);
+                create({});
+                openGetToken();
+                type('pe-get-token-login', 'admin@dotcms.com');
+                type('pe-get-token-password', 'admin');
+                click('pe-get-token-request');
+
+                vi.advanceTimersByTime(29_999);
+                spectator.detectChanges();
+                expect(input('pe-get-token-login').disabled).toBe(true);
+
+                vi.advanceTimersByTime(1);
+                spectator.detectChanges();
+
+                expect(spectator.query(byTestId('pe-get-token-error'))).toContainText(
+                    "The receiving server didn't respond. Check the address, port and protocol."
+                );
+                expect(input('pe-get-token-password').value).toBe('');
+                expect(input('pe-get-token-login').disabled).toBe(false);
+            } finally {
+                vi.useRealTimers();
+            }
         });
 
         it('is available while editing a saved endpoint', () => {
