@@ -258,7 +258,7 @@ public class ContentAnalyticsUtil {
             return APILocator.getHostAPI().resolveExistingSite(hostname, APILocator.systemUser(), fallback)
                     .orElseThrow(() -> new AnalyticsValidator.AnalyticsValidationException(
                             String.format("Site with name/alias '%s' was not found", hostname), INVALID_SITE_AUTH));
-        } catch (final DotDataException | DotSecurityException | DotRuntimeException e) {
+        } catch (final DotDataException | DotSecurityException e) {
             Logger.error(ContentAnalyticsUtil.class, "Failed to resolve the analytics site", e);
             throw new AnalyticsValidator.AnalyticsValidationException(
                     "Failed to resolve the analytics site", INVALID_SITE_AUTH);
@@ -471,7 +471,7 @@ public class ContentAnalyticsUtil {
             if (origin != null && (!uri.getRawPath().isEmpty() || uri.getRawQuery() != null)) {
                 return Optional.empty();
             }
-            return Optional.of(uri.getHost().toLowerCase(Locale.ROOT));
+            return Optional.of(uri.getHost());
         } catch (final URISyntaxException e) {
             return Optional.empty();
         }

@@ -61,19 +61,16 @@ public class SiteAuthValidator implements AnalyticsValidator {
             final Optional<AppSecrets> secretsOpt = APILocator.getAppsAPI().getSecrets(
                     ContentAnalyticsUtil.CONTENT_ANALYTICS_APP_KEY, respectSystemHostConfig,
                     currentSite, APILocator.systemUser());
-            final Secret tag = secretsOpt.map(AppSecrets::getSecrets)
-                    .map(secrets -> secrets.get(ContentAnalyticsUtil.SITE_AUTH_KEY)).orElse(null);
-            if (tag != null && UtilMethods.isSet(tag.getString()) && tag.getString().equals(siteAuth)) {
+            final String tag = secretsOpt.map(AppSecrets::getSecrets)
+                    .map(secrets -> secrets.get(ContentAnalyticsUtil.SITE_AUTH_KEY))
+                    .map(Secret::getString).orElse(null);
+            if (UtilMethods.isSet(tag) && tag.equals(siteAuth)) {
                 return;
             }
-            // An unreadable secrets store may be wrapped several times. Reject it as invalid
-            // credentials, but let unrelated runtime failures propagate.
         } catch (final DotDataException | DotSecurityException | DotRuntimeException e) {
-
+            // Reject unreadable credentials, but propagate unrelated runtime failures.
             if (e instanceof DotRuntimeException
                     && !ExceptionUtil.causedBy(e, SecretsStoreUnreadableException.class)) {
-                // A database blip, a cache failure, a programming error -- stays loud rather than
-                // being reported as an invalid site auth.
                 throw (DotRuntimeException) e;
             }
             final String errorMsg = String.format("Site Auth for Site '%s' could not be verified: %s",
