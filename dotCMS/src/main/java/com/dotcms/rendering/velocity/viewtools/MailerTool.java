@@ -14,7 +14,8 @@ import org.apache.velocity.tools.view.tools.ViewTool;
  * Sending email and handing out a {@link Mailer} are only available to code whose author may use
  * the restricted view tools, as decided by
  * {@link RestrictedViewToolAccess#renderingAuthorHasAccess(HttpServletRequest)}: code last saved
- * by a CMS Administrator or a user with the Scripting Developer role. For any other author
+ * by a user holding the Scripting Developer role (being a CMS Administrator does not stand in
+ * for it, as for the other restricted tools). For any other author
  * {@link #sendEmail} returns an error text without building a message, and {@link #getMailer()}
  * returns {@code null}.
  * 
