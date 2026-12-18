@@ -55,6 +55,7 @@ export class ContentDrivePage {
     readonly scopeBarToggle: Locator;
     readonly toasts: Locator;
     readonly contentTypeOffer: Locator;
+    readonly contentTypeChip: Locator;
 
     constructor(private page: Page) {
         trackRunTrail(page);
@@ -91,6 +92,8 @@ export class ContentDrivePage {
         this.toasts = page.locator('.p-toast-message');
         // The row offering the content type last opened in the Content Types editor (#38092).
         this.contentTypeOffer = page.getByTestId('content-type-offer');
+        // The content type filter chip in the toolbar, whose label names the selected types.
+        this.contentTypeChip = page.getByTestId('content-type-filter-chip');
     }
 
     /**

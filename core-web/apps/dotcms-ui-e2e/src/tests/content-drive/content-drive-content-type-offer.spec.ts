@@ -15,9 +15,13 @@ const createType = (request: APIRequestContext, prefix: string, testSuffix: stri
     return createFakeContentType(request, { name, variable: name });
 };
 
-/** The type the author opens in the editor, and another one the Drive already filters to. */
+/**
+ * The type the author opens in the editor, and another one the Drive already filters to. The
+ * opened type's name sorts after the content type chip's first page, so the chip has never fetched
+ * it when the author asks for it.
+ */
 const createTypes = async (request: APIRequestContext, testSuffix: string) => ({
-    opened: await createType(request, 'CdOffer', testSuffix),
+    opened: await createType(request, 'ZzCdOffer', testSuffix),
     filtered: await createType(request, 'CdOfferOther', testSuffix)
 });
 
@@ -118,21 +122,20 @@ test.describe('Content Drive content type offer', () => {
                     .poll(() => drive.addressFilters(), { timeout: 20000 })
                     .toEqual(expect.arrayContaining(filters.split(';')));
 
-                // Scenario 2: the type alone, the base type cleared, the rest kept, the row gone.
+                // Scenario 2: the Drive resets to the type alone (FR-029): no base type, no search,
+                // no other type, and the row gone. The chip names the type before anything else
+                // is clicked.
                 await drive.contentTypeOffer
                     .getByRole('button', { name: 'Show its content' })
                     .click();
 
+                await expect(drive.contentTypeChip).toContainText(opened.name, { timeout: 20000 });
                 await expect
                     .poll(() => drive.addressFilters(), { timeout: 20000 })
-                    .toEqual(
-                        expect.arrayContaining([
-                            `contentType:${opened.variable}`,
-                            `title:${searchTerm}`
-                        ])
-                    );
+                    .toContain(`contentType:${opened.variable}`);
                 const address = drive.addressFilters();
                 expect(address.filter((entry) => entry.startsWith('baseType:'))).toEqual([]);
+                expect(address.join(';')).not.toContain(searchTerm);
                 expect(address.join(';')).not.toContain(filtered.variable);
                 await expect(drive.contentTypeOffer).toHaveCount(0);
             } finally {

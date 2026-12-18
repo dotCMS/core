@@ -23,7 +23,7 @@ import {
     DotPagination,
     StructureTypeView
 } from '@dotcms/dotcms-models';
-import { MockDotMessageService } from '@dotcms/utils-testing';
+import { createFakeContentType, MockDotMessageService } from '@dotcms/utils-testing';
 
 import {
     DotContentTypeFilterComponent,
@@ -251,6 +251,8 @@ describe('DotContentTypeFilterComponent', () => {
     afterEach(() => {
         vi.clearAllTimers();
         vi.clearAllMocks();
+        // Puts back the spies a test made (such as on `console.error`), even when it failed.
+        vi.restoreAllMocks();
     });
 
     describe('Initialization', () => {
@@ -398,6 +400,115 @@ describe('DotContentTypeFilterComponent', () => {
 
             expect(selections).toEqual([]);
             expect(missingReports).toEqual([]);
+        });
+    });
+
+    // A host may select a type this filter never fetched: Content Drive's content type offer,
+    // its reset, or Back and Forward. The chip must name it as soon as it can, with no further
+    // user event (#38092, FR-029).
+    /** A type past the first page, which the server returns only when asked to ensure it. */
+    const YOUTUBE = createFakeContentType({
+        name: 'YouTube',
+        variable: 'youtube',
+        baseType: 'CONTENT',
+        system: false
+    });
+    const PAGINATION = { currentPage: 1, perPage: 10, totalEntries: 8, totalPages: 1 };
+    const serveYouTubeWhenEnsured = () =>
+        contentTypeService.getContentTypesWithPagination.mockImplementation(
+            ({ ensure }: { ensure?: string }) =>
+                of({
+                    contentTypes: ensure?.split(',').includes('youtube')
+                        ? [...CONTENT_TYPES, YOUTUBE]
+                        : CONTENT_TYPES,
+                    pagination: PAGINATION
+                })
+        );
+    const chipText = () =>
+        (spectator.fixture.nativeElement.textContent as string).replace(/\s+/g, ' ').trim();
+
+    describe('A host selection outside the loaded types', () => {
+        beforeEach(() => {
+            serveYouTubeWhenEnsured();
+            spectator.detectChanges();
+        });
+
+        it('should name a type it never fetched once the host selects it', () => {
+            spectator.setInput('selectedContentTypes', ['youtube']);
+            spectator.detectChanges();
+
+            expect(chipText()).toContain('YouTube');
+        });
+
+        it('should ask the server only for the types it has not fetched', () => {
+            spectator.setInput('selectedContentTypes', ['blog', 'youtube']);
+            spectator.detectChanges();
+
+            expect(contentTypeService.getContentTypesWithPagination).toHaveBeenLastCalledWith(
+                expect.objectContaining({ ensure: 'youtube' })
+            );
+        });
+
+        it('should report a selected type that does not exist, asking for it only once', () => {
+            spectator.setInput('selectedContentTypes', ['deletedType']);
+            spectator.detectChanges();
+            spectator.setInput('selectedContentTypes', ['deletedType', 'blog']);
+            spectator.detectChanges();
+
+            expect(missingReports).toEqual([['deletedType']]);
+            expect(
+                contentTypeService.getContentTypesWithPagination.mock.calls.filter(([params]) =>
+                    params.ensure?.includes('deletedType')
+                )
+            ).toHaveLength(1);
+        });
+
+        it('should ask again on the next selection after a failed request, and log the failure', () => {
+            const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            contentTypeService.getContentTypesWithPagination.mockReturnValueOnce(
+                throwError(() => new Error('network'))
+            );
+
+            spectator.setInput('selectedContentTypes', ['youtube']);
+            spectator.detectChanges();
+
+            expect(chipText()).not.toContain('YouTube');
+            expect(missingReports).toEqual([]);
+            expect(error).toHaveBeenCalledWith(
+                '[DotContentTypeFilterComponent] Error loading content types:',
+                expect.any(Error)
+            );
+
+            spectator.setInput('selectedContentTypes', ['youtube', 'blog']);
+            spectator.detectChanges();
+
+            expect(chipText()).toContain('YouTube');
+        });
+
+        it('should ask nothing more when the host selects a type it already has', () => {
+            const calls = contentTypeService.getContentTypesWithPagination.mock.calls.length;
+
+            spectator.setInput('selectedContentTypes', ['banner']);
+            spectator.detectChanges();
+
+            expect(contentTypeService.getContentTypesWithPagination.mock.calls.length).toBe(calls);
+            expect(chipText()).toContain('Banner');
+        });
+    });
+
+    describe('A failed first load', () => {
+        it("should ask again for the host's types, and name them on the next change", () => {
+            serveYouTubeWhenEnsured();
+            contentTypeService.getContentTypesWithPagination.mockReturnValueOnce(
+                throwError(() => new Error('network'))
+            );
+            spectator.setInput('selectedContentTypes', ['youtube']);
+            spectator.detectChanges();
+
+            spectator.setInput('selectedContentTypes', ['youtube', 'blog']);
+            spectator.detectChanges();
+
+            expect(chipText()).toContain('YouTube');
         });
     });
 
