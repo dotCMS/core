@@ -87,7 +87,12 @@ export const DotUsersCreateStore = signalStore(
                     switchMap((userId) =>
                         forkJoin({
                             user: usersService.getUser(userId),
-                            userRoles: rolesService.getForUser(userId),
+                            // Direct grants only: the save replaces the
+                            // user's direct grants with the list it is sent,
+                            // so a role held only through a parent must not
+                            // be in it, and a role also assigned on its own
+                            // must stay distinguishable from one that isn't.
+                            userRoles: rolesService.getForUser(userId, false),
                             gettingStarted: usersService
                                 .getGettingStartedState(userId)
                                 .pipe(catchError(() => of(false)))

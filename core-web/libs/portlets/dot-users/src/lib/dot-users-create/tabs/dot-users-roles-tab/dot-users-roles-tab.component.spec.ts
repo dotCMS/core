@@ -2,6 +2,9 @@ import { createComponentFactory, mockProvider, Spectator } from '@openng/spectat
 import { of, throwError } from 'rxjs';
 import { Mock, vi } from 'vitest';
 
+import { TreeNode } from 'primeng/api';
+import { Tree } from 'primeng/tree';
+
 import { DotHttpErrorManagerService, DotRolesService } from '@dotcms/data-access';
 import { DotRole } from '@dotcms/dotcms-models';
 
@@ -34,6 +37,14 @@ function fakeRole(overrides: Partial<DotRole> = {}): DotRole {
  *   Root C (id=7)                — mixed, one leaf editUsers=false
  *     ├── Leaf C1 (id=8, editUsers=false)  ← must not surface a checkbox
  *     └── Leaf C2 (id=9, editUsers=true)
+ *   Root D (id=10, editUsers=false)  — parent the backend won't link users to
+ *     └── Leaf D1 (id=11, editUsers=true)
+ *   Root E (id=12, editUsers=true)   — grantable parent, only child is not
+ *     └── Leaf E1 (id=13, editUsers=false)
+ *
+ * Parents are roles in their own right: a user holding a child does not
+ * inherit the parent (inheritance only flows parent → child), so a parent
+ * with `editUsers` on has to be grantable itself.
  *
  * Shaped the way `getRoots(true)` actually returns it: roots nested with
  * their first level only. Sub A1's own children are one level too deep, so
@@ -61,6 +72,21 @@ const ROLE_ROOTS: DotRole[] = [
             fakeRole({ id: '8', name: 'Leaf C1', roleKey: 'C1', editUsers: false }),
             fakeRole({ id: '9', name: 'Leaf C2', roleKey: 'C2' })
         ]
+    }),
+    fakeRole({
+        id: '10',
+        name: 'Root D',
+        roleKey: 'ROOT_D',
+        editUsers: false,
+        childCount: 1,
+        roleChildren: [fakeRole({ id: '11', name: 'Leaf D1', roleKey: 'D1' })]
+    }),
+    fakeRole({
+        id: '12',
+        name: 'Root E',
+        roleKey: 'ROOT_E',
+        childCount: 1,
+        roleChildren: [fakeRole({ id: '13', name: 'Leaf E1', roleKey: 'E1', editUsers: false })]
     })
 ];
 
@@ -84,6 +110,10 @@ interface AvailableNode {
 
 function flatten(nodes: AvailableNode[]): AvailableNode[] {
     return nodes.flatMap((node) => [node, ...flatten(node.children)]);
+}
+
+function flattenTreeNodes(nodes: TreeNode[]): TreeNode[] {
+    return nodes.flatMap((node) => [node, ...flattenTreeNodes(node.children ?? [])]);
 }
 
 describe('DotUsersRolesTabComponent', () => {
@@ -137,69 +167,124 @@ describe('DotUsersRolesTabComponent', () => {
         return flatten(tree).find((n) => n.role.id === id)?.role;
     }
 
-    describe('grantableLeavesByRole (via canSelectRole)', () => {
-        it('roots with at least one grantable leaf surface a checkbox', () => {
-            const rootA = findAvailable('1');
-            const rootB = findAvailable('6');
-            expect(spectator.component['canSelectRole'](rootA!)).toBe(true);
-            expect(spectator.component['canSelectRole'](rootB!)).toBe(true);
+    function availableNode(id: string): TreeNode {
+        const node = flattenTreeNodes(spectator.component['$availableTreeNodes']()).find(
+            (candidate) => candidate.key === id
+        );
+        if (!node) {
+            throw new Error(`role ${id} is not in the Available panel`);
+        }
+
+        return node;
+    }
+
+    /**
+     * Clicks a row's checkbox the way PrimeNG does with propagation off:
+     * the emitted selection is the bound one plus or minus that row.
+     */
+    function toggle(id: string): void {
+        const bound = spectator.component['$availableSelection']();
+        const isSelected = bound.some((node) => node.key === id);
+        spectator.component['onTreeSelectionChange'](
+            isSelected ? bound.filter((node) => node.key !== id) : [...bound, availableNode(id)]
+        );
+    }
+
+    function boundSelectionKeys(): string[] {
+        return spectator.component['$availableSelection']()
+            .map((node) => node.key ?? '')
+            .sort();
+    }
+
+    describe('checkboxes (canSelectRole)', () => {
+        it('grantable roles get a checkbox, parents included', () => {
+            for (const id of ['1', '2', '6', '7', '11', '12']) {
+                expect(spectator.component['canSelectRole'](findAvailable(id)!)).toBe(true);
+            }
         });
 
-        it('editUsers=false leaves do NOT surface a checkbox', () => {
-            const c1 = findAvailable('8');
-            expect(spectator.component['canSelectRole'](c1!)).toBe(false);
+        it('editUsers=false roles get none, whether leaf or parent', () => {
+            for (const id of ['8', '10', '13']) {
+                expect(spectator.component['canSelectRole'](findAvailable(id)!)).toBe(false);
+            }
         });
 
-        it('parents still surface a checkbox when some descendants are non-grantable — as long as at least one is', () => {
-            const rootC = findAvailable('7');
-            expect(spectator.component['canSelectRole'](rootC!)).toBe(true);
+        it('$availableTreeNodes marks the rows without a checkbox selectable=false', () => {
+            expect(availableNode('7').selectable).toBe(true);
+            expect(availableNode('8').selectable).toBe(false);
+            expect(availableNode('9').selectable).toBe(true);
         });
     });
 
-    describe('isPartiallyChecked on multi-level parents', () => {
-        it('is false when nothing is selected', () => {
-            const rootA = findAvailable('1');
-            expect(spectator.component['isPartiallyChecked'](rootA!)).toBe(false);
+    describe('ticking in Available', () => {
+        it('ticking a parent selects only the parent and shows its branch checked and disabled', () => {
+            toggle('1');
+
+            expect(spectator.component['$selectedAvailable']()).toEqual(['1']);
+            expect(boundSelectionKeys()).toEqual(['1', '2', '3', '4', '5']);
+            for (const id of ['2', '3', '4', '5']) {
+                expect(availableNode(id).selectable).toBe(false);
+            }
         });
 
-        it('is true when one of Sub A1’s two leaves is selected', () => {
-            spectator.component['$selectedAvailable'].set(['3']);
-            const subA1 = findAvailable('2');
-            expect(spectator.component['isPartiallyChecked'](subA1!)).toBe(true);
-            expect(spectator.component['isFullyChecked'](subA1!)).toBe(false);
+        it('ticking every child never selects the parent', () => {
+            toggle('3');
+            toggle('4');
+
+            expect(spectator.component['$selectedAvailable']()).toEqual(['3', '4']);
+            expect(boundSelectionKeys()).toEqual(['3', '4']);
         });
 
-        it('flips fully-checked true when both A1 leaves are selected', () => {
-            spectator.component['$selectedAvailable'].set(['3', '4']);
-            const subA1 = findAvailable('2');
-            expect(spectator.component['isPartiallyChecked'](subA1!)).toBe(false);
-            expect(spectator.component['isFullyChecked'](subA1!)).toBe(true);
+        it('unticking a ticked parent clears its whole branch', () => {
+            toggle('1');
+            toggle('1');
+
+            expect(spectator.component['$selectedAvailable']()).toEqual([]);
+            expect(boundSelectionKeys()).toEqual([]);
         });
 
-        it('is partial on Root A when only Sub A1 leaves are picked (A2 still missing)', () => {
-            spectator.component['$selectedAvailable'].set(['3', '4']);
-            const rootA = findAvailable('1');
-            expect(spectator.component['isPartiallyChecked'](rootA!)).toBe(true);
-            expect(spectator.component['isFullyChecked'](rootA!)).toBe(false);
+        it('ticking a parent replaces a child ticked before it', () => {
+            toggle('3');
+            toggle('2');
+
+            expect(spectator.component['$selectedAvailable']()).toEqual(['2']);
         });
 
-        it('flips to fully-checked when every grantable leaf under Root A is selected', () => {
-            spectator.component['$selectedAvailable'].set(['3', '4', '5']);
-            const rootA = findAvailable('1');
-            expect(spectator.component['isPartiallyChecked'](rootA!)).toBe(false);
-            expect(spectator.component['isFullyChecked'](rootA!)).toBe(true);
+        it('turns propagation off in both directions on the Available tree', () => {
+            const tree = spectator.query(Tree);
+
+            expect(tree?.propagateSelectionUp).toBe(false);
+            expect(tree?.propagateSelectionDown).toBe(false);
+        });
+
+        it('keeps a ticked role whose root the Available filter hides', () => {
+            toggle('6'); // Root B
+            spectator.component['onAvailableFilter']('Root C');
+            toggle('7');
+
+            expect([...spectator.component['$selectedAvailable']()].sort()).toEqual(['6', '7']);
+
+            spectator.component['grant']();
+
+            expect([...spectator.component['$granted']()].sort()).toEqual(['6', '7']);
+        });
+
+        it('onTreeSelectionChange accepts a single TreeNode object (single-mode fallback)', () => {
+            spectator.component['onTreeSelectionChange'](availableNode('6'));
+
+            expect(spectator.component['$selectedAvailable']()).toEqual(['6']);
         });
     });
 
     describe('availableTree pruning', () => {
-        it('lists all three roots initially', () => {
+        it('lists every root initially', () => {
             const rootIds = (spectator.component['$availableTree']() as AvailableNode[]).map(
                 (node) => node.role.id
             );
-            expect(rootIds).toEqual(['1', '6', '7']);
+            expect(rootIds).toEqual(['1', '6', '7', '10', '12']);
         });
 
-        it('drops Root B once granted', () => {
+        it('drops a granted leaf', () => {
             spectator.component['$granted'].set(['6']); // Root B is a bare grantable leaf
             const rootIds = (spectator.component['$availableTree']() as AvailableNode[]).map(
                 (node) => node.role.id
@@ -207,34 +292,35 @@ describe('DotUsersRolesTabComponent', () => {
             expect(rootIds).not.toContain('6');
         });
 
-        it('drops Root A once all three of its grantable leaves are granted', () => {
-            spectator.component['$granted'].set(['3', '4', '5']); // A1a, A1b, A2
-            const rootIds = (spectator.component['$availableTree']() as AvailableNode[]).map(
+        it('a granted parent leaves together with the branch it brings', () => {
+            spectator.component['$granted'].set(['1']);
+            const flat = flatten(spectator.component['$availableTree']() as AvailableNode[]).map(
                 (node) => node.role.id
             );
-            expect(rootIds).not.toContain('1');
+            for (const id of ['1', '2', '3', '4', '5']) {
+                expect(flat).not.toContain(id);
+            }
         });
 
-        it('keeps Root A while at least one grantable leaf is still ungranted', () => {
-            spectator.component['$granted'].set(['3', '4']); // A2 (id=5) still ungranted
-            const rootIds = (spectator.component['$availableTree']() as AvailableNode[]).map(
+        it('keeps an ungranted parent when only its children are granted', () => {
+            spectator.component['$granted'].set(['3', '4', '5']); // A1a, A1b, A2
+            const flat = flatten(spectator.component['$availableTree']() as AvailableNode[]).map(
                 (node) => node.role.id
             );
-            expect(rootIds).toContain('1');
+            expect(flat).toContain('1');
+            expect(flat).toContain('2');
         });
 
         it('excludedRoleKeys drops matching leaves from the tree entirely', () => {
             // Simulates the shell handing the shuttle the three
             // Access-toggle keys (`CMS Administrator`, back-end,
             // front-end). In the fixture Root B's key is `ROOT_B`, so
-            // excluding it here mirrors the same shape: the leaf drops
-            // out of Available and its checkbox drops out of the pool.
+            // excluding it here mirrors the same shape.
             //
             // Capture the internal RoleOption BEFORE the exclusion —
             // once the tree drops the leaf, `findAvailable('6')` would
             // return null and there'd be nothing to hand
-            // `canSelectRole`. The RoleOption we capture is unchanged;
-            // only the surrounding pool shrinks.
+            // `canSelectRole`.
             const rootB = findAvailable('6');
             expect(rootB).not.toBeNull();
 
@@ -244,68 +330,135 @@ describe('DotUsersRolesTabComponent', () => {
             );
 
             expect(flat).not.toContain('6');
-            // isGrantableLeaf also honors the exclusion — the row can't
-            // be checked from a parent's bulk-select either.
+            // isGrantable also honors the exclusion.
             expect(spectator.component['canSelectRole'](rootB!)).toBe(false);
         });
     });
 
-    describe('p-tree selection sync', () => {
-        it('$availableTreeNodes mirrors the pruned tree with selectable=false on non-grantable rows', () => {
-            const nodes = spectator.component['$availableTreeNodes']();
-            const rootC = nodes.find((node) => node.key === '7');
-            const c1 = rootC?.children?.find((child) => child.key === '8');
-            const c2 = rootC?.children?.find((child) => child.key === '9');
-
-            // Root C has one grantable and one non-grantable leaf — the
-            // container is still selectable (bulk-picks the grantable
-            // one), but the editUsers=false leaf itself gets locked.
-            expect(rootC?.selectable).toBe(true);
-            expect(c1?.selectable).toBe(false);
-            expect(c2?.selectable).toBe(true);
-        });
-
-        it('onTreeSelectionChange filters to grantable leaves and hydrates $selectedAvailable', () => {
-            const nodes = spectator.component['$availableTreeNodes']();
-            const rootC = nodes.find((node) => node.key === '7');
-            const c1 = rootC?.children?.find((child) => child.key === '8');
-            const c2 = rootC?.children?.find((child) => child.key === '9');
-
-            // PrimeNG's checkbox propagation surfaces every checked
-            // TreeNode in the emitted array — parents, partials, and
-            // non-selectable leaves included. onTreeSelectionChange has
-            // to drop everything but grantable leaves.
-            spectator.component['onTreeSelectionChange']([rootC!, c1!, c2!]);
-
-            expect(spectator.component['$selectedAvailable']()).toEqual(['9']);
-        });
-
-        it('onTreeSelectionChange accepts a single TreeNode object (single-mode fallback)', () => {
-            const nodes = spectator.component['$availableTreeNodes']();
-            const rootB = nodes.find((node) => node.key === '6');
-
-            spectator.component['onTreeSelectionChange'](rootB!);
-
-            expect(spectator.component['$selectedAvailable']()).toEqual(['6']);
-        });
-    });
-
     describe('grant / revoke', () => {
-        it('grant() moves the selected leaves to the granted list and clears selection', () => {
+        it('grant() moves the selected roles to the granted list and clears selection', () => {
             let emitted: string[] | undefined;
             spectator.component.grantedChange.subscribe((ids) => (emitted = ids));
 
-            spectator.component['$selectedAvailable'].set(['3']); // Leaf A1a
+            toggle('3'); // Leaf A1a
             spectator.component['grant']();
 
-            // Since #37218 the shuttle emits role IDs unconditionally
-            // — no more roleKey fallback for keyless roles.
-            expect(spectator.component['$granted']()).toContain('3');
+            expect(spectator.component['$granted']()).toEqual(['3']);
             expect(spectator.component['$selectedAvailable']()).toEqual([]);
-            // Tree selection has to reset in lockstep — otherwise the
-            // next paint would still show the granted rows as checked.
-            expect(spectator.component['$selectedTreeNodes']()).toEqual([]);
-            expect(emitted).toContain('3');
+            // The tree selection resets in lockstep — otherwise the next
+            // paint would still show the granted rows as checked.
+            expect(spectator.component['$availableSelection']()).toEqual([]);
+            expect(emitted).toEqual(['3']);
+        });
+
+        it('granting a parent grants only the parent, with its branch nested under it as inherited', () => {
+            let emitted: string[] | undefined;
+            spectator.component.grantedChange.subscribe((ids) => (emitted = ids));
+
+            toggle('1');
+            spectator.component['grant']();
+
+            expect(spectator.component['$granted']()).toEqual(['1']);
+            expect(emitted).toEqual(['1']);
+
+            const [rootA] = spectator.component['$grantedTreeNodes']();
+            const nested = flattenTreeNodes(rootA.children ?? []);
+            expect(rootA.key).toBe('1');
+            expect(rootA.selectable).toBe(true);
+            expect(nested.map((node) => node.key).sort()).toEqual(['2', '3', '4', '5']);
+            expect(nested.every((node) => node.selectable === false)).toBe(true);
+        });
+
+        it('granting a parent lists a child held before under it, and keeps the child in the save', () => {
+            let emitted: string[] | undefined;
+            spectator.component.grantedChange.subscribe((ids) => (emitted = ids));
+            spectator.component['$granted'].set(['3']);
+
+            toggle('2');
+            spectator.component['grant']();
+
+            expect(spectator.component['$directGranted']()).toEqual(['2']);
+            // The child may be assigned directly; the PUT would remove it if left out.
+            expect(emitted).toEqual(['3', '2']);
+        });
+
+        it('lists inherited roles from the initial grants under their ancestor, not as grants', () => {
+            // Children assigned on their own as well as through a granted
+            // parent, plus an id the tree doesn't know (the personal role).
+            spectator.setInput('initialGrantedIds', ['2', '3', '4', 'personal-role']);
+
+            expect(spectator.component['$directGranted']()).toEqual(['2', 'personal-role']);
+            expect(spectator.component['$grantedList']().map((role) => role.id)).toEqual(['2']);
+            expect(spectator.component['$grantedCount']()).toBe(1);
+        });
+
+        it('an unrelated grant still sends the roles held under a granted ancestor', () => {
+            let emitted: string[] | undefined;
+            spectator.component.grantedChange.subscribe((ids) => (emitted = ids));
+            spectator.setInput('initialGrantedIds', ['1', '2', 'personal-role']);
+
+            toggle('6');
+            spectator.component['grant']();
+
+            expect(emitted).toEqual(['1', '2', 'personal-role', '6']);
+        });
+
+        it('the granted count ignores the Granted filter', () => {
+            spectator.setInput('initialGrantedIds', ['2', '3', '6', 'personal-role']);
+            spectator.component['onGrantedFilter']('Root B');
+
+            expect(spectator.component['$grantedList']().map((role) => role.id)).toEqual(['6']);
+            expect(spectator.component['$grantedCount']()).toBe(2);
+        });
+
+        it('revoking a parent brings back the branch the user only held through it', () => {
+            let emitted: string[] | undefined;
+            spectator.component.grantedChange.subscribe((ids) => (emitted = ids));
+            spectator.setInput('initialGrantedIds', ['1', 'personal-role']);
+
+            spectator.component['onGrantedTreeSelectionChange']([
+                spectator.component['$grantedTreeNodes']()[0]
+            ]);
+            spectator.component['revoke']();
+
+            expect(spectator.component['$granted']()).toEqual(['personal-role']);
+            expect(emitted).toEqual(['personal-role']);
+            expect(findAvailable('1')).toBeDefined();
+            expect(findAvailable('3')).toBeDefined();
+        });
+
+        it('revoking a parent keeps a child that is also assigned on its own', () => {
+            let emitted: string[] | undefined;
+            spectator.component.grantedChange.subscribe((ids) => (emitted = ids));
+            spectator.setInput('initialGrantedIds', ['1', '2', 'personal-role']);
+
+            spectator.component['onGrantedTreeSelectionChange']([
+                spectator.component['$grantedTreeNodes']()[0]
+            ]);
+            spectator.component['revoke']();
+
+            expect(emitted).toEqual(['2', 'personal-role']);
+            expect(spectator.component['$grantedList']().map((role) => role.id)).toEqual(['2']);
+            // Sub A1's own branch stays granted; the rest of Root A comes back.
+            expect(findAvailable('1')).toBeDefined();
+            expect(findAvailable('5')).toBeDefined();
+            expect(findAvailable('3')).toBeUndefined();
+        });
+
+        it('only direct grants can be selected for revoking', () => {
+            spectator.component['$granted'].set(['1']);
+            const [rootA] = spectator.component['$grantedTreeNodes']();
+
+            spectator.component['onGrantedTreeSelectionChange']([rootA, ...(rootA.children ?? [])]);
+
+            expect(spectator.component['$selectedGranted']()).toEqual(['1']);
+        });
+
+        it('grant() never grants an editUsers=false role, parent or leaf', () => {
+            spectator.component['$selectedAvailable'].set(['10', '11', '8']);
+            spectator.component['grant']();
+
+            expect(spectator.component['$granted']()).toEqual(['11']);
         });
 
         it('revoke() removes the selected granted ids and re-emits', () => {
