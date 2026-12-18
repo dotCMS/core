@@ -128,29 +128,30 @@ public class LoggingStateReconciler {
     /**
      * Re-reads the store and applies it. Never throws: when the store cannot be read, the last snapshot is kept, its
      * end times still apply, and one WARN line is logged per outage. It runs on scheduler, event and timer threads, so
-     * it closes the thread's database connection when it returns. Reconciles run one at a time, but the running-node
-     * refresh and the snapshot read happen before this object's monitor is taken, so a read that is slow or does not
-     * return never holds back the expiry timer, which needs that monitor to end changes on time.
+     * it closes the thread's database connection when it returns. Reconciles run one at a time. The running-node
+     * refresh, the snapshot read, the read of the record of changes, the write of this node's state and the retention
+     * sweep all run outside this object's monitor, which the expiry timer needs to end changes on time, so none of
+     * them can hold the timer back. Only settling the snapshot and applying it hold the monitor, and they still touch
+     * the database: ending a change by time or by restart, and reading a change again by id, as does the timer
+     * itself. A database that stops answering there can still delay the timer.
      */
     @CloseDBIfOpened
     public void reconcile() {
         synchronized (reconcileLock) {
             refreshRunningNodes();
             final Optional<LoggingStateSnapshot> snapshot = readSnapshot();
+            final Instant now;
+            final Optional<String> error;
             synchronized (this) {
-                final Instant now = clock.instant();
-                if (snapshot.isPresent()) {
-                    active = settle(snapshot.get().activeChanges(), now);
-                    reloadRecordsIfChanged(snapshot.get(), now);
-                } else {
-                    active = live(active, now);
-                }
-                final Optional<String> error = apply();
-                if (snapshot.isPresent()) {
-                    upsertNodeState(snapshot.get().maxVersion(), now, error);
-                    purgeOncePerDay(now);
-                }
+                now = clock.instant();
+                active = snapshot.isPresent() ? settle(snapshot.get().activeChanges(), now) : live(active, now);
+                error = apply();
                 scheduleExpiry(now);
+            }
+            if (snapshot.isPresent()) {
+                reloadRecordsIfChanged(snapshot.get(), now);
+                upsertNodeState(snapshot.get().maxVersion(), now, error);
+                purgeOncePerDay(now);
             }
         }
     }
