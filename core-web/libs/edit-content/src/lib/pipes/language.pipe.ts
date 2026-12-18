@@ -4,9 +4,10 @@ import { DotLanguage } from '@dotcms/dotcms-models';
 
 /**
  * Pipe to format the language into a human-readable string.
- * Takes a DotLanguage object and returns a formatted string with language name and code.
- * Example: { language: 'English', languageCode: 'en' } -> 'English (en)'
- * Falls back to isoCode if languageCode is empty, or empty parentheses if neither exists.
+ * Takes a DotLanguage object and returns a formatted string with language name and its full ISO
+ * code — the same label the Add Relationships picker shows for the row.
+ * Example: { language: 'English', languageCode: 'en', isoCode: 'en-us' } -> 'English (en-us)'
+ * Falls back to languageCode if isoCode is empty, or to the language name alone if neither exists.
  */
 @Pipe({
     name: 'language'
@@ -23,7 +24,7 @@ export class LanguagePipe implements PipeTransform {
             return '';
         }
 
-        const code = language.languageCode || language.isoCode || '';
+        const code = language.isoCode || language.languageCode || '';
 
         if (code) {
             return `${language.language} (${code})`;

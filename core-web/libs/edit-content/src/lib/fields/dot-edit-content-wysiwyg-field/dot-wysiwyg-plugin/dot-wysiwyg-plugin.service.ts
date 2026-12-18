@@ -5,6 +5,7 @@ import { DestroyRef, Injectable, NgZone, OnDestroy, inject } from '@angular/core
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { ZIndexUtils } from 'primeng/utils';
 
 import { filter, take } from 'rxjs/operators';
 
@@ -34,6 +35,9 @@ type FilePickerCallback = Parameters<NonNullable<RawEditorOptions['file_picker_c
 
 /** z-index of TinyMCE's dialog layer (`.tox-tinymce-aux`), which a picker must open above. */
 const TINYMCE_DIALOG_Z_INDEX = 1300;
+
+/** Key of the layer reserved for TinyMCE's dialog in PrimeNG's z-index stack. */
+const TINYMCE_DIALOG_LAYER = 'tinymce-dialog';
 
 /** How the legacy editor's link picker addressed a dotAsset; file assets use their path. */
 const DOT_ASSET_FILE_URL_PATTERN = '/dA/{shortyId}/{name}';
@@ -84,6 +88,12 @@ export class DotWysiwygPluginService implements OnDestroy {
      * the dialog — see {@link ngOnDestroy}.
      */
     private pickerCloseSub: Subscription | null = null;
+
+    /**
+     * z-index reserved in PrimeNG's stack for TinyMCE's dialog while a browse-button picker is
+     * open — see {@link reserveTinymceDialogLayer}. `null` when nothing is reserved.
+     */
+    #tinymceDialogLayer: number | null = null;
 
     private IMAGE_URL_PATTERN = DEFAULT_IMAGE_URL_PATTERN;
 
@@ -172,22 +182,19 @@ export class DotWysiwygPluginService implements OnDestroy {
                 this.ngZone.run(() =>
                     this.releaseBusyIfOpenThrows(() =>
                         this.trackPicker(
-                            launcher.open(
-                                this.dialogService,
-                                {
+                            this.#openAboveTinymceDialog(() =>
+                                launcher.open(this.dialogService, {
                                     mode,
                                     site,
                                     title: this.dotMessageService.get(
                                         ASSET_PICKER_TITLE_KEYS[mode]
                                     ),
                                     languageId: this.pickerLanguageId()
-                                },
-                                // TinyMCE's dialog layer sits at z-index 1300 and PrimeNG stacks
-                                // from 1100, so without this the picker opens behind the dialog
-                                // that asked for it.
-                                { baseZIndex: TINYMCE_DIALOG_Z_INDEX }
+                                })
                             ),
                             (asset) => {
+                                this.#releaseTinymceDialogLayer();
+
                                 if (!asset) {
                                     return;
                                 }
@@ -205,6 +212,54 @@ export class DotWysiwygPluginService implements OnDestroy {
             },
             error: () => (this.imagePickerBusy = false)
         });
+    }
+
+    /**
+     * Opens a picker on top of the TinyMCE dialog that asked for it.
+     *
+     * TinyMCE's dialog layer (`.tox-tinymce-aux`, z-index 1300) is invisible to PrimeNG, which
+     * stacks each modal just above the last one it opened (`ZIndexUtils`). `baseZIndex` does not
+     * help: PrimeNG ignores it whenever another modal is already open, and in the side panel one
+     * always is — the panel's own modal drawer, at 1102. The picker then opened at 1104, behind the
+     * link dialog, with nothing in it reachable.
+     *
+     * So the TinyMCE dialog gets a layer of its own in PrimeNG's stack for as long as the picker is
+     * open, and PrimeNG stacks the picker — and anything the picker opens — above it. The layer is
+     * given back when the picker closes, when the field is destroyed, or if opening throws.
+     */
+    #openAboveTinymceDialog(open: () => DynamicDialogRef): DynamicDialogRef {
+        this.#reserveTinymceDialogLayer();
+
+        try {
+            return open();
+        } catch (error) {
+            this.#releaseTinymceDialogLayer();
+
+            throw error;
+        }
+    }
+
+    /**
+     * Pushes a layer for TinyMCE's dialog onto PrimeNG's z-index stack. Its key differs from
+     * PrimeNG's `modal`, so it lands at least {@link TINYMCE_DIALOG_Z_INDEX} above whatever is
+     * already open; the next modal is then stacked above it.
+     */
+    #reserveTinymceDialogLayer(): void {
+        this.#releaseTinymceDialogLayer();
+        this.#tinymceDialogLayer = ZIndexUtils.generateZIndex(
+            TINYMCE_DIALOG_LAYER,
+            TINYMCE_DIALOG_Z_INDEX
+        );
+    }
+
+    /** Removes the layer {@link reserveTinymceDialogLayer} pushed, if there is one. */
+    #releaseTinymceDialogLayer(): void {
+        if (this.#tinymceDialogLayer === null) {
+            return;
+        }
+
+        ZIndexUtils.revertZIndex(this.#tinymceDialogLayer);
+        this.#tinymceDialogLayer = null;
     }
 
     /**
@@ -414,6 +469,7 @@ export class DotWysiwygPluginService implements OnDestroy {
         this.imagePickerBusy = false;
         this.pickerRef?.close();
         this.pickerRef = null;
+        this.#releaseTinymceDialogLayer();
     }
 
     /**

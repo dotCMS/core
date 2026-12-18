@@ -228,6 +228,31 @@ describe('DotFileFieldPreviewComponent', () => {
             expect(links.length).toBe(4);
             expect(copyBtns.length).toBe(3);
         });
+
+        it('should label the file info dialog button Close and close the dialog on click', () => {
+            spectator.detectChanges();
+
+            const infoButton = spectator.query(byTestId('info-btn'))?.querySelector('button');
+            if (!infoButton) {
+                throw new Error('info button not rendered');
+            }
+            spectator.click(infoButton);
+            spectator.detectChanges();
+
+            const closeBtn = spectator.query(byTestId('dialog-close'), { root: true });
+
+            expect(closeBtn).toHaveText('Close');
+            expect(closeBtn).not.toHaveText('Cancel');
+
+            const closeButton = closeBtn?.querySelector('button');
+            if (!closeButton) {
+                throw new Error('Close button not rendered');
+            }
+            spectator.click(closeButton);
+            spectator.detectChanges();
+
+            expect(spectator.query(Dialog)?.visible).toBe(false);
+        });
     });
 
     describe('contentlet with content preview file', () => {

@@ -533,6 +533,33 @@ describe('ContentFeature', () => {
             }));
         });
 
+        it("should head the page and the breadcrumb with the content's title", fakeAsync(() => {
+            store.initializeExistingContent({ inode: '123' });
+            tick();
+
+            expect(mockHost.setContentTitle).toHaveBeenCalledWith('Test Content Title');
+            expect(mockHost.addBreadcrumb).toHaveBeenCalledWith(
+                expect.objectContaining({ label: 'Test Content Title' })
+            );
+        }));
+
+        // dotCMS titles content whose type has no title field with its identifier, which is no
+        // name for an author: the content type's name heads it instead (#38965).
+        it("should head content titled with its identifier with the content type's name", fakeAsync(() => {
+            const identifier = '528f1db0dea5c3c4b7e8a6d1f2e3a4b5';
+            dotEditContentService.getContentById.mockReturnValue(
+                of({ ...mockContentlet, identifier, title: identifier })
+            );
+
+            store.initializeExistingContent({ inode: '123' });
+            tick();
+
+            expect(mockHost.setContentTitle).toHaveBeenCalledWith(CONTENT_TYPE_MOCK.name);
+            expect(mockHost.addBreadcrumb).toHaveBeenCalledWith(
+                expect.objectContaining({ label: CONTENT_TYPE_MOCK.name })
+            );
+        }));
+
         it('should forget the previous lock permission when the new content lands', fakeAsync(() => {
             // Otherwise the new item renders with the previous item's permission until its
             // own _canlock answers (#38724 R4).

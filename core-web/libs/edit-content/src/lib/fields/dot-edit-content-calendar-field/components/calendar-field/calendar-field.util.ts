@@ -8,6 +8,11 @@ export interface DateOptions {
     showTime: boolean;
     timeOnly: boolean;
     icon: string;
+    /**
+     * Whether the popup closes once a value is picked. Only a Date is complete after one pick;
+     * Date and Time and Time take more than one, so they close on a click outside instead.
+     */
+    hideOnDateTimeSelect: boolean;
 }
 
 export type CalendarTypes =
@@ -22,17 +27,20 @@ export const CALENDAR_OPTIONS_PER_TYPE: CalendarConfig = {
     [DotCMSFieldTypes.DATE_AND_TIME]: {
         showTime: true,
         timeOnly: false,
-        icon: 'pi pi-calendar'
+        icon: 'pi pi-calendar',
+        hideOnDateTimeSelect: false
     },
     [DotCMSFieldTypes.DATE]: {
         showTime: false,
         timeOnly: false,
-        icon: 'pi pi-calendar'
+        icon: 'pi pi-calendar',
+        hideOnDateTimeSelect: true
     },
     [DotCMSFieldTypes.TIME]: {
         showTime: true,
         timeOnly: true,
-        icon: 'pi pi-clock'
+        icon: 'pi pi-clock',
+        hideOnDateTimeSelect: false
     }
 };
 
