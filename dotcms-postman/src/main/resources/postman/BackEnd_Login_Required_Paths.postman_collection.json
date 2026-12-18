@@ -860,6 +860,45 @@
             "followRedirects": false,
             "disableUrlEncoding": true
           }
+        },
+        {
+          "name": "Bare back-end entry point for a logged-in admin without a Referer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('no Referer header is sent', function () {",
+                  "    pm.expect(pm.request.headers.has('Referer')).to.be.false;",
+                  "});",
+                  "pm.test('logged-in admin is sent to the back end', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.text()).to.include(\"top.location.href='/dotAdmin/'\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{backendLoginToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{serverURL}}/c"
+          },
+          "protocolProfileBehavior": {
+            "followRedirects": false,
+            "disableUrlEncoding": true
+          }
         }
       ]
     }
