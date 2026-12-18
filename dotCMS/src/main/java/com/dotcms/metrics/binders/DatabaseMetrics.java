@@ -124,13 +124,10 @@ public class DatabaseMetrics implements MeterBinder {
         try {
             Logger.info(this, "Starting HikariCP metrics registration...");
             
-            // Try multiple patterns to find Pool MBeans (usage metrics)
+            // Pool MBeans only (usage metrics). "Pool*" would also match "PoolConfig (...)", whose
+            // gauges would then claim the usage metric names first and read no connection counts.
             String[] poolPatterns = {
-                "com.zaxxer.hikari:type=Pool*",           // Standard pattern
-                "com.zaxxer.hikari:type=Pool (*)",        // Pattern with parentheses
-                "com.zaxxer.hikari:type=Pool,*",          // Pattern with comma separator
-                "*:type=Pool*",                           // Wildcard domain
-                "com.zaxxer.hikari:*Pool*"                // Flexible pool matching
+                "com.zaxxer.hikari:type=Pool (*)"
             };
             
             Set<ObjectName> poolMBeans = new HashSet<>();

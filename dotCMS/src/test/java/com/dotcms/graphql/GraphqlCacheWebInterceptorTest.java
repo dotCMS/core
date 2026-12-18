@@ -2,12 +2,14 @@ package com.dotcms.graphql;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
@@ -16,10 +18,13 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.dotcms.adminsite.AdminSiteAPI;
+import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotcms.cms.login.LoginServiceAPI;
 import com.dotcms.enterprise.license.LicenseManager;
 import com.dotcms.filters.interceptor.Result;
 import com.dotcms.mock.request.DotCMSMockRequest;
+import com.dotcms.mock.request.DotCMSMockRequestWithSession;
 import com.dotcms.mock.response.MockHttpWriterCaptureResponse;
 import com.dotcms.rest.exception.SecurityException;
 import com.dotmarketing.business.CacheLocator;
@@ -29,6 +34,7 @@ import com.liferay.portal.util.WebKeys;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.Optional;
+import java.util.function.Supplier;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -73,6 +79,47 @@ public class GraphqlCacheWebInterceptorTest {
             assertEquals("", output.toString());
             verify(cache, never()).get(anyString());
             verify(contexts.constructed().get(0)).build(request, response);
+        }
+    }
+
+    /** Refresh must use the caller's site eligibility and restore the worker's request on failure. */
+    @Test
+    public void refreshScopesRequest() throws Exception {
+        final GraphQLCache cache = mock(GraphQLCache.class);
+        final LicenseManager license = mock(LicenseManager.class);
+        when(license.isEnterprise()).thenReturn(true);
+        when(cache.getAndRefresh(anyString(), any(), any())).thenAnswer(call ->
+                Optional.of(call.<Supplier<String>>getArgument(1).get()));
+
+        final DotCMSMockRequest request = new DotCMSMockRequestWithSession(null, true);
+        request.setMethod("POST");
+        request.setContent("{\"query\":\"{ content { title } }\"}");
+        request.addHeader(GraphqlCacheWebInterceptor.GRAPHQL_CACHE_REFRESH_PARAM, "true");
+        request.setAttribute(AdminSiteAPI._ADMIN_SITE_HOST_REQUESTED, false);
+
+        final HttpServletRequestThreadLocal local = HttpServletRequestThreadLocal.INSTANCE;
+        final HttpServletRequest previous = local.getRequest();
+        final IllegalStateException failure = new IllegalStateException("Replay failed");
+        try (MockedStatic<CacheLocator> caches = mockStatic(CacheLocator.class);
+             MockedStatic<LicenseManager> licenses = mockStatic(LicenseManager.class);
+             MockedConstruction<DotGraphQLContextBuilder> contexts = mockConstruction(DotGraphQLContextBuilder.class);
+             MockedConstruction<DotGraphQLHttpServlet> servlets = mockConstruction(DotGraphQLHttpServlet.class,
+                     (servlet, ignored) -> doAnswer(call -> {
+                         assertSame(call.getArgument(0), local.getRequest());
+                         assertTrue(local.getRequest().isSecure());
+                         assertNull(local.getRequest().getSession(false));
+                         assertEquals(Boolean.FALSE, local.getRequest().getAttribute(AdminSiteAPI._ADMIN_SITE_HOST_REQUESTED));
+                         throw failure;
+                     }).when(servlet).doPost(any(), any()))) {
+            caches.when(CacheLocator::getGraphQLCache).thenReturn(cache);
+            licenses.when(LicenseManager::getInstance).thenReturn(license);
+            local.setRequest(request);
+
+            assertSame(failure, assertThrows(IllegalStateException.class,
+                    () -> new GraphqlCacheWebInterceptor().intercept(request, mock(HttpServletResponse.class))));
+            assertSame(request, local.getRequest());
+        } finally {
+            local.setRequest(previous);
         }
     }
 
