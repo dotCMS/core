@@ -9,7 +9,7 @@ import java.util.List;
 
 public abstract class BundleFactory {
 
-    protected final static String INSERT_BUNDLE = "INSERT INTO publishing_bundle (id,name,publish_date,expire_date,owner,force_push,filter_key) VALUES (?,?,?,?,?,?,?)";
+    protected final static String INSERT_BUNDLE = "INSERT INTO publishing_bundle (id,name,publish_date,expire_date,owner,force_push,filter_key,pushed_by) VALUES (?,?,?,?,?,?,?,?)";
 
     protected final static String INSERT_BUNDLE_ENVIRONMENT = "INSERT INTO publishing_bundle_environment (id,bundle_id,environment_id) VALUES (?,?,?)";
 
@@ -24,6 +24,9 @@ public abstract class BundleFactory {
 
     protected final static String SELECT_UNSEND_BUNDLES_LIKE_NAME = "SELECT * FROM publishing_bundle " +
             "where publish_date is null and expire_date is null and owner = ? and UPPER(name) like UPPER(?) order by publish_date desc";
+    /** As {@link #SELECT_UNSEND_BUNDLES_LIKE_NAME} for a CMS Administrator: every owner's unsent bundles, newest first. */
+    protected final static String SELECT_UNSEND_BUNDLES_LIKE_NAME_ADMIN = "SELECT * FROM publishing_bundle " +
+            "where publish_date is null and expire_date is null and UPPER(name) like UPPER(?) order by id desc";
 
     protected final static String SELECT_BUNDLE_BY_NAME = "SELECT * FROM publishing_bundle where UPPER(name) = UPPER(?)";
 
@@ -31,7 +34,7 @@ public abstract class BundleFactory {
 
     protected final static String DELETE_BUNDLE = "DELETE FROM publishing_bundle where id = ?";
 
-    protected final static String UPDATE_BUNDLE = "UPDATE publishing_bundle SET name = ?, publish_date = ?, expire_date = ?, force_push = ?, filter_key = ? where id = ?";
+    protected final static String UPDATE_BUNDLE = "UPDATE publishing_bundle SET name = ?, publish_date = ?, expire_date = ?, force_push = ?, filter_key = ?, pushed_by = COALESCE(?, pushed_by) where id = ?";
 
     protected final static String UPDATE_BUNDLE_OWNER_REFERENCES = "UPDATE publishing_bundle SET owner = ? where owner = ?";
 

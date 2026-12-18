@@ -42,6 +42,7 @@ import com.dotcms.publishing.FilterDescriptor;
 import com.dotcms.publishing.PublisherAPIImpl;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotcms.rest.exception.NotFoundException;
+import com.dotcms.rest.exception.SecurityException;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.CacheLocator;
@@ -54,6 +55,8 @@ import com.dotmarketing.business.RoleAPI;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.util.UUIDGenerator;
+import com.dotmarketing.util.json.JSONArray;
+import com.dotmarketing.util.json.JSONObject;
 import com.google.common.collect.ImmutableMap;
 import com.liferay.portal.model.User;
 import com.liferay.portal.util.WebKeys;
@@ -75,9 +78,12 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static com.dotcms.util.CollectionsUtils.list;
 import static org.junit.Assert.*;
@@ -177,10 +183,23 @@ public class BundleResourceTest {
 
     private String insertPublishingBundle(final String userId, final Date publishDate)
             throws DotDataException {
+        return insertPublishingBundle(userId, publishDate, "testBundle" + System.currentTimeMillis());
+    }
+
+    /**
+     * Saves an unsent bundle owned by the given user.
+     *
+     * @param userId      owner of the bundle
+     * @param publishDate publish date, or {@code null} for a bundle not sent yet
+     * @param name        bundle name
+     * @return the new bundle's id
+     */
+    private String insertPublishingBundle(final String userId, final Date publishDate, final String name)
+            throws DotDataException {
         final String uuid = UUIDGenerator.generateUuid();
         final Bundle bundle = new Bundle();
         bundle.setId(uuid);
-        bundle.setName("testBundle"+System.currentTimeMillis());
+        bundle.setName(name);
         bundle.setForcePush(false);
         bundle.setOwner(userId);
         bundle.setPublishDate(publishDate);
@@ -384,6 +403,126 @@ public class BundleResourceTest {
         assertEquals(200, resp.getStatus());
     }
 
+    /**
+     * Method to Test: {@link BundleResource#getUnsendBundles(HttpServletRequest, HttpServletResponse, String)}
+     * Given: two backend users, each with an unsent bundle whose name contains the same fragment
+     * When:  a CMS Administrator lists their unsent bundles searching by that fragment
+     * Should: return both users' bundles, as the list without a search does for an administrator.
+     */
+    @Test
+    public void test_getUnsendBundles_adminNameSearch_matchesEveryOwner() throws Exception {
+        final String fragment = "adminsearch" + System.currentTimeMillis();
+        final String bundleA = insertPublishingBundle(newBackendUser().getUserId(), null, fragment + "-a");
+        final String bundleB = insertPublishingBundle(newBackendUser().getUserId(), null, fragment + "-b");
+
+        final HttpServletRequest request = mockRequestFor(adminUser);
+        when(request.getParameter("name")).thenReturn("*" + fragment + "*");
+        final Response resp = bundleResource.getUnsendBundles(
+                request, response, "userid/" + adminUser.getUserId());
+
+        assertEquals(200, resp.getStatus());
+        final Set<String> ids = unsendBundleIds(resp);
+        assertTrue("admin search finds the first user's bundle", ids.contains(bundleA));
+        assertTrue("admin search finds the second user's bundle", ids.contains(bundleB));
+    }
+
+    /**
+     * Method to Test: {@link BundleResource#getUnsendBundles(HttpServletRequest, HttpServletResponse, String)}
+     * Given: two backend users, each with an unsent bundle whose name contains the same fragment
+     * When:  one of them, who is not an administrator, searches their unsent bundles by that fragment
+     * Should: return only their own bundle.
+     */
+    @Test
+    public void test_getUnsendBundles_nonAdminNameSearch_onlyOwn() throws Exception {
+        final String fragment = "ownsearch" + System.currentTimeMillis();
+        final User userA = newBackendUser();
+        final String bundleA = insertPublishingBundle(userA.getUserId(), null, fragment + "-a");
+        final String bundleB = insertPublishingBundle(newBackendUser().getUserId(), null, fragment + "-b");
+
+        final HttpServletRequest request = mockRequestFor(userA);
+        when(request.getParameter("name")).thenReturn("*" + fragment + "*");
+        final Response resp = bundleResource.getUnsendBundles(
+                request, response, "userid/" + userA.getUserId());
+
+        assertEquals(200, resp.getStatus());
+        final Set<String> ids = unsendBundleIds(resp);
+        assertTrue("the user's own bundle is found", ids.contains(bundleA));
+        assertFalse("another user's bundle is not found", ids.contains(bundleB));
+    }
+
+    /**
+     * Reads the bundle ids out of a {@code getunsendbundles} response.
+     *
+     * @param resp the response
+     * @return the ids of the listed bundles
+     */
+    private static Set<String> unsendBundleIds(final Response resp) throws Exception {
+        final JSONArray items = new JSONObject(resp.getEntity().toString()).getJSONArray("items");
+        final Set<String> ids = new HashSet<>();
+        for (int i = 0; i < items.length(); i++) {
+            ids.add(items.getJSONObject(i).getString("id"));
+        }
+        return ids;
+    }
+
+    /**
+     * Method to Test: {@link BundleResource#getUnsendBundles(HttpServletRequest, HttpServletResponse, String)}
+     * Given: a backend user with two unsent bundles, one holding two queued assets and one empty
+     * When:  they list their unsent bundles
+     * Should: report each bundle's number of queued assets as {@code assetCount}, with 0 for the
+     *         empty bundle, so the Publishing Queue can show it without one request per bundle.
+     */
+    @Test
+    public void test_getUnsendBundles_includesAssetCountPerBundle() throws Exception {
+        final User user = newBackendUser();
+        final String filledBundleId = insertPublishingBundle(user.getUserId(), null);
+        final String emptyBundleId = insertPublishingBundle(user.getUserId(), null);
+        com.dotcms.publisher.business.PublisherAPI.getInstance().saveBundleAssets(
+                list(new FolderDataGen().nextPersisted().getIdentifier(),
+                        new FolderDataGen().nextPersisted().getIdentifier()),
+                filledBundleId, adminUser);
+
+        final Response resp = bundleResource.getUnsendBundles(
+                mockRequestFor(user), response, "userid/" + user.getUserId());
+
+        assertEquals(200, resp.getStatus());
+        final JSONArray items = new JSONObject(resp.getEntity().toString()).getJSONArray("items");
+        final Map<String, Integer> countsById = new HashMap<>();
+        for (int i = 0; i < items.length(); i++) {
+            final JSONObject item = items.getJSONObject(i);
+            countsById.put(item.getString("id"), item.getInt("assetCount"));
+        }
+        assertEquals(Integer.valueOf(2), countsById.get(filledBundleId));
+        assertEquals(Integer.valueOf(0), countsById.get(emptyBundleId));
+    }
+
+    /**
+     * Method to Test: {@link BundleResource#getUnsendBundles(HttpServletRequest, HttpServletResponse, String)}
+     * Given: a backend user with an unsent bundle
+     * When:  they list their unsent bundles
+     * Should: give each bundle's creator by full name as {@code createdBy}, for the New rows of the
+     *         Publishing Queue (#38074).
+     */
+    @Test
+    public void test_getUnsendBundles_includesCreatorName() throws Exception {
+        final User user = newBackendUser();
+        final String bundleId = insertPublishingBundle(user.getUserId(), null);
+
+        final Response resp = bundleResource.getUnsendBundles(
+                mockRequestFor(user), response, "userid/" + user.getUserId());
+
+        assertEquals(200, resp.getStatus());
+        final JSONArray items = new JSONObject(resp.getEntity().toString()).getJSONArray("items");
+        String createdBy = null;
+        for (int i = 0; i < items.length(); i++) {
+            final JSONObject item = items.getJSONObject(i);
+            if (bundleId.equals(item.getString("id"))) {
+                createdBy = item.getString("createdBy");
+            }
+        }
+        assertEquals(user.getFullName(), createdBy);
+    }
+
     @Test
     public void test_deletePushHistory_userWithoutPublishPermission_isForbidden() throws Exception {
         final User user = newBackendUser();
@@ -541,6 +680,77 @@ public class BundleResourceTest {
 
         assertEquals(200, resp.getStatus());
         assertTrue(APILocator.getPushedAssetsAPI().getPushedAssets(contentlet.getIdentifier()).isEmpty());
+    }
+
+    /**
+     * Method to Test: {@link BundleResource#downloadBundle(HttpServletRequest, HttpServletResponse, String)},
+     *                 {@link BundleResource#generateBundle(HttpServletRequest, HttpServletResponse, AsyncResponse, GenerateBundleForm)},
+     *                 {@link BundleResource#uploadBundleSync(HttpServletRequest, HttpServletResponse, FormDataMultiPart)}
+     *                 and {@link BundleResource#uploadBundleAsync(HttpServletRequest, HttpServletResponse, AsyncResponse, FormDataMultiPart)}
+     * Given: a back-end user whose only publishing tool is Publishing Queue (Beta)
+     * When:  they download, generate or upload a bundle, as the Beta screen does
+     * Should: get past the tool check, like the Publishing Queue endpoints let them (FR-046): an
+     *         unknown bundle answers 404, and an empty upload is accepted.
+     */
+    @Test
+    public void test_bundleFileEndpoints_publishingQueueBetaUser_passTheToolCheck() throws Exception {
+        final HttpServletRequest request = mockRequestFor(userWithPortlet(PortletID.PUBLISHING_QUEUE_BETA.toString()));
+        final String unknownId = UUIDGenerator.generateUuid();
+        final List<Integer> generated = new ArrayList<>();
+
+        assertEquals(404, bundleResource.downloadBundle(request, response, unknownId).getStatus());
+        bundleResource.generateBundle(request, response, new MockAsyncResponse(arg -> {
+            generated.add(((Response) arg).getStatus());
+            return true;
+        }, arg -> true), new GenerateBundleForm.Builder().bundleId(unknownId).build());
+        assertEquals(List.of(404), generated);
+        assertEquals(200, bundleResource.uploadBundleSync(request, response, emptyUpload()).getStatus());
+        bundleResource.uploadBundleAsync(request, response, new MockAsyncResponse(arg -> true, arg -> true),
+                emptyUpload());
+    }
+
+    /**
+     * Method to Test: the same four bundle file endpoints
+     * Given: a back-end user with neither Publishing Queue tool
+     * When:  they download, generate or upload a bundle
+     * Should: be refused by each one.
+     */
+    @Test
+    public void test_bundleFileEndpoints_userWithNeitherQueueTool_areRefused() throws Exception {
+        final HttpServletRequest request = mockRequestFor(userWithPortlet(PortletID.CONFIGURATION.toString()));
+        final String unknownId = UUIDGenerator.generateUuid();
+
+        assertThrows(SecurityException.class, () -> bundleResource.downloadBundle(request, response, unknownId));
+        assertThrows(SecurityException.class, () -> bundleResource.generateBundle(request, response,
+                new MockAsyncResponse(arg -> true, arg -> true),
+                new GenerateBundleForm.Builder().bundleId(unknownId).build()));
+        assertThrows(SecurityException.class, () -> bundleResource.uploadBundleSync(request, response, emptyUpload()));
+        assertThrows(SecurityException.class, () -> bundleResource.uploadBundleAsync(request, response,
+                new MockAsyncResponse(arg -> true, arg -> true), emptyUpload()));
+    }
+
+    /**
+     * A back-end user whose only tool is the given portlet.
+     *
+     * @param portletId the portlet their role's layout holds
+     * @return the persisted user
+     */
+    private static User userWithPortlet(final String portletId) {
+        final Role role = new RoleDataGen().nextPersisted();
+        final Layout layout = new LayoutDataGen().portletIds(portletId).nextPersisted();
+        Try.run(() -> APILocator.getRoleAPI().addLayoutToRole(layout, role)).get();
+        final User user = new UserDataGen()
+                .roles(Try.of(() -> APILocator.getRoleAPI().loadBackEndUserRole()).get(), role)
+                .nextPersisted();
+        createdUsers.add(user);
+        return user;
+    }
+
+    /** An upload with no files in it. */
+    private static FormDataMultiPart emptyUpload() {
+        final FormDataMultiPart multipart = mock(FormDataMultiPart.class);
+        when(multipart.getBodyParts()).thenReturn(new ArrayList<>());
+        return multipart;
     }
 
     private static Contentlet newContentlet() {

@@ -59,6 +59,12 @@ import com.dotcms.rest.exception.NotFoundException;
 import com.dotcms.rest.exception.SecurityException;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Lists;
+import com.dotcms.datagen.PushPublishingEndPointDataGen;
+import com.dotcms.publishing.BundlerUtil;
+import com.dotcms.publishing.PublisherConfig;
+import com.dotmarketing.util.UUIDGenerator;
+import org.apache.commons.io.FileUtils;
+import java.io.File;
 
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -2523,6 +2529,492 @@ public class PublishingResourceIntegrationTest {
     // =========================================================================
     // PUSH BUNDLE HELPER METHODS
     // =========================================================================
+
+    // =========================================================================
+    // WHO PUSHED, SENT OR RECEIVED (#38074)
+    // =========================================================================
+
+    /**
+     * Method to Test: {@link PublishingResource#pushBundle}
+     * Given: a bundle created by one admin
+     * When:  another admin pushes it
+     * Should: store the pushing user's id on the bundle, not the creator's.
+     */
+    @Test
+    public void test_pushBundle_storesPushingUser() throws Exception {
+        final User pusher = createAdminUser();
+        final Environment env = createEnvironmentWithPermission("pushed-by-env");
+        final FilterDescriptor filter = createFilter("pushed-by-filter");
+        final String bundleId = createBundleForPush("pushed-by-bundle");
+
+        publishingResource.pushBundle(mockAuthenticatedRequest(pusher), response, bundleId,
+                new PushBundleForm("publish", formatISO8601(Instant.now().plusSeconds(60)), null,
+                        List.of(env.getId()), filter.getKey()));
+
+        assertEquals(pusher.getUserId(), storedPushedBy(bundleId));
+    }
+
+    /**
+     * Method to Test: {@link PublishingResource#pushBundle}
+     * Given: a bundle pushed with "publishexpire", which creates a second bundle for the expiry
+     * When:  the push is done
+     * Should: store the pushing user's id on both bundles.
+     */
+    @Test
+    public void test_pushBundle_publishExpire_storesPushingUserOnBothBundles() throws Exception {
+        final User pusher = createAdminUser();
+        final Environment env = createEnvironmentWithPermission("pushed-by-pubexp-env");
+        final FilterDescriptor filter = createFilter("pushed-by-pubexp-filter");
+        final String bundleId = createBundleForPush("pushed-by-pubexp-bundle");
+        final String bundleName = APILocator.getBundleAPI().getBundleById(bundleId).getName();
+
+        publishingResource.pushBundle(mockAuthenticatedRequest(pusher), response, bundleId,
+                new PushBundleForm("publishexpire", formatISO8601(Instant.now().plusSeconds(60)),
+                        formatISO8601(Instant.now().plusSeconds(7200)), List.of(env.getId()), filter.getKey()));
+
+        final List<Map<String, Object>> rows = new DotConnect()
+                .setSQL("SELECT id, pushed_by FROM publishing_bundle WHERE name = ?")
+                .addParam(bundleName)
+                .loadObjectResults();
+        rows.forEach(row -> createdBundleIds.add(String.valueOf(row.get("id"))));
+        assertEquals("the publish bundle and the expire bundle", 2, rows.size());
+        rows.forEach(row -> assertEquals(pusher.getUserId(), row.get("pushed_by")));
+    }
+
+    /**
+     * Method to Test: {@link PublishingResource#retryBundles}
+     * Given: a published bundle pushed by one admin
+     * When:  another admin retries it
+     * Should: replace the stored pusher with the retrying user.
+     */
+    @Test
+    public void test_retryBundles_push_replacesPushedByWithRetryingUser() throws Exception {
+        final User retrier = createAdminUser();
+        Environment environment = null;
+        PublishingEndPoint endpoint = null;
+        Bundle bundle = null;
+        try {
+            environment = PublisherTestUtil.createEnvironment(adminUser);
+            endpoint = PublisherTestUtil.createEndpoint(environment);
+            bundle = PublisherTestUtil.createBundle("retry-pushed-by_" + System.currentTimeMillis(),
+                    adminUser, environment);
+            final String bundleId = bundle.getId();
+            createdBundleIds.add(bundleId);
+            setPushedBy(bundleId, adminUser.getUserId());
+            publishFolderBundle(bundleId, "retry-pushed-by");
+            publishAuditAPI.updatePublishAuditStatus(bundleId, Status.FAILED_TO_PUBLISH, new PublishAuditHistory());
+
+            final ResponseEntityRetryBundlesView result = publishingResource.retryBundles(
+                    mockAuthenticatedRequest(retrier), response, RetryBundlesForm.builder()
+                            .bundleIds(List.of(bundleId))
+                            .forcePush(false)
+                            .deliveryStrategy(DeliveryStrategy.ALL_ENDPOINTS)
+                            .build());
+
+            assertTrue("the retry is accepted: " + result.getEntity().get(0).message(),
+                    result.getEntity().get(0).success());
+            assertEquals(retrier.getUserId(), storedPushedBy(bundleId));
+        } finally {
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Method to Test: {@link PublishingResource#retryBundles}
+     * Given: a static (AWS S3 or static file system) bundle pushed by one admin
+     * When:  another admin retries it
+     * Should: replace the stored pusher with the retrying user, as a push retry does. The pusher
+     *         is recorded when the retry is accepted, whatever the static target answers.
+     */
+    @Test
+    public void test_retryBundles_static_replacesPushedByWithRetryingUser() throws Exception {
+        final User retrier = createAdminUser();
+        final Environment environment = createEnvironmentWithPermission("retry-static-pushed-by-env");
+        final PublishingEndPoint endpoint = new PushPublishingEndPointDataGen().environment(environment)
+                .address("static.example.com").port("80").nextPersisted();
+        endpoint.setProtocol("static");
+        APILocator.getPublisherEndPointAPI().updateEndPoint(endpoint);
+        final Bundle bundle = PublisherTestUtil.createBundle(
+                "retry-static-pushed-by_" + System.currentTimeMillis(), adminUser, environment);
+        final String bundleId = bundle.getId();
+        createdBundleIds.add(bundleId);
+        setPushedBy(bundleId, adminUser.getUserId());
+
+        // What a static push leaves on disk: the bundle's "-static" folder with its bundle.xml.
+        final PublisherConfig staticConfig = new PublisherConfig();
+        staticConfig.setId(bundleId);
+        staticConfig.setOperation(Operation.PUBLISH);
+        final File staticRoot = new File(BundlerUtil.getBundleRoot(bundleId, false).getAbsolutePath()
+                + PublisherConfig.STATIC_SUFFIX);
+        BundlerUtil.objectToXML(staticConfig, new File(staticRoot, "bundle.xml"));
+        try {
+            final PublishAuditStatus auditStatus = new PublishAuditStatus(bundleId);
+            auditStatus.setStatusPojo(new PublishAuditHistory());
+            publishAuditAPI.insertPublishAuditStatus(auditStatus);
+            publishAuditAPI.updatePublishAuditStatus(bundleId, Status.FAILED_TO_PUBLISH, new PublishAuditHistory());
+
+            publishingResource.retryBundles(mockAuthenticatedRequest(retrier), response,
+                    RetryBundlesForm.builder()
+                            .bundleIds(List.of(bundleId))
+                            .forcePush(false)
+                            .deliveryStrategy(DeliveryStrategy.ALL_ENDPOINTS)
+                            .build());
+
+            assertEquals(retrier.getUserId(), storedPushedBy(bundleId));
+        } finally {
+            FileUtils.deleteQuietly(staticRoot);
+        }
+    }
+
+    /**
+     * Method to Test: {@link PublishingResource#listPublishingJobs} and
+     *                 {@link PublishingResource#getPublishingJobDetails}
+     * Given: a bundle this server sent, created by the admin and pushed by another user
+     * When:  it is listed and its details are read
+     * Should: name the pusher and the creator, and say it was SENT, with no origin host.
+     */
+    @Test
+    public void test_origin_sentBundle_namesPusherAndCreator() throws Exception {
+        final User pusher = createAdminUser();
+        final String bundleName = "origin-sent-" + System.currentTimeMillis();
+        final String bundleId = createBundleWithEnvironmentEndpoints(bundleName, Status.SUCCESS);
+        setOwner(bundleId, adminUser);
+        setPushedBy(bundleId, pusher.getUserId());
+
+        final PublishingJobView job = findJob(callEndpoint(bundleName, null), bundleId);
+        assertNotNull(job);
+        assertEquals(pusher.getFullName(), job.pushedBy());
+        assertEquals(adminUser.getFullName(), job.createdBy());
+        assertEquals(PublishingDirection.SENT, job.direction());
+        assertNull(job.originHost());
+
+        final PublishingJobDetailView detail = publishingResource.getPublishingJobDetails(
+                mockAuthenticatedRequest(), response, bundleId).getEntity();
+        assertEquals(pusher.getFullName(), detail.pushedBy());
+        assertEquals(adminUser.getFullName(), detail.createdBy());
+        assertEquals(PublishingDirection.SENT, detail.direction());
+        assertNull(detail.originHost());
+    }
+
+    /**
+     * Method to Test: {@link PublishingResource#listPublishingJobs}
+     * Given: a bundle scheduled for later, created by the admin and pushed by another user, which
+     *        has no publishing history yet
+     * When:  it is listed
+     * Should: name the pusher and the creator and say it was SENT.
+     */
+    @Test
+    public void test_origin_scheduledBundle_namesPusherAndCreator() throws Exception {
+        final User pusher = createAdminUser();
+        final Environment environment = createEnvironmentWithPermission("origin-scheduled-env");
+        final String bundleId = createScheduledBundle("origin-scheduled", 1,
+                Date.from(Instant.now().plusSeconds(3600)), environment);
+        setOwner(bundleId, adminUser);
+        setPushedBy(bundleId, pusher.getUserId());
+
+        final PublishingJobView job = findJob(callEndpoint(null, "SCHEDULED"), bundleId);
+        assertNotNull(job);
+        assertEquals(pusher.getFullName(), job.pushedBy());
+        assertEquals(adminUser.getFullName(), job.createdBy());
+        assertEquals(PublishingDirection.SENT, job.direction());
+    }
+
+    /**
+     * Method to Test: {@link PublishingResource#listPublishingJobs} and
+     *                 {@link PublishingResource#getPublishingJobDetails}
+     * Given: a bundle this server received from another server, whose history has one group with
+     *        one endpoint, both keyed by the sender's host
+     * When:  it is listed and its details are read
+     * Should: say it was RECEIVED from that host, with no pusher or creator.
+     */
+    @Test
+    public void test_origin_receivedBundle_namesSenderHost() throws Exception {
+        final String bundleId = createReceivedAudit("sender.example.com");
+
+        final PublishingJobView job = findJob(callEndpoint(bundleId, null), bundleId);
+        assertNotNull(job);
+        assertEquals(PublishingDirection.RECEIVED, job.direction());
+        assertEquals("sender.example.com", job.originHost());
+        assertNull(job.pushedBy());
+        assertNull(job.createdBy());
+
+        final PublishingJobDetailView detail = publishingResource.getPublishingJobDetails(
+                mockAuthenticatedRequest(), response, bundleId).getEntity();
+        assertEquals(PublishingDirection.RECEIVED, detail.direction());
+        assertEquals("sender.example.com", detail.originHost());
+    }
+
+    /**
+     * Method to Test: {@link PublishingResource#listPublishingJobs}
+     * Given: bundles this server sent, created by the admin, with no pusher recorded (as for a
+     *        bundle pushed before this feature), in each status from being prepared to finished or
+     *        failed; a bundle being prepared or bundled has no endpoints in its history yet
+     * When:  they are listed
+     * Should: say each was SENT, give no pusher and name the creator (FR-042, scenarios 2 and 6).
+     */
+    @Test
+    public void test_origin_sentBundleInEveryStatus_isSent_andNamesCreatorWhenPusherNotRecorded()
+            throws Exception {
+        for (final Status status : List.of(Status.BUNDLE_REQUESTED, Status.BUNDLING,
+                Status.SENDING_TO_ENDPOINTS, Status.SUCCESS, Status.FAILED_TO_PUBLISH)) {
+            final String bundleName = "origin-sent-" + status.name() + "-" + System.nanoTime();
+            final String bundleId = createBundleWithStatus(bundleName, status);
+            setOwner(bundleId, adminUser);
+
+            final PublishingJobView job = findJob(callEndpoint(bundleName, null), bundleId);
+            assertNotNull(status.name(), job);
+            assertEquals(status.name(), PublishingDirection.SENT, job.direction());
+            assertNull(status.name(), job.pushedBy());
+            assertEquals(status.name(), adminUser.getFullName(), job.createdBy());
+        }
+    }
+
+    /**
+     * Method to Test: {@link PublishingResource#listPublishingJobs}
+     * Given: bundles received from another server while being received and published, after
+     *        publishing, and after failing to publish
+     * When:  they are listed
+     * Should: keep saying RECEIVED from the sender's host in every one of those statuses
+     *         (scenario 3).
+     */
+    @Test
+    public void test_origin_receivedBundleInEveryStatus_staysReceived() throws Exception {
+        for (final Status status : List.of(Status.RECEIVED_BUNDLE, Status.PUBLISHING_BUNDLE,
+                Status.SUCCESS, Status.FAILED_TO_PUBLISH)) {
+            final String bundleId = createReceivedAudit("sender.example.com", status);
+
+            final PublishingJobView job = findJob(callEndpoint(bundleId, null), bundleId);
+            assertNotNull(status.name(), job);
+            assertEquals(status.name(), PublishingDirection.RECEIVED, job.direction());
+            assertEquals(status.name(), "sender.example.com", job.originHost());
+        }
+    }
+
+    /**
+     * Method to Test: {@link PublishingResource#listPublishingJobs}
+     * Given: a bundle this server pushed, whose history has the shape a receiver writes, as when a
+     *        server pushes to itself and the receiving side records the history last
+     * When:  it is listed
+     * Should: say it was SENT and name its pusher and creator: a recorded pusher means this server
+     *         pushed it, and a receiver never records one.
+     */
+    @Test
+    public void test_origin_recordedPusher_isSent_evenWithReceivedShapedHistory() throws Exception {
+        final User pusher = createAdminUser();
+        final String bundleId = createReceivedAudit("sender.example.com");
+        final Bundle bundle = new Bundle("origin-self-push-" + System.nanoTime(), new Date(), null,
+                adminUser.getUserId());
+        bundle.setId(bundleId);
+        bundle.setPushedBy(pusher.getUserId());
+        APILocator.getBundleAPI().saveBundle(bundle);
+
+        final PublishingJobView job = findJob(callEndpoint(bundleId, null), bundleId);
+        assertNotNull(job);
+        assertEquals(PublishingDirection.SENT, job.direction());
+        assertEquals(pusher.getFullName(), job.pushedBy());
+        assertEquals(adminUser.getFullName(), job.createdBy());
+        assertNull(job.originHost());
+    }
+
+    /**
+     * Method to Test: {@link PublishingResource#listPublishingJobs}
+     * Given: a bundle a user uploaded by hand, whose history is keyed by that user's id
+     * When:  it is listed
+     * Should: say it was RECEIVED, name the uploader as its creator and give no origin host.
+     */
+    @Test
+    public void test_origin_uploadedBundle_namesUploader() throws Exception {
+        final User uploader = createAdminUser();
+        final String bundleId = createReceivedAudit(uploader.getUserId());
+
+        final PublishingJobView job = findJob(callEndpoint(bundleId, null), bundleId);
+        assertNotNull(job);
+        assertEquals(PublishingDirection.RECEIVED, job.direction());
+        assertEquals(uploader.getFullName(), job.createdBy());
+        assertNull(job.originHost());
+    }
+
+    /**
+     * Method to Test: {@link PublishingResource#listPublishingJobs}
+     * Given: a bundle whose publishing history cannot be read
+     * When:  it is listed
+     * Should: give no direction, so no Sent or Received tag is shown.
+     */
+    @Test
+    public void test_origin_unreadableHistory_hasNoDirection() throws Exception {
+        final String bundleName = "origin-unreadable-" + System.currentTimeMillis();
+        final String bundleId = createBundleWithStatus(bundleName, Status.SUCCESS);
+        new DotConnect().setSQL("UPDATE publishing_queue_audit SET status_pojo = ? WHERE bundle_id = ?")
+                .addParam("<not-a-history")
+                .addParam(bundleId)
+                .loadResult();
+
+        final PublishingJobView job = findJob(callEndpoint(bundleName, null), bundleId);
+        assertNotNull(job);
+        assertNull(job.direction());
+    }
+
+    /**
+     * Method to Test: {@link PublishingResource#listPublishingJobs}
+     * Given: a bundle whose stored pusher is a user that no longer exists
+     * When:  it is listed
+     * Should: give no pusher name rather than fail.
+     */
+    @Test
+    public void test_origin_deletedPusher_hasNoPushedBy() throws Exception {
+        final User pusher = new UserDataGen()
+                .roles(APILocator.getRoleAPI().loadBackEndUserRole())
+                .nextPersisted();
+        final String bundleName = "origin-deleted-pusher-" + System.currentTimeMillis();
+        final String bundleId = createBundleWithEnvironmentEndpoints(bundleName, Status.SUCCESS);
+        setOwner(bundleId, adminUser);
+        setPushedBy(bundleId, pusher.getUserId());
+        UserDataGen.remove(pusher, Boolean.TRUE);
+
+        final PublishingJobView job = findJob(callEndpoint(bundleName, null), bundleId);
+        assertNotNull(job);
+        assertNull(job.pushedBy());
+        assertEquals(adminUser.getFullName(), job.createdBy());
+    }
+
+    /**
+     * Creates a CMS Admin who is removed after the class runs.
+     *
+     * @return the user
+     */
+    private User createAdminUser() throws DotDataException {
+        final User user = new UserDataGen()
+                .roles(APILocator.getRoleAPI().loadCMSAdminRole(), APILocator.getRoleAPI().loadBackEndUserRole())
+                .nextPersisted();
+        createdUsers.add(user);
+        return user;
+    }
+
+    /**
+     * Makes a user the creator of a bundle. {@code BundleDataGen} always saves the bundle as its
+     * default user; its {@code owner} only decides who adds the assets.
+     *
+     * @param bundleId the bundle
+     * @param owner    the creator
+     */
+    private void setOwner(final String bundleId, final User owner) throws DotDataException {
+        new DotConnect().setSQL("UPDATE publishing_bundle SET owner = ? WHERE id = ?")
+                .addParam(owner.getUserId())
+                .addParam(bundleId)
+                .loadResult();
+    }
+
+    /**
+     * Records who pushed a bundle, as the push and retry paths do.
+     *
+     * @param bundleId the bundle
+     * @param userId   the pusher's id
+     */
+    private void setPushedBy(final String bundleId, final String userId) throws DotDataException {
+        final Bundle bundle = APILocator.getBundleAPI().getBundleById(bundleId);
+        bundle.setPushedBy(userId);
+        APILocator.getBundleAPI().updateBundle(bundle);
+    }
+
+    /**
+     * The pusher stored on a bundle, read from the table.
+     *
+     * @param bundleId the bundle
+     * @return the stored user id, or {@code null}
+     */
+    private String storedPushedBy(final String bundleId) throws DotDataException {
+        final List<Map<String, Object>> rows = new DotConnect()
+                .setSQL("SELECT pushed_by FROM publishing_bundle WHERE id = ?")
+                .addParam(bundleId)
+                .loadObjectResults();
+        assertEquals(1, rows.size());
+        final Object pushedBy = rows.get(0).get("pushed_by");
+        return pushedBy == null ? null : pushedBy.toString();
+    }
+
+    /**
+     * Publishes a bundle holding one folder, so it has an archive on disk a retry can resend, and
+     * leaves the publish queue empty.
+     *
+     * @param bundleId   the bundle
+     * @param filterName a name for its filter
+     */
+    private void publishFolderBundle(final String bundleId, final String filterName) throws Exception {
+        final var folder = new FolderDataGen().site(new SiteDataGen().nextPersisted()).nextPersisted();
+        final PublishAuditHistory historyPojo = new PublishAuditHistory();
+        historyPojo.setAssets(Map.of(folder.getInode(), PusheableAsset.FOLDER.getType()));
+        final PublishAuditStatus auditStatus = new PublishAuditStatus(bundleId);
+        auditStatus.setStatusPojo(historyPojo);
+        publishAuditAPI.insertPublishAuditStatus(auditStatus);
+
+        final PublishQueueElement queueElement = new PublishQueueElement();
+        queueElement.setId(1);
+        queueElement.setOperation(1);
+        queueElement.setAsset(folder.getInode());
+        queueElement.setEnteredDate(new Date());
+        queueElement.setPublishDate(new Date());
+        queueElement.setBundleId(bundleId);
+        queueElement.setType(PusheableAsset.FOLDER.getType());
+
+        final PushPublisherConfig publisherConfig = new PushPublisherConfig();
+        publisherConfig.setId(bundleId);
+        publisherConfig.setOperation(Operation.PUBLISH);
+        publisherConfig.setLanguage(APILocator.getLanguageAPI().getDefaultLanguage().getId());
+        publisherConfig.setAssets(Lists.newArrayList(queueElement));
+        publisherConfig.setLuceneQueries(Lists.newArrayList());
+        publisherConfig.setUser(APILocator.getUserAPI().getSystemUser());
+        publisherConfig.setStartDate(new Date());
+        publisherConfig.setPublishers(Lists.newArrayList(PushPublisher.class));
+
+        final String filterKey = filterName + "_" + System.nanoTime() + "-filter.yml";
+        APILocator.getPublisherAPI().addFilterDescriptor(new FilterDescriptor(filterKey, filterName + " Filter",
+                ImmutableMap.of("dependencies", true, "relationships", true), true, "DOTCMS_BACK_END_USER"));
+
+        APILocator.getPublisherAPI().publish(publisherConfig);
+        PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundleId);
+    }
+
+    /**
+     * Records a bundle as a receiver records it: a publishing history only, with one group holding
+     * one endpoint, both keyed by where the bundle came from (the sender's host, or the uploader's
+     * id for a bundle uploaded by hand). The receiver keeps no bundle row of its own.
+     *
+     * @param key the sender's host or the uploader's id
+     * @return the bundle id
+     */
+    private String createReceivedAudit(final String key) throws Exception {
+        return createReceivedAudit(key, Status.SUCCESS);
+    }
+
+    /**
+     * Records a bundle as a receiver records it, in the given status.
+     *
+     * @param key    the sender's host or the uploader's id
+     * @param status the status of the history
+     * @return the bundle id
+     */
+    private String createReceivedAudit(final String key, final Status status) throws Exception {
+        final String bundleId = UUIDGenerator.generateUuid();
+        createdBundleIds.add(bundleId);
+
+        final EndpointDetail detail = new EndpointDetail();
+        detail.setStatus(status.getCode());
+        detail.setInfo("Published successfully");
+        final Map<String, EndpointDetail> endpoints = new HashMap<>();
+        endpoints.put(key, detail);
+        final Map<String, Map<String, EndpointDetail>> endpointsMap = new HashMap<>();
+        endpointsMap.put(key, endpoints);
+        final PublishAuditHistory history = new PublishAuditHistory();
+        history.setEndpointsMap(endpointsMap);
+
+        final PublishAuditStatus auditStatus = new PublishAuditStatus(bundleId);
+        auditStatus.setStatus(status);
+        auditStatus.setStatusUpdated(new Date());
+        auditStatus.setStatusPojo(history);
+        publishAuditAPI.insertPublishAuditStatus(auditStatus);
+        publishAuditAPI.updatePublishAuditStatus(bundleId, status, history);
+        return bundleId;
+    }
 
     /**
      * Creates an environment. Admin user has implicit access.

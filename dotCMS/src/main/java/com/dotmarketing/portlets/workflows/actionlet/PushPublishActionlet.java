@@ -126,6 +126,18 @@ public class PushPublishActionlet extends WorkFlowActionlet implements BatchActi
 
 
 
+	/**
+	 * Pushes the given contents to the environments chosen in the action's settings, creating one
+	 * bundle to publish and, when an expire date is set, one to expire. Both record the workflow
+	 * user as who pushed them.
+	 *
+	 * @param pushPublishData the push settings: environments, dates, filter
+	 * @param identifiers     the contents to push
+	 * @param user            the user running the workflow action
+	 * @throws DotDataException      if the bundles cannot be saved
+	 * @throws ParseException        if a date cannot be read
+	 * @throws DotPublisherException if the contents cannot be queued
+	 */
 	private void doPushPublish(final Map<String,String> pushPublishData, final List<String> identifiers, final User user)
 			throws DotDataException, ParseException, DotPublisherException {
 
@@ -161,6 +173,7 @@ public class PushPublishActionlet extends WorkFlowActionlet implements BatchActi
 		if ( RemotePublishAjaxAction.DIALOG_ACTION_PUBLISH.equals( iWantTo ) || RemotePublishAjaxAction.DIALOG_ACTION_PUBLISH_AND_EXPIRE.equals( iWantTo ) ) {
 			final Bundle bundle = new Bundle(null, publishDate, null, user.getUserId(), forcePush,
 					filterKey);
+			bundle.setPushedBy(user.getUserId());
 			APILocator.getBundleAPI().saveBundle(bundle, envsToSendTo);
 			publisherAPI.addContentsToPublish(identifiers, bundle.getId(), publishDate, user);
 		}
@@ -172,6 +185,7 @@ public class PushPublishActionlet extends WorkFlowActionlet implements BatchActi
 								currentTimeZone, "yyyy-MM-dd-H-m");
 				final Bundle bundle = new Bundle(null, publishDate, expireDate, user.getUserId(), forcePush,
 						filterKey);
+				bundle.setPushedBy(user.getUserId());
 				APILocator.getBundleAPI().saveBundle(bundle, envsToSendTo);
 				publisherAPI.addContentsToUnpublish(identifiers, bundle.getId(), expireDate, user);
 			}
