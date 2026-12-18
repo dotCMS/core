@@ -13,6 +13,7 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { DotObservabilityService } from '../../services/dot-observability.service';
 import {
+    createAudit,
     createHealth,
     createMetrics,
     createSwitchedOffMetrics
@@ -50,7 +51,8 @@ describe('withMetrics', () => {
                 mockProvider(DotObservabilityService, {
                     getHealth: vi.fn().mockReturnValue(of(createHealth())),
                     rerunHealth: vi.fn().mockReturnValue(of(createHealth())),
-                    getMetrics
+                    getMetrics,
+                    getAudit: vi.fn().mockReturnValue(of(createAudit()))
                 })
             ]
         });
