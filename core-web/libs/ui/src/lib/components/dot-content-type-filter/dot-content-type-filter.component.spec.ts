@@ -416,9 +416,9 @@ describe('DotContentTypeFilterComponent', () => {
     const PAGINATION = { currentPage: 1, perPage: 10, totalEntries: 8, totalPages: 1 };
     const serveYouTubeWhenEnsured = () =>
         contentTypeService.getContentTypesWithPagination.mockImplementation(
-            ({ ensure }: { ensure?: string }) =>
+            (options?: { ensure?: string }) =>
                 of({
-                    contentTypes: ensure?.split(',').includes('youtube')
+                    contentTypes: options?.ensure?.split(',').includes('youtube')
                         ? [...CONTENT_TYPES, YOUTUBE]
                         : CONTENT_TYPES,
                     pagination: PAGINATION
@@ -458,7 +458,7 @@ describe('DotContentTypeFilterComponent', () => {
             expect(missingReports).toEqual([['deletedType']]);
             expect(
                 contentTypeService.getContentTypesWithPagination.mock.calls.filter(([params]) =>
-                    params.ensure?.includes('deletedType')
+                    params?.ensure?.includes('deletedType')
                 )
             ).toHaveLength(1);
         });
