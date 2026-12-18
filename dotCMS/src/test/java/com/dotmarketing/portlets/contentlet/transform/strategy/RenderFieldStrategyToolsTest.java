@@ -9,6 +9,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
+import com.dotcms.contenttype.model.field.ConstantField;
+import com.dotcms.contenttype.model.field.Field;
+import com.dotcms.contenttype.model.field.TextField;
+import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.rendering.velocity.viewtools.RestrictedViewToolAccess;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import java.util.HashMap;
@@ -131,5 +135,112 @@ public class RenderFieldStrategyToolsTest {
     public void basicContext_isNotChanged() {
         givenAuthorAccess(false);
         assertTrue(RenderFieldStrategy.restrictViewTools(new VelocityContext(), contentlet).isEmpty());
+    }
+    /**
+     * Gives the content a type holding a constant field {@code typeCode} and a text field
+     * {@code body}.
+     */
+    private void givenTypeWithConstantAndTextFields() {
+        final ConstantField constant = mock(ConstantField.class);
+        when(constant.variable()).thenReturn("typeCode");
+        final TextField text = mock(TextField.class);
+        when(text.variable()).thenReturn("body");
+        final ContentType type = mock(ContentType.class);
+        when(type.fields()).thenReturn(List.<Field>of(constant, text));
+        when(contentlet.getContentType()).thenReturn(type);
+    }
+
+    /**
+     * When: the value belongs to a constant field, which is stored on the content type
+     * Should: name no author, even when the content's editor holds the role
+     */
+    @Test
+    public void constantFieldValue_hasNoAuthor() {
+        givenAuthorAccess(true);
+        givenTypeWithConstantAndTextFields();
+        // the content map may carry the type's value too; it is still the type's
+        when(contentlet.get("typeCode")).thenReturn("code stored on the type");
+
+        assertNull(RenderFieldStrategy.codeAuthorOf(contentlet, "typeCode"));
+    }
+
+    /**
+     * When: the value belongs to one of the content's own fields
+     * Should: be credited to the content's editor
+     */
+    @Test
+    public void contentFieldValue_isCreditedToItsEditor() {
+        givenTypeWithConstantAndTextFields();
+        when(contentlet.get("body")).thenReturn("text the editor wrote");
+
+        assertEquals(AUTHOR_ID, RenderFieldStrategy.codeAuthorOf(contentlet, "body"));
+    }
+
+    /**
+     * When: the content holds no value of its own for a field, so what is rendered is the
+     * default value stored on the content type
+     * Should: name no author, even when the content's editor holds the role
+     */
+    @Test
+    public void emptyContentFieldValue_hasNoAuthor() {
+        givenAuthorAccess(true);
+        givenTypeWithConstantAndTextFields();
+
+        assertNull(RenderFieldStrategy.codeAuthorOf(contentlet, "body"));
+    }
+
+    /**
+     * When: the content stores a blank value for a field, which the transformer replaces with the
+     * default value stored on the content type
+     * Should: name no author
+     */
+    @Test
+    public void blankContentFieldValue_hasNoAuthor() {
+        givenAuthorAccess(true);
+        givenTypeWithConstantAndTextFields();
+
+        for (final String blank : List.of("", "   ", "null")) {
+            when(contentlet.get("body")).thenReturn(blank);
+            assertNull(RenderFieldStrategy.codeAuthorOf(contentlet, "body"),
+                    "Should name no author for the stored value '" + blank + "'");
+        }
+    }
+
+    /**
+     * When: there is no content
+     * Should: name no author
+     */
+    @Test
+    public void noContent_hasNoAuthor() {
+        assertNull(RenderFieldStrategy.codeAuthorOf(null, "typeCode"));
+    }
+
+    /**
+     * When: the variable is not a field of the content's type
+     * Should: be credited to the content's editor, as before
+     */
+    @Test
+    public void unknownFieldVar_isCreditedToItsEditor() {
+        givenTypeWithConstantAndTextFields();
+
+        assertEquals(AUTHOR_ID, RenderFieldStrategy.codeAuthorOf(contentlet, "notAField"));
+    }
+
+    /**
+     * When: the tools are restricted for a value that has no author, while the content's
+     * editor would have access
+     * Should: remove the restricted tools
+     */
+    @Test
+    public void noAuthor_removesRestrictedTools() {
+        givenAuthorAccess(true);
+
+        final Map<String, Object> removed = RenderFieldStrategy.restrictViewToolsFor(context, null);
+
+        assertEquals(Set.copyOf(RESTRICTED), removed.keySet());
+        for (final String key : RESTRICTED) {
+            assertNull(context.get(key), "Should be removed: " + key);
+        }
+        assertNotNull(context.get("config"));
     }
 }

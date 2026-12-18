@@ -144,7 +144,8 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
      * @param response the current response, or {@code null} for the one bound to the thread
      * @param fieldValue the raw field value; nothing is evaluated when it is empty
      * @param contentlet the {@link Contentlet} whose Velocity is evaluated
-     * @param fieldVar the field's variable name
+     * @param fieldVar the field's variable name, which also tells whether the value is stored on
+     *                 the content type, and then runs with no author (see {@link #codeAuthorOf})
      * @return the {@code $dotJSON} map, an empty map when nothing was put in it, or {@code null}
      *         when there is no value or no request and response
      */
@@ -168,9 +169,10 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
         final Language lang = WebAPILocator.getLanguageWebAPI().getLanguage(request);
         final PageMode pageMode = PageMode.get(request);
 
-        final Map<String, Object> removedTools = restrictViewTools(context, contentlet);
+        final String author = codeAuthorOf(contentlet, fieldVar);
+        final Map<String, Object> removedTools = restrictViewToolsFor(context, author);
         final Object previousAuthor = RestrictedViewToolAccess.announceRenderingAuthor(request,
-                null != contentlet ? contentlet.getModUser() : null);
+                author);
         try {
             context.put("content", contentlet);
             context.put("contentlet", contentlet);
@@ -195,14 +197,15 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
 
     /**
      * Returns the text a field value produces when evaluated as Velocity, with the view tools the
-     * content's author may use, or the value itself when this contentlet's field values must not
-     * be evaluated.
+     * value's author may use (see {@link #codeAuthorOf}), or the value itself when this
+     * contentlet's field values must not be evaluated.
      *
      * @param request the current request, used to build the Velocity context
      * @param response the current response, used to build the Velocity context
      * @param fieldValue the raw field value
      * @param contentlet the {@link Contentlet} the value belongs to
-     * @param fieldVar the field's variable name, used for logging
+     * @param fieldVar the field's variable name, which also tells whether the value is stored on
+     *                 the content type
      * @return the rendered value, the {@code $dotJSON} map the value produced, or the raw value
      */
     public static Object renderFieldValue(final HttpServletRequest request,
@@ -223,7 +226,8 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
      * @param response the current response, used to build the Velocity context
      * @param fieldValue the raw field value
      * @param contentlet the {@link Contentlet} the value belongs to
-     * @param fieldVar the field's variable name, used for logging
+     * @param fieldVar the field's variable name, which also tells whether the value is stored on the
+     *                 content type
      * @param renderVelocity {@code false} to return the value as it is stored
      * @return the rendered value, the {@code $dotJSON} map the value produced, or the raw value
      */
@@ -241,9 +245,10 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
                 : VelocityUtil.getBasicContext();
 
         final StringWriter evalResult = new StringWriter();
-        final Map<String, Object> removedTools = restrictViewTools(context, contentlet);
+        final String author = codeAuthorOf(contentlet, fieldVar);
+        final Map<String, Object> removedTools = restrictViewToolsFor(context, author);
         final Object previousAuthor = RestrictedViewToolAccess.announceRenderingAuthor(request,
-                null != contentlet ? contentlet.getModUser() : null);
+                author);
         try {
             context.put("content", contentlet);
             context.put("contentlet", contentlet);
@@ -272,6 +277,42 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
     }
 
     /**
+     * Names the user who wrote a field value that is about to be evaluated as Velocity.
+     *
+     * <p>The value of a constant field is stored on the content type, not on the content, and so
+     * is the default value a field shows when the content holds none. The user who saved the
+     * content did not write either, and whoever edited the type cannot be told apart: nobody is
+     * named, and the value runs as code no particular user wrote. A value the content holds in a
+     * field of its own is credited to the user who last saved the content, and so is a value for
+     * a variable that is not a field of the content's type.
+     *
+     * @param contentlet the content the value belongs to, may be {@code null}
+     * @param fieldVar   the variable of the field the value comes from
+     *
+     * @return the ID of the user to credit, or {@code null} when nobody can be named
+     */
+    static String codeAuthorOf(final Contentlet contentlet, final String fieldVar) {
+        if (null == contentlet) {
+            return null;
+        }
+        final ContentType contentType = Try.of(contentlet::getContentType).getOrNull();
+        final Field field = null == contentType || null == contentType.fields() ? null
+                : contentType.fields().stream()
+                        .filter(candidate -> candidate.variable().equals(fieldVar))
+                        .findFirst().orElse(null);
+        if (null == field) {
+            return contentlet.getModUser();
+        }
+        final Object ownValue = Try.of(() -> contentlet.get(fieldVar)).getOrNull();
+        // the same test getFieldValue applies before it falls back to the type's default value
+        final boolean holdsOwnValue = ownValue instanceof String
+                ? UtilMethods.isSet((String) ownValue)
+                : null != ownValue;
+        final boolean storedOnType = field instanceof ConstantField || !holdsOwnValue;
+        return storedOnType ? null : contentlet.getModUser();
+    }
+
+    /**
      * Removes the view tools listed in
      * {@link RestrictedViewToolAccess#RESTRICTED_TOOLS_PROPERTY} from the context unless the user
      * that last modified the content is allowed to use them. The user of the request plays no
@@ -285,10 +326,26 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
      */
     static Map<String, Object> restrictViewTools(final org.apache.velocity.context.Context context,
             final Contentlet contentlet) {
+        return restrictViewToolsFor(context, null != contentlet ? contentlet.getModUser() : null);
+    }
+
+    /**
+     * Removes the view tools listed in
+     * {@link RestrictedViewToolAccess#RESTRICTED_TOOLS_PROPERTY} from the context unless the given
+     * user, the author of the code about to be rendered, is allowed to use them.
+     *
+     * @param context  the Velocity context about to render the code
+     * @param authorId ID of the user who wrote the code, or {@code null} when nobody can be named
+     *
+     * @return the tools that were removed, by key, so that {@link #restoreViewTools} can put
+     * them back once the code is rendered; empty when nothing was removed
+     */
+    static Map<String, Object> restrictViewToolsFor(final org.apache.velocity.context.Context context,
+            final String authorId) {
         if (!(context instanceof ChainedContext)) {
             return Map.of();
         }
-        if (null != contentlet && RestrictedViewToolAccess.userIdHasAccess(contentlet.getModUser())) {
+        if (UtilMethods.isSet(authorId) && RestrictedViewToolAccess.userIdHasAccess(authorId)) {
             return Map.of();
         }
         final ChainedContext chainedContext = (ChainedContext) context;
