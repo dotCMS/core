@@ -40,6 +40,7 @@ import net.jodah.failsafe.FailsafeException;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.mutable.MutableBoolean;
 import org.apache.http.Header;
+import org.apache.http.HttpEntity;
 import org.apache.http.HttpResponse;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.CloseableHttpResponse;
@@ -321,6 +322,7 @@ public class CircuitBreakerUrl {
         });
     }
 
+    /** Copy the upstream response, including status and headers when it has no body. */
     @RequestCost(Price.HTTP_FETCH)
     public void doOut(final HttpServletResponse response) throws IOException {
 
@@ -364,9 +366,11 @@ public class CircuitBreakerUrl {
 
                                 this.response = innerResponse.getStatusLine().getStatusCode();
 
-                                IOUtils.copy(
-                                    innerResponse.getEntity().getContent(),
-                                    maxResponseBytes < 0 ? out : new BoundedOutputStream(out, maxResponseBytes));
+                                final HttpEntity entity = innerResponse.getEntity();
+                                if (entity != null) {
+                                    IOUtils.copy(entity.getContent(),
+                                            maxResponseBytes < 0 ? out : new BoundedOutputStream(out, maxResponseBytes));
+                                }
                             } catch (IOException ex) {
                                 Logger.error(
                                     this,

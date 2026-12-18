@@ -61,6 +61,8 @@ import java.io.StringWriter;
 import java.lang.reflect.Method;
 import java.net.URL;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -69,6 +71,7 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -77,6 +80,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import java.util.jar.JarFile;
 import java.util.stream.Collectors;
 
 /**
@@ -91,6 +95,7 @@ public class OSGIUtil {
     private static final String OSGI_RESTART_LOCK_KEY = "osgi_restart_lock";
     private static final String OSGI_CHECK_UPLOAD_FOLDER_FREQUENCY = "OSGI_CHECK_UPLOAD_FOLDER_FREQUENCY";
     private static final String WEB_INF_FOLDER = "/WEB-INF";
+    private static final String DOT_CDN_BUNDLE = "com.dotcms.dotCDN";
     private static final String FELIX_BASE_DIR = "felix.base.dir";
     private static final String FELIX_UPLOAD_DIR = "felix.upload.dir";
     private static final String FELIX_FILEINSTALL_DIR = "felix.fileinstall.dir";
@@ -364,6 +369,62 @@ public class OSGIUtil {
     }
 
     /**
+     * Retire the former dotCDN bundle before either installer can start it. Keep a rollback
+     * copy outside the plugin manager's list of deployable JARs.
+     *
+     * @param properties resolved Felix paths for this node
+     * @throws IOException if an identified plugin cannot be moved out of deployment
+     */
+    private void retireDotCdnPlugin(final Properties properties) throws IOException {
+        final Path backup = Path.of(properties.getProperty(FELIX_UNDEPLOYED_DIR));
+        for (final String key : List.of(FELIX_FILEINSTALL_DIR, FELIX_UPLOAD_DIR, AUTO_DEPLOY_DIR_PROPERTY)) {
+            final File directory = new File(properties.getProperty(key));
+            final File[] jars = directory.listFiles(file -> file.isFile()
+                    && file.getName().toLowerCase(Locale.ROOT).endsWith(".jar"));
+            if (jars == null) {
+                continue;
+            }
+
+            for (final File file : jars) {
+                if (!isDotCdnPlugin(file)) {
+                    continue;
+                }
+
+                Path target = backup.resolve(file.getName() + ".disabled");
+                if (Files.exists(target)) {
+                    target = backup.resolve(UUIDGenerator.generateUuid() + ".jar.disabled");
+                }
+                try {
+                    Files.move(file.toPath(), target);
+                    Logger.info(this, "Moved legacy dotCDN plugin to " + target);
+                } catch (final NoSuchFileException e) {
+                    // A peer may have moved the same JAR on shared storage.
+                    if (!Files.notExists(file.toPath())) {
+                        throw e;
+                    }
+                }
+            }
+        }
+    }
+
+    /** Identify the bundle by its manifest, ignoring optional OSGi directives and the filename. */
+    private boolean isDotCdnPlugin(final File file) {
+        try (final JarFile jar = new JarFile(file)) {
+            final var manifest = jar.getManifest();
+            if (manifest == null) {
+                return false;
+            }
+
+            final String name = manifest.getMainAttributes().getValue(Constants.BUNDLE_SYMBOLICNAME);
+            return name != null && DOT_CDN_BUNDLE.equals(name.split(";", 2)[0].trim());
+        } catch (final IOException e) {
+            // Leave unreadable bundles to Felix's normal error handling.
+            Logger.debug(this, () -> "Could not inspect OSGi bundle " + file);
+            return false;
+        }
+    }
+
+    /**
      * Initializes the framework OSGi using the servlet context
      *
      * @return Framework
@@ -411,6 +472,7 @@ public class OSGIUtil {
 
         try {
 
+            retireDotCdnPlugin(felixProps);
             final String fileUploadDirectory = felixProps.getProperty(FELIX_UPLOAD_DIR);
             // before init we check for newly uploaded bundles; this may update osgi-extra.conf,
             // so we read the extra packages AFTER the reload to start with the complete set
