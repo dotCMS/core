@@ -1852,23 +1852,19 @@ export class DotContentDriveShellComponent implements OnDestroy {
         const isMissingFolder = missingFolderCount !== this.#lastWrittenMissingFolder;
         this.#lastWrittenMissingFolder = missingFolderCount;
 
-        // The browsing params, built the way the saved state copies them (#38092, FR-007).
-        const browsing = browsingParamsOf({
-            path,
-            filters,
-            sort: this.#store.sort(),
-            isTreeExpanded
-        });
+        // The browsing params, built the way the saved state copies them (#38092, FR-007). The
+        // tree toggle is split out so the address keeps its params in the order it always had.
+        const { [CONTENT_DRIVE_BROWSING_PARAM.IS_TREE_EXPANDED]: treeParam, ...placeParams } =
+            browsingParamsOf({ path, filters, sort: this.#store.sort(), isTreeExpanded });
 
         // A `null` value takes the param out.
         const owned: Record<string, string | null> = {
-            [CONTENT_DRIVE_BROWSING_PARAM.IS_TREE_EXPANDED]:
-                browsing[CONTENT_DRIVE_BROWSING_PARAM.IS_TREE_EXPANDED],
+            [CONTENT_DRIVE_BROWSING_PARAM.IS_TREE_EXPANDED]: treeParam,
             // Always written, so a copied link opens in the view it was copied from, whatever the
             // person opening it remembered (#37930, US4 #2). A view switch replaces the entry; only
             // folder dialog opens and folder moves push one, below.
             [CONTENT_DRIVE_VIEW_PARAM.VIEW_TYPE]: this.#store.viewType(),
-            ...browsing
+            ...placeParams
         };
 
         // The open folder dialog (#37759, FR-030).
