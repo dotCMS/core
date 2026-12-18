@@ -249,7 +249,7 @@ public class ContainerWebAPI implements ViewTool {
 			} catch (DotSecurityException e) {
 				//This exception should never happend
 				Logger.debug(this.getClass(),
-						"Exception on doesUserHasPermissionToAddContent exception message: " + e.getMessage(), e);
+						e, () -> "Exception on doesUserHasPermissionToAddContent exception message: " + e.getMessage());
 				throw new DotRuntimeException(e);
 			}
 
@@ -273,7 +273,7 @@ public class ContainerWebAPI implements ViewTool {
 			} catch (DotSecurityException e) {
 				//This exception should never happend
 				Logger.debug(this.getClass(),
-						"Exception on doesUserHasPermissionToAddWidget exception message: " + e.getMessage(), e);
+						e, () -> "Exception on doesUserHasPermissionToAddWidget exception message: " + e.getMessage());
 				throw new DotRuntimeException(e);
 			}
 		}
@@ -294,7 +294,7 @@ public class ContainerWebAPI implements ViewTool {
 			} catch (DotSecurityException e) {
 				//This exception should never happend
 				Logger.debug(this.getClass(),
-						"Exception on doesUserHasPermissionToAddForm exception message: " + e.getMessage(), e);
+						e, () -> "Exception on doesUserHasPermissionToAddForm exception message: " + e.getMessage());
 				throw new DotRuntimeException(e);
 			}
 		}

@@ -181,7 +181,7 @@ public class AnalyticsInitializer implements DotInitializer {
                 host,
                 user
             );
-            Logger.debug(this, String.format("Successfully created and saved secret for %s", paramName));
+            Logger.debug(this, () -> String.format("Successfully created and saved secret for %s", paramName));
         } else {
             Logger.warn(this, String.format("Failed to create secret for %s", paramName));
         }

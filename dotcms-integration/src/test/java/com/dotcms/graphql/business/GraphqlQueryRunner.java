@@ -14,6 +14,7 @@ import graphql.execution.instrumentation.SimpleInstrumentation;
 import graphql.execution.instrumentation.parameters.InstrumentationFieldFetchParameters;
 import graphql.schema.GraphQLSchema;
 import java.util.List;
+import javax.servlet.http.HttpServletRequest;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -44,10 +45,28 @@ public class GraphqlQueryRunner {
      * {@link #executeAndExpectSuccess(String, User)} instead.
      */
     public static ExecutionResult execute(final String query, final User user) throws Exception {
+        return execute(query, user, null);
+    }
+
+    /**
+     * Executes {@code query} as {@code user} against the current schema, with {@code request} as
+     * the HTTP request of the context, so a data fetcher that looks at the request (its page mode,
+     * its headers) sees the one an HTTP caller would send.
+     *
+     * @param query   the GraphQL query
+     * @param user    the user the query runs as
+     * @param request the HTTP request to put in the context, or {@code null} for none
+     * @return the raw result, errors included
+     */
+    public static ExecutionResult execute(final String query, final User user,
+            final HttpServletRequest request) throws Exception {
         final GraphQLSchema schema = APILocator.getGraphqlAPI().getSchema(user);
-        final DotGraphQLContext context = DotGraphQLContext.createServletContext()
-                .with(user)
-                .build();
+        final DotGraphQLContext.Builder builder = DotGraphQLContext.createServletContext()
+                .with(user);
+        if (null != request) {
+            builder.with(request);
+        }
+        final DotGraphQLContext context = builder.build();
 
         final ExecutionInput input = ExecutionInput.newExecutionInput()
                 .query(query)
@@ -64,7 +83,21 @@ public class GraphqlQueryRunner {
      */
     public static Map<String, Object> executeAndExpectSuccess(final String query, final User user)
             throws Exception {
-        final ExecutionResult result = execute(query, user);
+        return executeAndExpectSuccess(query, user, null);
+    }
+
+    /**
+     * Executes {@code query} with {@code request} as the context's HTTP request and returns its
+     * {@code data}, failing with the GraphQL errors in the message if the query did not succeed.
+     *
+     * @param query   the GraphQL query
+     * @param user    the user the query runs as
+     * @param request the HTTP request to put in the context, or {@code null} for none
+     * @return the data map of the result
+     */
+    public static Map<String, Object> executeAndExpectSuccess(final String query, final User user,
+            final HttpServletRequest request) throws Exception {
+        final ExecutionResult result = execute(query, user, request);
         final List<GraphQLError> errors = result.getErrors();
         if (errors != null && !errors.isEmpty()) {
             throw new AssertionError("GraphQL query failed: " + errors + "\nQuery was:\n" + query);

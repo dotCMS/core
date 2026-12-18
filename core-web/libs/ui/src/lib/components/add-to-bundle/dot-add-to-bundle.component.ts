@@ -26,14 +26,18 @@ import { Select, SelectModule } from 'primeng/select';
 
 import { map, take, takeUntil, tap } from 'rxjs/operators';
 
-import { AddToBundleService, DotCurrentUserService, DotMessageService } from '@dotcms/data-access';
+import {
+    AddToBundleService,
+    DOT_STORAGE,
+    DotCurrentUserService,
+    DotMessageService,
+    dotStorage
+} from '@dotcms/data-access';
 import { LoggerService } from '@dotcms/dotcms-js';
 import { DotAjaxActionResponseView, DotBundle, DotDialogActions } from '@dotcms/dotcms-models';
 
 import { DotMessagePipe } from '../../dot-message/dot-message.pipe';
 import { DotFieldValidationMessageComponent } from '../dot-field-validation-message/dot-field-validation-message.component';
-
-const LAST_BUNDLE_USED = 'lastSelectedBundle';
 
 @Component({
     selector: 'dot-add-to-bundle',
@@ -142,10 +146,7 @@ export class DotAddToBundleComponent implements OnInit, AfterViewInit, OnDestroy
                 .pipe(takeUntil(this.destroy$))
                 .subscribe((result: DotAjaxActionResponseView) => {
                     if (!result.errors) {
-                        sessionStorage.setItem(
-                            LAST_BUNDLE_USED,
-                            JSON.stringify(this.setBundleData())
-                        );
+                        dotStorage.set(DOT_STORAGE.legacy.lastSelectedBundle, this.setBundleData());
                         // Read before the reset: `setBundleData()` builds from the form controls,
                         // so calling it afterwards hands the caller a blanked bundle.
                         const added = this.setBundleData();
@@ -185,11 +186,18 @@ export class DotAddToBundleComponent implements OnInit, AfterViewInit, OnDestroy
         }
     }
 
-    private getDefaultBundle(bundles: DotBundle[]): DotBundle {
-        const lastBundle: DotBundle = JSON.parse(sessionStorage.getItem(LAST_BUNDLE_USED));
+    /**
+     * The bundle last used to push publish, from the list the server returned. The legacy
+     * push-publishing dialog and the Content Drive share the stored value, so all three open on
+     * the same bundle. A missing or unreadable value means no bundle.
+     *
+     * @param bundles the bundles the server returned
+     * @returns the matching bundle, or `undefined` when there is none
+     */
+    private getDefaultBundle(bundles: DotBundle[]): DotBundle | undefined {
+        const lastBundle = dotStorage.get(DOT_STORAGE.legacy.lastSelectedBundle);
 
-        // return lastBundle ? this.bundle$.find(bundle => bundle.name === lastBundle.name) : null;
-        return lastBundle ? bundles.find((bundle) => bundle.name === lastBundle.name) : null;
+        return lastBundle ? bundles.find((bundle) => bundle.name === lastBundle.name) : undefined;
     }
 
     private setDialogConfig(form: UntypedFormGroup): void {

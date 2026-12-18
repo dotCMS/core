@@ -179,7 +179,7 @@ public class BundlePublisher extends Publisher {
 
         try {
             //Update audit
-            Logger.debug(BundlePublisher.class, "Updating audit table for bundle with ID '" + bundleName + "'");
+            Logger.debug(BundlePublisher.class, () -> "Updating audit table for bundle with ID '" + bundleName + "'");
             currentStatusHistory = config.getPublishAuditStatus().getStatusPojo();
             currentStatusHistory.setPublishStart(new Date());
 
@@ -223,7 +223,7 @@ public class BundlePublisher extends Publisher {
             String finalBundlePath = ConfigUtils.getBundlePath() + File.separator + bundleID;
 
             try {
-                Logger.debug(BundlePublisher.class, "Getting assets list from received bundle with ID '" + bundleName + "'");
+                Logger.debug(BundlePublisher.class, () -> "Getting assets list from received bundle with ID '" + bundleName + "'");
                 bundleMetaDataFile = new BundleMetaDataFile(finalBundlePath);
                 assetsDetails = bundleMetaDataFile.getAssetsDetails();
             } catch (Exception e) {
@@ -233,9 +233,11 @@ public class BundlePublisher extends Publisher {
             }
 
             HibernateUtil.startTransaction();
+            // a failed earlier attempt of this bundle must not leave workflow records behind
+            ContentHandler.clearWorkflowFired(config.getId());
             // Execute the handlers
             for (IHandler handler : handlers) {
-                Logger.debug(BundlePublisher.class, "Start of Handler: " + handler.getName());
+                Logger.debug(BundlePublisher.class, () -> "Start of Handler: " + handler.getName());
                 handler.handle(folderOut);
 
                 if (!handler.getWarnings().isEmpty()){
@@ -247,11 +249,13 @@ public class BundlePublisher extends Publisher {
                     }
                     hasWarnings = true;
                 }
-                Logger.debug(BundlePublisher.class, "End of Handler: " + handler.getName());
+                Logger.debug(BundlePublisher.class, () -> "End of Handler: " + handler.getName());
             }
             HibernateUtil.commitTransaction();
         } catch (Exception e) {
             bundleSuccess = false;
+            // the workflow tasks may never be imported, so nothing recorded for this bundle may stay
+            ContentHandler.clearWorkflowFired(config.getId());
             try {
                 HibernateUtil.rollbackTransaction();
             } catch (DotHibernateException e1) {
@@ -335,7 +339,7 @@ public class BundlePublisher extends Publisher {
      * @throws DotPublisherException 
      */
     private void untar(InputStream bundle, String path, String fileName) throws DotPublishingException {
-        Logger.debug(BundlePublisher.class, "Untaring bundle: " + fileName);
+        Logger.debug(BundlePublisher.class, () -> "Untaring bundle: " + fileName);
         TarArchiveEntry entry;
         TarArchiveInputStream inputStream = null;
         OutputStream outputStream = null;
@@ -441,7 +445,7 @@ public class BundlePublisher extends Publisher {
         }
 
         private Map<String, Object> getAssetsDetailsFromBundleXML(final String finalBundlePath) {
-            Logger.debug(BundlePublisher.class, "Getting assets details from bundle.xml for bundle: " + finalBundlePath);
+            Logger.debug(BundlePublisher.class, () -> "Getting assets details from bundle.xml for bundle: " + finalBundlePath);
             File xml = new File(finalBundlePath + File.separator + "bundle.xml");
 
             PushPublisherConfig readConfig = (PushPublisherConfig) BundlerUtil.xmlToObject(xml);
@@ -455,7 +459,7 @@ public class BundlePublisher extends Publisher {
         }
 
         private Map<String, Object> getAssetsDetailsFromManifest(final File manifestFile) {
-            Logger.debug(BundlePublisher.class, "Getting assets details from manifest for bundle: " + manifestFile.getName());
+            Logger.debug(BundlePublisher.class, () -> "Getting assets details from manifest for bundle: " + manifestFile.getName());
             final Map<String, String> assetsDetails = new HashMap<>();
 
             Collection<ManifestInfo> bundlerAssets;

@@ -1026,7 +1026,7 @@ public class PermissionResource {
             .assets(assets)
             .build();
 
-        Logger.info(this, () -> String.format(
+        Logger.debug(this, () -> String.format(
             "Successfully retrieved permissions for role %s (requested by %s)",
             roleId, requestingUser.getUserId()));
 

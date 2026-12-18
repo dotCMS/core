@@ -1,4 +1,4 @@
-<p-toolbar [pt]="{ root: { style: { background: 'var(--surface-0)' } } }">
+<p-toolbar [pt]="{ root: { style: { background: 'var(--p-surface-0)' } } }">
     <ng-template pTemplate="start">
         <dot-crumbtrail class="ml-4 w-full" />
     </ng-template>
@@ -10,6 +10,7 @@
                     [placeholder]="'Select a site'"
                     [showSystemHost]="false"
                     class="w-64"
+                    data-testid="toolbar-site-selector"
                     (onChange)="siteChange($event)"
                     (onShow)="iframeOverlayService.show()"
                     (onHide)="iframeOverlayService.hide()" />

@@ -600,9 +600,7 @@ public class HostFactoryImpl implements HostFactory {
         } else {
             siteCache.remove(site);
         }
-        Logger.info(this, "======================================================================");
         Logger.info(this, String.format("  Start deleting Site '%s' ...", site.getHostname()));
-        Logger.info(this, "======================================================================");
         final DotConnect dc = new DotConnect();
 
         final int steps = 15;
@@ -765,9 +763,7 @@ public class HostFactoryImpl implements HostFactory {
                         steps, site.getHostname()));
         flushAllCaches(site);
 
-        Logger.info(this, "======================================================================");
         Logger.info(this, String.format("  Site '%s' has been deleted successfully!", site.getHostname()));
-        Logger.info(this, "======================================================================");
     }
 
     @Override

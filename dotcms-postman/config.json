@@ -33,7 +33,7 @@
   },
   {
     "name": "graphql",
-    "collections": ["GraphQLTests", "GraphQLTimeMachine.postman_collection"]
+    "collections": ["GraphQLTests"]
   },
   {
     "name": "page",

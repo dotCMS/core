@@ -458,7 +458,7 @@ public class LicenseUtil {
 			}
 			DotConcurrentFactory.getInstance().getSubmitter().delay(() -> {
 						SystemMessageEventUtil.getInstance().pushMessage(message.create(), list(user.getUserId()));
-						Logger.info(LicenseUtil.class,message.create().getMessage().toString());
+						Logger.debug(LicenseUtil.class,() -> message.create().getMessage().toString());
 					},
 					3000, TimeUnit.MILLISECONDS);
 		}

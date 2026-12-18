@@ -113,6 +113,8 @@ tags:
   name: Categories
 - description: Cluster nodes and distributed system management
   name: Cluster Management
+- description: Content Drive browsing and export
+  name: Content Drive
 - description: Content reporting and analytics
   name: Content Report
 - description: Publishing environment management and configuration
@@ -127,6 +129,8 @@ tags:
   name: License
 - description: User notifications and alerts management
   name: Notifications
+- description: "Node health, metrics and logging for the Observability portlet"
+  name: Observability
 - description: OSGi plugin management and dynamic deployment
   name: OSGi Plugins
 - description: Permission management and access control
@@ -220,7 +224,11 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/PublishingBundleUploadSchema"
+        description: "A .tar.gz publishing bundle. Send it as a part named file, and\
+          \ include a filename that contains .tar.gz. The first part that has a filename\
+          \ is the one imported."
+        required: true
       responses:
         default:
           content:
@@ -381,7 +389,11 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/PublishingBundleUploadSchema"
+        description: "A .tar.gz publishing bundle. Send it as a part named file, and\
+          \ include a filename that contains .tar.gz. The first part that has a filename\
+          \ is the one imported."
+        required: true
       responses:
         default:
           content:
@@ -832,7 +844,8 @@ paths:
         required: true
         schema:
           type: string
-      - description: Maximum number of results to return
+      - description: Maximum number of results to return. Values above the configured
+          maximum (10000 by default) are lowered to it
         in: path
         name: limit
         required: true
@@ -1971,7 +1984,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -1993,7 +2011,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -2015,7 +2038,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -2104,7 +2132,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -2132,7 +2165,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -2160,7 +2198,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -2327,7 +2370,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/OsgiBundleUploadSchema"
+        description: "One or more plugin JAR files. Repeat the part named file once\
+          \ per JAR. Only parts named file are read, and only files whose names end\
+          \ in .jar are kept. A different part name is ignored, and the call can still\
+          \ return 200 with an empty list."
+        required: true
       responses:
         default:
           content:
@@ -2525,6 +2573,10 @@ paths:
           content:
             application/json: {}
           description: Unauthorized - backend user authentication required
+        "403":
+          content:
+            application/json: {}
+          description: Forbidden - the Roles or Users portlet is required
         "500":
           content:
             application/json: {}
@@ -2560,6 +2612,10 @@ paths:
           content:
             application/json: {}
           description: Unauthorized - backend user authentication required
+        "403":
+          content:
+            application/json: {}
+          description: Forbidden - the Roles or Users portlet is required
         "500":
           content:
             application/json: {}
@@ -2599,7 +2655,7 @@ paths:
         "403":
           content:
             application/json: {}
-          description: Forbidden - insufficient permissions
+          description: Forbidden - the Roles or Users portlet is required
         "500":
           content:
             application/json: {}
@@ -4106,7 +4162,10 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/AppDescriptorUploadSchema"
+        description: One or more YAML app descriptors. Repeat the part named file
+          for each file. Only parts named file are read.
+        required: true
       responses:
         default:
           content:
@@ -4138,7 +4197,11 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/AppSecretsImportSchema"
+        description: "An encrypted app-secrets export and the password it was encrypted\
+          \ with. Send the password as a part named json whose value is a JSON object,\
+          \ and the export as a part named file."
+        required: true
       responses:
         default:
           content:
@@ -4383,7 +4446,11 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/BulkUploadMultipartSchema"
+        description: "One JSON part named form, plus one or more parts named files.\
+          \ The form names the target folder or site and the base type. The files\
+          \ are created in the order they are sent."
+        required: true
       responses:
         "202":
           content:
@@ -6970,11 +7037,12 @@ paths:
           | **Property**         | **Type**   | **Required** | **Default** | **Description** |
           |----------------------|------------|--------------|-------------|-----------------|
           | `contentType`        | String     | ✅ Yes        | –           | Content Type variable or ID to import data into. |
-          | `language`           | String     | ❌ No         | Default language | Language code (e.g., `en-US`) or language ID. |
+          | `language`           | String     | ❌ No         | Multilingual | Language code (e.g., `en-US`) or language ID. Leaving it out, or sending `-1`, imports a multilingual file: each row carries its language in `languageCode` and `countryCode` columns, and at least one key field is required. |
           | `workflowActionId`   | String     | ✅ Yes        | –           | Workflow Action UUID to apply to imported content. |
           | `fields`             | String[]   | ❌ No         | –           | List of field variables or IDs used as keys for content updates. |
           | `stopOnError`        | Boolean    | ❌ No         | `false`     | Whether to stop import on first validation error. |
           | `commitGranularity`  | Integer    | ❌ No         | `100`       | Number of rows to commit in each transaction batch. |
+          | `site`               | String     | ❌ No         | Session site | Site identifier or hostname the import runs against, in place of the session's site. It resolves in-row references such as File and Image values; it does not change where rows are placed. An unknown site is refused with 400, a site the user can't read with 403. |
 
           **Example `form` value:**
 
@@ -6985,7 +7053,8 @@ paths:
             "workflowActionId": "b9d89c80-3d88-4311-8365-187323c96436",
             "fields": ["title"],
             "stopOnError": false,
-            "commitGranularity": 100
+            "commitGranularity": 100,
+            "site": "demo.dotcms.com"
           }
           ```
         required: true
@@ -7076,11 +7145,12 @@ paths:
           | **Property**         | **Type**   | **Required** | **Default** | **Description** |
           |----------------------|------------|--------------|-------------|-----------------|
           | `contentType`        | String     | ✅ Yes        | –           | Content Type variable or ID to import data into. |
-          | `language`           | String     | ❌ No         | Default language | Language code (e.g., `en-US`) or language ID. |
+          | `language`           | String     | ❌ No         | Multilingual | Language code (e.g., `en-US`) or language ID. Leaving it out, or sending `-1`, imports a multilingual file: each row carries its language in `languageCode` and `countryCode` columns, and at least one key field is required. |
           | `workflowActionId`   | String     | ✅ Yes        | –           | Workflow Action UUID to apply to imported content. |
           | `fields`             | String[]   | ❌ No         | –           | List of field variables or IDs used as keys for content updates. |
           | `stopOnError`        | Boolean    | ❌ No         | `false`     | Whether to stop import on first validation error. |
           | `commitGranularity`  | Integer    | ❌ No         | `100`       | Number of rows to commit in each transaction batch. |
+          | `site`               | String     | ❌ No         | Session site | Site identifier or hostname the import runs against, in place of the session's site. It resolves in-row references such as File and Image values; it does not change where rows are placed. An unknown site is refused with 400, a site the user can't read with 403. |
 
           **Example `form` value:**
 
@@ -7091,7 +7161,8 @@ paths:
             "workflowActionId": "b9d89c80-3d88-4311-8365-187323c96436",
             "fields": ["title"],
             "stopOnError": false,
-            "commitGranularity": 100
+            "commitGranularity": 100,
+            "site": "demo.dotcms.com"
           }
           ```
         required: true
@@ -7586,6 +7657,13 @@ paths:
       description: |-
         Performs a comprehensive content search using [Lucene query syntax](https://dev.dotcms.com/docs/content-search-syntax). Supports filtering, sorting, pagination, and depth-based relationship loading. Returns structured JSON with search metadata and contentlet results.
 
+        **What a query returns:**
+
+        - **Unpublished content too.** Called as a back-end user (API token or session), results include working (unpublished) versions. Add `+live:true` to get published content only; a draft that is not in that result still exists.
+        - **One entry per language version.** Content that exists in two languages comes back twice, with the same `identifier`. Filter with `+languageId:<id>` **in the query**: a `languageId` property in the request body does not filter.
+        - **Fields by type.** Query a content type's field as `+<ContentTypeVar>.<fieldVar>:value`, e.g. `+Blog.author:"Ada"`, together with `+contentType:<ContentTypeVar>`.
+        - **Relationships.** With `depth: 1`, relationship fields come back as the related contentlets, resolved in each result's language.
+
         > **Note:** This is a wrapper around the former `api/content/_search`. Both paths remain valid for backwards compatibility, but the `v1` path is preferred.
       operationId: wrapperLuceneSearch
       parameters:
@@ -7846,10 +7924,10 @@ paths:
         | `orderBy`                       | String  | Sort criteria (defaults to \"\
         score,modDate desc\")    |\n| `page`                          | Integer |\
         \ Page number for pagination                            |\n| `perPage`   \
-        \                    | Integer | Results per page                        \
-        \              |\n\nWhen using `searchableFieldsByContentType`, different\
-        \ fields may require different string types:\n\n| Field Type             \
-        \     | Description                                 |\n|-----------------------------|---------------------------------------------|\n\
+        \                    | Integer | Results per page. Values above the configured\
+        \ maximum (10000 by default) are lowered to it |\n\nWhen using `searchableFieldsByContentType`,\
+        \ different fields may require different string types:\n\n| Field Type   \
+        \               | Description                                 |\n|-----------------------------|---------------------------------------------|\n\
         | title, textArea, wysiwyg    | Text search                              \
         \   |\n| category                    | Comma-separated category IDs      \
         \          |\n| checkbox, multiSelect       | Comma-separated values (not\
@@ -8606,7 +8684,7 @@ paths:
           - `host` *(string)* — site identifier UUID or the literal `SYSTEM_HOST` (defaults to the default site)
           - `folder` *(string)* — folder identifier UUID or the literal `SYSTEM_FOLDER` (defaults to `SYSTEM_FOLDER`)
           - `description` *(string)*
-          - `workflow` *(array of workflow scheme UUIDs)* — e.g. `["d61a59e1-a49c-46f2-a929-db2b4bfa88b2"]` for System Workflow. ⚠️ **Note:** this is `workflow` (singular) in the request. GET responses return `workflows` (plural, array of objects) — clients round-tripping an object must rename this key.
+          - `workflow` *(array of workflow scheme UUIDs)* — e.g. `["d61a59e1-a49c-46f2-a929-db2b4bfa88b2"]` for System Workflow. GET responses return `workflows` (plural, array of scheme objects); that key is read-only and ignored on write, so send `workflow` to set the schemes. Accepted values: an array of scheme ids, variable names or scheme objects; a string with one id or variable name, or several comma-separated; `null` or `[]` for no schemes. Any other type is rejected with a 400.
           - `fields` *(array of field objects)* — see field schema below (`ContentTypeFieldView`)
           - `metadata` *(object)* — known keys: `CONTENT_EDITOR2_ENABLED` (boolean), `DOT_STYLE_EDITOR_SCHEMA` (JSON string)
           - `systemActionMappings` *(object)* — maps system actions (`NEW`, `EDIT`, `PUBLISH`, `UNPUBLISH`, `ARCHIVE`, `UNARCHIVE`, `DELETE`, `DESTROY`) to workflow action UUIDs
@@ -8754,6 +8832,59 @@ paths:
       summary: Filters content types
       tags:
       - Content Type
+  /v1/contenttype/_writable:
+    get:
+      description: "Returns, a page at a time, the content types the current user\
+        \ has WRITE permission on, sorted by name, in a short form (id, variable,\
+        \ name, base type, icon). Unlike the general listing, which filters by READ,\
+        \ it only offers types the user can create content in. The permission rule\
+        \ and the exclusions are applied before paging, so the total counts matching\
+        \ types exactly."
+      operationId: getWritableContentTypes
+      parameters:
+      - description: "Text the content type's name or variable must contain, ignoring\
+          \ case."
+        in: query
+        name: filter
+        schema:
+          type: string
+      - description: "The page to return, starting at 1."
+        in: query
+        name: page
+        schema:
+          type: integer
+          format: int64
+          default: 1
+      - description: How many content types a page holds.
+        in: query
+        name: per_page
+        schema:
+          type: integer
+          format: int64
+          default: 40
+      - description: "Comma-separated variables of content types to leave out, ignoring\
+          \ case (for example `Host`)."
+        in: query
+        name: exclude
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityContentTypeSummaryListView"
+          description: A page of the content types the user can write to (possibly
+            empty).
+        "400":
+          description: "Bad Request: page or per_page is below 1."
+        "401":
+          description: "Unauthorized: Invalid or missing user authentication."
+        "500":
+          description: "Internal Server Error: The content types could not be read."
+      summary: Lists the content types the user can write to
+      tags:
+      - Content Type
   /v1/contenttype/basetypes:
     get:
       description: Returns a list of base content types.
@@ -8779,6 +8910,37 @@ paths:
         "500":
           description: Internal Server Error
       summary: Retrieves base content types
+      tags:
+      - Content Type
+  /v1/contenttype/basetypes/_available:
+    get:
+      description: "Returns the names of the base types that have at least one non-system\
+        \ content type the current user can read: the same content types the general\
+        \ listing would show for that base type. Base types are in the order `GET\
+        \ /basetypes` lists them, and only those offered on this license. Empty when\
+        \ the user can read no content type."
+      operationId: getAvailableBaseTypes
+      responses:
+        "200":
+          content:
+            application/json:
+              example:
+                entity:
+                - CONTENT
+                - FILEASSET
+                - HTMLPAGE
+                errors: []
+                i18nMessagesMap: {}
+                messages: []
+                permissions: []
+              schema:
+                $ref: "#/components/schemas/ResponseEntityListStringView"
+          description: The base types the user has content types of (possibly empty).
+        "401":
+          description: "Unauthorized: Invalid or missing user authentication."
+        "500":
+          description: "Internal Server Error: The content types could not be read."
+      summary: Lists the base types the user has content types of
       tags:
       - Content Type
   /v1/contenttype/id/{idOrVar}:
@@ -8900,11 +9062,13 @@ paths:
       description: |-
         Updates the content type based on the given ID or Velocity variable name.
 
-        ⚠️ **Destructive semantics.** (with one exception). This endpoint treats the request body as the full desired state. Any editable property (including items in `fields[]`) absent from the body will be removed. **Exception: `metadata`** — if the `metadata` key is absent from the request body, the server preserves the existing metadata unchanged. To explicitly clear all metadata, send `"metadata": null`.
+        ⚠️ **Destructive semantics.** (with two exceptions). This endpoint treats the request body as the full desired state. Any editable property (including items in `fields[]`) absent from the body will be removed. **Exception: `metadata`** — if the `metadata` key is absent from the request body, the server preserves the existing metadata unchanged. To explicitly clear all metadata, send `"metadata": null`.
+
+        **Exception: workflow schemes** — only `workflow` (array of scheme UUIDs or scheme objects) sets them. If `workflow` is absent, the existing schemes are preserved unchanged; the `workflows` array GET returns is read-only and ignored on write. Accepted `workflow` values: an array of scheme ids, variable names or scheme objects; a string with one id or variable name, or several comma-separated (`"a,b"`); `null` or `[]` to remove every scheme. Any other type (number, boolean, object) is rejected with a 400.
 
         **Recommended update pattern:**
         1. `GET /api/v1/contenttype/id/{idOrVar}` to fetch the current object.
-        2. Mutate the returned object in place. Rename `workflows` (array of objects) → `workflow` (array of UUIDs) before sending.
+        2. Mutate the returned object in place. To change the schemes, send `workflow` (see accepted values above); editing `workflows` has no effect.
         3. PUT the entire mutated object back.
 
         This is also the only supported way to add, remove, or modify individual fields — the `/api/v1/contenttype/{typeId}/fields/**` family is deprecated in favor of this full-CT PUT.
@@ -8948,7 +9112,7 @@ paths:
           | Property | Value | Description |
           |-|-|-|
           | `systemActionMappings` | JSON Object | Maps [Default Workflow Actions](https://www.dotcms.com/docs/latest/managing-workflows#DefaultActions) (as keys) to workflow action identifiers (as values) for this content type.|
-          | `workflow` | List of Strings | A list of identifiers of workflow schemes to be associated with the content type.
+          | `workflow` | List of Strings, String or null | A list of identifiers of workflow schemes to be associated with the content type. When absent, the current schemes are kept; `workflows` (the scheme objects GET returns) is ignored. Also accepts a single id or variable name, a comma-separated string of them, or `null` (no schemes); any other type is rejected with a 400.|
         required: true
       responses:
         "200":
@@ -9204,7 +9368,7 @@ paths:
     get:
       description: "Returns a content type based on the provided ID or Velocity variable\
         \ name. Additionally, the Velocity code in all of its custom fields will be\
-        \ parsed."
+        \ parsed. Requires a logged-in back-end user."
       operationId: getContentTypeRenderedCustomFieldIdVar
       parameters:
       - description: |-
@@ -9274,6 +9438,8 @@ paths:
                   totalEntries: 0
                 permissions: []
           description: Content type retrieved successfully
+        "401":
+          description: Unauthorized
         "403":
           description: Forbidden
         "404":
@@ -9490,12 +9656,14 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/ContentTypeFieldView"
-        description: "A SINGLE field object to create on the content type. This endpoint\
-          \ creates exactly one field: if you pass a JSON array, only the first element\
-          \ is saved (it returns 200 and silently drops the rest). To add multiple\
-          \ fields at once, use PUT /api/v1/contenttype/{typeId}/fields (which takes\
-          \ an array), or include them inline as the 'fields' array when creating\
-          \ the content type via POST /api/v1/contenttype."
+        description: "A SINGLE field object to create on the content type. The content\
+          \ type is the one in the path; `contentTypeId` in the body can be omitted,\
+          \ and a different one is rejected with 400. This endpoint creates exactly\
+          \ one field: if you pass a JSON array, only the first element is saved (it\
+          \ returns 200 and silently drops the rest). To add multiple fields at once,\
+          \ use PUT /api/v1/contenttype/{typeId}/fields (which takes an array), or\
+          \ include them inline as the 'fields' array when creating the content type\
+          \ via POST /api/v1/contenttype."
         required: true
       responses:
         "200":
@@ -10416,7 +10584,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/DotAuthSecretsImportSchema"
+        description: "An encrypted export containing only OAuth, OIDC, SAML, and headless\
+          \ dotAuth secrets, plus the password it was encrypted with. Send the password\
+          \ as a part named json whose value is a JSON object. The password must be\
+          \ 14 to 32 characters. Send the export as a part named file."
+        required: true
       responses:
         "200":
           content:
@@ -10469,7 +10642,7 @@ paths:
         "401":
           description: "id_token failed validation (signature, iss, aud, exp, or nonce)"
         "403":
-          description: Resolved dotCMS user exists but is not active
+          description: "Origin, user or admin-site login policy forbids the exchange"
         "404":
           description: Exchange endpoint not found
         "503":
@@ -10652,6 +10825,88 @@ paths:
       summary: Save (upsert) the dotAuth configuration for a site
       tags:
       - dotAuth
+  /v1/drive/export:
+    post:
+      description: |-
+        Exports content from Content Drive in the CSV format the Content Search export writes and the content import reads.
+
+        **Filter mode** (no `selection`): send `query`, the same body the Drive listing sends to `/api/v1/drive/search`, filtered to exactly one content type. Every contentlet the listing matches, across all pages, is returned as one CSV. Paging, sorting, `showFolders`, `showLinks` and `live` are ignored.
+
+        **Selection mode** (`selection` with folders or contentlets, at most `CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS` in all (default 60), plus `siteId`): the selected contentlets in their selected language and every contentlet under the selected folders, in every language, as one CSV when they are all of one content type, otherwise as a zip with one CSV per content type.
+
+        Only the working version of each contentlet is exported, and only what the user can read. Forms and sites are never exported. More than `CONTENT_DRIVE_EXPORT_MAX_ROWS` rows (default 100,000) is refused with a 400. The response headers `X-Export-Contentlets` and `X-Export-Files` give the rows and the CSVs written.
+      operationId: postDriveExport
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DriveExportRequestForm"
+        description: "What to export: a listing query (filter mode) or a selection\
+          \ of folders and contentlets"
+        required: true
+      responses:
+        "200":
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+            text/csv:
+              schema:
+                type: string
+                format: binary
+          description: "The export file: one CSV in filter mode or for a one-type\
+            \ selection, otherwise a zip of CSVs"
+          headers:
+            Content-Disposition:
+              description: "attachment, with the file name: `<ContentType>_contents_<M_d_yyyy>.csv`\
+                \ for one CSV, `<SiteName>_export_<M_d_yyyy>.zip` for a zip"
+              schema:
+                type: string
+              style: simple
+            X-Export-Contentlets:
+              description: "The number of rows written, across every CSV"
+              schema:
+                type: integer
+              style: simple
+            X-Export-Files:
+              description: "The number of CSV files written: 1 for a CSV, the CSVs\
+                \ inside a zip"
+              schema:
+                type: integer
+              style: simple
+        "204":
+          description: Nothing readable matched the request; no file
+        "400":
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "Error body: errors[0].message holds the reason"
+          description: "Invalid request: nothing to export, not exactly one readable\
+            \ content type, a Form or Host type, a selection with no site, too many\
+            \ selected items, an invalid entry, or more rows than the limit"
+        "401":
+          content:
+            application/json: {}
+          description: Unauthorized access
+        "404":
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "Error body: errors[0].message holds the reason"
+          description: The site or a selected folder was not found
+        "500":
+          content:
+            application/json:
+              schema:
+                type: object
+                description: "Error body: errors[0].message holds a generic message"
+          description: The export failed
+      summary: Export Content Drive content to CSV
+      tags:
+      - Content Drive
   /v1/ema:
     get:
       operationId: getDetails
@@ -10927,12 +11182,26 @@ paths:
       - Search Index
   /v1/esindex/cluster:
     get:
+      description: "Returns the cluster name and the stats of the master node (or\
+        \ the first node listed when none is flagged as master): name, master flag,\
+        \ host, transport address, index size and document count. Requires the CMS\
+        \ Administrator role and access to the Maintenance portlet."
       operationId: getClusterStats
       responses:
-        default:
+        "200":
           content:
-            application/json: {}
-          description: default response
+            application/json:
+              schema:
+                type: object
+                description: "ResponseEntityView whose entity holds clusterName, name,\
+                  \ master, host, address, size and count"
+          description: Cluster name and one node's stats
+        "401":
+          description: Unauthorized - not authenticated
+        "403":
+          description: Forbidden - not a CMS Administrator or no access to the Maintenance
+            portlet
+      summary: Get search cluster stats
       tags:
       - Search Index
   /v1/esindex/create/{params}:
@@ -10973,21 +11242,41 @@ paths:
       - Search Index
   /v1/esindex/failed:
     delete:
+      description: "Deletes every parked reindex record (one whose retries ran out)\
+        \ and logs who cleared, how many and the identifiers. Records still being\
+        \ retried are kept. The cleared content stays out of the index until it is\
+        \ saved again or a full reindex runs; to index it instead, use POST /api/v1/index/failed/retry.\
+        \ The response entity is {\"cleared\": true, \"count\": N}; before #37270\
+        \ it was a bare true. Requires the CMS Administrator role and access to the\
+        \ Maintenance portlet."
       operationId: deleteFailedRecords
       responses:
-        default:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityClearedFailedRecordsView"
+          description: Parked records cleared
+        "401":
           content:
             application/json: {}
-          description: default response
+          description: "Unauthorized - not authenticated, or the user lacks the CMS\
+            \ Administrator role or access to the Maintenance portlet"
+      summary: Clear parked reindex records
       tags:
       - Search Index
     get:
+      deprecated: true
+      description: "Deprecated: use GET /api/v1/index/failed. Returns every failed\
+        \ reindex record together with the full contentlet, including all field values,\
+        \ so the response grows with the size of the failed content."
       operationId: downloadRemainingRecordsAsCsv
       responses:
         default:
           content:
             application/json: {}
           description: default response
+      summary: List failed reindex records with their content (deprecated)
       tags:
       - Search Index
   /v1/esindex/indexlist/{params}:
@@ -12106,6 +12395,28 @@ paths:
       summary: Force refresh a specific health check
       tags:
       - Health
+  /v1/health/settings:
+    get:
+      description: "Returns, for each registered health check, whether it is switched\
+        \ off, which probes count it, whether its failures are reported as Degraded,\
+        \ and the tolerance that decides when a failure shows as Down. Requires the\
+        \ CMS Administrator role."
+      operationId: getHealthSettings
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityHealthCheckSettingsView"
+          description: The settings of every health check
+        "401":
+          description: "Not signed in, or not a CMS Administrator"
+        "404":
+          description: "The Observability feature is turned off (FEATURE_FLAG_OBSERVABILITY_PORTLET,\
+            \ off by default)"
+      summary: Get the settings of every health check
+      tags:
+      - Health
   /v1/health/status:
     get:
       description: Returns a simple boolean summary of system health status with alive
@@ -12126,6 +12437,63 @@ paths:
       summary: Get system status summary
       tags:
       - Health
+  /v1/index/failed:
+    get:
+      description: "Returns every reindex journal entry that failed at least once,\
+        \ whether it gave up (parked) or will be tried again (retrying), with the\
+        \ index-document limits and retry policy they are measured against. Each record\
+        \ identifies the content (identifier, inode, title, content type variable,\
+        \ language), what the index still owes for it (reindex or delete), how many\
+        \ attempts failed, the last failure reason and, when the document exceeded\
+        \ a document limit, which limit, field, actual value and allowed value. Unknown\
+        \ values are explicit nulls. Content field values are never included, so the\
+        \ response size does not depend on the size of the failed content. Requires\
+        \ the CMS Administrator role and access to the Maintenance portlet. Replaces\
+        \ the deprecated GET /api/v1/esindex/failed."
+      operationId: listFailedReindexRecords
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityFailedReindexRecordsView"
+          description: Failed records listed
+        "401":
+          content:
+            application/json: {}
+          description: "Unauthorized - not authenticated, or the user lacks the CMS\
+            \ Administrator role or access to the Maintenance portlet"
+      summary: List failed reindex records
+      tags:
+      - Search Index
+  /v1/index/failed/retry:
+    post:
+      description: "Sends every parked reindex record (one whose retries ran out)\
+        \ back to the queue at the priority it was originally queued at, with a fresh\
+        \ retry budget. A record whose content no longer exists is requeued as a removal,\
+        \ so its stale documents leave the index. Records still being retried are\
+        \ not touched. Refused with 409 while a full reindex is running. Requires\
+        \ the CMS Administrator role and access to the Maintenance portlet."
+      operationId: retryFailedReindexRecords
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityRetriedFailedRecordsView"
+          description: Parked records requeued
+        "401":
+          content:
+            application/json: {}
+          description: "Unauthorized - not authenticated, or the user lacks the CMS\
+            \ Administrator role or access to the Maintenance portlet"
+        "409":
+          content:
+            application/json: {}
+          description: A full reindex is running; nothing was requeued
+      summary: Retry parked reindex records
+      tags:
+      - Search Index
   /v1/jobs:
     get:
       description: "Fetches a paginated list of jobs regardless of state. Returns\
@@ -14008,6 +14376,77 @@ paths:
           description: default response
       tags:
       - Notifications
+  /v1/observability/audit:
+    get:
+      description: "Returns how many audit events the node that answers has written,\
+        \ dropped and failed to write since it started. availability is AVAILABLE\
+        \ when the stream is on, SWITCHED_OFF when it is off, NOT_IN_THIS_VERSION\
+        \ when the audit stream is not part of this release and NOT_REPORTED when\
+        \ the counts could not be read; the counts are null for the last two. Requires\
+        \ the CMS Administrator role."
+      operationId: getObservabilityAudit
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityAuditStreamView"
+          description: The audit stream's status
+        "401":
+          description: "Not signed in, or not a CMS Administrator"
+        "404":
+          description: "The Observability feature is turned off (FEATURE_FLAG_OBSERVABILITY_PORTLET,\
+            \ off by default)"
+      summary: Get this node's audit stream counts
+      tags:
+      - Observability
+  /v1/observability/health:
+    get:
+      description: "Returns every health check of the node that answers, with its\
+        \ status, last result and settings, sorted most serious first, and the node's\
+        \ overall status. Runs no check. Requires the CMS Administrator role."
+      operationId: getObservabilityHealth
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityObservabilityHealthView"
+          description: The node's health
+        "401":
+          description: "Not signed in, or not a CMS Administrator"
+        "404":
+          description: "The Observability feature is turned off (FEATURE_FLAG_OBSERVABILITY_PORTLET,\
+            \ off by default)"
+      summary: Get this node's health
+      tags:
+      - Observability
+  /v1/observability/health/rerun:
+    post:
+      description: "Runs every health check of the node that answers once, joining\
+        \ a run already in flight, and answers with the new results. Waits up to the\
+        \ longest check timeout plus 5 seconds; rerun.completed is false when the\
+        \ wait ran out, the run could not start or a result could not be recorded.\
+        \ A check that reports from its own events and already has a recorded result\
+        \ keeps that result, with its own lastChecked, instead of running. Which checks\
+        \ do this depends on configuration; on a default install every check runs.\
+        \ Requires the CMS Administrator role."
+      operationId: rerunObservabilityHealth
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityObservabilityHealthView"
+          description: The node's health after the re-run
+        "401":
+          description: "Not signed in, or not a CMS Administrator"
+        "404":
+          description: "The Observability feature is turned off (FEATURE_FLAG_OBSERVABILITY_PORTLET,\
+            \ off by default)"
+      summary: Run every health check of this node once
+      tags:
+      - Observability
   /v1/osgi:
     get:
       operationId: getInstalledBundles_1
@@ -14040,7 +14479,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/OsgiBundleUploadSchema"
+        description: "One or more plugin JAR files. Repeat the part named file once\
+          \ per JAR. Only parts named file are read, and only files whose names end\
+          \ in .jar are kept. A different part name is ignored, and the call can still\
+          \ return 200 with an empty list."
+        required: true
       responses:
         "200":
           content:
@@ -14653,6 +15097,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ResponseEntityContentletMapsView"
           description: Pages matching the search criteria
+        "400":
+          description: "The path is missing or blank, or names no site after '//'"
         "401":
           description: Authentication required
         "403":
@@ -14931,7 +15377,8 @@ paths:
         schema:
           type: integer
           format: int32
-      - description: Number of results per page
+      - description: Number of results per page. Values above the configured maximum
+          (10000 by default) are lowered to it
         in: query
         name: per_page
         schema:
@@ -15740,13 +16187,11 @@ paths:
       - Portlets
   /v1/portlet/_catalog:
     get:
-      description: "Every portlet that can be added to a section, with the same inclusion\
-        \ rules as the legacy Roles & Tools tool picker: portlets excluded from layouts\
-        \ are omitted, and the old Languages tool is omitted while FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET\
-        \ is on. Sorted by title ignoring letter case. Each row carries the id, the\
-        \ localized title and an isCustom flag that is true only for tools an admin\
-        \ created through New Tool. Requires an authenticated back-end user with access\
-        \ to the tools portlet, or the CMS Administrator role."
+      description: "Every portlet that can be added to a section: portlets excluded\
+        \ from layouts are omitted. Sorted by title ignoring letter case. Each row\
+        \ carries the id, the localized title and an isCustom flag that is true only\
+        \ for tools an admin created through New Tool. Requires an authenticated back-end\
+        \ user with access to the tools portlet, or the CMS Administrator role."
       operationId: getToolsCatalog
       responses:
         "200":
@@ -15767,7 +16212,7 @@ paths:
     post:
       description: "Creates a custom content tool that lists the given base types\
         \ and/or content types. Requires an authenticated back-end user with access\
-        \ to the roles, roles-legacy or tools portlet, or the CMS Administrator role."
+        \ to the roles or tools portlet, or the CMS Administrator role."
       operationId: saveNew
       requestBody:
         content:
@@ -15790,8 +16235,7 @@ paths:
           content:
             application/json: {}
           description: "Unauthorized - no authenticated back-end user, or the caller\
-            \ holds none of the roles, roles-legacy or tools portlets and is not a\
-            \ CMS Administrator"
+            \ holds none of the roles or tools portlets and is not a CMS Administrator"
       summary: Create a custom content tool
       tags:
       - Portlets
@@ -15800,7 +16244,7 @@ paths:
         \ of an existing custom content tool. Refuses, with 404 and no change, an\
         \ id that is not a custom content tool: tools shipped with the product cannot\
         \ be rewritten this way. Requires an authenticated back-end user with access\
-        \ to the roles, roles-legacy or tools portlet, or the CMS Administrator role."
+        \ to the roles or tools portlet, or the CMS Administrator role."
       operationId: updatePortlet
       requestBody:
         content:
@@ -15818,8 +16262,7 @@ paths:
           content:
             application/json: {}
           description: "Unauthorized - no authenticated back-end user, or the caller\
-            \ holds none of the roles, roles-legacy or tools portlets and is not a\
-            \ CMS Administrator"
+            \ holds none of the roles or tools portlets and is not a CMS Administrator"
         "404":
           content:
             application/json: {}
@@ -15833,8 +16276,8 @@ paths:
       description: "Removes the custom content tool and takes it out of every navigation\
         \ section that contained it. Refuses, with 404 and no change, any id that\
         \ is not a custom content tool: tools shipped with the product cannot be removed\
-        \ this way. Requires an authenticated back-end user with access to the roles,\
-        \ roles-legacy or tools portlet, or the CMS Administrator role."
+        \ this way. Requires an authenticated back-end user with access to the roles\
+        \ or tools portlet, or the CMS Administrator role."
       operationId: deleteCustomPortlet
       parameters:
       - description: "Stored id of the custom tool, c_ prefix included"
@@ -15854,8 +16297,7 @@ paths:
           content:
             application/json: {}
           description: "Unauthorized - no authenticated back-end user, or the caller\
-            \ holds none of the roles, roles-legacy or tools portlets and is not a\
-            \ CMS Administrator"
+            \ holds none of the roles or tools portlets and is not a CMS Administrator"
         "404":
           content:
             application/json: {}
@@ -16051,7 +16493,8 @@ paths:
         "401":
           content:
             application/json: {}
-          description: Unauthorized - authentication required
+          description: "Unauthorized - authentication required, or no access to the\
+            \ Publishing Queue portlet"
         "403":
           content:
             application/json: {}
@@ -16097,7 +16540,8 @@ paths:
         "401":
           content:
             application/json: {}
-          description: Unauthorized - authentication required
+          description: "Unauthorized - authentication required, or no access to the\
+            \ Publishing Queue portlet"
         "403":
           content:
             application/json: {}
@@ -16142,7 +16586,8 @@ paths:
         "401":
           content:
             application/json: {}
-          description: Unauthorized - authentication required
+          description: "Unauthorized - authentication required, or no access to the\
+            \ Publishing Queue portlet"
         "403":
           content:
             application/json: {}
@@ -16182,7 +16627,8 @@ paths:
         "401":
           content:
             application/json: {}
-          description: Unauthorized - authentication required
+          description: "Unauthorized - authentication required, or no access to the\
+            \ Publishing Queue portlet"
         "403":
           content:
             application/json: {}
@@ -16216,7 +16662,8 @@ paths:
         "401":
           content:
             application/json: {}
-          description: Unauthorized - authentication required
+          description: "Unauthorized - authentication required, or no access to the\
+            \ Publishing Queue portlet"
         "403":
           content:
             application/json: {}
@@ -16260,7 +16707,8 @@ paths:
         "401":
           content:
             application/json: {}
-          description: Unauthorized - authentication required
+          description: "Unauthorized - authentication required, or no access to the\
+            \ Publishing Queue portlet"
         "403":
           content:
             application/json: {}
@@ -16567,7 +17015,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ReportIssueFormSchema"
+        description: "The issue description, optional client metadata, and an optional\
+          \ screenshot. Send description, metadata, and anonymous as text parts. Send\
+          \ at most one image, as a part named screenshot (a part named file is accepted\
+          \ as the same image). The image must be PNG, JPEG, or WebP."
+        required: true
       responses:
         "200":
           content:
@@ -16590,7 +17043,10 @@ paths:
       - Workflow
   /v1/roles:
     get:
-      description: Loads the root roles with optional children roles
+      description: "Loads the root roles with optional children roles, or with the\
+        \ whole hierarchy when fullHierarchy is true. Requires the Roles or Users\
+        \ portlet, or EDIT_PERMISSIONS on the asset named by permissionable. A caller\
+        \ admitted through permissionable gets 0 for every user count."
       operationId: loadRootRoles
       parameters:
       - description: Load children roles
@@ -16599,6 +17055,20 @@ paths:
         schema:
           type: boolean
           default: true
+      - description: "Load every descendant of the root roles at any depth, instead\
+          \ of their direct children only"
+        in: query
+        name: fullHierarchy
+        schema:
+          type: boolean
+          default: false
+      - description: Id of an asset whose permissions the caller is editing. A caller
+          without the Roles or Users portlet may read roles when they hold EDIT_PERMISSIONS
+          on this asset
+        in: query
+        name: permissionable
+        schema:
+          type: string
       responses:
         "200":
           content:
@@ -16613,7 +17083,8 @@ paths:
         "403":
           content:
             application/json: {}
-          description: Forbidden - backend user required
+          description: "Forbidden - backend user with the Roles or Users portlet,\
+            \ or EDIT_PERMISSIONS on the permissionable asset, required"
       summary: Load root roles
       tags:
       - Roles
@@ -16657,7 +17128,8 @@ paths:
   /v1/roles/_search:
     get:
       description: "Search and filter roles by name, key, or ID with pagination support.\
-        \ Includes options to filter by workflow roles."
+        \ Includes options to filter by workflow roles. Requires the Roles or Users\
+        \ portlet."
       operationId: searchRoles
       parameters:
       - description: Value to filter by role name
@@ -16710,6 +17182,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ResponseEntitySmallRoleView"
+        "403":
+          content:
+            application/json: {}
+          description: Forbidden - backend user with the Roles or Users portlet required
       summary: Search Roles
       tags:
       - Roles
@@ -16952,7 +17428,10 @@ paths:
       tags:
       - Roles
     get:
-      description: Load role based on the role id with optional children roles
+      description: "Load role based on the role id with optional children roles. Requires\
+        \ the Roles or Users portlet, or EDIT_PERMISSIONS on the asset named by permissionable.\
+        \ A caller admitted through permissionable may not read personal roles or\
+        \ their root, and gets 0 for every user count."
       operationId: loadRoleByRoleId
       parameters:
       - description: Role ID
@@ -16967,6 +17446,13 @@ paths:
         schema:
           type: boolean
           default: true
+      - description: Id of an asset whose permissions the caller is editing. A caller
+          without the Roles or Users portlet may read roles when they hold EDIT_PERMISSIONS
+          on this asset
+        in: query
+        name: permissionable
+        schema:
+          type: string
       responses:
         "200":
           content:
@@ -16985,7 +17471,9 @@ paths:
         "403":
           content:
             application/json: {}
-          description: Forbidden - backend user required
+          description: "Forbidden - backend user with the Roles or Users portlet,\
+            \ or EDIT_PERMISSIONS on the permissionable asset, required; personal\
+            \ roles take the Roles or Users portlet"
         "404":
           content:
             application/json: {}
@@ -17354,7 +17842,8 @@ paths:
     get:
       description: "Returns a paginated list of sites that the currently logged-in\
         \ user has access to. Supports filtering by name, archived status, live status,\
-        \ and system site inclusion."
+        \ and system site inclusion. Without archive or live, the list holds live\
+        \ sites only; send archive=false to include unpublished (stopped) sites."
       operationId: getSites
       parameters:
       - description: "Filter string for site names. Use '*' suffix for wildcard matching,\
@@ -17363,12 +17852,17 @@ paths:
         name: filter
         schema:
           type: string
-      - description: Include archived sites in the results
+      - description: "Filters by archive status; it does not add archived sites to\
+          \ the list. Omitted: live sites only. false: every site that is not archived,\
+          \ live and unpublished (stopped). true: archived sites only."
         in: query
         name: archive
         schema:
           type: boolean
-      - description: Filter to show only live sites
+      - description: "Filters by live status. true: live sites only. false: live and\
+          \ unpublished (stopped) sites, not unpublished sites alone. With archive=false\
+          \ it behaves the same; with archive=true, live=false returns archived sites\
+          \ and live=true returns none."
         in: query
         name: live
         schema:
@@ -17378,7 +17872,8 @@ paths:
         name: system
         schema:
           type: boolean
-      - description: Page number for pagination (zero-based)
+      - description: Page number for pagination. Pages start at 1; 0 is treated as
+          1.
         in: query
         name: page
         schema:
@@ -17589,7 +18084,8 @@ paths:
     put:
       description: Switches the current user's active site to the specified site.
         The 'id' path parameter represents the site identifier (also referred to as
-        'siteId' or 'hostId' in the API).
+        'siteId' or 'hostId' in the API). The user needs READ permission on the site
+        as a back-end user.
       operationId: switchSiteById
       parameters:
       - description: Identifier of the site to switch to (siteId/hostId are used interchangeably)
@@ -18565,7 +19061,9 @@ paths:
     post:
       description: "Saves or updates the value of a key in the system table. The change\
         \ is applied cluster wide: every node is notified and re-resolves the key,\
-        \ so the request does not need to be repeated against each node."
+        \ so the request does not need to be repeated against each node. Keys the\
+        \ server reads from the environment or the properties file only are refused\
+        \ with a 400, since a value stored for them would have no effect."
       operationId: save
       requestBody:
         content:
@@ -18589,7 +19087,9 @@ paths:
       description: "Updates the value of an existing key in the system table, or returns\
         \ a 404 if the key does not exist. The change is applied cluster wide: every\
         \ node is notified and re-resolves the key, so the request does not need to\
-        \ be repeated against each node."
+        \ be repeated against each node. Keys the server reads from the environment\
+        \ or the properties file only are refused with a 400, since a value stored\
+        \ for them would have no effect."
       operationId: update_8
       requestBody:
         content:
@@ -18828,7 +19328,11 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/TagImportFileSchema"
+        description: "A CSV file of tags, sent as a part named file. Each line is\
+          \ a tag name, then a site id. An optional header line Tag Name,Host ID is\
+          \ skipped. Only that part is read."
+        required: true
       responses:
         "200":
           content:
@@ -18892,8 +19396,9 @@ paths:
       - Tag (v1)
     get:
       deprecated: true
-      description: Retrieves all tag-inode associations for a given inode. This endpoint
-        is deprecated - use v2 TagResource instead.
+      description: "Retrieves all tag-inode associations for a given inode. Needs\
+        \ READ permission on the content; for a user id, the same access as reading\
+        \ that user's tags. This endpoint is deprecated - use v2 TagResource instead."
       operationId: findTagsByInodeV1
       parameters:
       - description: Inode identifier to retrieve associated tags for
@@ -18909,6 +19414,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ResponseEntityTagInodesView"
           description: Tag-inode associations retrieved successfully
+        "400":
+          content:
+            application/json: {}
+          description: Bad request - the user's access could not be resolved
         "401":
           content:
             application/json: {}
@@ -18916,7 +19425,8 @@ paths:
         "403":
           content:
             application/json: {}
-          description: Forbidden - insufficient permissions
+          description: "Forbidden - no access to the Tags portlet, or no READ permission\
+            \ on the inode"
         "404":
           content:
             application/json: {}
@@ -18974,9 +19484,10 @@ paths:
   /v1/tags/user/{userId}:
     get:
       deprecated: true
-      description: Retrieves all tags owned by a given user. Returns tags that were
-        assigned an owner during creation. This endpoint is deprecated - use v2 TagResource
-        instead.
+      description: "Retrieves all tags owned by a given user. Returns tags that were\
+        \ assigned an owner during creation. Available to the user themselves, admins,\
+        \ and users with access to a Users portlet. This endpoint is deprecated -\
+        \ use v2 TagResource instead."
       operationId: getTagsByUserIdV1
       parameters:
       - description: User identifier to retrieve owned tags for
@@ -18992,6 +19503,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ResponseEntityTagsView"
           description: Tags retrieved successfully
+        "400":
+          content:
+            application/json: {}
+          description: Bad request - the user's access could not be resolved
         "401":
           content:
             application/json: {}
@@ -18999,7 +19514,8 @@ paths:
         "403":
           content:
             application/json: {}
-          description: Forbidden - insufficient permissions
+          description: "Forbidden - no access to the Tags portlet, or not allowed\
+            \ to see this user's tags"
         "404":
           content:
             application/json: {}
@@ -19137,7 +19653,7 @@ paths:
   /v1/temp/byUrl:
     post:
       description: |-
-        Downloads a file from the specified remote URL and stores it as a temporary resource. The temporary file can then be referenced when creating content. The URL must pass validation to prevent SSRF attacks. Anonymous access can be allowed via the TEMP_RESOURCE_ALLOW_ANONYMOUS configuration property.
+        Downloads a file from the specified remote URL and stores it as a temporary resource. The temporary file can then be referenced when creating content. The URL must pass validation to prevent SSRF attacks. Anonymous access can be allowed via the TEMP_RESOURCE_ALLOW_ANONYMOUS configuration property, and TEMP_RESOURCE_BY_URL_ADMIN_ONLY restricts downloads by URL to administrators. The stored file name's extension must be on TEMP_RESOURCE_BY_URL_ALLOWED_EXTENSIONS (by default images, SVG and PDF) and the content the remote server returns must match it; otherwise the call returns 400.
 
         **Use this endpoint to supply files for binary and image fields** (`ImmutableBinaryField`, `ImmutableImageField`) when a file is already accessible by URL. Send `{"remoteUrl": "https://example.com/image.jpg"}` and pass `tempFiles[0].id` (e.g. `"temp_5311313004"`) as the field value in the workflow fire endpoint. See `PUT /api/v1/workflow/actions/default/fire/{systemAction}` for the full pattern.
       operationId: createTempFileFromUrl
@@ -19168,9 +19684,12 @@ paths:
                 $ref: "#/components/schemas/TempFilesView"
           description: Temporary file created from URL successfully
         "400":
-          description: "Invalid URL, missing URL, or invalid origin/referer"
+          description: "Invalid URL, missing URL, invalid origin/referer, file extension\
+            \ not allowed, or content that does not match the file name's extension"
         "401":
           description: Authentication required (when anonymous access is disabled)
+        "403":
+          description: Downloads by URL are restricted to administrators (TEMP_RESOURCE_BY_URL_ADMIN_ONLY)
         "404":
           description: Temp file resource is not enabled
       summary: Create temporary file from a remote URL
@@ -19879,7 +20398,9 @@ paths:
   /v1/users:
     post:
       description: "Creates a new user. Requires a CMS Administrator. FirstName, LastName,\
-        \ Email and Password are required"
+        \ Email and Password are required. The optional active flag sets the new user's\
+        \ status; omit it to create an active user. The optional male flag is applied\
+        \ the same way; omit it to take the default."
       operationId: createUser
       requestBody:
         content:
@@ -19929,7 +20450,12 @@ paths:
         \ the user's individual role) are never modified, keys that resolve to no\
         \ role are ignored, and null or blank entries are rejected with 400. Note\
         \ that roles without a key cannot be expressed in this list — manage those\
-        \ through the role-centric /v1/roles/{roleId}/users endpoints instead."
+        \ through the role-centric /v1/roles/{roleId}/users endpoints instead. The\
+        \ optional active flag activates or deactivates the user; omit it to leave\
+        \ the status untouched. Deactivating a user invalidates their login tokens\
+        \ and ends their sessions, which is why deactivating your own account is refused\
+        \ with a 400. The optional male flag follows the same rule: omit it to leave\
+        \ the stored value untouched."
       operationId: updateUser
       requestBody:
         content:
@@ -19953,7 +20479,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ResponseSiteVariablesEntityView"
-          description: If the user information is not valid
+          description: "If the user information is not valid, or the payload asks\
+            \ to deactivate the calling user's own account"
         "403":
           content:
             application/json:
@@ -20069,6 +20596,8 @@ paths:
       - Users
   /v1/users/deactivate/{userId}:
     patch:
+      description: "Deactivates a user, which invalidates their login tokens and ends\
+        \ their sessions. Deactivating your own account is refused with a 400."
       operationId: deactivateUser
       parameters:
       - description: "Identifier of an user.\n\nExample value: `b9d89c80-3d88-4311-8365-187323c96436` "
@@ -20089,7 +20618,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ResponseUserMapEntityView"
-          description: If the user information is not valid
+          description: "If the user id is the calling user's own, which cannot be\
+            \ deactivated"
         "403":
           content:
             application/json:
@@ -20123,7 +20653,9 @@ paths:
         \ holding any of the given roles through `roleKey` and/or `roleId`; filtering\
         \ by role requires that same privilege. The `admin` flag on each item is only\
         \ returned to callers with that same privilege; for anyone else it is left\
-        \ out."
+        \ out. Results can also be restricted by account status through `status` (`active`\
+        \ or `inactive`); filtering by status requires being a CMS Administrator or\
+        \ having the Users portlet."
       operationId: filterUsers
       parameters:
       - description: "Filter users by user ID, first name, last name, email address,\
@@ -20170,7 +20702,9 @@ paths:
         name: includedefault
         schema:
           type: boolean
-      - description: Asset inode for permission-based filtering
+      - description: "Asset inode for permission-based filtering: with `permission`,\
+          \ lists the users who hold that permission on the asset. Cannot be combined\
+          \ with `roleKey`, `roleId` or `status` (400)"
         in: query
         name: assetinode
         schema:
@@ -20210,6 +20744,17 @@ paths:
         schema:
           type: boolean
           default: false
+      - description: "Restrict results to users with this account status: `active`\
+          \ (can sign in) or `inactive` (deactivated), case-insensitive. Omit to include\
+          \ both. Requires CMS Administrator or Users portlet access (403 otherwise);\
+          \ any other value returns 400"
+        in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - active
+          - inactive
       responses:
         "200":
           content:
@@ -20220,8 +20765,9 @@ paths:
         "400":
           content:
             application/json: {}
-          description: Bad request - a provided roleKey or roleId does not match any
-            existing Role
+          description: "Bad request - a provided roleKey or roleId does not match\
+            \ any existing Role, or status is neither active nor inactive, or roleKey/roleId/status\
+            \ is combined with assetinode/permission"
         "401":
           content:
             application/json: {}
@@ -20231,7 +20777,8 @@ paths:
             application/json: {}
           description: "Forbidden - insufficient permissions, or includeRoles=true\
             \ / a role filter requested without CMS Administrator / Roles+Users portlet\
-            \ access"
+            \ access, or a status filter requested without CMS Administrator / Users\
+            \ portlet access"
       summary: Filter users
       tags:
       - Users
@@ -20938,7 +21485,13 @@ paths:
           }
         }
         ```
-        Field keys inside `contentlet` are the content type's field `variable` names (e.g., `title`, `body`, `image`). Unknown field names are silently dropped (a typo like `titel` will be ignored and may surface as a misleading 'title is required' error). Radio/Select/Checkbox values are not validated against the field's `values` list — out-of-range values are accepted as-is. Always verify spelling against `fields[].variable` from `GET /api/v1/contenttype/id/{idOrVar}`.
+        Field keys inside `contentlet` are the content type's field `variable` names (e.g., `title`, `body`, `image`), and they are case-sensitive. Unknown field names are dropped (a typo like `titel` will be ignored and may surface as a misleading 'title is required' error); a key that matches a field only by case (`Title` for `title`) is dropped too and reported in `messages`. Radio/Select/Checkbox values are not validated against the field's `values` list — out-of-range values are accepted as-is. Always verify spelling against `fields[].variable` from `GET /api/v1/contenttype/id/{idOrVar}`.
+
+        **Language** — set `languageId` in `contentlet`. Without it, new content is saved in the instance's default language. To add a language version to existing content, send its `identifier` with the new `languageId`.
+
+        **Relationship fields** — the value is the related content's identifiers, as a comma-separated string (`"id1,id2"`) or an array (`["id1", "id2"]`), or a Lucene query; an empty string or array clears the relationship. Relationships are read per language: content read in a language shows only related items that have a version in that language. The save still succeeds when an identifier does not exist (it is skipped) or when related content has no version in the content's language; both are reported in `messages`. Read relationships back with `POST /api/v1/content/_search` and `depth: 1`.
+
+        **`messages`** — advisory entries about the save (ignored keys, related content that will not resolve as sent, Story Block conversion). The save itself succeeded; read them before assuming the content looks exactly as sent.
 
         **Validation error response shape:**
 
@@ -24547,7 +25100,8 @@ paths:
         \ both sides (e.g., \"market\" matches \"Marketing\", \"marketplace\", \"\
         supermarket\"). When using the filter, results are ordered by match length\
         \ (shortest first) to prioritize exact matches. The site parameter accepts\
-        \ either a site ID or site name for filtering by specific sites."
+        \ either a site ID or site name for filtering by specific sites. Tags that\
+        \ belong to a Persona are left out unless includePersonas is true."
       operationId: listTags
       parameters:
       - description: Tag name filter (LIKE search)
@@ -24569,6 +25123,13 @@ paths:
         name: site
         schema:
           type: string
+      - description: Include the tags that belong to a Persona (left out by default)
+        example: false
+        in: query
+        name: includePersonas
+        schema:
+          type: boolean
+          default: false
       - description: Page number
         example: 1
         in: query
@@ -24665,7 +25226,8 @@ paths:
         "403":
           content:
             application/json: {}
-          description: Forbidden - User does not have access to Tags portlet
+          description: "Forbidden - User does not have access to Tags portlet, or\
+            \ cannot add tags to the given owner"
         "500":
           content:
             application/json: {}
@@ -24767,8 +25329,10 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
-        description: "CSV file with tag data in format: tag_name,host_id"
+              $ref: "#/components/schemas/TagImportFileSchema"
+        description: "A CSV file of tags, sent as a part named file. Each line is\
+          \ a tag name, then a site id. An optional header line Tag Name,Host ID is\
+          \ skipped. Only that part is read."
         required: true
       responses:
         "200":
@@ -24836,8 +25400,9 @@ paths:
       tags:
       - Tags
     get:
-      description: Retrieves all tags associated with a given inode. Returns tag-inode
-        relationships for the specified content.
+      description: "Retrieves all tags associated with a given inode. Returns tag-inode\
+        \ relationships for the specified content. Needs READ permission on the content;\
+        \ for a user id, the same access as reading that user's tags."
       operationId: getTagsByInode
       parameters:
       - description: Inode to retrieve tags for
@@ -24853,6 +25418,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ResponseEntityTagInodesMapView"
           description: Tags retrieved successfully
+        "400":
+          content:
+            application/json: {}
+          description: Bad request - the user's access could not be resolved
         "401":
           content:
             application/json: {}
@@ -24860,7 +25429,8 @@ paths:
         "403":
           content:
             application/json: {}
-          description: Forbidden - insufficient permissions to access tags
+          description: "Forbidden - no access to the Tags portlet, or no READ permission\
+            \ on the inode"
         "404":
           content:
             application/json: {}
@@ -24923,8 +25493,9 @@ paths:
       - Tags
   /v2/tags/user/{userId}:
     get:
-      description: Retrieves all tags owned by a specific user. Returns tags that
-        were explicitly linked to the user during creation.
+      description: "Retrieves all tags owned by a specific user. Returns tags that\
+        \ were explicitly linked to the user during creation. Available to the user\
+        \ themselves, admins, and users with access to a Users portlet."
       operationId: getTagsByUserId
       parameters:
       - description: User ID to retrieve tags for
@@ -24940,6 +25511,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ResponseEntityTagMapView"
           description: User tags retrieved successfully
+        "400":
+          content:
+            application/json: {}
+          description: Bad request - the user's access could not be resolved
         "401":
           content:
             application/json: {}
@@ -24947,7 +25522,8 @@ paths:
         "403":
           content:
             application/json: {}
-          description: Forbidden - insufficient permissions to access tags
+          description: "Forbidden - no access to the Tags portlet, or not allowed\
+            \ to see this user's tags"
         "404":
           content:
             application/json: {}
@@ -25003,7 +25579,8 @@ paths:
         "403":
           content:
             application/json: {}
-          description: Forbidden - User does not have access to Tags portlet
+          description: "Forbidden - User does not have access to Tags portlet, or\
+            \ cannot edit all the content that carries the tag"
         "404":
           content:
             application/json: {}
@@ -25947,7 +26524,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -25969,7 +26551,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -25991,7 +26578,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -26080,7 +26672,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -26108,7 +26705,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -26136,7 +26738,12 @@ paths:
         content:
           multipart/form-data:
             schema:
-              $ref: "#/components/schemas/FormDataMultiPart"
+              $ref: "#/components/schemas/ScriptingMultipartSchema"
+        description: "Optional JSON body and uploaded files for the script. A part\
+          \ named json, or any part with media type application/json, is parsed and\
+          \ passed to the script as the request body. Parts named file are passed\
+          \ as uploaded files. Any other part name is ignored."
+        required: true
       responses:
         default:
           content:
@@ -26423,6 +27030,38 @@ components:
           type: boolean
         userId:
           type: string
+    AppDescriptorUploadSchema:
+      type: object
+      description: Upload of one or more YAML app descriptors. Repeat the part named
+        file for each descriptor.
+      properties:
+        file:
+          type: array
+          description: YAML app descriptor files.
+          items:
+            type: string
+            format: binary
+      required:
+      - file
+    AppSecretsImportSchema:
+      type: object
+      description: "Import of an encrypted app-secrets export. The password is a JSON\
+        \ part named json, and the export is a part named file."
+      properties:
+        file:
+          type: array
+          description: Encrypted app-secrets export files.
+          items:
+            type: string
+            format: binary
+        json:
+          type: string
+          description: JSON object carrying the password the export was encrypted
+            with.
+          example: "{\"password\":\"the-export-password\"}"
+      required:
+      - file
+      - json
     AssetArchiveRequestForm:
       type: object
       properties:
@@ -26597,6 +27236,54 @@ components:
         comment:
           type: string
           description: Free-form comment recorded against the workflow task.
+    AuditStreamView:
+      type: object
+      description: "The audit stream's written, dropped and failed counts since the\
+        \ node started, or why there are none"
+      properties:
+        availability:
+          type: string
+          description: AVAILABLE when the stream is on; SWITCHED_OFF when it is off
+            on this node; NOT_IN_THIS_VERSION when the audit stream is not part of
+            this release; NOT_REPORTED when the counts could not be read
+          enum:
+          - AVAILABLE
+          - SWITCHED_OFF
+          - NOT_IN_THIS_VERSION
+          - NOT_REPORTED
+        dropped:
+          type: integer
+          format: int64
+          description: Events dropped since the node started; null unless AVAILABLE
+            or SWITCHED_OFF
+          example: 0
+          nullable: true
+        failed:
+          type: integer
+          format: int64
+          description: Events that could not be written since the node started; null
+            unless AVAILABLE or SWITCHED_OFF
+          example: 3
+          nullable: true
+        generatedAt:
+          type: string
+          format: date-time
+          description: When this answer was built (ISO-8601)
+        node:
+          $ref: "#/components/schemas/NodeView"
+        since:
+          type: string
+          format: date-time
+          description: When counting started (ISO-8601); null unless AVAILABLE or
+            SWITCHED_OFF
+          nullable: true
+        written:
+          type: integer
+          format: int64
+          description: Events written since the node started; null unless AVAILABLE
+            or SWITCHED_OFF
+          example: 18342
+          nullable: true
     AuthenticationForm:
       type: object
       properties:
@@ -26942,6 +27629,26 @@ components:
         successCount:
           type: integer
           format: int64
+    BulkUploadMultipartSchema:
+      type: object
+      description: "Bulk asset upload. A JSON form part names the target, and one\
+        \ or more files parts carry the binaries."
+      properties:
+        files:
+          type: array
+          description: "Files to create as assets, in the order they should be reported."
+          items:
+            type: string
+            format: binary
+        form:
+          type: string
+          description: JSON object naming the target. baseType is DOTASSET or FILEASSET.
+            Set exactly one of folderId or siteId.
+          example: "{\"baseType\":\"FILEASSET\",\"siteId\":\"8a7d5e23-da1e-420a-b4f0-471e7da8ea2d\"\
+            ,\"totalSizeBytes\":1024}"
+      required:
+      - files
+      - form
     BulkUploadSubmitResponse:
       type: object
       properties:
@@ -27533,6 +28240,19 @@ components:
           format: int32
         message:
           $ref: "#/components/schemas/MessageView"
+    ClearedFailedRecordsView:
+      type: object
+      description: Result of clearing the parked reindex records
+      properties:
+        cleared:
+          type: boolean
+          description: True when the clear ran
+          example: true
+        count:
+          type: integer
+          format: int32
+          description: Parked records deleted; records still being retried are kept
+          example: 380
     ClusterNodeView:
       type: object
       description: One server of the cluster
@@ -27720,7 +28440,9 @@ components:
           example: /dA/abc123/nav-logo.png
         portalURL:
           type: string
-          description: Portal URL for the dotCMS instance
+          description: "Portal URL for the dotCMS instance: a host name or an http(s)\
+            \ address, with an optional port and path (e.g. 'demo.dotcms.com' or 'https://demo.dotcms.com').\
+            \ At most 100 characters."
           example: http://localhost:8080
         primaryColor:
           type: string
@@ -28277,6 +28999,8 @@ components:
             type: string
         language:
           type: string
+        site:
+          type: string
         stopOnError:
           type: boolean
         workflowActionId:
@@ -28295,10 +29019,9 @@ components:
         form:
           type: string
           description: JSON string representing import settings.
-          example: "{\n  \"contentType\": \"activity\",\n  \"language\": \"en-US\"\
-            ,\n  \"workflowActionId\": \"b9d89c80-3d88-4311-8365-187323c96436\",\n\
-            \  \"fields\": [\"title\"]\n  \"stopOnError\":false \n  \"commitGranularity\"\
-            : 100\n}"
+          example: "{\"contentType\":\"activity\",\"language\":\"en-US\",\"workflowActionId\"\
+            :\"b9d89c80-3d88-4311-8365-187323c96436\",\"fields\":[\"title\"],\"stopOnError\"\
+            :false,\"commitGranularity\":100,\"site\":\"demo.dotcms.com\"}"
       required:
       - file
       - form
@@ -28589,6 +29312,19 @@ components:
       required:
       - clazz
       - name
+    ContentTypeSummaryView:
+      type: object
+      properties:
+        baseType:
+          type: string
+        icon:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        variable:
+          type: string
     ContentTypeView:
       type: object
       properties:
@@ -29217,6 +29953,15 @@ components:
           items:
             type: number
             format: double
+    DocumentLimits:
+      type: object
+      description: Index-document limits enforced before a document is sent to the
+        engine
+      properties:
+        maxNestingDepth:
+          $ref: "#/components/schemas/Limit"
+        maxStringLength:
+          $ref: "#/components/schemas/Limit"
     DoesNotExistException:
       type: object
       properties:
@@ -29399,6 +30144,25 @@ components:
           type: object
           additionalProperties:
             type: object
+    DotAuthSecretsImportSchema:
+      type: object
+      description: "Import of an encrypted dotAuth secrets export. The password is\
+        \ a JSON part named json, and the export is a part named file."
+      properties:
+        file:
+          type: array
+          description: Encrypted dotAuth secrets export files.
+          items:
+            type: string
+            format: binary
+        json:
+          type: string
+          description: JSON object carrying the export password. The password must
+            be 14 to 32 characters.
+          example: "{\"password\":\"the-export-password\"}"
+      required:
+      - file
+      - json
     DotAuthSitesView:
       type: object
       properties:
@@ -29432,6 +30196,135 @@ components:
           type: string
         thumbnailUrl:
           type: string
+    DriveExportRequestForm:
+      type: object
+      properties:
+        query:
+          $ref: "#/components/schemas/DriveRequestForm"
+        selection:
+          $ref: "#/components/schemas/ExportSelectionForm"
+        siteId:
+          type: string
+          description: "Identifier of the site being browsed. Required with a selection;\
+            \ ignored in filter mode, where the site comes from the query's asset\
+            \ path."
+          example: 48190c8c-42c4-46af-8d1a-0cd5db894797
+    DriveRequestForm:
+      type: object
+      description: "The listing request exactly as Drive sends it to `/api/v1/drive/search`\
+        \ (filter mode). It must filter to exactly one content type; paging, sorting,\
+        \ `showFolders`, `showLinks` and `live` are ignored."
+      properties:
+        archived:
+          type: boolean
+        assetPath:
+          type: string
+        baseTypes:
+          type: array
+          items:
+            type: string
+          properties:
+            empty:
+              type: boolean
+            first:
+              type: string
+            last:
+              type: string
+        browseScope:
+          type: string
+          enum:
+          - ALL
+          - ROOT
+          - SYSTEM_HOST
+        contentCursor:
+          type: integer
+          format: int32
+        contentTypes:
+          type: array
+          items:
+            type: string
+          properties:
+            empty:
+              type: boolean
+            first:
+              type: string
+            last:
+              type: string
+        filters:
+          $ref: "#/components/schemas/QueryFilters"
+        folderCursor:
+          type: integer
+          format: int32
+        includeSystemHost:
+          type: boolean
+        language:
+          type: array
+          items:
+            type: string
+          properties:
+            empty:
+              type: boolean
+            first:
+              type: string
+            last:
+              type: string
+        linkCursor:
+          type: integer
+          format: int32
+        live:
+          type: boolean
+        maxResults:
+          type: integer
+          format: int32
+        mimeTypes:
+          type: array
+          items:
+            type: string
+          properties:
+            empty:
+              type: boolean
+            first:
+              type: string
+            last:
+              type: string
+        offset:
+          type: integer
+          format: int32
+        showFolders:
+          type: boolean
+        showLinks:
+          type: boolean
+        sortBy:
+          type: string
+        status:
+          type: array
+          items:
+            type: string
+          properties:
+            empty:
+              type: boolean
+            first:
+              type: string
+            last:
+              type: string
+        userSearchable:
+          type: object
+          additionalProperties:
+            type: object
+          properties:
+            empty:
+              type: boolean
+        workflow:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowFilterForm"
+          properties:
+            empty:
+              type: boolean
+            first:
+              $ref: "#/components/schemas/WorkflowFilterForm"
+            last:
+              $ref: "#/components/schemas/WorkflowFilterForm"
     DropOldVersionsResultView:
       type: object
       properties:
@@ -30005,6 +30898,21 @@ components:
             for the site. Absent when configured.
           enum:
           - analytics_disabled
+    ExportContentletRefForm:
+      type: object
+      properties:
+        identifier:
+          type: string
+          description: The contentlet identifier.
+          example: e7ceee89-3cc5-4e35-9795-5927ac88ad89
+        languageId:
+          type: integer
+          format: int64
+          description: The language of the selected version.
+          example: 1
+      required:
+      - identifier
+      - languageId
     ExportSecretForm:
       type: object
       properties:
@@ -30031,6 +30939,43 @@ components:
       - appKeysBySite
       - exportAll
       - password
+    ExportSelectionForm:
+      type: object
+      description: The selected folders and contentlets (selection mode). Absent or
+        empty for filter mode.
+      properties:
+        contentlets:
+          type: array
+          description: "Selected contentlets, one entry per selected language version."
+          items:
+            $ref: "#/components/schemas/ExportContentletRefForm"
+          properties:
+            empty:
+              type: boolean
+            first:
+              $ref: "#/components/schemas/ExportContentletRefForm"
+            last:
+              $ref: "#/components/schemas/ExportContentletRefForm"
+        folders:
+          type: array
+          description: "Selected folders as asset paths on the browsed site. Each\
+            \ exports every contentlet below it, at any depth, in every language,\
+            \ archived included."
+          example:
+          - //demo.dotcms.com/blog/
+          items:
+            type: string
+            description: "Selected folders as asset paths on the browsed site. Each\
+              \ exports every contentlet below it, at any depth, in every language,\
+              \ archived included."
+            example: "[\"//demo.dotcms.com/blog/\"]"
+          properties:
+            empty:
+              type: boolean
+            first:
+              type: string
+            last:
+              type: string
     ExtraPackagesForm:
       type: object
       properties:
@@ -30038,6 +30983,90 @@ components:
           type: string
       required:
       - packages
+    FailedReindexRecordView:
+      type: object
+      description: "A reindex journal entry that failed at least once, parked or still\
+        \ being retried, without content values"
+      properties:
+        archived:
+          type: boolean
+          description: True when every version of the content is archived; null if
+            the content could not be resolved
+          nullable: true
+        contentTypeVariable:
+          type: string
+          description: Content type variable; null if it cannot be resolved
+          example: Blog
+          nullable: true
+        failedAttempts:
+          type: integer
+          format: int32
+          description: How many times indexing the entry failed
+          example: 6
+        failureReason:
+          type: string
+          description: "Last failure recorded for the entry, as stored by the reindex\
+            \ journal (truncated to 300 characters); null if no message was recorded"
+          nullable: true
+        identifier:
+          type: string
+          description: Contentlet identifier
+          example: d5edd758f166259247356e7ea2deca4e
+        inode:
+          type: string
+          description: Inode of the withheld version when the failure is a document-limit
+            violation; otherwise of a version of the content resolved only to show
+            it. Null if unknown
+          nullable: true
+        languageId:
+          type: integer
+          format: int64
+          description: Language of that version; null if unknown
+          example: 1
+          nullable: true
+        operation:
+          type: string
+          description: What the index still owes for the identifier
+          enum:
+          - reindex
+          - delete
+        priority:
+          type: integer
+          format: int32
+          description: Raw journal priority; encodes the failed attempts
+          example: 505
+        state:
+          type: string
+          description: "parked: the entry gave up and only a retry of the failed records\
+            \ or a new save brings it back; retrying: the reindex queue will try it\
+            \ again"
+          enum:
+          - parked
+          - retrying
+        title:
+          type: string
+          description: Stored title of that version; null if unknown or no title is
+            stored
+          nullable: true
+        violation:
+          $ref: "#/components/schemas/ViolationView"
+    FailedReindexRecordsView:
+      type: object
+      description: Failed reindex records with the limits they are measured against
+      properties:
+        failedRecordCount:
+          type: integer
+          format: int32
+          description: Number of failed records
+          example: 4
+        failedRecords:
+          type: array
+          items:
+            $ref: "#/components/schemas/FailedReindexRecordView"
+        limits:
+          $ref: "#/components/schemas/DocumentLimits"
+        retryPolicy:
+          $ref: "#/components/schemas/RetryPolicy"
     FailedResultView:
       type: object
       properties:
@@ -31585,6 +32614,95 @@ components:
           type: string
         working:
           type: boolean
+    HealthCheckSettingsView:
+      type: object
+      description: The read-only settings of one health check
+      properties:
+        failuresReportedAsDegraded:
+          type: boolean
+          description: True when failures are reported as Degraded (monitor mode)
+        liveness:
+          type: boolean
+          description: True when the liveness probe counts the check
+        maxConsecutiveFailures:
+          type: integer
+          format: int32
+          description: Failed runs in a row tolerated before the check shows as Down
+        name:
+          type: string
+          description: Technical name of the check
+          example: elasticsearch
+        readiness:
+          type: boolean
+          description: True when the readiness probe counts the check
+        switchedOff:
+          type: boolean
+          description: True when the check's mode is DISABLED
+        toleranceEnabled:
+          type: boolean
+          description: True when failure tolerance applies
+        toleranceSeconds:
+          type: integer
+          format: int32
+          description: Seconds of failures tolerated before the check shows as Down
+    HealthCheckView:
+      type: object
+      description: "One health check: its status, last result and settings"
+      properties:
+        durationMs:
+          type: integer
+          format: int64
+          description: "How long the last run took in milliseconds, or null"
+          nullable: true
+        error:
+          type: string
+          description: "Error of the last result, or null"
+          nullable: true
+        failuresReportedAsDegraded:
+          type: boolean
+          description: True when failures are reported as Degraded (monitor mode)
+        hasRun:
+          type: boolean
+          description: True when a result is shown
+        lastChecked:
+          type: string
+          format: date-time
+          description: "When the check last ran (ISO-8601), or null"
+          nullable: true
+        liveness:
+          type: boolean
+          description: True when the liveness probe counts the check
+        maxConsecutiveFailures:
+          type: integer
+          format: int32
+          description: Failed runs in a row tolerated before the check shows as Down
+        message:
+          type: string
+          description: "Message of the last result, or null"
+          nullable: true
+        name:
+          type: string
+          description: Technical name of the check
+          example: elasticsearch
+        readiness:
+          type: boolean
+          description: True when the readiness probe counts the check
+        status:
+          type: string
+          description: Status of the check
+          enum:
+          - DOWN
+          - DEGRADED
+          - UNKNOWN
+          - UP
+          - SWITCHED_OFF
+        toleranceEnabled:
+          type: boolean
+          description: True when failure tolerance applies
+        toleranceSeconds:
+          type: integer
+          format: int32
+          description: Seconds of failures tolerated before the check shows as Down
     HiddenField:
       type: object
       allOf:
@@ -32161,6 +33279,18 @@ components:
           $ref: "#/components/schemas/EnvironmentDetailView"
         last:
           $ref: "#/components/schemas/EnvironmentDetailView"
+    ImmutableListExportContentletRefForm:
+      type: array
+      description: "Selected contentlets, one entry per selected language version."
+      items:
+        $ref: "#/components/schemas/ExportContentletRefForm"
+      properties:
+        empty:
+          type: boolean
+        first:
+          $ref: "#/components/schemas/ExportContentletRefForm"
+        last:
+          $ref: "#/components/schemas/ExportContentletRefForm"
     ImmutableListJob:
       type: array
       items:
@@ -32273,6 +33403,17 @@ components:
           $ref: "#/components/schemas/VariantResult"
         last:
           $ref: "#/components/schemas/VariantResult"
+    ImmutableListWorkflowFilterForm:
+      type: array
+      items:
+        $ref: "#/components/schemas/WorkflowFilterForm"
+      properties:
+        empty:
+          type: boolean
+        first:
+          $ref: "#/components/schemas/WorkflowFilterForm"
+        last:
+          $ref: "#/components/schemas/WorkflowFilterForm"
     ImmutableListWorkflowScheme:
       type: array
       description: Workflow schemes associated with the content type
@@ -32980,6 +34121,21 @@ components:
       required:
       - text
       - title
+    Limit:
+      type: object
+      description: A limit and the unit it is measured in
+      properties:
+        unit:
+          type: string
+          description: Unit of the limit
+          enum:
+          - chars
+          - levels
+        value:
+          type: integer
+          format: int32
+          description: The limit
+          example: 20000000
     LineDividerField:
       type: object
       allOf:
@@ -33335,6 +34491,18 @@ components:
       required:
       - assetPath
       - data
+    NodeView:
+      type: object
+      description: The node that built this answer
+      properties:
+        name:
+          type: string
+          description: Readable name of the node
+          example: dotcms-node-1
+        serverId:
+          type: string
+          description: Server id of the node
+          example: a1b2c3d4
     OAuthExchangeForm:
       type: object
       properties:
@@ -33360,11 +34528,70 @@ components:
           type: string
         user:
           $ref: "#/components/schemas/UserSummary"
+    ObservabilityHealthView:
+      type: object
+      description: "The node's health: the node, when the answer was built, the overall\
+        \ status and every check"
+      properties:
+        checks:
+          type: array
+          description: "Every check, most serious first, then by name"
+          items:
+            $ref: "#/components/schemas/HealthCheckView"
+        generatedAt:
+          type: string
+          format: date-time
+          description: When this answer was built (ISO-8601)
+        node:
+          $ref: "#/components/schemas/NodeView"
+        overall:
+          $ref: "#/components/schemas/OverallHealthView"
+        rerun:
+          $ref: "#/components/schemas/RerunView"
     OpenFolderForm:
       type: object
       properties:
         path:
           type: string
+    OsgiBundleUploadSchema:
+      type: object
+      description: "OSGi plugin upload. Repeat the part named file once per JAR. Only\
+        \ that part name is read, and only files whose names end in .jar are kept."
+      properties:
+        file:
+          type: array
+          description: Plugin JAR files. Repeat this part for each JAR.
+          items:
+            type: string
+            format: binary
+      required:
+      - file
+    OverallHealthView:
+      type: object
+      description: The node's overall health
+      properties:
+        attentionCount:
+          type: integer
+          format: int32
+          description: Switched-on checks that are not UP
+        status:
+          type: string
+          description: Most serious status among switched-on checks; UNKNOWN when
+            none is switched on
+          enum:
+          - DOWN
+          - DEGRADED
+          - UNKNOWN
+          - UP
+          - SWITCHED_OFF
+        switchedOffCount:
+          type: integer
+          format: int32
+          description: Checks that are switched off
+        switchedOnCount:
+          type: integer
+          format: int32
+          description: Checks that are switched on
     PageCheckPermissionForm:
       type: object
       properties:
@@ -34074,6 +35301,17 @@ components:
             - EMBEDDINGS
             - IMAGE
           uniqueItems: true
+    PublishingBundleUploadSchema:
+      type: object
+      description: Publishing bundle upload. Send one .tar.gz file as a part named
+        file.
+      properties:
+        file:
+          type: string
+          format: binary
+          description: The .tar.gz publishing bundle. The filename must contain .tar.gz.
+      required:
+      - file
     PublishingEndPoint:
       type: object
       properties:
@@ -34461,6 +35699,18 @@ components:
         quantile:
           type: number
           format: double
+    QueryFilters:
+      type: object
+      properties:
+        filterFolders:
+          type: boolean
+        searchScope:
+          type: string
+          enum:
+          - ALL_FIELDS
+          - TITLE
+        text:
+          type: string
     RadioField:
       type: object
       allOf:
@@ -34718,6 +35968,44 @@ components:
               type: string
       required:
       - assetIds
+    ReportIssueFormSchema:
+      type: object
+      description: "A UI issue report. description is required. screenshot is an optional\
+        \ PNG, JPEG, or WebP image."
+      properties:
+        anonymous:
+          type: string
+          description: "When true, the report omits the signed-in user's identity.\
+            \ Ignored when the server is configured not to include that identity."
+          example: "false"
+        description:
+          type: string
+          description: What went wrong.
+        metadata:
+          type: string
+          description: "Optional JSON object of client context, sent as text."
+          example: "{\"url\":\"/dotAdmin/\"}"
+        screenshot:
+          type: string
+          format: binary
+          description: "Optional screenshot. PNG, JPEG, or WebP. A part named file\
+            \ is treated as this same image. Only one image is accepted."
+      required:
+      - description
+    RerunView:
+      type: object
+      description: When the re-run was asked for and whether it completed within the
+        wait
+      nullable: true
+      properties:
+        completed:
+          type: boolean
+          description: False when the wait ran out; the checks then show the results
+            they have
+        requestedAt:
+          type: string
+          format: date-time
+          description: When the re-run was asked for (ISO-8601)
     ResetAssetPermissionsView:
       type: object
       properties:
@@ -34850,6 +36138,29 @@ components:
           type: object
           additionalProperties:
             type: object
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityAuditStreamView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/AuditStreamView"
         errors:
           type: array
           items:
@@ -35171,6 +36482,29 @@ components:
           type: array
           items:
             type: string
+    ResponseEntityClearedFailedRecordsView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/ClearedFailedRecordsView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
     ResponseEntityClusterNodesView:
       type: object
       properties:
@@ -35375,6 +36709,31 @@ components:
           properties:
             empty:
               type: boolean
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityContentTypeSummaryListView:
+      type: object
+      properties:
+        entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContentTypeSummaryView"
         errors:
           type: array
           items:
@@ -35849,6 +37208,29 @@ components:
           type: array
           items:
             type: string
+    ResponseEntityFailedReindexRecordsView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/FailedReindexRecordsView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
     ResponseEntityFieldTypeListView:
       type: object
       properties:
@@ -36060,6 +37442,31 @@ components:
       properties:
         entity:
           type: string
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityHealthCheckSettingsView:
+      type: object
+      properties:
+        entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/HealthCheckSettingsView"
         errors:
           type: array
           items:
@@ -36671,6 +38078,29 @@ components:
           type: array
           items:
             type: string
+    ResponseEntityObservabilityHealthView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/ObservabilityHealthView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
     ResponseEntityPageLivePreviewVersionView:
       type: object
       properties:
@@ -37099,6 +38529,29 @@ components:
       properties:
         entity:
           $ref: "#/components/schemas/RestTag"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityRetriedFailedRecordsView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/RetriedFailedRecordsView"
         errors:
           type: array
           items:
@@ -39042,6 +40495,22 @@ components:
         uniqueBySession:
           type: integer
           format: int64
+    RetriedFailedRecordsView:
+      type: object
+      description: Result of retrying the parked reindex records
+      properties:
+        requeued:
+          type: integer
+          format: int32
+          description: Parked records sent back to the queue at their original priority
+            with a fresh retry budget
+          example: 380
+        requeuedAsDelete:
+          type: integer
+          format: int32
+          description: "Of those, records whose content no longer exists; they remove\
+            \ the stale documents from the index instead of reindexing"
+          example: 12
     RetryBundleResultView:
       type: object
       properties:
@@ -39122,6 +40591,17 @@ components:
           example: false
       required:
       - bundleIds
+    RetryPolicy:
+      type: object
+      description: How the reindex journal retries an entry
+      properties:
+        maxRetries:
+          type: integer
+          format: int32
+          description: Retries after the first attempt before an entry stops being
+            retried (RETRY_FAILED_INDEX_TIMES); an exhausted entry failed maxRetries
+            + 1 times
+          example: 5
     Role:
       type: object
       properties:
@@ -39610,7 +41090,9 @@ components:
           format: int32
           description: "Number of users directly granted this role, matching the totals\
             \ of the role users listing: inherited grants and hidden users (system,\
-            \ anonymous, default, flagged for deletion) are not included"
+            \ anonymous, default, flagged for deletion) are not included. 0 when the\
+            \ caller reads roles only through an asset's permissions (the permissionable\
+            \ parameter)"
           example: 12
           minimum: 0
       required:
@@ -39807,6 +41289,23 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/WorkflowScheme"
+    ScriptingMultipartSchema:
+      type: object
+      description: "Multipart body for a scripted endpoint. A JSON part is passed\
+        \ to the script as its body, and file parts are passed as uploads."
+      properties:
+        file:
+          type: array
+          description: Files the script receives. Repeat the part named file for each
+            file.
+          items:
+            type: string
+            format: binary
+        json:
+          type: string
+          description: "JSON object the script receives as its request body. Send\
+            \ it as a part named json, or as a part with media type application/json."
+          example: "{\"title\":\"Hello\"}"
     SearchAndReplaceForm:
       type: object
       description: Database-wide search and replace parameters
@@ -39862,14 +41361,15 @@ components:
         languageId:
           type: integer
           format: int64
-          description: Language id to search in. Defaults to the system default language
-            when omitted.
+          description: "Not a filter: results are not limited to this language. Filter\
+            \ by language with `+languageId:<id>` in `query`."
           example: 1
         limit:
           type: integer
           format: int32
           default: 20
-          description: Maximum number of contentlets to return (page size).
+          description: Maximum number of contentlets to return (page size). Values
+            above the configured maximum (10000 by default) are lowered to it.
           example: 20
         offset:
           type: integer
@@ -40775,6 +42275,17 @@ components:
           type: string
       required:
       - name
+    TagImportFileSchema:
+      type: object
+      description: "Tag import. One CSV file, sent as a part named file."
+      properties:
+        file:
+          type: string
+          format: binary
+          description: "CSV file: each line is a tag name, then a site id. An optional\
+            \ header line Tag Name,Host ID is skipped."
+      required:
+      - file
     TagInode:
       type: object
       properties:
@@ -42575,6 +44086,12 @@ components:
       properties:
         active:
           type: boolean
+          description: "Whether the user account is active. Absent = the status is\
+            \ left as it is on update, and a new user is created active. An explicit\
+            \ value activates or deactivates the user; deactivating invalidates their\
+            \ login tokens and ends their sessions."
+          example: true
+          nullable: true
         additionalInfo:
           type: object
           additionalProperties:
@@ -42591,6 +44108,11 @@ components:
           type: string
         male:
           type: boolean
+          description: "Whether the user is male. Absent = the stored value is left\
+            \ as it is on update, and a new user is created with false. An explicit\
+            \ value sets it."
+          example: false
+          nullable: true
         middleName:
           type: string
         nickName:
@@ -42979,6 +44501,27 @@ components:
           type: string
         visitor:
           $ref: "#/components/schemas/Visitor"
+    ViolationView:
+      type: object
+      description: A document limit exceeded by the index document
+      nullable: true
+      properties:
+        actual:
+          type: integer
+          format: int64
+          description: "The document's value, in the unit of limits[type]"
+          example: 42000792
+        fieldPath:
+          type: string
+          description: Path of the offending field in the index document
+          example: catchall
+        type:
+          type: string
+          description: Which limit was exceeded; names the root limits entry that
+            holds its value and unit
+          enum:
+          - maxStringLength
+          - maxNestingDepth
     Visitor:
       type: object
       properties:
@@ -43632,6 +45175,13 @@ components:
           $ref: "#/components/schemas/WorkflowStep"
         scheme:
           $ref: "#/components/schemas/WorkflowScheme"
+    WorkflowFilterForm:
+      type: object
+      properties:
+        scheme:
+          type: string
+        step:
+          type: string
     WorkflowFormEntry:
       type: object
       properties:

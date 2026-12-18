@@ -116,7 +116,7 @@ public class ServerFactoryImpl extends ServerFactory {
 
     public Server getServer(String serverId) throws DotDataException {
 
-        Logger.debug(ServerFactoryImpl.class, "Getting server from data base " + serverId);
+        Logger.debug(ServerFactoryImpl.class, () -> "Getting server from data base " + serverId);
 
         DotConnect dc = new DotConnect();
         dc.setSQL( SELECT_SERVER_SQL + " where server_id = ? ");
@@ -276,7 +276,7 @@ public class ServerFactoryImpl extends ServerFactory {
 
         try {
             // Use simple operations with minimal locking to prevent hanging during shutdown
-            Logger.debug(ServerFactoryImpl.class, "Removing server " + serverId + " from cluster tables during shutdown");
+            Logger.debug(ServerFactoryImpl.class, () -> "Removing server " + serverId + " from cluster tables during shutdown");
 
             DotConnect dc = new DotConnect();
             dc.setSQL("delete from cluster_server_uptime");
@@ -287,7 +287,7 @@ public class ServerFactoryImpl extends ServerFactory {
             dc.addParam(serverId);
             dc.loadResult();
 
-            Logger.debug(ServerFactoryImpl.class, "Successfully removed server " + serverId + " from cluster tables");
+            Logger.debug(ServerFactoryImpl.class, () -> "Successfully removed server " + serverId + " from cluster tables");
 
         } catch (Exception e) {
             // Log but don't fail shutdown for cluster cleanup issues

@@ -8,12 +8,17 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.dotcms.adminsite.AdminSiteAPI;
+import com.dotcms.auth.dotAuth.session.DotAuthSessionCacheImpl;
 import com.dotcms.auth.providers.oauth.OAuthAppConfig;
 import com.dotcms.auth.providers.oauth.OAuthHelper;
 import com.dotcms.auth.providers.oauth.OAuthSsrfGuard;
 import com.dotcms.auth.providers.oauth.provider.OIDCProvider;
 import com.dotcms.rest.ResponseEntityView;
+import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.business.DuplicateUserException;
+import com.liferay.portal.model.User;
 import com.dotcms.security.apps.Secret;
 import com.dotcms.security.apps.Type;
 import java.lang.reflect.Constructor;
@@ -274,6 +279,43 @@ class DotAuthOAuthExchangeResourceTest {
             assertEquals(Response.Status.CONFLICT.getStatusCode(), resp.getStatus());
             final String body = String.valueOf(((ResponseEntityView<?>) resp.getEntity()).getEntity());
             assertFalse(body.contains("alice@example.com"), "The email must not reach the response");
+        }
+    }
+
+    /** A policy denial must neither consume the token nor create a session reference. */
+    @Test
+    void deniedExchangeKeepsToken() throws Exception {
+        final String issuer = "https://good-idp.example.com";
+        final OAuthAppConfig config = headlessConfig(Map.of(
+                "enabled", "true",
+                "providerType", "OIDC",
+                "trustedIdps", "[{\"enabled\":true,\"issuer\":\"" + issuer + "\",\"audience\":\"client-1\"}]"));
+        final Map<String, Object> claims = Map.of("iss", issuer, "sub", "subject-1");
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        final User user = mock(User.class);
+        final AdminSiteAPI policy = mock(AdminSiteAPI.class);
+        final DotAuthSessionCacheImpl sessions = mock(DotAuthSessionCacheImpl.class);
+        when(policy.isBackendLoginAllowed(user, request)).thenReturn(false);
+
+        try (MockedStatic<APILocator> apis = Mockito.mockStatic(APILocator.class);
+             MockedStatic<CacheLocator> caches = Mockito.mockStatic(CacheLocator.class);
+             MockedStatic<OAuthAppConfig> appCfg = Mockito.mockStatic(OAuthAppConfig.class);
+             MockedStatic<OAuthSsrfGuard> ssrf = Mockito.mockStatic(OAuthSsrfGuard.class);
+             MockedConstruction<OIDCProvider> providers = Mockito.mockConstruction(OIDCProvider.class,
+                     (mock, ctx) -> when(mock.validateIdTokenAndExtractClaims(any(), any())).thenReturn(claims));
+             MockedConstruction<OAuthHelper> helpers = Mockito.mockConstruction(OAuthHelper.class,
+                     (mock, ctx) -> when(mock.resolveOrProvisionUser(any(), any(), any(), any(), any(), anyBoolean()))
+                             .thenReturn(user))) {
+            apis.when(APILocator::getAdminSiteAPI).thenReturn(policy);
+            caches.when(CacheLocator::getDotAuthSessionCache).thenReturn(sessions);
+            appCfg.when(() -> OAuthAppConfig.exchangeConfig(request)).thenReturn(Optional.of(config));
+
+            final Response response = new DotAuthOAuthExchangeResource().exchange(request,
+                    mock(HttpServletResponse.class), new OAuthExchangeForm(jwtWithIssuer(issuer), "nonce", 7));
+
+            assertEquals(Response.Status.FORBIDDEN.getStatusCode(), response.getStatus());
+            Mockito.verify(policy).isBackendLoginAllowed(user, request);
+            Mockito.verifyNoInteractions(sessions);
         }
     }
 

@@ -407,7 +407,7 @@ public class ClusterFactory {
                 KNOWN_SERVERS = APILocator.getServerAPI().getAliveServers();
             }
         }else {
-            Logger.info(ClusterFactory.class, "Cluster not yet active. Not rewiring");
+            Logger.debug(ClusterFactory.class, "Cluster not yet active. Not rewiring");
         }
     }
 

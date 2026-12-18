@@ -117,7 +117,7 @@ public final class FileSystemResourceFactory implements ResourceFactory {
 
   @Override
   public Resource getResource(String host, String url) {
-    Logger.info(FileSystemResourceFactory.class, "getResource: host: " + host + " - url:" + url);
+    Logger.debug(FileSystemResourceFactory.class, "getResource: host: " + host + " - url:" + url);
     url = stripContext(url);
     File requested = resolvePath(root, url);
     return resolveFile(host, requested);
@@ -127,7 +127,7 @@ public final class FileSystemResourceFactory implements ResourceFactory {
   public FsResource resolveFile(String host, File file) {
     FsResource r;
     if (!file.exists()) {
-      Logger.info(FileSystemResourceFactory.class, "file not found: " + file.getAbsolutePath());
+      Logger.debug(FileSystemResourceFactory.class, () -> "file not found: " + file.getAbsolutePath());
       return null;
     } else if (file.isDirectory()) {
       r = new FsDirectoryResource(host, this, file, contentService);
@@ -227,7 +227,7 @@ public final class FileSystemResourceFactory implements ResourceFactory {
   private String stripContext(String url) {
     if (this.contextPath != null && contextPath.length() > 0) {
       url = url.replaceFirst(contextPath, "");
-      Logger.info(FileSystemResourceFactory.class, "stripped context: " + url);
+      Logger.debug(FileSystemResourceFactory.class, "stripped context: " + url);
       return url;
     } else {
       return url;
@@ -237,7 +237,7 @@ public final class FileSystemResourceFactory implements ResourceFactory {
   boolean isDigestAllowed() {
     boolean b = digestAllowed && securityManager != null && securityManager.isDigestAllowed();
 
-    Logger.info(FileSystemResourceFactory.class, "isDigestAllowed: " + b);
+    Logger.debug(FileSystemResourceFactory.class, () -> "isDigestAllowed: " + b);
 
     return b;
   }

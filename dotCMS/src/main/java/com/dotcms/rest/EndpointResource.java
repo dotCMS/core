@@ -262,7 +262,7 @@ public class EndpointResource {
 
 			if (Objects.nonNull(existingServer)) {
 
-				Logger.info(getClass(), "Can't save endpoint. An endpoint with the given name " + endpointName + " already exists.");
+				Logger.debug(getClass(), () -> "Can't save endpoint. An endpoint with the given name " + endpointName + " already exists.");
 				throw new IllegalArgumentException("An endpoint with the given name " + endpointName + " already exists.");
 			}
 
@@ -363,7 +363,7 @@ public class EndpointResource {
 		if (Objects.nonNull(existingEndpoint)
 				&& !existingEndpoint.getId().equals(id)) {
 
-			Logger.info(getClass(), "Can't save EndPoint. An Endpoint with the given name: " + endpointName + " already exists. ");
+			Logger.debug(getClass(), () -> "Can't save EndPoint. An Endpoint with the given name: " + endpointName + " already exists. ");
 			throw new IllegalArgumentException("Can't save EndPoint. An Endpoint with the given name: " + endpointName + " already exists. ");
 		}
 
@@ -477,7 +477,7 @@ public class EndpointResource {
 
 		if (Objects.isNull(publishingEndPoint)) {
 
-			Logger.info(getClass(), "Can't delete endpoint: " + id + ". An endpoint should exists. ");
+			Logger.debug(getClass(), () -> "Can't delete endpoint: " + id + ". An endpoint should exists. ");
 			throw new DoesNotExistException("Can't delete endpoint: " + id + ". An endpoint should exists. ");
 		}
 

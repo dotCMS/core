@@ -57,6 +57,8 @@ import com.dotmarketing.util.UtilMethods;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.ImmutableSet;
 import com.liferay.portal.model.User;
 import io.vavr.control.Try;
@@ -75,9 +77,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
-import com.google.common.cache.Cache;
-import com.google.common.cache.CacheBuilder;
-import org.apache.commons.lang.builder.ToStringBuilder;
 import org.apache.commons.lang3.BooleanUtils;
 
 /**
@@ -169,12 +168,23 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
   public static final String STYLE_PROPERTIES_KEY = "dotStyleProperties";
 
   /**
-   * Transient map key holding {@code List<String>} advisory warnings produced while converting
-   * a Story Block field value (Markdown/HTML → Tiptap JSON) on the save path. The REST layer
-   * pops this key off the fired contentlet and surfaces each entry in the response envelope's
-   * {@code messages}; it is never persisted (stripped with the other transient workflow keys).
+   * Transient map key holding {@code List<String>} advisory warnings produced on the save path:
+   * a Story Block value that could not be converted losslessly, related content that will not
+   * resolve as the caller expects, a field key that only matches a field by case. The REST
+   * layer pops this key off the fired contentlet and surfaces each entry in the response
+   * envelope's {@code messages}; it is never persisted (stripped with the other transient
+   * workflow keys).
    */
-  public static final String STORY_BLOCK_CONVERSION_WARNINGS_KEY = "__storyBlockConversionWarnings__";
+  // The value predates the name: it is kept because callers compiled against the released
+  // STORY_BLOCK_CONVERSION_WARNINGS_KEY have this string inlined.
+  public static final String SAVE_WARNINGS_KEY = "__storyBlockConversionWarnings__";
+
+  /**
+   * @deprecated The key now carries every save warning, not only Story Block conversion ones.
+   * Use {@link #SAVE_WARNINGS_KEY}.
+   */
+  @Deprecated
+  public static final String STORY_BLOCK_CONVERSION_WARNINGS_KEY = SAVE_WARNINGS_KEY;
 
   // means the contentlet is being used on unit test mode.
   // this is only for unit test. do not use on production.
@@ -378,7 +388,7 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
 
     	    return title;
 		} catch (Exception e) {
-			Logger.debug(this,"Unable to get title for contentlet, id: " + getIdentifier(), e);
+			Logger.debug(this,e, () -> "Unable to get title for contentlet, id: " + getIdentifier());
 			return  "";
 		}
 	}
@@ -626,10 +636,12 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
     }
 
     /**
-     *
+     * Identifies the contentlet by inode and identifier only. Field values are deliberately
+     * omitted to keep logging cheap and avoid exposing content in logs.
      */
+    @Override
     public String toString() {
-        return ToStringBuilder.reflectionToString(this);
+        return "Contentlet{inode=" + getInode() + ", identifier=" + getIdentifier() + "}";
     }
 
     /**
@@ -1226,21 +1238,24 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
         map.put(field.variable(), newFile);
     }
 
-
-    final File BINARY_404_FILE=new File
-
-
-
 	/**
+	 * Returns the file stored in a binary field without changing the content's values.
+	 * If the stored value is not an existing file, tries the metadata filename, then the
+	 * first file in the field's folder. A confirmed miss can hide a new file for up to
+	 * five seconds. A name containing a path separator or {@code ..} returns {@code null}
+	 * without reading the field or the assets folder.
 	 *
-	 * @param velocityVarName
-	 * @return
-	 * @throws IOException
+	 * @param velocityVarName the binary field's variable name
+	 * @return the file, or {@code null} if the field has none
+	 * @throws IOException if the assets folder cannot be read
 	 */
-	public java.io.File getBinary(String velocityVarName) throws IOException {
-		final Object rawValue = map.get(velocityVarName);
-		if (rawValue instanceof File) {
-			return (File) rawValue;
+	public File getBinary(String velocityVarName) throws IOException {
+		if (velocityVarName == null || velocityVarName.contains("/") || velocityVarName.contains("\\")
+				|| velocityVarName.contains("..")) {
+			return null;
+		}
+		if (map.get(velocityVarName) instanceof File binary && binary.exists()) {
+			return binary;
 		}
 
 		final String inode = (String) map.get(INODE_KEY);
@@ -1267,10 +1282,9 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
 				final String name = metadata.getName();
 				if (isSet(name) && !Metadata.UNKNOWN.equals(name)
 						&& !".".equals(name) && !"..".equals(name)
-												&& name.equals(new File(name).getName())) {
+						&& name.equals(new File(name).getName())) {
 					final File binary = new File(folder, name);
 					if (binary.isFile()) {
-						map.put(velocityVarName, binary);
 						return binary;
 					}
 				}
@@ -1278,7 +1292,6 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
 
 			final File[] files = folder.listFiles(new BinaryFileFilter());
 			if (files != null && files.length > 0) {
-				map.put(velocityVarName, files[0]);
 				return files[0];
 			}
 
@@ -1436,10 +1449,10 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
 	  }
     return null;
 	}
-
-
-
-
+	
+	
+	
+	
 	/**
 	 * @param lowIndexPriority the lowIndexPriority to set
 	 */
@@ -1492,11 +1505,11 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
     public boolean isPersona() {
         return getContentType().baseType() == BaseContentType.PERSONA;
     }
-
+    
     public boolean isForm() {
         return getContentType().baseType() == BaseContentType.FORM;
     }
-
+    
 	/**
 	 * It'll tell you if you're dealing with content of type FileAsset that is used as container
 	 * see Containers as files
@@ -1512,7 +1525,7 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
 	 * @return
 	 */
     public boolean isHost() {
-
+      
         ContentType type = getContentType();
         return type!= null && type.variable().equals(Host.HOST_VELOCITY_VAR_NAME);
     }

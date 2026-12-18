@@ -884,13 +884,13 @@ public class ExperimentsAPIImpl implements ExperimentsAPI, EventSubscriber<Syste
             final boolean generateNewRunId)
             throws DotSecurityException, DotDataException {
 
-        Logger.debug(this, "Starting experiment with id: " + persistedExperiment.id().get() +", by User: " + user.getUserId() + ", and generating new runId: " + generateNewRunId);
+        Logger.debug(this, () -> "Starting experiment with id: " + persistedExperiment.id().get() +", by User: " + user.getUserId() + ", and generating new runId: " + generateNewRunId);
         final Experiment experimentToSave = generateNewRunId
                 ? Experiment.builder().from(persistedExperiment).runningIds(getRunningIds(persistedExperiment)).build()
                 : persistedExperiment;
 
         final Experiment running = save(experimentToSave, user);
-        Logger.debug(this, "Experiment with id: " + running.id().get() + " has been saved");
+        Logger.debug(this, () -> "Experiment with id: " + running.id().get() + " has been saved");
         cleanRunningExperimentsCache();
         Logger.debug(this, "Running experiments cache has been cleaned");
         publishExperimentPage(running, user);
@@ -933,18 +933,18 @@ public class ExperimentsAPIImpl implements ExperimentsAPI, EventSubscriber<Syste
 
         final List<String> variantIds = new ArrayList<>();
         final SortedSet<ExperimentVariant> variants = runningExperiment.trafficProportion().variants();
-        Logger.debug(this,"Variants: " + variants);
+        Logger.debug(this,() -> "Variants: " + variants);
         for (final ExperimentVariant variant : variants) {
             if (!variant.id().equals(DEFAULT_VARIANT.name())) {
                 variantIds.add(variant.id());
-                Logger.debug(this,"Added Variant Id: " + variant.id());
+                Logger.debug(this,() -> "Added Variant Id: " + variant.id());
             }
         }
 
         final String[] variantIdArray = variantIds.toArray(new String[0]);
 
         final List<Contentlet> allVariants = contentletAPI.getAllContentByVariants(user, false, variantIdArray);
-        Logger.debug(this,"All Variants: " + allVariants);
+        Logger.debug(this,() -> "All Variants: " + allVariants);
 
         final List<Contentlet> contentByVariants = new ArrayList<>();
         for (final Contentlet contentlet : allVariants) {
@@ -952,14 +952,14 @@ public class ExperimentsAPIImpl implements ExperimentsAPI, EventSubscriber<Syste
             try {
                 isWorking = contentlet.isWorking();
             } catch (Exception e) {
-                Logger.debug(this,"Error getting isWorking for contentlet: " + contentlet.getIdentifier());
+                Logger.debug(this,() -> "Error getting isWorking for contentlet: " + contentlet.getIdentifier());
             }
             if (isWorking) {
                 contentByVariants.add(contentlet);
-                Logger.debug(this,"Added Variant Id: " + contentlet.getIdentifier());
+                Logger.debug(this,() -> "Added Variant Id: " + contentlet.getIdentifier());
             }
         }
-        Logger.debug(this,"Variants That Will Be Published: " + contentByVariants);
+        Logger.debug(this,() -> "Variants That Will Be Published: " + contentByVariants);
         contentletAPI.publish(contentByVariants, user, false);
     }
 

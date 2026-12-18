@@ -11,7 +11,7 @@ import {
     SHOW_FIELDS_VARIABLE_KEY,
     SPECIAL_FIELDS
 } from '../dot-edit-content-relationship-field.constants';
-import { RelationshipTypes, TableColumn } from '../models/relationship.models';
+import { RelationshipTypes, TableColumnType } from '../models/relationship.models';
 import { RelationshipFieldState } from '../store/relationship-field.store';
 
 /**
@@ -105,7 +105,7 @@ export const extractShowFields = (field: DotCMSContentTypeField): string[] | nul
 export const getTypeField = (
     fieldName: string,
     dataColumns: DotCMSContentTypeField[]
-): TableColumn['type'] => {
+): TableColumnType => {
     const isSpecialField = SPECIAL_FIELDS[fieldName];
 
     if (isSpecialField) {
@@ -114,10 +114,10 @@ export const getTypeField = (
 
     if (dataColumns.length > 0) {
         const field = dataColumns.find((field) => field.variable === fieldName);
-        return field && isImageField(field.clazz) ? 'image' : 'text';
+        return field && isImageField(field.clazz) ? TableColumnType.IMAGE : TableColumnType.TEXT;
     }
 
-    return 'text';
+    return TableColumnType.TEXT;
 };
 
 /**

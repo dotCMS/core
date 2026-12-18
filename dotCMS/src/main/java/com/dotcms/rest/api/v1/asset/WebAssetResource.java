@@ -87,7 +87,7 @@ public class WebAssetResource {
 
         final User user = initDataObject.getUser();
         Logger.debug(this,
-                String.format("User [%s] is requesting assets info for path [%s]",
+                () -> String.format("User [%s] is requesting assets info for path [%s]",
                         user.getUserId(), form.assetPath()));
         final WebAssetView asset = helper.getAssetInfo(form.assetPath(), user);
         return Response.ok(new WebAssetEntityView(asset)).build();
@@ -133,7 +133,7 @@ public class WebAssetResource {
 
         final User user = initDataObject.getUser();
         Logger.debug(this,
-                String.format("User [%s] is requesting asset content for download for path [%s]",
+                () -> String.format("User [%s] is requesting asset content for download for path [%s]",
                         user.getUserId(), form.assetPath()));
         final File file = helper.getAsset(form, user).getFileAsset();
         return Response.ok(file, MediaType.APPLICATION_OCTET_STREAM)
@@ -183,7 +183,7 @@ public class WebAssetResource {
 
         final WebAssetView webAssetView = helper.saveUpdateAsset(request, form, user);
         Logger.debug(this,
-                String.format("User [%s] is uploading asset for path [%s]", user.getUserId(),
+                () -> String.format("User [%s] is uploading asset for path [%s]", user.getUserId(),
                         form.getAssetPath()));
         return Response.ok(new WebAssetEntityView(webAssetView)).build();
     }

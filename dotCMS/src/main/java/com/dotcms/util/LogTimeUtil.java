@@ -43,7 +43,7 @@ public class LogTimeUtil {
                     ", duration:" +
                     stopWatch.getTime() + " millis");
             } else  {
-                Logger.debug(this, messageSupplier.get() +
+                Logger.debug(this, () -> messageSupplier.get() +
                     ", duration:" +
                     stopWatch.getTime() + " millis");
             }

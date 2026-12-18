@@ -6,11 +6,11 @@ import {
     Spectator,
     SpyObject
 } from '@openng/spectator/vitest';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
-import { DebugElement } from '@angular/core';
+import { DebugElement, signal } from '@angular/core';
 import { By } from '@angular/platform-browser';
 
 import { Listbox } from 'primeng/listbox';
@@ -20,6 +20,7 @@ import { DotContentTypeService, DotMessageService } from '@dotcms/data-access';
 import {
     DotCMSBaseTypesContentTypes,
     DotCMSContentType,
+    DotPagination,
     StructureTypeView
 } from '@dotcms/dotcms-models';
 import { MockDotMessageService } from '@dotcms/utils-testing';
@@ -30,6 +31,7 @@ import {
 } from './dot-content-type-filter.component';
 
 import { DotChipFilterComponent } from '../dot-chip-filter/dot-chip-filter.component';
+import { DOT_FILTER_FACADE, DotFilterFacade } from '../dot-filter-bar/filter-facade.token';
 
 const BASE_TYPES: StructureTypeView[] = [
     { name: 'CONTENT', label: 'Content', types: [] },
@@ -95,13 +97,23 @@ describe('DotContentTypeFilterComponent', () => {
     let spectator: Spectator<DotContentTypeFilterComponent>;
     let contentTypeService: SpyObject<DotContentTypeService>;
     let selections: DotContentTypeFilterSelection[];
+    let missingReports: string[][];
 
     /** Last selection handed to the host, or `undefined` if nothing was emitted. */
     const lastSelection = () => selections[selections.length - 1];
 
+    /** Bumped to ask the panel, like every filter overlay, to close. */
+    const closeOverlays = signal(0);
+
     const createComponent = createComponentFactory({
         component: DotContentTypeFilterComponent,
         providers: [
+            // Inside the filter bar the surface's facade is in reach; the selector reads only its
+            // request to close.
+            {
+                provide: DOT_FILTER_FACADE,
+                useValue: { $closeOverlays: closeOverlays } as Partial<DotFilterFacade>
+            },
             mockProvider(DotContentTypeService, {
                 getAllContentTypes: vi.fn().mockReturnValue(of(BASE_TYPES)),
                 getContentTypesWithPagination: vi.fn().mockReturnValue(
@@ -127,7 +139,8 @@ describe('DotContentTypeFilterComponent', () => {
                     'content-drive.content-type-field.empty-state': 'No content types found',
                     'content-drive.chip-filter.overflow-label': '{0} and {1} more',
                     search: 'Search',
-                    'dot.common.remove': 'Remove'
+                    'dot.common.remove': 'Remove',
+                    'custom.base-type.file': 'My Files'
                 })
             },
             provideHttpClient()
@@ -215,6 +228,10 @@ describe('DotContentTypeFilterComponent', () => {
         spectator
             .output<DotContentTypeFilterSelection>('selectionChange')
             .subscribe((selection) => selections.push(selection));
+        missingReports = [];
+        spectator
+            .output<string[]>('contentTypesMissing')
+            .subscribe((missing) => missingReports.push(missing));
 
         // Reset implementations so per-test mockImplementation calls don't leak.
         contentTypeService.getAllContentTypes.mockReset().mockReturnValue(of(BASE_TYPES));
@@ -327,20 +344,49 @@ describe('DotContentTypeFilterComponent', () => {
             spectator.detectChanges();
 
             expect(selections).toEqual([]);
+            expect(missingReports).toEqual([]);
         });
 
-        it('should drop the content types the server does not return', () => {
+        // Only the missing types are reported, not a selection: the host may hold another one by
+        // the time the list loads, as after Back then Forward, and a selection built from what
+        // was asked would put the older one back. Dropping a type is not a pick either, so no
+        // base type the kept ones imply reaches the host (#38089).
+        it('should report the content types the server does not return, and hand over no selection', () => {
+            spectator.setInput({
+                selectedBaseTypes: [DotCMSBaseTypesContentTypes.HTMLPAGE],
+                selectedContentTypes: ['blog', 'deletedType']
+            });
+            spectator.detectChanges();
+
+            expect(missingReports).toEqual([['deletedType']]);
+            expect(selections).toEqual([]);
+        });
+
+        it('should not emit when the host dropped the missing type before the list loaded', () => {
+            const page$ = new Subject<{
+                contentTypes: DotCMSContentType[];
+                pagination: DotPagination;
+            }>();
+            contentTypeService.getContentTypesWithPagination.mockReturnValue(page$);
             spectator.setInput('selectedContentTypes', ['blog', 'deletedType']);
             spectator.detectChanges();
 
-            expect(lastSelection()).toEqual({ baseTypes: ['CONTENT'], contentTypes: ['blog'] });
+            spectator.setInput('selectedContentTypes', ['blog']);
+            page$.next({
+                contentTypes: CONTENT_TYPES,
+                pagination: { currentPage: 1, perPage: 10, totalEntries: 1 }
+            });
+            spectator.detectChanges();
+
+            expect(selections).toEqual([]);
+            expect(missingReports).toEqual([]);
         });
 
-        it('should clear the selection when none of the content types is found', () => {
+        it('should report the only content type when it is not found', () => {
             spectator.setInput('selectedContentTypes', ['deletedType']);
             spectator.detectChanges();
 
-            expect(lastSelection()).toEqual({ baseTypes: [], contentTypes: [] });
+            expect(missingReports).toEqual([['deletedType']]);
         });
 
         it('should keep the selection when the content types cannot be loaded', () => {
@@ -351,6 +397,7 @@ describe('DotContentTypeFilterComponent', () => {
             spectator.detectChanges();
 
             expect(selections).toEqual([]);
+            expect(missingReports).toEqual([]);
         });
     });
 
@@ -377,6 +424,42 @@ describe('DotContentTypeFilterComponent', () => {
             spectator.component.$selectedBaseTypes.set(['CONTENT', 'HTMLPAGE']);
             spectator.component.$selectedContentTypes.set([CONTENT_TYPES[0]]);
             expect(spectator.component.$chipSelections()).toEqual(['Blog', 'Page (All)']);
+        });
+    });
+
+    // Content Drive calls the dotAsset base type "Asset", while the server and the AssetPicker
+    // call it "DotAsset" (#38379). The host names its own label for a base type, as a message key.
+    describe('Base type labels from the host', () => {
+        const baseTypeLabels = () =>
+            spectator
+                .queryAll('[data-testid="base-type-listbox"] dot-filter-list-item')
+                .map((item) => item.textContent?.trim());
+
+        beforeEach(() => {
+            spectator.setInput('baseTypeLabels', { FILEASSET: 'custom.base-type.file' });
+            spectator.detectChanges();
+        });
+
+        it('lists the base type under the label the host gives', () => {
+            openPopover();
+
+            expect(baseTypeLabels()).toContain('My Files');
+            expect(baseTypeLabels()).not.toContain('File');
+        });
+
+        it('names the base type in the chip with the label the host gives', () => {
+            spectator.setInput('selectedBaseTypes', ['FILEASSET']);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('content-type-filter-chip'))?.textContent).toContain(
+                'My Files (All)'
+            );
+        });
+
+        it('keeps the server label for the base types the host does not name', () => {
+            openPopover();
+
+            expect(baseTypeLabels()).toContain('Content');
         });
     });
 
@@ -925,5 +1008,17 @@ describe('DotContentTypeFilterComponent', () => {
 
             expect(spectator.component.$focusedBaseType()).toBe('CONTENT');
         });
+    });
+
+    // A Content Drive site switch asks for this: the panel was opened for the old site (#38089, FR-007).
+    it('closes its panel when the surface asks every filter overlay to close', () => {
+        spectator.detectChanges();
+        openPopover();
+        expect(spectator.query(Popover)?.overlayVisible).toBe(true);
+
+        closeOverlays.update((count) => count + 1);
+        spectator.detectChanges();
+
+        expect(spectator.query(Popover)?.overlayVisible).toBe(false);
     });
 });

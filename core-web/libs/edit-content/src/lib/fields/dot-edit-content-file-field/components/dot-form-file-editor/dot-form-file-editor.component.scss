@@ -103,8 +103,9 @@
 }
 
 .dot-form-file-editor__editor--disabled {
-    background-color: #e5e7eb;
-    opacity: 0.5;
+    background-color: var(--p-inputtext-disabled-background);
+    color: var(--p-inputtext-disabled-color);
+    opacity: var(--p-disabled-opacity);
 }
 
 // Red outline shown when the content has real (Error-severity) syntax errors that

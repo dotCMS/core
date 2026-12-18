@@ -257,13 +257,13 @@ class BedrockModelProviderStrategy implements ModelProviderStrategy {
         final ClientOverrideConfiguration.Builder builder = ClientOverrideConfiguration.builder();
         if (config.timeout() != null) {
             Logger.debug(BedrockModelProviderStrategy.class,
-                    "Bedrock: applying timeout=" + config.timeout() + "s");
+                    () -> "Bedrock: applying timeout=" + config.timeout() + "s");
             builder.apiCallAttemptTimeout(Duration.ofSeconds(config.timeout()));
         }
         if (config.maxRetries() != null) {
             final int attempts = Math.max(1, config.maxRetries() + 1);
             Logger.debug(BedrockModelProviderStrategy.class,
-                    "Bedrock: applying maxRetries=" + config.maxRetries() + " (maxAttempts=" + attempts + ")");
+                    () -> "Bedrock: applying maxRetries=" + config.maxRetries() + " (maxAttempts=" + attempts + ")");
             builder.retryStrategy(AwsRetryStrategy.standardRetryStrategy()
                     .toBuilder()
                     .maxAttempts(attempts)

@@ -371,7 +371,7 @@ public class FileStorageAPIImpl implements FileStorageAPI {
             final StoragePersistenceAPI storage) throws DotDataException {
         final Map<String, Serializable> objectMap = (Map<String, Serializable>) storage
                 .pullObject(storageKey.getGroup(), storageKey.getPath(), this.objectReaderDelegate);
-        Logger.debug(this, "Metadata read from path: " + storageKey.getPath());
+        Logger.debug(this, () -> "Metadata read from path: " + storageKey.getPath());
 
         return objectMap;
     }
@@ -389,7 +389,7 @@ public class FileStorageAPIImpl implements FileStorageAPI {
 
         storage.pushObject(storageKey.getGroup(), storageKey.getPath(),
                 this.objectWriterDelegate, (Serializable) metadataMap, paramsMap);
-        Logger.debug(this, "Metadata written to: " + storageKey.getPath());
+        Logger.debug(this, () -> "Metadata written to: " + storageKey.getPath());
 
     }
 

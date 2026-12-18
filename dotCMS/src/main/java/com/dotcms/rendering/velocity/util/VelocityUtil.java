@@ -61,7 +61,7 @@ public class VelocityUtil {
         try {
             engine.init(SystemProperties.getProperties());
 
-            Logger.debug(VelocityUtil.class, SystemProperties.getProperties().toString());
+            Logger.debug(VelocityUtil.class, () -> SystemProperties.getProperties().toString());
         } catch (Exception e) {
             Logger.error(VelocityUtil.class, e.getMessage(), e);
             throw new DotRuntimeException(e);
@@ -110,17 +110,49 @@ public class VelocityUtil {
 	}
 
 
+	/**
+	 * Evaluates stored Velocity, such as a container's code for a content type that
+	 * {@code $containerAPI.getStructureCode} renders, with the given context. The code cannot change any content,
+	 * site, container or template object, nor a workflow's state, even inside a workflow action's editing scope (see
+	 * {@link TemplateEditableObject}): it was written by whoever saved it, not by the workflow.
+	 *
+	 * @param velocityCode the Velocity to evaluate
+	 * @param ctx the context to evaluate it with
+	 * @return the rendered text; what was rendered before an error, which is logged
+	 */
     @RequestCost(Price.VELOCITY_PARSE)
 	public String parseVelocity(String velocityCode, Context ctx){
 		VelocityEngine ve = VelocityUtil.getEngine();
 		StringWriter stringWriter = new StringWriter();
-		try {
+		try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
 		   ve.evaluate(ctx, stringWriter, "VelocityUtil:parseVelocity", velocityCode);
 		}catch (Exception e) {
 		Logger.error(this,e.getMessage(),e);
 		}
 		return stringWriter.toString(); 
 		
+	}
+
+	/**
+	 * Evaluates Velocity that dotCMS builds to render a file read by path, such as the {@code #dotParse} of a story
+	 * block's custom {@code .vtl} renderer, under the file's name. Unlike {@link #parseVelocity(String, Context)} it
+	 * opens no scope: the file keeps the caller's scope, as a {@code .vtl} file a template parses does, and
+	 * {@code #dotParse} decides by the file it resolves to.
+	 *
+	 * @param velocityCode the Velocity that renders the file
+	 * @param templateName the file's path, under which the code is evaluated
+	 * @param ctx the context to evaluate it with
+	 * @return the rendered text; what was rendered before an error, which is logged
+	 */
+	@RequestCost(Price.VELOCITY_PARSE)
+	public String parseFileVelocity(final String velocityCode, final String templateName, final Context ctx) {
+		final StringWriter stringWriter = new StringWriter();
+		try {
+			VelocityUtil.getEngine().evaluate(ctx, stringWriter, templateName, velocityCode);
+		} catch (Exception e) {
+			Logger.error(this, e.getMessage(), e);
+		}
+		return stringWriter.toString();
 	}
 
 
@@ -266,7 +298,7 @@ public class VelocityUtil {
     context.put("contentType", contentType);
     context.put("host_id", host.getIdentifier());
     context.put("user", processor.getUser());
-    context.put("company", APILocator.getCompanyAPI().getDefaultCompany());
+    context.put("company", workflowCompany());
     context.put("workflow", processor);
     context.put("actionName", processor.getAction().getName());
     context.put("stepName", processor.getStep().getName());
@@ -293,10 +325,10 @@ public class VelocityUtil {
       context.put("workflowTask", processor.getTask());
       context.put("workflowTaskTitle",
           UtilMethods.isSet(processor.getTask().getTitle()) ? processor.getTask().getTitle() : processor.getContentlet().getTitle());
-      context.put("modDate", processor.getTask().getModDate());
+      context.put("modDate", UtilMethods.detached(processor.getTask().getModDate()));
     } else {
       context.put("workflowTaskTitle", processor.getContentlet().getTitle());
-      context.put("modDate", processor.getContentlet().getModDate());
+      context.put("modDate", UtilMethods.detached(processor.getContentlet().getModDate()));
     }
     context.put("contentTypeName", processor.getContentlet().getContentType().name());
     context.put("content", contentlet);
@@ -306,12 +338,34 @@ public class VelocityUtil {
    }
  
 
+  /**
+   * Returns the company that workflow sub-action parameters see as {@code $company}: a new copy of the default
+   * company, without its key. Sub-action parameters are written by workflow editors and the key is only for server
+   * code. Each context gets its own copy, so a parameter that changes {@code $company} changes neither the cached
+   * default company nor the {@code $company} of any other context.
+   *
+   * @return a copy of the default {@link Company} with no key
+   */
+  private static Company workflowCompany() {
+    final Company company = (Company) APILocator.getCompanyAPI().getDefaultCompany().clone();
+    company.setKey(null);
+    return company;
+  }
+
   public ChainedContext getWorkflowContext(final HttpServletRequest request, final HttpServletResponse response,
       final WorkflowProcessor processor) {
 
     return getWebContext(getBasicContext(), request, response);
   }
 
+    /**
+     * Builds a Velocity context for the request, including its host, user, and language.
+     *
+     * @param ctx the base context, or null to use the basic context
+     * @param requestIn the request being rendered
+     * @param response the response available to templates
+     * @return the Velocity context for the request
+     */
     @RequestCost(Price.VELOCITY_BUILD_CONTEXT)
 	public static ChainedContext getWebContext(Context ctx, final HttpServletRequest requestIn, HttpServletResponse response) {
 
@@ -362,11 +416,12 @@ public class VelocityUtil {
 		// put the list of languages on the page
 		context.put("languages", getLanguages());
 		
-		if(!UtilMethods.isSet(request.getAttribute(WebKeys.HTMLPAGE_LANGUAGE)) && session!=null) {
-		    context.put("language", (String) session.getAttribute(com.dotmarketing.util.WebKeys.HTMLPAGE_LANGUAGE));
-		}else {
-		    context.put("language", request.getAttribute(WebKeys.HTMLPAGE_LANGUAGE));
-		}
+		// Fall back to the configured default without creating a session.
+		final Object requestLanguage = request.getAttribute(WebKeys.HTMLPAGE_LANGUAGE);
+		final Object language = !UtilMethods.isSet(requestLanguage) && session != null
+				? session.getAttribute(WebKeys.HTMLPAGE_LANGUAGE) : requestLanguage;
+		context.put("language", UtilMethods.isSet(language)
+				? language : String.valueOf(APILocator.getLanguageAPI().getDefaultLanguage().getId()));
 		
 
 		Host host= WebAPILocator.getHostWebAPI().getCurrentHostNoThrow(request);
@@ -402,14 +457,18 @@ public class VelocityUtil {
 	}
 
 	/**
-	 * Merge a velocity resource
+	 * Merges a Velocity resource, such as a field's value or a content item's generated template, with the context.
+	 * A resource built from a stored object cannot change any content, site, container or template object, nor a
+	 * workflow's state, even inside a workflow action's editing scope: it was written by whoever saved that object,
+	 * not by the workflow. A file such as a {@code .vtl} keeps the caller's scope (see
+	 * {@link TemplateEditableObject#openForResource(String)}).
 	 *
-	 * @param templatePath
-	 * @param ctx
-	 * @return
-	 * @throws ResourceNotFoundException
-	 * @throws ParseErrorException
-	 * @throws Exception
+	 * @param templatePath the resource's path
+	 * @param ctx the context to merge with
+	 * @return the merged text
+	 * @throws ResourceNotFoundException if there is no resource at the path
+	 * @throws ParseErrorException if the resource is not valid Velocity
+	 * @throws Exception if the merge fails
 	 *
 	 * @deprecated Use the mockable version instead {@link VelocityUtil#merge(String, Context)}
 	 */
@@ -418,9 +477,11 @@ public class VelocityUtil {
 		VelocityEngine ve = VelocityUtil.getEngine();
 		Template template = null;
 		StringWriter sw = new StringWriter();
-		template = ve.getTemplate(templatePath);
-
-		template.merge(ctx, sw);
+		// Opened before loading too: a stored object's loader may evaluate its Velocity, such as a page's template body
+		try (TemplateEditableObject ignored = TemplateEditableObject.openForResource(templatePath)) {
+			template = ve.getTemplate(templatePath);
+			template.merge(ctx, sw);
+		}
 
 		return sw.toString();
 	}
@@ -523,7 +584,7 @@ public class VelocityUtil {
 				} catch (Exception e) {
 					Logger.debug(
 					        VelocityUtil.class,
-							"The page is not available in language "
+							() -> "The page is not available in language "
 									+ language.getId() + ". Just keep going.");
 
 					if(APILocator.getLanguageAPI().canDefaultPageToDefaultLanguage()) {

@@ -4,13 +4,14 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ButtonModule } from 'primeng/button';
 
 import { DotNavLogoService } from '@dotcms/data-access';
+import { DotMessagePipe } from '@dotcms/ui';
 
 @Component({
     selector: 'dot-nav-header',
     styleUrls: ['./dot-nav-header.component.scss'],
     templateUrl: 'dot-nav-header.component.html',
     changeDetection: ChangeDetectionStrategy.Eager,
-    imports: [ButtonModule]
+    imports: [ButtonModule, DotMessagePipe]
 })
 export class DotNavHeaderComponent {
     /**

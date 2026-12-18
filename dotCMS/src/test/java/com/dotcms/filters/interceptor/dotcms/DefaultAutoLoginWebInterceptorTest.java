@@ -23,9 +23,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.dotcms.UnitTestBase;
+import com.dotcms.adminsite.AdminSiteAPI;
 import com.dotcms.auth.providers.jwt.JsonWebTokenUtils;
 import com.dotcms.auth.providers.jwt.JsonWebTokenUtils.LoginTokenOwner;
 import com.dotcms.auth.providers.jwt.beans.JWToken;
+import com.dotcms.auth.providers.jwt.factories.ApiTokenAPI;
 import com.dotcms.cms.login.LoginServiceAPI;
 import com.dotcms.filters.interceptor.Result;
 import com.dotcms.util.security.Encryptor;
@@ -36,6 +38,7 @@ import com.google.common.collect.ImmutableMap;
 import com.liferay.portal.model.User;
 import com.liferay.portal.util.CookieKeys;
 import com.liferay.portal.util.WebKeys;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -61,6 +64,7 @@ public class DefaultAutoLoginWebInterceptorTest extends UnitTestBase {
     private static final String TOKEN_ID = "validated-token-id";
     private static final String SESSION_ID = "http-session-id";
 
+    private final AdminSiteAPI adminSite = mock(AdminSiteAPI.class, CALLS_REAL_METHODS);
     private final LoginServiceAPI loginServiceAPI = mock(LoginServiceAPI.class);
     private final JsonWebTokenUtils jsonWebTokenUtils = mock(JsonWebTokenUtils.class);
     private final DefaultAutoLoginWebInterceptor interceptor = new DefaultAutoLoginWebInterceptor(
@@ -86,6 +90,7 @@ public class DefaultAutoLoginWebInterceptorTest extends UnitTestBase {
                 .thenAnswer(call -> knownUsers.get(call.<String>getArgument(0)));
         apiLocator = mockStatic(APILocator.class, CALLS_REAL_METHODS);
         apiLocator.when(APILocator::getUserAPI).thenReturn(userAPI);
+        apiLocator.when(APILocator::getAdminSiteAPI).thenReturn(adminSite);
     }
 
     @After
@@ -93,15 +98,37 @@ public class DefaultAutoLoginWebInterceptorTest extends UnitTestBase {
         apiLocator.close();
     }
 
-    /**
-     * A back-end request whose session is past its renewal time gets a new session login token,
-     * issued for the cookie's owner as loaded from its token rather than for the session's copy.
-     */
+    /** A rejected login must not reissue a persistent token even if its lifetime needs shortening. */
     @Test
-    public void renewsSessionLoginToken_whenDueOnBackEndPath() {
+    public void rejectedLoginDoesNotRefresh() {
+        final ApiTokenAPI tokens = mock(ApiTokenAPI.class);
+        apiLocator.when(APILocator::getApiTokenAPI).thenReturn(tokens);
+        final JWToken token = token(ImmutableMap.of());
+        when(tokens.fromJwt(eq(LOGIN_COOKIE_VALUE), any())).thenReturn(Optional.of(token));
+        when(token.getActiveUser()).thenReturn(Optional.of(cookieOwner));
+        when(token.getSubject()).thenReturn(cookieOwner.getUserId());
+        when(token.getExpiresDate()).thenReturn(new Date(Long.MAX_VALUE));
+        final HttpServletRequest request = request("/api/v1/users/current", null, true);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+
+        assertSame(Result.NEXT, interceptor.intercept(request, response));
+        verify(loginServiceAPI).doCookieLogin(cookieOwner.getUserId(), request, response);
+        verifyNoRenewal();
+    }
+
+    /** A denied request leaves renewal due for the next eligible request by the same cookie owner. */
+    @Test
+    public void renewsOnlyOnAllowedRequest() throws Exception {
         cookieOwnedBy(cookieOwner);
         final HttpServletResponse response = mock(HttpServletResponse.class);
-        final HttpServletRequest request = request("/api/v1/users/current", session(pastRenewal()), true);
+        final HttpSession session = statefulSession(pastRenewal());
+        final HttpServletRequest denied = request("/api/v1/users/current", session, true);
+        when(adminSite.isBackendLoginAllowed(cookieOwner, denied)).thenReturn(false);
+
+        assertSame(Result.SKIP, interceptor.intercept(denied, response));
+        verifyNoRenewal();
+
+        final HttpServletRequest request = request("/api/v1/users/current", session, true);
 
         assertContinuesWithNoStoreResponse(interceptor.intercept(request, response));
 

@@ -46,45 +46,45 @@ public class TestCacheProvider extends CacheProvider {
 
     @Override
     public void put ( String group, String key, Object content ) {
-        Logger.info(this.getClass(), "===== Calling put for [" + getName() + "] - With: Group [" + group + "] - Key [" + key + "].");
+        Logger.debug(this.getClass(), () -> "===== Calling put for [" + getName() + "] - With: Group [" + group + "] - Key [" + key + "].");
     }
 
     @Override
     public Object get ( String group, String key ) {
-        Logger.info(this.getClass(), "===== Calling get for [" + getName() + "] - With: Group [" + group + "] - Key [" + key + "].");
+        Logger.debug(this.getClass(), () -> "===== Calling get for [" + getName() + "] - With: Group [" + group + "] - Key [" + key + "].");
         return null;
     }
 
     @Override
     public void remove ( String group, String key ) {
-        Logger.info(this.getClass(), "===== Calling remove for [" + getName() + "] - With: Group [" + group + "] - Key [" + key + "].");
+        Logger.debug(this.getClass(), () -> "===== Calling remove for [" + getName() + "] - With: Group [" + group + "] - Key [" + key + "].");
     }
 
     @Override
     public void remove ( String group ) {
-        Logger.info(this.getClass(), "===== Calling remove for [" + getName() + "] - With: Group [" + group + "].");
+        Logger.debug(this.getClass(), () -> "===== Calling remove for [" + getName() + "] - With: Group [" + group + "].");
     }
 
     @Override
     public void removeAll () {
-        Logger.info(this.getClass(), "===== Calling removeAll [" + getName() + "].");
+        Logger.debug(this.getClass(), () -> "===== Calling removeAll [" + getName() + "].");
     }
 
     @Override
     public Set<String> getKeys ( String group ) {
-        Logger.info(this.getClass(), "===== Calling getKeys [" + getName() + "].");
+        Logger.debug(this.getClass(), () -> "===== Calling getKeys [" + getName() + "].");
         return null;
     }
 
     @Override
     public Set<String> getGroups () {
-        Logger.info(this.getClass(), "===== Calling getGroups [" + getName() + "].");
+        Logger.debug(this.getClass(), () -> "===== Calling getGroups [" + getName() + "].");
         return null;
     }
 
     @Override
     public CacheProviderStats getStats () {
-        Logger.info(this.getClass(), "===== Calling getCacheStats [" + getName() + "].");
+        Logger.debug(this.getClass(), () -> "===== Calling getCacheStats [" + getName() + "].");
         return null;
     }
 

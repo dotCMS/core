@@ -91,9 +91,11 @@ public class ESSearchResults implements List {
 	}
 
 	/**
-	 * Returns the ES query after our permissions query is append to it
+	 * Returns the query as it was sent to the search engine: lowercased, except for the Lucene
+	 * reserved words (AND, OR, NOT, TO). It does not include the permission filter, which is added
+	 * later and is not kept here.
 	 *
-	 * @return Rewritten query with a permissions filter
+	 * @return the lowercased query
 	 */
 	public String getRewrittenQuery () {
 		return rewrittenQuery;

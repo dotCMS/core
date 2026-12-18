@@ -227,7 +227,7 @@ public class FolderCollectionDataFetcher implements DataFetcher<DataFetcherResul
                                 + " subfolder(s) under this path"));
             }
         } catch (DotSecurityException e) {
-            Logger.error(this, "Permission denied loading children for folder: "
+            Logger.warnAndDebug(this.getClass(), "Permission denied loading children for folder: "
                     + folder.getPath(), e);
             throw new PermissionDeniedGraphQLException(
                     "Permission denied accessing children of folder: " + folder.getPath());

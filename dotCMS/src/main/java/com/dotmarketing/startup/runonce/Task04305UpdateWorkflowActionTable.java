@@ -310,7 +310,7 @@ public class Task04305UpdateWorkflowActionTable implements StartupTask {
             dc.addParam(row.get("step_id"));
             dc.addParam(row.get("my_order"));
 
-            Logger.debug(this, "Adding to workflow_action_step the row: " + row);
+            Logger.debug(this, () -> "Adding to workflow_action_step the row: " + row);
 
             try {
                 dc.loadResult();

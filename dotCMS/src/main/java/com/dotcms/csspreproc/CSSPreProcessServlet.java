@@ -92,11 +92,11 @@ public class CSSPreProcessServlet extends HttpServlet {
                 String uriToProcess = originalURI;
                 
                 if (shortyURI != null) {
-                    Logger.debug(this, "Received forwarded request from ShortyServlet with original URI: " + shortyURI);
+                    Logger.debug(this, () -> "Received forwarded request from ShortyServlet with original URI: " + shortyURI);
                     // Use the original URI from the ShortyServlet
                     uriToProcess = shortyURI;
                 } else if (scssURI != null) {
-                    Logger.debug(this, "Received forwarded request from ScssQueryParamFilter with original URI: " + scssURI);
+                    Logger.debug(this, () -> "Received forwarded request from ScssQueryParamFilter with original URI: " + scssURI);
                     // Use the original URI from the ScssQueryParamFilter
                     uriToProcess = scssURI;
                 }
@@ -201,7 +201,7 @@ public class CSSPreProcessServlet extends HttpServlet {
                 synchronized(ident.getId().intern()) {
                     cache = CacheLocator.getCSSCache().get(currentSite.getIdentifier(), actualUri, live, user);
                     if(cache==null || cache.data==null) {
-                        Logger.debug(this, String.format("Compiling file '%s:%s' ...", currentSite, fileUri));
+                        Logger.debug(this, () -> String.format("Compiling file '%s:%s' ...", currentSite, fileUri));
                         try {
                             compiler.compile();
                         } catch (final Throwable ex) {
@@ -295,7 +295,7 @@ public class CSSPreProcessServlet extends HttpServlet {
                     responseData = cache.data;
                     cacheMaxDate = cache.getMaxDate();
                     cacheObject = cache;
-                    Logger.debug(this, String.format("The SASS Compiler generated a null output for file '%s:%s', " +
+                    Logger.debug(this, () -> String.format("The SASS Compiler generated a null output for file '%s:%s', " +
                                     "but cached data can be returned.", currentSite, fileUri));
                 } else {
                     Logger.error(this, String.format("The SASS Compiler generated a null output for file '%s:%s'",
@@ -312,7 +312,7 @@ public class CSSPreProcessServlet extends HttpServlet {
                 doDownload = DownloadUtil.isModifiedEtag(req, resp, fileAsset.getInode(),
                         cacheMaxDate.getTime(), fileAsset.getFileSize());
                 if (!doDownload) {
-                    Logger.debug(this, String.format("Contents of file '%s:%s' have not been modified. Returning " +
+                    Logger.debug(this, () -> String.format("Contents of file '%s:%s' have not been modified. Returning " +
                                     "status %s.", currentSite, fileUri, HttpServletResponse.SC_NOT_MODIFIED));
                 }
             }
@@ -324,7 +324,7 @@ public class CSSPreProcessServlet extends HttpServlet {
                         "inline; filename=\"" + fileUri.substring(fileUri.lastIndexOf('/')) + "\"");
 
                 final boolean verbose = !live && userHasEditPerms && req.getParameter("debug") !=null;
-                Logger.debug(this, String.format("Returning contents of file '%s:%s' [ verbose = %s ]", currentSite,
+                Logger.debug(this, () -> String.format("Returning contents of file '%s:%s' [ verbose = %s ]", currentSite,
                         fileUri, verbose));
                 writeResponseData(verbose, actualUri, currentSite, cacheObject, responseData, resp);
             }
@@ -332,7 +332,7 @@ public class CSSPreProcessServlet extends HttpServlet {
         	try {
 				final Class<?> clazz = Class.forName("org.apache.catalina.connector.ClientAbortException");
 				if(ex.getClass().equals(clazz)){
-					Logger.debug(this, "ClientAbortException while serving compiled css file:" + ex.getMessage(), ex);
+					Logger.debug(this, ex, () -> "ClientAbortException while serving compiled css file:" + ex.getMessage());
 				} else {
                     Logger.error(this, String.format("Exception while serving compiled css file '%s' : %s", actualUri
                             , ex.getMessage()), ex);
@@ -371,7 +371,7 @@ public class CSSPreProcessServlet extends HttpServlet {
     private void serveWithSourceMap(final HttpServletRequest req, final HttpServletResponse resp,
             final DotLibSassCompiler compiler, final Host site, final String fileUri, final String actualUri,
             final boolean userHasEditPerms) throws Exception {
-        Logger.debug(this, String.format("Compiling file '%s:%s' with an inline source map (uncached) ...", site,
+        Logger.debug(this, () -> String.format("Compiling file '%s:%s' with an inline source map (uncached) ...", site,
                 fileUri));
         try {
             compiler.compile();

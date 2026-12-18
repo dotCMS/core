@@ -151,7 +151,7 @@ public class FileMetadataAPIImpl implements FileMetadataAPI {
             // network-backed storage are expensive and can hang (issue #36498).
             if (null == contentlet.get(binaryFieldName)) {
                 //We're dealing with a  non required neither set binary field. No need to throw an exception. Just continue processing.
-                Logger.debug(FileMetadataAPIImpl.class,String.format("The Contentlet with id `%s` references a binary field: `%s` that is null.", contentlet.getIdentifier(), binaryFieldName));
+                Logger.debug(FileMetadataAPIImpl.class,() -> String.format("The Contentlet with id `%s` references a binary field: `%s` that is null.", contentlet.getIdentifier(), binaryFieldName));
                 continue;
             }
 
@@ -191,7 +191,7 @@ public class FileMetadataAPIImpl implements FileMetadataAPI {
                 } catch (final IllegalArgumentException missingBinary) {
                     // the metadata had to be regenerated but the binary is missing/unreadable —
                     // same skip-and-continue as the old upfront file checks, minus the stats.
-                    Logger.debug(FileMetadataAPIImpl.class,String.format("The Contentlet with id `%s` references a binary field: `%s` that does not exists or can not be access.", contentlet.getIdentifier(), binaryFieldName));
+                    Logger.debug(FileMetadataAPIImpl.class,() -> String.format("The Contentlet with id `%s` references a binary field: `%s` that does not exists or can not be access.", contentlet.getIdentifier(), binaryFieldName));
                     continue;
                 }
             }
@@ -227,7 +227,7 @@ public class FileMetadataAPIImpl implements FileMetadataAPI {
             // A map-level check only — no filesystem stat. The binary itself is resolved
             // lazily, and only when the metadata actually has to be regenerated (issue #36498).
             if (null == contentlet.get(binaryFieldName)) {
-                Logger.debug(FileMetadataAPIImpl.class,String.format("The Contentlet with id `%s` references a binary field: `%s` that is null.", contentlet.getIdentifier(), binaryFieldName));
+                Logger.debug(FileMetadataAPIImpl.class,() -> String.format("The Contentlet with id `%s` references a binary field: `%s` that is null.", contentlet.getIdentifier(), binaryFieldName));
                 continue;
             }
 
@@ -253,7 +253,7 @@ public class FileMetadataAPIImpl implements FileMetadataAPI {
             } catch (final IllegalArgumentException missingBinary) {
                 // the metadata had to be regenerated but the binary is missing/unreadable —
                 // same skip-and-continue as the old upfront file checks, minus the stats.
-                Logger.debug(FileMetadataAPIImpl.class,String.format("The Contentlet with id `%s` references a binary field: `%s` that does not exists or can not be access.", contentlet.getIdentifier(), binaryFieldName));
+                Logger.debug(FileMetadataAPIImpl.class,() -> String.format("The Contentlet with id `%s` references a binary field: `%s` that does not exists or can not be access.", contentlet.getIdentifier(), binaryFieldName));
                 continue;
             }
 

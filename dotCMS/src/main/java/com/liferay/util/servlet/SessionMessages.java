@@ -130,7 +130,7 @@ public class SessionMessages {
 		Iterator itr = iterator(ses);
 
 		while (itr.hasNext()) {
-			Logger.info(SessionMessages.class, itr.next().toString());
+			Logger.debug(SessionMessages.class, itr.next().toString());
 		}
 	}
 
@@ -244,7 +244,7 @@ public class SessionMessages {
 		Iterator itr = iterator(ses);
 
 		while (itr.hasNext()) {
-			Logger.info(SessionMessages.class, itr.next().toString());
+			Logger.debug(SessionMessages.class, itr.next().toString());
 		}
 	}
 

@@ -10,7 +10,6 @@ import com.dotcms.jitsu.ValidAnalyticsEventPayload;
 import com.dotcms.jitsu.ValidAnalyticsEventPayloadAttributes;
 import com.dotcms.jitsu.validators.AnalyticsValidator;
 import com.dotcms.jitsu.validators.AnalyticsValidatorUtil;
-import com.dotcms.jitsu.validators.SiteAuthValidator;
 import com.dotcms.rest.api.v1.analytics.event.EventAnalyticsProxyHelper;
 import com.dotcms.security.apps.AppSecrets;
 import com.dotcms.security.apps.Secret;
@@ -21,7 +20,7 @@ import com.dotmarketing.business.web.WebAPILocator;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.exception.DotSecurityException;
-import com.dotmarketing.portlets.contentlet.business.HostAPI;
+import com.dotmarketing.portlets.contentlet.business.HostAPI.SiteFallback;
 import com.dotmarketing.util.*;
 import com.dotmarketing.util.json.JSONArray;
 import com.dotmarketing.util.json.JSONObject;
@@ -32,12 +31,13 @@ import io.vavr.Lazy;
 
 import javax.servlet.http.HttpServletRequest;
 import java.io.Serializable;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.*;
 import java.util.stream.Collectors;
 
 import static com.dotcms.jitsu.ValidAnalyticsEventPayloadAttributes.*;
 import static com.dotcms.jitsu.validators.ValidationErrorCode.INVALID_SITE_AUTH;
-import static com.dotmarketing.util.Constants.DONT_RESPECT_FRONT_END_ROLES;
 
 /**
  * This utility class provides different methods for interacting with Content Analytics features.
@@ -47,7 +47,12 @@ import static com.dotmarketing.util.Constants.DONT_RESPECT_FRONT_END_ROLES;
  */
 public class ContentAnalyticsUtil {
 
-    private static final Lazy<String> SITE_KEY_FORMAT = Lazy.of(() -> Config.getStringProperty("CONTENT_ANALYTICS_SITE_KEY_FORMAT", "DOT.%s.%s"));
+    private static final int MAX_PORT = 65535;
+    private static final String FALLBACK_TO_DEFAULT_SITE = "CONTENT_ANALYTICS_FALLBACK_TO_DEFAULT_SITE";
+
+    // The second format argument is random; do not encode the site ID by default.
+    private static final Lazy<String> SITE_KEY_FORMAT = Lazy.of(() ->
+            Config.getStringProperty("CONTENT_ANALYTICS_SITE_KEY_FORMAT", "%2$s"));
 
     private static final AnalyticsValidatorUtil analyticsValidatorUtil =  AnalyticsValidatorUtil.INSTANCE;
 
@@ -221,13 +226,9 @@ public class ContentAnalyticsUtil {
     }
 
     /**
-     * Generates the encrypted site key that will be used by JavaScript code in HTML Pages to send
-     * Analytics Events to our infrastructure. This allows us to provide customers with a secure
-     * token that must be passed down to our REST Endpoint in order to varify that the request is
-     * coming from a valid source.
-     * <p>The {@code DOT_CONTENT_ANALYTICS_SITE_KEY_FORMAT} environment variable allows you to
-     * customize the format of the generated site key, if required.By default, it requires both the
-     * Site ID, and the generated random Site Key.</p>
+     * Generates a Site Auth key for analytics event ingestion. The default contains only the
+     * random key. An explicit {@code DOT_CONTENT_ANALYTICS_SITE_KEY_FORMAT} can use the site ID
+     * as its first format argument and the random key as its second.
      *
      * @param siteId The Identifier of the Site that the Content Analytics configuration belongs
      *               to.
@@ -239,35 +240,28 @@ public class ContentAnalyticsUtil {
     }
 
     /**
-     * Determines the Site that the Event is being sent to. This method looks for the current Site
-     * in the HTTP Request object.
+     * Resolves the event owner by name or alias before validating its Tag ID.
+     * The default site is eligible only for a valid, unmatched hostname and explicit opt-in.
      *
-     * @param request The current instance of the {@link HttpServletRequest}.
-     *
-     * @return The Site that the Event is being sent to.
+     * @param request the incoming analytics request
+     * @return the site to use for both validation and attribution
+     * @throws AnalyticsValidator.AnalyticsValidationException if the source cannot be resolved
      */
-    public static Host getSiteFromRequest(final HttpServletRequest request) throws AnalyticsValidator.AnalyticsValidationException {
-        final Optional<String> siteFromRequestOpt = getSiteNameOrAlias(request);
-        if (siteFromRequestOpt.isEmpty()) {
-            throw new AnalyticsValidator.AnalyticsValidationException("Site could not be retrieved from Origin or Referer HTTP Headers",
-                    INVALID_SITE_AUTH);
-        }
-        final HostAPI hostAPI = APILocator.getHostAPI();
+    public static Host getSiteFromRequest(final HttpServletRequest request)
+            throws AnalyticsValidator.AnalyticsValidationException {
+        final String hostname = getSiteNameOrAlias(request).orElseThrow(() ->
+                new AnalyticsValidator.AnalyticsValidationException(
+                        "Site could not be retrieved from Origin or Referer HTTP Headers", INVALID_SITE_AUTH));
+        final SiteFallback fallback = Config.getBooleanProperty(FALLBACK_TO_DEFAULT_SITE, false)
+                ? SiteFallback.DEFAULT_SITE : SiteFallback.NONE;
         try {
-            Host currentSite = hostAPI.findByName(siteFromRequestOpt.get(), APILocator.systemUser(), DONT_RESPECT_FRONT_END_ROLES);
-            if (null == currentSite) {
-                currentSite = hostAPI.findByAlias(siteFromRequestOpt.get(), APILocator.systemUser(), DONT_RESPECT_FRONT_END_ROLES);
-                if (null == currentSite) {
-                    throw new AnalyticsValidator.AnalyticsValidationException(String.format("Site with name/alias '%s' was not found",
-                            siteFromRequestOpt.get()), INVALID_SITE_AUTH);
-                }
-            }
-            return currentSite;
+            return APILocator.getHostAPI().resolveExistingSite(hostname, APILocator.systemUser(), fallback)
+                    .orElseThrow(() -> new AnalyticsValidator.AnalyticsValidationException(
+                            String.format("Site with name/alias '%s' was not found", hostname), INVALID_SITE_AUTH));
         } catch (final DotDataException | DotSecurityException e) {
-            final String errorMsg = String.format("Failed to retrieve Site with name/alias '%s': %s",
-                    siteFromRequestOpt.get(), ExceptionUtil.getErrorMessage(e));
-            Logger.error(SiteAuthValidator.class, errorMsg, e);
-            throw new AnalyticsValidator.AnalyticsValidationException(errorMsg, INVALID_SITE_AUTH);
+            Logger.error(ContentAnalyticsUtil.class, "Failed to resolve the analytics site", e);
+            throw new AnalyticsValidator.AnalyticsValidationException(
+                    "Failed to resolve the analytics site", INVALID_SITE_AUTH);
         }
     }
 
@@ -457,31 +451,29 @@ public class ContentAnalyticsUtil {
     }
 
     /**
-     * Extracts the site alias (domain) from the HTTP request.
-     * First tries to get it from the Origin header, then falls back to the Referer header.
-     * If a URL is found, it extracts just the host/domain part.
-     *
-     * @param request The HTTP request to extract the site alias from
-     * @return The extracted site alias (domain) or null if not found
+     * Extracts an HTTP(S) hostname. Only an absent Origin permits a Referer with a page path.
+     * A malformed source must never qualify for the default site.
      */
     private static Optional<String> getSiteNameOrAlias(final HttpServletRequest request) {
-        String siteUrl = request.getHeader(HttpHeaders.ORIGIN);
-        if (UtilMethods.isNotSet(siteUrl)) {
-            siteUrl = request.getHeader(HttpHeaders.REFERER);
+        final String origin = request.getHeader(HttpHeaders.ORIGIN);
+        final String source = origin != null ? origin : request.getHeader(HttpHeaders.REFERER);
+        if (source == null) {
+            return Optional.empty();
         }
-        // If we have a URL, extract just the host/domain part
-        if (UtilMethods.isSet(siteUrl)) {
-            try {
-                final URLUtils.ParsedURL parsedUrl = URLUtils.parseURL(siteUrl);
-                if (parsedUrl != null && UtilMethods.isSet(parsedUrl.getHost())) {
-                    return Optional.of(parsedUrl.getHost());
-                }
-                Logger.debug(SiteAuthValidator.class, String.format("Site Name or Alias could not be retrieved from '%s'", siteUrl));
-            } catch (final IllegalArgumentException e) {
-                Logger.warn(SiteAuthValidator.class, String.format("Site Alias could not be retrieved from HTTP Request: " +
-                        "%s", ExceptionUtil.getErrorMessage(e)));
+
+        try {
+            final URI uri = new URI(source);
+            if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawFragment() != null
+                    || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                    || uri.getRawAuthority().endsWith(":") || uri.getPort() > MAX_PORT) {
+                return Optional.empty();
             }
+            if (origin != null && (!uri.getRawPath().isEmpty() || uri.getRawQuery() != null)) {
+                return Optional.empty();
+            }
+            return Optional.of(uri.getHost());
+        } catch (final URISyntaxException e) {
+            return Optional.empty();
         }
-        return Optional.empty();
     }
 }

@@ -1888,20 +1888,3 @@ export const WORKFLOW_MOCKS: Record<'EXISTING' | 'NEW' | 'RESET', DotWorkflowSta
         resetAction: null
     }
 };
-
-/**
- * Mock for input of the sidebar workflow component
- */
-export const WORKFLOW_SELECTION_MOCK = {
-    WITH_OPTIONS: {
-        schemeOptions: [
-            { label: 'System Workflow', value: '1' },
-            { label: 'Marketing Workflow', value: '2' }
-        ],
-        isWorkflowSelected: false
-    },
-    NO_WORKFLOW: {
-        schemeOptions: [],
-        isWorkflowSelected: true
-    }
-};

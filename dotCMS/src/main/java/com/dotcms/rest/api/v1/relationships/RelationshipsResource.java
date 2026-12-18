@@ -107,7 +107,7 @@ public class RelationshipsResource {
             @Context final HttpServletRequest request,
             @Context final HttpServletResponse response) throws Throwable {
         Logger.debug(this,
-                "Getting the possible relationships for content type " + contentTypeId);
+                () -> "Getting the possible relationships for content type " + contentTypeId);
 
         final InitDataObject initData = this.webResource.init(null, request, response, true, null);
         final User user = initData.getUser();

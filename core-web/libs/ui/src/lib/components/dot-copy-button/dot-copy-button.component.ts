@@ -80,6 +80,14 @@ export class DotCopyButtonComponent {
         inject(DestroyRef).onDestroy(() => clearTimeout(this.$resetTimer));
     }
 
+    /**
+     * Accessible name of an icon-only button, which has no text of its own: the tooltip text,
+     * or "Copy". A button with a label is named by the label, so none is set.
+     */
+    $ariaLabel = computed(() =>
+        this.label() ? undefined : this.originalTooltipText() || this.dotMessageService.get('Copy')
+    );
+
     $tooltipText = computed(() => {
         const state = this.$copyState();
         if (state === 'copied') return this.dotMessageService.get('Copied');
