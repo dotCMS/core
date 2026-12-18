@@ -1,12 +1,15 @@
 package com.dotcms.rest;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.dotcms.concurrent.DotConcurrentFactory.SubmitterConfigBuilder;
+import com.dotcms.datagen.TestUserUtils;
+import com.dotcms.datagen.UserDataGen;
 import com.dotcms.mock.request.MockAttributeRequest;
 import com.dotcms.mock.request.MockHeaderRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
@@ -17,6 +20,7 @@ import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.UUIDGenerator;
+import com.liferay.portal.model.User;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Date;
@@ -103,6 +107,43 @@ public class BundleResourceDeleteResponseTest {
     }
 
     /**
+     * Method to Test: {@link BundleResource#deleteBundlesByIdentifiers(HttpServletRequest, HttpServletResponse, DeleteBundlesByIdentifierForm)}
+     * Given: a back-end user who is not an admin, one bundle they own and one owned by someone else
+     * When:  both are deleted in one request
+     * Should: delete only their own bundle, and list the other one in the response as not deleted
+     *         because they do not own it
+     */
+    @Test
+    public void test_deleteBundlesByIdentifiers_nonOwner_listsBundlesNotOwned() throws Exception {
+        final User owner = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final String ownBundleId = insertBundle(owner);
+        final String otherBundleId = insertBundle(APILocator.systemUser());
+
+        final CountDownLatch release = new CountDownLatch(1);
+        final Response response;
+        try {
+            occupyBundlePool(release);
+            response = new BundleResource().deleteBundlesByIdentifiers(
+                    getRequest(TOKEN_UTILS.bearerHeader(owner)), mock(HttpServletResponse.class),
+                    new DeleteBundlesByIdentifierForm.Builder()
+                            .identifiers(List.of(ownBundleId, otherBundleId)).build());
+        } finally {
+            release.countDown();
+        }
+
+        assertNull("the caller's own bundle should be deleted",
+                APILocator.getBundleAPI().getBundleById(ownBundleId));
+        assertNotNull("a bundle the caller does not own must be kept",
+                APILocator.getBundleAPI().getBundleById(otherBundleId));
+        assertEquals(200, response.getStatus());
+        final String message = ((ResponseEntityView<?>) response.getEntity()).getEntity().toString();
+        assertTrue(message, message.startsWith("Removing the follow bundles in a separated process, "
+                + "the result of the operation will be notified: " + ownBundleId + ", "));
+        assertTrue(message, message.endsWith(
+                "The following bundles were not deleted because you do not own them: " + otherBundleId));
+    }
+
+    /**
      * Replaces the bundle pool with a single thread that has no queue and runs rejected tasks on
      * the caller's thread, then keeps that thread busy until {@code release} is counted down.
      */
@@ -134,22 +175,35 @@ public class BundleResourceDeleteResponseTest {
     }
 
     private static HttpServletRequest getAdminRequest() {
+        return getRequest(TOKEN_UTILS.adminBearerHeader());
+    }
+
+    /**
+     * Builds a request authenticated with the given {@code Authorization} header value.
+     */
+    private static HttpServletRequest getRequest(final String authorizationHeader) {
         final MockHeaderRequest request = new MockHeaderRequest(
                 new MockSessionRequest(
                         new MockAttributeRequest(new MockHttpRequestIntegrationTest("localhost", "/").request())
                                 .request())
                         .request());
-        request.setHeader("Authorization",
-                TOKEN_UTILS.adminBearerHeader());
+        request.setHeader("Authorization", authorizationHeader);
         return request;
     }
 
     private static String insertBundle() throws DotDataException {
+        return insertBundle(APILocator.systemUser());
+    }
+
+    /**
+     * Saves a bundle owned by the given {@link User} and adds it to the cleanup list.
+     */
+    private static String insertBundle(final User owner) throws DotDataException {
         final Bundle bundle = new Bundle();
         bundle.setId(UUIDGenerator.generateUuid());
         bundle.setName("deleteResponseTestBundle" + System.currentTimeMillis());
         bundle.setForcePush(false);
-        bundle.setOwner(APILocator.systemUser().getUserId());
+        bundle.setOwner(owner.getUserId());
         bundle.setPublishDate(new Date());
         APILocator.getBundleAPI().saveBundle(bundle);
         createdBundleIds.add(bundle.getId());

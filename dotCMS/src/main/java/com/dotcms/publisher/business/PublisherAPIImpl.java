@@ -164,7 +164,8 @@ public class PublisherAPIImpl extends PublisherAPI{
 	 *         <li><strong>errors</strong>: The number of assets that failed to
 	 *         be added to the queue.</li>
 	 *         <li><strong>errorMessages</strong>: The list of error messages
-	 *         for the failed assets.</li>
+	 *         for the failed assets, including ids that match no pusheable
+	 *         asset, which are not added to the queue.</li>
 	 *         </ul>
 	 * @throws DotPublisherException
 	 *             An error occurred during the analysis of data that is being
@@ -275,15 +276,10 @@ public class PublisherAPIImpl extends PublisherAPI{
 									  type = PusheableAsset.EXPERIMENT.getType();
 								  }
                               } catch ( Exception ex ) {
-                            	  try {
-									if ( UtilMethods.isSet( APILocator.getWorkflowAPI().findScheme(identifier) )) {
-										  type = PusheableAsset.WORKFLOW.getType();
-									  }
-									} catch (DotDataException e) {
-										// The identifier to process cannot be 
-										// mapped to a valid asset type
-										appendError(errorsList, ErrorType.DATA, user, type, "", identifier);
-									}
+                                  Logger.debug(this, () -> "Id " + identifier + " did not match the inode lookups: " + ex.getMessage());
+                              }
+                              if ( !UtilMethods.isSet( type ) ) {
+                                  type = findWorkflowSchemeType( identifier );
                               }
                           } else {
 							  if ( !iden.getAssetType().equalsIgnoreCase("folder") && !strPerAPI.doesUserHavePermission( iden, PermissionAPI.PERMISSION_PUBLISH, user ) ) {
@@ -293,6 +289,13 @@ public class PublisherAPIImpl extends PublisherAPI{
                               }
                               type = UtilMethods.isSet( APILocator.getHostAPI().find( identifier, user, false ) ) ? PusheableAsset.SITE.getType() : iden.getAssetType();
                           }
+                      }
+
+                      if ( !UtilMethods.isSet( type ) ) {
+                          // No asset of any pusheable type has this id: report it instead of
+                          // queueing a row with an empty type
+                          appendError( errorsList, ErrorType.DATA, user, type, "", identifier );
+                          continue;
                       }
 
                       String action = operationType==ADD_OR_UPDATE_ELEMENT?"Publish":operationType==DELETE_ELEMENT?"Delete":"Added by Browsing";
@@ -338,6 +341,25 @@ public class PublisherAPIImpl extends PublisherAPI{
 		  }
 
 		return resultMap;
+    }
+
+    /**
+     * Returns the pusheable type of a workflow scheme when the given id or variable names one,
+     * or an empty string otherwise. Looking up a missing scheme, or one without an Enterprise
+     * license, throws runtime exceptions, which are treated as "not a workflow scheme".
+     *
+     * @param identifier the asset id being added to the queue
+     * @return the workflow scheme type, or an empty string
+     */
+    private String findWorkflowSchemeType(final String identifier) {
+        try {
+            if (UtilMethods.isSet(APILocator.getWorkflowAPI().findScheme(identifier))) {
+                return PusheableAsset.WORKFLOW.getType();
+            }
+        } catch (final Exception e) {
+            Logger.debug(this, () -> "Not a workflow scheme: " + identifier);
+        }
+        return "";
     }
 
     private void sendQueueElements (final String bundleId) {

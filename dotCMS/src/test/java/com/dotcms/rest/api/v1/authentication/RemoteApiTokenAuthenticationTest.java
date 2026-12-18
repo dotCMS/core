@@ -28,6 +28,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.liferay.portal.model.User;
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.NoRouteToHostException;
 import java.net.ServerSocket;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
@@ -176,7 +177,10 @@ public class RemoteApiTokenAuthenticationTest extends UnitTestBase {
         verify(remote.client, times(1)).close();
     }
 
-    /** An unresolvable remote host must be reported as 404 without leaking the exception. */
+    /**
+     * An unresolvable remote host must be reported as 404 with a message saying it could not be
+     * reached, without leaking the exception.
+     */
     @Test
     public void remoteToken_unreachableHost_returnsNotFound() throws Exception {
         final RemoteCall remote = new RemoteCall();
@@ -184,11 +188,45 @@ public class RemoteApiTokenAuthenticationTest extends UnitTestBase {
 
         final Response result = invokeRemote(remote, remote.admin(), remoteForm());
 
-        assertEquals(Response.Status.NOT_FOUND.getStatusCode(), result.getStatus());
+        assertUnreachable(result);
         remote.assertNeverSentBasic();
         remote.assertLoginAttempted();
         remote.assertTokenNeverRequested();
         verify(remote.client, times(1)).close();
+    }
+
+    /** A connection failure wrapped deeper in the cause chain is still reported as unreachable. */
+    @Test
+    public void remoteToken_wrappedConnectFailure_returnsNotFoundWithMessage() throws Exception {
+        final RemoteCall remote = new RemoteCall();
+        remote.loginPostFails(new ProcessingException(
+                new IOException(new NoRouteToHostException("No route to host"))));
+
+        assertUnreachable(invokeRemote(remote, remote.admin(), remoteForm()));
+    }
+
+    /**
+     * End to end with the real client: a port nobody listens on refuses the connection, which is
+     * reported as unreachable with a message.
+     */
+    @Test
+    public void remoteToken_refusedConnection_returnsNotFoundWithMessage() throws Exception {
+        final int closedPort;
+        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            closedPort = socket.getLocalPort();
+        }
+
+        final Response result = newApiTokenResource(new RemoteCall().admin()).getRemoteToken(
+                mock(HttpServletRequest.class),
+                remoteForm(InetAddress.getLoopbackAddress().getHostAddress(), closedPort));
+
+        assertUnreachable(result);
+    }
+
+    private static void assertUnreachable(final Response result) {
+        assertEquals(Response.Status.NOT_FOUND.getStatusCode(), result.getStatus());
+        final ResponseEntityView<?> body = (ResponseEntityView<?>) result.getEntity();
+        assertEquals(ApiTokenResource.REMOTE_UNREACHABLE_MESSAGE, body.getErrors().get(0).getMessage());
     }
 
     /** Both remote calls are bounded by the default connect (5 s) and read (20 s) timeouts. */
