@@ -2272,6 +2272,8 @@ describe('DotContentDriveStore - runs in progress on load', () => {
 
     beforeEach(() => {
         localStorage.clear();
+        // A page load: it starts from no user (a switch within the page keeps writes in memory).
+        setDotStorageContext({ userId: null, loginAs: false });
         setDotStorageContext({ userId: 'me', loginAs: false });
         readJobStatus.mockClear();
         socketStatus$ = new BehaviorSubject<'connecting' | 'reconnecting' | 'connected' | 'closed'>(
@@ -4231,6 +4233,8 @@ describe('DotContentDriveStore - view type', () => {
 
     beforeEach(() => {
         localStorage.clear();
+        // A page load: it starts from no user (a switch within the page keeps writes in memory).
+        setDotStorageContext({ userId: null, loginAs: false });
         setDotStorageContext({ userId: 'u1', loginAs: false });
     });
 

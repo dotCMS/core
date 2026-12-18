@@ -199,6 +199,14 @@ const asBundle: Check<DotBundle> = (raw) =>
  * declared is deleted from users' browsers on the next app load.
  */
 export const DOT_STORAGE = defineDotStorage({
+    auth: {
+        /**
+         * The address the page showed when Sign In As or Sign Out As changed who is signed in.
+         * The reload that follows opens on it, and it belongs to the session that ended, so a
+         * screen that saves what it opens on takes it to know not to (#38092, FR-015a).
+         */
+        switchAddress: handoff<string>(asString)
+    },
     contentDrive: {
         /**
          * Background runs the user started whose outcome this browser has not shown yet, by job
