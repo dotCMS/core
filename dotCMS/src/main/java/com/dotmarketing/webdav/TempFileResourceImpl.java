@@ -14,6 +14,7 @@ import com.bradmcevoy.http.Range;
 import com.bradmcevoy.http.Request;
 import com.bradmcevoy.http.Resource;
 import com.bradmcevoy.http.exceptions.BadRequestException;
+import com.dotcms.security.ContentSecurityPolicyUtil;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.util.Config;
@@ -28,6 +29,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.Date;
+import javax.servlet.http.HttpServletResponse;
 import java.util.Map;
 
 /**
@@ -70,7 +72,23 @@ public class TempFileResourceImpl implements FileResource, LockableResource {
     }
     
     
+    /**
+     * Writes the temporary file's bytes for a WebDAV GET. Before the first byte, a file of a type
+     * browsers open as a document gets the file asset content policy on the servlet response of
+     * the current request, as stored files do.
+     *
+     * @param out    the stream the WebDAV library sends to the client
+     * @param range  the requested range; not used, the whole file is sent
+     * @param params the request parameters; not used
+     * @param arg3   the negotiated content type; not used
+     * @throws IOException if the file cannot be read or written
+     */
+    @Override
     public void sendContent(OutputStream out, Range range, Map<String, String> params, String arg3) throws IOException {
+        final HttpServletResponse servletResponse = com.bradmcevoy.http.ServletResponse.getResponse();
+        if (servletResponse != null) {
+            ContentSecurityPolicyUtil.addFileAssetHeader(servletResponse, getContentType(null));
+        }
         try(InputStream fis = Files.newInputStream(file.toPath())){
 			BufferedInputStream bin = new BufferedInputStream(fis);
 			final byte[] buffer = new byte[ 1024 ];

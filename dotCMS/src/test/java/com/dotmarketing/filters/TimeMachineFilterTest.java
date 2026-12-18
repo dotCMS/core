@@ -79,13 +79,13 @@ class TimeMachineFilterTest {
 
     /**
      * Method to test: {@link TimeMachineFilter#sendFile}
-     * Given scenario: a snapshot file served as {@code text/html}
+     * Given scenario: a snapshot of an uploaded file served as {@code text/html}
      * Expected result: the response carries the file asset content policy and the file's bytes
      */
     @Test
     void sendFile_whenHtml_sendsFileAssetContentPolicy() throws IOException {
         final String content = "<html><body><p>snapshot</p></body></html>";
-        TimeMachineFilter.sendFile(Tuple.of(snapshotFile("page.html", content), "text/html"),
+        TimeMachineFilter.sendFile(Tuple.of(snapshotFile("page.html", content), "text/html", false),
                 mock(HttpServletRequest.class), response);
 
         verify(response).setHeader(CSP, "sandbox");
@@ -100,7 +100,7 @@ class TimeMachineFilterTest {
     @Test
     void sendFile_whenSvg_sendsFileAssetContentPolicy() throws IOException {
         TimeMachineFilter.sendFile(Tuple.of(snapshotFile("image.svg",
-                        "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"), "image/svg+xml"),
+                        "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"), "image/svg+xml", false),
                 mock(HttpServletRequest.class), response);
 
         verify(response).setHeader(CSP, "sandbox");
@@ -113,9 +113,24 @@ class TimeMachineFilterTest {
      */
     @Test
     void sendFile_whenPng_sendsNoContentPolicy() throws IOException {
-        TimeMachineFilter.sendFile(Tuple.of(snapshotFile("image.png", "png"), "image/png"),
+        TimeMachineFilter.sendFile(Tuple.of(snapshotFile("image.png", "png"), "image/png", false),
                 mock(HttpServletRequest.class), response);
 
         verify(response, never()).setHeader(eq(CSP), any());
+    }
+
+    /**
+     * Method to test: {@link TimeMachineFilter#sendFile}
+     * Given scenario: a rendered page of the snapshot, served as {@code text/html}
+     * Expected result: no content policy is sent, so the page preview keeps working as before
+     */
+    @Test
+    void sendFile_whenRenderedPage_sendsNoContentPolicy() throws IOException {
+        final String content = "<html><body><p>page</p></body></html>";
+        TimeMachineFilter.sendFile(Tuple.of(snapshotFile("index", content), "text/html", true),
+                mock(HttpServletRequest.class), response);
+
+        verify(response, never()).setHeader(eq(CSP), any());
+        assertArrayEquals(content.getBytes(StandardCharsets.UTF_8), body.toByteArray());
     }
 }

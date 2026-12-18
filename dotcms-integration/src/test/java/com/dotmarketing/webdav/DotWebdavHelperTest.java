@@ -756,11 +756,17 @@ public class DotWebdavHelperTest {
         final Host site = new SiteDataGen().nextPersisted();
         createdSites.add(site);
         final Folder folder = new FolderDataGen().site(site).nextPersisted();
-        final Path source = Files.createTempDirectory("webdav-file-").resolve(name);
-        Files.writeString(source, content);
-        final Contentlet contentlet = new FileAssetDataGen(folder, source.toFile()).nextPersisted();
-        ContentletDataGen.publish(contentlet);
-        Files.deleteIfExists(source);
+        final Path directory = Files.createTempDirectory("webdav-file-");
+        final Path source = directory.resolve(name);
+        final Contentlet contentlet;
+        try {
+            Files.writeString(source, content);
+            contentlet = new FileAssetDataGen(folder, source.toFile()).nextPersisted();
+            ContentletDataGen.publish(contentlet);
+        } finally {
+            Files.deleteIfExists(source);
+            Files.deleteIfExists(directory);
+        }
         final FileAsset fileAsset = APILocator.getFileAssetAPI().fromContentlet(contentlet);
         return new FileResourceImpl(fileAsset, "/webdav/live/1/" + site.getHostname()
                 + folder.getPath() + name);
@@ -770,7 +776,7 @@ public class DotWebdavHelperTest {
      * Sends the resource's content the way the WebDAV GET handler does, with the given mock as
      * the servlet response of the current request, and returns that mock.
      */
-    private static HttpServletResponse sendWebdavContent(final FileResourceImpl resource,
+    private static HttpServletResponse sendWebdavContent(final FileResource resource,
             final ByteArrayOutputStream out) throws Exception {
         final HttpServletResponse servletResponse = mock(HttpServletResponse.class);
         new com.bradmcevoy.http.ServletResponse(servletResponse);
@@ -812,4 +818,28 @@ public class DotWebdavHelperTest {
                 .setHeader(eq("Content-Security-Policy"), any());
     }
 
+    /**
+     * Method to test: {@link TempFileResourceImpl#sendContent}
+     * Given scenario: an HTML file in the WebDAV temporary area is read through WebDAV
+     * Expected result: the response carries the file asset content policy and the file's bytes
+     */
+    @Test
+    public void sendContent_temporaryHtmlFile_sendsFileAssetContentPolicy() throws Exception {
+        when(Config.CONTEXT.getMimeType(matches(".*\\.html"))).thenReturn("text/html");
+        final String content = "<!DOCTYPE html><html><body><p>temporary</p></body></html>";
+        final Path directory = Files.createTempDirectory("webdav-temp-");
+        final Path file = directory.resolve(".temporary-" + System.nanoTime() + ".html");
+        try {
+            Files.writeString(file, content);
+            final TempFileResourceImpl resource = new TempFileResourceImpl(file.toFile(),
+                    "/webdav/live/1/default/" + file.getFileName(), false);
+            final ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+            verify(sendWebdavContent(resource, out)).setHeader("Content-Security-Policy", "sandbox");
+            Assert.assertEquals(content, out.toString(StandardCharsets.UTF_8));
+        } finally {
+            Files.deleteIfExists(file);
+            Files.deleteIfExists(directory);
+        }
+    }
 }
