@@ -158,6 +158,8 @@ public class RenderFieldStrategyToolsTest {
     public void constantFieldValue_hasNoAuthor() {
         givenAuthorAccess(true);
         givenTypeWithConstantAndTextFields();
+        // the content map may carry the type's value too; it is still the type's
+        when(contentlet.get("typeCode")).thenReturn("code stored on the type");
 
         assertNull(RenderFieldStrategy.codeAuthorOf(contentlet, "typeCode"));
     }
