@@ -307,10 +307,6 @@ public class DefaultBackEndLoginRequiredWebInterceptorTest extends UnitTestBase 
     private static final Object[][] ENTRY_POINT_VARIANTS = {
             {"/c", "/c", null, true},
             {"/c/", "/c", "/", true},
-            {"/c;jsessionid=1", "/c", null, true},
-            {"//c", "/c", null, true},
-            {"/x/../c", "/c", null, true},
-            {"/c/./", "/c", "/", true},
             {"/c/portal/layout", "/c", "/portal/layout", false},
             {"/c//portal/layout", "/c", "/portal/layout", false},
             {"/c/portal_public/login", "/c", "/portal_public/login", false},

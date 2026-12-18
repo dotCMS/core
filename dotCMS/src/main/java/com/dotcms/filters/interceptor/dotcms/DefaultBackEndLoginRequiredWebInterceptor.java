@@ -153,10 +153,9 @@ public class DefaultBackEndLoginRequiredWebInterceptor implements WebInterceptor
 
     /**
      * Tells whether the dispatched path is the bare back-end entry point, {@code /c} or
-     * {@code /c/}. The container has already decoded the path, resolved dot segments, merged
-     * repeated slashes and removed path parameters, so spellings such as {@code //c} or
-     * {@code /c;jsessionid=1} arrive here as {@code /c}. The match is case-sensitive, like the
-     * {@code /c/*} servlet mapping.
+     * {@code /c/}. Other spellings of the entry point, such as {@code //c} or
+     * {@code /c;jsessionid=1}, never reach this check: the normalization filter refuses them
+     * first. The match is case-sensitive, like the {@code /c/*} servlet mapping.
      *
      * @param dispatchPath the path the container dispatches to, may be null
      * @return true only for exactly {@code /c} or {@code /c/}
