@@ -4,6 +4,7 @@ import static com.dotcms.observability.logging.TestChanges.level;
 import static com.dotcms.observability.logging.TestChanges.profile;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -33,9 +34,14 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -183,6 +189,50 @@ public class LoggingStateReconcilerTest {
         verify(store, times(1)).readSnapshot();
         assertEquals(List.of("p2"), lastAppliedIds(engine));
         assertEquals(List.of("p2"), ids(node.activeChanges()));
+    }
+
+    /**
+     * Given: a reconciled change whose end time has passed, and a reconcile that is waiting on a snapshot read that
+     *        does not return.
+     * When:  the one-shot timer fires on its own thread while that read is still pending.
+     * Then:  the timer ends the change and applies the result without waiting for the read.
+     */
+    @Test(timeout = 20_000)
+    public void expiryTimer_whileAReconcileReadIsBlocked_stillEndsTheChange() throws Exception {
+        store.put(profile("p1", 1, START, START.plus(Duration.ofMinutes(10)), "pkg.a"));
+        final LoggingStateReconciler node = reconciler("self", engine);
+        node.reconcile();
+        final ArgumentCaptor<Runnable> timer = ArgumentCaptor.forClass(Runnable.class);
+        verify(scheduler, atLeastOnce()).schedule(timer.capture(), anyLong(), any(TimeUnit.class));
+        clock.advance(Duration.ofMinutes(10));
+
+        final CountDownLatch readStarted = new CountDownLatch(1);
+        final CountDownLatch releaseRead = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            readStarted.countDown();
+            releaseRead.await();
+            return invocation.callRealMethod();
+        }).when(store).readSnapshot();
+        final ExecutorService threads = Executors.newFixedThreadPool(2);
+        try {
+            final Future<?> blocked = threads.submit(node::reconcile);
+            assertTrue(readStarted.await(5, TimeUnit.SECONDS));
+
+            final Future<?> expiry = threads.submit(timer.getValue());
+            try {
+                expiry.get(3, TimeUnit.SECONDS);
+            } catch (final TimeoutException e) {
+                fail("the expiry timer waited for the blocked reconcile read");
+            } finally {
+                releaseRead.countDown();
+            }
+            blocked.get(5, TimeUnit.SECONDS);
+        } finally {
+            releaseRead.countDown();
+            threads.shutdownNow();
+        }
+
+        assertEquals(List.of(), ids(node.activeChanges()));
     }
 
     /**
