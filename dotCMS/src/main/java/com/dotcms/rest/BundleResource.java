@@ -44,6 +44,7 @@ import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Permissionable;
 import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.ConfigUtils;
 import com.dotmarketing.util.DateUtil;
@@ -454,7 +455,9 @@ public class BundleResource {
 
     /**
      * Deletes all bundles by identifier
-     * Note: the response will be notified by socket message
+     * Note: the response will be notified by socket message. The synchronous response lists the
+     * bundles being removed, the ones that do not exist and the ones left alone because the
+     * caller is not an admin and does not own them.
      * @param request   {@link HttpServletRequest}
      * @param response  {@link HttpServletResponse}
      * @param deleteBundlesByIdentifierForm {@link DeleteBundlesByIdentifierForm} contains the set of bundle ids to delete.
@@ -481,15 +484,27 @@ public class BundleResource {
                 + " by the user: " + initData.getUser().getUserId());
 
         // Must run before the delete is submitted: once the background delete starts, bundles
-        // that existed when the request arrived may already be gone.
+        // that existed when the request arrived may already be gone. Bundles the caller may not
+        // delete (not an admin and not the owner) are reported and not handed to the delete.
         final List<String> existingBundles    = new ArrayList<>();
         final List<String> notExistingBundles = new ArrayList<>();
+        final List<String> notOwnedBundles    = new ArrayList<>();
         for (final String identifier : deleteBundlesByIdentifierForm.getIdentifiers()) {
-            if (UtilMethods.isSet(this.bundleAPI.getBundleById(identifier))) {
-                existingBundles.add(identifier);
-            } else {
+            final Bundle bundle = this.bundleAPI.getBundleById(identifier);
+            if (!UtilMethods.isSet(bundle)) {
                 notExistingBundles.add(identifier);
+                continue;
             }
+            try {
+                this.bundleAPI.checkCanModifyBundle(bundle, initData.getUser());
+                existingBundles.add(identifier);
+            } catch (final DotSecurityException e) {
+                notOwnedBundles.add(identifier);
+            }
+        }
+
+        if (existingBundles.isEmpty()) {
+            return buildResponseToDeleteEndpoint(existingBundles, notExistingBundles, notOwnedBundles);
         }
 
         final DotSubmitter dotSubmitter = DotConcurrentFactory
@@ -500,7 +515,7 @@ public class BundleResource {
 
             try {
 
-                final Tuple2<Integer, Set<String>> result = this.deleteBundleByIdentifier(deleteBundlesByIdentifierForm, initData);
+                final Tuple2<Integer, Set<String>> result = this.deleteBundleByIdentifier(existingBundles, initData);
                 if (!UtilMethods.isSet(result._2)) { // no errors
 
                     this.sendSuccessDeleteBundleMessage(result._1, initData, locale);
@@ -512,14 +527,14 @@ public class BundleResource {
 
                 Logger.error(this.getClass(),
                         "Exception on deleteBundlesByIdentifiers, couldn't delete the identifiers: "
-                                + deleteBundlesByIdentifierForm.getIdentifiers() +
+                                + existingBundles +
                                 ", exception message: " + e.getMessage(), e);
 
                 this.sendErrorDeleteBundleMessage(initData, locale, e);
             }
         });
 
-        return buildResponseToDeleteEndpoint(existingBundles, notExistingBundles);
+        return buildResponseToDeleteEndpoint(existingBundles, notExistingBundles, notOwnedBundles);
     } // deleteBundlesByIdentifiers.
 
     /**
@@ -527,33 +542,38 @@ public class BundleResource {
      * bundles before the background delete was submitted.
      *
      * @param existingBundles    identifiers of the bundles that existed when the request arrived
+     *                           and that the caller may delete
      * @param notExistingBundles identifiers of the bundles that did not exist when the request arrived
-     * @return a 200 response whose entity message names the bundles being removed and the ones not found
+     * @param notOwnedBundles    identifiers of the bundles that exist but the caller may not delete,
+     *                           because they are not an admin and do not own them
+     * @return a 200 response whose entity message names the bundles being removed, the ones not
+     *         found and the ones the caller does not own
      */
     private static Response buildResponseToDeleteEndpoint(final List<String> existingBundles,
-                                                          final List<String> notExistingBundles) {
+                                                          final List<String> notExistingBundles,
+                                                          final List<String> notOwnedBundles) {
 
-        final StringBuffer message = new StringBuffer();
+        final List<String> parts = new ArrayList<>();
 
         if (!existingBundles.isEmpty()) {
-            message.append(String.format(
+            parts.add(String.format(
                         "Removing the follow bundles in a separated process, the result of the operation will be notified: %s",
-                        existingBundles.stream().collect(Collectors.joining(", ")))
-                    );
-        }
-
-        if (!existingBundles.isEmpty() && !notExistingBundles.isEmpty()) {
-            message.append(", ");
+                        String.join(", ", existingBundles)));
         }
 
         if (!notExistingBundles.isEmpty()) {
-            message.append(String.format(
+            parts.add(String.format(
                     "The following bundles were not deleted because they don't exist: %s",
-                    notExistingBundles.stream().collect(Collectors.joining(", ")))
-            );
+                    String.join(", ", notExistingBundles)));
         }
 
-        return Response.ok(new ResponseEntityView(message)).build();
+        if (!notOwnedBundles.isEmpty()) {
+            parts.add(String.format(
+                    "The following bundles were not deleted because you do not own them: %s",
+                    String.join(", ", notOwnedBundles)));
+        }
+
+        return Response.ok(new ResponseEntityView(new StringBuffer(String.join(", ", parts)))).build();
     }
 
     private void sendErrorDeleteBundleMessage(final InitDataObject initData,
@@ -620,12 +640,18 @@ public class BundleResource {
         );
     }
 
-    // one transaction for each bundle
-    private Tuple2<Integer, Set<String>> deleteBundleByIdentifier(final DeleteBundlesByIdentifierForm deleteBundlesByIdentifierForm, final InitDataObject initData) throws DotDataException {
+    /**
+     * Deletes the given bundles one by one, each in its own transaction, as the request's user.
+     *
+     * @param bundleIds identifiers of the bundles to delete
+     * @param initData  the request data holding the {@link User} who asked for the delete
+     * @return how many bundles were deleted, and the identifiers of the ones that failed
+     */
+    private Tuple2<Integer, Set<String>> deleteBundleByIdentifier(final List<String> bundleIds, final InitDataObject initData) throws DotDataException {
 
 	    int successCount        = 0;
 	    final Set<String> fails = new LinkedHashSet<>();
-        for (final String bundleId : deleteBundlesByIdentifierForm.getIdentifiers()) {
+        for (final String bundleId : bundleIds) {
 
             try {
 

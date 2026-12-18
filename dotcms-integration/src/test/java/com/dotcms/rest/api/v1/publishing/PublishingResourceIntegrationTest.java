@@ -911,6 +911,50 @@ public class PublishingResourceIntegrationTest {
     }
 
     /**
+     * Given: a New bundle (never pushed: queue rows without a publish date, no audit row)
+     * When: GET /v1/publishing/{bundleId} is called
+     * Then: a draft detail is returned, with no status and the date its first asset was queued
+     */
+    @Test
+    public void test_getDetails_newBundle_returnsDraftDetail() throws Exception {
+        final String bundleId = createBundleForPush("new-detail-bundle");
+        final var contentType = new ContentTypeDataGen().nextPersisted();
+        PublisherAPI.getInstance().saveBundleAssets(List.of(
+                new ContentletDataGen(contentType).nextPersisted().getIdentifier(),
+                new ContentletDataGen(contentType).nextPersisted().getIdentifier()),
+                bundleId, adminUser);
+
+        final PublishingJobDetailView detail = publishingResource.getPublishingJobDetails(
+                mockAuthenticatedRequest(), response, bundleId).getEntity();
+
+        assertEquals(bundleId, detail.bundleId());
+        assertNull("A New bundle has no status", detail.status());
+        assertEquals("Asset count from queue", 2, detail.assetCount());
+        assertNull("A New bundle is not scheduled", detail.scheduledPublishDate());
+        assertNotNull("createDate is the date the first asset was queued",
+                detail.timestamps().createDate());
+        assertTrue("A New bundle has no environments yet", detail.environments().isEmpty());
+    }
+
+    /**
+     * Given: a New bundle with no assets
+     * When: GET /v1/publishing/{bundleId} is called
+     * Then: a draft detail is returned, with no status and no create date
+     */
+    @Test
+    public void test_getDetails_newEmptyBundle_returnsDraftDetail() throws Exception {
+        final String bundleId = createBundleForPush("new-empty-detail-bundle");
+
+        final PublishingJobDetailView detail = publishingResource.getPublishingJobDetails(
+                mockAuthenticatedRequest(), response, bundleId).getEntity();
+
+        assertEquals(bundleId, detail.bundleId());
+        assertNull("A New bundle has no status", detail.status());
+        assertEquals(0, detail.assetCount());
+        assertNull("Nothing was queued, so there is no create date", detail.timestamps().createDate());
+    }
+
+    /**
      * Given: a scheduled bundle
      * When: DELETE /v1/publishing/{bundleId} is called
      * Then: the bundle is canceled (its publishing_queue rows are removed) and it disappears
@@ -2502,12 +2546,13 @@ public class PublishingResourceIntegrationTest {
     /**
      * Given: Non-existent filter key
      * When: pushBundle called
-     * Then: Operation succeeds with default filter (API falls back to default)
+     * Then: 400 naming the key, and the bundle keeps no filter, dates, environments or queue rows
      */
     @Test
-    public void test_pushBundle_nonexistentFilter_usesDefault() throws Exception {
+    public void test_pushBundle_nonexistentFilter_returns400AndBundleUnchanged() throws Exception {
         final Environment env = createEnvironmentWithPermission("push-badfilt-env");
         final String bundleId = createBundleForPush("push-badfilt-bundle");
+        final String filterKeyBefore = APILocator.getBundleAPI().getBundleById(bundleId).getFilterKey();
 
         final PushBundleForm form = new PushBundleForm(
                 "publish",
@@ -2517,12 +2562,56 @@ public class PublishingResourceIntegrationTest {
                 "nonexistent-filter-key-12345.yml"
         );
 
-        // API falls back to default filter when key not found
-        final ResponseEntityPushBundleResultView result = publishingResource.pushBundle(
-                mockAuthenticatedRequest(), response, bundleId, form);
+        final BadRequestException error = assertThrows(BadRequestException.class,
+                () -> publishingResource.pushBundle(mockAuthenticatedRequest(), response, bundleId, form));
 
-        assertNotNull("Should succeed with default filter", result);
-        assertEquals("filterKey should be as requested", "nonexistent-filter-key-12345.yml", result.getEntity().filterKey());
+        final String message = error.getResponse().getEntity() + " "
+                + error.getResponse().getHeaderString("error-message");
+        assertTrue(message, message.contains("nonexistent-filter-key-12345.yml"));
+
+        final Bundle bundle = APILocator.getBundleAPI().getBundleById(bundleId);
+        assertEquals("The unknown filter key must not be saved", filterKeyBefore, bundle.getFilterKey());
+        assertNull("The bundle must not get a publish date", bundle.getPublishDate());
+        assertTrue("No environment may be attached",
+                APILocator.getEnvironmentAPI().findEnvironmentsByBundleId(bundleId).isEmpty());
+    }
+
+    /**
+     * Given: a bundle with assets that was already pushed with Publish &amp; Expire (Scheduled)
+     * When: pushBundle is called again for it
+     * Then: 409, and it keeps one environment row and one expire bundle
+     */
+    @Test
+    public void test_pushBundle_alreadyScheduled_returns409AndNothingChanges() throws Exception {
+        final Environment env = createEnvironmentWithPermission("push-twice-env");
+        final FilterDescriptor filter = createFilter("push-twice-filter");
+        final String bundleId = createBundleForPush("push-twice-bundle");
+        final String bundleName = APILocator.getBundleAPI().getBundleById(bundleId).getName();
+        final var contentType = new ContentTypeDataGen().nextPersisted();
+        PublisherAPI.getInstance().saveBundleAssets(
+                List.of(new ContentletDataGen(contentType).nextPersisted().getIdentifier()),
+                bundleId, adminUser);
+
+        final PushBundleForm form = new PushBundleForm(
+                "publishexpire",
+                formatISO8601(Instant.now().plusSeconds(3600)),
+                formatISO8601(Instant.now().plusSeconds(7200)),
+                List.of(env.getId()),
+                filter.getKey());
+        publishingResource.pushBundle(mockAuthenticatedRequest(), response, bundleId, form);
+        trackBundlesNamed(bundleName);
+
+        assertEquals("Sanity: one environment after the first push",
+                1, APILocator.getEnvironmentAPI().findEnvironmentsByBundleId(bundleId).size());
+        assertEquals("Sanity: the bundle plus one expire bundle", 2, countBundlesNamed(bundleName));
+
+        assertThrows(ConflictException.class,
+                () -> publishingResource.pushBundle(mockAuthenticatedRequest(), response, bundleId, form));
+        trackBundlesNamed(bundleName);
+
+        assertEquals("The environment must not be listed twice",
+                1, APILocator.getEnvironmentAPI().findEnvironmentsByBundleId(bundleId).size());
+        assertEquals("No second expire bundle may be created", 2, countBundlesNamed(bundleName));
     }
 
     /**
@@ -2690,16 +2779,45 @@ public class PublishingResourceIntegrationTest {
     }
 
     /**
-     * Creates a bundle for push testing (without audit status).
+     * Creates a New bundle for push testing: no publish or expire date and no audit status, as
+     * {@code POST /v1/bundles/assets} creates it. {@link BundleDataGen} stamps a publish date,
+     * which would make the bundle look pushed already.
      */
     private String createBundleForPush(final String bundleName) throws DotDataException {
-        final Bundle bundle = new BundleDataGen()
-                .name(bundleName + "_" + System.currentTimeMillis())
-                .owner(adminUser)
-                .nextPersisted();
+        final Bundle bundle = new Bundle(bundleName + "_" + System.currentTimeMillis(),
+                null, null, adminUser.getUserId());
+        APILocator.getBundleAPI().saveBundle(bundle);
 
         createdBundleIds.add(bundle.getId());
         return bundle.getId();
+    }
+
+    /**
+     * Counts the bundles with the given name. A Publish &amp; Expire push creates a second bundle,
+     * for the expire, with the same name as the one pushed.
+     */
+    private int countBundlesNamed(final String bundleName) throws DotDataException {
+        return new DotConnect()
+                .setSQL("SELECT COUNT(*) AS total FROM publishing_bundle WHERE name = ?")
+                .addParam(bundleName)
+                .getInt("total");
+    }
+
+    /**
+     * Adds every bundle with the given name to the cleanup list, so expire bundles created by a
+     * push are deleted too.
+     */
+    private void trackBundlesNamed(final String bundleName) throws DotDataException {
+        new DotConnect()
+                .setSQL("SELECT id FROM publishing_bundle WHERE name = ?")
+                .addParam(bundleName)
+                .loadObjectResults()
+                .forEach(row -> {
+                    final String id = (String) row.get("id");
+                    if (!createdBundleIds.contains(id)) {
+                        createdBundleIds.add(id);
+                    }
+                });
     }
 
     /**

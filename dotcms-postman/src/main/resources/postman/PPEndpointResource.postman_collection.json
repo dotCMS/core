@@ -148,6 +148,215 @@
 			"response": []
 		},
 		{
+			"name": "CreateEndpointEmptyAddress400",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"Status code should be 400\", function () {",
+							"    pm.response.to.have.status(400);",
+							"});"
+						],
+						"type": "text/javascript",
+						"packages": {}
+					}
+				}
+			],
+			"request": {
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jwt}}",
+							"type": "string"
+						}
+					]
+				},
+				"method": "POST",
+				"header": [],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/environments/endpoints",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"environments",
+						"endpoints"
+					]
+				},
+				"body": {
+					"mode": "raw",
+					"raw": "{\n    \"name\": \"EndpointEmptyAddress\",\n    \"protocol\": \"http\",\n    \"address\": \"\",\n    \"port\": \"8080\",\n    \"authorizationToken\": \"xxx\",\n    \"enabled\": true,\n    \"sending\": false,\n    \"environmentId\": \"{{environmentId}}\"\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "CreateEndpointEmptyToken400",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"Status code should be 400\", function () {",
+							"    pm.response.to.have.status(400);",
+							"});"
+						],
+						"type": "text/javascript",
+						"packages": {}
+					}
+				}
+			],
+			"request": {
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jwt}}",
+							"type": "string"
+						}
+					]
+				},
+				"method": "POST",
+				"header": [],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/environments/endpoints",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"environments",
+						"endpoints"
+					]
+				},
+				"body": {
+					"mode": "raw",
+					"raw": "{\n    \"name\": \"EndpointEmptyToken\",\n    \"protocol\": \"http\",\n    \"address\": \"demo.dotcms.com\",\n    \"port\": \"8080\",\n    \"authorizationToken\": \"\",\n    \"enabled\": true,\n    \"sending\": false,\n    \"environmentId\": \"{{environmentId}}\"\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "CreateEndpointUnknownEnvironment400",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"Status code should be 400\", function () {",
+							"    pm.response.to.have.status(400);",
+							"});"
+						],
+						"type": "text/javascript",
+						"packages": {}
+					}
+				}
+			],
+			"request": {
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jwt}}",
+							"type": "string"
+						}
+					]
+				},
+				"method": "POST",
+				"header": [],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/environments/endpoints",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"environments",
+						"endpoints"
+					]
+				},
+				"body": {
+					"mode": "raw",
+					"raw": "{\n    \"name\": \"EndpointUnknownEnvironment\",\n    \"protocol\": \"http\",\n    \"address\": \"demo.dotcms.com\",\n    \"port\": \"8080\",\n    \"authorizationToken\": \"xxx\",\n    \"enabled\": true,\n    \"sending\": false,\n    \"environmentId\": \"no-such-environment-39045\"\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "GetEndpointsNoneOfTheRejected",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"Status code should be 200\", function () {",
+							"    pm.response.to.have.status(200);",
+							"});",
+							"",
+							"const rejected = [\"EndpointEmptyAddress\", \"EndpointEmptyToken\", \"EndpointUnknownEnvironment\"];",
+							"pm.test(\"None of the rejected endpoints was created\", function () {",
+							"    const created = pm.response.json().entity.filter(e => rejected.includes(e.serverName));",
+							"    pm.expect(created).to.be.empty;",
+							"});"
+						],
+						"type": "text/javascript",
+						"packages": {}
+					}
+				}
+			],
+			"request": {
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jwt}}",
+							"type": "string"
+						}
+					]
+				},
+				"method": "GET",
+				"header": [],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/environments/endpoints",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"environments",
+						"endpoints"
+					]
+				}
+			},
+			"response": []
+		},
+		{
 			"name": "Get Endpoint By Id",
 			"event": [
 				{
@@ -332,6 +541,60 @@
 						"endpoints",
 						"{{endpointId}}"
 					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Update Endpoint Empty Address 400",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"Status code should be 400\", function () {",
+							"    pm.response.to.have.status(400);",
+							"});"
+						],
+						"type": "text/javascript",
+						"packages": {}
+					}
+				}
+			],
+			"request": {
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jwt}}",
+							"type": "string"
+						}
+					]
+				},
+				"method": "PUT",
+				"header": [],
+				"url": {
+					"raw": "{{serverURL}}/api/v1/environments/endpoints/{{endpointId}}",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"environments",
+						"endpoints",
+						"{{endpointId}}"
+					]
+				},
+				"body": {
+					"mode": "raw",
+					"raw": "{\n    \"name\": \"TestEndpoint2\",\n    \"protocol\": \"http\",\n    \"address\": \"\",\n    \"port\": \"8080\",\n    \"authorizationToken\": \"xxx\",\n    \"enabled\": true,\n    \"sending\": false,\n    \"environmentId\": \"{{environmentId}}\"\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
 				}
 			},
 			"response": []

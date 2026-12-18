@@ -334,7 +334,8 @@ public class PublishingResource {
      * Returns detailed status, endpoints, and timestamps for a specific publishing bundle.
      *
      * <p>This endpoint provides complete environment/endpoint breakdown with individual
-     * success/failure status, error messages, and stack traces for failed endpoints.</p>
+     * success/failure status, error messages, and stack traces for failed endpoints. A bundle
+     * that has not been pushed yet (New) is returned with a null status.</p>
      *
      * <p>The caller needs the {@code publishing-queue} or {@code publishing-queue-beta} portlet.</p>
      *
@@ -347,7 +348,8 @@ public class PublishingResource {
             summary = "Get publishing job details",
             description = "Returns detailed status, environments, endpoints, and timestamps " +
                     "for a specific publishing bundle. Includes per-endpoint success/failure " +
-                    "status with error messages and stack traces for failed endpoints."
+                    "status with error messages and stack traces for failed endpoints. A bundle that " +
+                    "has not been pushed yet is returned with a null status."
     )
     @ApiResponses(value = {
             @ApiResponse(
@@ -375,7 +377,7 @@ public class PublishingResource {
             ),
             @ApiResponse(
                     responseCode = "404",
-                    description = "Bundle not found",
+                    description = "Bundle not found in either the publishing audit history or the bundle table",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON)
             )
     })
@@ -412,14 +414,18 @@ public class PublishingResource {
 
         // No audit row may mean the bundle is queued but not yet picked up by the cron: SCHEDULED if
         // its publish date is still ahead, BUNDLE_REQUESTED if it is already due (#37449). Build a
-        // synthetic detail from the queue/bundle tables before giving up with 404.
+        // synthetic detail from the queue/bundle tables. A bundle that is not scheduled either has
+        // not been pushed yet (New) and gets a detail with no status, so GET finds every bundle
+        // DELETE finds. 404 only when there is no bundle at all.
         if (auditStatus == null) {
-            final PublishingJobDetailView scheduledDetail =
-                    publishingJobsHelper.toScheduledJobDetailView(bundleId);
-            if (scheduledDetail == null) {
+            PublishingJobDetailView detail = publishingJobsHelper.toScheduledJobDetailView(bundleId);
+            if (detail == null) {
+                detail = publishingJobsHelper.toUnsentJobDetailView(bundleId);
+            }
+            if (detail == null) {
                 throw new NotFoundException(String.format("Bundle not found: %s", bundleId));
             }
-            return new ResponseEntityPublishingJobDetailView(scheduledDetail);
+            return new ResponseEntityPublishingJobDetailView(detail);
         }
 
         // Transform to detailed view
@@ -724,7 +730,10 @@ public class PublishingResource {
      * <p>All dates must be in ISO 8601 format with timezone offset:
      * {@code YYYY-MM-DDTHH:mm:ss±HH:MM} (e.g., {@code 2025-03-15T14:30:00-05:00})</p>
      *
-     * <p>The caller needs the {@code publishing-queue} or {@code publishing-queue-beta} portlet.</p>
+     * <p>The caller needs the {@code publishing-queue} or {@code publishing-queue-beta} portlet.
+     * The filter key must name an existing push publishing filter (400 otherwise), and a bundle
+     * can be pushed only once: pushing one that is already Scheduled or has a publishing status
+     * returns 409.</p>
      *
      * @param request   The HTTP request
      * @param response  The HTTP response
@@ -735,7 +744,7 @@ public class PublishingResource {
     @Operation(
             summary = "Push bundle to environments",
             description = "Queues an existing bundle for publishing to specified environments. " +
-                    "The bundle must exist and have assets already added. Supports publish, " +
+                    "The bundle must exist, have assets already added and not have been pushed yet (409 otherwise). Supports publish, " +
                     "expire, and publishexpire operations with ISO 8601 date/time format."
     )
     @ApiResponses(value = {
@@ -749,7 +758,7 @@ public class PublishingResource {
             ),
             @ApiResponse(
                     responseCode = "400",
-                    description = "Invalid request (missing required fields, invalid operation, invalid date format)",
+                    description = "Invalid request (missing required fields, invalid operation, invalid date format, unknown filterKey)",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON)
             ),
             @ApiResponse(
@@ -765,6 +774,11 @@ public class PublishingResource {
             @ApiResponse(
                     responseCode = "404",
                     description = "Bundle or environment not found",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON)
+            ),
+            @ApiResponse(
+                    responseCode = "409",
+                    description = "Bundle has already been pushed (it is Scheduled or has a publishing status)",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON)
             )
     })
@@ -830,12 +844,18 @@ public class PublishingResource {
             default:
                 break; // checkValid() already validated operation
         }
+        if (!publisherAPI.get().existsFilterDescriptor(form.getFilterKey())) {
+            throw new BadRequestException(String.format(
+                    "Invalid filterKey: '%s'. No push publishing filter has that key",
+                    form.getFilterKey()));
+        }
 
-        // 5. Get and validate bundle exists
+        // 5. Get and validate bundle exists, and that it has not been pushed yet
         final Bundle bundle = bundleAPI.get().getBundleById(bundleId);
         if (bundle == null) {
             throw new NotFoundException(String.format("Bundle not found: %s", bundleId));
         }
+        checkNotPushedYet(bundle);
 
         // 6. Validate environments and permissions
         final List<Environment> validEnvs = publishingJobsHelper.validateEnvironmentPermissions(
@@ -844,14 +864,14 @@ public class PublishingResource {
             throw new NotFoundException("No valid environments found or user lacks permission");
         }
 
-        // 7. Get filter and extract forcePush (falls back to default filter if not found)
+        // 7. Get filter (its existence was checked in step 4) and extract forcePush
         final FilterDescriptor filter = publisherAPI.get().getFilterDescriptorByKey(form.getFilterKey());
         final boolean forcePush = (boolean) filter.getFilters()
                 .getOrDefault(FilterDescriptor.FORCE_PUSH_KEY, false);
 
-        // 8. Update bundle with settings
+        // 8. Update bundle with settings. The filter's own key is saved, since the lookup ignores case.
         bundle.setForcePush(forcePush);
-        bundle.setFilterKey(form.getFilterKey());
+        bundle.setFilterKey(filter.getKey());
         bundleAPI.get().saveBundleEnvironments(bundle, validEnvs);
 
         // 9. Execute operation based on type (dates already parsed in step 4)
@@ -892,13 +912,35 @@ public class PublishingResource {
                 .publishDate(form.getPublishDate())
                 .expireDate(form.getExpireDate())
                 .environments(validEnvIds)
-                .filterKey(form.getFilterKey())
+                .filterKey(filter.getKey())
                 .build();
 
         Logger.info(this, String.format("Pushed bundle '%s' to %d environment(s) by user '%s'",
                 bundleId, validEnvs.size(), user.getUserId()));
 
         return new ResponseEntityPushBundleResultView(result);
+    }
+
+    /**
+     * Refuses to push a bundle again once it has been pushed. A second push would attach its
+     * environments a second time and, for Publish &amp; Expire, create another expire bundle.
+     * A bundle counts as pushed when it has a publish or expire date, when any of its queued
+     * assets has a publish date (Scheduled), or when it has a publishing status.
+     *
+     * @param bundle the {@link Bundle} about to be pushed
+     * @throws ConflictException if the bundle has already been pushed
+     */
+    private void checkNotPushedYet(final Bundle bundle) throws DotPublisherException {
+        final String bundleId = bundle.getId();
+        final PublishAuditStatus auditStatus = publishAuditAPI.get().getPublishAuditStatus(bundleId);
+        final boolean scheduled = publisherQueueAPI.get().getQueueElementsByBundleId(bundleId).stream()
+                .anyMatch(element -> element.getPublishDate() != null);
+        if (auditStatus != null || scheduled
+                || bundle.getPublishDate() != null || bundle.getExpireDate() != null) {
+            throw new ConflictException(String.format(
+                    "Bundle '%s' has already been pushed (%s). Only a bundle that has not been sent can be pushed",
+                    bundleId, auditStatus != null ? auditStatus.getStatus() : Status.SCHEDULED));
+        }
     }
 
     /**

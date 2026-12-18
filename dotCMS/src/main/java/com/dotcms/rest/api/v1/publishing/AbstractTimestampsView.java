@@ -71,15 +71,18 @@ public interface AbstractTimestampsView {
     Instant publishEnd();
 
     /**
-     * When the audit record was created.
+     * When the audit record was created. For a bundle that has not been pushed yet (New), when
+     * its first asset was queued, or {@code null} when it has no assets.
      *
-     * @return Creation date
+     * @return Creation date, or null for a New bundle with no assets
      */
     @Schema(
-            description = "When the audit record was created (ISO 8601 format)",
+            description = "When the audit record was created (ISO 8601 format). For a bundle that has "
+                    + "not been pushed yet, when its first asset was added; null when it has no assets",
             example = "2026-01-15T10:29:55Z",
-            requiredMode = Schema.RequiredMode.REQUIRED
+            nullable = true
     )
+    @Nullable
     Instant createDate();
 
     /**

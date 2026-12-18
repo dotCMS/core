@@ -41,6 +41,8 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 
+import com.dotmarketing.util.UUIDGenerator;
+
 import static org.junit.Assert.*;
 
 /**
@@ -233,6 +235,29 @@ public class BundleManagementResourceIntegrationTest {
                 view.errors().isEmpty());
         assertTrue("Error should mention permission denial",
                 view.errors().get(0).contains("does not have Publish Permission"));
+    }
+
+    /**
+     * Given: An existing contentlet and an id that matches no asset
+     * When: Both are added to a bundle
+     * Then: The unknown id is reported in the errors list and only the contentlet is queued
+     */
+    @Test
+    public void test_addAssets_unknownAssetId_reportedInErrorsAndNotQueued() throws Exception {
+        final Contentlet contentlet = createContentlet();
+        final Bundle bundle = createBundle("unknown-asset-test-" + System.currentTimeMillis());
+        final String unknownId = UUIDGenerator.generateUuid();
+
+        final AddAssetsToBundleForm form = new AddAssetsToBundleForm(
+                bundle.getId(), null, List.of(contentlet.getIdentifier(), unknownId));
+
+        final AddAssetsToBundleView view = resource.addAssetsToBundle(
+                mockAuthRequest(), mockResponse, form).getEntity();
+
+        assertEquals("One error, for the unknown id", 1, view.errors().size());
+        assertTrue(view.errors().get(0), view.errors().get(0).contains(unknownId));
+        assertEquals("Only the existing contentlet is queued",
+                List.of(contentlet.getIdentifier()), queuedAssets(bundle.getId()));
     }
 
     /**

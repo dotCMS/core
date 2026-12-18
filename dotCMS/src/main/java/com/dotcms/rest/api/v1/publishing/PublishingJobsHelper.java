@@ -480,6 +480,44 @@ public class PublishingJobsHelper {
     }
 
     /**
+     * Builds a detail view for a bundle that has not been pushed yet (New): it has no audit row
+     * and none of its queued assets has a publish date. Returns {@code null} when the bundle does
+     * not exist, so the caller can answer 404.
+     *
+     * <p>A New bundle has no status. Its create date is the moment its first asset was queued,
+     * and is null when it has no assets, since the bundle table keeps no creation date.</p>
+     *
+     * @param bundleId the bundle identifier
+     * @return a detail view with a null status, or null if there is no such bundle
+     */
+    public PublishingJobDetailView toUnsentJobDetailView(final String bundleId) {
+        final Bundle bundle = getBundleSafely(bundleId);
+        if (bundle == null) {
+            return null;
+        }
+        final List<PublishQueueElement> elements = getQueueElementsSafely(bundleId);
+        final Instant firstQueued = elements.stream()
+                .map(PublishQueueElement::getEnteredDate)
+                .filter(java.util.Objects::nonNull)
+                .min(Date::compareTo)
+                .map(Date::toInstant)
+                .orElse(null);
+
+        return PublishingJobDetailView.builder()
+                .bundleId(bundleId)
+                .bundleName(bundle.getName())
+                .filterName(resolveFilterName(bundle))
+                .filterKey(bundle.getFilterKey())
+                .assetCount(elements.size())
+                .environments(buildConfiguredEnvironmentDetails(bundleId))
+                .timestamps(TimestampsView.builder()
+                        .createDate(firstQueued)
+                        .build())
+                .numTries(0)
+                .build();
+    }
+
+    /**
      * Lists the bundle's configured target environments and their endpoints with a null per-endpoint
      * status (nothing has been attempted yet for a scheduled bundle).
      */
