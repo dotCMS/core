@@ -396,7 +396,7 @@ public class ContentSecurityPolicyUtilTest {
      */
     @Test
     public void addFileAssetHeader_whenHtml_shouldSendDefaultPolicy() {
-        verify(fileAssetHeaderFor("text/html")).setHeader(CSP, "sandbox");
+        verify(fileAssetHeaderFor("text/html")).addHeader(CSP, "sandbox");
     }
 
     /**
@@ -406,7 +406,7 @@ public class ContentSecurityPolicyUtilTest {
      */
     @Test
     public void addFileAssetHeader_whenSvg_shouldSendDefaultPolicy() {
-        verify(fileAssetHeaderFor("image/svg+xml")).setHeader(CSP, "sandbox");
+        verify(fileAssetHeaderFor("image/svg+xml")).addHeader(CSP, "sandbox");
     }
 
     /**
@@ -416,7 +416,7 @@ public class ContentSecurityPolicyUtilTest {
      */
     @Test
     public void addFileAssetHeader_whenXhtml_shouldSendDefaultPolicy() {
-        verify(fileAssetHeaderFor("application/xhtml+xml")).setHeader(CSP, "sandbox");
+        verify(fileAssetHeaderFor("application/xhtml+xml")).addHeader(CSP, "sandbox");
     }
 
     /**
@@ -427,7 +427,7 @@ public class ContentSecurityPolicyUtilTest {
     @Test
     public void addFileAssetHeader_whenXmlTypes_shouldSendDefaultPolicy() {
         for (final String type : new String[]{"application/xml", "text/xml", "text/xsl"}) {
-            verify(fileAssetHeaderFor(type)).setHeader(CSP, "sandbox");
+            verify(fileAssetHeaderFor(type)).addHeader(CSP, "sandbox");
         }
     }
 
@@ -439,7 +439,7 @@ public class ContentSecurityPolicyUtilTest {
     @Test
     public void addFileAssetHeader_whenOtherXmlSuffixType_shouldSendDefaultPolicy() {
         for (final String type : new String[]{"application/rss+xml", "application/xslt+xml"}) {
-            verify(fileAssetHeaderFor(type)).setHeader(CSP, "sandbox");
+            verify(fileAssetHeaderFor(type)).addHeader(CSP, "sandbox");
         }
     }
 
@@ -450,7 +450,7 @@ public class ContentSecurityPolicyUtilTest {
      */
     @Test
     public void addFileAssetHeader_whenTypeHasParametersAndUpperCase_shouldSendDefaultPolicy() {
-        verify(fileAssetHeaderFor(" TEXT/HTML; charset=UTF-8")).setHeader(CSP, "sandbox");
+        verify(fileAssetHeaderFor(" TEXT/HTML; charset=UTF-8")).addHeader(CSP, "sandbox");
     }
 
     /**
@@ -464,7 +464,7 @@ public class ContentSecurityPolicyUtilTest {
         for (final String type : new String[]{"image/png", "image/jpeg", "application/pdf",
                 "text/plain", "text/css", "application/javascript", "video/mp4",
                 "application/octet-stream"}) {
-            verify(fileAssetHeaderFor(type), never()).setHeader(any(), any());
+            verify(fileAssetHeaderFor(type), never()).addHeader(eq(CSP), any());
         }
     }
 
@@ -477,7 +477,7 @@ public class ContentSecurityPolicyUtilTest {
     @Test
     public void addFileAssetHeader_whenTypeOnlyResemblesXml_shouldSendNothing() {
         for (final String type : new String[]{"application/xml-dtd", "application/vnd.example+json"}) {
-            verify(fileAssetHeaderFor(type), never()).setHeader(any(), any());
+            verify(fileAssetHeaderFor(type), never()).addHeader(eq(CSP), any());
         }
     }
 
@@ -488,8 +488,8 @@ public class ContentSecurityPolicyUtilTest {
      */
     @Test
     public void addFileAssetHeader_whenTypeNullOrBlank_shouldSendNothing() {
-        verify(fileAssetHeaderFor(null), never()).setHeader(any(), any());
-        verify(fileAssetHeaderFor("  "), never()).setHeader(any(), any());
+        verify(fileAssetHeaderFor(null), never()).addHeader(eq(CSP), any());
+        verify(fileAssetHeaderFor("  "), never()).addHeader(eq(CSP), any());
     }
 
     /**
@@ -500,7 +500,7 @@ public class ContentSecurityPolicyUtilTest {
     @Test
     public void addFileAssetHeader_whenSwitchFalseWithCaseAndSpaces_shouldSendNothing() {
         verify(fileAssetHeaderWith(FILE_ASSET_ENABLED, " FALSE ", "text/html"), never())
-                .setHeader(any(), any());
+                .addHeader(eq(CSP), any());
     }
 
     /**
@@ -511,7 +511,7 @@ public class ContentSecurityPolicyUtilTest {
     @Test
     public void addFileAssetHeader_whenSwitchMisspelled_shouldStillSendPolicy() {
         verify(fileAssetHeaderWith(FILE_ASSET_ENABLED, "flase", "text/html"))
-                .setHeader(CSP, "sandbox");
+                .addHeader(CSP, "sandbox");
     }
 
     /**
@@ -522,7 +522,7 @@ public class ContentSecurityPolicyUtilTest {
     @Test
     public void addFileAssetHeader_whenPolicyBlank_shouldSendNothing() {
         verify(fileAssetHeaderWith(FILE_ASSET_POLICY, " ", "text/html"), never())
-                .setHeader(any(), any());
+                .addHeader(eq(CSP), any());
     }
 
     /**
@@ -533,7 +533,46 @@ public class ContentSecurityPolicyUtilTest {
     @Test
     public void addFileAssetHeader_whenPolicyOverridden_shouldSendOverride() {
         verify(fileAssetHeaderWith(FILE_ASSET_POLICY, " sandbox allow-downloads ", "image/svg+xml"))
-                .setHeader(CSP, "sandbox allow-downloads");
+                .addHeader(CSP, "sandbox allow-downloads");
+    }
+
+    /**
+     * Applies the file asset policy for the given content type to a mock response that already
+     * carries the given {@code Content-Security-Policy} value, as a response-header rule leaves it.
+     */
+    private HttpServletResponse fileAssetHeaderOver(final String existingPolicy,
+            final String contentType) {
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getHeaders(CSP)).thenReturn(java.util.List.of(existingPolicy));
+        when(response.containsHeader(CSP)).thenReturn(true);
+        when(response.getHeader(CSP)).thenReturn(existingPolicy);
+        ContentSecurityPolicyUtil.addFileAssetHeader(response, contentType);
+        return response;
+    }
+
+    /**
+     * Method to test: {@link ContentSecurityPolicyUtil#addFileAssetHeader(HttpServletResponse, String)}
+     * Given scenario: the response already carries a different policy and the file is HTML
+     * Expected result: that policy is kept as it is and the default policy is sent next to it
+     */
+    @Test
+    public void addFileAssetHeader_whenOtherPolicyPresent_shouldKeepItAndAddDefaultPolicy() {
+        final HttpServletResponse response =
+                fileAssetHeaderOver("default-src 'self'; frame-ancestors 'self'", "text/html");
+        verify(response).addHeader(CSP, "sandbox");
+        verify(response, never()).setHeader(eq(CSP), any());
+    }
+
+    /**
+     * Method to test: {@link ContentSecurityPolicyUtil#addFileAssetHeader(HttpServletResponse, String)}
+     * Given scenario: the response already carries exactly the default policy and the file is SVG
+     * Expected result: the policy is not sent a second time and the existing one is kept
+     */
+    @Test
+    public void addFileAssetHeader_whenSamePolicyPresent_shouldNotRepeatIt() {
+        final HttpServletResponse response = fileAssetHeaderOver("sandbox", "image/svg+xml");
+        verify(response, never()).addHeader(eq(CSP), any());
+        verify(response, never()).setHeader(eq(CSP), any());
     }
 
 }

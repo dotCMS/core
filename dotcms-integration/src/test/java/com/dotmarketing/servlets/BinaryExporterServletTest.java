@@ -713,9 +713,9 @@ public class BinaryExporterServletTest {
                 "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>image</text></svg>",
                 "image/svg+xml");
         try {
-            verify(requestRawData(html, null)).setHeader(CONTENT_SECURITY_POLICY,
+            verify(requestRawData(html, null)).addHeader(CONTENT_SECURITY_POLICY,
                     ContentSecurityPolicyUtil.DEFAULT_FILE_ASSET_POLICY);
-            verify(requestRawData(svg, null)).setHeader(CONTENT_SECURITY_POLICY,
+            verify(requestRawData(svg, null)).addHeader(CONTENT_SECURITY_POLICY,
                     ContentSecurityPolicyUtil.DEFAULT_FILE_ASSET_POLICY);
         } finally {
             FileAssetDataGen.remove(html);
@@ -732,7 +732,7 @@ public class BinaryExporterServletTest {
     public void requestBinaryFile_pngFile_carriesNoContentPolicy() throws Exception {
         when(Config.CONTEXT.getMimeType(matches(".*\\.png"))).thenReturn("image/png");
         verify(requestRawData(sharedFileAsset, null), never())
-                .setHeader(eq(CONTENT_SECURITY_POLICY), any());
+                .addHeader(eq(CONTENT_SECURITY_POLICY), any());
     }
 
     /**
@@ -745,7 +745,7 @@ public class BinaryExporterServletTest {
         final Contentlet html = publishedTextFileAsset("htm",
                 "<!DOCTYPE html><html><body><p>partial document</p></body></html>", "text/html");
         try {
-            verify(requestRawData(html, "bytes=0-9")).setHeader(CONTENT_SECURITY_POLICY,
+            verify(requestRawData(html, "bytes=0-9")).addHeader(CONTENT_SECURITY_POLICY,
                     ContentSecurityPolicyUtil.DEFAULT_FILE_ASSET_POLICY);
         } finally {
             FileAssetDataGen.remove(html);

@@ -800,7 +800,7 @@ public class DotWebdavHelperTest {
                 content, "text/html");
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
 
-        verify(sendWebdavContent(resource, out)).setHeader("Content-Security-Policy", "sandbox");
+        verify(sendWebdavContent(resource, out)).addHeader("Content-Security-Policy", "sandbox");
         Assert.assertEquals(content, out.toString(StandardCharsets.UTF_8));
     }
 
@@ -815,7 +815,7 @@ public class DotWebdavHelperTest {
                 "plain text", "text/plain");
 
         verify(sendWebdavContent(resource, new ByteArrayOutputStream()), never())
-                .setHeader(eq("Content-Security-Policy"), any());
+                .addHeader(eq("Content-Security-Policy"), any());
     }
 
     /**
@@ -835,7 +835,7 @@ public class DotWebdavHelperTest {
                     "/webdav/live/1/default/" + file.getFileName(), false);
             final ByteArrayOutputStream out = new ByteArrayOutputStream();
 
-            verify(sendWebdavContent(resource, out)).setHeader("Content-Security-Policy", "sandbox");
+            verify(sendWebdavContent(resource, out)).addHeader("Content-Security-Policy", "sandbox");
             Assert.assertEquals(content, out.toString(StandardCharsets.UTF_8));
         } finally {
             Files.deleteIfExists(file);

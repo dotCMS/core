@@ -12,6 +12,7 @@ import org.apache.commons.lang.RandomStringUtils;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -150,6 +151,9 @@ public class ContentSecurityPolicyUtil {
      * unique origin, so it cannot read the site's cookies or call its APIs with them.
      */
     public static final String DEFAULT_FILE_ASSET_POLICY = "sandbox";
+
+    /** Name of the response header that carries an enforced policy. */
+    private static final String CONTENT_SECURITY_POLICY_HEADER = "Content-Security-Policy";
 
     /** Content types browsers open as a document, besides any other {@code +xml} type. */
     private static final Set<String> DOCUMENT_TYPES = Set.of("text/html", "application/xhtml+xml",
@@ -309,6 +313,10 @@ public class ContentSecurityPolicyUtil {
      * SVG, PDF, plain text, style sheets, scripts, audio and video) is left untouched. The
      * switches are read on every call, as for the back-end policy, so a change needs no restart.
      *
+     * <p>A policy already on the response, such as one a response-header rule wrote, is kept as
+     * it is: this policy is added as a further header, and browsers enforce every policy they
+     * receive. It is not added again when the response already carries the same value.
+     *
      * @param response    the response to write the header to
      * @param contentType the content type the file is served with; may be {@code null}
      */
@@ -321,7 +329,13 @@ public class ContentSecurityPolicyUtil {
         if (!UtilMethods.isSet(policy)) {
             return;
         }
-        response.setHeader("Content-Security-Policy", policy.trim());
+        final String value = policy.trim();
+        final Collection<String> existing = response.getHeaders(CONTENT_SECURITY_POLICY_HEADER);
+        if (existing != null && existing.stream().anyMatch(
+                header -> header != null && value.equals(header.trim()))) {
+            return;
+        }
+        response.addHeader(CONTENT_SECURITY_POLICY_HEADER, value);
     }
 
     /**

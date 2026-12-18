@@ -88,7 +88,7 @@ class TimeMachineFilterTest {
         TimeMachineFilter.sendFile(Tuple.of(snapshotFile("page.html", content), "text/html", false),
                 mock(HttpServletRequest.class), response);
 
-        verify(response).setHeader(CSP, "sandbox");
+        verify(response).addHeader(CSP, "sandbox");
         assertArrayEquals(content.getBytes(StandardCharsets.UTF_8), body.toByteArray());
     }
 
@@ -103,7 +103,7 @@ class TimeMachineFilterTest {
                         "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"), "image/svg+xml", false),
                 mock(HttpServletRequest.class), response);
 
-        verify(response).setHeader(CSP, "sandbox");
+        verify(response).addHeader(CSP, "sandbox");
     }
 
     /**
@@ -116,7 +116,7 @@ class TimeMachineFilterTest {
         TimeMachineFilter.sendFile(Tuple.of(snapshotFile("image.png", "png"), "image/png", false),
                 mock(HttpServletRequest.class), response);
 
-        verify(response, never()).setHeader(eq(CSP), any());
+        verify(response, never()).addHeader(eq(CSP), any());
     }
 
     /**
@@ -130,7 +130,7 @@ class TimeMachineFilterTest {
         TimeMachineFilter.sendFile(Tuple.of(snapshotFile("index", content), "text/html", true),
                 mock(HttpServletRequest.class), response);
 
-        verify(response, never()).setHeader(eq(CSP), any());
+        verify(response, never()).addHeader(eq(CSP), any());
         assertArrayEquals(content.getBytes(StandardCharsets.UTF_8), body.toByteArray());
     }
 }

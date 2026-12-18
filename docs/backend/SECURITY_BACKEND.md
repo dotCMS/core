@@ -548,6 +548,11 @@ answers `attachment`. The properties are read on every request, with the same sw
   sends no header. A site that hosts HTML files which must run script, opened directly or framed, can
   turn the header off or send a policy that allows it, such as `sandbox allow-scripts`.
 
+A `Content-Security-Policy` already on the response, such as one a rule's "Set Response Header"
+action wrote, is never replaced: the file asset policy is added as a second header, and browsers
+enforce both. It is not added again when the response already carries the same value. To relax
+the file asset policy, change the two properties above; a rule's header cannot loosen it.
+
 Site pages use a separate path. Their policy comes from the `ContentSecurityPolicy.header` property
 and is applied by `ContentSecurityPolicyUtil.init` and `addHeader` while a page renders, with the
 `{script-src nonce}` and `{style-src nonce}` placeholders. The back-end properties do not affect site
