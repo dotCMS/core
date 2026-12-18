@@ -6,6 +6,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -51,6 +52,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.stubbing.Answer;
 
 /**
  * Tests {@link LoggingStateReconciler}, which keeps each node's loggers matching the stored logging state: it re-reads
@@ -191,6 +193,11 @@ public class LoggingStateReconcilerTest {
         assertEquals(List.of("p2"), ids(node.activeChanges()));
     }
 
+    /** Puts a blocking answer on one store call. */
+    private interface Stub {
+        void on(Answer<Object> blocking) throws Exception;
+    }
+
     /**
      * Given: a reconciled change whose end time has passed, and a reconcile that is waiting on a snapshot read that
      *        does not return.
@@ -199,40 +206,77 @@ public class LoggingStateReconcilerTest {
      */
     @Test(timeout = 20_000)
     public void expiryTimer_whileAReconcileReadIsBlocked_stillEndsTheChange() throws Exception {
+        expiryTimer_endsTheChangeWhileTheReconcileIsBlocked(true,
+                blocking -> doAnswer(blocking).when(store).readSnapshot());
+    }
+
+    /**
+     * Given: as above, but the reconcile has settled and is waiting on the read of the record of changes.
+     * When:  the one-shot timer fires on its own thread while that read is still pending.
+     * Then:  the timer ends the change and applies the result without waiting for the read.
+     */
+    @Test(timeout = 20_000)
+    public void expiryTimer_whileTheRecordReadIsBlocked_stillEndsTheChange() throws Exception {
+        expiryTimer_endsTheChangeWhileTheReconcileIsBlocked(false,
+                blocking -> doAnswer(blocking).when(store).readRecords(any(Instant.class)));
+    }
+
+    /**
+     * Given: as above, but the reconcile is waiting on the write of this node's applied state.
+     * When:  the one-shot timer fires on its own thread while that write is still pending.
+     * Then:  the timer ends the change and applies the result without waiting for the write.
+     */
+    @Test(timeout = 20_000)
+    public void expiryTimer_whileTheNodeStateWriteIsBlocked_stillEndsTheChange() throws Exception {
+        expiryTimer_endsTheChangeWhileTheReconcileIsBlocked(false, blocking -> doAnswer(blocking).when(store)
+                .upsertNodeState(any(), anyLong(), any(Instant.class), any()));
+    }
+
+    /**
+     * Blocks one store call of a second reconcile and fires the timer. The timer must finish while the call is
+     * blocked. When the reconcile is blocked before it settles, the timer's own effect is also checked, since only
+     * the timer can have ended the change by then; a reconcile blocked after settling has already ended it too, so
+     * there the finish in time is the evidence.
+     */
+    private void expiryTimer_endsTheChangeWhileTheReconcileIsBlocked(final boolean blockedBeforeSettling,
+            final Stub block) throws Exception {
         store.put(profile("p1", 1, START, START.plus(Duration.ofMinutes(10)), "pkg.a"));
         final LoggingStateReconciler node = reconciler("self", engine);
         node.reconcile();
         final ArgumentCaptor<Runnable> timer = ArgumentCaptor.forClass(Runnable.class);
         verify(scheduler, atLeastOnce()).schedule(timer.capture(), anyLong(), any(TimeUnit.class));
+        // a newer version, so the second reconcile reads the record of changes again
+        store.put(profile("p2", 2, START, START.plus(Duration.ofMinutes(50)), "pkg.b"));
         clock.advance(Duration.ofMinutes(10));
 
-        final CountDownLatch readStarted = new CountDownLatch(1);
-        final CountDownLatch releaseRead = new CountDownLatch(1);
-        doAnswer(invocation -> {
-            readStarted.countDown();
-            releaseRead.await();
+        final CountDownLatch callStarted = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        block.on(invocation -> {
+            callStarted.countDown();
+            release.await();
             return invocation.callRealMethod();
-        }).when(store).readSnapshot();
+        });
         final ExecutorService threads = Executors.newFixedThreadPool(2);
         try {
             final Future<?> blocked = threads.submit(node::reconcile);
-            assertTrue(readStarted.await(5, TimeUnit.SECONDS));
+            assertTrue(callStarted.await(5, TimeUnit.SECONDS));
 
             final Future<?> expiry = threads.submit(timer.getValue());
             try {
                 expiry.get(3, TimeUnit.SECONDS);
             } catch (final TimeoutException e) {
-                fail("the expiry timer waited for the blocked reconcile read");
-            } finally {
-                releaseRead.countDown();
+                fail("the expiry timer waited for the blocked reconcile");
             }
+            if (blockedBeforeSettling) {
+                assertEquals(List.of(), ids(node.activeChanges()));
+                verify(engine).reconcile(argThat(Collection::isEmpty));
+            }
+            release.countDown();
             blocked.get(5, TimeUnit.SECONDS);
         } finally {
-            releaseRead.countDown();
+            release.countDown();
             threads.shutdownNow();
         }
-
-        assertEquals(List.of(), ids(node.activeChanges()));
     }
 
     /**
