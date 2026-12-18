@@ -1,141 +1,84 @@
-import { Observable } from 'rxjs';
-
-import { AsyncPipe } from '@angular/common';
-import {
-    AfterViewChecked,
-    ChangeDetectorRef,
-    Component,
-    OnInit,
-    inject,
-    ChangeDetectionStrategy
-} from '@angular/core';
-import {
-    FormsModule,
-    ReactiveFormsModule,
-    UntypedFormBuilder,
-    UntypedFormGroup,
-    Validators
-} from '@angular/forms';
-import { RouterModule, ActivatedRoute } from '@angular/router';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
+import { MessageModule } from 'primeng/message';
 
-import { take, tap } from 'rxjs/operators';
+import { take } from 'rxjs/operators';
 
 import { DotRouterService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
-import { DotLoginInformation } from '@dotcms/dotcms-models';
-import {
-    DotAutofocusDirective,
-    DotFieldRequiredDirective,
-    DotFieldValidationMessageComponent
-} from '@dotcms/ui';
+import { DotAutofocusDirective, DotFieldRequiredDirective } from '@dotcms/ui';
 
+import { PASSWORD_RULES } from '../shared/password-rules';
 import { DotLoginPageStateService } from '../shared/services/dot-login-page-state.service';
 
 @Component({
-    providers: [],
     selector: 'dot-reset-password-component',
     styleUrls: ['./reset-password.component.scss'],
     templateUrl: 'reset-password.component.html',
     changeDetection: ChangeDetectionStrategy.Eager,
     imports: [
-        FormsModule,
         ReactiveFormsModule,
-        RouterModule,
         ButtonModule,
         InputTextModule,
-        DotFieldValidationMessageComponent,
+        MessageModule,
         DotAutofocusDirective,
-        DotFieldRequiredDirective,
-        AsyncPipe
+        DotFieldRequiredDirective
     ]
 })
-export class ResetPasswordComponent implements OnInit, AfterViewChecked {
-    private fb = inject(UntypedFormBuilder);
-    private loginService = inject(LoginService);
-    dotLoginPageStateService = inject(DotLoginPageStateService);
-    private dotRouterService = inject(DotRouterService);
-    private route = inject(ActivatedRoute);
-    private readonly cd = inject(ChangeDetectorRef);
+export class ResetPasswordComponent {
+    readonly #loginService = inject(LoginService);
+    readonly #dotRouterService = inject(DotRouterService);
+    readonly #route = inject(ActivatedRoute);
 
-    resetPasswordForm: UntypedFormGroup;
-    loginInfo$: Observable<DotLoginInformation>;
-    message = '';
-    private passwordDontMatchMessage = '';
+    // The login resolver populates the page state before the reset route opens.
+    protected readonly $loginInfo = toSignal(inject(DotLoginPageStateService).get().pipe(take(1)), {
+        requireSync: true
+    });
+    protected readonly rules = this.$loginInfo().entity.defaultPasswordPolicy ? PASSWORD_RULES : [];
+    readonly #passwordValidators = this.rules.map(
+        ({ key, pattern }) =>
+            (control: AbstractControl<string>) =>
+                pattern.test(control.value) ? null : { [key]: true }
+    );
 
-    ngAfterViewChecked() {
-        this.cd.detectChanges();
-    }
-
-    ngOnInit(): void {
-        this.loginInfo$ = this.dotLoginPageStateService.get().pipe(
-            take(1),
-            tap((loginInfo: DotLoginInformation) => {
-                this.passwordDontMatchMessage =
-                    loginInfo.i18nMessagesMap['reset-password-confirmation-do-not-match'];
-            })
-        );
-
-        this.resetPasswordForm = this.fb.group({
-            password: ['', [Validators.required]],
-            confirmPassword: ['', [Validators.required]]
-        });
-    }
-
-    /**
-     * Clean confirm password field value.
-     *
-     * @memberof ResetPasswordComponent
-     */
-    cleanConfirmPassword(): void {
-        this.cleanMessage();
-        this.resetPasswordForm.get('confirmPassword').setValue('');
-    }
-
-    /**
-     * Clean the error message
-     *
-     * @memberof ResetPasswordComponent
-     */
-    cleanMessage(): void {
-        this.message = '';
-    }
-
-    /**
-     * Validate password change and make the request.
-     *
-     * @memberof ResetPasswordComponent
-     */
-    submit(): void {
-        if (
-            this.resetPasswordForm.valid &&
-            this.resetPasswordForm.get('password').value ===
-                this.resetPasswordForm.get('confirmPassword').value
-        ) {
-            this.cleanMessage();
-            this.loginService
-                .changePassword(
-                    this.resetPasswordForm.get('password').value,
-                    this.route.snapshot.paramMap.get('token')
-                )
-                .pipe(take(1))
-                .subscribe(
-                    () => {
-                        this.dotRouterService.goToLogin({
-                            queryParams: {
-                                changedPassword: true
-                            }
-                        });
-                    },
-                    (response) => {
-                        this.message =
-                            response.error?.errors?.[0]?.message ?? response.error?.message ?? '';
-                    }
-                );
-        } else {
-            this.message = this.passwordDontMatchMessage;
+    readonly resetPasswordForm = inject(FormBuilder).nonNullable.group(
+        {
+            password: ['', [Validators.required, ...this.#passwordValidators]],
+            confirmPassword: ['', Validators.required]
+        },
+        {
+            validators: ({ value }: AbstractControl) =>
+                value.confirmPassword && value.password !== value.confirmPassword
+                    ? { passwordMismatch: true }
+                    : null
         }
+    );
+    message = '';
+
+    submit(): void {
+        if (this.resetPasswordForm.invalid) {
+            return;
+        }
+
+        this.message = '';
+        this.#loginService
+            .changePassword(
+                this.resetPasswordForm.controls.password.value,
+                this.#route.snapshot.paramMap.get('token') ?? ''
+            )
+            .pipe(take(1))
+            .subscribe({
+                next: () =>
+                    this.#dotRouterService.goToLogin({ queryParams: { changedPassword: true } }),
+                error: (response) => {
+                    this.message =
+                        response.error?.errors?.[0]?.message ?? response.error?.message ?? '';
+                }
+            });
     }
 }
