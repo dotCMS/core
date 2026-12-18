@@ -2,6 +2,7 @@ package com.dotmarketing.servlets.ajax;
 
 import static junit.framework.TestCase.assertTrue;
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -71,6 +72,16 @@ import javax.servlet.WriteListener;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
+import com.dotcms.publisher.business.PublishAuditAPI;
+import com.dotcms.publisher.business.PublishAuditHistory;
+import com.dotcms.publisher.business.PublishAuditStatus;
+import com.dotcms.publisher.business.PublisherTestUtil;
+import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
+import com.dotmarketing.util.Logger;
+import io.vavr.CheckedRunnable;
+import io.vavr.control.Try;
+import java.util.ArrayList;
+import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -78,10 +89,37 @@ import org.junit.runner.RunWith;
 @RunWith(DataProviderRunner.class)
 public class AjaxDirectorServletIntegrationTest {
 
+    private static final List<User> CREATED_USERS = new ArrayList<>();
+    private static final List<Folder> CREATED_FOLDERS = new ArrayList<>();
+    private static final List<Role> CREATED_ROLES = new ArrayList<>();
+    private static final List<Layout> CREATED_LAYOUTS = new ArrayList<>();
+
     @BeforeClass
     public static void prepare() throws Exception {
         //Setting web app environment
         IntegrationTestInitService.getInstance().init();
+    }
+
+    /**
+     * Removes the users, folders, roles and layouts the tests created.
+     */
+    @AfterClass
+    public static void removeTestData() {
+        CREATED_FOLDERS.forEach(folder -> removeQuietly("folder", () -> FolderDataGen.remove(
+                APILocator.getFolderAPI().find(folder.getInode(), APILocator.systemUser(), false))));
+        CREATED_USERS.forEach(user -> removeQuietly("user", () -> UserDataGen.remove(user, true)));
+        CREATED_ROLES.forEach(role -> removeQuietly("role", () -> RoleDataGen.remove(role, true)));
+        CREATED_LAYOUTS.forEach(layout -> removeQuietly("layout",
+                () -> APILocator.getLayoutAPI().removeLayout(
+                        APILocator.getLayoutAPI().findLayout(layout.getId()))));
+    }
+
+    /**
+     * Runs one removal of test data, logging rather than failing when it cannot be done.
+     */
+    private static void removeQuietly(final String what, final CheckedRunnable removal) {
+        Try.run(removal).onFailure(e -> Logger.warn(AjaxDirectorServletIntegrationTest.class,
+                "Unable to remove a test " + what + ": " + e.getMessage()));
     }
 
     @DataProvider
@@ -414,7 +452,7 @@ public class AjaxDirectorServletIntegrationTest {
      */
     @Test
     public void test_publish_frontEndUser_returns401AndQueuesNothing() throws Exception {
-        final User user = new UserDataGen().roles(TestUserUtils.getFrontendRole()).nextPersisted();
+        final User user = track(new UserDataGen().roles(TestUserUtils.getFrontendRole()).nextPersisted());
         final Environment environment = new EnvironmentDataGen().nextPersisted();
         final PrintWriter writer = mock(PrintWriter.class);
         final HttpServletResponse response = mock(HttpServletResponse.class);
@@ -437,7 +475,7 @@ public class AjaxDirectorServletIntegrationTest {
      */
     @Test
     public void test_publish_environmentWithoutUsePermission_returns403AndCreatesNoBundle() throws Exception {
-        final User user = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final User user = track(new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted());
         final Folder folder = folderWithPublishPermission(user);
         final Environment environment = new EnvironmentDataGen().nextPersisted();
         final PrintWriter writer = mock(PrintWriter.class);
@@ -462,7 +500,7 @@ public class AjaxDirectorServletIntegrationTest {
      */
     @Test
     public void test_publish_environmentWithUsePermission_queuesAsset() throws Exception {
-        final User user = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final User user = track(new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted());
         final Folder folder = folderWithPublishPermission(user);
         final Environment environment = environmentUsableBy(user);
         final StringWriter body = new StringWriter();
@@ -497,7 +535,7 @@ public class AjaxDirectorServletIntegrationTest {
      */
     @Test
     public void test_retry_withoutPublishingTool_returns401() throws Exception {
-        final User user = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final User user = track(new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted());
         final HttpServletResponse response = mock(HttpServletResponse.class);
         when(response.getWriter()).thenReturn(mock(PrintWriter.class));
 
@@ -514,8 +552,8 @@ public class AjaxDirectorServletIntegrationTest {
      */
     @Test
     public void test_pushBundle_nonOwnerWithoutPublishingTool_returns403() throws Exception {
-        final User owner = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
-        final User otherUser = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final User owner = track(new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted());
+        final User otherUser = track(new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted());
         final Bundle bundle = new Bundle("send-non-owner-" + System.nanoTime(), null, null,
                 owner.getUserId());
         APILocator.getBundleAPI().saveBundle(bundle);
@@ -542,7 +580,7 @@ public class AjaxDirectorServletIntegrationTest {
      */
     @Test
     public void test_pushBundle_ownerWithUsePermission_linksEnvironment() throws Exception {
-        final User owner = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final User owner = track(new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted());
         final Bundle bundle = new Bundle("send-owner-" + System.nanoTime(), null, null,
                 owner.getUserId());
         APILocator.getBundleAPI().saveBundle(bundle);
@@ -572,11 +610,9 @@ public class AjaxDirectorServletIntegrationTest {
      */
     @Test
     public void test_pushBundle_nonOwnerWithPublishingTool_linksEnvironment() throws Exception {
-        final User owner = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
-        final Layout layout = new LayoutDataGen().portletIds("publishing-queue").nextPersisted();
-        final Role role = new RoleDataGen().layout(layout).nextPersisted();
-        final User publisher = new UserDataGen().roles(TestUserUtils.getBackendRole(), role)
-                .nextPersisted();
+        final User owner = track(new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted());
+        final Role role = roleWithTool("publishing-queue");
+        final User publisher = track(new UserDataGen().roles(TestUserUtils.getBackendRole(), role).nextPersisted());
         final Bundle bundle = new Bundle("send-tool-" + System.nanoTime(), null, null,
                 owner.getUserId());
         APILocator.getBundleAPI().saveBundle(bundle);
@@ -605,7 +641,7 @@ public class AjaxDirectorServletIntegrationTest {
      */
     @Test
     public void test_pushBundle_missingBundle_returns403() throws Exception {
-        final User user = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final User user = track(new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted());
         final Environment environment = environmentUsableBy(user);
         final HttpServletResponse response = mock(HttpServletResponse.class);
         when(response.getWriter()).thenReturn(mock(PrintWriter.class));
@@ -617,6 +653,71 @@ public class AjaxDirectorServletIntegrationTest {
         } finally {
             APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
         }
+    }
+
+    /**
+     * Given: a published bundle holding a folder, and a back-end user with the publishing tool but
+     * no permission on the folder
+     * When: the user sends the retry command for the bundle
+     * Then: nothing is added to the queue, and the bundle's force flag and its number of tries are
+     * left as they were
+     */
+    @Test
+    public void test_retry_assetTheUserMayNotAdd_queuesNothingAndChangesNothing() throws Exception {
+        final User admin = TestUserUtils.getAdminUser();
+        final User publisher = track(new UserDataGen()
+                .roles(TestUserUtils.getBackendRole(), roleWithTool("publishing-queue"))
+                .nextPersisted());
+        final Environment environment = PublisherTestUtil.createEnvironment(admin);
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        Bundle bundle = null;
+        try {
+            bundle = PublisherTestUtil.publishedFolderBundle(
+                    "retry-refused-asset-" + System.nanoTime(), admin, environment);
+            final String bundleId = bundle.getId();
+            final PublishAuditHistory history = new PublishAuditHistory();
+            history.setNumTries(2);
+            PublishAuditAPI.getInstance().updatePublishAuditStatus(bundleId,
+                    PublishAuditStatus.Status.SUCCESS, history);
+            final HttpServletResponse response = mock(HttpServletResponse.class);
+            when(response.getWriter()).thenReturn(new PrintWriter(new StringWriter(), true));
+
+            runAction(publisher, "retry", "{\"bundlesIds\": \"" + bundleId + "\"}", response);
+
+            verify(response, never()).sendError(anyInt());
+            assertTrue("Nothing should be added to the queue", PublisherAPI.getInstance()
+                    .getQueueElementsByBundleId(bundleId).isEmpty());
+            assertFalse("The bundle's force flag should be left as it was",
+                    APILocator.getBundleAPI().getBundleById(bundleId).isForcePush());
+            assertEquals("The bundle's number of tries should be left as it was", 2,
+                    PublishAuditHistory.getObjectFromString(PublishAuditAPI.getInstance()
+                            .getPublishAuditStatus(bundleId).getStatusPojo().getSerialized())
+                            .getNumTries());
+        } finally {
+            if (bundle != null) {
+                PublishAuditAPI.getInstance().deletePublishAuditStatus(bundle.getId());
+            }
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Remembers a user a test created, so it is removed after the tests.
+     */
+    private static User track(final User user) {
+        CREATED_USERS.add(user);
+        return user;
+    }
+
+    /**
+     * A new role whose layout holds the given tool; both are removed after the tests.
+     */
+    private static Role roleWithTool(final String portletId) {
+        final Layout layout = new LayoutDataGen().portletIds(portletId).nextPersisted();
+        CREATED_LAYOUTS.add(layout);
+        final Role role = new RoleDataGen().layout(layout).nextPersisted();
+        CREATED_ROLES.add(role);
+        return role;
     }
 
     /**
@@ -657,6 +758,7 @@ public class AjaxDirectorServletIntegrationTest {
      */
     private static Folder folderWithPublishPermission(final User user) throws Exception {
         final Folder folder = new FolderDataGen().nextPersisted();
+        CREATED_FOLDERS.add(folder);
         grant(folder, user, PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT
                 | PermissionAPI.PERMISSION_PUBLISH);
         return folder;

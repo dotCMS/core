@@ -37,6 +37,7 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.business.LayoutAPI;
 import com.dotmarketing.business.PermissionAPI;
+import com.dotmarketing.db.LocalTransaction;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.exception.DotSecurityException;
@@ -472,17 +473,8 @@ public class RemotePublishAjaxAction extends AjaxAction {
 					appendMessage(responseMessage, "publisher_retry.error.not.found", bundleId, true);
 					continue;
 				}
-                if (status.getStatus().equals(Status.SUCCESS) || status.getStatus()
-                        .equals(Status.SUCCESS_WITH_WARNINGS)) {
-					bundle.setForcePush(Boolean.TRUE);
-				} else {
-					bundle.setForcePush(isForcePush);
-				}
-                APILocator.getBundleAPI().updateBundle( bundle );
-
-                //Clean the number of tries, we want to try it again
-                auditHistory.setNumTries( 0 );
-                publishAuditAPI.updatePublishAuditStatus( bundle.getId(), status.getStatus(), auditHistory, true );
+                final boolean forcePushOnRetry = status.getStatus().equals(Status.SUCCESS)
+                        || status.getStatus().equals(Status.SUCCESS_WITH_WARNINGS) || isForcePush;
 
                 //Get the identifiers on this bundle
                 HashSet<String> identifiers = new HashSet<>();
@@ -494,17 +486,13 @@ public class RemotePublishAjaxAction extends AjaxAction {
                         identifiers.add( asset.id() );
                     }
                 }
-                
-                //Now depending of the operation lets add it to the queue job: every asset of the
-                //bundle or none, so the bundle is never re-sent in part
-                final Map<String, Object> queueResult;
-                if ( config.getOperation().equals( PushPublisherConfig.Operation.PUBLISH ) ) {
-					queueResult = publisherAPI.addContentsToPublish(new ArrayList<>(identifiers), bundleId,
-							new Date(), getUser(), deliveryStrategy, true);
-				} else {
-					queueResult = publisherAPI.addContentsToUnpublish(new ArrayList<>(identifiers), bundleId,
-							new Date(), getUser(), deliveryStrategy, true);
-				}
+
+                //Every asset of the bundle or none, so the bundle is never re-sent in part. The
+                //bundle and its audit record are updated only once every asset was added, in the
+                //same transaction, so a refused retry changes nothing
+                final Map<String, Object> queueResult = queueAndResetBundle( bundle, forcePushOnRetry,
+                        new ArrayList<>( identifiers ), config.getOperation(), deliveryStrategy,
+                        auditHistory, status );
                 final Object queueErrors = queueResult != null ? queueResult.get( "errors" ) : null;
                 if ( queueErrors instanceof Integer && (Integer) queueErrors > 0 ) {
                     Logger.debug( this.getClass(), () -> "Bundle " + bundleId + " was not retried: "
@@ -747,6 +735,47 @@ public class RemotePublishAjaxAction extends AjaxAction {
         } else {
             responseMessage.append( message );
         }
+    }
+
+    /**
+     * Adds every asset of the bundle again, or none of them, and only when all of them were added
+     * sets the bundle's force flag and resets its number of tries, all in one transaction, so a
+     * refused retry leaves the bundle and its audit record as they were.
+     *
+     * @param bundle           the bundle being retried
+     * @param forcePush        the force flag the bundle is sent with
+     * @param identifiers      the assets the user included in the bundle
+     * @param operation        publish or unpublish
+     * @param deliveryStrategy which endpoints the bundle is sent to
+     * @param auditHistory     the bundle's audit history
+     * @param status           the bundle's audit status
+     * @return the summary of adding the assets; its {@code errors} count is above zero when none
+     *         was added
+     * @throws Exception when the assets could not be added or the bundle could not be updated
+     */
+    private Map<String, Object> queueAndResetBundle(final Bundle bundle, final boolean forcePush,
+            final List<String> identifiers, final PublisherConfig.Operation operation,
+            final DeliveryStrategy deliveryStrategy, final PublishAuditHistory auditHistory,
+            final PublishAuditStatus status) throws Exception {
+        final User user = getUser();
+        return LocalTransaction.wrapReturn(() -> {
+            final PublisherAPI publisherAPI = PublisherAPI.getInstance();
+            final Map<String, Object> queueResult =
+                    operation.equals(PublisherConfig.Operation.PUBLISH)
+                            ? publisherAPI.addContentsToPublish(identifiers, bundle.getId(),
+                                    new Date(), user, deliveryStrategy, true)
+                            : publisherAPI.addContentsToUnpublish(identifiers, bundle.getId(),
+                                    new Date(), user, deliveryStrategy, true);
+            final Object errors = queueResult != null ? queueResult.get("errors") : null;
+            if (!(errors instanceof Integer && (Integer) errors > 0)) {
+                bundle.setForcePush(forcePush);
+                APILocator.getBundleAPI().updateBundle(bundle);
+                auditHistory.setNumTries(0);
+                PublishAuditAPI.getInstance().updatePublishAuditStatus(bundle.getId(),
+                        status.getStatus(), auditHistory, true);
+            }
+            return queueResult;
+        });
     }
 
     /**
