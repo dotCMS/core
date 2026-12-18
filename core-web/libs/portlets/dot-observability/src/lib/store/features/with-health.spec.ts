@@ -16,7 +16,8 @@ import {
     createAudit,
     createDegradedHealth,
     createHealth,
-    createHealthCheck
+    createHealthCheck,
+    createMetrics
 } from '../../testing/observability.mocks';
 import { ObservabilityStore } from '../observability.store';
 
@@ -43,7 +44,8 @@ describe('withHealth', () => {
                 mockProvider(DotObservabilityService, {
                     getHealth,
                     rerunHealth,
-                    getAudit: vi.fn().mockReturnValue(of(createAudit()))
+                    getAudit: vi.fn().mockReturnValue(of(createAudit())),
+                    getMetrics: vi.fn().mockReturnValue(of(createMetrics()))
                 })
             ]
         });

@@ -116,8 +116,16 @@ describe('dot-configuration mappers', () => {
             }
         );
 
+        it.each(['', '   '])(
+            'asks for a sender when it is "%s", as it does for the portal URL',
+            (emailAddress) => {
+                const draft = { ...valid, branding: { ...valid.branding, emailAddress } };
+
+                expect(validate(draft).emailAddress).toBe('configuration.validation.required');
+            }
+        );
+
         it.each([
-            '',
             'website',
             'Name <website>',
             '<a@b> trailing',
