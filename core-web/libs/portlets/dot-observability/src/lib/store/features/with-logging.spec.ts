@@ -14,6 +14,7 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { DotObservabilityService } from '../../services/dot-observability.service';
 import {
+    createAudit,
     createConfirmation,
     createHealth,
     createLoggingChange,
@@ -62,6 +63,7 @@ describe('withLogging', () => {
                 mockProvider(DotObservabilityService, {
                     getHealth: vi.fn().mockReturnValue(of(createHealth())),
                     rerunHealth: vi.fn(),
+                    getAudit: vi.fn().mockReturnValue(of(createAudit())),
                     getActiveChanges: vi
                         .fn()
                         .mockReturnValue(of({ changes: [], generatedAt: NOW.toISOString() })),
@@ -112,7 +114,7 @@ describe('withLogging', () => {
             expect(store.loggingActiveStatus()).toBe(ComponentStatus.LOADED);
         });
 
-        it('should load again with every refresh, on every section', () => {
+        it('should load again with every refresh and every section switch, on every section', () => {
             setUp();
 
             store.refresh();
@@ -121,7 +123,8 @@ describe('withLogging', () => {
             store.setActiveSection('logging');
             store.refresh();
 
-            expect(service.getActiveChanges).toHaveBeenCalledTimes(4);
+            // The first read, then a read for each of the three refreshes and the two switches.
+            expect(service.getActiveChanges).toHaveBeenCalledTimes(6);
         });
 
         it('should not read health on the Logging section', () => {
@@ -132,7 +135,8 @@ describe('withLogging', () => {
             store.refresh();
 
             expect(service.getHealth).not.toHaveBeenCalled();
-            expect(service.getActiveChanges).toHaveBeenCalledTimes(2);
+            // The first read, the switch to Logging and the refresh.
+            expect(service.getActiveChanges).toHaveBeenCalledTimes(3);
         });
 
         it('should take the clock offset from the server time of the answer', () => {
