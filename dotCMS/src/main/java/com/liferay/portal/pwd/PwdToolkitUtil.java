@@ -22,6 +22,7 @@
 
 package com.liferay.portal.pwd;
 
+import com.dotcms.util.PasswordRejectionReason;
 import com.liferay.portal.util.PropsUtil;
 
 import com.liferay.util.InstancePool;
@@ -37,6 +38,13 @@ public class PwdToolkitUtil {
 
 	public static String generate() {
 		return _getInstance()._generate();
+	}
+
+	/** Whether clients can check the bundled password rules without knowing a site's custom policy. */
+	public static boolean usesDefaultPolicy() {
+		return RegExpToolkit.class.getName().equals(PropsUtil.get(PropsUtil.PASSWORDS_TOOLKIT))
+			&& PasswordRejectionReason.DEFAULT_PATTERN.equals(
+				PropsUtil.get(PropsUtil.PASSWORDS_REGEXPTOOLKIT_PATTERN));
 	}
 
 	public static boolean validate(String password) {

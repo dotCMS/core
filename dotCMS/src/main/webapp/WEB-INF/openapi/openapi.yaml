@@ -34249,6 +34249,8 @@ components:
           type: string
         currentLanguage:
           $ref: "#/components/schemas/LanguageView"
+        defaultPasswordPolicy:
+          type: boolean
         languages:
           type: array
           items:
