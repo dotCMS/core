@@ -256,23 +256,29 @@ describe('dotStorage: identity', () => {
         });
     });
 
+    // Another user signs in on a new page load (signing out reloads), which starts from no user.
     describe('switching users', () => {
+        function signIn(userId: string): void {
+            setDotStorageContext({ userId: null, loginAs: false });
+            setDotStorageContext({ userId, loginAs: false });
+        }
+
         it("shows the next user the default and keeps the previous user's value", () => {
-            setDotStorageContext({ userId: USER_A, loginAs: false });
+            signIn(USER_A);
             dotStorage.set(view, 'list');
 
-            setDotStorageContext({ userId: USER_B, loginAs: false });
+            signIn(USER_B);
 
             expect(dotStorage.get(view)).toBe('grid');
             expect(localStorage.getItem(KEY_A)).not.toBeNull();
         });
 
         it("returns the previous user's value when they come back", () => {
-            setDotStorageContext({ userId: USER_A, loginAs: false });
+            signIn(USER_A);
             dotStorage.set(view, 'list');
-            setDotStorageContext({ userId: USER_B, loginAs: false });
+            signIn(USER_B);
 
-            setDotStorageContext({ userId: USER_A, loginAs: false });
+            signIn(USER_A);
 
             expect(dotStorage.get(view)).toBe('list');
         });
@@ -395,6 +401,126 @@ describe('dotStorage: Login As', () => {
 
         expect(dotStorage.get(view)).toBe('list');
         expect(localStorage.getItem(ADMIN_KEY)).toBe(ADMIN_SAVED);
+    });
+});
+
+/**
+ * A page that changes who storage is for without reloading (Sign In As, Sign Out As) may still
+ * have screens open that save what they show as the new person's. From that change until the
+ * page reloads, per-user writes and removes stay in memory. A reload starts from no user, so a
+ * real Log In stores normally (spec FR-015).
+ */
+describe('dotStorage: Log In, Login As and switches within the page', () => {
+    const ADMIN = 'admin';
+    const CHRIS = 'chris';
+    const ADMIN_KEY = `dotcms:u=${ADMIN}:spec.core.view`;
+    const CHRIS_KEY = `dotcms:u=${CHRIS}:spec.core.view`;
+    const ADMIN_SAVED = JSON.stringify({ v: 1, at: 1, d: 'list' });
+    const CHRIS_SAVED = JSON.stringify({ v: 1, at: 2, d: 'list' });
+
+    /** What a page load does: it starts from no user, then the app sets who is signed in. */
+    function loadPage(next: { userId: string; loginAs: boolean }): void {
+        setDotStorageContext({ userId: null, loginAs: false });
+        setDotStorageContext(next);
+    }
+
+    beforeEach(() => {
+        localStorage.clear();
+        localStorage.setItem(ADMIN_KEY, ADMIN_SAVED);
+        localStorage.setItem(CHRIS_KEY, CHRIS_SAVED);
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        localStorage.clear();
+        setDotStorageContext({ userId: null, loginAs: false });
+    });
+
+    it('should keep a write during Login As out of every key', () => {
+        loadPage({ userId: ADMIN, loginAs: true });
+
+        dotStorage.set(view, 'grid');
+
+        expect(localStorage.getItem(ADMIN_KEY)).toBe(ADMIN_SAVED);
+        expect(localStorage.getItem(CHRIS_KEY)).toBe(CHRIS_SAVED);
+        expect(Object.keys(localStorage).sort()).toEqual([ADMIN_KEY, CHRIS_KEY]);
+    });
+
+    it('should give the impersonated user their own value at their next Log In', () => {
+        loadPage({ userId: ADMIN, loginAs: true });
+        dotStorage.set(view, 'grid');
+
+        loadPage({ userId: CHRIS, loginAs: false });
+
+        expect(dotStorage.get(view)).toBe('list');
+    });
+
+    it('should store normally after a fresh Log In, even when the page before switched users', () => {
+        loadPage({ userId: ADMIN, loginAs: false });
+        setDotStorageContext({ userId: CHRIS, loginAs: false });
+
+        loadPage({ userId: CHRIS, loginAs: false });
+        dotStorage.set(view, 'grid');
+
+        expect(JSON.parse(localStorage.getItem(CHRIS_KEY) ?? 'null')).toMatchObject({ d: 'grid' });
+    });
+
+    it('should report whether a context change starts from a known user', () => {
+        expect(setDotStorageContext({ userId: ADMIN, loginAs: false })).toBe(false);
+        expect(setDotStorageContext({ userId: ADMIN, loginAs: false })).toBe(false);
+        expect(setDotStorageContext({ userId: ADMIN, loginAs: true })).toBe(true);
+        expect(setDotStorageContext({ userId: null, loginAs: false })).toBe(true);
+    });
+
+    describe.each([
+        {
+            when: 'Sign Out As',
+            from: { userId: ADMIN, loginAs: true },
+            to: { userId: ADMIN, loginAs: false }
+        },
+        {
+            when: 'Sign In As',
+            from: { userId: ADMIN, loginAs: false },
+            to: { userId: ADMIN, loginAs: true }
+        },
+        {
+            when: 'another user',
+            from: { userId: ADMIN, loginAs: false },
+            to: { userId: CHRIS, loginAs: false }
+        }
+    ])('after a switch within the page ($when)', ({ from, to }) => {
+        beforeEach(() => {
+            loadPage(from);
+            setDotStorageContext(to);
+        });
+
+        it('should write a per-user entry to no key, and read it back from memory', () => {
+            const setItem = vi.spyOn(Storage.prototype, 'setItem');
+
+            dotStorage.set(view, 'grid');
+
+            expect(setItem).not.toHaveBeenCalled();
+            expect(localStorage.getItem(ADMIN_KEY)).toBe(ADMIN_SAVED);
+            expect(localStorage.getItem(CHRIS_KEY)).toBe(CHRIS_SAVED);
+            expect(dotStorage.get(view)).toBe('grid');
+        });
+
+        it('should remove a per-user entry from no key, and read the default from memory', () => {
+            const removeItem = vi.spyOn(Storage.prototype, 'removeItem');
+
+            dotStorage.remove(view);
+
+            expect(removeItem).not.toHaveBeenCalled();
+            expect(localStorage.getItem(ADMIN_KEY)).toBe(ADMIN_SAVED);
+            expect(localStorage.getItem(CHRIS_KEY)).toBe(CHRIS_SAVED);
+            expect(dotStorage.get(view)).toBe('grid');
+        });
+
+        it('should still write an app-scope entry', () => {
+            dotStorage.set(flag, true);
+
+            expect(JSON.parse(localStorage.getItem(FLAG_KEY) ?? 'null')).toMatchObject({ d: true });
+        });
     });
 });
 

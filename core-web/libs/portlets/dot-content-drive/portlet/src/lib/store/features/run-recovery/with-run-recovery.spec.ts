@@ -139,6 +139,8 @@ describe('run recovery', () => {
 
     beforeEach(() => {
         localStorage.clear();
+        // A page load: it starts from no user (a switch within the page keeps writes in memory).
+        setDotStorageContext({ userId: null, loginAs: false });
         setDotStorageContext({ userId: 'u1', loginAs: false });
         answers = {};
         readJobStatus.mockClear();

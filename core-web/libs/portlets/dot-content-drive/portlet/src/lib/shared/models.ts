@@ -21,7 +21,7 @@ import { DotUVEPaletteListTypes } from '@dotcms/portlets/dot-ema/ui';
 import { DotUploadBaseType, DotUploadSelection, DotUploadSelectorPayload } from '@dotcms/ui';
 import type { DotPanelUrlIntent } from '@dotcms/utils';
 
-import { DIALOG_TYPE } from './constants';
+import { CONTENT_DRIVE_BROWSING_PARAM, DIALOG_TYPE } from './constants';
 
 /**
  * The parameters for the buildTreeFolderNodes function.
@@ -139,6 +139,32 @@ export interface DotContentDriveInit {
     path: string | undefined;
     filters: DotContentDriveFilters;
     isTreeExpanded: boolean;
+    /**
+     * The sort to show (#38092, FR-009): the address's. Absent keeps the sort already shown, so a
+     * run before the site loads never undoes a sort the user picked.
+     */
+    sort?: DotContentDriveSort;
+}
+
+/** What the Drive shows, as far as its browsing params go (#38092, FR-007). */
+export interface DotContentDriveBrowsingState {
+    path?: string;
+    filters: DotContentDriveFilters;
+    sort: DotContentDriveSort;
+    isTreeExpanded: boolean;
+}
+
+/** One of the address params that say what the Drive shows (#38092, FR-007). */
+export type DotContentDriveBrowsingParam =
+    (typeof CONTENT_DRIVE_BROWSING_PARAM)[keyof typeof CONTENT_DRIVE_BROWSING_PARAM];
+
+/** A screen's saved state: its browsing params as text, exactly as the address carries them. */
+export type DotContentDriveSavedParams = Partial<Record<DotContentDriveBrowsingParam, string>>;
+
+/** The content type the editor handed over, offered above the list (#38092, FR-027). */
+export interface DotContentDriveContentTypeOffer {
+    variable: string;
+    name: string;
 }
 
 /**
@@ -496,6 +522,8 @@ export interface DotContentDriveState extends DotContentDriveInit {
      * the same folder twice. `null` until it first happens.
      */
     missingFolder: { path: string; count: number } | null;
+    /** The content type the editor handed over, until it is accepted or dismissed (FR-027). */
+    contentTypeOffer: string | null;
     /**
      * What the server answered for each content type Content Drive asked about, by variable
      * (#38089, FR-008c). Asked once per type: the toolbar's New button, the Export button and the

@@ -100,6 +100,7 @@ import {
     IMPORT_DIALOG_CLASS,
     DEFAULT_PAGE,
     DEFAULT_PAGINATION,
+    DEFAULT_SORT,
     DIALOG_TYPE,
     ERROR_MESSAGE_LIFE,
     SYSTEM_HOST,
@@ -119,7 +120,9 @@ import {
     DotContentDriveActionExecution,
     DotContentDriveActionExecutionResult,
     DotContentDriveDialogDrillDown,
+    DotContentDriveContentTypeOffer,
     DotContentDriveFilters,
+    DotContentDriveSort,
     DotContentDriveSortOrder,
     DotContentDriveStatus
 } from '../shared/models';
@@ -179,6 +182,9 @@ const dialogRefMap = new Map<unknown, unknown>();
 const siteSwitchCountSignal: WritableSignal<number> = signal(0);
 // Backs the mock's `missingFolder`: the folder the server said does not exist (#38089, FR-008b).
 const missingFolderSignal: WritableSignal<{ path: string; count: number } | null> = signal(null);
+// The content type the editor handed over, offered above the list (#38092).
+const contentTypeOfferSignal: WritableSignal<DotContentDriveContentTypeOffer | null> = signal(null);
+const sortSignal: WritableSignal<DotContentDriveSort> = signal(DEFAULT_SORT);
 
 // Backs the mock's `sourceEditor`: the file the Edit Code panel shows.
 const sourceEditorSignal: WritableSignal<DotSourceEditorRequest | null> = signal(null);
@@ -475,6 +481,8 @@ describe('DotContentDriveShellComponent', () => {
         dialogRefMap.clear();
         siteSwitchCountSignal.set(0);
         missingFolderSignal.set(null);
+        contentTypeOfferSignal.set(null);
+        sortSignal.set(DEFAULT_SORT);
 
         const currentSiteMock = vi.fn().mockReturnValue(MOCK_SITES[0]);
         const systemHostSelectedMock = vi.fn().mockReturnValue(false);
@@ -517,9 +525,7 @@ describe('DotContentDriveShellComponent', () => {
                     filters: filtersSignal,
                     clearFilters: vi.fn(),
                     status: statusSignal,
-                    sort: vi
-                        .fn()
-                        .mockReturnValue({ field: 'modDate', order: DotContentDriveSortOrder.ASC }),
+                    sort: sortSignal,
                     pages: vi.fn().mockReturnValue([DEFAULT_PAGE]),
                     setItems: vi.fn(),
                     setStatus: vi.fn(),
@@ -601,6 +607,9 @@ describe('DotContentDriveShellComponent', () => {
                     setViewType: vi.fn(),
                     siteSwitchCount: siteSwitchCountSignal,
                     missingFolder: missingFolderSignal,
+                    $contentTypeOffer: contentTypeOfferSignal,
+                    acceptContentTypeOffer: vi.fn(),
+                    dismissContentTypeOffer: vi.fn(),
                     contentTypeChecks: signal({}),
                     workflowSchemes: signal([]),
                     workflowSchemesStatus: signal('loaded')
@@ -1344,6 +1353,82 @@ describe('DotContentDriveShellComponent', () => {
                     detail: 'content-drive.folder-not-found'
                 })
             );
+        });
+    });
+
+    describe('sort in the address (#38092, FR-009)', () => {
+        const TITLE_SORT = { field: 'title', order: DotContentDriveSortOrder.ASC };
+
+        it('should write a sort other than the default as field and order', () => {
+            sortSignal.set(TITLE_SORT);
+            spectator.detectChanges();
+
+            expect(lastWrittenParams(location)['sort']).toBe('title:asc');
+        });
+
+        it('should leave the default sort out of the address', () => {
+            sortSignal.set(TITLE_SORT);
+            spectator.detectChanges();
+
+            sortSignal.set(DEFAULT_SORT);
+            spectator.detectChanges();
+
+            expect(lastWrittenParams(location)['sort']).toBeUndefined();
+        });
+
+        it('should replace the history entry when the sort changes', () => {
+            spectator.detectChanges();
+            (location.go as Mock).mockClear();
+
+            sortSignal.set(TITLE_SORT);
+            spectator.detectChanges();
+
+            expect(location.go).not.toHaveBeenCalled();
+            expect(lastWrittenParams(location)['sort']).toBe('title:asc');
+        });
+    });
+
+    describe('content type offer (#38092, FR-028)', () => {
+        const offer = () => {
+            contentTypeOfferSignal.set({ variable: 'blog', name: 'Blog' });
+            spectator.detectChanges();
+        };
+
+        it('should show no row when nothing is offered', () => {
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('content-type-offer'))).toBeNull();
+        });
+
+        it('should name the content type the editor handed over', () => {
+            (spectator.inject(DotMessageService).get as Mock).mockImplementation(
+                (key: string, ...args: string[]) =>
+                    key === 'content-drive.content-type-offer.message'
+                        ? `You just opened the ${args[0]} content type.`
+                        : key
+            );
+
+            offer();
+
+            expect(spectator.query(byTestId('content-type-offer-message'))).toHaveText(
+                'You just opened the Blog content type.'
+            );
+        });
+
+        it('should filter to the content type when its link is clicked', () => {
+            offer();
+
+            spectator.click(byTestId('content-type-offer-show'));
+
+            expect(store.acceptContentTypeOffer).toHaveBeenCalled();
+        });
+
+        it('should dismiss the offer when its close icon is clicked', () => {
+            offer();
+
+            spectator.click(byTestId('content-type-offer-close'));
+
+            expect(store.dismissContentTypeOffer).toHaveBeenCalled();
         });
     });
 
