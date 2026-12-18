@@ -315,8 +315,12 @@ link: the Drive filters to that type. Open the Drive again: no row.
   layer (no direct storage access).
 - **FR-014**: The saved state MUST be kept per screen, keyed by portlet id the same way the
   remembered view is.
-- **FR-015**: During Login As, the Drive MUST rely on the browser storage layer's existing rule and
-  add no handling of its own.
+- **FR-015**: During Login As, the Drive MUST rely on the browser storage layer and add no
+  handling of its own. The storage layer MUST also cover the switch itself: once the signed-in
+  user or the Login As state changes within a page load (Sign In As, Sign Out As), every per-user
+  write MUST stay in memory until the page reloads, so a screen still open from before the switch
+  can't write its view over the other user's stored values. This protects every per-user entry,
+  not only the Drive's (Owner Decisions 7).
 - **FR-016**: Logging out MUST NOT remove the saved state.
 - **FR-017**: When the browser refuses to store, the Drive MUST NOT fail; it relies on the storage
   layer, which keeps the value in memory for the page load.
@@ -408,7 +412,7 @@ link: the Drive filters to that type. Open the Drive again: no row.
 
 - Pagination and rows per page, selection, open panels and dialogs, the automatic tree collapse and
   the site (FR-008).
-- Any change to the browser storage layer itself.
+- Any change to the browser storage layer beyond the user switch guard (FR-015).
 - Any backend change: the Drive already gets everything it needs from existing endpoints.
 - Saving state on the server or across browsers or devices.
 - Building custom tools in the Drive (#37931).
@@ -436,6 +440,10 @@ link: the Drive filters to that type. Open the Drive again: no row.
    keeps only that content type as a filter, instead of acting like the type picked alone in the
    filter. Other filters could leave the list empty, and content created next would not show
    (FR-029).
+7. **The storage layer guards the user switch** (2026-12-18): a Drive left open during Sign Out
+   As saved the impersonated view over the administrator's. The fix goes in the browser storage
+   layer for every per-user entry (FR-015), which departs from the intake decision to leave the
+   storage layer unchanged.
 
 ## Assumptions
 
