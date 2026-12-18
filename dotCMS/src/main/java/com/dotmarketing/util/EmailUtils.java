@@ -10,12 +10,17 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.portlets.structure.model.Field;
 import com.dotmarketing.portlets.structure.model.Structure;
 import com.google.common.annotations.VisibleForTesting;
+import com.liferay.portal.language.LanguageException;
+import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.Company;
 import com.liferay.portal.model.User;
 import com.liferay.util.StringPool;
+import com.liferay.util.Xss;
 import com.sun.mail.pop3.POP3SSLStore;
 import io.vavr.Tuple2;
 import org.apache.velocity.context.Context;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
 
 import java.io.File;
 import java.io.IOException;
@@ -27,6 +32,7 @@ import java.util.Date;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import javax.activation.DataHandler;
@@ -444,6 +450,41 @@ public class EmailUtils {
 			subject = subject.replace("  ", " ");
 		}
 		return subject;
+	}
+
+	public static String formatResetPassword(final Locale locale, final String url) throws LanguageException {
+		// Keep the existing localized instructions and style only the reset link.
+		final Element body = Jsoup.parse(LanguageUtil.format(
+				locale, "reset-password-email-body", Xss.escapeHTMLAttrib(url), false)).body();
+		for (final Element link : body.select("a[href]")) {
+			if (url.equals(link.attr("href"))) {
+				link.text(LanguageUtil.get(locale, "reset-password"));
+				link.attr("style", "display:inline-block;padding:12px 24px;background-color:#2a2941;"
+						+ "color:#ffffff;border-radius:4px;font-weight:bold;text-decoration:none");
+			}
+		}
+
+		return """
+				<!doctype html>
+				<html lang="%s">
+				<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+				<body style="margin:0;background-color:#f5f8fa">
+				<table role="presentation" width="100%%" cellspacing="0" cellpadding="0" bgcolor="#f5f8fa">
+				  <tr><td align="center" style="padding:24px 12px">
+				    <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" bgcolor="#ffffff"
+				           style="max-width:560px;font-family:Helvetica,Arial,sans-serif;color:#2a2941">
+				      <tr><td bgcolor="#2a2941" style="padding:16px 24px;color:#ffffff;font-size:20px;font-weight:bold">dotCMS</td></tr>
+				      <tr><td style="padding:24px;font-size:16px;line-height:1.5">
+				        <h1 style="margin:0 0 16px;font-size:24px;line-height:1.25">%s</h1>
+				        %s
+				      </td></tr>
+				    </table>
+				  </td></tr>
+				</table>
+				</body>
+				</html>
+				""".formatted(Xss.escapeHTMLAttrib(locale.toLanguageTag()),
+				Xss.escapeHTMLAttrib(LanguageUtil.get(locale, "reset-password-email-subject")), body.html());
 	}
 
 	public static void sendMail(final User user, final Company company, final String subject, final String body) {

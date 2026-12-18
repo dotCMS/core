@@ -10,6 +10,7 @@ import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.UserAPI;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.portlets.user.ajax.UserAjax;
+import com.dotmarketing.util.EmailUtils;
 import com.dotmarketing.util.InodeUtils;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
@@ -423,7 +424,7 @@ public class UserServiceFactory implements Serializable {
 				url = UrlStrategyUtil.getURL(company,
 						Map.of(UrlStrategy.USER, user, UrlStrategy.TOKEN, token, UrlStrategy.LOCALE, locale),
 						resetPasswordUrlStrategy);
-				body    = LanguageUtil.format(locale, "reset-password-email-body", url, false);
+				body    = EmailUtils.formatResetPassword(locale, url);
 				subject = LanguageUtil.get(locale, "reset-password-email-subject");
 				this.messageService.sendMail(user, company, subject, body);
 			} catch(UserException e){

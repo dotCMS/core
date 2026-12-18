@@ -397,7 +397,7 @@ public class UserManagerImpl extends PrincipalBean implements UserManager {
         String url = UrlStrategyUtil.getURL(company, Map.of(UrlStrategy.USER, user, UrlStrategy.TOKEN, token, UrlStrategy.LOCALE, locale),
                 (fromAngular) ? UserService.ANGULAR_RESET_PASSWORD_URL_STRATEGY : UserService.DEFAULT_RESET_PASSWORD_URL_STRATEGY);
 
-        String body = LanguageUtil.format(locale, "reset-password-email-body", url, false);
+        String body = EmailUtils.formatResetPassword(locale, url);
         String subject = LanguageUtil.get(locale, "reset-password-email-subject");
 
         try {
