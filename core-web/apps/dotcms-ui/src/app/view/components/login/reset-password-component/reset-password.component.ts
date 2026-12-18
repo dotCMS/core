@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { timer } from 'rxjs';
+
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 
@@ -7,7 +9,7 @@ import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { MessageModule } from 'primeng/message';
 
-import { take } from 'rxjs/operators';
+import { finalize, take, takeUntil } from 'rxjs/operators';
 
 import { DotRouterService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
@@ -15,6 +17,8 @@ import { DotAutofocusDirective, DotFieldRequiredDirective } from '@dotcms/ui';
 
 import { PASSWORD_RULES } from '../shared/password-rules';
 import { DotLoginPageStateService } from '../shared/services/dot-login-page-state.service';
+
+const SUBMIT_TIMEOUT_MS = 15_000;
 
 @Component({
     selector: 'dot-reset-password-component',
@@ -34,6 +38,8 @@ export class ResetPasswordComponent {
     readonly #loginService = inject(LoginService);
     readonly #dotRouterService = inject(DotRouterService);
     readonly #route = inject(ActivatedRoute);
+    readonly #destroyRef = inject(DestroyRef);
+    protected readonly submitting = signal(false);
 
     // The login resolver populates the page state before the reset route opens.
     protected readonly $loginInfo = toSignal(inject(DotLoginPageStateService).get().pipe(take(1)), {
@@ -61,17 +67,23 @@ export class ResetPasswordComponent {
     message = '';
 
     submit(): void {
-        if (this.resetPasswordForm.invalid) {
+        if (this.resetPasswordForm.invalid || this.submitting()) {
             return;
         }
 
+        this.submitting.set(true);
         this.message = '';
         this.#loginService
             .changePassword(
                 this.resetPasswordForm.controls.password.value,
                 this.#route.snapshot.paramMap.get('token') ?? ''
             )
-            .pipe(take(1))
+            .pipe(
+                take(1),
+                takeUntil(timer(SUBMIT_TIMEOUT_MS)),
+                takeUntilDestroyed(this.#destroyRef),
+                finalize(() => this.submitting.set(false))
+            )
             .subscribe({
                 next: () =>
                     this.#dotRouterService.goToLogin({ queryParams: { changedPassword: true } }),

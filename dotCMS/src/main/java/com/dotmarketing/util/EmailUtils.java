@@ -6,6 +6,7 @@
 package com.dotmarketing.util;
 
 import com.dotcms.rest.api.v1.system.ConfigurationHelper;
+import com.dotcms.util.UrlStrategyUtil;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.portlets.structure.model.Field;
 import com.dotmarketing.portlets.structure.model.Structure;
@@ -452,7 +453,8 @@ public class EmailUtils {
 		return subject;
 	}
 
-	public static String formatResetPassword(final Locale locale, final String url) throws LanguageException {
+	public static String formatResetPassword(final Locale locale, final String url, final Company company)
+			throws LanguageException {
 		// Keep the existing localized instructions and style only the reset link.
 		final Element body = Jsoup.parse(LanguageUtil.format(
 				locale, "reset-password-email-body", Xss.escapeHTMLAttrib(url), false)).body();
@@ -460,22 +462,30 @@ public class EmailUtils {
 			if (url.equals(link.attr("href"))) {
 				link.text(LanguageUtil.get(locale, "reset-password"));
 				link.attr("style", "display:inline-block;padding:12px 24px;background-color:#2a2941;"
-						+ "color:#ffffff;border-radius:4px;font-weight:bold;text-decoration:none");
+						+ "color:#ffffff;border-radius:3px;font-size:14px;text-decoration:none");
+				final Element paragraph = link.parent();
+				if (paragraph != null && "p".equals(paragraph.tagName())) {
+					paragraph.attr("style", "margin:20px 0;text-align:center");
+				}
 			}
 		}
 
+		// Match the form-entry email without depending on its retired logo URL.
+		final String logoUrl = UrlStrategyUtil.getBaseURL(company) + "/html/images/skin/logo.gif";
 		return """
 				<!doctype html>
 				<html lang="%s">
 				<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 				<body style="margin:0;background-color:#f5f8fa">
 				<table role="presentation" width="100%%" cellspacing="0" cellpadding="0" bgcolor="#f5f8fa">
-				  <tr><td align="center" style="padding:24px 12px">
+				  <tr><td align="center" style="padding:20px 12px">
 				    <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" bgcolor="#ffffff"
-				           style="max-width:560px;font-family:Helvetica,Arial,sans-serif;color:#2a2941">
-				      <tr><td bgcolor="#2a2941" style="padding:16px 24px;color:#ffffff;font-size:20px;font-weight:bold">dotCMS</td></tr>
-				      <tr><td style="padding:24px;font-size:16px;line-height:1.5">
-				        <h1 style="margin:0 0 16px;font-size:24px;line-height:1.25">%s</h1>
+				           style="max-width:660px;font-family:Helvetica Neue,Helvetica,Arial,sans-serif;color:#425b76">
+				      <tr><td bgcolor="#eeeeee" style="padding:20px">
+				        <img src="%s" width="128" height="28" alt="dotCMS" style="display:block;border:0">
+				      </td></tr>
+				      <tr><td style="padding:40px 32px;font-size:16px;line-height:1.5">
+				        <h1 style="margin:0 0 20px;text-align:center;font-size:24px;font-weight:600">%s</h1>
 				        %s
 				      </td></tr>
 				    </table>
@@ -483,7 +493,7 @@ public class EmailUtils {
 				</table>
 				</body>
 				</html>
-				""".formatted(Xss.escapeHTMLAttrib(locale.toLanguageTag()),
+				""".formatted(Xss.escapeHTMLAttrib(locale.toLanguageTag()), Xss.escapeHTMLAttrib(logoUrl),
 				Xss.escapeHTMLAttrib(LanguageUtil.get(locale, "reset-password-email-subject")), body.html());
 	}
 

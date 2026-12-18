@@ -424,7 +424,7 @@ public class UserServiceFactory implements Serializable {
 				url = UrlStrategyUtil.getURL(company,
 						Map.of(UrlStrategy.USER, user, UrlStrategy.TOKEN, token, UrlStrategy.LOCALE, locale),
 						resetPasswordUrlStrategy);
-				body    = EmailUtils.formatResetPassword(locale, url);
+				body    = EmailUtils.formatResetPassword(locale, url, company);
 				subject = LanguageUtil.get(locale, "reset-password-email-subject");
 				this.messageService.sendMail(user, company, subject, body);
 			} catch(UserException e){
