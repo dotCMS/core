@@ -6,7 +6,10 @@
 package com.dotmarketing.util;
 
 import com.dotcms.rest.api.v1.system.ConfigurationHelper;
+import com.dotcms.util.MimeTypeUtils;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.structure.model.Field;
 import com.dotmarketing.portlets.structure.model.Structure;
 import com.google.common.annotations.VisibleForTesting;
@@ -36,6 +39,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import javax.activation.DataHandler;
 import javax.activation.DataSource;
 import javax.mail.BodyPart;
@@ -62,7 +66,9 @@ import javax.mail.util.ByteArrayDataSource;
  */
 public class EmailUtils {
 
-	private static final String EMAIL_LOGO_PATH = "/html/images/skin/logo.gif";
+	private static final int MAX_EMAIL_LOGO_BYTES = 2 * 1024 * 1024;
+	private static final Set<String> EMAIL_LOGO_TYPES =
+			Set.of("image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml");
 	private static final String EMAIL_LOGO_CID = "logo@dotcms";
 	private static final String ACTION_STYLE = "display:inline-block;padding:12px 24px;background-color:#2a2941;"
 			+ "color:#ffffff;border-radius:3px;font-size:14px;text-decoration:none";
@@ -487,16 +493,25 @@ public class EmailUtils {
 	}
 
 	private static DataSource readEmailLogo() {
-		if (Config.CONTEXT == null) {
+		// Missing branding must not prevent email delivery.
+		try {
+			final File logo = APILocator.getCompanyAPI().getLoginLogoFile().orElse(null);
+			return logo == null ? null : logoDataSource(logo);
+		} catch (DotDataException | DotSecurityException | IOException | RuntimeException e) {
+			Logger.warn(EmailUtils.class, "Unable to read the configured login logo for email", e);
 			return null;
 		}
+	}
 
-		// Missing branding must not prevent email delivery.
-		try (InputStream image = Config.CONTEXT.getResourceAsStream(EMAIL_LOGO_PATH)) {
-			return image == null ? null : new ByteArrayDataSource(image, "image/gif");
-		} catch (IOException e) {
-			Logger.warn(EmailUtils.class, "Unable to read the email logo", e);
-			return null;
+	private static DataSource logoDataSource(final File logo) throws IOException {
+		try (InputStream input = Files.newInputStream(logo.toPath())) {
+			final byte[] bytes = input.readNBytes(MAX_EMAIL_LOGO_BYTES + 1);
+			if (bytes.length == 0 || bytes.length > MAX_EMAIL_LOGO_BYTES) {
+				return null;
+			}
+
+			final String mimeType = MimeTypeUtils.getMimeType(logo);
+			return EMAIL_LOGO_TYPES.contains(mimeType) ? new ByteArrayDataSource(bytes, mimeType) : null;
 		}
 	}
 
@@ -521,7 +536,7 @@ public class EmailUtils {
 			final String body) {
 		final String header = logo == null ? "dotCMS"
 				: "<img src=\"cid:" + EMAIL_LOGO_CID
-						+ "\" width=\"128\" height=\"28\" alt=\"dotCMS\" style=\"display:block;border:0\">";
+						+ "\" width=\"128\" alt=\"dotCMS\" style=\"display:block;border:0;height:auto\">";
 		return """
 				<!doctype html>
 				<html lang="%s">
