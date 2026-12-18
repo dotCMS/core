@@ -97,7 +97,7 @@ public class LoggerResourceIntegrationTest {
     public void put_keepsTheAnswer_addsConfirmation_andRecordsTheChange() throws Exception {
         final String pkg = PKG + ".put" + System.nanoTime();
 
-        final Response response = resource.changeLoggerLevel(admin(), response(), new ChangeLoggerForm(pkg, "DEBUG", 5));
+        final Response response = resource.changeLoggerLevel(admin(), response(), new TimedChangeLoggerForm(pkg, "DEBUG", 5));
 
         assertEquals(200, response.getStatus());
         final ResponseEntityLoggerChangeView body = (ResponseEntityLoggerChangeView) response.getEntity();
@@ -123,7 +123,7 @@ public class LoggerResourceIntegrationTest {
         final String ordinary = PKG + ".notApplied" + System.nanoTime();
 
         final Response response = invoke(() -> resource.changeLoggerLevel(admin(), response(),
-                new ChangeLoggerForm(ordinary + ",com.dotmarketing.util.SecurityLogger", "OFF", null)));
+                new TimedChangeLoggerForm(ordinary + ",com.dotmarketing.util.SecurityLogger", "OFF", null)));
 
         assertEquals(400, response.getStatus());
         assertEquals("PROTECTED_LOGGER", errorCode(response));
@@ -141,7 +141,7 @@ public class LoggerResourceIntegrationTest {
         final String b = PKG + ".trimB" + System.nanoTime();
 
         final Response response = resource.changeLoggerLevel(admin(), response(),
-                new ChangeLoggerForm(a + ", " + b + ",", "WARN", null));
+                new TimedChangeLoggerForm(a + ", " + b + ",", "WARN", null));
 
         assertEquals(200, response.getStatus());
         activeChangeFor(List.of(a, b));
@@ -157,7 +157,7 @@ public class LoggerResourceIntegrationTest {
     @Test
     public void malformedName_is400() throws Exception {
         final Response response = invoke(() -> resource.changeLoggerLevel(admin(), response(),
-                new ChangeLoggerForm("not a logger", "DEBUG", null)));
+                new TimedChangeLoggerForm("not a logger", "DEBUG", null)));
 
         assertEquals(400, response.getStatus());
         assertEquals("INVALID_LOGGER_NAME", errorCode(response));
@@ -173,7 +173,7 @@ public class LoggerResourceIntegrationTest {
         final Level before = Log4jUtil.getLoggerContext().getRootLogger().getLevel();
         try {
             assertEquals(200, resource.changeLoggerLevel(admin(), response(),
-                    new ChangeLoggerForm("ROOT", "ERROR", 1)).getStatus());
+                    new TimedChangeLoggerForm("ROOT", "ERROR", 1)).getStatus());
 
             assertEquals(Level.ERROR, Log4jUtil.getLoggerContext().getRootLogger().getLevel());
             assertFalse(Log4jUtil.getLoggerContext().hasLogger("ROOT"));
@@ -194,12 +194,12 @@ public class LoggerResourceIntegrationTest {
     public void durationOutOfRange_andInvalidLevel_are400() throws Exception {
         for (final int minutes : List.of(0, 241)) {
             final Response response = invoke(() -> resource.changeLoggerLevel(admin(), response(),
-                    new ChangeLoggerForm(PKG + ".duration", "DEBUG", minutes)));
+                    new TimedChangeLoggerForm(PKG + ".duration", "DEBUG", minutes)));
             assertEquals(400, response.getStatus());
             assertEquals("DURATION_OUT_OF_RANGE", errorCode(response));
         }
         try {
-            resource.changeLoggerLevel(admin(), response(), new ChangeLoggerForm(PKG, "VERBOSE", null));
+            resource.changeLoggerLevel(admin(), response(), new TimedChangeLoggerForm(PKG, "VERBOSE", null));
             fail("an invalid level must be refused");
         } catch (final IllegalArgumentException expected) {
             // today's answer: the exception mapper turns this into 400
@@ -218,19 +218,19 @@ public class LoggerResourceIntegrationTest {
         final MockHeaderRequest nonAdmin = baseRequest();
         nonAdmin.setHeader("Authorization", TOKENS.bearerHeader(user));
         try {
-            resource.changeLoggerLevel(nonAdmin, response(), new ChangeLoggerForm(PKG, "DEBUG", null));
+            resource.changeLoggerLevel(nonAdmin, response(), new TimedChangeLoggerForm(PKG, "DEBUG", null));
             fail("a non-administrator must be refused");
         } catch (final DotSecurityException expected) {
             // 403
         }
         try {
-            resource.changeLoggerLevel(baseRequest(), response(), new ChangeLoggerForm(PKG, "DEBUG", null));
+            resource.changeLoggerLevel(baseRequest(), response(), new TimedChangeLoggerForm(PKG, "DEBUG", null));
             fail("an anonymous caller must be refused");
         } catch (final SecurityException expected) {
             assertEquals(401, expected.getResponse().getStatus());
         }
         try {
-            resource.changeLoggerLevel(admin(), response(), new ChangeLoggerForm(null, "DEBUG", null));
+            resource.changeLoggerLevel(admin(), response(), new TimedChangeLoggerForm(null, "DEBUG", null));
             fail("a request with no names must answer 404");
         } catch (final DoesNotExistException expected) {
             // 404
@@ -248,7 +248,7 @@ public class LoggerResourceIntegrationTest {
         final long before = System.currentTimeMillis();
         final String name = PKG + ".noEvent" + System.nanoTime();
 
-        assertEquals(200, resource.changeLoggerLevel(admin(), response(), new ChangeLoggerForm(name, "WARN", null))
+        assertEquals(200, resource.changeLoggerLevel(admin(), response(), new TimedChangeLoggerForm(name, "WARN", null))
                 .getStatus());
         activeChangeFor(List.of(name));
         Thread.sleep(2_000);
@@ -268,7 +268,7 @@ public class LoggerResourceIntegrationTest {
     @SuppressWarnings("unchecked")
     public void reads_reportEffectiveLevels_withoutCreatingLoggers() throws Exception {
         final String pkg = PKG + ".read" + System.nanoTime();
-        resource.changeLoggerLevel(admin(), response(), new ChangeLoggerForm(pkg, "DEBUG", 5));
+        resource.changeLoggerLevel(admin(), response(), new TimedChangeLoggerForm(pkg, "DEBUG", 5));
         activeChangeFor(List.of(pkg));
         final String child = pkg + ".never.Logged";
 

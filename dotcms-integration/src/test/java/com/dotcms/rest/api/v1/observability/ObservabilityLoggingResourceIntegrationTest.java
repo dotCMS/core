@@ -18,7 +18,7 @@ import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.mock.response.MockHttpResponse;
 import com.dotcms.observability.logging.LoggingTestSupport;
 import com.dotcms.rest.ResponseEntityView;
-import com.dotcms.rest.api.v1.system.logger.ChangeLoggerForm;
+import com.dotcms.rest.api.v1.system.logger.TimedChangeLoggerForm;
 import com.dotcms.rest.api.v1.system.logger.LoggerResource;
 import com.dotcms.test.util.ApiTokenTestUtils;
 import com.dotmarketing.beans.Host;
@@ -298,7 +298,7 @@ public class ObservabilityLoggingResourceIntegrationTest {
     public void activeList_includesLegacyApiChanges() throws Exception {
         final String name = PKG + ".legacy" + System.nanoTime();
         assertEquals(200, new LoggerResource().changeLoggerLevel(admin(), response(),
-                new ChangeLoggerForm(name, "DEBUG", 5)).getStatus());
+                new TimedChangeLoggerForm(name, "DEBUG", 5)).getStatus());
 
         final List<LoggingChangeView> active = entity(invoke(() -> resource.getActiveChanges(admin(), response())));
         final LoggingChangeView legacy = active.stream().filter(c -> c.names().equals(List.of(name))).findFirst()

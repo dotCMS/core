@@ -1,10 +1,15 @@
 package com.dotcms.rest.api.v1.system.logger;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -16,13 +21,21 @@ import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.observability.logging.ImmutableLoggerState;
 import com.dotcms.observability.logging.LevelSource;
 import com.dotcms.observability.logging.LogLevelEngine;
+import com.dotcms.observability.logging.LoggingChangeResult;
+import com.dotcms.observability.logging.LoggingChangeService;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.WebResource;
+import com.dotcms.rest.api.v1.DotObjectMapperProvider;
+import com.dotcms.rest.exception.mapper.UnrecognizedPropertyExceptionMapper;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.util.Logger;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import com.liferay.portal.model.User;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Optional;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.core.Response;
@@ -131,7 +144,7 @@ public class LoggerResourceFeatureTest {
             logger.when(() -> Logger.setLevel("b", "DEBUG")).thenReturn(b);
 
             final Response answer = resource.changeLoggerLevel(request, response,
-                    new ChangeLoggerForm("a,b", "DEBUG", 30));
+                    new TimedChangeLoggerForm("a,b", "DEBUG", 30));
 
             assertEquals(ResponseEntityView.class, answer.getEntity().getClass());
             final List<?> entity = (List<?>) ((ResponseEntityView<?>) answer.getEntity()).getEntity();
@@ -162,6 +175,103 @@ public class LoggerResourceFeatureTest {
 
             assertEquals(200, answer.getStatus());
             logger.verify(() -> Logger.setLevel("SecurityLogger", "ERROR"));
+        }
+    }
+
+    /**
+     * Reads the body as the endpoint does and, when Jackson refuses it, answers the way the 400 does on main: the
+     * exception Jackson raises, turned into a response by the
+     * exception mapper the REST application registers.
+     */
+    private Response answerAsMain(final String body) throws Exception {
+        try {
+            readAsTheEndpointDoes(body.getBytes(StandardCharsets.UTF_8));
+            return null;
+        } catch (final UnrecognizedPropertyException e) {
+            return new UnrecognizedPropertyExceptionMapper().toResponse(e);
+        }
+    }
+
+    /**
+     * Given Scenario: the feature flag is off and the body carries {@code durationMinutes}, as a number or as an
+     * explicit null.
+     * Expected Result: main's answer: 400 with {@code Unrecognized field 'durationMinutes'. Valid fields are: [level,
+     * name]}, whatever the value, and nothing is set.
+     */
+    @Test
+    public void testChangeLoggerLevel_WhenFeatureIsOffAndDurationIsSent_ShouldAnswerWithMainsUnrecognizedField()
+            throws Exception {
+        ObservabilityFeature.setEnabledForTesting(false);
+        try (MockedStatic<Logger> logger = mockStatic(Logger.class)) {
+            logger.when(() -> Logger.isValidLevel("INFO")).thenReturn(true);
+            for (final String duration : new String[] {"5", "null"}) {
+                final Response answer = answerAsMain(
+                        "{\"name\":\"com.dotcms.health\",\"level\":\"INFO\",\"durationMinutes\":" + duration + "}");
+
+                assertNotNull("durationMinutes: " + duration + " was accepted while the feature is off", answer);
+                assertEquals(400, answer.getStatus());
+                assertTrue(answer.getEntity().toString(),
+                        answer.getEntity().toString()
+                                .contains("Unrecognized field 'durationMinutes'. Valid fields are: [level, name]"));
+            }
+            logger.verify(() -> Logger.setLevel(any(), any()), never());
+        }
+    }
+
+    private static final ObjectMapper MAPPER = DotObjectMapperProvider.getInstance().getDefaultObjectMapper();
+
+    /** The request body as the endpoint reads it: straight off the bytes, into the form the flag selects. */
+    private static ChangeLoggerForm readAsTheEndpointDoes(final byte[] bytes) throws Exception {
+        return MAPPER.readValue(bytes, ChangeLoggerRequest.class).getForm();
+    }
+
+    /**
+     * Given Scenario: the feature flag is off and the body is one main rejects while binding {@code ChangeLoggerForm}:
+     * a wrong shape or type, an unknown field, or a body that is both truncated and carries an unknown field.
+     * Expected Result: the endpoint fails with the same exception type and the same message as binding the same bytes
+     * into main's two-field form, so the response (status and body text, including the source location) is main's.
+     */
+    @Test
+    public void testReadingTheBody_WhenFeatureIsOff_ShouldFailExactlyAsMainsTypedBindingDoes() throws Exception {
+        ObservabilityFeature.setEnabledForTesting(false);
+        for (final String body : new String[] {"[]", "\"x\"", "5", "{\"name\":{},\"level\":\"INFO\"}",
+                "{\"name\":\"a\",\"level\":\"INFO\",\"durationMinutes\":null}",
+                "{\"name\":\"a\",\"level\":\"INFO\",\"durationMinutes\":5",
+                "{\"name\":\"a\",\"level\":\"INFO\",\"durationMinutes\":5}"}) {
+            final byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            final Exception onMain = assertThrows(body, Exception.class,
+                    () -> MAPPER.readValue(bytes, ChangeLoggerForm.class));
+
+            final Exception here = assertThrows(body, Exception.class, () -> readAsTheEndpointDoes(bytes));
+
+            assertEquals(body, onMain.getClass(), here.getClass());
+            assertEquals(body, onMain.getMessage(), here.getMessage());
+        }
+    }
+
+    /**
+     * Given Scenario: the feature flag is on and the body carries {@code durationMinutes}.
+     * Expected Result: it is accepted and handed to the logging change service.
+     */
+    @Test
+    public void testChangeLoggerLevel_WhenFeatureIsOnAndDurationIsSent_ShouldPassItToTheService() throws Exception {
+        ObservabilityFeature.setEnabledForTesting(true);
+        final LoggingChangeService service = mock(LoggingChangeService.class);
+        final LoggingChangeResult result = mock(LoggingChangeResult.class, RETURNS_DEEP_STUBS);
+        when(result.notes()).thenReturn(List.of());
+        when(result.confirmation()).thenReturn(Optional.empty());
+        when(service.setLevel(any(), any(), any(), any(), any())).thenReturn(result);
+        try (MockedStatic<Logger> logger = mockStatic(Logger.class);
+                MockedStatic<CDIUtils> cdi = mockStatic(CDIUtils.class)) {
+            logger.when(() -> Logger.isValidLevel("INFO")).thenReturn(true);
+            cdi.when(() -> CDIUtils.getBeanThrows(LoggingChangeService.class)).thenReturn(service);
+
+            final Response answer = resource.changeLoggerLevel(request, response,
+                    readAsTheEndpointDoes("{\"name\":\"com.dotcms.health\",\"level\":\"INFO\",\"durationMinutes\":5}"
+                            .getBytes(StandardCharsets.UTF_8)));
+
+            assertEquals(200, answer.getStatus());
+            verify(service).setLevel(eq(List.of("com.dotcms.health")), eq("INFO"), eq(Optional.of(5)), any(), any());
         }
     }
 

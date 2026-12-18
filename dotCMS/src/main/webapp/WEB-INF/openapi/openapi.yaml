@@ -13531,14 +13531,14 @@ paths:
         \ This describes the behaviour while FEATURE_FLAG_OBSERVABILITY_PORTLET is\
         \ on. While it is off, which is the default, the level is set on each named\
         \ logger instance and sent to the other nodes with the older cluster event;\
-        \ durationMinutes is ignored, no name is refused, nothing is recorded, and\
-        \ the answer holds only the list of loggers."
+        \ a durationMinutes field is rejected as unrecognized (400), no name is refused,\
+        \ nothing is recorded, and the answer holds only the list of loggers."
       operationId: changeLoggerLevel
       requestBody:
         content:
           '*/*':
             schema:
-              $ref: "#/components/schemas/ChangeLoggerForm"
+              $ref: "#/components/schemas/TimedChangeLoggerForm"
         description: "The names, the level and an optional duration"
         required: true
       responses:
@@ -28442,13 +28442,15 @@ components:
     ChangeLoggerForm:
       type: object
       properties:
-        durationMinutes:
-          type: integer
-          format: int32
         level:
           type: string
         name:
           type: string
+    ChangeLoggerRequest:
+      type: object
+      properties:
+        form:
+          $ref: "#/components/schemas/ChangeLoggerForm"
     ChangeRecordEntryView:
       type: object
       properties:
@@ -43926,6 +43928,16 @@ components:
             type: string
           variable:
             type: string
+    TimedChangeLoggerForm:
+      type: object
+      properties:
+        durationMinutes:
+          type: integer
+          format: int32
+        level:
+          type: string
+        name:
+          type: string
     TimestampsView:
       type: object
       description: Publishing job timestamps
