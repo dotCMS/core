@@ -19,7 +19,7 @@ The hook returns an object with the following properties:
 | Property   | Type                                     | Description                                                    |
 | ---------- | ---------------------------------------- | -------------------------------------------------------------- |
 | `response` | `DotCMSAISearchResponse<T> \| null`      | Full search response including metadata and results            |
-| `results`  | `DotCMSAISearchContentletData<T>[] \| undefined` | Array of search results with match scores          |
+| `results`  | `DotCMSAISearchContentletData<T>[]`      | Array of search results with match scores (empty until a search succeeds) |
 | `status`   | `DotCMSEntityStatus`                      | Current state: `IDLE`, `LOADING`, `SUCCESS`, or `ERROR`        |
 | `search`   | `(prompt: string) => Promise<void>`      | Function to execute a search with a text prompt                |
 | `reset`    | `() => void`                             | Function to reset search state to idle                         |
@@ -118,7 +118,7 @@ export default AISearchComponent;
 
 - **Automatic State Management**: Handles loading, success, error, and idle states
 - **Type-Safe Results**: Generic typing ensures type safety for your content types
-- **Search Validation**: Automatically validates and trims search prompts
+- **Search Validation**: Ignores blank prompts (resets the state to idle)
 - **Configurable Parameters**: Support for pagination, thresholds, and AI configuration
 - **Error Handling**: Provides detailed error information through status state
 - **Reset Capability**: Easy state reset for clearing search results

@@ -87,7 +87,8 @@ The following example demonstrates how to quickly set up a basic dotCMS page ren
 
 ```typescript
 // /src/app/pages/dotcms-page.component.ts
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import {
     DotCMSClient,
@@ -121,6 +122,7 @@ const DYNAMIC_COMPONENTS = {
 export class PagesComponent implements OnInit {
     private readonly dotCMSClient = inject(DotCMSClient);
     private readonly editablePageService = inject(DotCMSEditablePageService);
+    private readonly destroyRef = inject(DestroyRef);
     readonly components = signal(DYNAMIC_COMPONENTS);
     readonly pageAsset = signal<DotCMSPageAsset | null>(null);
 
@@ -140,6 +142,7 @@ export class PagesComponent implements OnInit {
     #subscribeToPageUpdates(pageResponse: DotCMSPageResponse) {
         this.editablePageService
             .listen(pageResponse)
+            .pipe(takeUntilDestroyed(this.destroyRef)) // removes the editor listener when the component is destroyed
             .subscribe((response) => this.pageAsset.set(response?.pageAsset ?? null));
     }
 }

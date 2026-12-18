@@ -8,7 +8,7 @@ Before you use any of the dotCMS JavaScript SDKs, you need a dotCMS environment 
 
 dotCMS SDKs are published in lockstep with dotCMS itself: every `@dotcms/*` package ships
 at the **exact same version number** as the dotCMS release it was built for (e.g. dotCMS
-`26.7.14-1` → `@dotcms/client@26.7.14-1`, `@dotcms/react@26.7.14-1`, and so on).
+`26.07.14-01` → `@dotcms/client@26.7.14-1`, `@dotcms/react@26.7.14-1`, and so on).
 
 **Simple rule of thumb: use the SDK version that matches your dotCMS instance's version.**
 
@@ -42,7 +42,7 @@ dotCMS adds two headers to REST and GraphQL responses for requests that carry va
 | `X-DotCMS-Version`  | The exact version of the dotCMS instance that served the response       |
 | `X-DotCMS-Min-SDK`  | The oldest `@dotcms/*` SDK version this dotCMS instance still supports  |
 
-Both headers use the same `YY.MM.DD-N` naming convention as dotCMS releases, where `-N` counts builds made on the same day (so `26.10.28-2` is the second build from October 28, 2026). The `@dotcms/*` packages use the same scheme, except that npm drops leading zeros: dotCMS `26.11.02-01` is published as `@dotcms/client@26.11.2-1`.
+Both headers use the same `YY.MM.DD-N` naming convention as dotCMS releases, where `-N` counts builds made on the same day (so `26.10.28-02` is the second build from October 28, 2026). The `@dotcms/*` packages use the same scheme, except that npm drops leading zeros: dotCMS `26.11.02-01` is published as `@dotcms/client@26.11.2-1`.
 
 `X-DotCMS-Min-SDK` can also be `0.0.0`, which means the dotCMS instance hasn't declared a minimum SDK version yet. In that case no SDK version counts as too old, so the upgrade error below can't appear.
 

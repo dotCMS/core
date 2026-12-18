@@ -173,6 +173,7 @@ You can control the image quality using the `loaderParams` attribute. This is pa
 // src/components/optimized-image.component.ts
 @Component({
   selector: 'optimized-image',
+  imports: [NgOptimizedImage], // from '@angular/common'
   template: `
     <!-- High quality for hero images -->
     <img
@@ -217,6 +218,7 @@ The image loader automatically handles:
 - **Automatic resizing** based on the requested image width
 - **Quality optimization** with a default quality of 50 for better performance
 - **Language-specific images** via `loaderParams.languageId` (defaults to `1`)
+- **Images not hosted in dotCMS** via `loaderParams.isOutsideSRC: true`, which uses `ngSrc` unchanged
 - **Responsive images** that adapt to different screen sizes
 - **Custom quality control** via the `loaderParams` attribute
 

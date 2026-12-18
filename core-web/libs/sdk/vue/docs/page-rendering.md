@@ -9,7 +9,7 @@ Render dotCMS pages in Vue and keep them editable in the Universal Visual Editor
 | Prop         | Type                       | Required | Default        | Description                                                          |
 | ------------ | -------------------------- | -------- | -------------- | -------------------------------------------------------------------- |
 | `page`       | `DotCMSPageAsset`          | ✅       | -              | The page asset containing the layout to render                       |
-| `components` | `Record<string, Component>`| ✅       | `{}`           | [Map of content type → Vue component](#component-mapping)            |
+| `components` | `Record<string, Component>`| ✅       | -              | [Map of content type → Vue component](#component-mapping)            |
 | `mode`       | `DotCMSPageRendererMode`   | ❌       | `'production'` | [Rendering mode ('production' or 'development')](#layout-body-modes) |
 
 ### Usage
@@ -87,7 +87,7 @@ Contentlets without a matching slot fall back to the `components` mapping as usu
 
 | Param          | Type                          | Required | Description                                   |
 | -------------- | ----------------------------- | -------- | --------------------------------------------- |
-| `pageResponse` | `DotCMSComposedPageResponse`  | ✅       | The page response from `client.page.get()`    |
+| `pageResponse` | `DotCMSComposedPageResponse`  | ✅       | The page response from `client.page.get()`, or a ref/getter of one; when it changes, the UVE re-initializes for the new page |
 
 **Returns** a `Ref<DotCMSComposedPageResponse>` — access `.value.pageAsset` and `.value.content`.
 

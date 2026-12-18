@@ -60,7 +60,7 @@ export class MyBannerComponent {
 
 `DotCMSBlockEditorRendererNative` is the recommended renderer for [Block Editor](https://dev.dotcms.com/docs/block-editor) content. It emits **clean semantic HTML** — `<ul><li><p>…</p></li></ul>` — with no custom wrapper elements between semantic tags.
 
-> The original `DotCMSBlockEditorRenderer` is deprecated and retained for backward compatibility. See the component's TSDoc and [`MIGRATION.md`](../MIGRATION.md#migrating-to-the-semantic-block-editor-renderer) for the migration path — it's a one-line swap.
+> The original `DotCMSBlockEditorRenderer` is deprecated and retained for backward compatibility. See the component's TSDoc and [`MIGRATION.md`](../MIGRATION.md#migrating-to-the-semantic-block-editor-renderer) for the migration path: swap the tag and the import.
 
 ### Why it matters
 
@@ -76,7 +76,9 @@ The host element is the real semantic tag (`<ul>`, `<li>`, `<p>`, `<h1>`–`<h6>
 ### Usage
 
 ```typescript
-import { DotCMSBasicContentlet } from '@dotcms/types';
+import { Component, input, signal } from '@angular/core';
+
+import { BlockEditorNode, DotCMSBasicContentlet } from '@dotcms/types';
 import { DotCMSBlockEditorRendererNativeComponent } from '@dotcms/angular';
 
 const CUSTOM_RENDERERS = {
@@ -90,12 +92,12 @@ const CUSTOM_RENDERERS = {
     imports: [DotCMSBlockEditorRendererNativeComponent],
     template: `
         <dotcms-block-editor-renderer-native
-            [blocks]="contentlet.myBlockEditorField"
+            [blocks]="contentlet().myBlockEditorField"
             [customRenderers]="customRenderers()" />
     `
 })
 export class MyBannerComponent {
-    @Input() contentlet: DotCMSBasicContentlet;
+    contentlet = input.required<DotCMSBasicContentlet & { myBlockEditorField: BlockEditorNode }>();
     readonly customRenderers = signal(CUSTOM_RENDERERS);
 }
 ```
@@ -111,7 +113,7 @@ export class MyBannerComponent {
 
 | Input  | Type       | Required | Description                                                                                                                                                                                                         |
 |--------|------------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `dotCMSShowWhen` (used as `*dotCMSShowWhen="UVE_MODE.EDIT"`) | `UVE_MODE` | ✅ | The `UVE` mode when content should be displayed (nothing is rendered until this input is set): <br/> `UVE_MODE.EDIT`: Only visible in edit mode <br/> `UVE_MODE.PREVIEW`: Only visible in preview mode <br/> `UVE_MODE.LIVE`: Only visible in the editor's live view <br/> Outside the Universal Visual Editor, the content is not shown. |
+| `dotCMSShowWhen` (used as `*dotCMSShowWhen="uveMode.EDIT"`) | `UVE_MODE` | ✅ | The `UVE` mode when content should be displayed (nothing is rendered until this input is set): <br/> `UVE_MODE.EDIT`: Only visible in edit mode <br/> `UVE_MODE.PREVIEW`: Only visible in preview mode <br/> `UVE_MODE.LIVE`: Only visible in the editor's live view <br/> Outside the Universal Visual Editor, the content is not shown. |
 
 ### Usage
 

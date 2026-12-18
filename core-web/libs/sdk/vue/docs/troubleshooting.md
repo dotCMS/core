@@ -8,7 +8,7 @@ Solutions to common problems with `@dotcms/vue`, and how to get more help.
 
 1. **UVE not loading**: the page renders but the editor tools/overlays don't appear.
     - **Possible causes**: incorrect UVE app configuration; missing `useEditableDotCMSPage`; the app is not running inside the UVE iframe.
-    - **Solutions**: verify the UVE app URL matches your Vue dev server; ensure the page tree is wrapped with `useEditableDotCMSPage`; confirm `data-dot-object="contentlet"` attributes are present on rendered contentlets (they only appear in edit mode).
+    - **Solutions**: verify the UVE app URL matches your Vue dev server; ensure the page tree is wrapped with `useEditableDotCMSPage`; confirm `data-dot-object="contentlet"` attributes are present on rendered contentlets (they appear in UVE edit mode, or outside the editor with `mode="development"`).
 
 2. **`DataCloneError: could not be cloned`** when loading in the editor.
     - **Cause**: a Vue reactive Proxy was sent to the editor via `postMessage`.

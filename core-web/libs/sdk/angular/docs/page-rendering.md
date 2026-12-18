@@ -9,7 +9,7 @@ Render dotCMS pages in Angular and keep them editable in the Universal Visual Ed
 | Input        | Type                     | Required | Default        | Description                                    |
 |--------------|--------------------------|----------|----------------|------------------------------------------------|
 | `page`       | `DotCMSPageAsset`       | ✅       | -              | The page asset containing the layout to render |
-| `components` | `DotCMSPageComponent`    | ✅       | `{}`           | [Map of content type → Angular component](#component-mapping)        |
+| `components` | `Record<string, DynamicComponentEntity>` | ✅ | `{}`   | [Map of content type → Angular component](#component-mapping). `DynamicComponentEntity` is exported from `@dotcms/angular`. |
 | `mode`       | `DotCMSPageRendererMode` | ❌       | `'production'` | [Rendering mode ('production' or 'development')](#layout-body-modes) |
 
 ### Usage
@@ -22,7 +22,9 @@ import { DotCMSClient, DotCMSLayoutBodyComponent } from '@dotcms/angular';
 @Component({
     imports: [DotCMSLayoutBodyComponent],
     template: `
-        <dotcms-layout-body [page]="pageAsset()!" [components]="components()" mode="development" />
+        @if (pageAsset()) {
+            <dotcms-layout-body [page]="pageAsset()!" [components]="components()" mode="development" />
+        }
     `
 })
 export class MyPageComponent implements OnInit {
@@ -43,7 +45,7 @@ export class MyPageComponent implements OnInit {
 ### Layout Body Modes
 
 -   `production`: Performance-optimized mode that only renders content with explicitly mapped components, leaving unmapped content empty.
--   `development`: Debug-friendly mode that renders default components for unmapped content types and shows on-page placeholders for empty containers and unmapped content types, and logs an error to the console when a container is missing from the page data. Inside the UVE, the `mode` input is ignored: development behavior is on in Edit mode and off in Preview and Live.
+-   `development`: Debug-friendly mode that renders placeholders for unmapped content types and empty containers, and logs an error to the console when a container is missing from the page data. Inside the UVE, the `mode` input is ignored: development behavior is on in Edit mode and off in Preview and Live.
 
 ### Component Mapping
 

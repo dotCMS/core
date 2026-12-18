@@ -34,7 +34,7 @@ Solutions to common problems with `@dotcms/angular`, and how to get more help.
     - **Solutions**:
         - Check component registration in `components` prop
         - Verify content type variable names match exactly
-        - Enable `development` mode for detailed logging
+        - Enable `development` mode to show placeholders for unmapped content types
 
 2. **Asset Loading Issues**: Images or files not loading
     - **Possible Causes**:

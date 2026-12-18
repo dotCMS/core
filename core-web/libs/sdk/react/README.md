@@ -12,6 +12,8 @@ Before you start, you need a dotCMS environment and an API key. To edit pages vi
 npm install @dotcms/react@latest
 ```
 
+Requires **React 18+** (declared as a peer dependency).
+
 You also need to install these packages yourself:
 - `@dotcms/uve`: Enables interaction with the [Universal Visual Editor](https://dev.dotcms.com/docs/uve-headless-config) for real-time content editing
 - `@dotcms/client`: Provides the core client functionality for fetching and managing dotCMS data
@@ -43,8 +45,8 @@ export const dotCMSClient: DotCMSClient = createDotCMSClient({
 
 The following example demonstrates how to quickly set up a basic dotCMS page renderer in your React application. This example shows how to:
 
--   Create a standalone component that renders a dotCMS page
--   Set up dynamic component loading for different content types
+-   Create a component that renders a dotCMS page
+-   Map content types to your components (see [Component Mapping](docs/page-rendering.md#component-mapping) to load them lazily)
 -   Handle both regular page viewing and editor mode
 -   Subscribe to real-time page updates when in the Universal Visual Editor
 

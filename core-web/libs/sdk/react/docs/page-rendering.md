@@ -35,6 +35,8 @@ export function PageView({ pageContent }) {
 }
 ```
 
+In a server component, `@dotcms/react` resolves to a server-safe build (the `react-server` export condition) that includes only `DotCMSLayoutBody`, `DotCMSBlockEditorRenderer`, `buildSlots` and the types. The hooks (`useEditableDotCMSPage`, `useDotCMSShowWhen`, `useAISearch`), `DotCMSShow` and `DotCMSEditableText` are not in it; import them from a `"use client"` file.
+
 ### Usage
 
 ```tsx
@@ -74,7 +76,7 @@ The layout renders the pre-rendered slot node for a contentlet if one exists, ot
 ### Layout Body Modes
 
 -   `production`: Performance-optimized mode that only renders content with explicitly mapped components, leaving unmapped content empty.
--   `development`: Debug-friendly mode that renders default components for unmapped content types and shows on-page placeholders for empty containers and unmapped content types, and logs an error to the console when a container is missing from the page data. Inside the UVE, the `mode` prop is ignored: development behavior is on in Edit mode and off in Preview and Live.
+-   `development`: Debug-friendly mode that renders placeholders for unmapped content types and empty containers, and logs an error to the console when a container is missing from the page data. Inside the UVE, the `mode` prop is ignored: development behavior is on in Edit mode and off in Preview and Live.
 
 ### Component Mapping
 
@@ -148,7 +150,7 @@ To migrate:
 
 | Param          | Type                 | Required | Description                                   |
 | -------------- | -------------------- | -------- | --------------------------------------------- |
-| `pageResponse` | `DotCMSPageResponse \| undefined` | ✅ | The page data object from `client.page.get()`. The hook returns `undefined` until a page response is available. |
+| `pageResponse` | `DotCMSComposedPageResponse \| undefined` | ✅ | The page response from `client.page.get()`. Pass `undefined` while it loads; the hook returns `undefined` until it has a page asset. |
 
 ### Service Lifecycle & Operations
 
