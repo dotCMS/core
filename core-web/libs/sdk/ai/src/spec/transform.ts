@@ -112,16 +112,81 @@ export function matchesPattern(pathKey: string, pattern: string): boolean {
 }
 
 /**
+ * Whether `text` carries a character a whitelisted path may not, raw or percent-encoded: `;`,
+ * `\`, `?`, `#` or a control character.
+ */
+function hasRefusedCharacter(text: string): boolean {
+    return (
+        /[;\\?#]/.test(text) ||
+        [...text].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f)
+    );
+}
+
+/**
+ * `path` as the server routes it, or `undefined` when it has a form the whitelist refuses
+ * rather than guesses about.
+ *
+ * Jersey serves `/api/v1/users/loginas/` and `/api/v1/users//loginas` as `/api/v1/users/loginas`,
+ * and the exclusions are anchored at both ends, so empty segments are dropped: trailing and
+ * repeated slashes. Each segment is percent-decoded, so `login%61s` is judged as `loginas`.
+ *
+ * Refused outright: a matrix parameter (`;`, which Jersey strips before matching), a backslash, a
+ * query string or fragment left in the path, a control character, a malformed escape, an encoded
+ * `/`, and a `.` or `..` segment. `NormalizationFilter` already answers most of these with a 404
+ * (`;`, `..`, `\`, `//`, `%2E`, `%3B`, `%5C`), but its list is configurable, so the whitelist does
+ * not lean on it. No path the bundled spec lists needs any of them: its `{uri}` and `{name}`
+ * parameters still pass with ordinary escapes such as `%20`.
+ */
+function routedPath(path: string): string | undefined {
+    if (hasRefusedCharacter(path)) {
+        return undefined;
+    }
+
+    const segments: string[] = [];
+    for (const raw of path.split('/')) {
+        let segment: string;
+        try {
+            segment = decodeURIComponent(raw);
+        } catch {
+            return undefined;
+        }
+        if (
+            segment === '.' ||
+            segment === '..' ||
+            segment.includes('/') ||
+            hasRefusedCharacter(segment)
+        ) {
+            return undefined;
+        }
+        if (segment !== '') {
+            segments.push(segment);
+        }
+    }
+
+    return `/${segments.join('/')}`;
+}
+
+/**
  * Whether the whitelist covers `path`: equal to or under one of {@link ALLOWED_PREFIXES}, by whole
  * segment, and matching none of {@link EXCLUDED_PATTERNS}. `/api/v1/site` covers
  * `/api/v1/site/{id}` but not `/api/v1/sites/...`, and `/api/v1/page` does not cover
  * `/api/v1/pagesomething`: the same segment rule an `allow` list follows (`isPathWithin`). Path
  * only, as the exclusions are; the one rule both the spec filter and the request policy apply.
+ *
+ * Both checks judge the path as the server routes it (see {@link routedPath}), so
+ * `/api/v1/users/loginas/` is refused like `/api/v1/users/loginas`. The exclusions also ignore
+ * case: Jersey matches case-sensitively, so this only ever refuses more.
  */
 export function isWhitelistedPath(path: string): boolean {
+    const routed = routedPath(path);
+    if (routed === undefined) {
+        return false;
+    }
+    const lower = routed.toLowerCase();
+
     return (
-        ALLOWED_PREFIXES.some((prefix) => isPathWithin(path, prefix)) &&
-        !EXCLUDED_PATTERNS.some((pattern) => matchesPattern(path, pattern))
+        ALLOWED_PREFIXES.some((prefix) => isPathWithin(routed, prefix)) &&
+        !EXCLUDED_PATTERNS.some((pattern) => matchesPattern(lower, pattern.toLowerCase()))
     );
 }
 

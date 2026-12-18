@@ -43,7 +43,9 @@ Use api.request(options) where options is:
   - body: Request body (auto-serialized to JSON)
   - formData: Multipart form data object for file uploads (mutually exclusive with body).
               String values become text fields. Object values { name, type, data|url } become file fields.
-  - headers: Additional headers
+  - headers: Additional headers. On a session (browser) connection only Accept, Content-Type,
+             Accept-Language, If-Match and If-None-Match are sent; any other is dropped and the
+             logs say which.
 
 Auth is handled automatically — tokens are never exposed to your code.
 

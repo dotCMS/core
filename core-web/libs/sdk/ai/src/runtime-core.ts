@@ -167,7 +167,8 @@ export function createRuntimeCore(
     const adapterConfig = (
         signal?: AbortSignal,
         beforeRequest: RequestApproval | undefined = config.beforeRequest,
-        meter?: RequestMeter
+        meter?: RequestMeter,
+        onNotice?: (message: string) => void
     ) => ({
         dotcmsUrl: config.url,
         authToken: config.token,
@@ -177,6 +178,7 @@ export function createRuntimeCore(
         meter,
         signal,
         onCall: config.onCall,
+        onNotice,
         fetchRemoteFile: platform.fetchRemoteFile
     });
 
@@ -220,9 +222,14 @@ export function createRuntimeCore(
 
         // Two adapters, one request core: the context reads are the runtime's own, so only the
         // code's `api.request` is metered against the budget.
+        // What the request core tells the code about requests that still went out (headers a
+        // session request dropped), added to its logs so the model reads it with the result.
+        const notices: string[] = [];
         const contextAdapter = buildApiAdapter(adapterConfig(controller.signal, beforeRequest));
         const adapter = buildApiAdapter(
-            adapterConfig(controller.signal, beforeRequest, config.budget?.startCall())
+            adapterConfig(controller.signal, beforeRequest, config.budget?.startCall(), (notice) =>
+                notices.push(`[WARN] ${notice}`)
+            )
         );
 
         // dotCMS instance context is THE defining feature of a dotCMS runtime, so the
@@ -293,7 +300,7 @@ export function createRuntimeCore(
             delete result.error.stack;
         }
 
-        return result;
+        return notices.length > 0 ? { ...result, logs: [...result.logs, ...notices] } : result;
     }
 
     return {

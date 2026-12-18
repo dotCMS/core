@@ -1,7 +1,7 @@
 import { vi } from 'vitest';
 
 import { loadLiveSpec } from './live';
-import { normalizeApiPrefix, transformSpec } from './transform';
+import { EXCLUDED_PATTERNS, normalizeApiPrefix, transformSpec } from './transform';
 import { whitelistPolicy } from './whitelist';
 
 import * as script from '../../scripts/spec-transform';
@@ -86,6 +86,62 @@ describe('the spec whitelist', () => {
         expect(() => whitelistPolicy({ method: 'GET', path: '/api/v1/apps' })).toThrow(
             /GET \/api\/v1\/apps.*search/
         );
+    });
+
+    describe('reads a path the way the server routes it', () => {
+        /** Each excluded pattern as a concrete path: `{param}` → `abc`, `**` → `x`. */
+        const EXCLUDED = EXCLUDED_PATTERNS.map((pattern) =>
+            pattern.replace(/\{[^}]+\}/g, 'abc').replace(/\*\*/g, 'x')
+        );
+
+        it.each(EXCLUDED)('refuses %s with any number of trailing slashes', (path) => {
+            expect(allows('GET', path)).toBe(false);
+            for (const trailing of ['/', '//', '///']) {
+                expect(allows('GET', path + trailing)).toBe(false);
+            }
+        });
+
+        it.each(EXCLUDED)('refuses %s with its slashes doubled', (path) => {
+            expect(allows('GET', path.replace(/\//g, '//'))).toBe(false);
+            expect(allows('GET', path.replace(/\/([^/]+)$/, '//$1/'))).toBe(false);
+        });
+
+        it.each([
+            ['a matrix parameter on the last segment', '/api/v1/users/loginas;x=y'],
+            ['a matrix parameter on an earlier segment', '/api/v1/users;x=y/loginas'],
+            ['a matrix parameter on an allowed path', '/api/v1/site;x=y'],
+            ['an encoded letter', '/api/v1/users/login%61s'],
+            ['an encoded letter, trailing slash', '/api/v1/categories/_export%2F'],
+            ['an encoded slash', '/api/v1/users%2Floginas'],
+            ['an encoded semicolon', '/api/v1/users/loginas%3Bx=y'],
+            ['an encoded dot segment', '/api/v1/site/%2e%2e/apps'],
+            ['a dot segment', '/api/v1/site/./x'],
+            ['a dot-dot segment', '/api/v1/site/x/../../apps'],
+            ['a backslash', '/api/v1/site\\x'],
+            ['an encoded backslash', '/api/v1/site%5Cx'],
+            ['a malformed escape', '/api/v1/site/%zz'],
+            ['a query string left in the path', '/api/v1/users/loginas?x=1'],
+            ['a fragment left in the path', '/api/v1/users/loginas#x'],
+            ['a control character', '/api/v1/site/x%00'],
+            ['an excluded path in upper case', '/api/v1/users/LOGINAS'],
+            ['an excluded path in mixed case, trailing slash', '/api/v1/Users/LoginAsData/']
+        ])('refuses %s (%s)', (_label, path) => {
+            expect(allows('GET', path)).toBe(false);
+        });
+
+        it.each(SAMPLES.filter(([, allowed]) => allowed).map(([path]) => path))(
+            'still allows %s with a trailing slash or a doubled slash',
+            (path) => {
+                expect(allows('GET', `${path}/`)).toBe(true);
+                expect(allows('GET', `${path}//`)).toBe(true);
+                expect(allows('GET', path.replace('/api/', '/api//'))).toBe(true);
+            }
+        );
+
+        it('allows an encoded character a page path or tag name legitimately carries', () => {
+            expect(allows('GET', '/api/v1/page/render/about%20us')).toBe(true);
+            expect(allows('GET', '/api/v2/tags/summer%20sale')).toBe(true);
+        });
     });
 
     it('is the same transform the spec build script runs', () => {

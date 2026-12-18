@@ -27,6 +27,8 @@ export interface ApiAdapterConfig {
     signal?: AbortSignal;
     /** Observability hook fired around each call (token/sensitive bodies never included). */
     onCall?: (event: RequestCallEvent) => void;
+    /** Told what the calling code should know about a request that still went out. */
+    onNotice?: (message: string) => void;
     /**
      * Downloads `url` file fields. `createApiAdapter` from `@dotcms/ai/adapter` defaults it to
      * the Node fetcher; without one, a `url` field is refused.
@@ -69,6 +71,7 @@ export function buildApiAdapter(config: ApiAdapterConfig): Adapter {
                 meter: config.meter,
                 signal: config.signal,
                 onCall: config.onCall,
+                onNotice: config.onNotice,
                 fetchRemoteFile: config.fetchRemoteFile
             });
         }

@@ -24,6 +24,7 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 import { DotEmptyContainerComponent, DotMessagePipe } from '@dotcms/ui';
 
 import { DotAgentApprovalComponent } from './dot-agent-approval/dot-agent-approval.component';
+import { provideAgentMarkdown } from './dot-agent-markdown';
 import { DotAgentStore } from './store/dot-agent.store';
 
 import { toEmptyStateConfig } from '../utils/dot-ai-empty-state.utils';
@@ -56,7 +57,8 @@ import { toEmptyStateConfig } from '../utils/dot-ai-empty-state.utils';
         DotEmptyContainerComponent,
         DotMessagePipe
     ],
-    providers: [DotAgentStore],
+    // The transcript's own Markdown renderer: no images, no raw HTML (see dot-agent-markdown.ts).
+    providers: [DotAgentStore, provideAgentMarkdown()],
     templateUrl: './dot-agent.component.html',
     host: { class: 'block h-full' }
 })

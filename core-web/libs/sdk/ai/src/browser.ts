@@ -1,7 +1,8 @@
 /**
  * `@dotcms/ai/browser` — the `search` and `execute` tools for an agent that runs in a web page
  * served by dotCMS itself (dotAdmin, say). The same tool definitions the MCP server uses, on a
- * platform a browser has: code runs in a Web Worker started from a blob URL.
+ * platform a browser has: code runs in a Web Worker inside a sandboxed, opaque-origin frame with
+ * no network and no cookie.
  *
  * Nothing here, or anything it imports, reaches a Node built-in, the bundled spec or the
  * asset tools (a spec in this package checks the import graph).

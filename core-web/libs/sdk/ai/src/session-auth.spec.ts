@@ -100,4 +100,91 @@ describe('session auth', () => {
         expect(isToolFailure(result)).toBe(false);
         expect(init().headers).not.toHaveProperty('Authorization');
     });
+
+    describe('headers from the caller', () => {
+        const HEADERS = {
+            accept: 'text/plain',
+            'content-type': 'application/json',
+            'Accept-Language': 'es',
+            'if-match': '"v1"',
+            'IF-NONE-MATCH': '"v2"',
+            'X-Custom': '1',
+            Cookie: 'JSESSIONID=stolen',
+            'X-Forwarded-For': '10.0.0.1',
+            Origin: 'https://evil.example'
+        };
+
+        it('keeps only Accept, Content-Type, Accept-Language, If-Match and If-None-Match in session mode', async () => {
+            const dotcms = createRuntime({ url: URL_, auth: 'session' });
+
+            await dotcms.request({ path: '/api/v1/site', headers: HEADERS });
+
+            expect(init().headers).toEqual({
+                Accept: 'text/plain',
+                'Content-Type': 'application/json',
+                'Accept-Language': 'es',
+                'If-Match': '"v1"',
+                'If-None-Match': '"v2"'
+            });
+        });
+
+        it('still sends the request, and tells the code which headers it dropped', async () => {
+            const dotcms = createRuntime({ url: URL_, auth: 'session' });
+
+            const result = await dotcms.run(
+                "return await api.request({ path: '/api/v1/site', headers: { 'X-Custom': '1', Cookie: 'a=b', 'If-Match': '\"v1\"' } })"
+            );
+
+            expect(result.success).toBe(true);
+            const sent = fetchMock.mock.calls
+                .map(([url, request]) => ({ url: String(url), request: request as RequestInit }))
+                .filter(({ request }) => (request.headers as Record<string, string>)['If-Match']);
+            expect(sent).toHaveLength(1);
+            expect(sent[0].request.headers).not.toHaveProperty('X-Custom');
+            expect(sent[0].request.headers).not.toHaveProperty('Cookie');
+            expect(result.logs.join('\n')).toMatch(
+                /\[WARN\] GET \/api\/v1\/site: dropped the headers X-Custom, Cookie/
+            );
+        });
+
+        it('says nothing when no header was dropped', async () => {
+            const dotcms = createRuntime({ url: URL_, auth: 'session' });
+
+            const result = await dotcms.run(
+                "return await api.request({ path: '/api/v1/site', headers: { Accept: 'application/json' } })"
+            );
+
+            expect(result.logs).toEqual([]);
+        });
+
+        it('lets a multipart request set its own boundary even when the code sent content-type', async () => {
+            const dotcms = createRuntime({ url: URL_, auth: 'session' });
+
+            await dotcms.request({
+                method: 'POST',
+                path: '/api/v2/assets',
+                headers: { 'content-type': 'multipart/form-data' },
+                formData: { name: 'x' }
+            });
+
+            expect(Object.keys(init().headers).map((name) => name.toLowerCase())).not.toContain(
+                'content-type'
+            );
+        });
+
+        it('leaves token mode as it was: every caller header passes, Authorization is the token', async () => {
+            const dotcms = createRuntime({ url: URL_, token: 'tok' });
+
+            await dotcms.request({
+                path: '/api/v1/site',
+                headers: { ...HEADERS, Authorization: 'Bearer x' }
+            });
+
+            expect(init().headers).toEqual({
+                Accept: 'application/json, */*;q=0.1',
+                ...HEADERS,
+                Authorization: 'Bearer tok'
+            });
+        });
+    });
 });

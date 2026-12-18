@@ -40,7 +40,11 @@ describe('execute bounded by the whitelist', () => {
 
     it.each([
         ['an unlisted prefix', '/api/v1/apps'],
-        ['an excluded pattern', '/api/v1/workflow/tasks/123']
+        ['an excluded pattern', '/api/v1/workflow/tasks/123'],
+        ['an excluded path with a trailing slash', '/api/v1/users/loginas/'],
+        ['an excluded path with a doubled slash', '/api/v1/users//loginAsData'],
+        ['an excluded path with an encoded letter', '/api/v1/users/login%61s'],
+        ['an excluded path with a matrix parameter', '/api/v1/categories/_export;x=y']
     ])('refuses %s before any request leaves', async (_label, path) => {
         const result = await tool.execute({
             code: `return await api.request({ method: 'POST', path: '${path}', body: {} })`
@@ -48,11 +52,20 @@ describe('execute bounded by the whitelist', () => {
 
         expect((result as CodeToolResult).result).toMatch(/PolicyError: .*outside the endpoints/);
         expect(fetched()).not.toContain(path);
+        // The context prefetch GETs a few allowed paths; the refused POST never goes out.
+        expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toEqual([]);
     });
 
     it('lets a whitelisted call through', async () => {
         await tool.execute({ code: "return await api.request({ path: '/api/v2/tags' })" });
 
         expect(fetched()).toContain('/api/v2/tags');
+    });
+
+    it('sends the path it checked: a trailing slash it allowed is sent as written', async () => {
+        await tool.execute({ code: "return await api.request({ path: '/api/v2/tags/' })" });
+
+        expect(fetched()).toContain('/api/v2/tags/');
+        expect(fetched()).not.toContain('/api/v2/tags');
     });
 });

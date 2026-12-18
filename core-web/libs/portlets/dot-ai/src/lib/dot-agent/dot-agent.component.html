@@ -47,7 +47,8 @@
                                         data-testid="dot-agent-assistant-message">
                                         @for (part of message.parts; track part.key) {
                                             @if (part.kind === 'text') {
-                                                <!-- Model output rendered as markdown; ngx-markdown sanitizes it. -->
+                                                <!-- Model output rendered as markdown that loads nothing: no images,
+                                                     raw HTML shown as text (dot-agent-markdown.ts), then sanitized. -->
                                                 <div
                                                     class="prose max-w-none"
                                                     data-testid="dot-agent-text">

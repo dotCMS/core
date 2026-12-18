@@ -215,8 +215,11 @@ const HARNESS_BODY = `
             if (/\\bimport\\s*\\(/.test(data.code)) {
               throw new Error('Dynamic import() is disabled in the sandbox; reach the host only through adapters.');
             }
-            const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
-            const fn = new AsyncFunction(data.code);
+            // The browser sandbox compiles the code into the worker script (its frame allows no
+            // eval) and defines __dotcmsCompiled; Node and Bun compile it here.
+            const fn = typeof globalThis.__dotcmsCompiled === 'function'
+              ? globalThis.__dotcmsCompiled
+              : new (Object.getPrototypeOf(async function(){}).constructor)(data.code);
             const result = await fn();
             __post({ type: 'result', success: true, value: result, logs });
           } catch (err) {
@@ -259,20 +262,63 @@ const BUN_WORKER_CODE = buildWorkerSource(`
 `);
 
 /**
- * Browser Web Worker bootstrap: transport via `self`, and `importScripts` removed, since a
- * browser worker can load and run any script URL with it — network access the harness body
- * does not otherwise close.
+ * Browser Web Worker bootstrap: transport via `self`, and every API a browser worker could reach
+ * the network or another context with taken away before the code runs.
+ *
+ * This list is the second layer, not the boundary. The boundary is the frame the worker runs in
+ * (`frame-channel.ts`): an opaque origin with no cookie, under a policy that denies all network.
+ * Taking the APIs away as well means a gap in one layer is not a way out: a nested `Worker` or
+ * `SharedWorker` would start with clean globals, `caches.add` and `importScripts` fetch, and
+ * `BroadcastChannel` reaches other contexts. Each is replaced by a getter that throws, on the
+ * object and on any prototype that holds it, so neither assignment nor a prototype's descriptor
+ * brings it back.
  */
 const WEB_WORKER_CODE = buildWorkerSource(`
       const __post = (m) => self.postMessage(m);
       const __onMessage = (handler) => { self.onmessage = (event) => handler(event.data); };
-      try {
-        Object.defineProperty(globalThis, 'importScripts', {
-          value: () => { throw new Error('Network access is disabled in sandbox'); },
-          writable: false,
-          configurable: false
-        });
-      } catch { /* ignore */ }
+      // Second layer (see the comment on WEB_WORKER_CODE): the frame is the boundary.
+      const __remove = (target, name) => {
+        const blocked = function () {
+          throw new Error(name + ' is disabled in the sandbox; reach the host only through adapters.');
+        };
+        for (let level = target; level && level !== Object.prototype; level = Object.getPrototypeOf(level)) {
+          if (level !== target && !Object.prototype.hasOwnProperty.call(level, name)) continue;
+          try {
+            Object.defineProperty(level, name, { get: blocked, set: blocked, configurable: false });
+          } catch { /* a non-configurable property stays as the browser made it */ }
+        }
+      };
+      for (const name of ['Worker', 'SharedWorker', 'caches', 'indexedDB', 'BroadcastChannel',
+        'WebSocket', 'WebTransport', 'EventSource', 'XMLHttpRequest', 'fetch', 'importScripts']) {
+        __remove(globalThis, name);
+      }
+      if (globalThis.navigator && typeof globalThis.navigator === 'object') {
+        __remove(globalThis.navigator, 'sendBeacon');
+        __remove(globalThis.navigator, 'serviceWorker');
+      }
+      // No string becomes code (the frame's policy refuses eval too): the model's code is
+      // compiled into this script, so nothing here needs eval, Function or a timer string.
+      __remove(globalThis, 'eval');
+      __remove(globalThis, 'Function');
+      for (const fn of [function () {}, async function () {}, function* () {}, async function* () {}]) {
+        __remove(Object.getPrototypeOf(fn), 'constructor');
+      }
+      for (const name of ['setTimeout', 'setInterval']) {
+        const timer = globalThis[name];
+        if (typeof timer !== 'function') continue;
+        try {
+          Object.defineProperty(globalThis, name, {
+            value: (callback, ...rest) => {
+              if (typeof callback !== 'function') {
+                throw new Error(name + ' with a string is disabled in the sandbox; pass a function.');
+              }
+              return timer(callback, ...rest);
+            },
+            writable: false,
+            configurable: false
+          });
+        } catch { /* ignore */ }
+      }
 `);
 
 /**

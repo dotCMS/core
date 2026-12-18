@@ -197,7 +197,9 @@ export type RemoteFileFetcher = (url: string, request: RemoteFileRequest) => Pro
  * - `'token'` (the default): `Authorization: Bearer <token>`, set host-side on every request.
  * - `'session'`: no `Authorization` header at all; `fetch` runs with
  *   `credentials: 'same-origin'`, so a browser page served by dotCMS sends its session cookie.
- *   No `Origin` header is set either, since a browser forbids it and sets its own.
+ *   No `Origin` header is set either, since a browser forbids it and sets its own. Of the
+ *   caller's `headers`, only {@link SESSION_HEADERS} go out; the rest are dropped and reported
+ *   through `onNotice`.
  */
 export type DotCMSAuth = 'token' | 'session';
 
@@ -220,6 +222,11 @@ export interface RequestCoreContext {
     signal?: AbortSignal;
     /** Observability hook — fired around each call with redacted metadata (never the token). */
     onCall?: (event: RequestCallEvent) => void;
+    /**
+     * Told what the caller's code should know about a request that still went out: today, the
+     * headers a session request dropped. The runtime shows these to the code as `[WARN]` logs.
+     */
+    onNotice?: (message: string) => void;
 }
 
 export interface RequestCallEvent {
@@ -502,11 +509,41 @@ function toApprove(
     return request;
 }
 
-/** `headers` without any `Authorization` entry, whatever its case. */
-function withoutAuthorization(headers: Record<string, string>): Record<string, string> {
-    return Object.fromEntries(
-        Object.entries(headers).filter(([name]) => name.toLowerCase() !== 'authorization')
-    );
+/**
+ * The headers a caller may set on a session request, by lower-cased name, each mapped to the
+ * name it is sent under. A session request carries the user's cookie, and the approval card
+ * does not show headers, so nothing else the code writes goes out with it: no `Authorization`,
+ * no `Cookie`, no `X-Forwarded-*`, no custom header a filter or plugin might trust.
+ */
+export const SESSION_HEADERS: Readonly<Record<string, string>> = {
+    accept: 'Accept',
+    'content-type': 'Content-Type',
+    'accept-language': 'Accept-Language',
+    'if-match': 'If-Match',
+    'if-none-match': 'If-None-Match'
+};
+
+/**
+ * The caller's `headers` a session request sends, matched case-insensitively and renamed to
+ * their usual case (so the multipart branch's `delete headers['Content-Type']` finds the
+ * code's `content-type` too), and the names of the ones it drops.
+ */
+function sessionHeaders(headers: Record<string, string> | undefined): {
+    kept: Record<string, string>;
+    dropped: string[];
+} {
+    const kept: Record<string, string> = {};
+    const dropped: string[] = [];
+    for (const [name, value] of Object.entries(headers ?? {})) {
+        const sentAs = SESSION_HEADERS[name.toLowerCase()];
+        if (sentAs) {
+            kept[sentAs] = value;
+        } else {
+            dropped.push(name);
+        }
+    }
+
+    return { kept, dropped };
 }
 
 /** The body of a response that has none (`response.body` is null for a 204, say). */
@@ -642,16 +679,28 @@ export async function executeRequest(
         }
 
         // Build headers — auth token injected here, never in sandbox. In session mode the
-        // cookie is the credential: no Authorization header goes out, not even the caller's,
-        // and the browser sets Origin itself.
-        const headers: Record<string, string> = session
-            ? withoutAuthorization({ Accept: 'application/json, */*;q=0.1', ...options.headers })
-            : {
-                  Accept: 'application/json, */*;q=0.1',
-                  Origin: new URL(ctx.baseUrl).origin,
-                  ...options.headers,
-                  Authorization: `Bearer ${ctx.authToken}` // always last — cannot be overridden
-              };
+        // cookie is the credential: only the caller's SESSION_HEADERS go out (no Authorization,
+        // whatever its case), the browser sets Origin itself, and the code is told what was
+        // dropped so it does not retry blindly.
+        let headers: Record<string, string>;
+        if (session) {
+            const { kept, dropped } = sessionHeaders(options.headers);
+            if (dropped.length > 0) {
+                ctx.onNotice?.(
+                    `${method} ${resolvedPath}: dropped the headers ${dropped.join(', ')}. A ` +
+                        `session request sends only ${Object.values(SESSION_HEADERS).join(', ')} ` +
+                        `from code; the request went without them.`
+                );
+            }
+            headers = { Accept: 'application/json, */*;q=0.1', ...kept };
+        } else {
+            headers = {
+                Accept: 'application/json, */*;q=0.1',
+                Origin: new URL(ctx.baseUrl).origin,
+                ...options.headers,
+                Authorization: `Bearer ${ctx.authToken}` // always last — cannot be overridden
+            };
+        }
 
         const fetchOptions: RequestInit = session
             ? { method, headers, signal: ctx.signal, credentials: 'same-origin' }

@@ -33,6 +33,15 @@ export const toolCallStep = (id: string, toolName: 'search' | 'execute', code: s
     finish('tool-calls')
 ];
 
+/** A model call that answers with this text in one piece. */
+export const answerStep = (text: string) => [
+    { type: 'stream-start', warnings: [] },
+    { type: 'text-start', id: 'text-1' },
+    { type: 'text-delta', id: 'text-1', delta: text },
+    { type: 'text-end', id: 'text-1' },
+    finish('stop')
+];
+
 /** The last model call of a run: the answer. */
 export const ANSWER_STEP = [
     { type: 'stream-start', warnings: [] },
