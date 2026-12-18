@@ -4,6 +4,7 @@ package com.dotmarketing.filters;
 import static com.dotmarketing.filters.CMSUrlUtil.isDotAdminRequest;
 
 import com.dotcms.rest.api.v1.page.PageResource;
+import com.dotcms.security.ContentSecurityPolicyUtil;
 import javax.ws.rs.core.MediaType;
 import org.apache.commons.io.IOUtils;
 import com.dotmarketing.beans.Host;
@@ -13,6 +14,7 @@ import com.dotmarketing.util.ConfigUtils;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PageMode;
 import com.dotmarketing.util.WebKeys;
+import com.google.common.annotations.VisibleForTesting;
 
 import io.vavr.Tuple;
 import io.vavr.Tuple2;
@@ -244,7 +246,8 @@ public class TimeMachineFilter implements Filter {
 	 * Takes the contents of the file in the bundle and serves them back to the
 	 * user in the Time Machine portlet. Keep in mind that different browsers
 	 * require specific MIME types to render a page instead of sending it for
-	 * download. This might also change in time.
+	 * download. This might also change in time. Files of a type browsers open as a document
+	 * carry the file asset content policy, as they do when served by {@code BinaryExporterServlet}.
 	 *
 	 * @param file
 	 *            - The {@link File} with the contents to display.
@@ -253,18 +256,20 @@ public class TimeMachineFilter implements Filter {
 	 * @param response
 	 *            - The HTTP Response object.
 	 */
-	private void sendFile(final Tuple2<File,String> file, ServletRequest request, final ServletResponse response) {
+	@VisibleForTesting
+	static void sendFile(final Tuple2<File,String> file, ServletRequest request, final ServletResponse response) {
 		final HttpServletResponse resp = (HttpServletResponse) response;
 
 
 		resp.setContentType(file._2());
+		ContentSecurityPolicyUtil.addFileAssetHeader(resp, file._2());
 		resp.setContentLength((int) file._1().length());
 		try (InputStream fis = Files.newInputStream(file._1().toPath())) {
 			IOUtils.copy(fis, resp.getOutputStream());
 		} catch (FileNotFoundException e) {
-			Logger.error(this, "Time Machine : File [" + file._1().getAbsolutePath() + "] cannot be found.", e);
+			Logger.error(TimeMachineFilter.class, "Time Machine : File [" + file._1().getAbsolutePath() + "] cannot be found.", e);
 		} catch (IOException e) {
-			Logger.error(this, "Time Machine : File [" + file._1().getAbsolutePath() + "] cannot be read.", e);
+			Logger.error(TimeMachineFilter.class, "Time Machine : File [" + file._1().getAbsolutePath() + "] cannot be read.", e);
 		}
 	}
 
