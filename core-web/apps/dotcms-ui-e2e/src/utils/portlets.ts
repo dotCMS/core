@@ -15,5 +15,7 @@ export const Portlet = {
     /** The Angular Users list, with the Role and Status chip filters. */
     Users: '/dotAdmin/#/users',
     /** The opt-in Observability portlet; its sections are `<this>/<section>`. */
-    ObservabilityBeta: '/dotAdmin/#/observability-beta'
+    ObservabilityBeta: '/dotAdmin/#/observability-beta',
+    /** The Angular Configuration portlet: branding, outbound email, locale and security. */
+    ConfigurationBeta: '/dotAdmin/#/configuration-beta'
 } as const;
