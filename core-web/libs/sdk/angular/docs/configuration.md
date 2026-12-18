@@ -20,14 +20,15 @@ class AngularHttpClient extends BaseHttpClient {
     super();
   }
 
-  // Forward the method, body and headers (including Authorization) that the SDK passes in `options`,
-  // and throw DotHttpError on failure, as the BaseHttpClient contract requires.
+  // Forward the method, body, headers (including Authorization) and credentials mode that the SDK
+  // passes in `options`, and throw DotHttpError on failure, as the BaseHttpClient contract requires.
   async request<T>(url: string, options: DotRequestOptions = {}): Promise<T> {
     try {
       return await firstValueFrom(
         this.http.request<T>(options.method ?? 'GET', url, {
           body: options.body,
-          headers: new HttpHeaders(options.headers as Record<string, string>)
+          headers: new HttpHeaders(options.headers as Record<string, string>),
+          withCredentials: options.credentials === 'include'
         })
       );
     } catch (error) {
