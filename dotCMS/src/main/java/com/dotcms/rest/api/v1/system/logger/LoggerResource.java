@@ -175,7 +175,8 @@ public class LoggerResource {
                     + " Requires an administrator. This describes the behaviour while"
                     + " FEATURE_FLAG_OBSERVABILITY_PORTLET is on. While it is off, which is the default, the level is"
                     + " set on each named logger instance and sent to the other nodes with the older cluster event;"
-                    + " durationMinutes is ignored, no name is refused, nothing is recorded, and the answer holds only"
+                    + " a durationMinutes field is rejected as unrecognized (400), no name is refused, nothing is"
+                    + " recorded, and the answer holds only"
                     + " the list of loggers.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Level set", content = @Content(
@@ -197,8 +198,26 @@ public class LoggerResource {
                                 @Context final HttpServletResponse response,
                                 @RequestBody(description = "The names, the level and an optional duration",
                                         required = true,
-                                        content = @Content(schema = @Schema(implementation = ChangeLoggerForm.class)))
-                                final ChangeLoggerForm changeLoggerForm) throws DotSecurityException {
+                                        content = @Content(schema = @Schema(implementation = TimedChangeLoggerForm.class)))
+                                final ChangeLoggerRequest body) throws DotSecurityException {
+
+        // An empty or JSON null body never reaches the deserializer, so body is null; pass a null form on, as main
+        // received one, so the admin check still runs first.
+        return changeLoggerLevel(request, response, null == body ? null : body.getForm());
+    }
+
+    /**
+     * Applies an already read form: through the level engine while the Observability feature is on, as main does
+     * while it is off.
+     *
+     * @param request          {@link HttpServletRequest}
+     * @param response         {@link HttpServletResponse}
+     * @param changeLoggerForm the form, a {@link TimedChangeLoggerForm} while the feature is on
+     * @return the answer
+     * @throws DotSecurityException when the user is not an administrator
+     */
+    public Response changeLoggerLevel(final HttpServletRequest request, final HttpServletResponse response,
+                                      final ChangeLoggerForm changeLoggerForm) throws DotSecurityException {
 
         final User user = initAdmin(request, response);
         if (!ObservabilityFeature.isEnabled()) {
@@ -222,7 +241,8 @@ public class LoggerResource {
 
         try {
             final LoggingChangeResult result = CDIUtils.getBeanThrows(LoggingChangeService.class).setLevel(
-                    loggerNames, level, Optional.ofNullable(changeLoggerForm.getDurationMinutes()), ChangeOrigin.API,
+                    loggerNames, level, Optional.ofNullable(changeLoggerForm instanceof TimedChangeLoggerForm
+                            ? ((TimedChangeLoggerForm) changeLoggerForm).getDurationMinutes() : null), ChangeOrigin.API,
                     user);
             final List<LoggerView> views = loggerNames.stream()
                     .map(name -> new LoggerView(name, result.change().level())).collect(Collectors.toList());
@@ -262,7 +282,9 @@ public class LoggerResource {
     /**
      * Main's {@code PUT /v1/logger}, used while the Observability feature is off: each logger instance is set
      * directly and the old cluster event is published for the other nodes. Nothing is stored, no protected name is
-     * refused, and {@code durationMinutes} is ignored.
+     * refused, and a {@code durationMinutes} field sent over HTTP never gets here: {@link ChangeLoggerRequest} rejects it
+     * as unrecognized while the feature is off. A caller of the typed overload that passes a
+     * {@link TimedChangeLoggerForm} has its duration ignored.
      */
     private Response legacyChangeLoggerLevel(final ChangeLoggerForm changeLoggerForm) {
 

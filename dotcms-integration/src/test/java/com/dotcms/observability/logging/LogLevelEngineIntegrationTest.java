@@ -12,7 +12,7 @@ import com.dotcms.mock.request.MockHeaderRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.mock.response.MockHttpResponse;
-import com.dotcms.rest.api.v1.system.logger.ChangeLoggerForm;
+import com.dotcms.rest.api.v1.system.logger.TimedChangeLoggerForm;
 import com.dotcms.rest.api.v1.system.logger.LoggerResource;
 import com.dotcms.test.util.ApiTokenTestUtils;
 import java.util.List;
@@ -80,7 +80,7 @@ public class LogLevelEngineIntegrationTest {
         request.setHeader("Authorization", TOKENS.adminBearerHeader());
 
         final Response response = new LoggerResource().changeLoggerLevel(request, new MockHttpResponse().response(),
-                new ChangeLoggerForm(pkg, "DEBUG", 5));
+                new TimedChangeLoggerForm(pkg, "DEBUG", 5));
 
         assertEquals(200, response.getStatus());
         assertThreeSubPackages(pkg, true);
