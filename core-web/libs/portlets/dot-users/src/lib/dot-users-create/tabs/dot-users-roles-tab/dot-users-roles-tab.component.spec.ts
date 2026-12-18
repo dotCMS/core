@@ -257,6 +257,18 @@ describe('DotUsersRolesTabComponent', () => {
             expect(tree?.propagateSelectionDown).toBe(false);
         });
 
+        it('keeps a ticked role whose root the Available filter hides', () => {
+            toggle('6'); // Root B
+            spectator.component['onAvailableFilter']('Root C');
+            toggle('7');
+
+            expect([...spectator.component['$selectedAvailable']()].sort()).toEqual(['6', '7']);
+
+            spectator.component['grant']();
+
+            expect([...spectator.component['$granted']()].sort()).toEqual(['6', '7']);
+        });
+
         it('onTreeSelectionChange accepts a single TreeNode object (single-mode fallback)', () => {
             spectator.component['onTreeSelectionChange'](availableNode('6'));
 
@@ -357,7 +369,7 @@ describe('DotUsersRolesTabComponent', () => {
             expect(nested.every((node) => node.selectable === false)).toBe(true);
         });
 
-        it('granting a parent folds in a child that was granted directly before', () => {
+        it('granting a parent lists a child held before under it, and keeps the child in the save', () => {
             let emitted: string[] | undefined;
             spectator.component.grantedChange.subscribe((ids) => (emitted = ids));
             spectator.component['$granted'].set(['3']);
@@ -365,8 +377,9 @@ describe('DotUsersRolesTabComponent', () => {
             toggle('2');
             spectator.component['grant']();
 
-            expect(spectator.component['$granted']()).toEqual(['2']);
-            expect(emitted).toEqual(['2']);
+            expect(spectator.component['$directGranted']()).toEqual(['2']);
+            // The child may be assigned directly; the PUT would remove it if left out.
+            expect(emitted).toEqual(['3', '2']);
         });
 
         it('lists inherited roles from the initial grants under their ancestor, not as grants', () => {
@@ -377,6 +390,25 @@ describe('DotUsersRolesTabComponent', () => {
             expect(spectator.component['$directGranted']()).toEqual(['2', 'personal-role']);
             expect(spectator.component['$grantedList']().map((role) => role.id)).toEqual(['2']);
             expect(spectator.component['$grantedCount']()).toBe(1);
+        });
+
+        it('an unrelated grant still sends the roles held under a granted ancestor', () => {
+            let emitted: string[] | undefined;
+            spectator.component.grantedChange.subscribe((ids) => (emitted = ids));
+            spectator.setInput('initialGrantedIds', ['1', '2', 'personal-role']);
+
+            toggle('6');
+            spectator.component['grant']();
+
+            expect(emitted).toEqual(['1', '2', 'personal-role', '6']);
+        });
+
+        it('the granted count ignores the Granted filter', () => {
+            spectator.setInput('initialGrantedIds', ['2', '3', '6', 'personal-role']);
+            spectator.component['onGrantedFilter']('Root B');
+
+            expect(spectator.component['$grantedList']().map((role) => role.id)).toEqual(['6']);
+            expect(spectator.component['$grantedCount']()).toBe(2);
         });
 
         it('revoking a parent revokes the roles the user only held through it, and brings the branch back', () => {

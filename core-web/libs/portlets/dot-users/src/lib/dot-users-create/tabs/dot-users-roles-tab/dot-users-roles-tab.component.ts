@@ -270,16 +270,21 @@ export class DotUsersRolesTabComponent {
     /**
      * Roles the user holds through a granted ancestor. `$granted` can
      * contain them — `getForUser` returns inherited roles mixed in with
-     * direct ones — but they are not assignments of their own: they are
-     * listed under their granted ancestor, left out of the save, and go
-     * when that ancestor is revoked.
+     * direct ones — and they are listed under their granted ancestor and
+     * go when that ancestor is revoked.
+     *
+     * They stay in `$granted`, and so in the save: the frontend can't
+     * tell a role held only through an ancestor from one also assigned
+     * directly, and the PUT removes every direct role it isn't sent. The
+     * backend skips the roles the user already holds, so sending the
+     * inherited ones changes nothing.
      */
     readonly #$inheritedIds = computed(() => this.inheritedFrom(this.$granted()));
 
     /**
-     * The roles assigned to the user directly: `$granted` minus the
-     * inherited ones. This is what `grantedChange` emits. IDs the tree
-     * doesn't know (e.g. the user's personal role) are kept as they are.
+     * The roles shown as grants of their own: `$granted` minus the
+     * inherited ones. IDs the tree doesn't know (e.g. the user's
+     * personal role) are kept as they are.
      */
     protected readonly $directGranted = computed(() => {
         const inherited = this.#$inheritedIds();
@@ -452,7 +457,15 @@ export class DotUsersRolesTabComponent {
         return this.$grantedTreeNodes().filter((node) => selected.has(node.key ?? ''));
     });
 
-    protected readonly $grantedCount = computed(() => this.$grantedList().length);
+    /**
+     * Direct grants the tree knows, regardless of the Granted filter, so
+     * the count neither moves while typing nor includes the personal role.
+     */
+    protected readonly $grantedCount = computed(() => {
+        const rolesById = this.#$rolesById();
+
+        return this.$directGranted().filter((id) => rolesById.has(id)).length;
+    });
     protected readonly $canGrant = computed(() => this.$selectedAvailable().length > 0);
     protected readonly $canRevoke = computed(() => this.$selectedGranted().length > 0);
 
@@ -524,26 +537,37 @@ export class DotUsersRolesTabComponent {
      * are dropped here, so unticking the parent clears its branch too.
      * Roles `isGrantable` refuses, and roles a ticked ancestor already
      * covers, never reach `$selectedAvailable`.
+     *
+     * The emitted array only holds rows the Available filter shows, so
+     * ticked roles under a root the filter hides are carried over.
      */
     protected onTreeSelectionChange(selection: TreeNode | TreeNode[] | null): void {
         const nodes = Array.isArray(selection) ? selection : selection ? [selection] : [];
         const previouslyImplied = this.#$impliedBySelection();
-        const roleIds = nodes
-            .filter(
-                (node) =>
-                    !!node.data &&
-                    this.isGrantable(node.data as RoleOption) &&
-                    !previouslyImplied.has((node.data as RoleOption).id)
-            )
-            .map((node) => (node.data as RoleOption).id);
+        const visible = new Set(
+            flattenTreeNodes(this.$availableTreeNodes()).map((node) => node.key ?? '')
+        );
+        const hidden = this.$selectedAvailable().filter((id) => !visible.has(id));
+        const roleIds = [
+            ...hidden,
+            ...nodes
+                .filter(
+                    (node) =>
+                        !!node.data &&
+                        this.isGrantable(node.data as RoleOption) &&
+                        !previouslyImplied.has((node.data as RoleOption).id)
+                )
+                .map((node) => (node.data as RoleOption).id)
+        ];
         const implied = this.inheritedFrom(roleIds);
         this.$selectedAvailable.set(roleIds.filter((id) => !implied.has(id)));
     }
 
     /**
-     * Grants the ticked roles and emits the direct grants through
-     * `grantedChange`. A role the newly granted ones cover through
-     * inheritance stops being a grant of its own.
+     * Grants the ticked roles and emits `$granted` through
+     * `grantedChange`. A role the user already held that the newly
+     * granted ones cover is listed under them from now on, but stays in
+     * the save so a direct assignment isn't removed.
      */
     protected grant(): void {
         const selectedIds = new Set(this.$selectedAvailable());
@@ -557,18 +581,16 @@ export class DotUsersRolesTabComponent {
         const idsToAdd = this.#$allRoles()
             .filter((role) => selectedIds.has(role.id) && this.isGrantable(role))
             .map((role) => role.id);
-        const nowInherited = this.inheritedFrom(idsToAdd);
-        this.$granted.update((current) =>
-            Array.from(new Set([...current, ...idsToAdd])).filter((id) => !nowInherited.has(id))
-        );
+        this.$granted.update((current) => Array.from(new Set([...current, ...idsToAdd])));
         this.$selectedAvailable.set([]);
-        this.grantedChange.emit(this.$directGranted());
+        this.grantedChange.emit(this.$granted());
     }
 
     /**
-     * Revokes the ticked direct grants, together with the roles the
-     * user only held through them, and emits the remaining direct
-     * grants through `grantedChange`.
+     * Revokes the ticked direct grants, together with the roles listed
+     * under them, and emits the rest of `$granted` through
+     * `grantedChange`. The branch goes back to Available as a whole, so
+     * a role under it that was also assigned directly goes too.
      */
     protected revoke(): void {
         const toRemove = new Set(this.$selectedGranted());
@@ -580,7 +602,7 @@ export class DotUsersRolesTabComponent {
             current.filter((id) => !toRemove.has(id) && !inherited.has(id))
         );
         this.$selectedGranted.set([]);
-        this.grantedChange.emit(this.$directGranted());
+        this.grantedChange.emit(this.$granted());
     }
 
     /**
