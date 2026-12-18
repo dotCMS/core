@@ -25,13 +25,34 @@ const SORT_PARAM_SEPARATOR = ':';
  * @return {*} {boolean} True when the address wins over the saved state (FR-001).
  */
 export function hasAddressState(params: Params): boolean {
-    if (params[CONTENT_DRIVE_BROWSING_PARAM.PATH]) {
-        return true;
-    }
+    return Object.keys(withoutEmptyStateParams(params)).some(
+        (param) =>
+            param === CONTENT_DRIVE_BROWSING_PARAM.PATH ||
+            param === CONTENT_DRIVE_BROWSING_PARAM.FILTERS
+    );
+}
 
-    const filters = decodeFilters(params[CONTENT_DRIVE_BROWSING_PARAM.FILTERS] ?? '');
+/**
+ * The address's params without a folder or filters that say nothing: an empty `path`, or
+ * `filters` that decode to no filter. The saved params fill in under the rest, so such a param
+ * never replaces a saved one (US2 scenario 7).
+ *
+ * @param {Params} params The address's query params.
+ * @return {*} {Params} The params that say something.
+ */
+export function withoutEmptyStateParams(params: Params): Params {
+    const {
+        [CONTENT_DRIVE_BROWSING_PARAM.PATH]: path,
+        [CONTENT_DRIVE_BROWSING_PARAM.FILTERS]: filters,
+        ...rest
+    } = params;
+    const decodes = Object.keys(decodeFilters(filters ?? '')).length > 0;
 
-    return Object.keys(filters).length > 0;
+    return {
+        ...rest,
+        ...(path ? { [CONTENT_DRIVE_BROWSING_PARAM.PATH]: path } : {}),
+        ...(decodes ? { [CONTENT_DRIVE_BROWSING_PARAM.FILTERS]: filters } : {})
+    };
 }
 
 /**
@@ -46,7 +67,8 @@ export function parseSortParam(value: unknown): DotContentDriveSort | null {
         return null;
     }
 
-    const separator = value.indexOf(SORT_PARAM_SEPARATOR);
+    // The order never holds the separator, so a field that does is split at the last one.
+    const separator = value.lastIndexOf(SORT_PARAM_SEPARATOR);
     const field = value.substring(0, separator);
     const order = value.substring(separator + 1);
 

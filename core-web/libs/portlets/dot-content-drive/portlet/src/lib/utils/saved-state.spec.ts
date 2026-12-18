@@ -52,6 +52,13 @@ describe('saved state (#38092)', () => {
             });
         });
 
+        it('should read a field that contains the separator, splitting at the last one', () => {
+            expect(parseSortParam('us.when:modDate:desc')).toEqual({
+                field: 'us.when:modDate',
+                order: DotContentDriveSortOrder.DESC
+            });
+        });
+
         it("should accept a content type's own list field", () => {
             expect(parseSortParam('releaseDate:desc')).toEqual({
                 field: 'releaseDate',

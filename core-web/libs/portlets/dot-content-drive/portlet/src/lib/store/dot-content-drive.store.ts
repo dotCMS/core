@@ -109,7 +109,8 @@ import {
     hasAddressState,
     parseSortParam,
     readSavedParams,
-    sortParamOf
+    sortParamOf,
+    withoutEmptyStateParams
 } from '../utils/saved-state';
 import { resolveViewType, viewTypeScreen } from '../utils/view-type';
 
@@ -1127,8 +1128,9 @@ export const DotContentDriveStore = signalStore(
                 });
             },
             /**
-             * Filters to the offered content type alone, as picking it alone in the Content Type
-             * filter does, and removes the offer (FR-029).
+             * Resets the Drive to the offered content type's content and removes the offer
+             * (FR-029): all of the site's content, no search, and no filter but that type and the
+             * seeded defaults. The sort, the view and the tree toggle stay.
              */
             acceptContentTypeOffer() {
                 const variable = store.contentTypeOffer();
@@ -1137,9 +1139,18 @@ export const DotContentDriveStore = signalStore(
                     return;
                 }
 
-                patchState(store, { contentTypeOffer: null });
-                this.removeFilter('baseType');
-                this.patchFilters({ contentType: [variable] });
+                patchState(store, {
+                    contentTypeOffer: null,
+                    path: DEFAULT_PATH,
+                    filters: withFilterDefaults(
+                        { contentType: [variable] },
+                        store.defaultLanguageId()
+                    ),
+                    userSearchableActive: [],
+                    selectedItems: [],
+                    pagination: { ...store.pagination(), offset: 0, page: 1 },
+                    pages: [DEFAULT_PAGE]
+                });
             },
             /** Removes the offer and changes nothing else (FR-030). */
             dismissContentTypeOffer() {
@@ -1202,6 +1213,16 @@ export const DotContentDriveStore = signalStore(
                         ? dotStorage.take(DOT_STORAGE.contentDrive.editorContentType)
                         : null;
 
+                // Sign In As and Sign Out As reload the page at its address, which belongs to the
+                // session that ended. Opened on it, the Drive shows it but saves nothing until the
+                // params change (FR-015a). Taken on every open, so a later one saves as usual.
+                // Both run `goToFirstPortlet()` before the reload, and when that navigation lands
+                // first the reload opens the first portlet instead. The addresses then differ, and
+                // nothing needs skipping: the Drive isn't showing the ended session's address.
+                let openedOnSwitchReload =
+                    dotStorage.take(DOT_STORAGE.auth.switchAddress) === location.path();
+                let unsavedOpening: string | undefined;
+
                 // The site the opening address was applied to. Until a site has loaded, every run
                 // applies the opening address; after that, a different site is a switch, which
                 // keeps the user's choices instead of reading the address again (#38089, FR-005).
@@ -1236,7 +1257,10 @@ export const DotContentDriveStore = signalStore(
                     const queryParams: Params =
                         restoredParams || hasAddressState(addressParams)
                             ? addressParams
-                            : { ...untracked(readSavedParamsOnce), ...addressParams };
+                            : {
+                                  ...untracked(readSavedParamsOnce),
+                                  ...withoutEmptyStateParams(addressParams)
+                              };
                     const path = queryParams[CONTENT_DRIVE_BROWSING_PARAM.PATH] || DEFAULT_PATH;
                     const filters = decodeFilters(
                         queryParams[CONTENT_DRIVE_BROWSING_PARAM.FILTERS] || ''
@@ -1272,7 +1296,8 @@ export const DotContentDriveStore = signalStore(
 
                 // Saves the browsing params after every change, the opening included, exactly as the
                 // address writer writes them, so the saved state is a copy of the address (#38092,
-                // FR-007, FR-010). A param the address leaves out is left out of the copy too.
+                // FR-007, FR-010). A param the address leaves out is left out of the copy too. The
+                // opening on a switch's reload is not saved (FR-015a).
                 saveEffect = effect(() => {
                     const params = browsingParamsOf({
                         path: store.path(),
@@ -1283,6 +1308,16 @@ export const DotContentDriveStore = signalStore(
                     const saved = Object.fromEntries(
                         Object.entries(params).filter(([, value]) => value !== null)
                     );
+
+                    if (openedOnSwitchReload) {
+                        // The opening is complete once the default language is seeded into the
+                        // filters, so the params it opened on are recorded only from then.
+                        if (!store.defaultLanguageLoaded()) return;
+                        const current = JSON.stringify(saved);
+                        unsavedOpening ??= current;
+                        if (current === unsavedOpening) return;
+                        openedOnSwitchReload = false;
+                    }
 
                     // Untracked: the storage read follows the signed-in user, and a change there
                     // must not save this screen again.

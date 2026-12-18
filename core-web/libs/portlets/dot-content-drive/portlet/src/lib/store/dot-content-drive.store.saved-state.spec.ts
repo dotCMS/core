@@ -1,5 +1,5 @@
 import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
-import { Observable, of, throwError } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
 import { Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Location } from '@angular/common';
@@ -37,10 +37,11 @@ import {
     DEFAULT_PATH,
     DEFAULT_SORT,
     DEFAULT_TREE_EXPANDED,
+    DIALOG_TYPE,
     SHARED_ASSETS_ENABLED_VALUE,
     SHARED_ASSETS_FILTER_KEY
 } from '../shared/constants';
-import { MOCK_SEARCH_RESPONSE, MOCK_SITES } from '../shared/mocks';
+import { MOCK_ITEMS, MOCK_SEARCH_RESPONSE, MOCK_SITES } from '../shared/mocks';
 import {
     DOT_CONTENT_DRIVE_SEARCH_SCOPE,
     DotContentDriveFilters,
@@ -110,6 +111,8 @@ describe('DotContentDriveStore - saved state', () => {
     const routeSnapshot: { queryParams: Record<string, string> } = { queryParams: {} };
     const siteDetails = signal<DotSite | null>(MOCK_SITES[0]);
     const portlet = { id: SCREEN };
+    /** The address the page shows, as `Location.path()` reports it. */
+    let address = '';
     /** The answer to each content type check, by variable; every other type is found. */
     let contentTypeAnswers: Record<string, Observable<unknown>>;
     const search = vi.fn();
@@ -142,7 +145,8 @@ describe('DotContentDriveStore - saved state', () => {
             mockProvider(DotFolderBulkDeleteService, { readActiveRuns: vi.fn(() => of([])) }),
             mockProvider(DotHttpErrorManagerService),
             mockProvider(Location, {
-                subscribe: vi.fn().mockReturnValue({ unsubscribe: vi.fn() })
+                subscribe: vi.fn().mockReturnValue({ unsubscribe: vi.fn() }),
+                path: vi.fn(() => address)
             }),
             mockProvider(DotPropertiesService, {
                 getFeatureFlags: vi.fn().mockReturnValue(of({}))
@@ -204,6 +208,7 @@ describe('DotContentDriveStore - saved state', () => {
         localStorage.clear();
         sessionStorage.clear();
         setDotStorageContext({ userId: 'u1', loginAs: false });
+        address = '';
         contentTypeAnswers = {};
         search.mockReset();
         search.mockReturnValue(of(MOCK_SEARCH_RESPONSE));
@@ -279,12 +284,35 @@ describe('DotContentDriveStore - saved state', () => {
             expect(store.filters()).toEqual(withSeeded(SAVED_FILTERS));
         });
 
-        it('should restore the saved state when the address filters decode to nothing (US2 #7)', () => {
+        it.each([['status:BOGUS'], ['garbage'], ['']])(
+            'should restore and keep the saved state when the address filters %j decode to nothing (US2 #7)',
+            (filters) => {
+                saveStates({ [SCREEN]: SAVED });
+
+                open({ params: { filters } });
+
+                expect(store.path()).toBe('/products/');
+                expect(store.filters()).toEqual(withSeeded(SAVED_FILTERS));
+                expect(savedOf().filters).toEqual(withSeeded(SAVED_FILTERS));
+            }
+        );
+
+        it('should drop a saved language that no longer exists, as from a link (FR-020)', () => {
+            saveStates({ [SCREEN]: { filters: 'languageId:999,1' } });
+
+            open();
+
+            expect(store.filters()['languageId']).toEqual(['1']);
+        });
+
+        it('should restore and keep the saved folder when the address folder is empty', () => {
             saveStates({ [SCREEN]: SAVED });
 
-            open({ params: { filters: 'status:BOGUS' } });
+            open({ params: { path: '' } });
 
             expect(store.path()).toBe('/products/');
+            expect(store.filters()).toEqual(withSeeded(SAVED_FILTERS));
+            expect(savedOf().path).toBe('/products/');
         });
 
         it("should let the address's tree toggle and sort win over the saved ones (FR-005)", () => {
@@ -545,13 +573,39 @@ describe('DotContentDriveStore - saved state', () => {
             expect(savedOf().filters).not.toHaveProperty('status');
         });
 
+        // Each change really happens (the store state differs afterwards), so a save it caused
+        // would show.
         it.each([
             [
                 'changing the page',
-                (s: typeof store) => s.setPagination({ limit: 50, page: 2, offset: 50 })
+                (s: typeof store) => s.setPagination({ limit: 20, page: 2, offset: 20 })
             ],
-            ['selecting items', (s: typeof store) => s.setSelectedItems([])],
-            ['closing a dialog', (s: typeof store) => s.closeDialog()]
+            [
+                'changing the rows per page',
+                (s: typeof store) => s.setPagination({ limit: 50, page: 1, offset: 0 })
+            ],
+            ['selecting an item', (s: typeof store) => s.setSelectedItems([MOCK_ITEMS[0]])],
+            [
+                'opening a dialog',
+                (s: typeof store) => s.setDialog({ type: DIALOG_TYPE.FOLDER, header: 'New folder' })
+            ],
+            [
+                'opening and closing a dialog',
+                (s: typeof store) => {
+                    s.setDialog({ type: DIALOG_TYPE.FOLDER, header: 'New folder' });
+                    spectator.flushEffects();
+                    s.closeDialog();
+                }
+            ],
+            [
+                'opening the Edit Code panel',
+                (s: typeof store) =>
+                    s.openSourceEditor({
+                        inode: 'inode-1',
+                        title: 'header.vtl',
+                        language: 'velocity'
+                    })
+            ]
         ])('should not change the saved state when %s (FR-012)', (_case, change) => {
             saveStates({ [SCREEN]: SAVED });
             open();
@@ -584,6 +638,106 @@ describe('DotContentDriveStore - saved state', () => {
                 filters: withSeeded(SAVED_FILTERS),
                 sort: 'title:asc',
                 isTreeExpanded: 'false'
+            });
+        });
+    });
+
+    // Sign In As and Sign Out As reload the page at its address, which belongs to the session
+    // that ended. The Drive shows it but doesn't save it; the next change saves (FR-015a).
+    describe('opening on the address a user switch reloaded into (FR-015a)', () => {
+        const RELOADED = '/content-drive?filters=contentType:news';
+        const switchReloadedInto = (reloaded: string) =>
+            dotStorage.set(DOT_STORAGE.auth.switchAddress, reloaded);
+
+        beforeEach(() => saveStates({ [SCREEN]: SAVED }));
+
+        it('should show the address and keep the saved state', () => {
+            switchReloadedInto(RELOADED);
+            address = RELOADED;
+
+            open({ params: { filters: 'contentType:news' } });
+
+            expect(store.filters()).toEqual(withSeeded({ contentType: ['news'] }));
+            expect(savedStates()[SCREEN]).toEqual(SAVED);
+        });
+
+        it('should save the next change as usual', () => {
+            switchReloadedInto(RELOADED);
+            address = RELOADED;
+            open({ params: { filters: 'contentType:news' } });
+
+            store.setPath('/blog/');
+            spectator.flushEffects();
+
+            expect(savedOf()).toEqual({
+                ...DEFAULT_SAVED,
+                path: '/blog/',
+                filters: withSeeded({ contentType: ['news'] })
+            });
+        });
+
+        it('should not save the opening when the default language arrives after it', () => {
+            const languages$ = new Subject<typeof mockLocales>();
+            getLanguages.mockReturnValue(languages$);
+            switchReloadedInto(RELOADED);
+            address = RELOADED;
+            open({ params: { filters: 'contentType:news' } });
+
+            languages$.next(mockLocales);
+            spectator.flushEffects();
+
+            expect(store.filters()).toEqual(withSeeded({ contentType: ['news'] }));
+            expect(savedStates()[SCREEN]).toEqual(SAVED);
+        });
+
+        it('should save the next change after a default language that arrived late', () => {
+            const languages$ = new Subject<typeof mockLocales>();
+            getLanguages.mockReturnValue(languages$);
+            switchReloadedInto(RELOADED);
+            address = RELOADED;
+            open({ params: { filters: 'contentType:news' } });
+            languages$.next(mockLocales);
+            spectator.flushEffects();
+
+            store.setPath('/blog/');
+            spectator.flushEffects();
+
+            expect(savedOf()).toEqual({
+                ...DEFAULT_SAVED,
+                path: '/blog/',
+                filters: withSeeded({ contentType: ['news'] })
+            });
+        });
+
+        it('should take the handed-over address once', () => {
+            switchReloadedInto(RELOADED);
+            address = RELOADED;
+
+            open({ params: { filters: 'contentType:news' } });
+
+            expect(dotStorage.take(DOT_STORAGE.auth.switchAddress)).toBeNull();
+        });
+
+        it('should save the opening as usual when the Drive opens on another address, such as a link', () => {
+            switchReloadedInto('/starter');
+            address = RELOADED;
+
+            open({ params: { filters: 'contentType:news' } });
+
+            expect(savedOf()).toEqual({
+                ...DEFAULT_SAVED,
+                filters: withSeeded({ contentType: ['news'] })
+            });
+        });
+
+        it('should save the opening as usual when no switch reloaded the page', () => {
+            address = RELOADED;
+
+            open({ params: { filters: 'contentType:news' } });
+
+            expect(savedOf()).toEqual({
+                ...DEFAULT_SAVED,
+                filters: withSeeded({ contentType: ['news'] })
             });
         });
     });
@@ -737,26 +891,36 @@ describe('DotContentDriveStore - saved state', () => {
             expect(store.$contentTypeOffer()).toBeNull();
         });
 
-        it('should filter to that type alone, keeping the other filters, when accepted (FR-029)', () => {
+        it('should reset the Drive to that type alone, keeping the sort, view and tree toggle, when accepted (FR-029)', () => {
             handOver('blog');
             open({
-                params: { filters: 'contentType:news;baseType:4;status:ARCHIVED;title:pricing' }
+                params: {
+                    path: '/products/',
+                    filters: `contentType:news;baseType:4;status:ARCHIVED;title:pricing;searchScope:${DOT_CONTENT_DRIVE_SEARCH_SCOPE.TITLE};us.body:hello`,
+                    sort: 'title:asc',
+                    isTreeExpanded: 'false'
+                }
             });
+            store.setViewType('card');
+            store.setPagination({ limit: 20, page: 2, offset: 20 });
+            store.setSelectedItems([MOCK_ITEMS[0]]);
 
             store.acceptContentTypeOffer();
             spectator.flushEffects();
 
-            expect(store.filters()).toEqual(
-                withSeeded({ contentType: ['blog'], status: ['ARCHIVED'], title: 'pricing' })
-            );
+            expect(store.path()).toBe(DEFAULT_PATH);
+            expect(store.filters()).toEqual(withSeeded({ contentType: ['blog'] }));
+            expect(store.userSearchableActive()).toEqual([]);
+            expect(store.sort()).toEqual(TITLE_SORT);
+            expect(store.isTreeExpanded()).toBe(false);
+            expect(store.viewType()).toBe('card');
+            expect(store.selectedItems()).toEqual([]);
+            expect(store.pagination()).toEqual({ limit: 20, page: 1, offset: 0 });
             expect(store.$contentTypeOffer()).toBeNull();
             expect(savedOf()).toEqual({
-                ...DEFAULT_SAVED,
-                filters: withSeeded({
-                    contentType: ['blog'],
-                    status: ['ARCHIVED'],
-                    title: 'pricing'
-                })
+                filters: withSeeded({ contentType: ['blog'] }),
+                sort: 'title:asc',
+                isTreeExpanded: 'false'
             });
         });
 
