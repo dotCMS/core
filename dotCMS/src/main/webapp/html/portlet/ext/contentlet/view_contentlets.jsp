@@ -206,6 +206,8 @@
     final PublishingEndPointAPI pepAPI = APILocator.getPublisherEndPointAPI();
     final List<PublishingEndPoint> sendingEndpointsList = pepAPI.getReceivingEndPoints();
     final boolean sendingEndpoints = UtilMethods.isSet(sendingEndpointsList) && !sendingEndpointsList.isEmpty();
+    // Push Publish is only offered to users that have at least one environment to push to
+    final boolean canPushPublish = sendingEndpoints && APILocator.getEnvironmentAPI().canPushToAnyEnvironment(user);
     final boolean canReindexContentlets = APILocator.getRoleAPI().doesUserHaveRole(user,APILocator.getRoleAPI().loadRoleByKey(Role.CMS_POWER_USER))|| com.dotmarketing.business.APILocator.getRoleAPI().doesUserHaveRole(user,com.dotmarketing.business.APILocator.getRoleAPI().loadCMSAdminRole());
 
     Map<String, String> initParams = (Map<String, String>) request.getAttribute("initParams");

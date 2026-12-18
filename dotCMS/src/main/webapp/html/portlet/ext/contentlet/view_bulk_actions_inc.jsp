@@ -499,7 +499,7 @@
                         <%= UtilMethods.escapeSingleQuotes(LanguageUtil.get(pageContext, "Add-To-Bundle")) %>
                     </button>
                 </td>
-                <% if ( sendingEndpoints ) { %>
+                <% if ( canPushPublish ) { %>
                 <td style="width:140px;text-align: right">
                   <button id="pushPublishButton"  dojoType="dijit.form.Button" class="dijitButton" data-dojo-props="onClick: pushPublishSelectedContentletsProxy">
                        <%= UtilMethods.escapeSingleQuotes(LanguageUtil.get(pageContext, "Remote-Publish")) %>
