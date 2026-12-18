@@ -1919,8 +1919,78 @@ public class PublishingResourceIntegrationTest {
 
         final RetryBundleResultView bundleResult = result.getEntity().get(0);
         assertFalse("Should fail for non-existent bundle", bundleResult.success());
-        assertTrue("Message should indicate bundle not found",
-                bundleResult.message().toLowerCase().contains("not found"));
+        assertEquals("Bundle not found", bundleResult.message());
+    }
+
+    /**
+     * Given: a bundle pushed with a future publish date (SCHEDULED, no audit row yet)
+     * When: Retry request made
+     * Then: the failure names the bundle and says it hasn't been sent yet, without internals
+     */
+    @Test
+    public void test_retryBundles_scheduledBundle_saysNotSentYet() throws Exception {
+        final Date publishDate = new Date(System.currentTimeMillis() + 3_600_000L);
+        final Environment environment = createEnvironmentWithPermission("retry-sched-env");
+        final String bundleId = createScheduledBundle("retry-sched", 1, publishDate, environment);
+        final String bundleName = APILocator.getBundleAPI().getBundleById(bundleId).getName();
+
+        final RetryBundleResultView bundleResult = retrySingle(bundleId);
+
+        assertFalse("A scheduled bundle can't be retried", bundleResult.success());
+        assertEquals(String.format(
+                        "'%s' is scheduled and hasn't been sent yet, so there is nothing to retry.", bundleName),
+                bundleResult.message());
+    }
+
+    /**
+     * Given: a bundle whose publish date is already due but the publishing job hasn't picked it up
+     * When: Retry request made
+     * Then: the failure names the bundle and says it is waiting to be sent
+     */
+    @Test
+    public void test_retryBundles_dueQueuedBundle_saysWaitingToBeSent() throws Exception {
+        final String bundleId = createDueQueuedBundle("retry-due",
+                new Date(System.currentTimeMillis() - 60_000L));
+        final String bundleName = APILocator.getBundleAPI().getBundleById(bundleId).getName();
+
+        final RetryBundleResultView bundleResult = retrySingle(bundleId);
+
+        assertFalse(bundleResult.success());
+        assertEquals(String.format("'%s' is waiting to be sent, so there is nothing to retry.", bundleName),
+                bundleResult.message());
+    }
+
+    /**
+     * Given: a bundle that exists but was never pushed (no queue rows with a date, no audit row)
+     * When: Retry request made
+     * Then: the failure names the bundle and says it hasn't been sent yet
+     */
+    @Test
+    public void test_retryBundles_unsentBundle_saysNotSentYet() throws Exception {
+        final String bundleId = createBundleForPush("retry-unsent");
+        final String bundleName = APILocator.getBundleAPI().getBundleById(bundleId).getName();
+
+        final RetryBundleResultView bundleResult = retrySingle(bundleId);
+
+        assertFalse(bundleResult.success());
+        assertEquals(String.format("'%s' hasn't been sent yet, so there is nothing to retry.", bundleName),
+                bundleResult.message());
+        assertFalse(bundleResult.message().contains("audit history"));
+    }
+
+    /**
+     * Retries one bundle with default options and returns its result row.
+     */
+    private RetryBundleResultView retrySingle(final String bundleId) throws Exception {
+        final RetryBundlesForm form = RetryBundlesForm.builder()
+                .bundleIds(List.of(bundleId))
+                .forcePush(false)
+                .deliveryStrategy(DeliveryStrategy.ALL_ENDPOINTS)
+                .build();
+        final ResponseEntityRetryBundlesView result = publishingResource.retryBundles(
+                mockAuthenticatedRequest(), response, form);
+        assertEquals(1, result.getEntity().size());
+        return result.getEntity().get(0);
     }
 
     /**
@@ -2518,6 +2588,75 @@ public class PublishingResourceIntegrationTest {
 
         // Verify - operation normalized to lowercase
         assertEquals("operation should be lowercase", "publish", result.getEntity().operation());
+    }
+
+    /**
+     * Given: a Publish &amp; Expire whose expire date equals its publish date
+     * When: pushBundle called
+     * Then: 400 saying the expire date must be after the publish date, and nothing is queued
+     */
+    @Test
+    public void test_pushBundle_publishExpire_expireEqualToPublish_returns400AndNotQueued() throws Exception {
+        final Environment env = createEnvironmentWithPermission("push-pubexp-eq-env");
+        final FilterDescriptor filter = createFilter("push-pubexp-eq-filter");
+        final String bundleId = createBundleForPush("push-pubexp-eq-bundle");
+        final String date = formatISO8601(Instant.now().plusSeconds(3600));
+
+        final PushBundleForm form = new PushBundleForm(
+                "publishexpire", date, date, List.of(env.getId()), filter.getKey());
+
+        final BadRequestException error = assertThrows(BadRequestException.class,
+                () -> publishingResource.pushBundle(mockAuthenticatedRequest(), response, bundleId, form));
+
+        final String message = error.getResponse().getEntity() + " "
+                + error.getResponse().getHeaderString("error-message");
+        assertTrue(message, message.contains("must be after publishDate"));
+        assertTrue("Nothing may be queued for a rejected push",
+                PublisherAPI.getInstance().getQueueElementsByBundleId(bundleId).isEmpty());
+    }
+
+    /**
+     * Given: a Publish &amp; Expire whose expire instant is before the publish instant, although its
+     *        wall-clock time is later (different offsets)
+     * When: pushBundle called
+     * Then: 400, because the dates are compared as instants
+     */
+    @Test
+    public void test_pushBundle_publishExpire_expireBeforePublishAcrossOffsets_returns400() throws Exception {
+        final Environment env = createEnvironmentWithPermission("push-pubexp-before-env");
+        final FilterDescriptor filter = createFilter("push-pubexp-before-filter");
+        final String bundleId = createBundleForPush("push-pubexp-before-bundle");
+
+        // 12:00 at -05:00 is 17:00 UTC; 13:00 at +00:00 is 13:00 UTC, four hours earlier.
+        final PushBundleForm form = new PushBundleForm(
+                "publishexpire", "2099-03-15T12:00:00-05:00", "2099-03-15T13:00:00+00:00",
+                List.of(env.getId()), filter.getKey());
+
+        assertThrows(BadRequestException.class,
+                () -> publishingResource.pushBundle(mockAuthenticatedRequest(), response, bundleId, form));
+        assertTrue(PublisherAPI.getInstance().getQueueElementsByBundleId(bundleId).isEmpty());
+    }
+
+    /**
+     * Given: a Remove (expire) with a date in the past
+     * When: pushBundle called
+     * Then: it is still accepted; only Publish &amp; Expire compares its two dates
+     */
+    @Test
+    public void test_pushBundle_expireOperation_pastDate_isAccepted() throws Exception {
+        final Environment env = createEnvironmentWithPermission("push-expire-past-env");
+        final FilterDescriptor filter = createFilter("push-expire-past-filter");
+        final String bundleId = createBundleForPush("push-expire-past-bundle");
+        final String expireDate = formatISO8601(Instant.now().minusSeconds(3600));
+
+        final PushBundleForm form = new PushBundleForm(
+                "expire", null, expireDate, List.of(env.getId()), filter.getKey());
+
+        final PushBundleResultView entity = publishingResource.pushBundle(
+                mockAuthenticatedRequest(), response, bundleId, form).getEntity();
+
+        assertEquals("expire", entity.operation());
+        assertEquals(expireDate, entity.expireDate());
     }
 
     // =========================================================================

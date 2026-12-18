@@ -3926,6 +3926,9 @@ paths:
           description: Unsupported Media Type
         "500":
           description: Unexpected server error
+        "504":
+          description: The receiving server didn't accept the connection or didn't
+            answer in time
       summary: Generates a remote API token
       tags:
       - API Token
@@ -10951,7 +10954,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ResponseEntityEndpointView"
-          description: If creation is successfully.
+          description: "If creation is successfully. When an AWS S3 endpoint is saved\
+            \ but its connection check fails, messages carries a short warning."
         "400":
           content:
             application/json:
@@ -11071,7 +11075,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ResponseEntityEndpointView"
-          description: If update is success.
+          description: "If update is success. When an AWS S3 endpoint is saved but\
+            \ its connection check fails, messages carries a short warning."
         "400":
           content:
             application/json:
