@@ -4,7 +4,12 @@ import { signal } from '@angular/core';
 
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
-import type { ObservabilityAuditStream, ObservabilityHealth } from '../models/observability.models';
+import type {
+    ObservabilityAuditStream,
+    ObservabilityHealth,
+    ObservabilityLoggingChange,
+    ObservabilityLogProfile
+} from '../models/observability.models';
 
 /**
  * A stand-in for `ObservabilityStore` in section specs: writable signals for the state the
@@ -25,10 +30,32 @@ export function createObservabilityStoreMock() {
         auditStale: signal(false),
         auditLastGoodAt: signal<number | null>(null),
         activeSection: signal('overview'),
+        currentUserId: signal<string | null>('dotcms.org.1'),
+        loggingActive: signal<ObservabilityLoggingChange[]>([]),
+        loggingActiveStatus: signal<string>(ComponentStatus.LOADING),
+        loggingActiveStale: signal(false),
+        loggingActiveUpdatedAt: signal<string | null>(null),
+        loggingClockOffsetMs: signal(0),
+        loggingProfiles: signal<ObservabilityLogProfile[]>([]),
+        loggingProfilesStatus: signal<string>(ComponentStatus.LOADING),
+        loggingSaving: signal(false),
+        loggingLastChange: signal<ObservabilityLoggingChange | null>(null),
+        loggingErrorKey: signal<string | null>(null),
+        loggingNoticeErrorKey: signal<string | null>(null),
+        loggingNoticeErrorChangeId: signal<string | null>(null),
+        loggingTurningOff: signal<string[]>([]),
+        loggingConflict: signal<ObservabilityLoggingChange | null>(null),
         refresh: vi.fn(),
         loadHealth: vi.fn(),
         loadAudit: vi.fn(),
-        rerunHealth: vi.fn()
+        rerunHealth: vi.fn(),
+        loadActiveChanges: vi.fn(),
+        loadProfiles: vi.fn(),
+        turnOnProfile: vi.fn(),
+        extendChange: vi.fn(),
+        turnOffChange: vi.fn(),
+        recheckConfirmations: vi.fn(),
+        clearLoggingResult: vi.fn()
     };
 }
 
@@ -49,4 +76,22 @@ export function setLoadedAudit(
     store.audit.set(audit);
     store.auditStatus.set(ComponentStatus.LOADED);
     store.auditStale.set(false);
+}
+
+/** Puts the mock's profile list in the loaded state. */
+export function setLoadedProfiles(
+    store: ObservabilityStoreMock,
+    profiles: ObservabilityLogProfile[]
+): void {
+    store.loggingProfiles.set(profiles);
+    store.loggingProfilesStatus.set(ComponentStatus.LOADED);
+}
+
+/** Puts the mock's active changes in the loaded state. */
+export function setActiveChanges(
+    store: ObservabilityStoreMock,
+    changes: ObservabilityLoggingChange[]
+): void {
+    store.loggingActive.set(changes);
+    store.loggingActiveStatus.set(ComponentStatus.LOADED);
 }

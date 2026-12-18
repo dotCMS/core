@@ -12,7 +12,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
-import { map, switchMap } from 'rxjs/operators';
+import { map, switchMap, tap } from 'rxjs/operators';
 
 import { DotCurrentUserService, DotPropertiesService } from '@dotcms/data-access';
 import { FeaturedFlags } from '@dotcms/dotcms-models';
@@ -36,7 +36,10 @@ export type ObservabilityAccessStatus = 'checking' | 'disabled' | 'allowed' | 'd
  */
 export function withObservabilityAccess() {
     return signalStoreFeature(
-        withState<{ accessStatus: ObservabilityAccessStatus }>({ accessStatus: 'checking' }),
+        withState<{ accessStatus: ObservabilityAccessStatus; currentUserId: string | null }>({
+            accessStatus: 'checking',
+            currentUserId: null
+        }),
         withComputed((store) => ({
             canLoad: computed(() => store.accessStatus() === 'allowed')
         })),
@@ -55,9 +58,14 @@ export function withObservabilityAccess() {
                         switchMap(
                             (flag): Observable<ObservabilityAccessStatus> =>
                                 flag === true || flag === 'true'
-                                    ? currentUser
-                                          .getCurrentUser()
-                                          .pipe(map((user) => (user.admin ? 'allowed' : 'denied')))
+                                    ? currentUser.getCurrentUser().pipe(
+                                          tap((user) =>
+                                              patchState(store, {
+                                                  currentUserId: user.userId ?? null
+                                              })
+                                          ),
+                                          map((user) => (user.admin ? 'allowed' : 'denied'))
+                                      )
                                     : of('disabled')
                         ),
                         takeUntilDestroyed(inject(DestroyRef))

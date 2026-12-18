@@ -64,6 +64,7 @@ public class EncryptPlainPasswordsJob implements StatefulJob {
         }
 
         if (!isEnabled()) {
+            // credential-check: reviewed - writes the switch property name only
             Logger.debug(EncryptPlainPasswordsJob.class,
                     () -> ENABLE_PROPERTY + "=false - skipping EncryptPlainPasswordsJob execution");
             return;
@@ -103,6 +104,7 @@ public class EncryptPlainPasswordsJob implements StatefulJob {
                     if (updated == 0) {
                         // Row changed between SELECT and UPDATE — another writer got there first.
                         skipped++;
+                        // credential-check: reviewed - writes the user id only
                         Logger.debug(EncryptPlainPasswordsJob.class,
                                 () -> "Skipped userId=" + userId
                                         + " — row was modified between select and update");

@@ -440,6 +440,7 @@ public class PublisherAPIImpl implements PublisherAPI, DotInitializer {
             filters = new ArrayList<>();
             for (final FilterDescriptor filterDescriptorMap : this.filterList) {
                 final String filterRoles = filterDescriptorMap.getRoles();
+                // credential-check: reviewed - writes the filter file name and its roles
                 Logger.debug(PublisherAPI.class, () -> "File: " + filterDescriptorMap.getKey() + ", Roles: " + filterRoles);
                 for (final Role role : roles) {
                     if (UtilMethods.isSet(role.getRoleKey()) && filterRoles.contains(role.getRoleKey())) {

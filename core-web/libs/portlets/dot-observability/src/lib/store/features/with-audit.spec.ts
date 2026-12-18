@@ -46,7 +46,10 @@ describe('withAudit', () => {
                 mockProvider(DotObservabilityService, {
                     getHealth: vi.fn().mockReturnValue(of(createHealth())),
                     rerunHealth: vi.fn().mockReturnValue(of(createHealth())),
-                    getAudit
+                    getAudit,
+                    getActiveChanges: vi
+                        .fn()
+                        .mockReturnValue(of({ changes: [], generatedAt: null }))
                 })
             ]
         });

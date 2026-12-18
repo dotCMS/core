@@ -1,0 +1,85 @@
+<section class="flex flex-col gap-3" aria-labelledby="profile-list-title">
+    <h2 id="profile-list-title" class="m-0 text-lg font-semibold">
+        {{ 'observability.logging.profiles.title' | dm }}
+    </h2>
+
+    @if (isError()) {
+        <p class="m-0" role="alert" data-testid="profile-list-error">
+            {{ 'observability.logging.profiles.error' | dm }}
+        </p>
+    } @else if (isLoading()) {
+        <div
+            class="flex flex-col gap-2"
+            role="status"
+            [attr.aria-label]="'observability.logging.profiles.loading' | dm"
+            data-testid="profile-list-loading">
+            <p-skeleton height="4rem" />
+            <p-skeleton height="4rem" />
+        </div>
+    } @else if (rows().length === 0) {
+        <p class="m-0" data-testid="profile-list-empty">
+            {{ 'observability.logging.profiles.empty' | dm }}
+        </p>
+    } @else {
+        <ul class="m-0 flex list-none flex-col gap-2 p-0">
+            @for (row of rows(); track row.profile.id) {
+                <li
+                    class="flex flex-wrap items-center gap-4 rounded-sm border border-gray-300 bg-white p-3"
+                    [attr.data-testid]="'profile-list-item-' + row.profile.id">
+                    <div class="flex min-w-64 flex-1 flex-col gap-1">
+                        <span class="font-semibold">{{ row.profile.name }}</span>
+                        <span>{{ row.profile.description }}</span>
+                        <span class="flex flex-wrap gap-3 text-sm text-gray-700">
+                            <span data-testid="profile-list-count">
+                                {{
+                                    'observability.logging.profiles.loggers'
+                                        | dm: [row.profile.loggerCount + '']
+                                }}
+                            </span>
+                            <span data-testid="profile-list-volume">
+                                {{ 'observability.logging.volume.' + row.profile.volume | dm }}
+                            </span>
+                        </span>
+                    </div>
+                    <span class="flex gap-2" data-testid="profile-list-state">
+                        @if (row.change) {
+                            <span class="font-semibold">
+                                {{ 'observability.logging.profiles.on' | dm }}
+                            </span>
+                            <span>{{ row.remaining }}</span>
+                        } @else {
+                            {{ 'observability.logging.profiles.off' | dm }}
+                        }
+                    </span>
+                    @if (row.change; as change) {
+                        <button
+                            pButton
+                            type="button"
+                            [outlined]="true"
+                            (click)="extend(change)"
+                            data-testid="profile-list-extend">
+                            {{ 'observability.logging.profiles.extend' | dm }}
+                        </button>
+                    } @else {
+                        <button
+                            pButton
+                            type="button"
+                            [attr.aria-label]="
+                                'observability.logging.profiles.turn-on.label'
+                                    | dm: [row.profile.name]
+                            "
+                            (click)="turnOn(row.profile.id)"
+                            data-testid="profile-list-turn-on">
+                            {{ 'observability.logging.profiles.turn-on' | dm }}
+                        </button>
+                    }
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+<dot-observability-profile-dialog
+    [(visible)]="dialogOpen"
+    [profileId]="dialogProfileId()"
+    [change]="dialogChange()" />

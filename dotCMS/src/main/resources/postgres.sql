@@ -2487,6 +2487,55 @@ CREATE TABLE login_lockout (
 );
 CREATE INDEX idx_login_lockout_window ON login_lockout (window_start);
 
+-- Logging changes made in the observability portlet or through PUT /api/v1/logger, shared by every node:
+-- the active and ended changes, the record of changes and the version each node last applied.
+CREATE SEQUENCE logging_change_version_seq;
+CREATE TABLE logging_change (
+    id              varchar(36)  NOT NULL PRIMARY KEY,
+    kind            varchar(16)  NOT NULL,
+    profile_id      varchar(64),
+    logger_names    text         NOT NULL,
+    level           varchar(10)  NOT NULL,
+    status          varchar(20)  NOT NULL,
+    origin          varchar(10)  NOT NULL,
+    created_by      varchar(100) NOT NULL,
+    created_by_name varchar(255),
+    created_at      timestamptz  NOT NULL,
+    ends_at         timestamptz,
+    ended_at        timestamptz,
+    ended_by        varchar(100),
+    ended_by_name   varchar(255),
+    sequence        bigint       NOT NULL,
+    version         bigint       NOT NULL,
+    modified_at     timestamptz  NOT NULL
+);
+CREATE INDEX idx_logging_change_status ON logging_change (status, ends_at);
+CREATE UNIQUE INDEX uq_logging_change_active_profile
+    ON logging_change (profile_id) WHERE kind = 'PROFILE' AND status = 'ACTIVE';
+CREATE TABLE logging_change_record (
+    id           bigserial    PRIMARY KEY,
+    change_id    varchar(36)  NOT NULL,
+    action       varchar(20)  NOT NULL,
+    kind         varchar(16)  NOT NULL,
+    profile_id   varchar(64),
+    logger_names text         NOT NULL,
+    level        varchar(10),
+    actor_id     varchar(100),
+    actor_name   varchar(255),
+    origin       varchar(10)  NOT NULL,
+    occurred_at  timestamptz  NOT NULL,
+    ends_at      timestamptz,
+    old_ends_at  timestamptz,
+    server_id    varchar(36)
+);
+CREATE INDEX idx_logging_change_record_time ON logging_change_record (occurred_at DESC);
+CREATE TABLE logging_node_state (
+    server_id       varchar(36)  NOT NULL PRIMARY KEY,
+    applied_version bigint       NOT NULL,
+    applied_at      timestamptz  NOT NULL,
+    last_error      varchar(1000)
+);
+
 --Content Types improvement
 CREATE INDEX idx_lower_structure_name ON structure (LOWER(velocity_var_name));
 

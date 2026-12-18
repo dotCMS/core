@@ -9,9 +9,15 @@ import {
     DotHttpErrorManagerService,
     DotPropertiesService
 } from '@dotcms/data-access';
+import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { DotObservabilityService } from '../../services/dot-observability.service';
-import { createAudit, createDegradedHealth, createHealth } from '../../testing/observability.mocks';
+import {
+    createAudit,
+    createDegradedHealth,
+    createHealth,
+    createLogProfile
+} from '../../testing/observability.mocks';
 import { ObservabilityStore } from '../observability.store';
 
 /**
@@ -40,8 +46,9 @@ describe('withRefresh', () => {
 
     function setUp({
         admin = true,
-        getHealth = vi.fn().mockReturnValue(of(createHealth()))
-    }: { admin?: boolean; getHealth?: Mock } = {}): void {
+        getHealth = vi.fn().mockReturnValue(of(createHealth())),
+        getLogProfiles = vi.fn().mockReturnValue(of([createLogProfile()]))
+    }: { admin?: boolean; getHealth?: Mock; getLogProfiles?: Mock } = {}): void {
         spectator = createService({
             providers: [
                 // The feature is on, so the access gate goes on to read the user.
@@ -52,7 +59,11 @@ describe('withRefresh', () => {
                 mockProvider(DotObservabilityService, {
                     getHealth,
                     rerunHealth: vi.fn().mockReturnValue(of(createHealth())),
-                    getAudit: vi.fn().mockReturnValue(of(createAudit()))
+                    getAudit: vi.fn().mockReturnValue(of(createAudit())),
+                    getLogProfiles,
+                    getActiveChanges: vi
+                        .fn()
+                        .mockReturnValue(of({ changes: [], generatedAt: null }))
                 })
             ]
         });
@@ -232,6 +243,31 @@ describe('withRefresh', () => {
     });
 
     describe('failed refresh', () => {
+        it('should read the profiles again on refresh after they failed to load', () => {
+            setUp({
+                getLogProfiles: vi
+                    .fn()
+                    .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })))
+                    .mockReturnValue(of([createLogProfile()]))
+            });
+            store.loadProfiles();
+            expect(store.loggingProfilesStatus()).toBe(ComponentStatus.ERROR);
+
+            store.refresh();
+
+            expect(service.getLogProfiles).toHaveBeenCalledTimes(2);
+            expect(store.loggingProfilesStatus()).toBe(ComponentStatus.LOADED);
+        });
+
+        it('should not read the profiles again on refresh once they have loaded', () => {
+            setUp();
+            store.loadProfiles();
+
+            store.refresh();
+
+            expect(service.getLogProfiles).toHaveBeenCalledTimes(1);
+        });
+
         function failingAfterFirst(error: HttpErrorResponse): Mock {
             const fn = vi.fn();
             fn.mockReturnValueOnce(of(createDegradedHealth())).mockImplementation(
