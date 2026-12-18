@@ -246,9 +246,10 @@ link: the Drive filters to that type. Open the Drive again: no row.
   what the other shows. The saved state holds the last change made in either tab, and opening the
   Drive anew restores that.
 - **Logging out** does not remove the saved state, and the logout cleanup stays as it is today.
-- **Login As and storage refused**: the browser storage layer already handles both for every
-  per-user entry (writes kept in memory during Login As or when the browser refuses to store), so
-  the Drive adds nothing (FR-015, FR-017).
+- **Login As**: the Drive under Login As keeps its own saved view, per administrator and
+  impersonated user, through the storage layer (FR-015); it starts from the default view.
+- **Storage refused**: the storage layer keeps writes in memory for the page load, so the Drive adds
+  nothing (FR-017).
 - **A folder the user can no longer read**: restoring it behaves as an address naming it does
   today, the search error row; the user leaves it by picking another location, which is saved.
 
@@ -315,12 +316,18 @@ link: the Drive filters to that type. Open the Drive again: no row.
   layer (no direct storage access).
 - **FR-014**: The saved state MUST be kept per screen, keyed by portlet id the same way the
   remembered view is.
-- **FR-015**: During Login As, the Drive MUST rely on the browser storage layer and add no
-  handling of its own. The storage layer MUST also cover the switch itself: once the signed-in
-  user or the Login As state changes within a page load (Sign In As, Sign Out As), every per-user
-  write MUST stay in memory until the page reloads, so a screen still open from before the switch
-  can't write its view over the other user's stored values. This protects every per-user entry,
-  not only the Drive's (Owner Decisions 7).
+- **FR-015**: Login As MUST be its own storage context in the browser storage layer, for every
+  per-user entry in the application (Owner Decisions 7):
+  - A Login As session reads and writes its own persistent values, keyed by the pair of the
+    administrator and the impersonated user. It starts from the entries' defaults, not from the
+    administrator's values, and its values come back the next time the same administrator logs
+    in as the same user, after a reload too.
+  - Nothing written during Login As reaches the administrator's own values or the impersonated
+    user's own values. A user who logs in themselves always gets their own values.
+  - Once the signed-in user or the Login As state changes within a page load (Sign In As, Sign
+    Out As), every per-user write MUST stay in memory until the page reloads, so a screen still
+    open from before the switch can't write into the new context.
+  - The Drive adds no Login As handling of its own.
 - **FR-016**: Logging out MUST NOT remove the saved state.
 - **FR-017**: When the browser refuses to store, the Drive MUST NOT fail; it relies on the storage
   layer, which keeps the value in memory for the page load.
@@ -403,7 +410,8 @@ link: the Drive filters to that type. Open the Drive again: no row.
   keeps its stored values. Logout cleanup is unchanged. The old #37903 session key is ignored; the
   storage layer's startup sweep does not remove it, because it has no `dotcms:` prefix.
 - **Known related decisions**: the browser storage guide (`docs/frontend/BROWSER_STORAGE.md`):
-  every entry is declared in the single registry, per-user entries follow the Login As rule,
+  every entry is declared in the single registry, per-user entries follow the Login As rule
+  (which this feature changes, FR-015),
   one-time values are handoffs read once. The address stays the source of truth while the user is
   in the Drive (#38089 site switch, #37759 dialog params, #37930 view). Custom tools in the Drive
   (#37931) are not built yet; FR-008 and FR-014 prepare for them. Frontend only; no backend change.
@@ -412,7 +420,8 @@ link: the Drive filters to that type. Open the Drive again: no row.
 
 - Pagination and rows per page, selection, open panels and dialogs, the automatic tree collapse and
   the site (FR-008).
-- Any change to the browser storage layer beyond the user switch guard (FR-015).
+- Any change to the browser storage layer beyond the Login As context and the switch guard
+  (FR-015).
 - Any backend change: the Drive already gets everything it needs from existing endpoints.
 - Saving state on the server or across browsers or devices.
 - Building custom tools in the Drive (#37931).
@@ -440,10 +449,13 @@ link: the Drive filters to that type. Open the Drive again: no row.
    keeps only that content type as a filter, instead of acting like the type picked alone in the
    filter. Other filters could leave the list empty, and content created next would not show
    (FR-029).
-7. **The storage layer guards the user switch** (2026-12-18): a Drive left open during Sign Out
-   As saved the impersonated view over the administrator's. The fix goes in the browser storage
-   layer for every per-user entry (FR-015), which departs from the intake decision to leave the
-   storage layer unchanged.
+7. **Login As is its own storage context** (2026-12-18): impersonation has a different purpose
+   and different permissions from the administrator's own work, so it gets its own saved values,
+   per administrator and impersonated user, for every per-user entry, plus a guard on the switch
+   itself: a Drive left open during Sign Out As had saved the impersonated view over the
+   administrator's (FR-015). This replaces the storage layer's rule that Login As reads the
+   administrator's values and saves nothing, departs from the intake decision to leave the storage
+   layer unchanged, and ships in this PR.
 
 ## Assumptions
 
