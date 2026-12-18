@@ -1,11 +1,8 @@
-import {
-    type RequestCallEvent,
-    type RequestOptions,
-    type RequestPolicy,
-    requestCore
-} from './request-core';
+import { buildApiAdapter, type ApiAdapterConfig } from './api-adapter';
+import { fetchRemoteFile } from './remote-file';
 
-import type { Adapter, AdapterMethod } from '../sandbox/types';
+import type { RequestOptions } from './request-core';
+import type { Adapter } from '../sandbox/types';
 
 export {
     type BinaryResponseEnvelope,
@@ -14,64 +11,23 @@ export {
     type RequestCallEvent,
     isBinaryResponseEnvelope
 } from './request-core';
-
-export interface ApiAdapterConfig {
-    dotcmsUrl: string;
-    authToken: string;
-    /** Optional policy/allow-list consulted before each request reaches the wire. */
-    policy?: RequestPolicy;
-    /** Aborts in-flight requests when the surrounding execution (e.g. the sandbox) is torn down. */
-    signal?: AbortSignal;
-    /** Observability hook fired around each call (token/sensitive bodies never included). */
-    onCall?: (event: RequestCallEvent) => void;
-}
+export type { ApiAdapterConfig } from './api-adapter';
 
 /**
  * Create the "api" adapter for making authenticated HTTP calls to dotCMS.
  *
  * This is the dotCMS door out of the sandbox. The adapter's single `request` method is a
- * thin wrapper over the shared {@link requestCore} — so a request driven by the sandboxed
+ * thin wrapper over the shared request core — so a request driven by the sandboxed
  * `api.request` and one driven by the runtime's direct `request()` are byte-for-byte the
  * same code path (one auth path, one allow-list, one error model). Auth tokens are injected
- * by the host — never exposed to the sandbox.
+ * by the host — never exposed to the sandbox. A `url` file field is downloaded with Node's
+ * {@link fetchRemoteFile} unless the config supplies its own fetcher.
  */
 export function createApiAdapter(config: ApiAdapterConfig): Adapter {
-    if (!config.dotcmsUrl) {
-        throw new Error('dotcmsUrl is required');
-    }
-    if (!config.authToken) {
-        throw new Error('authToken is required');
-    }
-
-    const requestMethod: AdapterMethod = {
-        name: 'request',
-        description: 'Make an authenticated HTTP request to the dotCMS API',
-        parameters: [
-            {
-                name: 'options',
-                type: 'object',
-                description: 'Request options: { method, path, query, body, formData, headers }',
-                required: true
-            }
-        ],
-        execute(...args: unknown[]): Promise<unknown> {
-            const options = (args[0] || {}) as RequestOptions;
-            return requestCore(options, {
-                baseUrl: config.dotcmsUrl,
-                authToken: config.authToken,
-                policy: config.policy,
-                signal: config.signal,
-                onCall: config.onCall
-            });
-        }
-    };
-
-    return {
-        name: 'api',
-        description: 'Authenticated HTTP client for dotCMS REST API',
-        version: '1.0.0',
-        methods: new Map([['request', requestMethod]])
-    };
+    return buildApiAdapter({
+        ...config,
+        fetchRemoteFile: config.fetchRemoteFile ?? fetchRemoteFile
+    });
 }
 
 /**

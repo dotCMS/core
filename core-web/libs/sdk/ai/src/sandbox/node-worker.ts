@@ -1,5 +1,6 @@
 import { Worker } from 'node:worker_threads';
 
+import { aborted, startDeadline, timedOut } from './deadline';
 import { serializeError } from './errors';
 import { DEFAULT_RESOURCE_LIMITS, NODE_WORKER_CODE } from './worker-harness';
 
@@ -69,21 +70,25 @@ export class NodeWorkerSandbox implements ISandbox {
                 }
             };
 
-            const timeoutId = setTimeout(() => {
-                if (!resolved) {
-                    cleanup();
-                    resolve({
-                        success: false,
-                        error: {
-                            name: 'TimeoutError',
-                            code: 'TIMEOUT',
-                            message: `Execution timed out after ${this.config.timeout}ms`
-                        },
-                        logs: [],
-                        executionTime: performance.now() - startTime
-                    });
+            // The timeout counts only time the host does not hold (see TimeoutHold), and the
+            // caller's signal ends the execution early.
+            const stopDeadline = startDeadline({
+                ms: this.config.timeout,
+                hold: this.config.timeoutHold,
+                signal: this.config.signal,
+                onExpire: () => {
+                    if (!resolved) {
+                        cleanup();
+                        resolve(timedOut(this.config.timeout, startTime));
+                    }
+                },
+                onAbort: () => {
+                    if (!resolved) {
+                        cleanup();
+                        resolve(aborted(startTime));
+                    }
                 }
-            }, this.config.timeout);
+            });
 
             worker.on('message', async (msg: WorkerMessage) => {
                 const { type, ...data } = msg;
@@ -123,7 +128,7 @@ export class NodeWorkerSandbox implements ISandbox {
                         postResult({ id, error });
                     }
                 } else if (type === 'result') {
-                    clearTimeout(timeoutId);
+                    stopDeadline();
                     cleanup();
                     const r = data as unknown as ResultMessage;
                     resolve({
@@ -137,7 +142,7 @@ export class NodeWorkerSandbox implements ISandbox {
             });
 
             worker.on('error', (error: Error) => {
-                clearTimeout(timeoutId);
+                stopDeadline();
                 cleanup();
                 resolve({
                     success: false,

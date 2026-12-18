@@ -31,6 +31,9 @@ export default [
                                 '../spec',
                                 '../spec/*',
                                 '../runtime',
+                                '../runtime-core',
+                                '../platform',
+                                '../platform/*',
                                 '../tools',
                                 '../tools/*',
                                 '../generated/*'
@@ -48,7 +51,13 @@ export default [
         // `@dotcms/ai/tools` is the top layer: it is built ON the runtime, so nothing beneath
         // it may reach back up. Otherwise a bare `@dotcms/ai/runtime` import would start
         // dragging in the tool descriptions, the asset-transfer code and `node:fs`.
-        files: ['src/runtime.ts', 'src/adapter/**/*.ts', 'src/spec/**/*.ts'],
+        files: [
+            'src/runtime.ts',
+            'src/runtime-core.ts',
+            'src/platform/**/*.ts',
+            'src/adapter/**/*.ts',
+            'src/spec/**/*.ts'
+        ],
         rules: {
             'no-restricted-imports': [
                 'error',

@@ -10,10 +10,11 @@ import { appRoutes } from './app.routes';
  * segment against `/api/v1/menu`, so a path that drifts from its menu entry silently stops
  * resolving — invisible until someone opens the portlet.
  *
- * Whether a route *should* carry that guard is per-portlet, and the two blocks below assert
- * opposite answers on purpose. `dotai` is registered in the menu, so the guard is what keeps its
- * path honest. `/experiments` is opt-in and legitimately absent from the menu on most instances,
- * so the same guard would reject it — see each test for the reasoning.
+ * Whether a route *should* carry that guard is per-portlet, and the blocks below assert opposite
+ * answers on purpose. `dotai` is registered in the menu, so the guard is what keeps its path
+ * honest. `dot-agent` is opt-in but keeps the guard, so it opens only once an admin adds it to a
+ * menu. `/experiments` is opt-in and legitimately absent from the menu on most instances, so the
+ * same guard would reject it — see each test for the reasoning.
  */
 describe('appRoutes', () => {
     const flatten = (routes: Routes): Route[] =>
@@ -46,6 +47,26 @@ describe('appRoutes', () => {
             // was lost on a round trip, and the not-configured banner flashed each time
             // because `isConfigured` reset to false while the config reloaded.
             expect(dotAiRoutes[0].data?.['reuseRoute']).toBeUndefined();
+        });
+    });
+
+    describe('dotAI Agent portlet', () => {
+        const dotAgentRoutes = allRoutes.filter((route) => route.path === 'dot-agent');
+
+        it('should be registered exactly once', () => {
+            expect(dotAgentRoutes).toHaveLength(1);
+        });
+
+        it('should use `dot-agent` as its whole first segment', () => {
+            // Must match the portlet id declared in portlet.xml, or MenuGuardService rejects it.
+            expect(dotAgentRoutes[0].path).toBe('dot-agent');
+        });
+
+        it('should be guarded by MenuGuardService on activation and child activation', () => {
+            // Opt-in like experiments, but the screen runs an agent with the user's session, so
+            // it opens only for users whose menu an admin added it to in Roles & Tools.
+            expect(dotAgentRoutes[0].canActivate).toContain(MenuGuardService);
+            expect(dotAgentRoutes[0].canActivateChild).toContain(MenuGuardService);
         });
     });
 

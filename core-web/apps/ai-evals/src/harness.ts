@@ -1,4 +1,4 @@
-import { generateText, stepCountIs } from 'ai';
+import { generateText, isStepCount } from 'ai';
 
 import { makeTools } from './tools';
 
@@ -317,7 +317,7 @@ async function executeRun(index: number, options: RunTaskOptions): Promise<RunRe
             model,
             prompt: interpolate(task.prompt, vars),
             tools,
-            stopWhen: stepCountIs(task.max_steps ?? DEFAULT_MAX_STEPS)
+            stopWhen: isStepCount(task.max_steps ?? DEFAULT_MAX_STEPS)
         });
 
         partialRun = {
