@@ -450,7 +450,11 @@ public class PublisherAPIImpl extends PublisherAPI{
      * every tool); a rule needs the Rules API's Publish check on it, and Publish on the page of the
      * experiment it belongs to, if any; a folder needs the Publish permission on it; an identifier whose
      * type could not be resolved is accepted from a CMS Administrator only. Every other type was
-     * already checked while its type was resolved, or carries no permission of its own.
+     * already checked by {@link #addAssetsToQueue(List, String, Date, User, long, DeliveryStrategy, boolean)}
+     * while its type was resolved, and refused there without the permission: an asset found by its
+     * identifier (contentlet, page, template, container, link, site) needs Publish on that
+     * identifier, a content type needs Publish on the content type, and an experiment needs
+     * Publish on its page.
      *
      * @param type       the asset type resolved for the identifier
      * @param identifier the asset identifier

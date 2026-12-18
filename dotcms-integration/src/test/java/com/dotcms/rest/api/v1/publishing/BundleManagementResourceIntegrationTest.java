@@ -56,6 +56,7 @@ import javax.servlet.http.HttpServletResponse;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import io.vavr.control.Try;
 import java.util.UUID;
 
 import static org.junit.Assert.*;
@@ -100,6 +101,10 @@ public class BundleManagementResourceIntegrationTest {
         testContentType = new ContentTypeDataGen().nextPersisted();
     }
 
+    private static final List<User> createdUsers = new ArrayList<>();
+    private static final List<Role> createdRoles = new ArrayList<>();
+    private static final List<Layout> createdLayouts = new ArrayList<>();
+
     @AfterClass
     public static void cleanup() {
         if (createdBundleIds != null) {
@@ -112,6 +117,11 @@ public class BundleManagementResourceIntegrationTest {
                 }
             }
         }
+        // the users, roles and layouts the tests created
+        createdUsers.forEach(user -> UserDataGen.remove(user, true));
+        createdRoles.forEach(role -> RoleDataGen.remove(role, true));
+        createdLayouts.forEach(layout -> Try.run(() -> APILocator.getLayoutAPI().removeLayout(
+                APILocator.getLayoutAPI().findLayout(layout.getId()))));
     }
 
     // =========================================================================
@@ -957,6 +967,23 @@ public class BundleManagementResourceIntegrationTest {
         assertAssetRefused(editor, rule.getId());
     }
 
+    /**
+     * Given: a back-end user who may publish a page (Read, Edit and Publish on it) and is not an
+     * administrator
+     * When: the user adds an experiment on that page to a new bundle
+     * Then: the experiment is added with no error
+     */
+    @Test
+    public void test_addAssets_experimentAsPagePublisher_isAdded() throws Exception {
+        final HTMLPageAsset page = newPage();
+        final Experiment experiment = new ExperimentDataGen().page(page).nextPersisted();
+        final User publisher = newBackendUser();
+        grantOnPage(page, publisher, PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT
+                | PermissionAPI.PERMISSION_PUBLISH);
+
+        assertAssetAdded(publisher, experiment.id().orElseThrow());
+    }
+
     /** A page on a new site. */
     private static HTMLPageAsset newPage() {
         final Host site = new SiteDataGen().nextPersisted();
@@ -1023,8 +1050,12 @@ public class BundleManagementResourceIntegrationTest {
      */
     private User newBackendUserWithTool(final String portletId) throws DotDataException {
         final Layout layout = new LayoutDataGen().portletIds(portletId).nextPersisted();
+        createdLayouts.add(layout);
         final Role role = new RoleDataGen().layout(layout).nextPersisted();
-        return new UserDataGen().roles(TestUserUtils.getBackendRole(), role).nextPersisted();
+        createdRoles.add(role);
+        final User user = new UserDataGen().roles(TestUserUtils.getBackendRole(), role).nextPersisted();
+        createdUsers.add(user);
+        return user;
     }
 
     // =========================================================================
@@ -1092,7 +1123,9 @@ public class BundleManagementResourceIntegrationTest {
     }
 
     private User newBackendUser() throws DotDataException {
-        return new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final User user = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        createdUsers.add(user);
+        return user;
     }
 
     private Bundle createBundle(final String name, final User owner) throws DotDataException {
