@@ -3,6 +3,7 @@ import { Route } from '@angular/router';
 import { DotObservabilityShellComponent } from './dot-observability-shell/dot-observability-shell.component';
 import { DotObservabilityAuditComponent } from './sections/audit/audit.component';
 import { DotObservabilityHealthComponent } from './sections/health/health.component';
+import { DotObservabilityLogViewerComponent } from './sections/log-viewer/log-viewer.component';
 import { DotObservabilityLoggingComponent } from './sections/logging/logging.component';
 import { DotObservabilityOverviewComponent } from './sections/overview/overview.component';
 
@@ -16,6 +17,7 @@ export const dotObservabilityRoutes: Route[] = [
             { path: 'overview', component: DotObservabilityOverviewComponent },
             { path: 'health', component: DotObservabilityHealthComponent },
             { path: 'logging', component: DotObservabilityLoggingComponent },
+            { path: 'logs', component: DotObservabilityLogViewerComponent },
             { path: 'audit', component: DotObservabilityAuditComponent }
         ]
     }
