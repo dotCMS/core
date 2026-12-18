@@ -311,6 +311,25 @@ describe('DotConfigurationStore', () => {
                 expect(service.saveLocale).not.toHaveBeenCalled();
             });
 
+            it('keeps the stored fallback URL when restoring and saving with an admin URL', () => {
+                const view = createFakeCompanyConfiguration({
+                    portalURL: 'legacy.example.com',
+                    adminSiteURL: 'https://admin.example.com'
+                });
+                service.getConfiguration.mockReturnValueOnce(of(view));
+                service.getDotcmsLogo.mockReturnValue(of(STOCK_LOGO));
+                service.saveBranding.mockReturnValue(of(view));
+                store.load();
+
+                store.restoreDefaults();
+                store.save();
+
+                expect(service.saveBranding).toHaveBeenCalledWith(
+                    expect.objectContaining({ portalURL: view.portalURL })
+                );
+                expect(store.adminSiteURL()).toBe(view.adminSiteURL);
+            });
+
             it('puts the starter portal URL and system email address in the form', () => {
                 service.getDotcmsLogo.mockReturnValue(of(STOCK_LOGO));
                 store.patchBranding({
