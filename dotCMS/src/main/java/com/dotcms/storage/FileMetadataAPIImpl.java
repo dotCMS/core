@@ -357,7 +357,9 @@ public class FileMetadataAPIImpl implements FileMetadataAPI {
         private Metadata internalGetGenerateMetadata(final Contentlet contentlet, final String fieldVariableName, final boolean generateIfAbsent, final boolean checkVersion)
             throws DotDataException {
 
-        if(null != contentlet.get(fieldVariableName) && UtilMethods.isSet(contentlet.getInode())) {
+        // Existing metadata can resolve a binary whose field value is not loaded yet.
+        if ((!generateIfAbsent || null != contentlet.get(fieldVariableName))
+                && UtilMethods.isSet(contentlet.getInode())) {
             final StorageType storageType = StoragePersistenceProvider.getStorageType();
             final String metadataBucketName = Config
                     .getStringProperty(METADATA_GROUP_NAME, DOT_METADATA);

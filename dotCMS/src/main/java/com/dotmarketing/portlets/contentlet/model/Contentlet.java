@@ -74,6 +74,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import org.apache.commons.lang.builder.ToStringBuilder;
 import org.apache.commons.lang3.BooleanUtils;
 
@@ -130,6 +133,14 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
 	//	End of reserved fields names
 
   private static final long serialVersionUID = 1L;
+
+  private static final int MISSING_BINARY_CACHE_SIZE = 10_000;
+  private static final int MISSING_BINARY_TTL_SECONDS = 5;
+  // Share confirmed misses across contentlet copies, but allow newly written files to reappear.
+  private static final Cache<String, Boolean> MISSING_BINARIES = CacheBuilder.newBuilder()
+          .maximumSize(MISSING_BINARY_CACHE_SIZE)
+          .expireAfterWrite(MISSING_BINARY_TTL_SECONDS, TimeUnit.SECONDS)
+          .build();
   public static final String HAS_TITLE_IMAGE_KEY = "hasTitleImage";
   public static final String VARIANT_ID = "variantId";
   public static final String VARIANT = "variant";
@@ -1215,46 +1226,74 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
         map.put(field.variable(), newFile);
     }
 
+
+    final File BINARY_404_FILE=new File
+
+
+
 	/**
 	 *
 	 * @param velocityVarName
 	 * @return
 	 * @throws IOException
 	 */
-	public java.io.File getBinary(String velocityVarName)throws IOException {
+	public java.io.File getBinary(String velocityVarName) throws IOException {
 		final Object rawValue = map.get(velocityVarName);
-		File f = (rawValue instanceof File) ? (File) rawValue : null;
-		if((f==null || !f.exists()) ){
-			f=null;
-			map.remove(velocityVarName);
-            if ( map.get( INODE_KEY ) != null && InodeUtils.isSet( (String) map.get( INODE_KEY ) ) ) {
-                String inode = (String) map.get(INODE_KEY);
-	        	try{
-	        		java.io.File binaryFileFolder = new java.io.File(APILocator.getFileAssetAPI().getRealAssetsRootPath()
-	                    + java.io.File.separator
-	                    + inode.charAt(0)
-	                    + java.io.File.separator
-	                    + inode.charAt(1)
-	                    + java.io.File.separator
-	                    + inode
-	                    + java.io.File.separator
-	                    + velocityVarName);
-	                    if(binaryFileFolder.exists()){
-	                    	java.io.File[] files = binaryFileFolder.listFiles(new BinaryFileFilter());
-		                    if(null != files && files.length > 0){
-		                    	f = files[0];
-		                    	map.put(velocityVarName, f);
-		                    }
-		                } 
-	            }catch(Exception e){
-	                Logger.error(this,"Error occured while retrieving binary file name : getBinaryFileName(). ContentletInode : "+inode+"  velocityVaribleName : "+velocityVarName );
-	                throw new IOException("File System error.");
-	            }
-			}
+		if (rawValue instanceof File) {
+			return (File) rawValue;
 		}
 
-		return f;
+		final String inode = (String) map.get(INODE_KEY);
+		if (!InodeUtils.isSet(inode)) {
+			return null;
+		}
 
+		try {
+			final File folder = new File(APILocator.getFileAssetAPI().getRealAssetsRootPath()
+					+ File.separator + inode.charAt(0) + File.separator + inode.charAt(1)
+					+ File.separator + inode + File.separator + velocityVarName);
+			final String cacheKey = folder.getAbsolutePath();
+			if (MISSING_BINARIES.getIfPresent(cacheKey) != null) {
+				return null;
+			}
+
+			// Never generate metadata here: generation resolves the binary through this method.
+			final Metadata metadata = Try.of(() -> APILocator.getFileMetadataAPI()
+					.getMetadata(this, velocityVarName))
+					.onFailure(e -> Logger.warn(this, "Unable to read binary metadata for inode "
+							+ inode + " and field " + velocityVarName, e))
+					.getOrNull();
+			if (metadata != null) {
+				final String name = metadata.getName();
+				if (isSet(name) && !Metadata.UNKNOWN.equals(name)
+						&& !".".equals(name) && !"..".equals(name)
+												&& name.equals(new File(name).getName())) {
+					final File binary = new File(folder, name);
+					if (binary.isFile()) {
+						map.put(velocityVarName, binary);
+						return binary;
+					}
+				}
+			}
+
+			final File[] files = folder.listFiles(new BinaryFileFilter());
+			if (files != null && files.length > 0) {
+				map.put(velocityVarName, files[0]);
+				return files[0];
+			}
+
+			// A null listing can mean an I/O failure; only cache verified absence.
+			if (files != null || Files.notExists(folder.toPath())) {
+				MISSING_BINARIES.put(cacheKey, Boolean.TRUE);
+				return null;
+			}
+			throw new IOException("Unable to list binary directory: " + folder);
+		} catch (Exception e) {
+			Logger.error(this, "Error retrieving binary for inode " + inode
+					+ " and field " + velocityVarName, e);
+			throw new IOException("Unable to retrieve binary for inode " + inode
+					+ " and field " + velocityVarName, e);
+		}
 	}
 
 	/**
@@ -1397,10 +1436,10 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
 	  }
     return null;
 	}
-	
-	
-	
-	
+
+
+
+
 	/**
 	 * @param lowIndexPriority the lowIndexPriority to set
 	 */
@@ -1453,11 +1492,11 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
     public boolean isPersona() {
         return getContentType().baseType() == BaseContentType.PERSONA;
     }
-    
+
     public boolean isForm() {
         return getContentType().baseType() == BaseContentType.FORM;
     }
-    
+
 	/**
 	 * It'll tell you if you're dealing with content of type FileAsset that is used as container
 	 * see Containers as files
@@ -1473,7 +1512,7 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
 	 * @return
 	 */
     public boolean isHost() {
-      
+
         ContentType type = getContentType();
         return type!= null && type.variable().equals(Host.HOST_VELOCITY_VAR_NAME);
     }

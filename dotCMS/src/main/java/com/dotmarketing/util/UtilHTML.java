@@ -1,5 +1,6 @@
 package com.dotmarketing.util;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -443,7 +444,16 @@ public class UtilHTML {
                 return IconType.VANITY_URL.iconName();
             case DOTASSET:
 
-            	final String dotUri  = Try.of(()-> contentlet.getBinary(DotAssetContentType.ASSET_FIELD_VAR).getName()).getOrElse("ukn");
+                // Select the icon without resolving the binary or generating metadata.
+                final String dotUri = Try.of(() -> {
+                    final Object asset = contentlet.get(DotAssetContentType.ASSET_FIELD_VAR);
+                    if (asset instanceof File) {
+                        return ((File) asset).getName();
+                    }
+
+                    return APILocator.getFileMetadataAPI()
+                            .getMetadata(contentlet, DotAssetContentType.ASSET_FIELD_VAR).getName();
+                }).getOrElse("ukn");
             	final String dotIcon = UtilMethods.getFileExtension(dotUri);
 
 				return dotUri.equals(dotIcon)? "uknIcon": dotIcon + "Icon";
