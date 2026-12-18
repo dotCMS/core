@@ -188,6 +188,23 @@ public class RenderFieldStrategyToolsTest {
     }
 
     /**
+     * When: the content stores a blank value for a field, which the transformer replaces with the
+     * default value stored on the content type
+     * Should: name no author
+     */
+    @Test
+    public void blankContentFieldValue_hasNoAuthor() {
+        givenAuthorAccess(true);
+        givenTypeWithConstantAndTextFields();
+
+        for (final String blank : List.of("", "   ", "null")) {
+            when(contentlet.get("body")).thenReturn(blank);
+            assertNull(RenderFieldStrategy.codeAuthorOf(contentlet, "body"),
+                    "Should name no author for the stored value '" + blank + "'");
+        }
+    }
+
+    /**
      * When: there is no content
      * Should: name no author
      */

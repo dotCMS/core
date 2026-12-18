@@ -303,8 +303,12 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
         if (null == field) {
             return contentlet.getModUser();
         }
-        final boolean storedOnType = field instanceof ConstantField
-                || !UtilMethods.isSet(Try.of(() -> contentlet.get(fieldVar)).getOrNull());
+        final Object ownValue = Try.of(() -> contentlet.get(fieldVar)).getOrNull();
+        // the same test getFieldValue applies before it falls back to the type's default value
+        final boolean holdsOwnValue = ownValue instanceof String
+                ? UtilMethods.isSet((String) ownValue)
+                : null != ownValue;
+        final boolean storedOnType = field instanceof ConstantField || !holdsOwnValue;
         return storedOnType ? null : contentlet.getModUser();
     }
 
