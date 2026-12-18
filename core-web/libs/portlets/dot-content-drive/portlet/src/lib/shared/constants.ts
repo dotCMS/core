@@ -411,6 +411,18 @@ export const CONTENT_DRIVE_VIEW_PARAM = {
 } as const;
 
 /**
+ * The address params that say what the Drive shows: the folder, the filters (search term and
+ * scope included), the sort and the user's tree toggle. The saved state is a copy of them
+ * (#38092, FR-007).
+ */
+export const CONTENT_DRIVE_BROWSING_PARAM = {
+    PATH: 'path',
+    FILTERS: 'filters',
+    SORT: 'sort',
+    IS_TREE_EXPANDED: 'isTreeExpanded'
+} as const;
+
+/**
  * Operation key for the upload's own phase, the window before the server answers a handle.
  *
  * Its own key because it is a different run from the one the server then performs: this one can be

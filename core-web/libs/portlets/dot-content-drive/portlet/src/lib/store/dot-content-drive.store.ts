@@ -31,7 +31,6 @@ import {
     DotWorkflowService,
     DotActiveImport,
     DotContentImportService,
-    DOT_DRIVE_UNREADABLE_SAVED_STATES,
     DOT_STORAGE,
     dotStorage
 } from '@dotcms/data-access';
@@ -62,6 +61,7 @@ import { withSitePermissions } from './features/site-permissions/withSitePermiss
 import { withSourceEditor } from './features/source-editor/withSourceEditor';
 
 import {
+    CONTENT_DRIVE_BROWSING_PARAM,
     CONTENT_DRIVE_PORTLET_ID,
     CONTENT_DRIVE_VIEW_PARAM,
     DEFAULT_PAGE,
@@ -80,18 +80,12 @@ import {
     USER_SEARCHABLE_PREFIX
 } from '../shared/constants';
 import {
-    DOT_CONTENT_DRIVE_DROPPED_KIND,
-    DOT_CONTENT_DRIVE_NOTICE_KIND,
     DOT_CONTENT_TYPE_CHECK_STATUS,
     DotContentDriveContentTypeOffer,
-    DotContentDriveDroppedValue,
     DotContentDriveFilters,
     DotContentDriveInit,
     DotContentDrivePagination,
-    DotContentDriveRestoredListCheck,
-    DotContentDriveSavedState,
-    DotContentDriveSavedStateNotice,
-    DotContentDriveSavedStateRead,
+    DotContentDriveSavedParams,
     DotContentDriveSearchScope,
     DotContentDriveSort,
     DotContentDriveState,
@@ -111,34 +105,13 @@ import {
     withFilterDefaults
 } from '../utils/functions';
 import {
+    browsingParamsOf,
     hasAddressState,
     parseSortParam,
-    readSavedState,
-    sortParamOf,
-    toSavedState
+    readSavedParams,
+    sortParamOf
 } from '../utils/saved-state';
 import { resolveViewType, viewTypeScreen } from '../utils/view-type';
-
-/**
- * The notices with one more about values dropped from the saved state (FR-025c). Notices are never
- * removed, so the count gives each a new id.
- */
-function withDroppedNotice(
-    notices: DotContentDriveSavedStateNotice[],
-    values: DotContentDriveDroppedValue[]
-): DotContentDriveSavedStateNotice[] {
-    return [
-        ...notices,
-        { id: notices.length + 1, kind: DOT_CONTENT_DRIVE_NOTICE_KIND.DROPPED, values }
-    ];
-}
-
-/** How a restored value dropped at its first check is named to the user (FR-025c). */
-const RESTORED_CHECK_DROPPED_KIND = {
-    contentTypes: DOT_CONTENT_DRIVE_DROPPED_KIND.CONTENT_TYPE,
-    languages: DOT_CONTENT_DRIVE_DROPPED_KIND.LANGUAGE,
-    workflow: DOT_CONTENT_DRIVE_DROPPED_KIND.WORKFLOW
-} as const;
 
 const initialState: DotContentDriveState = {
     currentSite: undefined, // So we have the actual site selected on start
@@ -153,8 +126,6 @@ const initialState: DotContentDriveState = {
     isTreeForceCollapsed: false,
     siteSwitchCount: 0,
     missingFolder: null,
-    savedStateNotices: [],
-    restoredChecks: { contentTypes: [], languages: [], workflow: [], folder: null },
     contentTypeOffer: null,
     contentTypeChecks: {},
     contentTypesChecked: true,
@@ -374,12 +345,9 @@ export const DotContentDriveStore = signalStore(
                         permissions
                     })
                 ),
-                // A type the user can't read is dropped like one that does not exist (#38092,
-                // FR-024): the server leaves it out of the search either way.
                 catchError((error: unknown) =>
                     of<DotContentTypeCheck>(
-                        error instanceof HttpErrorResponse &&
-                            (error.status === 404 || error.status === 403)
+                        error instanceof HttpErrorResponse && error.status === 404
                             ? { status: DOT_CONTENT_TYPE_CHECK_STATUS.MISSING }
                             : { status: DOT_CONTENT_TYPE_CHECK_STATUS.FAILED }
                     )
@@ -418,42 +386,6 @@ export const DotContentDriveStore = signalStore(
             };
         };
 
-        /**
-         * Settles the restored values a check has answered for: the ones it dropped are reported in
-         * one message, and all of them are like any other value from then on (FR-025c).
-         */
-        const settleRestored = (
-            key: DotContentDriveRestoredListCheck,
-            checked: string[],
-            dropped: string[]
-        ) => {
-            const restored = store.restoredChecks()[key];
-
-            if (!restored.length) {
-                return;
-            }
-
-            const reported = dropped.filter((value) => restored.includes(value));
-
-            patchState(store, {
-                restoredChecks: {
-                    ...store.restoredChecks(),
-                    [key]: restored.filter((value) => !checked.includes(value))
-                },
-                ...(reported.length
-                    ? {
-                          savedStateNotices: withDroppedNotice(
-                              store.savedStateNotices(),
-                              reported.map((value) => ({
-                                  kind: RESTORED_CHECK_DROPPED_KIND[key],
-                                  value
-                              }))
-                          )
-                      }
-                    : {})
-            });
-        };
-
         const workflowSchemeLoads = new Subject<string[]>();
         workflowSchemeLoads
             .pipe(
@@ -483,28 +415,20 @@ export const DotContentDriveStore = signalStore(
                 takeUntilDestroyed(destroyRef)
             )
             .subscribe((schemes) => {
-                const { workflow, ...rest } = store.filters();
-                const tokens = toFilterList(workflow);
-
                 if (!schemes) {
                     // Keep the filter: an empty or incomplete answer would drop what it lacks.
                     patchState(store, {
                         workflowSchemesStatus: ComponentStatus.ERROR,
                         workflowChecked: true
                     });
-                    settleRestored('workflow', tokens, []);
 
                     return;
                 }
 
                 const known = new Set(schemes.map((scheme) => scheme.id));
+                const { workflow, ...rest } = store.filters();
+                const tokens = toFilterList(workflow);
                 const kept = tokens.filter((token) => known.has(parseWorkflowToken(token).scheme));
-
-                settleRestored(
-                    'workflow',
-                    tokens,
-                    tokens.filter((token) => !kept.includes(token))
-                );
 
                 patchState(store, {
                     workflowSchemes: schemes,
@@ -566,7 +490,6 @@ export const DotContentDriveStore = signalStore(
                             ...(superseded ? {} : { contentTypesChecked: true }),
                             ...(dropped.length ? withoutContentTypes(dropped) : {})
                         });
-                        settleRestored('contentTypes', variables, dropped);
                     }
                 );
             },
@@ -624,25 +547,6 @@ export const DotContentDriveStore = signalStore(
                     if (keptTokens.length) {
                         knownFilters['workflow'] = keptTokens;
                     }
-                    settleRestored(
-                        'workflow',
-                        workflowTokens,
-                        workflowTokens.filter((token) => !keptTokens.includes(token))
-                    );
-                }
-                // Languages are checked here once they are known; until then, when they load.
-                const languages = toFilterList(knownFilters['languageId']);
-                const knownLanguageFilters = withoutUnknownLanguages(
-                    knownFilters,
-                    store.languages()
-                );
-                if (store.languages().length) {
-                    const keptLanguages = toFilterList(knownLanguageFilters['languageId']);
-                    settleRestored(
-                        'languages',
-                        languages,
-                        languages.filter((language) => !keptLanguages.includes(language))
-                    );
                 }
                 const workflowChecked =
                     !workflowTokens.length ||
@@ -653,7 +557,10 @@ export const DotContentDriveStore = signalStore(
                 patchState(store, {
                     currentSite: currentSite ?? SYSTEM_HOST,
                     path,
-                    filters: withFilterDefaults(knownLanguageFilters, store.defaultLanguageId()),
+                    filters: withFilterDefaults(
+                        withoutUnknownLanguages(knownFilters, store.languages()),
+                        store.defaultLanguageId()
+                    ),
                     contentTypesChecked: keptContentTypes.every((variable) => checks[variable]),
                     workflowChecked,
                     status: DotContentDriveStatus.LOADING,
@@ -1002,7 +909,6 @@ export const DotContentDriveStore = signalStore(
                         take(1),
                         catchError(() => {
                             patchState(store, { defaultLanguageLoaded: true });
-                            settleRestored('languages', store.restoredChecks().languages, []);
                             return EMPTY;
                         })
                     )
@@ -1017,21 +923,15 @@ export const DotContentDriveStore = signalStore(
                             (language) => language.defaultLanguage
                         )?.id;
 
-                        const selected = toFilterList(store.filters()['languageId']);
-                        const knownFilters = withoutUnknownLanguages(store.filters(), languages);
-                        const kept = toFilterList(knownFilters['languageId']);
-
                         patchState(store, {
                             languages,
                             defaultLanguageId,
                             defaultLanguageLoaded: true,
-                            filters: withFilterDefaults(knownFilters, defaultLanguageId)
+                            filters: withFilterDefaults(
+                                withoutUnknownLanguages(store.filters(), languages),
+                                defaultLanguageId
+                            )
                         });
-                        settleRestored(
-                            'languages',
-                            selected,
-                            selected.filter((language) => !kept.includes(language))
-                        );
                     });
             },
             /**
@@ -1052,8 +952,6 @@ export const DotContentDriveStore = signalStore(
                 const superseded = () => listing !== latestListing;
                 const request = store.$request();
                 const currentSite = store.currentSite();
-                // Untracked: settling the restored folder below must not run this search again.
-                const restoredFolder = untracked(() => store.restoredChecks().folder);
                 patchState(store, {
                     ...(options?.quiet ? {} : { status: DotContentDriveStatus.LOADING }),
                     selectedItems: []
@@ -1115,27 +1013,6 @@ export const DotContentDriveStore = signalStore(
 
                             const path = store.path();
 
-                            // A restored folder its first search can't show, because it is not on
-                            // this site or the user can't read it, gives way to all of the site's
-                            // content, and the user is told (#38092, FR-020).
-                            if (
-                                error instanceof HttpErrorResponse &&
-                                (error.status === 404 || error.status === 403) &&
-                                path !== undefined &&
-                                path === restoredFolder
-                            ) {
-                                // An updater, so the search effect this may run in tracks nothing.
-                                patchState(store, (state) => ({
-                                    path: DEFAULT_PATH,
-                                    restoredChecks: { ...state.restoredChecks, folder: null },
-                                    savedStateNotices: withDroppedNotice(state.savedStateNotices, [
-                                        { kind: DOT_CONTENT_DRIVE_DROPPED_KIND.FOLDER, value: path }
-                                    ])
-                                }));
-
-                                return EMPTY;
-                            }
-
                             // The folder being shown does not exist on the site, as from an address
                             // naming one that is not there: a retry cannot help, so show all of
                             // the site's content instead and say which folder was missing
@@ -1163,15 +1040,6 @@ export const DotContentDriveStore = signalStore(
                     .subscribe((response) => {
                         if (superseded()) {
                             return;
-                        }
-
-                        // The restored folder's first search answered: from now on it is like any
-                        // other folder (FR-020).
-                        // An updater, so the search effect this may run in tracks nothing.
-                        if (restoredFolder !== null) {
-                            patchState(store, (state) => ({
-                                restoredChecks: { ...state.restoredChecks, folder: null }
-                            }));
                         }
 
                         patchState(store, (store) => {
@@ -1236,49 +1104,6 @@ export const DotContentDriveStore = signalStore(
              */
             reloadContentDrive(options?: { quiet?: boolean }) {
                 this.loadItems({ quiet: options?.quiet });
-            },
-            /**
-             * Records what the opening restore still has to tell the user (FR-025, FR-025c): an
-             * unreadable saved state, the fields dropped while reading it, and the values that wait
-             * for their first check.
-             *
-             * @param read The screen's saved state, as read when the Drive opened.
-             */
-            trackRestoredState({ state, unreadable, dropped }: DotContentDriveSavedStateRead) {
-                const filters = state?.filters ?? {};
-
-                patchState(store, {
-                    savedStateNotices: unreadable
-                        ? [{ id: 1, kind: DOT_CONTENT_DRIVE_NOTICE_KIND.UNREADABLE }]
-                        : store.savedStateNotices(),
-                    restoredChecks: {
-                        contentTypes: toFilterList(filters['contentType']),
-                        languages: toFilterList(filters['languageId']),
-                        workflow: toFilterList(filters['workflow']),
-                        folder: state?.path ?? null
-                    }
-                });
-
-                if (dropped.length) {
-                    patchState(store, {
-                        savedStateNotices: withDroppedNotice(store.savedStateNotices(), dropped)
-                    });
-                }
-            },
-            /**
-             * Saves what the Drive shows as this screen's saved state, keeping the other screens'
-             * (FR-010, FR-014). Saved states that could not be read are replaced (FR-025b).
-             *
-             * @param shown The search, filters, folder, sort and tree toggle on screen.
-             */
-            saveState(shown: DotContentDriveSavedState) {
-                const stored = dotStorage.get(DOT_STORAGE.contentDrive.savedStates);
-                const states = stored === DOT_DRIVE_UNREADABLE_SAVED_STATES ? {} : stored;
-
-                dotStorage.set(DOT_STORAGE.contentDrive.savedStates, {
-                    ...states,
-                    [store.viewTypeScreen()]: toSavedState(shown, store.defaultLanguageId())
-                });
             },
             /**
              * Offers the content type the editor handed over (FR-027), once its check answers
@@ -1361,15 +1186,14 @@ export const DotContentDriveStore = signalStore(
                     })
                 });
 
-                // The saved state, read once per Drive open and only when the address doesn't say
-                // what to show (#38092, FR-001, FR-002, FR-018).
-                const savedRead = hasAddressState(openingParams)
-                    ? null
-                    : readSavedState(dotStorage.get(DOT_STORAGE.contentDrive.savedStates), screen);
-                if (savedRead) {
-                    store.trackRestoredState(savedRead);
-                }
-                const savedState = savedRead?.state ?? null;
+                // The screen's saved params, read once per Drive open, the first time the address
+                // doesn't say what to show (#38092, FR-001, FR-002).
+                let savedParams: DotContentDriveSavedParams | undefined;
+                const readSavedParamsOnce = () =>
+                    (savedParams ??= readSavedParams(
+                        dotStorage.get(DOT_STORAGE.contentDrive.savedStates),
+                        screen
+                    ));
 
                 // The content type last opened in the Content Types editor, read once and only by
                 // Content Drive's own screen; offered once the site is known (FR-027).
@@ -1388,7 +1212,6 @@ export const DotContentDriveStore = signalStore(
                 let restoredParams: Params | undefined;
 
                 initEffect = effect(() => {
-                    const queryParams = restoredParams ?? route.snapshot.queryParams;
                     const currentSite = globalStore.siteDetails();
 
                     if (appliedSiteId !== undefined) {
@@ -1403,19 +1226,25 @@ export const DotContentDriveStore = signalStore(
                     if (currentSite) {
                         appliedSiteId = currentSite.identifier;
                     }
-                    // Applied on every run until a site loads, like the address it stands in for.
-                    // An address Back or Forward restored meanwhile replaces it.
-                    const restored = restoredParams ? null : savedState;
-                    const path = restored
-                        ? (restored.path ?? DEFAULT_PATH)
-                        : queryParams['path'] || DEFAULT_PATH;
-                    const filters =
-                        restored?.filters ?? decodeFilters(queryParams['filters'] || '');
-                    // The address's tree toggle and sort win over the saved ones (FR-005).
+                    const addressParams = restoredParams ?? route.snapshot.queryParams;
+                    // The saved params fill in under an address that doesn't say what to show, the
+                    // address's own params winning (FR-005), and the Drive opens as from a link:
+                    // the address checks drop what is no longer there (FR-020). An address Back or
+                    // Forward restored is the user's, so nothing fills in under it.
+                    // Untracked: the storage read follows the signed-in user, which must not run
+                    // the opening again.
+                    const queryParams: Params =
+                        restoredParams || hasAddressState(addressParams)
+                            ? addressParams
+                            : { ...untracked(readSavedParamsOnce), ...addressParams };
+                    const path = queryParams[CONTENT_DRIVE_BROWSING_PARAM.PATH] || DEFAULT_PATH;
+                    const filters = decodeFilters(
+                        queryParams[CONTENT_DRIVE_BROWSING_PARAM.FILTERS] || ''
+                    );
                     const queryTreeExpanded =
-                        queryParams['isTreeExpanded'] ??
-                        String(restored?.isTreeExpanded ?? DEFAULT_TREE_EXPANDED);
-                    const sort = parseSortParam(queryParams['sort']) ?? restored?.sort;
+                        queryParams[CONTENT_DRIVE_BROWSING_PARAM.IS_TREE_EXPANDED] ??
+                        DEFAULT_TREE_EXPANDED.toString();
+                    const sort = parseSortParam(queryParams[CONTENT_DRIVE_BROWSING_PARAM.SORT]);
 
                     // Untracked: `initContentDrive` reads `defaultLanguageId`, and tracking it would
                     // re-run the init when the default language lands, re-reading the page's
@@ -1427,34 +1256,42 @@ export const DotContentDriveStore = signalStore(
                             path,
                             filters,
                             isTreeExpanded: queryTreeExpanded == 'true',
-                            sort
+                            sort: sort ?? undefined
                         });
                     });
 
+                    // Offered once, on the first run that has a site (FR-027).
                     if (currentSite && handedOverType) {
                         const variable = handedOverType;
                         handedOverType = null;
+                        // Untracked: the offer reads the filters and the checks, and a change to
+                        // either must not run the opening again.
                         untracked(() => store.offerContentType(variable));
                     }
                 });
 
-                // Saves what the Drive shows after every change to it, the opening included
-                // (FR-010, FR-025b). Held until the default language request settles, so a seeded
-                // default is never saved as the user's choice (FR-011a).
+                // Saves the browsing params after every change, the opening included, exactly as the
+                // address writer writes them, so the saved state is a copy of the address (#38092,
+                // FR-007, FR-010). A param the address leaves out is left out of the copy too.
                 saveEffect = effect(() => {
-                    const shown: DotContentDriveSavedState = {
-                        filters: store.filters(),
+                    const params = browsingParamsOf({
                         path: store.path(),
+                        filters: store.filters(),
                         sort: store.sort(),
                         isTreeExpanded: store.isTreeExpanded()
-                    };
-                    const defaultLanguageSettled = store.defaultLanguageLoaded();
+                    });
+                    const saved = Object.fromEntries(
+                        Object.entries(params).filter(([, value]) => value !== null)
+                    );
 
-                    if (!defaultLanguageSettled) {
-                        return;
-                    }
-
-                    untracked(() => store.saveState(shown));
+                    // Untracked: the storage read follows the signed-in user, and a change there
+                    // must not save this screen again.
+                    untracked(() =>
+                        dotStorage.set(DOT_STORAGE.contentDrive.savedStates, {
+                            ...dotStorage.get(DOT_STORAGE.contentDrive.savedStates),
+                            [screen]: saved
+                        })
+                    );
                 });
 
                 /**
@@ -1490,12 +1327,14 @@ export const DotContentDriveStore = signalStore(
                     if (appliedSiteId === undefined) {
                         restoredParams = Object.fromEntries(params);
                     }
-                    const path = params.get('path') || DEFAULT_PATH;
-                    const filtersRaw = params.get('filters') || '';
+                    const path = params.get(CONTENT_DRIVE_BROWSING_PARAM.PATH) || DEFAULT_PATH;
+                    const filtersRaw = params.get(CONTENT_DRIVE_BROWSING_PARAM.FILTERS) || '';
                     const isTreeExpanded =
-                        (params.get('isTreeExpanded') ?? DEFAULT_TREE_EXPANDED.toString()) ===
-                        'true';
-                    const sort = parseSortParam(params.get('sort')) ?? DEFAULT_SORT;
+                        (params.get(CONTENT_DRIVE_BROWSING_PARAM.IS_TREE_EXPANDED) ??
+                            DEFAULT_TREE_EXPANDED.toString()) === 'true';
+                    const sort =
+                        parseSortParam(params.get(CONTENT_DRIVE_BROWSING_PARAM.SORT)) ??
+                        DEFAULT_SORT;
 
                     // Seeded the same way `initContentDrive` would, so a restored URL that carries no
                     // language reads as equal to the state it produced rather than as a change. Without

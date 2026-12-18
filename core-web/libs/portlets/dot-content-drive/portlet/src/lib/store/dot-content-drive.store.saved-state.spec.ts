@@ -1,11 +1,10 @@
 import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
-import { Observable, of, Subject, throwError } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Location } from '@angular/common';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
 
 import {
@@ -27,13 +26,7 @@ import {
     dotStorage,
     setDotStorageContext
 } from '@dotcms/data-access';
-import {
-    DotCMSContentType,
-    DotCMSWorkflow,
-    DotCurrentUser,
-    DotLanguage,
-    DotSite
-} from '@dotcms/dotcms-models';
+import { DotCMSContentType, DotCurrentUser, DotSite } from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 import { mockLocales } from '@dotcms/utils-testing';
 
@@ -49,14 +42,12 @@ import {
 } from '../shared/constants';
 import { MOCK_SEARCH_RESPONSE, MOCK_SITES } from '../shared/mocks';
 import {
-    DOT_CONTENT_DRIVE_DROPPED_KIND,
-    DOT_CONTENT_DRIVE_NOTICE_KIND,
     DOT_CONTENT_DRIVE_SEARCH_SCOPE,
     DotContentDriveFilters,
-    DotContentDriveSavedState,
-    DotContentDriveSortOrder,
-    DotContentDriveStatus
+    DotContentDriveSavedParams,
+    DotContentDriveSortOrder
 } from '../shared/models';
+import { decodeFilters } from '../utils/functions';
 
 /** The key dot-storage keeps the saved states under for user `u1`. */
 const STORED_KEY = 'dotcms:u=u1:contentDrive.savedStates';
@@ -71,26 +62,35 @@ const withSeeded = (filters: DotContentDriveFilters = {}): DotContentDriveFilter
     ...filters
 });
 
-/** A saved state with every field away from its default. */
-const SAVED: DotContentDriveSavedState = {
-    filters: { title: 'pricing', status: ['ARCHIVED'] },
+/** The filters of {@link SAVED}, as the store shows them before seeding. */
+const SAVED_FILTERS: DotContentDriveFilters = { title: 'pricing', status: ['ARCHIVED'] };
+
+/** A saved state with every param away from its default, as text (FR-007). */
+const SAVED: DotContentDriveSavedParams = {
     path: '/products/',
-    sort: TITLE_SORT,
-    isTreeExpanded: false
+    filters: 'title:pricing;status:ARCHIVED',
+    sort: 'title:asc',
+    isTreeExpanded: 'false'
 };
 
-/** What a store that opens on nothing saves. */
-const DEFAULT_SAVED: DotContentDriveSavedState = {
-    filters: {},
-    sort: DEFAULT_SORT,
-    isTreeExpanded: DEFAULT_TREE_EXPANDED
-};
+/** What the Drive saves when it opens on nothing: the params its address then carries. */
+const DEFAULT_SAVED = { filters: withSeeded(), isTreeExpanded: String(DEFAULT_TREE_EXPANDED) };
 
 const savedStates = () => dotStorage.get(DOT_STORAGE.contentDrive.savedStates);
 const saveStates = (states: Record<string, unknown>) =>
     dotStorage.set(DOT_STORAGE.contentDrive.savedStates, states);
 const storeRaw = (data: unknown) =>
     localStorage.setItem(STORED_KEY, JSON.stringify({ v: 1, at: Date.now(), d: data }));
+
+/**
+ * A screen's saved params, with the filters decoded: the address writes them in the order the
+ * store holds them, which no test is about.
+ */
+const savedOf = (screen = SCREEN) => {
+    const params = savedStates()[screen] as DotContentDriveSavedParams;
+
+    return { ...params, filters: decodeFilters(params.filters ?? '') };
+};
 
 const found = (variable: string) =>
     of({
@@ -200,10 +200,6 @@ describe('DotContentDriveStore - saved state', () => {
      */
     const hashchange = (url: string) => locationEvent(url, 'hashchange');
 
-    const notices = () => store.savedStateNotices();
-    const droppedNotice = (values: unknown[]) =>
-        expect.objectContaining({ kind: DOT_CONTENT_DRIVE_NOTICE_KIND.DROPPED, values });
-
     beforeEach(() => {
         localStorage.clear();
         sessionStorage.clear();
@@ -225,7 +221,7 @@ describe('DotContentDriveStore - saved state', () => {
 
             open();
 
-            expect(store.filters()).toEqual(withSeeded(SAVED.filters));
+            expect(store.filters()).toEqual(withSeeded(SAVED_FILTERS));
             expect(store.path()).toBe('/products/');
             expect(store.sort()).toEqual(TITLE_SORT);
             expect(store.isTreeExpanded()).toBe(false);
@@ -280,7 +276,7 @@ describe('DotContentDriveStore - saved state', () => {
             open({ params: { [CONTENT_DRIVE_URL_PARAM.EDIT_CONTENT]: AN_IDENTIFIER } });
 
             expect(store.path()).toBe('/products/');
-            expect(store.filters()).toEqual(withSeeded(SAVED.filters));
+            expect(store.filters()).toEqual(withSeeded(SAVED_FILTERS));
         });
 
         it('should restore the saved state when the address filters decode to nothing (US2 #7)', () => {
@@ -329,8 +325,8 @@ describe('DotContentDriveStore - saved state', () => {
             expect(store.path()).toBe(DEFAULT_PATH);
         });
 
-        it('should seed the current default language into restored filters (FR-011a)', () => {
-            saveStates({ [SCREEN]: { ...SAVED, filters: {} } });
+        it('should seed the default language into restored filters that have none', () => {
+            saveStates({ [SCREEN]: { ...SAVED, filters: '' } });
 
             open();
 
@@ -376,9 +372,7 @@ describe('DotContentDriveStore - saved state', () => {
             popstate('/content-types-angular');
 
             expect(store.path()).toBe('/blog/');
-            expect(savedStates()).toEqual({
-                [SCREEN]: { ...DEFAULT_SAVED, path: '/blog/', sort: TITLE_SORT }
-            });
+            expect(savedOf()).toEqual({ ...DEFAULT_SAVED, path: '/blog/', sort: 'title:asc' });
         });
 
         it('should not read the saved state on Back or Forward (FR-006)', () => {
@@ -450,10 +444,21 @@ describe('DotContentDriveStore - saved state', () => {
     });
 
     describe('saving (FR-010)', () => {
-        it('should save the state the Drive opens on, even the default view (FR-025b)', () => {
+        it('should save the params the Drive opens on, even the default view (FR-007)', () => {
             open();
 
-            expect(savedStates()).toEqual({ [SCREEN]: DEFAULT_SAVED });
+            expect(savedOf()).toEqual(DEFAULT_SAVED);
+        });
+
+        it('should save each param as text, exactly as the address carries it (FR-007)', () => {
+            open({ params: { path: '/blog/', sort: 'title:asc', isTreeExpanded: 'false' } });
+
+            expect(savedStates()[SCREEN]).toEqual({
+                path: '/blog/',
+                filters: expect.any(String),
+                sort: 'title:asc',
+                isTreeExpanded: 'false'
+            });
         });
 
         it('should replace the saved state with an address with state (US2 #2)', () => {
@@ -461,8 +466,10 @@ describe('DotContentDriveStore - saved state', () => {
 
             open({ params: { path: '/blog/', filters: 'contentType:news' } });
 
-            expect(savedStates()).toEqual({
-                [SCREEN]: { ...DEFAULT_SAVED, path: '/blog/', filters: { contentType: ['news'] } }
+            expect(savedOf()).toEqual({
+                ...DEFAULT_SAVED,
+                path: '/blog/',
+                filters: withSeeded({ contentType: ['news'] })
             });
         });
 
@@ -470,24 +477,30 @@ describe('DotContentDriveStore - saved state', () => {
             [
                 'the search term',
                 (s: typeof store) => s.setGlobalSearch('pricing'),
-                { filters: { title: 'pricing' } }
+                { filters: withSeeded({ title: 'pricing' }) }
             ],
             [
                 'the search scope',
                 (s: typeof store) => s.setSearchScope(DOT_CONTENT_DRIVE_SEARCH_SCOPE.ALL_FIELDS),
-                { filters: { searchScope: DOT_CONTENT_DRIVE_SEARCH_SCOPE.ALL_FIELDS } }
+                { filters: withSeeded({ searchScope: DOT_CONTENT_DRIVE_SEARCH_SCOPE.ALL_FIELDS }) }
             ],
             [
                 'a filter',
                 (s: typeof store) => s.patchFilters({ status: ['ARCHIVED'] }),
-                { filters: { status: ['ARCHIVED'] } }
+                { filters: withSeeded({ status: ['ARCHIVED'] }) }
             ],
             ['the folder', (s: typeof store) => s.setPath('/blog/'), { path: '/blog/' }],
-            ['the sort', (s: typeof store) => s.setSort(TITLE_SORT), { sort: TITLE_SORT }],
+            ['the sort', (s: typeof store) => s.setSort(TITLE_SORT), { sort: 'title:asc' }],
+            [
+                "a content type's own list field as the sort",
+                (s: typeof store) =>
+                    s.setSort({ field: 'releaseDate', order: DotContentDriveSortOrder.ASC }),
+                { sort: 'releaseDate:asc' }
+            ],
             [
                 'the tree toggle',
                 (s: typeof store) => s.setIsTreeExpanded(false),
-                { isTreeExpanded: false }
+                { isTreeExpanded: 'false' }
             ]
         ])('should save a change to %s', (_case, change, expected) => {
             open();
@@ -495,7 +508,7 @@ describe('DotContentDriveStore - saved state', () => {
             change(store);
             spectator.flushEffects();
 
-            expect(savedStates()).toEqual({ [SCREEN]: { ...DEFAULT_SAVED, ...expected } });
+            expect(savedOf()).toEqual({ ...DEFAULT_SAVED, ...expected });
         });
 
         it("should save the user's own tree toggle, not the collapse a side panel forces (US3 #5, FR-008)", () => {
@@ -504,7 +517,7 @@ describe('DotContentDriveStore - saved state', () => {
             store.setTreeForceCollapsed(true);
             spectator.flushEffects();
 
-            expect(savedStates()).toEqual({ [SCREEN]: DEFAULT_SAVED });
+            expect(savedOf()).toEqual(DEFAULT_SAVED);
         });
 
         it('should save the state Back or Forward shows (US2 #5)', () => {
@@ -512,17 +525,24 @@ describe('DotContentDriveStore - saved state', () => {
 
             popstate('/c/content-drive?path=/blog/');
 
-            expect(savedStates()).toEqual({ [SCREEN]: { ...DEFAULT_SAVED, path: '/blog/' } });
+            expect(savedOf()).toEqual({ ...DEFAULT_SAVED, path: '/blog/' });
         });
 
-        it('should save no filters and keep the folder when all filters are cleared (FR-011)', () => {
+        it('should save the cleared filters and keep the folder when all filters are cleared (FR-011)', () => {
             saveStates({ [SCREEN]: SAVED });
             open();
 
             store.clearFilters();
             spectator.flushEffects();
 
-            expect(savedStates()).toEqual({ [SCREEN]: { ...SAVED, filters: {} } });
+            expect(savedOf()).toEqual({
+                path: '/products/',
+                sort: 'title:asc',
+                isTreeExpanded: 'false',
+                filters: store.filters()
+            });
+            expect(savedOf().filters).not.toHaveProperty('title');
+            expect(savedOf().filters).not.toHaveProperty('status');
         });
 
         it.each([
@@ -548,16 +568,8 @@ describe('DotContentDriveStore - saved state', () => {
 
             open();
 
-            expect(savedStates()).toEqual({ c_blogs: SAVED, [SCREEN]: DEFAULT_SAVED });
-        });
-
-        it("should save the default sort in place of a sort on a content type's own field (FR-025a)", () => {
-            open();
-
-            store.setSort({ field: 'releaseDate', order: DotContentDriveSortOrder.ASC });
-            spectator.flushEffects();
-
-            expect(savedStates()).toEqual({ [SCREEN]: DEFAULT_SAVED });
+            expect(savedStates()['c_blogs']).toEqual(SAVED);
+            expect(savedOf()).toEqual(DEFAULT_SAVED);
         });
 
         it('should save the state a site switch leaves, with no folder (FR-022)', () => {
@@ -568,356 +580,77 @@ describe('DotContentDriveStore - saved state', () => {
             spectator.flushEffects();
 
             expect(store.path()).toBe(DEFAULT_PATH);
-            expect(savedStates()).toEqual({ [SCREEN]: { ...SAVED, path: undefined } });
-        });
-
-        describe('before the default language is known (FR-011a)', () => {
-            let languages$: Subject<DotLanguage[]>;
-
-            beforeEach(() => {
-                languages$ = new Subject<DotLanguage[]>();
-                getLanguages.mockReturnValue(languages$);
-            });
-
-            it('should save nothing until the default language request answers', () => {
-                open();
-
-                store.setPath('/blog/');
-                spectator.flushEffects();
-
-                expect(localStorage.getItem(STORED_KEY)).toBeNull();
-            });
-
-            it('should save the changes made meanwhile once it answers', () => {
-                open();
-                store.setPath('/blog/');
-                spectator.flushEffects();
-
-                languages$.next(mockLocales);
-                spectator.flushEffects();
-
-                expect(savedStates()).toEqual({ [SCREEN]: { ...DEFAULT_SAVED, path: '/blog/' } });
-            });
-
-            it('should save the language filter as it is when the request fails', () => {
-                open();
-                store.patchFilters({ languageId: ['1'] });
-                spectator.flushEffects();
-
-                languages$.error(new HttpErrorResponse({ status: 500 }));
-                spectator.flushEffects();
-
-                expect(savedStates()).toEqual({
-                    [SCREEN]: { ...DEFAULT_SAVED, filters: { languageId: ['1'] } }
-                });
-            });
-        });
-
-        describe('during Login As (FR-015)', () => {
-            it("should restore the administrator's saved state", () => {
-                saveStates({ [SCREEN]: SAVED });
-                setDotStorageContext({ userId: 'u1', loginAs: true });
-
-                open();
-
-                expect(store.path()).toBe('/products/');
-            });
-
-            it('should write nothing to the browser', () => {
-                saveStates({ [SCREEN]: SAVED });
-                const before = localStorage.getItem(STORED_KEY);
-                setDotStorageContext({ userId: 'u1', loginAs: true });
-                open();
-
-                store.setPath('/blog/');
-                spectator.flushEffects();
-
-                expect(localStorage.getItem(STORED_KEY)).toBe(before);
-            });
-
-            it('should restore the last state set during it on the next open in this page load (US7 #2)', () => {
-                setDotStorageContext({ userId: 'u1', loginAs: true });
-                open();
-                store.setPath('/blog/');
-                spectator.flushEffects();
-
-                const nextVisit = TestBed.runInInjectionContext(() => new DotContentDriveStore());
-                TestBed.tick();
-
-                expect(nextVisit.path()).toBe('/blog/');
-            });
-        });
-
-        describe('when the browser refuses to store (FR-017)', () => {
-            let setItem: ReturnType<typeof vi.spyOn>;
-
-            beforeEach(() => {
-                setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-                    throw new Error('QuotaExceededError');
-                });
-            });
-
-            afterEach(() => setItem.mockRestore());
-
-            it('should open and save without failing', () => {
-                open();
-
-                expect(() => {
-                    store.setPath('/blog/');
-                    spectator.flushEffects();
-                }).not.toThrow();
-            });
-
-            it('should restore what it kept in memory on the next open in this page load', () => {
-                open();
-                store.setPath('/blog/');
-                spectator.flushEffects();
-
-                const nextVisit = TestBed.runInInjectionContext(() => new DotContentDriveStore());
-                TestBed.tick();
-
-                expect(nextVisit.path()).toBe('/blog/');
+            expect(savedOf()).toEqual({
+                filters: withSeeded(SAVED_FILTERS),
+                sort: 'title:asc',
+                isTreeExpanded: 'false'
             });
         });
     });
 
-    describe('saved state that no longer applies (FR-023, FR-025, FR-025c)', () => {
-        it('should open on the default view and warn when the saved states are not an object of states', () => {
+    describe('restored values go through the address checks (FR-020)', () => {
+        it('should drop a restored content type that no longer exists, as from an address', () => {
+            contentTypeAnswers = { gone: failing(404) };
+            saveStates({ [SCREEN]: { ...SAVED, filters: 'contentType:gone;status:ARCHIVED' } });
+
+            open();
+
+            expect(store.filters()).toEqual(withSeeded({ status: ['ARCHIVED'] }));
+            expect(savedOf().filters).toEqual(withSeeded({ status: ['ARCHIVED'] }));
+        });
+
+        it('should show all of the site when the restored folder is not there, as from an address', () => {
+            search.mockReturnValue(failing(404));
+            saveStates({ [SCREEN]: SAVED });
+
+            open();
+
+            expect(store.path()).toBe(DEFAULT_PATH);
+            expect(store.missingFolder()).toEqual({ path: '/products/', count: 1 });
+            expect(savedOf()).not.toHaveProperty('path');
+        });
+    });
+
+    describe('damaged saved state (FR-023)', () => {
+        it.each([
+            ['text', 'garbage'],
+            ['a list', [SAVED]]
+        ])('should open on the default view when the screen entry is %s', (_case, entry) => {
+            saveStates({ [SCREEN]: entry });
+
+            open();
+
+            expect(store.path()).toBe(DEFAULT_PATH);
+            expect(store.filters()).toEqual(withSeeded());
+            expect(store.sort()).toEqual(DEFAULT_SORT);
+        });
+
+        it('should open on the default view when the stored value is not an object', () => {
             storeRaw('garbage');
 
             open();
 
             expect(store.path()).toBe(DEFAULT_PATH);
-            expect(notices()).toEqual([
-                expect.objectContaining({ kind: DOT_CONTENT_DRIVE_NOTICE_KIND.UNREADABLE })
-            ]);
+            expect(savedOf()).toEqual(DEFAULT_SAVED);
         });
 
-        it('should replace saved states that are not an object of states', () => {
-            storeRaw('garbage');
-
-            open();
-
-            expect(savedStates()).toEqual({ [SCREEN]: DEFAULT_SAVED });
-        });
-
-        it('should warn and reset only this screen when its state is not an object', () => {
-            saveStates({ [SCREEN]: 'broken', c_blogs: SAVED });
-
-            open();
-
-            expect(notices()).toEqual([
-                expect.objectContaining({ kind: DOT_CONTENT_DRIVE_NOTICE_KIND.UNREADABLE })
-            ]);
-            expect(savedStates()).toEqual({ [SCREEN]: DEFAULT_SAVED, c_blogs: SAVED });
-        });
-
-        it.each([
-            ['text that is not JSON', 'not json'],
-            ['JSON outside the storage format', JSON.stringify({ [SCREEN]: SAVED })],
-            ['another version', JSON.stringify({ v: 99, at: Date.now(), d: { [SCREEN]: SAVED } })]
-        ])(
-            'should open on the default view, without a warning, when the stored value is %s',
-            (_case, raw) => {
-                localStorage.setItem(STORED_KEY, raw);
-
-                open();
-
-                expect(store.path()).toBe(DEFAULT_PATH);
-                expect(notices()).toEqual([]);
-                expect(savedStates()).toEqual({ [SCREEN]: DEFAULT_SAVED });
-            }
-        );
-
-        it('should drop only the bad fields, report them together, and save the cleaned state', () => {
-            saveStates({
-                [SCREEN]: { ...SAVED, filters: { title: 42, colour: 'red', status: ['ARCHIVED'] } }
-            });
+        it('should ignore alone a saved param that is not text', () => {
+            saveStates({ [SCREEN]: { ...SAVED, filters: { title: 'pricing' }, sort: 3 } });
 
             open();
 
             expect(store.path()).toBe('/products/');
-            expect(store.filters()).toEqual(withSeeded({ status: ['ARCHIVED'] }));
-            expect(notices()).toEqual([
-                droppedNotice([
-                    { kind: DOT_CONTENT_DRIVE_DROPPED_KIND.SEARCH_TERM },
-                    { kind: DOT_CONTENT_DRIVE_DROPPED_KIND.FILTER, value: 'colour' }
-                ])
-            ]);
-            expect(savedStates()).toEqual({
-                [SCREEN]: { ...SAVED, filters: { status: ['ARCHIVED'] } }
-            });
+            expect(store.isTreeExpanded()).toBe(false);
+            expect(store.filters()).toEqual(withSeeded());
+            expect(store.sort()).toEqual(DEFAULT_SORT);
         });
 
-        it('should not report anything when the saved state restores whole', () => {
-            saveStates({ [SCREEN]: SAVED });
+        it('should overwrite the damaged value with the next save', () => {
+            saveStates({ [SCREEN]: 'garbage' });
 
             open();
 
-            expect(notices()).toEqual([]);
-        });
-
-        it('should not judge the saved state when the address has state', () => {
-            storeRaw('garbage');
-
-            open({ params: { path: '/blog/' } });
-
-            expect(notices()).toEqual([]);
-        });
-
-        it('should drop only a saved content type that no longer exists, and report it', () => {
-            contentTypeAnswers = { gone: failing(404) };
-            saveStates({ [SCREEN]: { ...SAVED, filters: { contentType: ['blog', 'gone'] } } });
-
-            open();
-
-            expect(store.filters()).toEqual(withSeeded({ contentType: ['blog'] }));
-            expect(notices()).toEqual([
-                droppedNotice([
-                    { kind: DOT_CONTENT_DRIVE_DROPPED_KIND.CONTENT_TYPE, value: 'gone' }
-                ])
-            ]);
-        });
-
-        it('should drop a saved content type the user cannot read, and report it (FR-024)', () => {
-            contentTypeAnswers = { secret: failing(403) };
-            saveStates({ [SCREEN]: { ...SAVED, filters: { contentType: ['blog', 'secret'] } } });
-
-            open();
-
-            expect(store.filters()).toEqual(withSeeded({ contentType: ['blog'] }));
-            expect(notices()).toEqual([
-                droppedNotice([
-                    { kind: DOT_CONTENT_DRIVE_DROPPED_KIND.CONTENT_TYPE, value: 'secret' }
-                ])
-            ]);
-        });
-
-        it('should drop an address content type the user cannot read, without a report (FR-024)', () => {
-            contentTypeAnswers = { secret: failing(403) };
-
-            open({ params: { filters: 'contentType:blog,secret' } });
-
-            expect(store.filters()).toEqual(withSeeded({ contentType: ['blog'] }));
-            expect(notices()).toEqual([]);
-        });
-
-        it('should keep a saved content type whose check fails for another reason', () => {
-            contentTypeAnswers = { blog: failing(500) };
-            saveStates({ [SCREEN]: { ...SAVED, filters: { contentType: ['blog'] } } });
-
-            open();
-
-            expect(store.filters()).toEqual(withSeeded({ contentType: ['blog'] }));
-            expect(notices()).toEqual([]);
-        });
-
-        it('should drop a saved language that is not offered, and report it', () => {
-            saveStates({ [SCREEN]: { ...SAVED, filters: { languageId: ['2', '99'] } } });
-
-            open();
-
-            expect(store.filters()).toEqual(withSeeded({ languageId: ['2'] }));
-            expect(notices()).toEqual([
-                droppedNotice([{ kind: DOT_CONTENT_DRIVE_DROPPED_KIND.LANGUAGE, value: '99' }])
-            ]);
-        });
-
-        it('should report each value whose check needs a request in its own message', () => {
-            contentTypeAnswers = { gone: failing(404) };
-            saveStates({
-                [SCREEN]: { ...SAVED, filters: { contentType: ['gone'], languageId: ['99'] } }
-            });
-
-            open();
-
-            expect(notices()).toHaveLength(2);
-            expect(notices()).toEqual(
-                expect.arrayContaining([
-                    droppedNotice([
-                        { kind: DOT_CONTENT_DRIVE_DROPPED_KIND.CONTENT_TYPE, value: 'gone' }
-                    ]),
-                    droppedNotice([{ kind: DOT_CONTENT_DRIVE_DROPPED_KIND.LANGUAGE, value: '99' }])
-                ])
-            );
-        });
-
-        it('should drop a saved workflow value whose scheme is not offered, and report it', () => {
-            getAllSchemes.mockReturnValue(of([{ id: 'kept' } as DotCMSWorkflow]));
-            saveStates({ [SCREEN]: { ...SAVED, filters: { workflow: ['kept', 'gone:step'] } } });
-
-            open();
-
-            expect(store.filters()).toEqual(withSeeded({ workflow: ['kept'] }));
-            expect(notices()).toEqual([
-                droppedNotice([
-                    { kind: DOT_CONTENT_DRIVE_DROPPED_KIND.WORKFLOW, value: 'gone:step' }
-                ])
-            ]);
-        });
-
-        describe('a restored folder (FR-020)', () => {
-            it.each([
-                ['does not exist', 404],
-                ['the user cannot read', 403]
-            ])(
-                "should show all of the site's content when the folder %s, and report it",
-                (_case, status) => {
-                    search.mockReturnValueOnce(failing(status));
-                    saveStates({ [SCREEN]: SAVED });
-
-                    open();
-
-                    expect(store.path()).toBe(DEFAULT_PATH);
-                    expect(store.filters()).toEqual(withSeeded(SAVED.filters));
-                    expect(store.missingFolder()).toBeNull();
-                    expect(notices()).toEqual([
-                        droppedNotice([
-                            { kind: DOT_CONTENT_DRIVE_DROPPED_KIND.FOLDER, value: '/products/' }
-                        ])
-                    ]);
-                }
-            );
-
-            it('should save no folder when the restored folder is gone', () => {
-                search.mockReturnValueOnce(failing(404));
-                saveStates({ [SCREEN]: SAVED });
-
-                open();
-
-                expect(savedStates()).toEqual({ [SCREEN]: { ...SAVED, path: undefined } });
-            });
-
-            it('should treat the folder like any other after its first search', () => {
-                saveStates({ [SCREEN]: SAVED });
-                open();
-
-                search.mockReturnValueOnce(failing(404));
-                // SAVED already sorts by title, so the next search comes from going back to the default.
-                store.setSort(DEFAULT_SORT);
-                spectator.flushEffects();
-
-                expect(store.missingFolder()).toEqual({ path: '/products/', count: 1 });
-                expect(notices()).toEqual([]);
-            });
-
-            it('should keep the warning for a folder the address names (FR-021)', () => {
-                search.mockReturnValueOnce(failing(404));
-
-                open({ params: { path: '/gone/' } });
-
-                expect(store.missingFolder()).toEqual({ path: '/gone/', count: 1 });
-                expect(notices()).toEqual([]);
-            });
-
-            it('should keep the error for a folder the address names that the user cannot read (FR-021)', () => {
-                search.mockReturnValueOnce(failing(403));
-
-                open({ params: { path: '/private/' } });
-
-                expect(store.path()).toBe('/private/');
-                expect(store.status()).toBe(DotContentDriveStatus.ERROR);
-            });
+            expect(savedOf()).toEqual(DEFAULT_SAVED);
         });
     });
 
@@ -939,7 +672,7 @@ describe('DotContentDriveStore - saved state', () => {
 
             open();
 
-            expect(store.filters()).toEqual(withSeeded(SAVED.filters));
+            expect(store.filters()).toEqual(withSeeded(SAVED_FILTERS));
         });
 
         it('should offer it with an address that has its own filters (Owner Decisions 3)', () => {
@@ -1017,11 +750,13 @@ describe('DotContentDriveStore - saved state', () => {
                 withSeeded({ contentType: ['blog'], status: ['ARCHIVED'], title: 'pricing' })
             );
             expect(store.$contentTypeOffer()).toBeNull();
-            expect(savedStates()).toEqual({
-                [SCREEN]: {
-                    ...DEFAULT_SAVED,
-                    filters: { contentType: ['blog'], status: ['ARCHIVED'], title: 'pricing' }
-                }
+            expect(savedOf()).toEqual({
+                ...DEFAULT_SAVED,
+                filters: withSeeded({
+                    contentType: ['blog'],
+                    status: ['ARCHIVED'],
+                    title: 'pricing'
+                })
             });
         });
 

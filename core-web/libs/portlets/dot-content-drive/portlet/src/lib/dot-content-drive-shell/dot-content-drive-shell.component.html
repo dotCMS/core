@@ -110,13 +110,15 @@
             data-testid="content-type-offer"
             class="block">
             <div class="flex w-full items-center justify-between gap-4">
-                <span>{{ 'content-drive.content-type-offer.message' | dm: [offer.name] }}</span>
+                <span data-testid="content-type-offer-message">
+                    {{ 'content-drive.content-type-offer.message' | dm: [offer.name] }}
+                </span>
                 <div class="flex shrink-0 items-center gap-2">
                     <p-button
                         [label]="'content-drive.content-type-offer.show' | dm"
                         [link]="true"
                         size="small"
-                        data-testid="content-type-offer-show"
+                        [pt]="{ root: { 'data-testid': 'content-type-offer-show' } }"
                         (onClick)="onShowContentTypeOffer()" />
                     <p-button
                         [ariaLabel]="'content-drive.content-type-offer.close' | dm"
@@ -125,7 +127,7 @@
                         icon="pi pi-times"
                         size="small"
                         severity="secondary"
-                        data-testid="content-type-offer-close"
+                        [pt]="{ root: { 'data-testid': 'content-type-offer-close' } }"
                         (onClick)="onCloseContentTypeOffer()" />
                 </div>
             </div>

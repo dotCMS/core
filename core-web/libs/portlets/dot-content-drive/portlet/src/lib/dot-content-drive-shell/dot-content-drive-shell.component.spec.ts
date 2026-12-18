@@ -6,7 +6,7 @@ import {
     SpyObject
 } from '@openng/spectator/vitest';
 import { MockComponent } from 'ng-mocks';
-import { NEVER, Observable, of, Subject, throwError } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { Mock, Mocked, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Location } from '@angular/common';
@@ -122,12 +122,9 @@ import {
     DotContentDriveDialogDrillDown,
     DotContentDriveContentTypeOffer,
     DotContentDriveFilters,
-    DotContentDriveSavedStateNotice,
     DotContentDriveSort,
     DotContentDriveSortOrder,
-    DotContentDriveStatus,
-    DOT_CONTENT_DRIVE_DROPPED_KIND,
-    DOT_CONTENT_DRIVE_NOTICE_KIND
+    DotContentDriveStatus
 } from '../shared/models';
 import { DotContentDriveNavigationService } from '../shared/services';
 import { provideContentDriveFieldFilterHost } from '../store/content-drive-field-filter-host';
@@ -185,8 +182,6 @@ const dialogRefMap = new Map<unknown, unknown>();
 const siteSwitchCountSignal: WritableSignal<number> = signal(0);
 // Backs the mock's `missingFolder`: the folder the server said does not exist (#38089, FR-008b).
 const missingFolderSignal: WritableSignal<{ path: string; count: number } | null> = signal(null);
-// What the store tells the user about the saved state it restored (#38092).
-const savedStateNoticesSignal: WritableSignal<DotContentDriveSavedStateNotice[]> = signal([]);
 // The content type the editor handed over, offered above the list (#38092).
 const contentTypeOfferSignal: WritableSignal<DotContentDriveContentTypeOffer | null> = signal(null);
 const sortSignal: WritableSignal<DotContentDriveSort> = signal(DEFAULT_SORT);
@@ -486,7 +481,6 @@ describe('DotContentDriveShellComponent', () => {
         dialogRefMap.clear();
         siteSwitchCountSignal.set(0);
         missingFolderSignal.set(null);
-        savedStateNoticesSignal.set([]);
         contentTypeOfferSignal.set(null);
         sortSignal.set(DEFAULT_SORT);
 
@@ -613,7 +607,6 @@ describe('DotContentDriveShellComponent', () => {
                     setViewType: vi.fn(),
                     siteSwitchCount: siteSwitchCountSignal,
                     missingFolder: missingFolderSignal,
-                    savedStateNotices: savedStateNoticesSignal,
                     $contentTypeOffer: contentTypeOfferSignal,
                     acceptContentTypeOffer: vi.fn(),
                     dismissContentTypeOffer: vi.fn(),
@@ -1363,36 +1356,6 @@ describe('DotContentDriveShellComponent', () => {
         });
     });
 
-    /**
-     * A restored folder whose first search answers not found or forbidden gives way to all of the
-     * site's content (#38092, FR-020). The restore wrote the folder without a Back step (FR-002),
-     * so dropping it replaces the address too: Back never returns to a folder that isn't there.
-     */
-    describe('a restored folder that is gone (#38092, FR-020)', () => {
-        it('should replace the address without the folder instead of adding a history entry', () => {
-            store.path.mockReturnValue('/products/');
-            spectator.detectChanges();
-            spectator.detectChanges();
-            (location.go as Mock).mockClear();
-            (location.replaceState as Mock).mockClear();
-
-            store.path.mockReturnValue(undefined);
-            savedStateNoticesSignal.set([
-                {
-                    id: 1,
-                    kind: DOT_CONTENT_DRIVE_NOTICE_KIND.DROPPED,
-                    values: [{ kind: DOT_CONTENT_DRIVE_DROPPED_KIND.FOLDER, value: '/products/' }]
-                }
-            ]);
-            spectator.detectChanges();
-            spectator.detectChanges();
-
-            expect(location.go).not.toHaveBeenCalled();
-            expect(location.replaceState).toHaveBeenCalled();
-            expect(lastWrittenParams(location)['path']).toBeUndefined();
-        });
-    });
-
     describe('sort in the address (#38092, FR-009)', () => {
         const TITLE_SORT = { field: 'title', order: DotContentDriveSortOrder.ASC };
 
@@ -1438,23 +1401,24 @@ describe('DotContentDriveShellComponent', () => {
         });
 
         it('should name the content type the editor handed over', () => {
+            (spectator.inject(DotMessageService).get as Mock).mockImplementation(
+                (key: string, ...args: string[]) =>
+                    key === 'content-drive.content-type-offer.message'
+                        ? `You just opened the ${args[0]} content type.`
+                        : key
+            );
+
             offer();
 
-            expect(spectator.query(byTestId('content-type-offer'))).toBeTruthy();
-            expect(spectator.inject(DotMessageService).get).toHaveBeenCalledWith(
-                'content-drive.content-type-offer.message',
-                'Blog'
+            expect(spectator.query(byTestId('content-type-offer-message'))).toHaveText(
+                'You just opened the Blog content type.'
             );
         });
 
         it('should filter to the content type when its link is clicked', () => {
             offer();
 
-            spectator.click(
-                spectator
-                    .query(byTestId('content-type-offer-show'))
-                    ?.querySelector('button') as HTMLElement
-            );
+            spectator.click(byTestId('content-type-offer-show'));
 
             expect(store.acceptContentTypeOffer).toHaveBeenCalled();
         });
@@ -1462,93 +1426,9 @@ describe('DotContentDriveShellComponent', () => {
         it('should dismiss the offer when its close icon is clicked', () => {
             offer();
 
-            spectator.click(
-                spectator
-                    .query(byTestId('content-type-offer-close'))
-                    ?.querySelector('button') as HTMLElement
-            );
+            spectator.click(byTestId('content-type-offer-close'));
 
             expect(store.dismissContentTypeOffer).toHaveBeenCalled();
-        });
-    });
-
-    describe('saved state notices (#38092, FR-025, FR-025c)', () => {
-        const UNREADABLE: DotContentDriveSavedStateNotice = {
-            id: 1,
-            kind: DOT_CONTENT_DRIVE_NOTICE_KIND.UNREADABLE
-        };
-        const DROPPED: DotContentDriveSavedStateNotice = {
-            id: 2,
-            kind: DOT_CONTENT_DRIVE_NOTICE_KIND.DROPPED,
-            values: [
-                { kind: DOT_CONTENT_DRIVE_DROPPED_KIND.SEARCH_TERM },
-                { kind: DOT_CONTENT_DRIVE_DROPPED_KIND.CONTENT_TYPE, value: 'gone' }
-            ]
-        };
-
-        /**
-         * Change detection and the render tick after it, as the application runs them: the shell
-         * reports notices only once it has rendered.
-         */
-        const render = () => {
-            spectator.detectChanges();
-            spectator.flushEffects();
-        };
-
-        it('should send the notices found on opening only once the toast listens', () => {
-            // The toast subscribes in its own init, after the shell's first effects run; a
-            // message sent before that is lost.
-            let toastListening = false;
-            messageService.messageObserver = new Observable(() => {
-                toastListening = true;
-            });
-            const listeningAtSend: boolean[] = [];
-            messageService.add.mockImplementation(() => {
-                listeningAtSend.push(toastListening);
-            });
-
-            savedStateNoticesSignal.set([UNREADABLE]);
-            render();
-
-            expect(listeningAtSend).toEqual([true]);
-        });
-
-        it('should warn that the last view could not be restored', () => {
-            savedStateNoticesSignal.set([UNREADABLE]);
-            render();
-
-            expect(messageService.add).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    severity: 'warn',
-                    detail: 'content-drive.saved-state.unreadable'
-                })
-            );
-        });
-
-        it('should warn which values were removed, each as the user knows it', () => {
-            savedStateNoticesSignal.set([DROPPED]);
-            render();
-
-            expect(spectator.inject(DotMessageService).get).toHaveBeenCalledWith(
-                'content-drive.saved-state.dropped',
-                'content-drive.saved-state.dropped.search-term, gone'
-            );
-            expect(messageService.add).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    severity: 'warn',
-                    detail: 'content-drive.saved-state.dropped'
-                })
-            );
-        });
-
-        it('should show each notice once', () => {
-            savedStateNoticesSignal.set([UNREADABLE]);
-            render();
-
-            savedStateNoticesSignal.set([UNREADABLE, DROPPED]);
-            render();
-
-            expect(messageService.add).toHaveBeenCalledTimes(2);
         });
     });
 

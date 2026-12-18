@@ -238,8 +238,7 @@ export function decodeFilters(filters: string): DotContentDriveFilters {
     }, {} as DotContentDriveFilters);
 }
 
-/** Whether the Drive's filter decoding knows the key (field filter keys excluded). */
-export function isKnownFilterKey(key: string): key is keyof DotKnownContentDriveFilters {
+function isKnownFilterKey(key: string): key is keyof DotKnownContentDriveFilters {
     return Object.hasOwn(decodeByFilterKey, key);
 }
 
@@ -378,36 +377,27 @@ export function hasNonDefaultFilters(
     defaultLanguageId?: number
 ): boolean {
     return Object.entries(filters ?? {}).some(([key, value]) => {
+        if (key === SHARED_ASSETS_FILTER_KEY) {
+            return value !== SHARED_ASSETS_ENABLED_VALUE;
+        }
+
         // The scope only qualifies a term: kept with the box cleared, it filters nothing.
         if (key === SEARCH_SCOPE_FILTER_KEY) {
             return !!filters.title;
         }
 
-        return !isSeededFilter(key, value, defaultLanguageId);
+        if (key === 'languageId') {
+            const languages = Array.isArray(value) ? value : [value];
+
+            return !(
+                defaultLanguageId &&
+                languages.length === 1 &&
+                languages[0] === String(defaultLanguageId)
+            );
+        }
+
+        return true;
     });
-}
-
-/**
- * Whether a filter holds only the value the Drive seeds on its own: the shared assets toggle at its
- * default, or a language filter that is exactly the default language.
- *
- * @param {string} key The filter key.
- * @param {unknown} value The filter value.
- * @param {number} [defaultLanguageId] The environment's default language id, when known.
- * @return {*} {boolean} True when the filter is a seeded default.
- */
-export function isSeededFilter(key: string, value: unknown, defaultLanguageId?: number): boolean {
-    if (key === SHARED_ASSETS_FILTER_KEY) {
-        return value === SHARED_ASSETS_ENABLED_VALUE;
-    }
-
-    if (key !== 'languageId' || !defaultLanguageId) {
-        return false;
-    }
-
-    const languages = Array.isArray(value) ? value : [value];
-
-    return languages.length === 1 && languages[0] === String(defaultLanguageId);
 }
 
 /**

@@ -178,16 +178,11 @@ const asDriveViewTypes: Check<Record<string, DotDriveViewType>> = (raw) => {
 };
 
 /**
- * Stands for Content Drive's saved states when what was stored is not an object of states by
- * screen (#38092, FR-025). The check hands it over instead of rejecting the value, so the read
- * neither deletes it nor returns the default, and the Drive can tell the user before it replaces
- * it. Compare by identity.
+ * Content Drive's saved params by screen: any object, each screen read by the Drive (#38092,
+ * FR-023). Anything else is rejected, so the Drive opens its default view.
  */
-export const DOT_DRIVE_UNREADABLE_SAVED_STATES: DotDriveSavedStates = Object.freeze({});
-
-/** Content Drive's saved states: any object, each screen judged by the Drive (FR-025a). */
 const asDriveSavedStates: Check<DotDriveSavedStates> = (raw) =>
-    isPlainObject(raw) ? raw : DOT_DRIVE_UNREADABLE_SAVED_STATES;
+    isPlainObject(raw) ? raw : undefined;
 
 /**
  * Accepts a push-publishing bundle: an object with a string `id` and `name`. The rest is kept as
@@ -216,8 +211,8 @@ export const DOT_STORAGE = defineDotStorage({
          */
         viewType: preference<Record<string, DotDriveViewType>>({}, asDriveViewTypes),
         /**
-         * The last search, filters, folder, sort and tree toggle, by the portlet id of the screen
-         * hosting the Drive, so the Drive opens where the user left it (#38092).
+         * The last address params for the folder, filters, sort and tree toggle, by the portlet id
+         * of the screen hosting the Drive, so the Drive opens where the user left it (#38092).
          */
         savedStates: preference<DotDriveSavedStates>({}, asDriveSavedStates),
         /**

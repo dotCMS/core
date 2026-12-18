@@ -2,11 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { dotStorage } from './dot-storage.core';
 import { contract, DotStorageEntry, DotStorageTree, preference } from './dot-storage.entries';
-import {
-    DOT_DRIVE_UNREADABLE_SAVED_STATES,
-    DOT_STORAGE,
-    defineDotStorage
-} from './dot-storage.registry';
+import { DOT_STORAGE, defineDotStorage } from './dot-storage.registry';
 
 /** Every contract raw key declared in a registry tree, duplicates included. */
 function contractRawKeys(tree: DotStorageTree): string[] {
@@ -266,10 +262,10 @@ describe('dot-storage registry', () => {
             expect(savedStates.check(value)).toEqual(value);
         });
 
-        it('marks a value that is not an object of states as unreadable instead of rejecting it', () => {
-            expect(savedStates.check('card')).toBe(DOT_DRIVE_UNREADABLE_SAVED_STATES);
-            expect(savedStates.check(['card'])).toBe(DOT_DRIVE_UNREADABLE_SAVED_STATES);
-            expect(savedStates.check(null)).toBe(DOT_DRIVE_UNREADABLE_SAVED_STATES);
+        it('rejects a value that is not an object of states', () => {
+            expect(savedStates.check('card')).toBeUndefined();
+            expect(savedStates.check(['card'])).toBeUndefined();
+            expect(savedStates.check(null)).toBeUndefined();
         });
     });
 

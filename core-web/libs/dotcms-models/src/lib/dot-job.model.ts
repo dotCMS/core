@@ -248,7 +248,8 @@ export interface DotDriveRunRecord {
 
 /**
  * Content Drive's saved states, by the portlet id of the screen showing the Drive (#38092). Each
- * screen's value is judged field by field by the Drive, so it is kept as it was stored.
+ * screen's value is a copy of the address's browsing params, read param by param by the Drive, so
+ * it is kept as it was stored.
  */
 export type DotDriveSavedStates = Record<string, unknown>;
 

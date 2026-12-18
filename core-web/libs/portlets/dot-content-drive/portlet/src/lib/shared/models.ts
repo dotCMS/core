@@ -21,7 +21,7 @@ import { DotUVEPaletteListTypes } from '@dotcms/portlets/dot-ema/ui';
 import { DotUploadBaseType, DotUploadSelection, DotUploadSelectorPayload } from '@dotcms/ui';
 import type { DotPanelUrlIntent } from '@dotcms/utils';
 
-import { DIALOG_TYPE } from './constants';
+import { CONTENT_DRIVE_BROWSING_PARAM, DIALOG_TYPE } from './constants';
 
 /**
  * The parameters for the buildTreeFolderNodes function.
@@ -140,97 +140,32 @@ export interface DotContentDriveInit {
     filters: DotContentDriveFilters;
     isTreeExpanded: boolean;
     /**
-     * The sort to show (#38092, FR-009): the address's, or the restored one. Absent keeps the sort
-     * already shown, so a run before the site loads never undoes a sort the user picked.
+     * The sort to show (#38092, FR-009): the address's. Absent keeps the sort already shown, so a
+     * run before the site loads never undoes a sort the user picked.
      */
     sort?: DotContentDriveSort;
 }
 
-/**
- * What Content Drive keeps per user and screen to open where the user left it (#38092): the
- * filters in the shape the address decodes into, the folder, the sort and the tree toggle.
- */
-export interface DotContentDriveSavedState {
-    filters: DotContentDriveFilters;
-    /** The folder as the address writes it; absent for all of the site's content. */
+/** What the Drive shows, as far as its browsing params go (#38092, FR-007). */
+export interface DotContentDriveBrowsingState {
     path?: string;
+    filters: DotContentDriveFilters;
     sort: DotContentDriveSort;
     isTreeExpanded: boolean;
 }
 
-/** What a saved value that was dropped was, so the user is told in words they know (FR-025c). */
-export const DOT_CONTENT_DRIVE_DROPPED_KIND = {
-    SEARCH_TERM: 'searchTerm',
-    SORT: 'sort',
-    TREE: 'tree',
-    FOLDER: 'folder',
-    FILTERS: 'filters',
-    FILTER: 'filter',
-    CONTENT_TYPE: 'contentType',
-    LANGUAGE: 'language',
-    WORKFLOW: 'workflow'
-} as const;
+/** One of the address params that say what the Drive shows (#38092, FR-007). */
+export type DotContentDriveBrowsingParam =
+    (typeof CONTENT_DRIVE_BROWSING_PARAM)[keyof typeof CONTENT_DRIVE_BROWSING_PARAM];
 
-export type DotContentDriveDroppedKind =
-    (typeof DOT_CONTENT_DRIVE_DROPPED_KIND)[keyof typeof DOT_CONTENT_DRIVE_DROPPED_KIND];
-
-/** One saved value Content Drive dropped, with the value as it was saved when it names one. */
-export interface DotContentDriveDroppedValue {
-    kind: DotContentDriveDroppedKind;
-    value?: string;
-}
-
-/** A screen's saved state as read: what restores, and what could not be read (FR-025, FR-025a). */
-export interface DotContentDriveSavedStateRead {
-    /** `null` when nothing restores. */
-    state: DotContentDriveSavedState | null;
-    /** Whether the saved state was there but could not be read as a whole. */
-    unreadable: boolean;
-    /** The fields dropped while reading, in the order they were found. */
-    dropped: DotContentDriveDroppedValue[];
-}
-
-/** What Content Drive tells the user about a saved state it could not restore whole. */
-export const DOT_CONTENT_DRIVE_NOTICE_KIND = {
-    UNREADABLE: 'unreadable',
-    DROPPED: 'dropped'
-} as const;
-
-/**
- * One message about the saved state (FR-025, FR-025c). The id tells each message apart, so the
- * shell shows every one once, even two that arrive together.
- */
-export type DotContentDriveSavedStateNotice =
-    | { id: number; kind: typeof DOT_CONTENT_DRIVE_NOTICE_KIND.UNREADABLE }
-    | {
-          id: number;
-          kind: typeof DOT_CONTENT_DRIVE_NOTICE_KIND.DROPPED;
-          values: DotContentDriveDroppedValue[];
-      };
+/** A screen's saved state: its browsing params as text, exactly as the address carries them. */
+export type DotContentDriveSavedParams = Partial<Record<DotContentDriveBrowsingParam, string>>;
 
 /** The content type the editor handed over, offered above the list (#38092, FR-027). */
 export interface DotContentDriveContentTypeOffer {
     variable: string;
     name: string;
 }
-
-/**
- * The values of a restored saved state that wait for a check that needs a request. Each is
- * reported if that first check drops it (FR-025c); after it, the value is like any other.
- */
-export interface DotContentDriveRestoredChecks {
-    contentTypes: string[];
-    languages: string[];
-    workflow: string[];
-    /** The restored folder, until its first search answers (FR-020). */
-    folder: string | null;
-}
-
-/** The restored list values whose first check is a request answering for many at once. */
-export type DotContentDriveRestoredListCheck = Exclude<
-    keyof DotContentDriveRestoredChecks,
-    'folder'
->;
 
 /**
  * The context menu data for the content drive.
@@ -587,10 +522,6 @@ export interface DotContentDriveState extends DotContentDriveInit {
      * the same folder twice. `null` until it first happens.
      */
     missingFolder: { path: string; count: number } | null;
-    /** Every message about the saved state, oldest first (#38092, FR-025, FR-025c). */
-    savedStateNotices: DotContentDriveSavedStateNotice[];
-    /** The restored values still waiting for their first check (#38092, FR-025c). */
-    restoredChecks: DotContentDriveRestoredChecks;
     /** The content type the editor handed over, until it is accepted or dismissed (FR-027). */
     contentTypeOffer: string | null;
     /**

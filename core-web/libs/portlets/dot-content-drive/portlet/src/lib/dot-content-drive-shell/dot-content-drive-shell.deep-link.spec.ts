@@ -353,8 +353,7 @@ describe('DotContentDriveShellComponent — editContent deep link', () => {
                     // Bumped by the store on a site switch; no test here switches site.
                     siteSwitchCount: signal(0),
                     missingFolder: signal(null),
-                    // Nothing restored to report and nothing handed over (#38092).
-                    savedStateNotices: signal([]),
+                    // Nothing handed over from the Content Types editor (#38092).
                     $contentTypeOffer: signal(null),
                     contentTypeChecks: signal({}),
                     workflowSchemes: signal([]),

@@ -4,7 +4,6 @@ import { forkJoin, Observable, of, SubscriptionLike } from 'rxjs';
 import { Location, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse, HttpStatusCode } from '@angular/common/http';
 import {
-    afterNextRender,
     ChangeDetectionStrategy,
     Component,
     computed,
@@ -12,7 +11,6 @@ import {
     effect,
     ElementRef,
     inject,
-    Injector,
     OnDestroy,
     signal,
     untracked,
@@ -124,6 +122,7 @@ import {
     CONTENT_STATUS,
     CONTENT_TYPE_SELECTOR_DIALOG_CLASS,
     IMPORT_DIALOG_CLASS,
+    CONTENT_DRIVE_BROWSING_PARAM,
     CONTENT_DRIVE_EDIT_CODE_PARAM,
     CONTENT_DRIVE_URL_PARAM,
     CONTENT_DRIVE_VIEW_PARAM,
@@ -156,12 +155,7 @@ import {
     DotContentDriveUploadSelectorPayload,
     OUTCOME_KIND,
     DotContentDriveFolderPermissionsPayload,
-    DOT_CONTENT_DRIVE_VIEW_TYPE,
-    DOT_CONTENT_DRIVE_DROPPED_KIND,
-    DOT_CONTENT_DRIVE_NOTICE_KIND,
-    DotContentDriveDroppedKind,
-    DotContentDriveDroppedValue,
-    DotContentDriveSavedStateNotice
+    DOT_CONTENT_DRIVE_VIEW_TYPE
 } from '../shared/models';
 import {
     DotContentDriveExportStateService,
@@ -177,7 +171,6 @@ import { describeFolderDuplicateOutcome } from '../utils/folder-duplicate-outcom
 import { folderPermissionsDialogConfig } from '../utils/folder-permissions-dialog';
 import {
     canAddChildrenTo,
-    encodeFilters,
     isFolder,
     browsedFolderRef,
     normalizeFolderRef,
@@ -187,7 +180,7 @@ import {
     folderDialogParamOf,
     toActionableFolder
 } from '../utils/functions';
-import { sortParamOf } from '../utils/saved-state';
+import { browsingParamsOf } from '../utils/saved-state';
 import { refuseOverCeiling } from '../utils/upload-ceilings';
 import { describeUploadFailures, DotUploadFailureGroup } from '../utils/upload-failures';
 
@@ -200,39 +193,6 @@ import { describeUploadFailures, DotUploadFailureGroup } from '../utils/upload-f
  */
 function isLoadedSite(site: DotSite | undefined): site is DotSite {
     return !!site && site.identifier !== SYSTEM_HOST.identifier;
-}
-
-/**
- * The words for each kind of dropped value, used when the saved state named no value the user
- * would recognize (#38092, FR-025c).
- */
-const DROPPED_LABEL_KEY: Record<DotContentDriveDroppedKind, string> = {
-    [DOT_CONTENT_DRIVE_DROPPED_KIND.SEARCH_TERM]: 'content-drive.saved-state.dropped.search-term',
-    [DOT_CONTENT_DRIVE_DROPPED_KIND.SORT]: 'content-drive.saved-state.dropped.sort',
-    [DOT_CONTENT_DRIVE_DROPPED_KIND.TREE]: 'content-drive.saved-state.dropped.tree',
-    [DOT_CONTENT_DRIVE_DROPPED_KIND.FOLDER]: 'content-drive.saved-state.dropped.folder',
-    [DOT_CONTENT_DRIVE_DROPPED_KIND.FILTERS]: 'content-drive.saved-state.dropped.filters',
-    [DOT_CONTENT_DRIVE_DROPPED_KIND.FILTER]: 'content-drive.saved-state.dropped.filter',
-    [DOT_CONTENT_DRIVE_DROPPED_KIND.CONTENT_TYPE]: 'content-drive.saved-state.dropped.content-type',
-    [DOT_CONTENT_DRIVE_DROPPED_KIND.LANGUAGE]: 'content-drive.saved-state.dropped.language',
-    [DOT_CONTENT_DRIVE_DROPPED_KIND.WORKFLOW]: 'content-drive.saved-state.dropped.workflow'
-};
-
-/**
- * The id of the newest notice that dropped the restored folder, or 0 when none did.
- *
- * @param notices The store's saved state notices.
- * @returns The notice id, or 0.
- */
-function lastDroppedFolderNoticeId(notices: DotContentDriveSavedStateNotice[]): number {
-    return notices.reduce(
-        (lastId, notice) =>
-            notice.kind === DOT_CONTENT_DRIVE_NOTICE_KIND.DROPPED &&
-            notice.values.some(({ kind }) => kind === DOT_CONTENT_DRIVE_DROPPED_KIND.FOLDER)
-                ? notice.id
-                : lastId,
-        0
-    );
 }
 
 /** What the user may do to a folder, as `DotPermissionsService.getUserAccess` answers it. */
@@ -508,15 +468,6 @@ export class DotContentDriveShellComponent implements OnDestroy {
      * that does not exist (#38089, FR-008b).
      */
     #lastWrittenMissingFolder = 0;
-
-    /**
-     * The restored folder drop the last URL write saw; a new one means the write drops a restored
-     * folder that is gone (#38092, FR-020).
-     */
-    #lastWrittenDroppedFolder = 0;
-
-    /** The newest saved state notice already shown, so each shows once (#38092, FR-025c). */
-    #lastReportedNoticeId = 0;
 
     /**
      * The Edit Content panel's handlers, for either editor. A close refreshes the list quietly: a
@@ -813,12 +764,6 @@ export class DotContentDriveShellComponent implements OnDestroy {
         this.#syncDialog(this.#store.dialog);
         this.#onSiteSwitch(this.#store.siteSwitchCount);
         this.#reportMissingFolder(this.#store.missingFolder);
-        // After the first render: the toast starts listening in its own init, which runs after
-        // the shell's first effects, so a notice found while opening would be lost (#38092).
-        const injector = inject(Injector);
-        afterNextRender(() =>
-            this.#reportSavedStateNotices(this.#store.savedStateNotices, { injector })
-        );
         // Each of these reacts to its one signal only; whatever else it reads is a snapshot.
         this.#reportActionExecutionResult(this.#store.actionExecutionResult);
         this.#reportFolderDeleteRefusal(this.#store.folderDeleteRefusal);
@@ -1882,54 +1827,6 @@ export class DotContentDriveShellComponent implements OnDestroy {
     );
 
     /**
-     * Warns about the saved state Content Drive could not restore whole, each notice once
-     * (#38092, FR-025, FR-025c).
-     */
-    readonly #reportSavedStateNotices = signalMethod<DotContentDriveSavedStateNotice[]>(
-        (notices) => {
-            for (const notice of notices) {
-                if (notice.id <= this.#lastReportedNoticeId) {
-                    continue;
-                }
-
-                this.#lastReportedNoticeId = notice.id;
-                this.#messageService.add({
-                    severity: 'warn',
-                    detail: this.#savedStateNoticeDetail(notice),
-                    life: WARNING_MESSAGE_LIFE
-                });
-            }
-        }
-    );
-
-    /**
-     * The message for one saved state notice: the whole view, or the values it dropped, each as
-     * the user knows it (FR-025c).
-     *
-     * @param notice The notice to word.
-     * @returns The translated message.
-     */
-    #savedStateNoticeDetail(notice: DotContentDriveSavedStateNotice): string {
-        if (notice.kind === DOT_CONTENT_DRIVE_NOTICE_KIND.UNREADABLE) {
-            return this.#dotMessageService.get('content-drive.saved-state.unreadable');
-        }
-
-        const labels = notice.values.map((dropped) => this.#droppedValueLabel(dropped));
-
-        return this.#dotMessageService.get('content-drive.saved-state.dropped', labels.join(', '));
-    }
-
-    /**
-     * A dropped value as the user knows it: the value as it was saved, or the words for its kind.
-     *
-     * @param dropped The dropped value.
-     * @returns Its label.
-     */
-    #droppedValueLabel({ kind, value }: DotContentDriveDroppedValue): string {
-        return value ?? this.#dotMessageService.get(DROPPED_LABEL_KEY[kind]);
-    }
-
-    /**
      * Writes Content Drive's own params to the URL: the browsing ones (`path`, `filters`, `sort`,
      * `isTreeExpanded`, `viewType`) and the open folder dialog's. Every other param is left as it
      * is: the open side panel's, which the opener writes through `DotPanelUrlStateService`, and the
@@ -1954,23 +1851,25 @@ export class DotContentDriveShellComponent implements OnDestroy {
         const missingFolderCount = this.#store.missingFolder()?.count ?? 0;
         const isMissingFolder = missingFolderCount !== this.#lastWrittenMissingFolder;
         this.#lastWrittenMissingFolder = missingFolderCount;
-        // Dropping a restored folder that is gone is the same correction (#38092, FR-020).
-        const droppedFolderId = lastDroppedFolderNoticeId(this.#store.savedStateNotices());
-        const isDroppedFolder = droppedFolderId !== this.#lastWrittenDroppedFolder;
-        this.#lastWrittenDroppedFolder = droppedFolderId;
+
+        // The browsing params, built the way the saved state copies them (#38092, FR-007).
+        const browsing = browsingParamsOf({
+            path,
+            filters,
+            sort: this.#store.sort(),
+            isTreeExpanded
+        });
 
         // A `null` value takes the param out.
-        const owned: Record<string, string | null> = {};
-
-        owned['isTreeExpanded'] = isTreeExpanded.toString();
-        // Always written, so a copied link opens in the view it was copied from, whatever the
-        // person opening it remembered (#37930, US4 #2). A view switch replaces the entry; only
-        // folder dialog opens and folder moves push one, below.
-        owned[CONTENT_DRIVE_VIEW_PARAM.VIEW_TYPE] = this.#store.viewType();
-        owned['path'] = path && path.length ? path : null;
-        owned['filters'] = filters && Object.keys(filters).length ? encodeFilters(filters) : null;
-        // The default sort stays out of the address (#38092, FR-009).
-        owned['sort'] = sortParamOf(this.#store.sort());
+        const owned: Record<string, string | null> = {
+            [CONTENT_DRIVE_BROWSING_PARAM.IS_TREE_EXPANDED]:
+                browsing[CONTENT_DRIVE_BROWSING_PARAM.IS_TREE_EXPANDED],
+            // Always written, so a copied link opens in the view it was copied from, whatever the
+            // person opening it remembered (#37930, US4 #2). A view switch replaces the entry; only
+            // folder dialog opens and folder moves push one, below.
+            [CONTENT_DRIVE_VIEW_PARAM.VIEW_TYPE]: this.#store.viewType(),
+            ...browsing
+        };
 
         // The open folder dialog (#37759, FR-030).
         const folderParam = folderDialogParamOf(this.#store.dialog());
@@ -2017,7 +1916,7 @@ export class DotContentDriveShellComponent implements OnDestroy {
             // A folder the URL already names is not navigation: Back put it there. The write that
             // follows only corrects `viewType`, which Back leaves as the user last picked it
             // (#37930); pushing it would cut off Forward.
-            const urlPath = current.queryParams['path'] ?? null;
+            const urlPath = current.queryParams[CONTENT_DRIVE_BROWSING_PARAM.PATH] ?? null;
             //
             // A site switch is not folder navigation either: it replaces the entry, so Back leaves
             // the portlet instead of returning to the old site's address with the new site
@@ -2025,7 +1924,6 @@ export class DotContentDriveShellComponent implements OnDestroy {
             const isFolderNavigation =
                 !isSiteSwitch &&
                 !isMissingFolder &&
-                !isDroppedFolder &&
                 this.#urlWritten &&
                 path !== this.#lastWrittenPath &&
                 (path || null) !== urlPath;

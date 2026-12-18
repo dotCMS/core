@@ -17,11 +17,7 @@ export type {
     Widen
 } from './dot-storage.entries';
 export { cache, contract, handoff, history, preference } from './dot-storage.entries';
-export {
-    DOT_DRIVE_UNREADABLE_SAVED_STATES,
-    DOT_STORAGE,
-    defineDotStorage
-} from './dot-storage.registry';
+export { DOT_STORAGE, defineDotStorage } from './dot-storage.registry';
 export { sweepDotStorage } from './dot-storage.sweep';
 export { injectStored } from './inject-stored';
 export { provideDotStorage } from './provide-dot-storage';

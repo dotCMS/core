@@ -1,42 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
-import { DOT_DRIVE_UNREADABLE_SAVED_STATES } from '@dotcms/data-access';
-
 import {
+    browsingParamsOf,
     hasAddressState,
     parseSortParam,
-    readSavedState,
-    sortParamOf,
-    toSavedState
+    readSavedParams,
+    sortParamOf
 } from './saved-state';
 
-import {
-    DEFAULT_SORT,
-    DEFAULT_TREE_EXPANDED,
-    SHARED_ASSETS_DISABLED_VALUE,
-    SHARED_ASSETS_ENABLED_VALUE
-} from '../shared/constants';
-import {
-    DOT_CONTENT_DRIVE_DROPPED_KIND,
-    DotContentDriveSavedState,
-    DotContentDriveSortOrder
-} from '../shared/models';
+import { DEFAULT_SORT } from '../shared/constants';
+import { DotContentDriveSavedParams, DotContentDriveSortOrder } from '../shared/models';
 
 const SCREEN = 'content-drive';
 
-/** A state with every field set to something other than its default. */
-const FULL_STATE: DotContentDriveSavedState = {
-    filters: {
-        title: 'pricing',
-        searchScope: 'TITLE',
-        contentType: ['blog', 'news'],
-        languageId: ['2'],
-        status: ['ARCHIVED'],
-        'us.author': 'jane'
-    },
+/** Saved params with every param set. */
+const SAVED: DotContentDriveSavedParams = {
     path: '/products/',
-    sort: { field: 'title', order: DotContentDriveSortOrder.ASC },
-    isTreeExpanded: false
+    filters: 'title:pricing;status:ARCHIVED',
+    sort: 'title:asc',
+    isTreeExpanded: 'false'
 };
 
 describe('saved state (#38092)', () => {
@@ -110,200 +92,67 @@ describe('saved state (#38092)', () => {
         });
     });
 
-    describe('readSavedState (FR-025, FR-025a)', () => {
-        it('should restore every field of a readable state', () => {
-            expect(readSavedState({ [SCREEN]: FULL_STATE }, SCREEN)).toEqual({
-                state: FULL_STATE,
-                unreadable: false,
-                dropped: []
-            });
-        });
-
-        it('should read nothing saved when this screen has no state', () => {
-            expect(readSavedState({ c_blogs: FULL_STATE }, SCREEN)).toEqual({
-                state: null,
-                unreadable: false,
-                dropped: []
-            });
-        });
-
-        it('should report the states as unreadable when they were not an object of states', () => {
-            expect(readSavedState(DOT_DRIVE_UNREADABLE_SAVED_STATES, SCREEN)).toEqual({
-                state: null,
-                unreadable: true,
-                dropped: []
-            });
-        });
-
-        it.each(['a state', ['a', 'state'], null, 7])(
-            "should report this screen's state %j as unreadable",
-            (value) => {
-                expect(readSavedState({ [SCREEN]: value }, SCREEN)).toEqual({
-                    state: null,
-                    unreadable: true,
-                    dropped: []
-                });
-            }
-        );
-
-        it("should restore this screen's state when another screen's is unreadable", () => {
+    describe('browsingParamsOf (FR-007)', () => {
+        it('should write each browsing param as the address carries it', () => {
             expect(
-                readSavedState({ [SCREEN]: FULL_STATE, c_blogs: 'broken' }, SCREEN).state
-            ).toEqual(FULL_STATE);
-        });
-
-        it('should fill the fields a state does not hold with their defaults', () => {
-            expect(readSavedState({ [SCREEN]: {} }, SCREEN).state).toEqual({
-                filters: {},
-                sort: DEFAULT_SORT,
-                isTreeExpanded: DEFAULT_TREE_EXPANDED
+                browsingParamsOf({
+                    path: '/products/',
+                    filters: { title: 'pricing', status: ['ARCHIVED', 'PUBLISHED'] },
+                    sort: { field: 'title', order: DotContentDriveSortOrder.ASC },
+                    isTreeExpanded: false
+                })
+            ).toEqual({
+                path: '/products/',
+                filters: 'title:pricing;status:ARCHIVED,PUBLISHED',
+                sort: 'title:asc',
+                isTreeExpanded: 'false'
             });
         });
 
-        it('should drop a search term that is not text, and restore the rest', () => {
-            const read = readSavedState(
-                { [SCREEN]: { ...FULL_STATE, filters: { title: 42, contentType: ['blog'] } } },
-                SCREEN
-            );
-
-            expect(read.state?.filters).toEqual({ contentType: ['blog'] });
-            expect(read.state?.path).toBe('/products/');
-            expect(read.dropped).toEqual([{ kind: DOT_CONTENT_DRIVE_DROPPED_KIND.SEARCH_TERM }]);
-        });
-
-        it('should drop an unknown filter key and keep field filters', () => {
-            const read = readSavedState(
-                { [SCREEN]: { filters: { colour: 'red', 'us.author': 'jane' } } },
-                SCREEN
-            );
-
-            expect(read.state?.filters).toEqual({ 'us.author': 'jane' });
-            expect(read.dropped).toEqual([
-                { kind: DOT_CONTENT_DRIVE_DROPPED_KIND.FILTER, value: 'colour' }
-            ]);
-        });
-
-        it('should drop only the value of a list that is not text', () => {
-            const read = readSavedState(
-                { [SCREEN]: { filters: { contentType: ['blog', 3] } } },
-                SCREEN
-            );
-
-            expect(read.state?.filters).toEqual({ contentType: ['blog'] });
-            expect(read.dropped).toEqual([
-                { kind: DOT_CONTENT_DRIVE_DROPPED_KIND.CONTENT_TYPE, value: '3' }
-            ]);
-        });
-
-        it('should drop a value the address checks drop, keeping the filter its other values', () => {
-            const read = readSavedState(
-                { [SCREEN]: { filters: { status: ['BOGUS', 'ARCHIVED'] } } },
-                SCREEN
-            );
-
-            expect(read.state?.filters).toEqual({ status: ['ARCHIVED'] });
-            expect(read.dropped).toEqual([
-                { kind: DOT_CONTENT_DRIVE_DROPPED_KIND.FILTER, value: 'status' }
-            ]);
-        });
-
-        it('should drop the filters when they are not an object, and restore the rest', () => {
-            const read = readSavedState({ [SCREEN]: { ...FULL_STATE, filters: 'blog' } }, SCREEN);
-
-            expect(read.state).toEqual({ ...FULL_STATE, filters: {} });
-            expect(read.dropped).toEqual([{ kind: DOT_CONTENT_DRIVE_DROPPED_KIND.FILTERS }]);
-        });
-
-        it('should drop a folder that is not text', () => {
-            const read = readSavedState({ [SCREEN]: { ...FULL_STATE, path: 12 } }, SCREEN);
-
-            expect(read.state?.path).toBeUndefined();
-            expect(read.dropped).toEqual([{ kind: DOT_CONTENT_DRIVE_DROPPED_KIND.FOLDER }]);
-        });
-
-        it.each(['title', 'languageId', 'contentType', 'modUser', 'modDate'])(
-            'should restore a sort on the fixed column %s',
-            (field) => {
-                const sort = { field, order: DotContentDriveSortOrder.ASC };
-
-                expect(readSavedState({ [SCREEN]: { sort } }, SCREEN).state?.sort).toEqual(sort);
-            }
-        );
-
-        it.each([
-            ['a field outside the fixed columns', { field: 'releaseDate', order: 'asc' }],
-            ['an unknown order', { field: 'title', order: 'sideways' }],
-            ['a value that is not a sort', 'title:asc']
-        ])('should reset a sort on %s to the default and report it', (_case, sort) => {
-            const read = readSavedState({ [SCREEN]: { sort } }, SCREEN);
-
-            expect(read.state?.sort).toEqual(DEFAULT_SORT);
-            expect(read.dropped).toEqual([{ kind: DOT_CONTENT_DRIVE_DROPPED_KIND.SORT }]);
-        });
-
-        it('should reset a tree toggle that is not true or false and report it', () => {
-            const read = readSavedState({ [SCREEN]: { isTreeExpanded: 'no' } }, SCREEN);
-
-            expect(read.state?.isTreeExpanded).toBe(DEFAULT_TREE_EXPANDED);
-            expect(read.dropped).toEqual([{ kind: DOT_CONTENT_DRIVE_DROPPED_KIND.TREE }]);
+        it('should leave out no folder, no filters and the default sort', () => {
+            expect(
+                browsingParamsOf({
+                    path: '',
+                    filters: {},
+                    sort: DEFAULT_SORT,
+                    isTreeExpanded: true
+                })
+            ).toEqual({ path: null, filters: null, sort: null, isTreeExpanded: 'true' });
         });
     });
 
-    describe('toSavedState (FR-011a, FR-025a)', () => {
-        it('should save every field the Drive shows', () => {
-            expect(toSavedState(FULL_STATE, 1)).toEqual(FULL_STATE);
+    describe('readSavedParams (FR-023)', () => {
+        it("should read the screen's saved params", () => {
+            expect(readSavedParams({ [SCREEN]: SAVED }, SCREEN)).toEqual(SAVED);
         });
 
-        it('should not save a language filter that is exactly the default language', () => {
-            expect(
-                toSavedState({ ...FULL_STATE, filters: { languageId: ['1'] } }, 1).filters
-            ).toEqual({});
+        it("should not read another screen's saved params (FR-014)", () => {
+            expect(readSavedParams({ c_blogs: SAVED }, SCREEN)).toEqual({});
         });
 
-        it('should save a language filter that holds more than the default language', () => {
-            expect(
-                toSavedState({ ...FULL_STATE, filters: { languageId: ['1', '2'] } }, 1).filters
-            ).toEqual({ languageId: ['1', '2'] });
+        it.each([
+            ['text', 'garbage'],
+            ['a list', [SAVED]],
+            ['nothing', null]
+        ])('should read nothing from a screen entry that is %s', (_case, entry) => {
+            expect(readSavedParams({ [SCREEN]: entry }, SCREEN)).toEqual({});
         });
 
-        it('should save the language filter as it is when the default language is unknown', () => {
+        it('should ignore alone a param that is not text', () => {
             expect(
-                toSavedState({ ...FULL_STATE, filters: { languageId: ['1'] } }, undefined).filters
-            ).toEqual({ languageId: ['1'] });
-        });
-
-        it('should not save the shared assets toggle at its default', () => {
-            expect(
-                toSavedState(
-                    { ...FULL_STATE, filters: { sharedAssets: SHARED_ASSETS_ENABLED_VALUE } },
-                    1
-                ).filters
-            ).toEqual({});
-        });
-
-        it('should save the shared assets toggle when it is off', () => {
-            expect(
-                toSavedState(
-                    { ...FULL_STATE, filters: { sharedAssets: SHARED_ASSETS_DISABLED_VALUE } },
-                    1
-                ).filters
-            ).toEqual({ sharedAssets: SHARED_ASSETS_DISABLED_VALUE });
-        });
-
-        it("should save the default sort in place of a sort on a content type's own field", () => {
-            expect(
-                toSavedState(
+                readSavedParams(
                     {
-                        ...FULL_STATE,
-                        sort: { field: 'releaseDate', order: DotContentDriveSortOrder.ASC }
+                        [SCREEN]: { ...SAVED, filters: { title: 'pricing' }, isTreeExpanded: false }
                     },
-                    1
-                ).sort
-            ).toEqual(DEFAULT_SORT);
+                    SCREEN
+                )
+            ).toEqual({ path: '/products/', sort: 'title:asc' });
         });
 
-        it('should save no folder when the Drive shows all of the site', () => {
-            expect(toSavedState({ ...FULL_STATE, path: undefined }, 1)).not.toHaveProperty('path');
+        it('should ignore a key that is not a browsing param', () => {
+            expect(readSavedParams({ [SCREEN]: { ...SAVED, viewType: 'card' } }, SCREEN)).toEqual(
+                SAVED
+            );
         });
     });
 });

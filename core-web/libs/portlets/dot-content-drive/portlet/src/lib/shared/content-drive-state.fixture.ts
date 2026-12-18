@@ -58,8 +58,6 @@ export function buildContentDriveState(
         currentUserIsAdmin: false,
         siteSwitchCount: 0,
         missingFolder: null,
-        savedStateNotices: [],
-        restoredChecks: { contentTypes: [], languages: [], workflow: [], folder: null },
         contentTypeOffer: null,
         contentTypeChecks: {},
         contentTypesChecked: true,
