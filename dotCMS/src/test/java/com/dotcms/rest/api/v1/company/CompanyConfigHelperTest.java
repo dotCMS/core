@@ -3,18 +3,24 @@ package com.dotcms.rest.api.v1.company;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.dotcms.adminsite.AdminSiteAPI;
 import com.dotcms.company.CompanyAPI;
 import com.dotcms.contenttype.model.type.DotAssetContentType;
 import com.dotcms.storage.model.Metadata;
 import com.dotcms.variant.VariantAPI;
+import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.UserAPI;
 import com.dotmarketing.business.VersionableAPI;
 import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.contentlet.model.ContentletVersionInfo;
+import com.liferay.portal.ejb.CompanyManagerUtil;
 import com.liferay.portal.model.Company;
 import com.liferay.portal.model.User;
 import java.io.Serializable;
@@ -79,11 +85,9 @@ class CompanyConfigHelperTest {
         assertEquals(fallback, info.text());
     }
 
-    /** Branding edits round-trip the stored value without changing the production admin URL. */
-    @Test
-    void brandingReadsStoredUrl() {
+    /** Supplies distinct stored and effective URLs so the tests can detect a mix-up. */
+    private CompanyConfigHelper brandingHelper(final Company company) {
         final CompanyAPI companyAPI = mock(CompanyAPI.class);
-        final Company company = mock(Company.class);
         when(companyAPI.getDefaultCompany()).thenReturn(company);
         when(company.getCompanyId()).thenReturn("dotcms.org");
         when(company.getName()).thenReturn("Sample Company");
@@ -91,10 +95,49 @@ class CompanyConfigHelperTest {
         when(company.getMx()).thenReturn("example.com");
         when(company.getPortalURL()).thenReturn("https://admin.example.com");
         when(company.getOldPortalURL()).thenReturn("https://legacy.example.com");
-        final CompanyConfigHelper config = new CompanyConfigHelper(companyAPI, contentletAPI,
+        return new CompanyConfigHelper(companyAPI, contentletAPI,
                 versionableAPI, permissionAPI, mock(UserAPI.class));
+    }
 
-        assertEquals("https://legacy.example.com", config.getCompanyConfig(mock(User.class)).portalURL());
+    /** Only a configured admin URL locks the stored portal URL. */
+    @Test
+    void brandingReadsStoredUrl() {
+        final CompanyConfigHelper config = brandingHelper(mock(Company.class));
+        final AdminSiteAPI adminSite = mock(AdminSiteAPI.class);
+        final User user = mock(User.class);
+        try (var locator = mockStatic(APILocator.class)) {
+            locator.when(APILocator::getAdminSiteAPI).thenReturn(adminSite);
+            final CompanyConfigView editable = config.getCompanyConfig(user);
+            assertNull(editable.adminSiteURL());
+            assertEquals("https://legacy.example.com", editable.portalURL());
+
+            when(adminSite.isAdminSiteConfigured()).thenReturn(true);
+            final CompanyConfigView locked = config.getCompanyConfig(user);
+            assertEquals("https://admin.example.com", locked.adminSiteURL());
+            assertEquals("https://legacy.example.com", locked.portalURL());
+        }
+    }
+
+    /** A stale branding form cannot overwrite the fallback after an admin URL is configured. */
+    @Test
+    void saveKeepsLockedPortalUrl() {
+        final Company company = mock(Company.class);
+        when(company.clone()).thenReturn(mock(Company.class));
+        final CompanyConfigHelper config = brandingHelper(company);
+        final AdminSiteAPI adminSite = mock(AdminSiteAPI.class);
+        when(adminSite.isAdminSiteConfigured()).thenReturn(true);
+        final var form = new CompanyBasicInfoForm("localhost", "new@example.com", null,
+                "#112233", "#445566", null, null, null, null);
+
+        try (var locator = mockStatic(APILocator.class);
+             var manager = mockStatic(CompanyManagerUtil.class)) {
+            locator.when(APILocator::getAdminSiteAPI).thenReturn(adminSite);
+            config.saveBasicInfo(form, mock(User.class));
+
+            verify(company, never()).setPortalURL(form.getPortalURL());
+            verify(company).setEmailAddress(form.getEmailAddress());
+            manager.verify(() -> CompanyManagerUtil.updateCompany(company));
+        }
     }
 
     // ==================== Stock login logo ====================
