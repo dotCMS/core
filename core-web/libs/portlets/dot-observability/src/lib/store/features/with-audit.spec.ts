@@ -12,7 +12,12 @@ import {
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { DotObservabilityService } from '../../services/dot-observability.service';
-import { createAudit, createAvailableAudit, createHealth } from '../../testing/observability.mocks';
+import {
+    createAudit,
+    createAvailableAudit,
+    createHealth,
+    createMetrics
+} from '../../testing/observability.mocks';
 import { ObservabilityStore } from '../observability.store';
 
 import type { ObservabilityAuditStream } from '../../models/observability.models';
@@ -46,7 +51,8 @@ describe('withAudit', () => {
                 mockProvider(DotObservabilityService, {
                     getHealth: vi.fn().mockReturnValue(of(createHealth())),
                     rerunHealth: vi.fn().mockReturnValue(of(createHealth())),
-                    getAudit
+                    getAudit,
+                    getMetrics: vi.fn().mockReturnValue(of(createMetrics()))
                 })
             ]
         });

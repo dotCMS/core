@@ -24,7 +24,7 @@ import { DotObservabilityShellComponent } from './dot-observability-shell.compon
 
 import { dotObservabilityRoutes } from '../lib.routes';
 import { ObservabilityStore } from '../store/observability.store';
-import { createAudit, createHealth } from '../testing/observability.mocks';
+import { createAudit, createHealth, createMetrics } from '../testing/observability.mocks';
 
 @Component({ selector: 'dot-section-stub', template: '' })
 class SectionStubComponent {}
@@ -45,7 +45,7 @@ const messages = {
 
 /** The fixed order of FR-003. Only the sections built so far are shown. */
 const FIXED_ORDER = ['overview', 'health', 'metrics', 'logging', 'logs', 'audit'];
-const BUILT_SECTIONS = ['overview', 'health', 'audit'];
+const BUILT_SECTIONS = ['overview', 'health', 'metrics', 'audit'];
 
 describe('DotObservabilityShellComponent', () => {
     let spectator: SpectatorRouting<DotObservabilityShellComponent>;
@@ -62,7 +62,8 @@ describe('DotObservabilityShellComponent', () => {
                 children: [
                     { path: '', redirectTo: 'overview', pathMatch: 'full' },
                     { path: 'overview', component: SectionStubComponent },
-                    { path: 'health', component: SectionStubComponent }
+                    { path: 'health', component: SectionStubComponent },
+                    { path: 'metrics', component: SectionStubComponent }
                 ]
             }
         ],
@@ -177,6 +178,9 @@ describe('DotObservabilityShellComponent', () => {
             httpTesting
                 .match('/api/v1/observability/audit')
                 .forEach((req) => req.flush({ entity: createAudit() }));
+            httpTesting
+                .match('/api/v1/observability/metrics')
+                .forEach((req) => req.flush({ entity: createMetrics() }));
         });
 
         afterEach(() => {
@@ -199,11 +203,12 @@ describe('DotObservabilityShellComponent', () => {
         it('should label each tab with its section name', () => {
             expect(spectator.query(byTestId('observability-tab-overview'))).toHaveText('Overview');
             expect(spectator.query(byTestId('observability-tab-health'))).toHaveText('Health');
+            expect(spectator.query(byTestId('observability-tab-metrics'))).toHaveText('Metrics');
             expect(spectator.query(byTestId('observability-tab-audit'))).toHaveText('Audit stream');
         });
 
         it('should not show sections that are not built yet', () => {
-            for (const id of ['metrics', 'logging', 'logs']) {
+            for (const id of ['logging', 'logs']) {
                 expect(spectator.query(byTestId(`observability-tab-${id}`))).not.toExist();
             }
         });

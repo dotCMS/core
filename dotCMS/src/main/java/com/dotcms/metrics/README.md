@@ -60,6 +60,8 @@ dotcms_cache_region_evictions{region="X"}     // Evictions per region (Caffeine/
 dotcms_cache_region_configured_size{region="X"} // Max configured size per region
 dotcms_cache_region_loads{region="X"}         // Load count per region
 dotcms_cache_region_avg_load_time_ms{region="X"} // Average load time per region
+dotcms_cache_lookups_hits                     // Lookups that found a value, from in-memory counters
+dotcms_cache_lookups_misses                   // Lookups that found nothing, from in-memory counters
 ```
 
 Aggregate and region gauges share one current provider snapshot for `metrics.cache.ttl-seconds`
@@ -127,12 +129,21 @@ dotcms_http_endpoints_api_requests            // API endpoint usage
 dotcms_http_requests_active                   // Currently active requests
 dotcms_http_requests_rate_rps{processor="X"}   // Average requests/second over JVM uptime
 dotcms_http_performance_throughput_rpm        // Average requests/minute over JVM uptime
+dotcms_http_requests_duration_total_ms_tracked // Total duration (ms) of the requests the tracker has seen
 ```
 
 The RPS and RPM gauges divide cumulative Tomcat request counts by JVM uptime; they are
 lifetime averages, not rolling traffic rates. Processor counter resets or late connector startup
 shorten the counted interval without resetting JVM uptime. For a rolling rate, use Prometheus
 `rate(dotcms_http_requests_total[5m])` instead.
+
+`dotcms_cache_lookups_hits`, `dotcms_cache_lookups_misses` and `dotcms_http_requests_duration_total_ms_tracked` are
+totals since start, so a hit rate or an average over any interval can be computed from two readings. The two lookup
+gauges read the cache providers' in-memory counters only (Caffeine counts lookups; the disk and Redis caches do not),
+unlike the other cache totals, which read every region's statistics, including the disk cache's row counts and the
+Redis key counts. These three series, and the NaN reporting described below, exist only while
+`FEATURE_FLAG_OBSERVABILITY_PORTLET` is on; with it off (the default) they are absent and an unreadable gauge reports
+0, as before.
 
 #### **`FileAssetMetrics`** - Storage & File Operations
 ```java
@@ -180,9 +191,14 @@ try (PreparedStatement stmt = conn.prepareStatement(optimizedSQL)) {
 // Metrics never break the application
 catch (Exception e) {
     Logger.debug(this, "Metric collection failed", e);
-    return 0.0; // Safe fallback - monitoring continues
+    return Unreadable.value(); // NaN while the Observability feature is on, 0 while it is off
 }
 ```
+
+While `FEATURE_FLAG_OBSERVABILITY_PORTLET` is on, a gauge whose value cannot be read reports NaN (Prometheus shows
+`NaN`), not 0, so a real zero and a missing value look different. With it off (the default) such a gauge reports 0,
+as before. An alert written as "equals 0" or "below N" does not fire on NaN; alert on the value being absent or NaN
+where that matters. A total over regions skips a region that does not report the figure at all (the H22 cache reports no hit count, for example) and is NaN while a region that does report it has a value that cannot be read.
 
 ### **5. Robust Value Parsing**
 ```java
@@ -192,10 +208,10 @@ catch (Exception e) {
 // - Time units with NaN: "15.5 ms", "NaN ms"  
 // - Complex formats: "size:1,000 | ttl:300s"
 // - Byte units: "1.2 MB", "512 KB", "1024 bytes"
-// - Invalid values: "NaN", "-∞", "∞" → 0.0
+// - Invalid values: "NaN", "-∞", "∞" → NaN while the Observability feature is on, 0 while it is off
 private double parseMetricValue(String value) {
     // Comprehensive parsing with NaN/Infinity protection
-    return Double.isNaN(result) || Double.isInfinite(result) ? 0.0 : result;
+    return Double.isFinite(result) ? result : Unreadable.value();
 }
 ```
 
