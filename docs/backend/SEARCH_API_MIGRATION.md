@@ -520,7 +520,7 @@ These classes replace the Elasticsearch-specific types in the public API:
 | Phase | Action |
 |-------|--------|
 | Now (this release) | `esSearch` / `esSearchRaw` marked `@Deprecated(forRemoval = true)`. New `search` / `searchRaw` methods available. |
-| Phase 2 | `$estool.esSearch` / `esRaw` in templates go through `search` / `searchRaw`: the `esSearch` / `esSearchRaw` hooks no longer run for them. |
+| Phase 2 | By default, `$estool.esSearch` / `esRaw` in templates go through `search` / `searchRaw`: the `esSearch` / `esSearchRaw` hooks no longer run for them. Before Phase 3, `FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT` overrides this: `false` keeps the old path in Phase 2, `true` switches already in Phase 1. |
 | Phase 3 | Java calls to `esSearch` / `esSearchRaw` throw `DotStateException`: Elasticsearch no longer receives writes. |
 | OpenSearch cutover | `esSearch`, `esSearchRaw`, and ES-specific return types removed. Plugins that have not migrated will **fail to compile**. |
 | Velocity, every phase | `$estool.esSearch` / `$estool.esRaw` stay deprecated and bridged: they keep working in every phase, including Phase 3, and are not removed at the cutover (section 3). |
@@ -537,7 +537,7 @@ different phase:
 | Your plugin… | Phase 2 (reads from OpenSearch) | Phase 3 (OpenSearch only) |
 |---|---|---|
 | **calls** `ContentletAPI.esSearch` / `esSearchRaw` | Keeps working, but still reads Elasticsearch, so its queries are never checked against OpenSearch | Throws `DotStateException` |
-| **hooks** `esSearch` / `esSearchRaw` | The hook stops running for searches made by templates (`$estool.esSearch` / `esRaw`), with no error. Java calls to `esSearch` still fire it | The hook still does not run for template searches; Java calls to `esSearch` fail as above |
+| **hooks** `esSearch` / `esSearchRaw` | By default, the hook stops running for searches made by templates (`$estool.esSearch` / `esRaw`), with no error (see `FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT` in section 6). Java calls to `esSearch` still fire it | The hook still does not run for template searches; Java calls to `esSearch` fail as above |
 
 **Migrate in Phase 0 or 1.** `search` / `searchRaw` work in every phase (they read
 Elasticsearch in Phases 0–1), so you can deploy the migrated plugin before the migration
