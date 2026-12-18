@@ -111,6 +111,16 @@ public class ToolboxExposureTest {
     }
 
     /**
+     * {@code $mailer} is provided by the template tool {@code MailerTool}, bound per request so it
+     * can tell who wrote the code being rendered.
+     */
+    @Test
+    public void email_tool_is_bound_per_request() {
+        assertEquals(MailerTool.class.getName(), classNameByKey.get("mailer"));
+        assertEquals("request", scopeByKey.get("mailer"));
+    }
+
+    /**
      * {@code CryptWebAPI} keeps its static Java signatures for plugins and is no longer bound to
      * templates.
      */
