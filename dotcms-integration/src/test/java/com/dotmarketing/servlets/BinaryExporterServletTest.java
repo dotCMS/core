@@ -30,6 +30,7 @@ import com.dotcms.mock.response.MockHttpCaptureResponse;
 import com.dotcms.mock.response.MockHttpContentTypeResponse;
 import com.dotcms.mock.response.MockHttpResponse;
 import com.dotcms.mock.response.MockHttpStatusResponse;
+import com.dotcms.security.ContentSecurityPolicyUtil;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Identifier;
@@ -93,6 +94,8 @@ import org.junit.BeforeClass;
 import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.matches;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -649,6 +652,104 @@ public class BinaryExporterServletTest {
 
     private static String normalizeLineEnds(String s) {
         return s.replace("\r\n", "\n").replace('\r', '\n');
+    }
+
+    private static final String CONTENT_SECURITY_POLICY = "Content-Security-Policy";
+
+    /**
+     * Creates and publishes a file asset in the shared folder from the given text, with the given
+     * file extension, and makes the mocked servlet context answer the given content type for it.
+     */
+    private static Contentlet publishedTextFileAsset(final String extension, final String content,
+            final String contentType) throws Exception {
+        when(Config.CONTEXT.getMimeType(matches(".*\\." + extension))).thenReturn(contentType);
+        final Path source = Files.createTempFile("document-", "." + extension);
+        try {
+            Files.write(source, content.getBytes(StandardCharsets.UTF_8));
+            final Contentlet fileAsset = new FileAssetDataGen(sharedFolder, source.toFile())
+                    .nextPersisted();
+            ContentletDataGen.publish(fileAsset);
+            assertTrue(APILocator.getContentletAPI().isInodeIndexed(fileAsset.getInode(), true, 1000));
+            return fileAsset;
+        } finally {
+            Files.deleteIfExists(source);
+        }
+    }
+
+    /**
+     * Requests the raw data of a file asset by identifier as an anonymous visitor, with the given
+     * Range header when it is not null, and returns the mock behind the response wrappers so the
+     * headers the servlet wrote can be verified.
+     */
+    private HttpServletResponse requestRawData(final Contentlet fileAsset, final String range)
+            throws Exception {
+        try (TmpBinaryFile tmpTargetFile = new TmpBinaryFile(false)) {
+            final MockHeaderRequest request = new MockHeaderRequest(mockServletRequest(
+                    "/contentAsset/raw-data/" + fileAsset.getIdentifier() + "/fileAsset/"));
+            if (range != null) {
+                request.setHeader("range", range);
+            }
+            final HttpServletResponse headers = mock(HttpServletResponse.class);
+            final HttpServletResponse response = new MockHttpStatusResponse(
+                    new MockHttpCaptureResponse(headers,
+                            new FileOutputStream(tmpTargetFile.getFile())));
+            sendRequest(request, response);
+            assertTrue(response.getStatus() == HttpServletResponse.SC_OK
+                    || response.getStatus() == HttpServletResponse.SC_PARTIAL_CONTENT);
+            return headers;
+        }
+    }
+
+    /**
+     * Method to test: {@link BinaryExporterServlet#doGet(HttpServletRequest, HttpServletResponse)}
+     * Given scenario: published HTML and SVG file assets are requested through the raw-data path
+     * Expected result: each response carries the file asset content policy
+     */
+    @Test
+    public void requestBinaryFile_htmlAndSvgFiles_carryFileAssetContentPolicy() throws Exception {
+        final Contentlet html = publishedTextFileAsset("html",
+                "<!DOCTYPE html><html><body><p>document</p></body></html>", "text/html");
+        final Contentlet svg = publishedTextFileAsset("svg",
+                "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>image</text></svg>",
+                "image/svg+xml");
+        try {
+            verify(requestRawData(html, null)).setHeader(CONTENT_SECURITY_POLICY,
+                    ContentSecurityPolicyUtil.DEFAULT_FILE_ASSET_POLICY);
+            verify(requestRawData(svg, null)).setHeader(CONTENT_SECURITY_POLICY,
+                    ContentSecurityPolicyUtil.DEFAULT_FILE_ASSET_POLICY);
+        } finally {
+            FileAssetDataGen.remove(html);
+            FileAssetDataGen.remove(svg);
+        }
+    }
+
+    /**
+     * Method to test: {@link BinaryExporterServlet#doGet(HttpServletRequest, HttpServletResponse)}
+     * Given scenario: a published PNG file asset is requested through the raw-data path
+     * Expected result: the response carries no content policy, as before
+     */
+    @Test
+    public void requestBinaryFile_pngFile_carriesNoContentPolicy() throws Exception {
+        when(Config.CONTEXT.getMimeType(matches(".*\\.png"))).thenReturn("image/png");
+        verify(requestRawData(sharedFileAsset, null), never())
+                .setHeader(eq(CONTENT_SECURITY_POLICY), any());
+    }
+
+    /**
+     * Method to test: {@link BinaryExporterServlet#doGet(HttpServletRequest, HttpServletResponse)}
+     * Given scenario: a published HTML file asset is requested with a Range header
+     * Expected result: the partial response carries the file asset content policy too
+     */
+    @Test
+    public void requestBinaryFile_htmlFileWithRange_carriesFileAssetContentPolicy() throws Exception {
+        final Contentlet html = publishedTextFileAsset("htm",
+                "<!DOCTYPE html><html><body><p>partial document</p></body></html>", "text/html");
+        try {
+            verify(requestRawData(html, "bytes=0-9")).setHeader(CONTENT_SECURITY_POLICY,
+                    ContentSecurityPolicyUtil.DEFAULT_FILE_ASSET_POLICY);
+        } finally {
+            FileAssetDataGen.remove(html);
+        }
     }
 
     private HttpServletRequest mockServletRequest(final String fileURI) {
