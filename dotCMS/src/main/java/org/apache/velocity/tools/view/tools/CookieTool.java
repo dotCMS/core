@@ -19,6 +19,7 @@ package org.apache.velocity.tools.view.tools;
 import javax.servlet.ServletContext;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import com.dotcms.rendering.velocity.viewtools.VelocityCredentials;
 import javax.servlet.http.Cookie;
 
 import com.dotmarketing.util.CookieUtil;
@@ -75,7 +76,8 @@ public class CookieTool implements ViewTool
      */
     public Cookie[] getAll()
     {
-        return request.getCookies();
+        // the session and token cookies are never handed to template code
+        return VelocityCredentials.withoutHiddenCookies(request.getCookies());
     }
 
 
