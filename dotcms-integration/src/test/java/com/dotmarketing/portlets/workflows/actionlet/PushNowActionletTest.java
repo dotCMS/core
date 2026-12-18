@@ -334,4 +334,27 @@ public class PushNowActionletTest extends BaseWorkflowIntegrationTest {
                 .stream().anyMatch(env -> env.getId().equals(environment.getId())));
     }
 
+    /**
+     * Method to test: {@link PushNowActionlet#executeAction(WorkflowProcessor, Map)}
+     * Given scenario: the anonymous user fires the actionlet with the "Skip user permissions check" parameter set
+     * to true.
+     * Expected result: the user check still applies, so nothing is pushed and no bundle is saved.
+     */
+    @Test
+    public void test_PushNowActionlet_skipUserPermissionsCheck_isIgnoredForAnonymousUser() throws Exception {
+        createTestContentType();
+        final String filterKey = "testFilterKey.yml" + System.currentTimeMillis();
+        createFilterDescriptor(filterKey, false);
+        final Environment environment = createEnvironment("TestEnvironment_" + System.currentTimeMillis());
+        final Contentlet contentlet = new ContentletDataGen(type.id()).nextPersisted();
+        final User anonymousUser = APILocator.getUserAPI().getAnonymousUser();
+        final int bundlesBefore = FactoryLocator.getBundleFactory()
+                .findSentBundles(anonymousUser.getUserId(), 1000, 0).size();
+
+        runPushNow(contentlet, anonymousUser, environment.getName(), filterKey, true);
+
+        Assert.assertEquals(bundlesBefore, FactoryLocator.getBundleFactory()
+                .findSentBundles(anonymousUser.getUserId(), 1000, 0).size());
+    }
+
 }

@@ -42,7 +42,7 @@ import java.util.Map;
  *     <li><b>Skip user permissions check (boolean):</b> When {@code false} (the default), the bundle
  *     is only sent to the Environments that the user firing the action is allowed to push to. When {@code true}, the
  *     bundle is sent to every Environment listed in the actionlet, and the "Who can use" setting of the Workflow
- *     Action is what decides who may push.</li>
+ *     Action is what decides who may push. The check is never skipped for the anonymous user.</li>
  * </ol>
  * It's worth noting that, as its name implies, this Workflow Actionlet <b>allows users to {@code Push} content ONLY,
  * and NOT to {@code Remove} or {@code Push Remove}.</b>
@@ -60,7 +60,8 @@ public class PushNowActionlet extends WorkFlowActionlet {
     private static final String ACTIONLET_DESCRIPTION = "This actionlet will automatically publish or unpublish the the content " +
             "object to the specified environment(s). Multiple environments can be separated by a comma (','). " +
             "When 'Skip user permissions check' is true, the content is pushed even if the user is not permitted on " +
-            "the environment; this action's 'Who can use' decides who can push.";
+            "the environment; this action's 'Who can use' decides who can push. The check is never skipped for " +
+            "anonymous users.";
     private static final String PARAM_ENVIRONMENT = "environment";
     private static final String PARAM_FILTER_KEY = "filterKey";
     private static final String PARAM_PUSH_REMOVE = "pushRemove";
@@ -125,7 +126,9 @@ public class PushNowActionlet extends WorkFlowActionlet {
         final String environments = params.get(PARAM_ENVIRONMENT).getValue();
         final boolean pushRemove = Try.of(()->Boolean.parseBoolean(params.get(PARAM_PUSH_REMOVE).getValue())).getOrElse(false);
         // Action classes saved before this parameter existed have no value for it: they keep the user check
-        final boolean skipUserEnvCheck = Try.of(()->Boolean.parseBoolean(params.get(PARAM_SKIP_USER_ENV_CHECK).getValue())).getOrElse(false);
+        // The check is never skipped for a request with no logged-in user, whatever the parameter says
+        final boolean skipUserEnvCheck = null != user && !user.isAnonymousUser()
+                && Try.of(()->Boolean.parseBoolean(params.get(PARAM_SKIP_USER_ENV_CHECK).getValue())).getOrElse(false);
         
         
         
