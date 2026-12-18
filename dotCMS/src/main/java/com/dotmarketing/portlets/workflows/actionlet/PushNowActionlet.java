@@ -39,7 +39,7 @@ import java.util.Map;
  *     Contentlet.</li>
  *     <li><b>Filter Key (String):</b> Type in the filter key of one of the Push Publishing filters (the filter key is the name
  *     of the file). Defaults to the filter set as default.</li>
- *     <li><b>Skip the user's environment permission check (boolean):</b> When {@code false} (the default), the bundle
+ *     <li><b>Skip user permissions check (boolean):</b> When {@code false} (the default), the bundle
  *     is only sent to the Environments that the user firing the action is allowed to push to. When {@code true}, the
  *     bundle is sent to every Environment listed in the actionlet, and the "Who can use" setting of the Workflow
  *     Action is what decides who may push.</li>
@@ -58,7 +58,9 @@ public class PushNowActionlet extends WorkFlowActionlet {
     private static final String ENVIRONMENT_DELIMITER = ",";
     private static final String ACTIONLET_NAME = "Push/Remove Now";
     private static final String ACTIONLET_DESCRIPTION = "This actionlet will automatically publish or unpublish the the content " +
-            "object to the specified environment(s). Multiple environments can be separated by a comma (',')";
+            "object to the specified environment(s). Multiple environments can be separated by a comma (','). " +
+            "When 'Skip user permissions check' is true, the content is pushed even if the user is not permitted on " +
+            "the environment; this action's 'Who can use' decides who can push.";
     private static final String PARAM_ENVIRONMENT = "environment";
     private static final String PARAM_FILTER_KEY = "filterKey";
     private static final String PARAM_PUSH_REMOVE = "pushRemove";
@@ -93,7 +95,7 @@ public class PushNowActionlet extends WorkFlowActionlet {
 
         params.add(new MultiSelectionWorkflowActionletParameter(PARAM_SKIP_USER_ENV_CHECK,
                         Try.of(() -> LanguageUtil.get("pushNowActionlet.skipUserEnvironmentCheck.name"))
-                                .getOrElse("Skip the user's environment permission check"),
+                                .getOrElse("Skip user permissions check"),
                         Boolean.toString(false), false,
                         () -> ImmutableList.of(
                                 new MultiKeyValue(Boolean.toString(false), Boolean.toString(false)),

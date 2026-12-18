@@ -289,7 +289,7 @@ public class PushNowActionletTest extends BaseWorkflowIntegrationTest {
     /**
      * Method to test: {@link PushNowActionlet#executeAction(WorkflowProcessor, Map)}
      * Given scenario: a user that is not allowed to push to the environment fires the actionlet, first with no
-     * value for the "skip the user's environment permission check" parameter (an action saved before the parameter
+     * value for the "Skip user permissions check" parameter (an action saved before the parameter
      * existed) and then with it set to false.
      * Expected result: nothing is pushed and no bundle without environments is saved.
      */
@@ -311,8 +311,8 @@ public class PushNowActionletTest extends BaseWorkflowIntegrationTest {
 
     /**
      * Method to test: {@link PushNowActionlet#executeAction(WorkflowProcessor, Map)}
-     * Given scenario: a user that is not allowed to push to the environment fires the actionlet with the "skip the
-     * user's environment permission check" parameter set to true.
+     * Given scenario: a user that is not allowed to push to the environment fires the actionlet with the "Skip user
+     * permissions check" parameter set to true.
      * Expected result: a bundle is saved for the environment set in the actionlet.
      */
     @Test
