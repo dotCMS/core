@@ -158,38 +158,16 @@ export class DotUsersRolesTabComponent {
     });
 
     /**
-     * IDs of every role that appears as another role's parent. Used
-     * to distinguish leaf nodes from container nodes in selection
-     * logic.
-     */
-    readonly #$rolesWithChildren = computed(() => {
-        const set = new Set<string>();
-        for (const role of this.#$allRoles()) {
-            if (role.parent) {
-                set.add(role.parent);
-            }
-        }
-
-        return set;
-    });
-
-    /**
-     * A role is individually grantable when it's a leaf AND its
-     * backend `editUsers` flag isn't `false` AND its key is not in
-     * the caller's `excludedRoleKeys` set. Parents (nodes with
-     * children) are excluded because checking a parent is a shortcut
-     * for granting every grantable leaf beneath it, not for granting
-     * the parent's own role. `editUsers=false` roles are excluded
+     * Whether the role itself can be granted: its backend `editUsers`
+     * flag isn't `false` and its key isn't in `excludedRoleKeys`.
+     * Parents count — a user holding a child role does not inherit the
+     * parent (inheritance only flows parent → child), so a ticked parent
+     * has to be granted as itself. `editUsers=false` roles are refused
      * because `addRoleToUser` throws on them and rolls the whole
-     * transactional PUT back. Shell-managed roles are excluded so
-     * the parent bulk-select checkboxes don't try to grant them
-     * either — the tree filter drops the leaves themselves; this
-     * keeps the count logic aligned.
+     * transactional PUT back. Shell-managed roles are refused so a
+     * parent's bulk-select can't grant them either.
      */
-    private isGrantableLeaf(role: RoleOption): boolean {
-        if (this.#$rolesWithChildren().has(role.id)) {
-            return false;
-        }
+    private isGrantable(role: RoleOption): boolean {
         if (this.#$excludedRoleIds().has(role.id)) {
             return false;
         }
@@ -198,16 +176,15 @@ export class DotUsersRolesTabComponent {
     }
 
     /**
-     * For every role in the tree, the list of grantable leaf IDs
-     * that live under it (including itself when the role is a
-     * grantable leaf). Precomputed once per `allRoles` change so
-     * checkbox state and toggle logic are O(1) per row.
+     * For every role in the tree, the IDs of the grantable roles in its
+     * subtree: itself when grantable, plus every grantable descendant.
+     * Precomputed once per `allRoles` change so checkbox state and the
+     * pruning of the Available panel are O(1) per row.
      *
-     * Non-user-assignable roles (`editUsers=false`) contribute
-     * nothing to the map — the entire Publisher/Legal subtree ends
-     * up with zero grantable leaves, so no checkbox anywhere.
+     * A branch with no grantable role anywhere (every role
+     * `editUsers=false`) maps to an empty list, so no checkbox anywhere.
      */
-    readonly #$grantableLeavesByRole = computed(() => {
+    readonly #$grantableByRole = computed(() => {
         const roles = this.#$allRoles();
         const childrenByParent = new Map<string, RoleOption[]>();
         for (const role of roles) {
@@ -224,16 +201,8 @@ export class DotUsersRolesTabComponent {
                 return cached;
             }
 
-            const kids = childrenByParent.get(role.id) ?? [];
-            if (kids.length === 0) {
-                const result = this.isGrantableLeaf(role) ? [role.id] : [];
-                cache.set(role.id, result);
-
-                return result;
-            }
-
-            const collected: string[] = [];
-            for (const child of kids) {
+            const collected: string[] = this.isGrantable(role) ? [role.id] : [];
+            for (const child of childrenByParent.get(role.id) ?? []) {
                 collected.push(...collect(child));
             }
             cache.set(role.id, collected);
@@ -250,47 +219,13 @@ export class DotUsersRolesTabComponent {
 
     /**
      * A row shows a checkbox iff its subtree contains at least one
-     * grantable leaf. Roots and intermediate parents surface the
-     * bulk-select affordance; workflow-only branches (Publisher /
-     * Legal, etc.) get no checkbox anywhere.
+     * grantable role, itself included. A grantable parent grants itself
+     * plus its grantable descendants; an `editUsers=false` parent still
+     * bulk-selects its grantable descendants; branches where nothing is
+     * grantable get no checkbox anywhere.
      */
     protected canSelectRole(role: RoleOption): boolean {
-        return (this.#$grantableLeavesByRole().get(role.id) ?? []).length > 0;
-    }
-
-    /**
-     * Checkbox is checked when every grantable leaf under this row
-     * is currently selected. For a leaf itself this reduces to the
-     * usual "am I selected".
-     */
-    protected isFullyChecked(role: RoleOption): boolean {
-        const leaves = this.#$grantableLeavesByRole().get(role.id) ?? [];
-        if (leaves.length === 0) {
-            return false;
-        }
-        const selected = new Set(this.$selectedAvailable());
-
-        return leaves.every((id) => selected.has(id));
-    }
-
-    /**
-     * Indeterminate = some but not all grantable descendants are
-     * currently selected. Only meaningful for parent rows.
-     */
-    protected isPartiallyChecked(role: RoleOption): boolean {
-        const leaves = this.#$grantableLeavesByRole().get(role.id) ?? [];
-        if (leaves.length <= 1) {
-            return false;
-        }
-        const selected = new Set(this.$selectedAvailable());
-        let count = 0;
-        for (const id of leaves) {
-            if (selected.has(id)) {
-                count++;
-            }
-        }
-
-        return count > 0 && count < leaves.length;
+        return (this.#$grantableByRole().get(role.id) ?? []).length > 0;
     }
 
     protected readonly $granted = signal<string[]>([]);
@@ -311,45 +246,31 @@ export class DotUsersRolesTabComponent {
     protected readonly $availableTree = computed<RoleTreeNode[]>(() => {
         const query = this.$availableFilter().toLowerCase().trim();
         const grantedIds = new Set(this.$granted());
-        const grantableLeaves = this.#$grantableLeavesByRole();
+        const grantableByRole = this.#$grantableByRole();
         const excludedIds = this.#$excludedRoleIds();
 
-        // A parent stays in the tree if either:
-        //   - it never had any grantable descendants (workflow-only
-        //     branches such as Publisher / Legal — nothing to move,
+        // A role stays in the tree if either:
+        //   - nothing in its subtree is grantable (workflow-only
+        //     branches, `editUsers=false` leaves — nothing to move,
         //     so nothing to drop), or
-        //   - at least one of its grantable descendants hasn't been
-        //     granted yet.
-        // Dropping "empty" parents keeps the panel honest — a root
-        // whose entire grantable subtree is already on the right
-        // shouldn't linger on the left as an empty container.
+        //   - it, or a grantable role under it, hasn't been granted
+        //     yet.
+        // So a granted leaf moves to the right, and a granted parent
+        // lingers on the left only while it still holds something to
+        // grant.
         const hasRemainingGrantable = (roleId: string): boolean => {
-            const leaves = grantableLeaves.get(roleId) ?? [];
-            if (leaves.length === 0) {
+            const grantable = grantableByRole.get(roleId) ?? [];
+            if (grantable.length === 0) {
                 return true;
             }
 
-            return leaves.some((leafId) => !grantedIds.has(leafId));
+            return grantable.some((id) => !grantedIds.has(id));
         };
 
-        const pool = this.#$allRoles().filter((role) => {
-            // Excluded (shell-managed) roles never appear in the
-            // shuttle. Leaves drop immediately; parents drop only when
-            // their exclusion doesn't hide a sibling branch — the
-            // outer `hasRemainingGrantable` check below handles that
-            // because leaves matching an excluded key are no longer
-            // in the grantable-leaves map.
-            if (excludedIds.has(role.id)) {
-                return false;
-            }
-            if (this.#$rolesWithChildren().has(role.id)) {
-                return hasRemainingGrantable(role.id);
-            }
-
-            // Leaves are moved between panels: keep only when not yet
-            // granted.
-            return !grantedIds.has(role.id);
-        });
+        // Excluded (shell-managed) roles never appear in the shuttle.
+        const pool = this.#$allRoles().filter(
+            (role) => !excludedIds.has(role.id) && hasRemainingGrantable(role.id)
+        );
         const byParent = new Map<string, RoleOption[]>();
         for (const role of pool) {
             const key = role.parent ?? '__root__';
@@ -403,10 +324,8 @@ export class DotUsersRolesTabComponent {
     /**
      * PrimeNG selection is stored as a TreeNode array. We keep it as
      * the UI source of truth for the `<p-tree>` binding and derive
-     * `$selectedAvailable` (the leaf-id source used by `grant()`) on
-     * every change. Tests still reach `$selectedAvailable` directly so
-     * the isFullyChecked / isPartiallyChecked assertions keep working
-     * without any tree wiring.
+     * `$selectedAvailable` (the role-id source used by `grant()`) on
+     * every change.
      */
     protected readonly $selectedTreeNodes = signal<TreeNode[]>([]);
 
@@ -516,33 +435,38 @@ export class DotUsersRolesTabComponent {
 
     /**
      * PrimeNG `(selectionChange)` handler. Stores the raw TreeNode
-     * array for the `<p-tree>` binding and derives the leaf-id list
-     * for `grant()`. A parent whose children are only partially
-     * checked still appears in the array with `partialSelected=true`
-     * — filtering by `isGrantableLeaf` drops those non-leaf entries
-     * cleanly.
+     * array for the `<p-tree>` binding and derives the role-id list
+     * for `grant()`. Ticking a parent propagates down, so the array
+     * holds the parent and every descendant — including the ones
+     * `isGrantable` refuses (`editUsers=false`), which are dropped
+     * here. Selection does not propagate up (see the template), so a
+     * parent is only in the array when its own row was ticked.
      */
     protected onTreeSelectionChange(selection: TreeNode | TreeNode[] | null): void {
         const nodes = Array.isArray(selection) ? selection : selection ? [selection] : [];
         this.$selectedTreeNodes.set(nodes);
-        const leafIds = nodes
-            .filter((node) => !!node.data && this.isGrantableLeaf(node.data as RoleOption))
+        const roleIds = nodes
+            .filter((node) => !!node.data && this.isGrantable(node.data as RoleOption))
             .map((node) => (node.data as RoleOption).id);
-        this.$selectedAvailable.set(leafIds);
+        this.$selectedAvailable.set(roleIds);
     }
 
+    /**
+     * Moves the selected roles to the granted list and emits the new
+     * set through `grantedChange`.
+     */
     protected grant(): void {
         const selectedIds = new Set(this.$selectedAvailable());
         if (selectedIds.size === 0) {
             return;
         }
         const roles = this.#$allRoles();
-        // `selectedAvailable` only ever holds grantable-leaf ids
-        // (see onTreeSelectionChange); the isGrantableLeaf check
-        // is kept as defence-in-depth in case anything slipped in
-        // between renders (e.g. tree refetch demoted a role).
+        // `selectedAvailable` only ever holds grantable ids (see
+        // onTreeSelectionChange); the isGrantable check is kept as
+        // defence-in-depth in case anything slipped in between
+        // renders (e.g. tree refetch demoted a role).
         const idsToAdd = roles
-            .filter((role) => selectedIds.has(role.id) && this.isGrantableLeaf(role))
+            .filter((role) => selectedIds.has(role.id) && this.isGrantable(role))
             .map((role) => role.id);
         this.$granted.update((current) => Array.from(new Set([...current, ...idsToAdd])));
         this.$selectedAvailable.set([]);

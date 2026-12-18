@@ -37,9 +37,14 @@
             fully-selected propagation is built in, so the shell no
             longer has to hand-roll indeterminate state. `[selection]`
             drives the visual state; `(selectionChange)` funnels back
-            into `$selectedAvailable` (leaf ids) so the existing
-            grant() code path is untouched. `[emptyMessage]` renders
-            the same "no matches" copy the custom implementation used.
+            into `$selectedAvailable` (role ids) for grant().
+            `[emptyMessage]` renders the same "no matches" copy the
+            custom implementation used.
+
+            Selection propagates down (ticking a parent selects the
+            parent and everything under it) but not up: ticking every
+            child must not quietly grant the parent, which holds more
+            than its children do.
 
             `flex-1 min-h-0` on the wrapping section + host class
             `contents` here means the tree owns the leftover height
@@ -52,6 +57,7 @@
             [value]="$availableTreeNodes()"
             selectionMode="checkbox"
             [selection]="$selectedTreeNodes()"
+            [propagateSelectionUp]="false"
             (selectionChange)="onTreeSelectionChange($event)"
             (onNodeExpand)="onNodeExpand($event)"
             (onNodeCollapse)="onNodeCollapse($event)"
