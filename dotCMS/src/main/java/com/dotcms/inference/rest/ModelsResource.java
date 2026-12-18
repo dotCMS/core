@@ -166,7 +166,7 @@ public class ModelsResource {
                                  @Context final HttpServletResponse response,
                                  @QueryParam("siteId") final String siteId) {
 
-        // Any authenticated user, backend or frontend, by token or by session. The list names the
+        // A back-end user by token or session, a front-end user by token only. The list names the
         // site's configured models, which is exactly the reconnaissance an anonymous caller should
         // not get for free.
         final Optional<User> caller = InferenceAuthentication.authenticatedUser(request, response);

@@ -225,7 +225,7 @@ public class ChatCompletionsResource {
                                                       implementation = ChatCompletionRequestView.class)))
                                       final ChatCompletionRequestView requestView) {
 
-        // Any authenticated user, backend or frontend, by token or by session.
+        // A back-end user by token or session, a front-end user by token only.
         final Optional<User> caller = InferenceAuthentication.authenticatedUser(request, response);
         if (caller.isEmpty()) {
             return errorResponse(InferenceAuthentication.authenticationRequired());

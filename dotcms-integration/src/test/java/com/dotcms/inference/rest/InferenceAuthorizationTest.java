@@ -54,14 +54,14 @@ import static org.mockito.Mockito.when;
  * next to the others:</p>
  *
  * <ul>
- *     <li>The credential is whatever authenticates every other dotCMS REST endpoint: a dotCMS
- *     API token presented as a bearer, or a logged-in session. When a request carries both, the
- *     session decides who the caller is, as it does elsewhere. Anonymous callers are refused.
- *     What keeps a session usable only from dotCMS's own pages is that this family emits no
- *     cross-origin headers, not a narrower credential rule.</li>
- *     <li><em>Any</em> authenticated user is admitted, backend or frontend alike, because
- *     a site calling AI on behalf of a visitor is a supported use case. The bar is authentication,
- *     not privilege.</li>
+ *     <li>The credential is a dotCMS API token presented as a bearer, or a back-end user's
+ *     logged-in session. When a request carries both, the session decides who the caller is, as
+ *     it does elsewhere. Anonymous callers are refused. What keeps a session usable only from
+ *     dotCMS's own pages is that this family emits no cross-origin headers.</li>
+ *     <li>Backend and frontend users are both admitted, because a site calling AI on behalf of a
+ *     visitor is a supported use case, but a front-end user only with their own token: a
+ *     front-end session alone is refused, so a visitor cannot spend the site's AI budget from a
+ *     page of the site with their cookie.</li>
  *     <li>But the moment a caller names a site explicitly, READ on that site is enforced,
  *     and a caller who lacks it is refused. This is the one check that stands between an
  *     authenticated caller and another site's credentials.</li>
@@ -219,6 +219,67 @@ public class InferenceAuthorizationTest {
         assertNotNull(response);
         assertEquals("A logged-in session must authenticate this family",
                 200, response.getStatus());
+        assertTrue(response.getEntity() instanceof ChatCompletionView);
+    }
+
+    /**
+     * Given a request authenticated by a front-end user's logged-in session and no bearer token
+     * When a completion is requested
+     * Then it is refused as unauthorized, in the standard error shape
+     *
+     * <p>The session is for back-end users only. A site visitor with an account would otherwise
+     * spend the site's AI budget from any page of the site with the cookie their browser already
+     * holds; a front-end user needs a deliberately issued token, as before session auth.</p>
+     */
+    @Test
+    public void test_completions_withFrontendSessionOnly_isUnauthorized() {
+        final HttpServletRequest request = mockRequest(host.getHostname(), null);
+        givenSessionAuthenticatedAs(request, frontendUser);
+
+        final Response response = resource.completions(
+                request, mockResponse(), null, completionFor(CHAT_MODEL));
+
+        assertEquals("A front-end session must not authenticate this family",
+                Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+        assertTrue("a refusal carries the standard error shape",
+                response.getEntity() instanceof InferenceErrorView);
+        assertEquals(ERROR_TYPE_INVALID_REQUEST,
+                ((InferenceErrorView) response.getEntity()).error().type());
+    }
+
+    /**
+     * Given a request carrying a front-end user's session and a bearer header that authenticates
+     * nobody
+     * When a completion is requested
+     * Then it is refused: a token that does not name the session's front-end user does not admit it
+     */
+    @Test
+    public void test_completions_withFrontendSessionAndUnauthenticatedBearer_isUnauthorized() {
+        final HttpServletRequest request =
+                mockRequest(host.getHostname(), "Bearer not-a-real-token");
+        givenSessionAuthenticatedAs(request, frontendUser);
+
+        final Response response = resource.completions(
+                request, mockResponse(), null, completionFor(CHAT_MODEL));
+
+        assertEquals(Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+        assertTrue(response.getEntity() instanceof InferenceErrorView);
+    }
+
+    /**
+     * Given a request carrying a front-end user's session and that same user's own bearer token
+     * When a completion is requested
+     * Then it is served: the token authenticates the front-end user, as before session auth
+     */
+    @Test
+    public void test_completions_withFrontendSessionAndOwnToken_isAccepted() {
+        final HttpServletRequest request = mockRequest(host.getHostname(), frontendBearerToken);
+        givenSessionAuthenticatedAs(request, frontendUser);
+
+        final Response response = resource.completions(
+                request, mockResponse(), null, completionFor(CHAT_MODEL));
+
+        assertEquals(200, response.getStatus());
         assertTrue(response.getEntity() instanceof ChatCompletionView);
     }
 

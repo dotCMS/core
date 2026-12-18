@@ -9,8 +9,8 @@
 | Aspect | Contract |
 |---|---|
 | Base URL | `https://<host>/api/inference/v1` |
-| Auth | The standard dotCMS REST credentials: `Authorization: Bearer <dotCMS API token>`, or a logged-in session. When both are present the session decides the caller. Anonymous → `401` in the error shape below (FR-015) |
-| Caller | Any authenticated user, backend or frontend (FR-016) |
+| Auth | The standard dotCMS REST credentials: `Authorization: Bearer <dotCMS API token>`, or a back-end user's logged-in session. When both are present the session decides the caller. Anonymous, or a front-end user without their own token → `401` in the error shape below (FR-015) |
+| Caller | Any authenticated user, backend or frontend; a front-end user by token only (FR-016) |
 | Site resolution | `Host` header by default; `X-dotCMS-Site` header or `?siteId=` override. Legacy `host` / `host_id` request parameters are ignored (FR-025) |
 | Site attribution | **`X-dotCMS-Resolved-Site: <site identifier>`** on every response — success, error, streamed (FR-020, R3) |
 | CORS | No cross-origin headers emitted. Server-side use only (FR-030) |
