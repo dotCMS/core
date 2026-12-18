@@ -124,6 +124,18 @@ public abstract class BundleFactory {
 
     public abstract Bundle getBundleById ( String id ) throws DotDataException;
 
+    /**
+     * Tells whether a bundle is listed as a publishing job: it has an audit record, or queue rows
+     * that carry a publish date. Both are read in one statement, so the answer comes from one
+     * snapshot: a bundle the publisher moves from the queue to the audit table is seen in at
+     * least one of them.
+     *
+     * @param bundleId the bundle id
+     * @return {@code true} when the bundle has an audit record or a dated queue row
+     * @throws DotDataException if the records cannot be read
+     */
+    public abstract boolean isListedAsPublishingJob ( String bundleId ) throws DotDataException;
+
     public abstract void deleteBundle ( String id ) throws DotDataException;
 
     public abstract void updateBundle ( Bundle bundle ) throws DotDataException;

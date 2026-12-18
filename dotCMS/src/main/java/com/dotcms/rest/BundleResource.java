@@ -23,6 +23,7 @@ import com.dotcms.publisher.business.PublishQueueElementTransformer;
 import com.dotcms.publisher.business.PublisherAPIImpl;
 import com.dotcms.publisher.receiver.BundleOrigin;
 import com.dotcms.publisher.receiver.BundlePluginAccess;
+import com.dotcms.publisher.receiver.BundlePublisher;
 import com.dotcms.publishing.BundlerUtil;
 import com.dotcms.publishing.FilterDescriptor;
 import com.dotcms.publishing.PublisherConfig;
@@ -48,6 +49,7 @@ import com.dotmarketing.util.Config;
 import com.dotmarketing.util.ConfigUtils;
 import com.dotmarketing.util.DateUtil;
 import com.dotmarketing.util.FileUtil;
+import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.util.PortletID;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
@@ -125,12 +127,14 @@ public class BundleResource {
             new PublishQueueElementTransformer();
 
     /**
-     * Return the assets from a bundleId
+     * Returns the assets in a bundle. The caller needs access to the Publishing Queue; a bundle
+     * that is not listed as a publishing job can only be read by its owner or a CMS Administrator.
      *
-     * @param bundleId
-     * @param request
-     * @param response
-     * @return
+     * @param bundleId   the bundle id
+     * @param limitParam the maximum number of assets to return for a bundle that has left the queue
+     * @param request    the current request
+     * @param response   the current response
+     * @return the assets in the bundle
      */
     @Path("/{bundleId}/assets")
     @GET
@@ -140,9 +144,11 @@ public class BundleResource {
             @Context final HttpServletRequest request,
             @Context final HttpServletResponse response) throws DotDataException {
 
-        new WebResource.InitBuilder(webResource)
+        final InitDataObject initData = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
                 .requiredFrontendUser(false)
+                .requiredPortlet(PortletID.PUBLISHING_QUEUE.toString(),
+                        PortletID.PUBLISHING_QUEUE_BETA.toString())
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)
                 .init();
@@ -151,11 +157,12 @@ public class BundleResource {
             PublishAuditStatus publishAuditStatus = PublishAuditAPI.getInstance()
                     .getPublishAuditStatus(bundleId, 0);
 
-            if (!UtilMethods.isSet(publishAuditStatus)) {
-                final Bundle bundle = APILocator.getBundleAPI().getBundleById(bundleId);
-                if (!UtilMethods.isSet(bundle)) {
-                    throw new NotFoundException(String.format("Bundle %s not exists", bundleId));
-                }
+            final Bundle bundle = APILocator.getBundleAPI().getBundleById(bundleId);
+            if (!UtilMethods.isSet(publishAuditStatus) && !UtilMethods.isSet(bundle)) {
+                throw new NotFoundException(String.format("Bundle %s not exists", bundleId));
+            }
+            if (UtilMethods.isSet(bundle)) {
+                checkCanReadBundle(bundle, initData.getUser(), "Bundle assets");
             }
 
             final List<PublishQueueElement> queueElements = PublisherAPIImpl.getInstance()
@@ -280,6 +287,16 @@ public class BundleResource {
         return Response.ok(jsonResponse.toString()).cacheControl(nocache).build();
     }
 
+	/**
+	 * Renames a bundle. Only the owner of the bundle or a CMS Administrator may rename it.
+	 *
+	 * @param request  the current request, carrying the new name in {@code bundleName}
+	 * @param response the current response
+	 * @param params   path parameters, carrying the bundle id in {@code bundleid}
+	 * @return {@code true} when the bundle was renamed, {@code false} when it was not found or
+	 *         could not be saved
+	 * @throws IOException if the new name cannot be decoded
+	 */
 	@GET
 	@Path("/updatebundle/{params:.*}")
 	@Produces("application/json")
@@ -305,7 +322,11 @@ public class BundleResource {
 	            return responseResource.response( "false" );
 			}
 	
-			Bundle bundle = APILocator.getBundleAPI().getBundleById(bundleId);
+			final Bundle bundle = APILocator.getBundleAPI().getBundleById(bundleId);
+			if (null == bundle) {
+				return responseResource.response( "false" );
+			}
+			checkCanModifyBundle(bundle, initData.getUser(), "Bundle rename");
 			bundle.setName(bundleName);
 			APILocator.getBundleAPI().updateBundle(bundle);
 	
@@ -449,6 +470,89 @@ public class BundleResource {
 			throw new ForbiddenException(String.format(
 					"User '%s' is not allowed to delete the push history of an environment",
 					user.getUserId()));
+		}
+	}
+
+	/**
+	 * Makes sure the user may change the bundle: only its owner or a CMS Administrator may.
+	 *
+	 * @param bundle     the bundle being changed
+	 * @param user       the user making the request
+	 * @param entryPoint the endpoint making the change, named in the log when the user is refused
+	 * @throws DotDataException   if the user's roles cannot be read
+	 * @throws ForbiddenException if the user is neither the owner of the bundle nor a CMS Administrator
+	 */
+	private void checkCanModifyBundle(final Bundle bundle, final User user, final String entryPoint)
+			throws DotDataException {
+		try {
+			this.bundleAPI.checkCanModifyBundle(bundle, user);
+		} catch (final DotSecurityException e) {
+			Logger.warn(this, String.format(
+					"%s refused for user '%s' on bundle '%s': only the bundle owner or a CMS Administrator may use it",
+					entryPoint, user.getUserId(), bundle.getId()));
+			throw new ForbiddenException(e, e.getMessage());
+		}
+	}
+
+	/**
+	 * Makes sure the user may read the bundle. A bundle listed as a publishing job is shown in the
+	 * Publishing Queue to everyone with access to that tool, which the endpoints calling this
+	 * already require. Any other bundle is only shown to its owner and to CMS Administrators, so
+	 * reading one takes the same. This includes a bundle that was pushed with no assets: the push
+	 * dates it, but it never becomes a job.
+	 *
+	 * @param bundle     the bundle being read
+	 * @param user       the user making the request
+	 * @param entryPoint the endpoint reading the bundle, named in the log when the user is refused
+	 * @throws DotDataException   if the user's roles or the bundle's job records cannot be read
+	 * @throws ForbiddenException if the bundle is not listed as a publishing job and the user is
+	 *                            neither its owner nor a CMS Administrator
+	 */
+	private void checkCanReadBundle(final Bundle bundle, final User user, final String entryPoint)
+			throws DotDataException {
+		try {
+			this.bundleAPI.checkCanAccessBundle(bundle, user);
+		} catch (final DotSecurityException e) {
+			Logger.warn(this, String.format(
+					"%s refused for user '%s' on bundle '%s': only the bundle owner or a CMS Administrator may use it",
+					entryPoint, user.getUserId(), bundle.getId()));
+			throw new ForbiddenException(e, e.getMessage());
+		}
+	}
+
+	/**
+	 * Derives the bundle id from an uploaded file name with the rule the importer applies (see
+	 * {@link BundlePublisher#bundleIdOf(String)}), so the id that is checked is the id that is
+	 * imported.
+	 *
+	 * @param bundleName the sanitized name of the uploaded file
+	 * @return the bundle id
+	 * @throws BadRequestException if the name is not acceptable as a bundle archive name
+	 */
+	private String bundleIdOf(final String bundleName) {
+		return BundlePublisher.bundleIdOf(bundleName)
+				.orElseThrow(() -> new BadRequestException("Invalid bundle file name"));
+	}
+
+	/**
+	 * Makes sure an upload may be stored under the given bundle id: a file named after a bundle
+	 * that exists here is only accepted from its owner or a CMS Administrator (see
+	 * {@link BundleAPI#checkCanUploadBundle(String, User)}).
+	 *
+	 * @param bundleId the id the upload would be stored under
+	 * @param user     the user uploading
+	 * @throws DotDataException   if the bundle or the user's roles cannot be read
+	 * @throws ForbiddenException if the id belongs to a bundle the user may not change
+	 */
+	private void checkCanUploadBundle(final String bundleId, final User user)
+			throws DotDataException {
+		try {
+			this.bundleAPI.checkCanUploadBundle(bundleId, user);
+		} catch (final DotSecurityException e) {
+			Logger.warn(this, String.format(
+					"Bundle upload refused for user '%s' on bundle '%s': only the bundle owner or a CMS Administrator may use it",
+					user.getUserId(), bundleId));
+			throw new ForbiddenException(e, e.getMessage());
 		}
 	}
 
@@ -849,6 +953,18 @@ public class BundleResource {
     } // deleteAllSuccess.
 
 
+    /**
+     * Downloads the generated file of a bundle. The caller needs access to the Publishing Queue,
+     * through either the legacy or the new portlet; a bundle that is not listed as a publishing job
+     * can only be downloaded by its owner or a CMS Administrator. The file must sit in the bundles
+     * directory once links are resolved.
+     *
+     * @param request  the current request
+     * @param response the current response
+     * @param bundleId the bundle id
+     * @return the bundle file, 404 when the bundle or its file does not exist, or 403 when the user
+     *         may not read the bundle
+     */
     @Path("/_download/{bundleId}")
     @GET
     @JSONP
@@ -863,32 +979,43 @@ public class BundleResource {
                         .requiredBackendUser(true)
                         .requestAndResponse(request, response)
                         .rejectWhenNoUser(true)
-                        .requiredPortlet("publishing-queue")
+                        .requiredPortlet(PortletID.PUBLISHING_QUEUE.toString(),
+                                PortletID.PUBLISHING_QUEUE_BETA.toString())
                         .init();
         try {
             final Bundle bundle = APILocator.getBundleAPI().getBundleById(bundleId);
             if (!UtilMethods.isSet(bundle)) {
                 throw new DoesNotExistException("Bundle with ID: " + bundleId + " not found");
             }
-            final File bundleFile = new File(
-                    ConfigUtils.getBundlePath() + File.separator + bundle.getId() + ".tar.gz");
-            if (!bundleFile.exists()) {
-                throw new DoesNotExistException(
-                        "The bundle has not been generated for the provided bundle ID: "
-                                + bundleId);
-            }
+            checkCanReadBundle(bundle, initData.getUser(), "Bundle download");
+            final File bundleFile = BundlerUtil.findBundleArchive(bundle.getId())
+                    .orElseThrow(() -> new DoesNotExistException(
+                            "The bundle has not been generated for the provided bundle ID: "
+                                    + bundleId));
             final String bundleName = bundle.getName().replaceAll("[^\\w.-]", "_");
             response.setHeader( "Content-Disposition", "attachment; filename=" +bundleName  +"-"+ bundle.getId() + ".tar.gz" );
             return Response.ok(bundleFile, "application/x-tgz").build();
         }catch (DoesNotExistException e){
             Logger.error(this,e.getMessage());
             return ExceptionMapperUtil.createResponse("",e.getMessage(),Response.Status.NOT_FOUND);
+        }catch (ForbiddenException e){
+            return ExceptionMapperUtil.createResponse("",e.getMessage(),Response.Status.FORBIDDEN);
         }catch (Exception e){
             Logger.error(this,e.getMessage());
             return ExceptionMapperUtil.createResponse("",e.getMessage(),Response.Status.INTERNAL_SERVER_ERROR);
         }
     }
     
+    /**
+     * Sets the filter and operation of a bundle and generates its file, which the response
+     * carries. Only the owner of the bundle or a CMS Administrator may do this; the bundle keeps
+     * its owner.
+     *
+     * @param request       the current request
+     * @param response      the current response
+     * @param asyncResponse resumed with the generated file, or with 403 or 404
+     * @param form          the bundle id, filter and operation
+     */
     @Path("/_generate")
     @POST
     @JSONP
@@ -915,10 +1042,11 @@ public class BundleResource {
                 throw new DoesNotExistException("Bundle with ID: " + form.bundleId + " not found");
             }
             
+            checkCanModifyBundle(bundle, user, "Bundle generation");
+
             //set Filter to the bundle
             final FilterDescriptor filter = APILocator.getPublisherAPI().getFilterDescriptorByKey(form.filterKey);
             bundle.setFilterKey(filter.getKey());
-            bundle.setOwner(user.getUserId());
             //set ForcePush value of the filter to the bundle
             bundle.setForcePush(
                     (boolean) filter.getFilters().getOrDefault(FilterDescriptor.FORCE_PUSH_KEY,false));
@@ -942,6 +1070,8 @@ public class BundleResource {
         }catch (DoesNotExistException e){
             Logger.error(this,e.getMessage());
             asyncResponse.resume(ExceptionMapperUtil.createResponse("",e.getMessage(),Response.Status.NOT_FOUND));
+        }catch (ForbiddenException e){
+            asyncResponse.resume(ExceptionMapperUtil.createResponse("",e.getMessage(),Response.Status.FORBIDDEN));
         }catch (Exception e){
             Logger.error(this,e.getMessage());
             asyncResponse.resume(ExceptionMapperUtil.createResponse("",e.getMessage(),Response.Status.INTERNAL_SERVER_ERROR));
@@ -1006,8 +1136,11 @@ public class BundleResource {
 
     /**
      * Receives a bundle file and processes it right away. The caller needs access to the
-     * publishing queue; if the bundle carries plugins the caller also needs access to the plugins
-     * portlet.
+     * legacy publishing queue portlet; if the bundle carries plugins the caller also needs access
+     * to the plugins portlet. The file name must be a plain bundle id followed by
+     * {@code .tar.gz}, or the request is answered with 400. A file named after a bundle that exists
+     * here is refused with 403 unless the caller owns that bundle or is a CMS Administrator,
+     * whether or not the bundle has been sent, before anything is written.
      *
      * @param request   The current request.
      * @param response  The current response.
@@ -1034,7 +1167,7 @@ public class BundleResource {
         final InitDataObject initData = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
                 .requiredFrontendUser(false)
-                .requiredPortlet("publishing-queue")
+                .requiredPortlet(PortletID.PUBLISHING_QUEUE.toString())
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)
                 .requireLicense(true)
@@ -1054,12 +1187,14 @@ public class BundleResource {
 
                 final String bundleName = BundlerUtil.sanitizeBundleName(fileName);
                 final String bundlePath = ConfigUtils.getBundlePath() + File.separator;
+                final String bundleFolder = this.bundleIdOf(bundleName);
+
+                this.checkCanUploadBundle(bundleFolder, initData.getUser());
 
                 FileUtil.writeToFile(inputStream, bundlePath + bundleName);
 
                 this.checkPluginAccess(initData.getUser(), new File(bundlePath + bundleName));
 
-                final String bundleFolder = bundleName.substring(0, bundleName.indexOf(".tar.gz"));
                 final String endpointId   = initData.getUser().getUserId();
                 response.setContentType("text/html; charset=utf-8");
                 PublishAuditStatus previousStatus = PublishAuditAPI
@@ -1074,7 +1209,7 @@ public class BundleResource {
 
                 return Response.ok(ImmutableMap.of("bundleName", bundleName, "status", finalStatus))
                         .build();
-            } catch (IOException e) {
+            } catch (IOException | DotDataException e) {
                 Logger.error(this, "Unable to import Bundle", e);
                 throw new ServerErrorException("Unable to import Bundle", Response.Status.INTERNAL_SERVER_ERROR, e);
             }
@@ -1085,8 +1220,12 @@ public class BundleResource {
     } // uploadBundleSync.
 
     /**
-     * Receives a bundle file and processes it in the background. Same access rules as
-     * {@link #uploadBundleSync(HttpServletRequest, HttpServletResponse, FormDataMultiPart)}.
+     * Receives a bundle file and processes it in the background. The caller needs access to the
+     * legacy publishing queue portlet; if the bundle carries plugins the caller also needs access
+     * to the plugins portlet. The file name must be a plain bundle id followed by
+     * {@code .tar.gz}, or the request is answered with 400. A file named after a bundle that
+     * exists here is refused with 403 unless the caller owns that bundle or is a CMS
+     * Administrator, whether or not the bundle has been sent, before anything is written.
      *
      * @param request       The current request.
      * @param response      The current response.
@@ -1124,19 +1263,38 @@ public class BundleResource {
                     .getEntity()
                     : Try.of(() -> part.getEntityAs(InputStream.class)).getOrNull()) {
 
-                final String fileName = this.validateInputsAndGetFileName(part, inputStream);
+                final String fileName;
+                try {
+                    fileName = this.validateInputsAndGetFileName(part, inputStream);
+                } catch (final BadRequestException e) {
+                    asyncResponse.resume(ExceptionMapperUtil.createResponse("", e.getMessage(),
+                            Response.Status.BAD_REQUEST));
+                    return;
+                }
                 if (fileName == null) {
                     continue;
                 }
 
                 final String bundleName = BundlerUtil.sanitizeBundleName(fileName);
                 final String bundlePath = ConfigUtils.getBundlePath() + File.separator;
+                final String bundleFolder;
+                try {
+                    bundleFolder = this.bundleIdOf(bundleName);
+                    this.checkCanUploadBundle(bundleFolder, initData.getUser());
+                } catch (final BadRequestException e) {
+                    asyncResponse.resume(ExceptionMapperUtil.createResponse("", e.getMessage(),
+                            Response.Status.BAD_REQUEST));
+                    return;
+                } catch (final ForbiddenException e) {
+                    asyncResponse.resume(ExceptionMapperUtil.createResponse("", e.getMessage(),
+                            Response.Status.FORBIDDEN));
+                    return;
+                }
 
                 FileUtil.writeToFile(inputStream, bundlePath + bundleName);
 
                 this.checkPluginAccess(initData.getUser(), new File(bundlePath + bundleName));
 
-                final String bundleFolder = bundleName.substring(0, bundleName.indexOf(".tar.gz"));
                 final String endpointId = initData.getUser().getUserId();
                 response.setContentType("text/html; charset=utf-8");
                 final PublishAuditStatus previousStatus = PublishAuditAPI
@@ -1167,7 +1325,7 @@ public class BundleResource {
                 }
 
                 return;
-            } catch (IOException e) {
+            } catch (IOException | DotDataException e) {
                 Logger.error(this, "Unable to import Bundle", e);
                 asyncResponse.resume(ExceptionMapperUtil.createResponse(e, Response.Status.INTERNAL_SERVER_ERROR));
             }
@@ -1178,6 +1336,18 @@ public class BundleResource {
         );
     } // uploadBundleAsync.
 
+    /**
+     * Downloads the manifest of a generated bundle. The caller needs access to the Publishing
+     * Queue; a bundle that is not listed as a publishing job can only be read by its owner or a
+     * CMS Administrator.
+     *
+     * @param bundleId the bundle id
+     * @param request  the current request
+     * @param response the current response
+     * @return the manifest as a CSV attachment
+     * @throws DotDataException if the bundle cannot be read
+     * @throws IOException      if the bundle file cannot be read
+     */
     @Path("/{bundleId}/manifest")
     @GET
     @Produces({MediaType.APPLICATION_JSON, MediaType.APPLICATION_OCTET_STREAM})
@@ -1186,9 +1356,11 @@ public class BundleResource {
             @Context final HttpServletResponse response)
             throws DotDataException, IOException {
 
-        new WebResource.InitBuilder(webResource)
+        final InitDataObject initData = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
                 .requiredFrontendUser(false)
+                .requiredPortlet(PortletID.PUBLISHING_QUEUE.toString(),
+                        PortletID.PUBLISHING_QUEUE_BETA.toString())
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)
                 .init();
@@ -1197,6 +1369,7 @@ public class BundleResource {
         if (!UtilMethods.isSet(bundle)) {
             throw new DoesNotExistException("Bundle with ID: " + bundleId + " not found");
         }
+        checkCanReadBundle(bundle, initData.getUser(), "Bundle manifest");
 
         final File bundleTarGzipFile = TarGzipBundleOutput.getBundleTarGzipFile(bundleId);
 
@@ -1227,6 +1400,17 @@ public class BundleResource {
                 .header( "Content-Disposition", contentDisposition ).build();
     }
 
+    /**
+     * Reads the file name of an uploaded part. A part that is not a file (no content, no content
+     * disposition or no file name) is skipped by answering {@code null}; a file whose name is
+     * refused (it starts with a dot or names a hidden path segment) is not skipped but answered
+     * with 400, so the request cannot report success without having imported anything.
+     *
+     * @param part        the multipart body part
+     * @param inputStream the part's content, or {@code null} when it has none
+     * @return the file name, or {@code null} when the part is not a file
+     * @throws BadRequestException if the part is a file whose name is refused
+     */
     private String validateInputsAndGetFileName(final BodyPart part, final InputStream inputStream) {
 
         if (inputStream == null) {
@@ -1243,11 +1427,16 @@ public class BundleResource {
         }
 
         final String fileName = meta.getFileName();
-        if (UtilMethods.isNotSet(fileName) || fileName.startsWith(".") || fileName
-                .contains("/.")) {
+        if (UtilMethods.isNotSet(fileName)) {
 
-            Logger.warn(this, () -> "Skipping part since file Name is invalid on body part: " + part);
+            Logger.warn(this, () -> "Skipping part since it has no file name on body part: " + part);
             return null;
+        }
+
+        if (fileName.startsWith(".") || fileName.contains("/.")) {
+
+            Logger.warn(this, () -> "Refusing upload since the file name is not acceptable on body part: " + part);
+            throw new BadRequestException("Invalid bundle file name");
         }
 
         return fileName;

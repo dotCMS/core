@@ -238,6 +238,25 @@ public class BundleFactoryImpl extends BundleFactory {
 			return null;
 	}
 
+	private static final String IS_LISTED_AS_PUBLISHING_JOB = "SELECT EXISTS ("
+			+ "SELECT 1 FROM publishing_queue_audit WHERE bundle_id = ?"
+			+ " UNION ALL "
+			+ "SELECT 1 FROM publishing_queue WHERE bundle_id = ? AND publish_date IS NOT NULL"
+			+ ") AS listed";
+
+	/**
+	 * {@inheritDoc}
+	 */
+	@Override
+	public boolean isListedAsPublishingJob(final String bundleId) throws DotDataException {
+		final List<Map<String, Object>> rows = new DotConnect()
+				.setSQL(IS_LISTED_AS_PUBLISHING_JOB)
+				.addParam(bundleId)
+				.addParam(bundleId)
+				.loadObjectResults();
+		return Boolean.TRUE.equals(rows.get(0).get("listed"));
+	}
+
 	@Override
 	public void deleteBundle(String id) throws DotDataException {
 		if(!UtilMethods.isSet(id)) {
