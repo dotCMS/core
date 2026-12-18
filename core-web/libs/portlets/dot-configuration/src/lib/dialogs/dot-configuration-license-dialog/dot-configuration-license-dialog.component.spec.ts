@@ -8,7 +8,7 @@ import { Subject, of, throwError } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
 
-import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { DynamicDialogConfig } from 'primeng/dynamicdialog';
 
 import {
     DotCompanyConfigurationService,
@@ -49,7 +49,6 @@ describe('DotConfigurationLicenseDialogComponent', () => {
                     'configuration.license.change-license': 'Change License {0}'
                 })
             },
-            mockProvider(DynamicDialogRef, { close: vi.fn() }),
             mockProvider(DotCompanyConfigurationService, { getLicense }),
             mockProvider(DotHttpErrorManagerService, { handle: vi.fn() })
         ],
@@ -152,14 +151,8 @@ describe('DotConfigurationLicenseDialogComponent', () => {
             ).toHaveAttribute('href', ALTERNATIVE_LICENSING_URL);
         });
 
-        it('closes on Close', () => {
-            spectator.click(
-                spectator
-                    .query(byTestId('configuration-license-close-btn'))
-                    ?.querySelector('button') as HTMLButtonElement
-            );
-
-            expect(spectator.inject(DynamicDialogRef).close).toHaveBeenCalled();
+        it('has no Close button: the header X and Esc close it', () => {
+            expect(spectator.query(byTestId('configuration-license-close-btn'))).not.toExist();
         });
     });
 });
