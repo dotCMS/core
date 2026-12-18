@@ -279,10 +279,12 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
     /**
      * Names the user who wrote a field value that is about to be evaluated as Velocity.
      *
-     * <p>The value of a constant field is stored on the content type, not on the content, so the
-     * user who saved the content did not write it and whoever edited the type cannot be told
-     * apart: nobody is named, and the value runs as code no particular user wrote. Every other
-     * field value is credited to the user who last saved the content.
+     * <p>The value of a constant field is stored on the content type, not on the content, and so
+     * is the default value a field shows when the content holds none. The user who saved the
+     * content did not write either, and whoever edited the type cannot be told apart: nobody is
+     * named, and the value runs as code no particular user wrote. A value the content holds in a
+     * field of its own is credited to the user who last saved the content, and so is a value for
+     * a variable that is not a field of the content's type.
      *
      * @param contentlet the content the value belongs to, may be {@code null}
      * @param fieldVar   the variable of the field the value comes from
@@ -294,9 +296,15 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
             return null;
         }
         final ContentType contentType = Try.of(contentlet::getContentType).getOrNull();
-        final boolean storedOnType = null != contentType && null != contentType.fields()
-                && contentType.fields().stream().anyMatch(field ->
-                        field instanceof ConstantField && field.variable().equals(fieldVar));
+        final Field field = null == contentType || null == contentType.fields() ? null
+                : contentType.fields().stream()
+                        .filter(candidate -> candidate.variable().equals(fieldVar))
+                        .findFirst().orElse(null);
+        if (null == field) {
+            return contentlet.getModUser();
+        }
+        final boolean storedOnType = field instanceof ConstantField
+                || !UtilMethods.isSet(Try.of(() -> contentlet.get(fieldVar)).getOrNull());
         return storedOnType ? null : contentlet.getModUser();
     }
 

@@ -169,8 +169,22 @@ public class RenderFieldStrategyToolsTest {
     @Test
     public void contentFieldValue_isCreditedToItsEditor() {
         givenTypeWithConstantAndTextFields();
+        when(contentlet.get("body")).thenReturn("text the editor wrote");
 
         assertEquals(AUTHOR_ID, RenderFieldStrategy.codeAuthorOf(contentlet, "body"));
+    }
+
+    /**
+     * When: the content holds no value of its own for a field, so what is rendered is the
+     * default value stored on the content type
+     * Should: name no author, even when the content's editor holds the role
+     */
+    @Test
+    public void emptyContentFieldValue_hasNoAuthor() {
+        givenAuthorAccess(true);
+        givenTypeWithConstantAndTextFields();
+
+        assertNull(RenderFieldStrategy.codeAuthorOf(contentlet, "body"));
     }
 
     /**
