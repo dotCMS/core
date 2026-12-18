@@ -209,13 +209,13 @@ link: the Drive filters to that type. Open the Drive again: no row.
    open Content Drive in the same tab, **Then** the Drive opens on its normal opening state (the
    address, the saved state or the default) and shows the offer row for that content type; the
    filters are not changed on their own.
-2. **Given** the offer row is shown, **When** the user clicks its link, **Then** the Drive does
-   exactly what picking that one type alone in the Content Type filter does today: the type
-   selection (content types and base types together) becomes that one content type, so any base
-   type filter is cleared; the filters that depend on the selected types follow the existing rules
-   (field filters of another type are cleared, workflow values are checked against the new type's
-   schemes); every other filter (search, scope, language, status, folder) stays; the address
-   reflects it, it is saved, and the row goes away.
+2. **Given** the offer row is shown, **When** the user clicks its link, **Then** the Drive resets
+   to that type's content: it goes to all of the site's content (no folder), clears every filter
+   and the search, and applies only that content type, with the defaults the Drive seeds on a fresh
+   open (the default language). The sort, the view and the tree toggle stay. The Content Type
+   filter shows the selection, the address reflects it, it is saved, and the row goes away.
+   *(Owner decision 6: a user who asks to see a type's content must see it, not an empty list
+   from other filters, and content they create next shows up.)*
 3. **Given** the offer row is shown, **When** the user closes it with its close icon, **Then** the
    row goes away and nothing else changes.
 4. **Given** the row was shown once (clicked, closed, or left alone), **When** the user opens
@@ -355,8 +355,10 @@ link: the Drive filters to that type. Open the Drive again: no row.
   full-width message with a link button on the right), with info severity and a close icon. Its
   message reads "You just opened the {content type name} content type." and its link reads
   "Show its content", where the name is the display name from the type's check.
-- **FR-029**: Clicking the link MUST do what picking that type alone in the Content Type filter
-  does today (User Story 5, scenario 2), update the address, save it (FR-010), and remove the row.
+- **FR-029**: Clicking the link MUST reset the Drive to that type's content (User Story 5,
+  scenario 2): all of the site's content, no search, no filter but that content type and the
+  seeded defaults, with the sort, view and tree toggle kept. The Content Type filter MUST show the
+  new selection. The Drive MUST update the address, save it (FR-010), and remove the row.
 - **FR-030**: Closing the row MUST remove it without changing anything else. A handoff shows its
   row at most once.
 
@@ -430,6 +432,10 @@ link: the Drive filters to that type. Open the Drive again: no row.
    dropped and unreadable values, and keep the seeded defaults out of the saved state; all of that
    is removed. Known result: a user who never picked a language keeps the default language they
    had when they saved, until they change it.
+6. **"Show its content" resets the Drive** (2026-12-18): it goes to all of the site's content and
+   keeps only that content type as a filter, instead of acting like the type picked alone in the
+   filter. Other filters could leave the list empty, and content created next would not show
+   (FR-029).
 
 ## Assumptions
 
