@@ -5,7 +5,8 @@ import { generateBase64Credentials } from '@utils/generateBase64Credential';
 /** A tab of the admin menu (a layout) and the portlets it lists, as `GET /api/v1/menu` returns it. */
 interface MenuTab {
     id: string;
-    menuItems: { id: string }[];
+    tabName: string;
+    menuItems: { id: string; label: string }[];
 }
 
 function authHeaders() {
@@ -67,4 +68,30 @@ export async function findLayoutIdForPortlet(
     expect(tab, `no layout lists ${portletId}`).toBeDefined();
 
     return (tab as MenuTab).id;
+}
+
+/**
+ * Finds the group (layout) of the admin menu that lists a portlet and the label the menu shows for
+ * it, so a test can open the portlet from the navigation menu.
+ *
+ *   GET /api/v1/menu
+ *
+ * @returns The group's name and the portlet's label. Fails the test when no layout lists it.
+ */
+export async function findMenuEntry(
+    request: APIRequestContext,
+    portletId: string
+): Promise<{ group: string; label: string }> {
+    const menuResponse = await request.get('/api/v1/menu', { headers: authHeaders() });
+    expect(menuResponse.status(), 'could not read the admin menu').toBe(200);
+
+    const tabs: MenuTab[] = (await menuResponse.json()).entity ?? [];
+    for (const tab of tabs) {
+        const item = tab.menuItems.find((portlet) => portlet.id === portletId);
+        if (item) {
+            return { group: tab.tabName, label: item.label };
+        }
+    }
+
+    throw new Error(`no layout lists ${portletId}`);
 }

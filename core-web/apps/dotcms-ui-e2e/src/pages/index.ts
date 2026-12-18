@@ -1,3 +1,4 @@
+export { ConfigurationPage } from './configuration.page';
 export { ContentDrivePage } from './contentDrive.page';
 export { ContentTypeBuilderPage } from './contentTypeBuilder.page';
 export { LegacyEditContentFormPage } from './legacyEditContentForm.page';
