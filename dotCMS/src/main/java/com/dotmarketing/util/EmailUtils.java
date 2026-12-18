@@ -62,8 +62,11 @@ import javax.mail.util.ByteArrayDataSource;
  */
 public class EmailUtils {
 
-	private static final String RESET_LOGO_PATH = "/html/images/skin/logo.gif";
-	private static final String RESET_LOGO_CID = "reset-logo@dotcms";
+	private static final String EMAIL_LOGO_PATH = "/html/images/skin/logo.gif";
+	private static final String EMAIL_LOGO_CID = "logo@dotcms";
+	private static final String ACTION_STYLE = "display:inline-block;padding:12px 24px;background-color:#2a2941;"
+			+ "color:#ffffff;border-radius:3px;font-size:14px;text-decoration:none";
+	private static final String ACTION_ROW_STYLE = "margin:20px 0;text-align:center";
 
 	@SuppressWarnings({ "unchecked"})
 
@@ -461,44 +464,64 @@ public class EmailUtils {
 	public static void sendResetPassword(final User user, final Company company, final Locale locale,
 			final String url) throws LanguageException {
 		final String subject = LanguageUtil.get(locale, "reset-password-email-subject");
-		final DataSource logo = readResetLogo();
-		final String header = logo == null ? "dotCMS"
-				: "<img src=\"cid:" + RESET_LOGO_CID
-						+ "\" width=\"128\" height=\"28\" alt=\"dotCMS\" style=\"display:block;border:0\">";
-		sendMail(user, company, subject, formatResetPassword(locale, url, subject, header), logo);
+		final DataSource logo = readEmailLogo();
+		final String body = resetPasswordBody(locale, url);
+		sendMail(user, company, subject, formatEmail(locale, subject, logo, body), logo);
 	}
 
-	private static DataSource readResetLogo() {
+	public static void setTestEmailBody(final Mailer mail, final String adminUrl) {
+		final String message = "This email was successfully sent by dotCMS.";
+		final String body = """
+				<p>%s</p>
+				<p style="%s"><a href="%s" style="%s">Open dotCMS Admin</a></p>
+				""".formatted(message, ACTION_ROW_STYLE, Xss.escapeHTMLAttrib(adminUrl), ACTION_STYLE);
+		final DataSource logo = readEmailLogo();
+
+		mail.setTextBody(message + "\n\n" + adminUrl);
+		final String html = formatEmail(Locale.ENGLISH, "dotCMS Test Email", logo, body);
+		if (logo == null) {
+			mail.setHTMLBody(html);
+		} else {
+			mail.setHTMLBody(html, EMAIL_LOGO_CID, logo);
+		}
+	}
+
+	private static DataSource readEmailLogo() {
 		if (Config.CONTEXT == null) {
 			return null;
 		}
 
-		// Missing branding must not prevent a password reset.
-		try (InputStream image = Config.CONTEXT.getResourceAsStream(RESET_LOGO_PATH)) {
+		// Missing branding must not prevent email delivery.
+		try (InputStream image = Config.CONTEXT.getResourceAsStream(EMAIL_LOGO_PATH)) {
 			return image == null ? null : new ByteArrayDataSource(image, "image/gif");
 		} catch (IOException e) {
-			Logger.warn(EmailUtils.class, "Unable to read the password reset email logo", e);
+			Logger.warn(EmailUtils.class, "Unable to read the email logo", e);
 			return null;
 		}
 	}
 
-	private static String formatResetPassword(final Locale locale, final String url, final String subject,
-			final String header) throws LanguageException {
+	private static String resetPasswordBody(final Locale locale, final String url) throws LanguageException {
 		// Keep the existing localized instructions and style only the reset link.
 		final Element body = Jsoup.parse(LanguageUtil.format(
 				locale, "reset-password-email-body", Xss.escapeHTMLAttrib(url), false)).body();
 		for (final Element link : body.select("a[href]")) {
 			if (url.equals(link.attr("href"))) {
 				link.text(LanguageUtil.get(locale, "reset-password"));
-				link.attr("style", "display:inline-block;padding:12px 24px;background-color:#2a2941;"
-						+ "color:#ffffff;border-radius:3px;font-size:14px;text-decoration:none");
+				link.attr("style", ACTION_STYLE);
 				final Element paragraph = link.parent();
 				if (paragraph != null && "p".equals(paragraph.tagName())) {
-					paragraph.attr("style", "margin:20px 0;text-align:center");
+					paragraph.attr("style", ACTION_ROW_STYLE);
 				}
 			}
 		}
+		return body.html();
+	}
 
+	private static String formatEmail(final Locale locale, final String subject, final DataSource logo,
+			final String body) {
+		final String header = logo == null ? "dotCMS"
+				: "<img src=\"cid:" + EMAIL_LOGO_CID
+						+ "\" width=\"128\" height=\"28\" alt=\"dotCMS\" style=\"display:block;border:0\">";
 		return """
 				<!doctype html>
 				<html lang="%s">
@@ -519,7 +542,7 @@ public class EmailUtils {
 				</body>
 				</html>
 				""".formatted(Xss.escapeHTMLAttrib(locale.toLanguageTag()), header,
-				Xss.escapeHTMLAttrib(subject), body.html());
+				Xss.escapeHTMLAttrib(subject), body);
 	}
 
 	public static void sendMail(final User user, final Company company, final String subject, final String body) {
@@ -527,17 +550,17 @@ public class EmailUtils {
 	}
 
 	private static void sendMail(final User user, final Company company, final String subject, final String body,
-			final DataSource resetLogo) {
+			final DataSource logo) {
 		final ConfigurationHelper helper = ConfigurationHelper.INSTANCE;
 
 		final MailerWrapper mailer = mailerFactory.createMailer();
 		mailer.setToEmail(user.getEmailAddress());
 		mailer.setToName(user.getFullName());
 		mailer.setSubject(subject);
-		if (resetLogo == null) {
+		if (logo == null) {
 			mailer.setHTMLBody(body);
 		} else {
-			mailer.setHTMLBody(body, RESET_LOGO_CID, resetLogo);
+			mailer.setHTMLBody(body, EMAIL_LOGO_CID, logo);
 		}
 
 		final Tuple2<String, String> mailAndSender = helper.parseMailAndSender(company.getEmailAddress());
