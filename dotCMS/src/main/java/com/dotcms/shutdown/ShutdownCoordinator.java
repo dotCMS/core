@@ -65,7 +65,7 @@ public class ShutdownCoordinator {
         this.debugMode = Config.getBooleanProperty("shutdown.debug", false);
         
         if (debugMode) {
-            Logger.debug(this, "ShutdownCoordinator initialized with timeouts: overall=" + shutdownTimeoutSeconds + "s, component=" + componentTimeoutSeconds + "s");
+            Logger.debug(this, () -> "ShutdownCoordinator initialized with timeouts: overall=" + shutdownTimeoutSeconds + "s, component=" + componentTimeoutSeconds + "s");
         }
     }
     
@@ -190,7 +190,7 @@ public class ShutdownCoordinator {
         
         for (ShutdownTask task : tasks) {
             try {
-                Logger.debug(this, "Executing shutdown task: " + task.getName());
+                Logger.debug(this, () -> "Executing shutdown task: " + task.getName());
                 
                 final CompletableFuture<Void> taskFuture = CompletableFuture.runAsync(() -> {
                     try {
@@ -203,12 +203,12 @@ public class ShutdownCoordinator {
                 // Use custom timeout if specified, otherwise use default component timeout
                 int timeoutToUse = task.getTimeoutSeconds() > 0 ? task.getTimeoutSeconds() : componentTimeoutSeconds;
                 if (debugMode && task.getTimeoutSeconds() > 0) {
-                    Logger.debug(this, "Using custom timeout of " + timeoutToUse + "s for task: " + task.getName());
+                    Logger.debug(this, () -> "Using custom timeout of " + timeoutToUse + "s for task: " + task.getName());
                 }
                 
                 taskFuture.get(timeoutToUse, TimeUnit.SECONDS);
                 
-                Logger.debug(this, "Completed shutdown task: " + task.getName());
+                Logger.debug(this, () -> "Completed shutdown task: " + task.getName());
                 
             } catch (Exception e) {
                 Logger.warn(this, "Shutdown task '" + task.getName() + "' failed or timed out: " + e.getMessage());
@@ -238,7 +238,7 @@ public class ShutdownCoordinator {
         requestDrainingInProgress.set(true);
         
         try {
-            Logger.debug(this, String.format("Beginning request draining (timeout: %ds, check interval: %dms)", 
+            Logger.debug(this, () -> String.format("Beginning request draining (timeout: %ds, check interval: %dms)", 
                 drainTimeout, checkInterval));
             
             long drainStartTime = System.currentTimeMillis();
@@ -254,7 +254,7 @@ public class ShutdownCoordinator {
                 try {
                     initialBusyThreads = getBusyConnectorThreads();
                 } catch (Exception e) {
-                    Logger.debug(this, "Failed to query initial JMX busy threads: " + e.getMessage());
+                    Logger.debug(this, () -> "Failed to query initial JMX busy threads: " + e.getMessage());
                 }
                 
                 if (initialBusyThreads == 0) {
@@ -272,7 +272,7 @@ public class ShutdownCoordinator {
             try {
                 busyThreads = getBusyConnectorThreads();
             } catch (Exception e) {
-                Logger.debug(this, "Failed to query JMX for busy threads, continuing with activeRequests only: " + e.getMessage());
+                Logger.debug(this, () -> "Failed to query JMX for busy threads, continuing with activeRequests only: " + e.getMessage());
             }
             
             if (activeRequests == 0 && busyThreads == 0) {
@@ -306,7 +306,7 @@ public class ShutdownCoordinator {
         try {
             finalBusyThreads = getBusyConnectorThreads();
         } catch (Exception e) {
-            Logger.debug(this, "Failed to query final JMX busy threads: " + e.getMessage());
+            Logger.debug(this, () -> "Failed to query final JMX busy threads: " + e.getMessage());
         }
         
         long drainTime = System.currentTimeMillis() - drainStartTime;
@@ -388,7 +388,7 @@ public class ShutdownCoordinator {
         } catch (Exception e) {
             // If JMX fails or times out, return 0 (assume no busy threads)
             if (debugMode) {
-                Logger.debug(this, "JMX query for busy threads failed or timed out: " + e.getMessage());
+                Logger.debug(this, () -> "JMX query for busy threads failed or timed out: " + e.getMessage());
             }
             return 0;
         } finally {
@@ -427,7 +427,7 @@ public class ShutdownCoordinator {
             ShutdownOrder order = actualClass.getAnnotation(ShutdownOrder.class);
             if (order != null) {
                 if (debugMode) {
-                    Logger.debug(this, "  " + className + " (order: " + order.value() + ")");
+                    Logger.debug(this, () -> "  " + className + " (order: " + order.value() + ")");
                 }
             } else {
                 Logger.warn(this, "  " + className + " is missing @ShutdownOrder annotation (actual class: " + actualClass.getName() + ")");

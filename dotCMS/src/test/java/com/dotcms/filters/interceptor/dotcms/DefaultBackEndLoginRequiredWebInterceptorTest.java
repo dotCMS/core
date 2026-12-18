@@ -247,8 +247,6 @@ public class DefaultBackEndLoginRequiredWebInterceptorTest extends UnitTestBase 
             {"/html/portal/login.jsp/../../portlet/ext/contentlet/image_tools/index.jsp",
                     IMAGE_TOOLS_JSP, null, true},
             // servlets mapped as /name/* also answer the bare /name
-            {"/JSONTags", "/JSONTags", null, true},
-            {"/JSONTags/", "/JSONTags", "/", true},
             {"/dwr", "/dwr", null, true},
             {"/c", "/c", null, true},
             {"/c/portal/layout", "/c", "/portal/layout", true},

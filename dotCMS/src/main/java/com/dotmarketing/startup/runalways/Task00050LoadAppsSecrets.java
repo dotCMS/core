@@ -134,7 +134,7 @@ public class Task00050LoadAppsSecrets implements StartupTask {
                                                     "Secret for key `%s` and site `%s` imported successfully. ",
                                                     secrets.getKey(), siteId));
                                             } catch (IllegalArgumentException e) {
-                                                Logger.error(Task00050LoadAppsSecrets.class, e);
+                                                Logger.warnAndDebug(Task00050LoadAppsSecrets.class, String.format("Secret for key `%s` and site `%s` is not valid and was not imported", secrets.getKey(), siteId), e);
                                                 importFileHasErrors = true;
                                             }
                                         } else {

@@ -394,14 +394,6 @@ public final class WebKeys {
     public static final String LAYOUT_PREVIOUS = "com.dotmarketing.LAYOUT.previous";
     public static final String SESSION_MESSAGES = "com.dotmarketing.session.messages";
 
-    //LANGUAGE MANAGER
-    public static final String LANGUAGE_MANAGER_LIST = "com.dotmarketing.languagemanager.view.portlet";
-    public static final String LANGUAGE_MANAGER_PROPERTIES = "com.dotmarketing.languagemanager.properties";
-    public static final String LANGUAGE_MANAGER_SEARCH= "com.dotmarketing.languagemanager.properties.search";
-    public static final String LANGUAGE_MANAGER_PAGE_NUMBERS= "com.dotmarketing.languagemanager.properties.page_numbers";
-    public static final String LANGUAGE_MANAGER_ADDEDKEY= "com.dotmarketing.languagemanager.properties.addedkey";
-    public static final String LANGUAGE_MANAGER_LANGUAGE= "com.dotmarketing.languagemanager.language";
-    public static final String LANGUAGE_MANAGER_LANGUAGE_FORM= "com.dotmarketing.languagemanager.language_form";
     public static final String LANGUAGES = "com.dotmarketing.languages.languages_list";
     public static final String LANGUAGE = "com.dotmarketing.languages.language_selected";
     public static final String LANGUAGE_SEARCHED = "com.dotmarketing.languages.language_searched";

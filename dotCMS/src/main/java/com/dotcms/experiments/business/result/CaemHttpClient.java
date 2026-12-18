@@ -57,7 +57,7 @@ public class CaemHttpClient {
                                   @Nullable final Host host) throws DotDataException {
         final Map<String, String> headers = buildHeaders(host);
 
-        Logger.debug(this, "CAEM query: GET " + relativePath);
+        Logger.debug(this, () -> "CAEM query: GET " + relativePath);
 
         final CaemResponse response = doGet(relativePath, queryParams, headers);
 
@@ -192,7 +192,7 @@ public class CaemHttpClient {
             }
         } catch (final Exception e) {
             Logger.debug(CaemHttpClient.class,
-                    "Could not resolve current host from request context: " + e.getMessage());
+                    () -> "Could not resolve current host from request context: " + e.getMessage());
         }
         return null;
     }

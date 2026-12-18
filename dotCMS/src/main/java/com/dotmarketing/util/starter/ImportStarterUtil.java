@@ -291,7 +291,7 @@ public class ImportStarterUtil {
                 ident.setParentPath(ident.getParentPath());
                 ident.setAssetName(ident.getAssetName());
             }
-            Logger.info(this, "Importing folder path " + ident.getParentPath() + ident.getAssetName());
+            Logger.debug(this, () -> "Importing folder path " + ident.getParentPath() + ident.getAssetName());
             if(FolderAPI.OLD_SYSTEM_FOLDER_ID.equals(ident.getId())) {
                 ident.setId(FolderAPI.SYSTEM_FOLDER);
             }
@@ -629,7 +629,7 @@ public class ImportStarterUtil {
                         u.setUserId(u1.getUserId());
                         u.setEmailAddress(u.getEmailAddress());
                     } catch (DuplicateUserException e) {
-                        Logger.info(this, "user already exists going to update");
+                        Logger.debug(this, "user already exists going to update");
                         u = loadUserFromIdOrEmail(u);
                     }
 
@@ -724,7 +724,7 @@ public class ImportStarterUtil {
                 _dh = new HibernateUtil(Role.class);
                 if(UtilMethods.isSet(role.getRoleKey())) {
                     List<Map<String,Object>>  matches= new DotConnect().setSQL("select * from cms_role where role_key =?").addParam(role.getRoleKey()).loadObjectResults();
-                    Logger.info(this.getClass(), "roleKey:" +role.getRoleKey() + " = " + matches.size() );
+                    Logger.debug(this.getClass(), () -> "roleKey:" +role.getRoleKey() + " = " + matches.size() );
                 }
 
                 _dh.saveWithPrimaryKey(role, role.getId());
@@ -766,7 +766,7 @@ public class ImportStarterUtil {
                     try {
                         if (id.substring(id.length() - 2, id.length()).equalsIgnoreCase("id")) {
 
-                            Logger.debug(this, "Saving the object: " + obj.getClass() + ", with the id: " + prop);
+                            Logger.debug(this, () -> "Saving the object: " + obj.getClass() + ", with the id: " + prop);
 
                             long myId = Try.of(() -> Long.parseLong(prop)).getOrElse(-1l);
                             if (myId > 0) {
@@ -798,7 +798,7 @@ public class ImportStarterUtil {
                                 final Folder folder = Folder.class.cast(obj);
                                 FactoryLocator.getFolderFactory().save(folder);
                             } else{
-                                Logger.debug(this, "Saving the object: " + obj.getClass() + ", with the id: " + prop);
+                                Logger.debug(this, () -> "Saving the object: " + obj.getClass() + ", with the id: " + prop);
                                 HibernateUtil.saveWithPrimaryKey(obj, prop);
                                 HibernateUtil.flush();
                             }
@@ -809,7 +809,7 @@ public class ImportStarterUtil {
                             if (obj != null && !(obj instanceof Identifier)) {
 
                                 Logger.debug(this,
-                                        "Error on trying to save: " + e.getMessage()
+                                        () -> "Error on trying to save: " + e.getMessage()
                                                 + ", trying to Save the object again: " + obj.getClass()
                                                 + ", with the id: " + prop);
 
@@ -818,9 +818,9 @@ public class ImportStarterUtil {
                             }
                         } catch (Exception ex) {
                             Logger.debug(this,
-                                    "Usually not a problem can be that duplicate data or many times a row of data that is created by the system and is trying to be imported again : "
-                                            + ex.getMessage(),
-                                    ex);
+                                    ex,
+                                    () -> "Usually not a problem can be that duplicate data or many times a row of data that is created by the system and is trying to be imported again : "
+                                            + ex.getMessage());
                             Logger.warn(this,
                                     "Usually not a problem can be that duplicate data or many times a row of data that is created by the system and is trying to be imported again : "
                                             + ex.getMessage());
@@ -861,7 +861,7 @@ public class ImportStarterUtil {
 
                     } else {
 
-                        Logger.debug(this, "Saving the object: " + obj.getClass() + ", with the values: " + obj);
+                        Logger.debug(this, () -> "Saving the object: " + obj.getClass() + ", with the values: " + obj);
 
 
                         HibernateUtil.save(obj);
@@ -906,7 +906,7 @@ public class ImportStarterUtil {
         try {
             user = APILocator.getUserAPI().loadUserById(u.getUserId(), APILocator.getUserAPI().getSystemUser(), false);
         } catch (Exception e1) {
-            Logger.info(this, "couldn't find user by ID going to lookup by email address");
+            Logger.debug(this, "couldn't find user by ID going to lookup by email address");
             user = APILocator.getUserAPI().loadByUserByEmail(u.getEmailAddress(), APILocator.getUserAPI().getSystemUser(), false);
         }
 

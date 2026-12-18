@@ -79,7 +79,7 @@ public class FsDirectoryResource extends FsResource implements MakeCollectionabl
                 if (res != null) {
                     list.add(res);
                 } else {
-                  Logger.info(FileSystemResourceFactory.class,"Couldnt resolve file " + fchild.getAbsolutePath());
+                  Logger.debug(FileSystemResourceFactory.class,() -> "Couldnt resolve file " + fchild.getAbsolutePath());
                 }
             }
         }
@@ -243,7 +243,7 @@ public class FsDirectoryResource extends FsResource implements MakeCollectionabl
         if (!abUrl.endsWith("/")) {
             abUrl += "/";
         }
-        Logger.info(FileSystemResourceFactory.class,"url: " + abUrl);
+        Logger.debug(FileSystemResourceFactory.class,"url: " + abUrl);
         if (ssoPrefix == null) {
             return abUrl + name;
         } else {

@@ -51,7 +51,7 @@ public class RegisterMBeansListener implements ServletContextListener,
 
                 if (Logger.isDebugEnabled(this.getClass())) {
 
-                    Logger.debug(this.getClass(), "MBean registered: " + mbean.getObjectName());
+                    Logger.debug(this.getClass(), () -> "MBean registered: " + mbean.getObjectName());
                 }
             }
         } catch (MalformedObjectNameException | InstanceAlreadyExistsException |
@@ -87,7 +87,7 @@ public class RegisterMBeansListener implements ServletContextListener,
                 server.unregisterMBean(objectName);
                 if (Logger.isDebugEnabled(this.getClass())) {
 
-                    Logger.debug(this.getClass(), "MBean registered: " + objectName);
+                    Logger.debug(this.getClass(), () -> "MBean registered: " + objectName);
                 }
             }
         } catch (InstanceNotFoundException  |

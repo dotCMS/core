@@ -437,14 +437,14 @@ public class FolderAPIImpl implements FolderAPI  {
 		}
 		if (!permissionAPI.doesUserHavePermission(folder, PermissionAPI.PERMISSION_EDIT, user, respectFrontEndPermissions)) {
 
-			Logger.debug(getClass(), "The user: " + user.getEmailAddress() + " does not have permission for: " + folder );
+			Logger.debug(getClass(), () -> "The user: " + user.getEmailAddress() + " does not have permission for: " + folder );
 			throw new DotSecurityException("User " + (user.getUserId() != null?user.getUserId():BLANK) + " does not have permission to edit Folder " + folder.getPath());
 		}
 
 
 		if(folder != null && FolderAPI.SYSTEM_FOLDER.equals(folder.getInode())) {
 
-			Logger.debug(getClass(), "Cannot delete null folder: " + folder.getInode());
+			Logger.debug(getClass(), () -> "Cannot delete null folder: " + folder.getInode());
 			throw new DotSecurityException("YOU CANNOT DELETE THE SYSTEM FOLDER");
 		}
 
@@ -474,7 +474,7 @@ public class FolderAPIImpl implements FolderAPI  {
 				// re-checks that user's own EDIT/EDIT_PERMISSIONS rights (see the top of this
 				// method), never inherited implicitly from the parent's own check
 				if (Logger.isDebugEnabled(getClass())) {
-					Logger.debug(getClass(), "Deleting the folder " + childFolder.getPath());
+					Logger.debug(getClass(), () -> "Deleting the folder " + childFolder.getPath());
 				}
 				delete(childFolder, user, respectFrontEndPermissions);
 			}
@@ -482,7 +482,7 @@ public class FolderAPIImpl implements FolderAPI  {
 			// delete assets in this folder
 			final String path = folder.getPath();
 			if (Logger.isDebugEnabled(getClass())) {
-				Logger.debug(getClass(), "Deleting the folder assets " + path);
+				Logger.debug(getClass(), () -> "Deleting the folder assets " + path);
 			}
 			_deleteChildrenAssetsFromFolder(folder, user, respectFrontEndPermissions);
 
@@ -492,14 +492,14 @@ public class FolderAPIImpl implements FolderAPI  {
 			if (Logger.isDebugEnabled(getClass())) {
 				Logger.debug(getClass(), "Getting the folder roles for " + path +
 						" roles: " + roles.stream().map(Role::getName).collect(Collectors.toList()));
-				Logger.debug(getClass(), "Removing the folder permissions for " + path);
+				Logger.debug(getClass(), () -> "Removing the folder permissions for " + path);
 			}
 
 			papi.removePermissions(folder);
 
 			//http://jira.dotmarketing.net/browse/DOTCMS-6362
 			if (Logger.isDebugEnabled(getClass())) {
-				Logger.debug(getClass(), "Removing the folder references for " + path);
+				Logger.debug(getClass(), () -> "Removing the folder references for " + path);
 			}
 			contentletAPI.removeFolderReferences(folder);
 
@@ -507,7 +507,7 @@ public class FolderAPIImpl implements FolderAPI  {
 
 			// delete folder itself
 			if (Logger.isDebugEnabled(getClass())) {
-				Logger.debug(getClass(), "Removing the folder itself: " + path);
+				Logger.debug(getClass(), () -> "Removing the folder itself: " + path);
 			}
 			folderFactory.delete(folder);
 
@@ -515,7 +515,7 @@ public class FolderAPIImpl implements FolderAPI  {
 			// in addition will check any match roles to propagate the event.
 			if (Logger.isDebugEnabled(getClass())) {
 				
-				Logger.debug(getClass(), "Pushing async events: " + path);
+				Logger.debug(getClass(), () -> "Pushing async events: " + path);
 			}
 
 			this.systemEventsAPI.pushAsync(SystemEventType.DELETE_FOLDER, new Payload(folder.getMap(), Visibility.EXCLUDE_OWNER,
@@ -729,8 +729,36 @@ public class FolderAPIImpl implements FolderAPI  {
 
 
 	@WrapInTransaction
+	@Override
 	public Folder createFolders(String path, Host host, User user, boolean respectFrontEndPermissions) throws
 			DotSecurityException, DotDataException {
+		return createFolders(path, host, user, respectFrontEndPermissions, folder -> { });
+	}
+
+	/**
+	 * Returns the folder at the given path, creating every missing folder on the way, and tells
+	 * {@code onCreated} about each folder it creates, parents included. Folders that already exist
+	 * are reused and not reported.
+	 *
+	 * @param path                       the folder path, such as {@code /a/b}
+	 * @param host                       the site the folders belong to
+	 * @param user                       the user creating the folders
+	 * @param respectFrontEndPermissions whether front-end roles are taken into account
+	 * @param onCreated                  called once for each folder this method creates, inside
+	 *                                   this method's transaction: an exception it throws aborts the
+	 *                                   whole path, and a later rollback removes the folders it was
+	 *                                   given
+	 *
+	 * @return the folder at the end of the path
+	 *
+	 * @throws DotSecurityException the user may not create the folders
+	 * @throws DotDataException     an error occurred when interacting with the database
+	 */
+	@WrapInTransaction
+	@Override
+	public Folder createFolders(final String path, final Host host, final User user,
+			final boolean respectFrontEndPermissions, final Consumer<Folder> onCreated)
+			throws DotSecurityException, DotDataException {
 
 		if(!UtilMethods.isSet(host)){
 			throw new IllegalArgumentException("Host is not set");
@@ -771,6 +799,7 @@ public class FolderAPIImpl implements FolderAPI  {
 				}
 
 				save(folder,  user,  respectFrontEndPermissions);
+				onCreated.accept(folder);
 			}
 			parent = folder;
 		}

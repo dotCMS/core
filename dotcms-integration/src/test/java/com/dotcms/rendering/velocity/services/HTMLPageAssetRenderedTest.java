@@ -55,6 +55,7 @@ import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PageMode;
 import com.dotmarketing.util.UUIDGenerator;
+import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.WebKeys;
 import com.liferay.portal.model.User;
 import com.liferay.util.StringPool;
@@ -74,13 +75,17 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
 import java.io.File;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -1848,14 +1853,64 @@ public class HTMLPageAssetRenderedTest {
     public void test_WidgetPreExecuteCodeShowRegardlessPageMode(
             final WidgetPreExecuteCodeTestCase testCase) throws Exception {
 
+        final String preExecuteCode = "PreExecute Code Displayed";
+        final String html = renderPageWithWidgetPreExecute(testCase.pageMode, preExecuteCode, null,
+                com.dotcms.datagen.TestUserUtils.getAdminUser(), null);
+
+        //Page HTML must contain the pre-execute code
+        assertTrue("Page Mode: " + testCase.pageMode + " html: " + html, html.contains(preExecuteCode));
+    }
+
+    /**
+     * Method to test: {@link HTMLPageAssetRenderedAPI#getPageHtml(PageContext, HttpServletRequest,
+     * HttpServletResponse)}
+     * When: the pre-execute code stored on a widget's content type tries to change the user the page is rendered for
+     * Should: render the code's output as before, and leave the user unchanged, as the page's other stored
+     * code (containers, templates, the widget's own code) is
+     */
+    @Test
+    @UseDataProvider("dataProviderWidgetPreExecuteCode")
+    public void test_WidgetPreExecuteCodeCannotChangeTheUser(final WidgetPreExecuteCodeTestCase testCase)
+            throws Exception {
+
+        final User requestUser = com.dotcms.datagen.TestUserUtils.getAdminUser();
+        final String original = requestUser.getFirstName();
+        try {
+            final String html = renderPageWithWidgetPreExecute(testCase.pageMode,
+                    "#set($ignored = $user.setFirstName('changedByPreExecute'))PreExecute Ran", null, requestUser, null);
+
+            assertTrue("the code still runs, Page Mode: " + testCase.pageMode + " html: " + html,
+                    html.contains("PreExecute Ran"));
+            assertEquals("the user is unchanged, Page Mode: " + testCase.pageMode, original,
+                    requestUser.getFirstName());
+        } finally {
+            requestUser.setFirstName(original);
+        }
+    }
+
+    /**
+     * Renders a page that holds a widget whose content type stores the given pre-execute code.
+     *
+     * @param pageMode       the mode to render the page in
+     * @param preExecuteCode the value of the widget content type's pre-execute field
+     * @param widgetCode     the widget content type's code, or {@code null} for the default
+     * @param requestUser    the user the page is requested by, which Velocity sees as {@code $user}
+     * @param editAfterFirst when set, the page is rendered once, this edit of the widget content type is made, and
+     *                       the page is rendered again; the second render is the one returned
+     * @return the rendered page
+     */
+    private String renderPageWithWidgetPreExecute(final PageMode pageMode, final String preExecuteCode,
+            final Supplier<String> widgetCode, final User requestUser, final Consumer<ContentType> editAfterFirst)
+            throws Exception {
+
         boolean defaultContentToDefaultLangOriginalValue =
                 Config.getBooleanProperty(DEFAULT_CONTENT_TO_DEFAULT_LANGUAGE, false);
         try {
 
             Config.setProperty(DEFAULT_CONTENT_TO_DEFAULT_LANGUAGE, true);
             //Update the preExecute Field to have some code in it
-            final String preExecuteCode = "PreExecute Code Displayed";
-            ContentType contentType = TestDataUtils.getWidgetLikeContentType();
+            ContentType contentType = TestDataUtils.getWidgetLikeContentType(
+                    "SimpleWidget" + System.currentTimeMillis(), null, widgetCode);
             final Field preExecuteField = APILocator.getContentTypeFieldAPI()
                     .byContentTypeIdAndVar(contentType.id(),
                             WidgetContentType.WIDGET_PRE_EXECUTE_FIELD_VAR);
@@ -1863,10 +1918,11 @@ public class HTMLPageAssetRenderedTest {
                     .save(FieldBuilder.builder(preExecuteField).values(preExecuteCode).build(),
                             systemUser);
             // Assert that the widget has set the pre-execute field
-            assertEquals(preExecuteCode, APILocator.getContentTypeFieldAPI()
-                    .byContentTypeIdAndVar(contentType.id(),
-                            WidgetContentType.WIDGET_PRE_EXECUTE_FIELD_VAR)
-                    .values());
+            assertEquals(UtilMethods.isSet(preExecuteCode) ? preExecuteCode : "",
+                    Objects.toString(APILocator.getContentTypeFieldAPI()
+                            .byContentTypeIdAndVar(contentType.id(),
+                                    WidgetContentType.WIDGET_PRE_EXECUTE_FIELD_VAR)
+                            .values(), ""));
 
             //Create Contentlet — must be published so it is visible in LIVE mode
             final Contentlet widgetContentlet = TestDataUtils.getWidgetContent(true, 1,
@@ -1889,26 +1945,203 @@ public class HTMLPageAssetRenderedTest {
                     widgetContentlet.getIdentifier(), UUID, 0);
             APILocator.getMultiTreeAPI().saveMultiTree(multiTree);
 
-            //Request page
-            final HttpServletRequest mockRequest = createHttpServletRequest(page);
-            final HttpServletResponse mockResponse = mock(HttpServletResponse.class);
-            final HttpSession session = createHttpSession(mockRequest);
-            when(session.getAttribute(WebKeys.VISITOR)).thenReturn(null);
-            when(session.getAttribute(WebKeys.CMS_USER)).thenReturn(systemUser);
-            final String html = APILocator.getHTMLPageAssetRenderedAPI().getPageHtml(
-                    PageContextBuilder.builder()
-                            .setUser(systemUser)
-                            .setPageUri(page.getURI())
-                            .setPageMode(testCase.pageMode)
-                            .build(),
-                    mockRequest, mockResponse);
-
-            //Page HTML must contain the pre-execute code
-            assertTrue("Page Mode: " + testCase.pageMode + " html: " + html,
-                    html.contains(preExecuteCode));
+            if (null != editAfterFirst) {
+                renderPage(page, pageMode, requestUser);
+                editAfterFirst.accept(contentType);
+            }
+            return renderPage(page, pageMode, requestUser);
         } finally {
             Config.setProperty("DEFAULT_CONTENT_TO_DEFAULT_LANGUAGE",
                     defaultContentToDefaultLangOriginalValue);
+        }
+    }
+
+    /**
+     * Saves new pre-execute code on a widget content type, as a type editor does.
+     *
+     * @param contentType the widget content type
+     * @param code        the new value of its pre-execute field
+     */
+    private void savePreExecute(final ContentType contentType, final String code) {
+        try {
+            final Field preExecuteField = APILocator.getContentTypeFieldAPI()
+                    .byContentTypeIdAndVar(contentType.id(), WidgetContentType.WIDGET_PRE_EXECUTE_FIELD_VAR);
+            APILocator.getContentTypeFieldAPI()
+                    .save(FieldBuilder.builder(preExecuteField).values(code).build(), systemUser);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Method to test: {@link HTMLPageAssetRenderedAPI#getPageHtml(PageContext, HttpServletRequest,
+     * HttpServletResponse)}
+     * When: a type editor fills in an empty pre-execute field of a widget content type after a page holding a widget
+     * of that type was rendered (and so cached)
+     * Should: show the new code the next time the page renders
+     */
+    @Test
+    public void test_WidgetPreExecuteFilledInAfterThePageWasCached() throws Exception {
+
+        final String html = renderPageWithWidgetPreExecute(PageMode.LIVE, null, null,
+                com.dotcms.datagen.TestUserUtils.getAdminUser(), type -> savePreExecute(type, "FilledInLater"));
+
+        assertTrue("html: " + html, html.contains("FilledInLater"));
+    }
+
+    /**
+     * Method to test: {@link HTMLPageAssetRenderedAPI#getPageHtml(PageContext, HttpServletRequest,
+     * HttpServletResponse)}
+     * When: a type editor changes the pre-execute code of a widget content type after a page holding a widget of that
+     * type was rendered (and so cached)
+     * Should: show the changed code, and not the old one, the next time the page renders
+     */
+    @Test
+    public void test_WidgetPreExecuteChangedAfterThePageWasCached() throws Exception {
+
+        final String html = renderPageWithWidgetPreExecute(PageMode.LIVE, "FirstCode", null,
+                com.dotcms.datagen.TestUserUtils.getAdminUser(), type -> savePreExecute(type, "SecondCode"));
+
+        assertTrue("html: " + html, html.contains("SecondCode") && !html.contains("FirstCode"));
+    }
+
+    /**
+     * Deletes the pre-execute field of a widget content type, as a type editor can.
+     *
+     * @param contentType the widget content type
+     */
+    private void deletePreExecute(final ContentType contentType) {
+        try {
+            final Field preExecuteField = APILocator.getContentTypeFieldAPI()
+                    .byContentTypeIdAndVar(contentType.id(), WidgetContentType.WIDGET_PRE_EXECUTE_FIELD_VAR);
+            APILocator.getContentTypeFieldAPI().delete(preExecuteField);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Method to test: {@link HTMLPageAssetRenderedAPI#getPageHtml(PageContext, HttpServletRequest,
+     * HttpServletResponse)}
+     * When: a type editor deletes the pre-execute field of a widget content type after a page holding a widget of that
+     * type was rendered (so the cached page still parses that field's resource)
+     * Should: render the page, with nothing from the deleted pre-execute code, and not fail on the missing field
+     */
+    @Test
+    public void test_WidgetPreExecuteFieldDeletedAfterThePageWasCached() throws Exception {
+
+        final String html = renderPageWithWidgetPreExecute(PageMode.LIVE, "FirstCode", null,
+                com.dotcms.datagen.TestUserUtils.getAdminUser(), this::deletePreExecute);
+
+        assertTrue("the page renders, html: " + html, html.contains("data-dot-object=\"container\""));
+        assertFalse("the deleted code does not run, html: " + html, html.contains("FirstCode"));
+    }
+
+    /**
+     * Method to test: {@link HTMLPageAssetRenderedAPI#getPageHtml(PageContext, HttpServletRequest,
+     * HttpServletResponse)}
+     * When: a widget's pre-execute code uses a view tool that only code written by a Scripting Developer may use
+     * ({@code $crypt.decrypt}), next to one every template may use ({@code $crypt.crypt})
+     * Should: render nothing for the restricted call, as the page's own code has always done: the pre-execute code is
+     * stored on the content type, which records no author, so no author is announced for it
+     */
+    @Test
+    public void test_WidgetPreExecuteCodeIsRefusedRestrictedViewTools() throws Exception {
+
+        final String html = renderPageWithWidgetPreExecute(PageMode.LIVE,
+                "ENC[$!crypt.crypt(\"x\")]DEC[$!crypt.decrypt($crypt.crypt(\"x\"))]", null,
+                com.dotcms.datagen.TestUserUtils.getAdminUser(), null);
+
+        assertTrue("the tool is available, html: " + html, html.contains("ENC[") && !html.contains("ENC[]"));
+        assertTrue("the restricted call renders nothing, html: " + html, html.contains("DEC[]"));
+    }
+
+    /**
+     * Renders a page in a mode, requested by a user, whom Velocity sees as {@code $user}.
+     *
+     * @param page        the page to render
+     * @param pageMode    the mode to render it in
+     * @param requestUser the user the page is requested by
+     * @return the rendered page
+     */
+    private String renderPage(final HTMLPageAsset page, final PageMode pageMode, final User requestUser)
+            throws Exception {
+
+        final HttpServletRequest mockRequest = createHttpServletRequest(page);
+        when(mockRequest.getAttribute(com.liferay.portal.util.WebKeys.USER)).thenReturn(requestUser);
+        final HttpServletResponse mockResponse = mock(HttpServletResponse.class);
+        final HttpSession session = createHttpSession(mockRequest);
+        when(session.getAttribute(WebKeys.VISITOR)).thenReturn(null);
+        when(session.getAttribute(WebKeys.CMS_USER)).thenReturn(systemUser);
+        return APILocator.getHTMLPageAssetRenderedAPI().getPageHtml(
+                PageContextBuilder.builder()
+                        .setUser(systemUser)
+                        .setPageUri(page.getURI())
+                        .setPageMode(pageMode)
+                        .build(),
+                mockRequest, mockResponse);
+    }
+
+    /**
+     * Method to test: {@link HTMLPageAssetRenderedAPI#getPageHtml(PageContext, HttpServletRequest,
+     * HttpServletResponse)}
+     * When: the pre-execute code of a widget defines a variable, a macro and a string with quotes, a backslash, and
+     * text that looks like a reference and a directive, and the widget's code uses them
+     * Should: show them as written, as the page's own code would have seen them. This runs in edit and preview mode,
+     * the two modes in which this fixture's widget renders (in live mode the container comes out empty, on the
+     * unchanged product too)
+     */
+    @Test
+    public void test_WidgetPreExecuteDefinitionsAreVisibleToThePage() throws Exception {
+
+        final String preExecuteCode = "#set($preVar = 'visibleVar')\n"
+                + "#set($awkward = 'it is \"fine\" \\ $notARef #notADirective')\n"
+                + "#macro(preMacro)macroOut#end";
+        for (final PageMode pageMode : List.of(PageMode.EDIT_MODE, PageMode.PREVIEW_MODE)) {
+            final String html = renderPageWithWidgetPreExecute(pageMode, preExecuteCode,
+                    () -> "[$preVar][#preMacro()][$awkward]", com.dotcms.datagen.TestUserUtils.getAdminUser(), null);
+
+            assertTrue("Page Mode: " + pageMode + " html: " + html,
+                    html.contains("[visibleVar][macroOut][it is \"fine\" \\ $notARef #notADirective]"));
+        }
+    }
+
+    /**
+     * Method to test: {@link HTMLPageAssetRenderedAPI#getPageHtml(PageContext, HttpServletRequest,
+     * HttpServletResponse)}
+     * When: a theme's {@code template.vtl}, which is a file the page's own code includes, changes the user the page is
+     * rendered for
+     * Should: still do so, as before; only the pre-execute code stored on widget content types runs read-only
+     */
+    @Test
+    @UseDataProvider("dataProviderWidgetPreExecuteCode")
+    public void test_PageLevelThemeFileKeepsItsScope(final WidgetPreExecuteCodeTestCase testCase)
+            throws Exception {
+
+        final User requestUser = com.dotcms.datagen.TestUserUtils.getAdminUser();
+        final String original = requestUser.getFirstName();
+        try {
+            final File themeFile = File.createTempFile("pageLevelTheme", ".vtl");
+            Files.writeString(themeFile.toPath(), "#set($ignored = $user.setFirstName('changedByTheme'))ThemeRan");
+            final Container container = createContainer();
+            final TemplateLayout templateLayout = new TemplateLayoutDataGen().withContainer(container, UUID).next();
+            final Template template = new TemplateDataGen()
+                    .title("PageLevelThemeTemplate" + System.currentTimeMillis())
+                    .host(site)
+                    .theme(new ThemeDataGen().site(site).templateFile(themeFile).nextPersisted())
+                    .drawedBody(templateLayout)
+                    .nextPersisted();
+            PublishFactory.publishAsset(template, systemUser, false, false);
+            final HTMLPageAsset page = createHtmlPageAsset(template, "pageLevelTheme-" + System.currentTimeMillis(), 1);
+
+            final String html = renderPage(page, testCase.pageMode, requestUser);
+
+            assertTrue("the theme still runs, Page Mode: " + testCase.pageMode + " html: " + html,
+                    html.contains("ThemeRan"));
+            assertEquals("the theme still changes the user, Page Mode: " + testCase.pageMode, "changedByTheme",
+                    requestUser.getFirstName());
+        } finally {
+            requestUser.setFirstName(original);
         }
     }
 

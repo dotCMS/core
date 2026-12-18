@@ -18,7 +18,11 @@
         [attr.data-testid]="'field-filter-chip-' + $field().variable" />
 </span>
 
-<p-popover #popover (onShow)="$popoverOpen.set(true)" (onHide)="$popoverOpen.set(false)">
+<p-popover
+    dotCloseOnFilterRequest
+    #popover
+    (onShow)="$popoverOpen.set(true)"
+    (onHide)="$popoverOpen.set(false)">
     @if ($popoverOpen()) {
         @switch ($control()) {
             @case ('text') {

@@ -3,6 +3,8 @@ import { vi } from 'vitest';
 
 import { signal } from '@angular/core';
 
+import { Popover } from 'primeng/popover';
+
 import { DotMessageService } from '@dotcms/data-access';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
@@ -20,12 +22,15 @@ describe('DotStatusFilterComponent', () => {
     const patchFilters = vi.fn();
     const removeFilter = vi.fn();
 
+    const closeOverlays = signal(0);
+
     const facade: DotFilterFacade = {
         getFilterValue: vi.fn(() => storedValue()),
         patchFilters,
         removeFilter,
         clearFilters: vi.fn(),
-        $hasNonDefaultFilters: signal(false)
+        $hasNonDefaultFilters: signal(false),
+        $closeOverlays: closeOverlays
     };
 
     const createComponent = createComponentFactory({
@@ -340,5 +345,18 @@ describe('DotStatusFilterComponent', () => {
             // A second write here would reset the surface's paging for nothing.
             expect(writes).toBe(afterSelection);
         });
+    });
+
+    // A Content Drive site switch asks for this: the panel was opened for the old site (#38089, FR-007).
+    it('closes its panel when the surface asks every filter overlay to close', () => {
+        spectator = createComponent();
+        spectator.detectChanges();
+        openPanel();
+        expect(spectator.query(Popover)?.overlayVisible).toBe(true);
+
+        closeOverlays.update((count) => count + 1);
+        spectator.detectChanges();
+
+        expect(spectator.query(Popover)?.overlayVisible).toBe(false);
     });
 });

@@ -116,19 +116,96 @@ describe('dot-configuration mappers', () => {
             }
         );
 
-        it.each(['', 'website', 'Name <website>', '<a@b> trailing'])(
-            'rejects the sender "%s"',
-            (emailAddress) => {
-                const draft = { ...valid, branding: { ...valid.branding, emailAddress } };
+        it.each([
+            '',
+            'website',
+            'Name <website>',
+            '<a@b> trailing',
+            'a@b',
+            'Name <a@b>',
+            'a@b.',
+            'a@.com'
+        ])('rejects the sender "%s"', (emailAddress) => {
+            const draft = { ...valid, branding: { ...valid.branding, emailAddress } };
 
-                expect(validate(draft).emailAddress).toBe('configuration.validation.email');
-            }
-        );
+            expect(validate(draft).emailAddress).toBe('configuration.validation.email');
+        });
+
+        it('rejects a sender longer than the server stores', () => {
+            const emailAddress = `${'a'.repeat(90)}@example.com`;
+            const draft = { ...valid, branding: { ...valid.branding, emailAddress } };
+
+            expect(validate(draft).emailAddress).toBe('configuration.validation.max-length');
+        });
+
+        it('accepts a sender of exactly the length the server stores', () => {
+            const emailAddress = `${'a'.repeat(88)}@example.com`;
+            const draft = { ...valid, branding: { ...valid.branding, emailAddress } };
+
+            expect(emailAddress).toHaveLength(100);
+            expect(validate(draft).emailAddress).toBeUndefined();
+        });
+
+        it('rejects a sender one character longer than the server stores', () => {
+            const emailAddress = `${'a'.repeat(89)}@example.com`;
+            const draft = { ...valid, branding: { ...valid.branding, emailAddress } };
+
+            expect(validate(draft).emailAddress).toBe('configuration.validation.max-length');
+        });
 
         it('requires a portal URL', () => {
             const draft = { ...valid, branding: { ...valid.branding, portalURL: '  ' } };
 
             expect(validate(draft).portalURL).toBe('configuration.validation.required');
+        });
+
+        // The server adds https:// to a portal URL with no scheme, so a bare host is valid.
+        it.each([
+            'localhost',
+            'localhost:8080',
+            'demo.dotcms.com',
+            'https://demo.dotcms.com',
+            'http://127.0.0.1:8080',
+            'https://www.example.com/dotcms',
+            'localhost:1',
+            'localhost:65535'
+        ])('accepts the portal URL %s', (portalURL) => {
+            const draft = { ...valid, branding: { ...valid.branding, portalURL } };
+
+            expect(validate(draft).portalURL).toBeUndefined();
+        });
+
+        it.each([
+            'not a url',
+            'ftp://x',
+            'https://',
+            'demo.dotcms.com:port',
+            'http:/demo',
+            'localhost:0',
+            'localhost:65536',
+            'localhost:99999'
+        ])('rejects the portal URL "%s"', (portalURL) => {
+            const draft = { ...valid, branding: { ...valid.branding, portalURL } };
+
+            expect(validate(draft).portalURL).toBe('configuration.validation.portal-url-format');
+        });
+
+        it('accepts a portal URL of exactly the length the server stores', () => {
+            const draft = {
+                ...valid,
+                branding: { ...valid.branding, portalURL: 'a'.repeat(100) }
+            };
+
+            expect(validate(draft).portalURL).toBeUndefined();
+        });
+
+        it('rejects a portal URL longer than the server stores', () => {
+            const draft = {
+                ...valid,
+                branding: { ...valid.branding, portalURL: 'a'.repeat(101) }
+            };
+
+            expect(validate(draft).portalURL).toBe('configuration.validation.max-length');
         });
 
         it('rejects markup in the portal URL', () => {

@@ -1436,6 +1436,287 @@
 			"response": []
 		},
 		{
+			"name": "Create Persona Tag in System Host",
+			"event": [
+				{
+					"listen": "prerequest",
+					"script": {
+						"exec": [
+							"pm.collectionVariables.set(\"personaTagName\", \"personatagv2\" + _.random(100000, 999999));"
+						],
+						"type": "text/javascript"
+					}
+				},
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"HTTP Status code must be 201\", function () {",
+							"    pm.response.to.have.status(201);",
+							"});",
+							"",
+							"pm.test(\"Tag is created as a persona tag\", function () {",
+							"    const tag = pm.response.json().entity.created[0];",
+							"    pm.expect(tag.persona).to.equal(true);",
+							"    pm.collectionVariables.set(\"personaTagId\", tag.id);",
+							"});",
+							""
+						],
+						"type": "text/javascript"
+					}
+				}
+			],
+			"request": {
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jwt}}",
+							"type": "string"
+						}
+					]
+				},
+				"method": "POST",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"body": {
+					"mode": "raw",
+					"raw": "[\n  {\n    \"name\": \"{{personaTagName}}\",\n    \"siteId\": \"SYSTEM_HOST\",\n    \"persona\": true\n  }\n]",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{serverURL}}/api/v2/tags",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v2",
+						"tags"
+					]
+				},
+				"description": "Creates a persona tag on the System Host for the includePersonas tests."
+			},
+			"response": []
+		},
+		{
+			"name": "List Tags Leaves Out Persona Tags by Default",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"HTTP Status code must be 200\", function () {",
+							"    pm.response.to.have.status(200);",
+							"});",
+							"",
+							"pm.test(\"Persona tag is not listed without includePersonas\", function () {",
+							"    const name = pm.collectionVariables.get('personaTagName');",
+							"    const tags = pm.response.json().entity;",
+							"    pm.expect(tags.filter(tag => tag.label === name)).to.be.empty;",
+							"    pm.expect(pm.response.json().pagination.totalEntries).to.equal(0);",
+							"});",
+							""
+						],
+						"type": "text/javascript"
+					}
+				}
+			],
+			"request": {
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jwt}}",
+							"type": "string"
+						}
+					]
+				},
+				"method": "GET",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v2/tags?filter={{personaTagName}}&global=true&per_page=50",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v2",
+						"tags"
+					],
+					"query": [
+						{
+							"key": "filter",
+							"value": "{{personaTagName}}"
+						},
+						{
+							"key": "global",
+							"value": "true"
+						},
+						{
+							"key": "per_page",
+							"value": "50"
+						}
+					]
+				},
+				"description": "Without includePersonas the list keeps its existing behaviour and leaves persona tags out."
+			},
+			"response": []
+		},
+		{
+			"name": "List Tags with includePersonas Includes Persona Tags",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"HTTP Status code must be 200\", function () {",
+							"    pm.response.to.have.status(200);",
+							"});",
+							"",
+							"pm.test(\"Persona tag is listed with includePersonas=true\", function () {",
+							"    const name = pm.collectionVariables.get('personaTagName');",
+							"    const matches = pm.response.json().entity.filter(tag => tag.label === name);",
+							"    pm.expect(matches).to.have.lengthOf(1);",
+							"    pm.expect(matches[0].persona).to.equal(true);",
+							"    pm.expect(matches[0].siteId).to.equal('SYSTEM_HOST');",
+							"    pm.expect(pm.response.json().pagination.totalEntries).to.equal(1);",
+							"});",
+							""
+						],
+						"type": "text/javascript"
+					}
+				}
+			],
+			"request": {
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jwt}}",
+							"type": "string"
+						}
+					]
+				},
+				"method": "GET",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "{{serverURL}}/api/v2/tags?filter={{personaTagName}}&global=true&per_page=50&includePersonas=true",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v2",
+						"tags"
+					],
+					"query": [
+						{
+							"key": "filter",
+							"value": "{{personaTagName}}"
+						},
+						{
+							"key": "global",
+							"value": "true"
+						},
+						{
+							"key": "per_page",
+							"value": "50"
+						},
+						{
+							"key": "includePersonas",
+							"value": "true"
+						}
+					]
+				},
+				"description": "With includePersonas=true the list also returns the tags that belong to a Persona."
+			},
+			"response": []
+		},
+		{
+			"name": "Delete the Persona Tag",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"HTTP Status code must be 200 OK\", function () {",
+							"    pm.response.to.have.status(200);",
+							"});",
+							"",
+							"pm.test(\"Persona tag is deleted\", function () {",
+							"    pm.expect(pm.response.json().entity.successCount).to.equal(1);",
+							"});",
+							""
+						],
+						"type": "text/javascript"
+					}
+				}
+			],
+			"request": {
+				"auth": {
+					"type": "bearer",
+					"bearer": [
+						{
+							"key": "token",
+							"value": "{{jwt}}",
+							"type": "string"
+						}
+					]
+				},
+				"method": "DELETE",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"body": {
+					"mode": "raw",
+					"raw": "[\n  \"{{personaTagId}}\"\n]",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{serverURL}}/api/v2/tags",
+					"host": [
+						"{{serverURL}}"
+					],
+					"path": [
+						"api",
+						"v2",
+						"tags"
+					]
+				},
+				"description": "Removes the persona tag created for the includePersonas tests."
+			},
+			"response": []
+		},
+		{
 			"name": "Get Tags owned by a User ID",
 			"event": [
 				{

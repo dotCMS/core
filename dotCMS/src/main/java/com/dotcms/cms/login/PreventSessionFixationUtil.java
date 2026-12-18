@@ -44,7 +44,9 @@ public class PreventSessionFixationUtil {
 
     /**
      * Takes the current {@link HttpSession} from the HTTP Request (if it exists), invalidates it, and then returns a
-     * new session containing all the attributes from the original one.
+     * new session containing all the attributes from the original one. An attribute whose value reads back as
+     * {@code null} (another request removed it after its name was listed) is not copied, since a session holds no
+     * {@code null} values.
      *
      * @param request                      The current {@link HttpServletRequest} instance.
      * @param createSessionIfDoesNotExists If set to {@code true} and the current session is {@code null}, forces the
@@ -73,7 +75,11 @@ public class PreventSessionFixationUtil {
 
                     final String key = keys.nextElement();
                     final Object value = oldSession.getAttribute(key);
-                    oldSessionMap.put(new String(key.toCharArray()), value);
+                    // the attribute can be removed between listing its name and reading it; a
+                    // missing attribute has nothing to carry over
+                    if (null != value) {
+                        oldSessionMap.put(new String(key.toCharArray()), value);
+                    }
                 }
                 final Map<String, Object> newSessionMap = Map.copyOf(oldSessionMap);
                 oldSession.invalidate();

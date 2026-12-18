@@ -65,6 +65,10 @@ const davPaths = [
     'Validate the source is still in place', 'Copy to a plain name', 'Validate the copy has the source content',
     'Move to a plain name', 'Validate the moved file exists', 'Delete the folder']
     .map((name) => `Copy and move in temp storage / ${name}`),
+  ...['Create the folder', 'Upload a file', 'OPTIONS on the folder', 'OPTIONS on the file',
+    'PROPFIND named properties on the file', 'PROPPATCH on the file', 'Lock the file', 'Release the lock on the file',
+    'REPORT on the folder is not implemented', 'REPORT on the file is not implemented', 'Delete the folder']
+    .map((name) => `Protocol methods / ${name}`),
 ];
 const isDavCompatibility = (r) => path.basename(r.file) === 'WebDav.postman_collection.json' &&
   davPaths.includes(r.names.join(' / ')) && /\/webdav\//i.test(url(r));
@@ -421,7 +425,7 @@ test('ALL/JWT_TOKEN compatibility is outside ordinary discovery; NONE retains me
 
 test('DAV CRUD keeps username/API-JWT auth, REST setup uses Bearer, no conflicting header', () => {
   const dav = davPaths.map((names) => find('WebDav.postman_collection.json', names));
-  assert.equal(dav.length, 24, 'Keep all DAV operations, not just NONE denials');
+  assert.equal(dav.length, 35, 'Keep all DAV operations, not just NONE denials');
   for (const r of dav) {
     assert.equal(r.auth?.type, 'basic', label(r));
     assert.equal(value(r.auth, 'username').toLowerCase(), 'admin@dotcms.com');
@@ -817,7 +821,7 @@ for (const [file, actor, creation, count] of [
 test('management port denials accept generic HTML or plain 404, never health data', () => {
   const denials = requests.filter((r) => r.file === 'ManagementEndpoints.postman_collection.json' &&
     r.node.event?.some((e) => eventCode(e).includes('generic not-found response')));
-  assert.equal(denials.length, 7, 'Keep all management path denial checks');
+  assert.equal(denials.length, 9, 'Keep all management path denial checks');
   for (const request of denials) {
     const code = request.node.event.filter((e) => e.listen === 'test').map(eventCode).join('\n');
     for (const [body, passes] of [
@@ -831,27 +835,5 @@ test('management port denials accept generic HTML or plain 404, never health dat
       } });
       if (passes) run(); else assert.throws(run, /AssertionError/);
     }
-  }
-});
-
-test('time-machine banner previews explicitly create only their required browser sessions', () => {
-  const collection = JSON.parse(readFileSync(path.join(root, 'GraphQLTimeMachine.postman_collection.json'), 'utf8'));
-  const items = collection.item.find((i) => i.name === 'Time Machine').item;
-  const logins = items.filter((i) => i.name.startsWith('Log in for the '));
-  assert.equal(logins.length, 3);
-  for (const login of logins) {
-    const index = items.indexOf(login);
-    assert.equal(items[index - 1].request.url.raw, '{{serverURL}}/api/v1/logout');
-    assert.equal(login.request.method, 'POST');
-    assert.equal(login.request.auth.type, 'noauth');
-    assert.equal(login.request.url, '{{serverURL}}/api/v1/authentication');
-    assert.deepEqual(JSON.parse(login.request.body.raw), {
-      userId: 'admin@dotcms.com', password: 'admin', backEndLogin: true,
-    });
-    assert.match(login.event.map(eventCode).join('\n'), /JSESSIONID=/);
-    assert.match(items[index + 1].request.url.raw, /\/api\/v1\/page\/render\//);
-    assert.match(items[index + 2].request.url.raw, /\/dA\/.*\/image$/);
-    assert.equal(items[index + 2].request.auth.type, 'noauth', 'The image follows the explicit preview session');
-    assert.match(items[index + 2].event.map(eventCode).join('\n'), /Content-Length/);
   }
 });

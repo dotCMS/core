@@ -115,31 +115,29 @@ public class LegacyLangVarMigrationHelper {
         final Map<Language,List<String>> successSummary = new HashMap<>();
         final Map<Language,List<String>> failsSummary = new HashMap<>();
         final Map<String, List<Language>> languagesByLocale = this.mapLanguageVariants();
-        Logger.info(this,"===================================================");
         Logger.info(this,"    Legacy Language Variable Migration Process");
-        Logger.info(this,"===================================================");
         // Process files in reverse alphabetical order so locale-specific files (e.g., en_US)
         // take priority over language-only files (e.g., en)
         try (final Stream<Path> files = Files.list(messagesDir).filter(path -> path.toString().endsWith(".properties")).sorted(
                 Comparator.comparing((Path o) -> o.getFileName().toString()).reversed())) {
             files.forEach(path -> {
                 final String fileName = path.getFileName().toString();
-                Logger.info(this,String.format("Processing file: %s", fileName));
+                Logger.debug(this,() -> String.format("Processing file: %s", fileName));
                 final String cmsLanguage = fileName.replace("cms_language_", BLANK).replace(".properties", BLANK).replace(UNDERLINE, DASH);
-                Logger.info(this,String.format("Extracted language code: %s", cmsLanguage));
+                Logger.debug(this,() -> String.format("Extracted language code: %s", cmsLanguage));
                 final Optional<Locale> locale = this.localeFromTag(cmsLanguage);
                 if (locale.isEmpty()) {
                     Logger.error(this,String.format("Locale for '%s' was not found. Skipping file: %s", cmsLanguage, path));
                     summary.addInvalidFiles(path);
                     return;
                 }
-                Logger.debug(this,String.format("Locale: %s", locale));
+                Logger.debug(this,() -> String.format("Locale: %s", locale));
 
                 final List<Language> matchingLanguage = this.matchWithExistingLanguage(locale.get(), languagesByLocale);
                 if (UtilMethods.isSet(matchingLanguage)) {
                     matchingLanguage.forEach(language -> {
                         try {
-                            Logger.info(this, String.format("-> Matching language '%s' found for locale '%s'", language, locale.get()));
+                            Logger.debug(this, () -> String.format("-> Matching language '%s' found for locale '%s'", language, locale.get()));
                             final List<String> success = new ArrayList<>();
                             final List<String> fails = new ArrayList<>();
                             this.migrateFileContents(path, language, success, fails);
@@ -207,7 +205,7 @@ public class LegacyLangVarMigrationHelper {
                         final Contentlet langVarAsContent = this.createLanguageVariableAsContent(key, value, language.getId());
                         try {
                             final Contentlet checkedInContent = this.publishWithSavepoint(langVarAsContent);
-                            Logger.debug(this, String.format("Saved Language Variable with Inode '%s' for language " +
+                            Logger.debug(this, () -> String.format("Saved Language Variable with Inode '%s' for language " +
                                     "'%s_%s'", checkedInContent.getInode(), language.getLanguageCode(), language.getCountryCode()));
                             success.add(checkedInContent.getInode());
                         } catch (final Exception e) {

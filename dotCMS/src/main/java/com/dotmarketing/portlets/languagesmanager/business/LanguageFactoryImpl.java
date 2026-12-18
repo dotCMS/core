@@ -140,7 +140,7 @@ public class LanguageFactoryImpl extends LanguageFactory {
 				final long parsedLangId = Long.parseLong(languageId);
 				return getLanguage(parsedLangId);
 			} catch (NumberFormatException e) {
-				Logger.debug(LanguageFactoryImpl.class, "getLanguage failed passed id is not numeric. Value from parameter: " + languageId, e);
+				Logger.debug(LanguageFactoryImpl.class, e, () -> "getLanguage failed passed id is not numeric. Value from parameter: " + languageId);
 				return null;
 			}
 		}

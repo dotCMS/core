@@ -107,7 +107,8 @@ public class RoleView {
 
     @Schema(description = "Number of users directly granted this role, matching the totals of "
             + "the role users listing: inherited grants and hidden users (system, anonymous, "
-            + "default, flagged for deletion) are not included",
+            + "default, flagged for deletion) are not included. 0 when the caller reads roles "
+            + "only through an asset's permissions (the permissionable parameter)",
             example = "12", requiredMode = Schema.RequiredMode.REQUIRED, minimum = "0")
     public int getUserCount() {
         return userCount;

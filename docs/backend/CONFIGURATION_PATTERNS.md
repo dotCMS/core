@@ -108,7 +108,8 @@ resolver, the request/session wrapper, `WebResource.authenticate` and the creden
 **Provisioning keys skip the System table.** The keys in `SystemTableConfigSource.PROVISIONING_KEYS`
 (the remote-call address policy: `REMOTE_CALL_SUBNET_BLACKLIST`, `REMOTE_CALL_SUBNET_ALLOWLIST`,
 `REMOTE_CALL_ALLOW_IPV6`, `REMOTE_CALL_ALLOW_REDIRECTS`, `ALLOW_ACCESS_TO_PRIVATE_SUBNETS`, and the
-download-by-URL settings `TEMP_RESOURCE_BY_URL_ADMIN_ONLY` and `TEMP_RESOURCE_BY_URL_ALLOWED_EXTENSIONS`)
+download-by-URL settings `TEMP_RESOURCE_BY_URL_ADMIN_ONLY` and `TEMP_RESOURCE_BY_URL_ALLOWED_EXTENSIONS`, and the
+Content Analytics Read Token settings `ANALYTICS_TOKEN_REQUEST_KEY` and `ANALYTICS_TOKEN_REQUEST_ALLOW_HTTP`)
 are read from the environment and the properties files only. A System table row for one of them has
 no effect, `/api/v1/system-table` refuses to store the key (it can still be read and deleted, so a
 stale row can be cleaned up), and `PUT /api/v1/configuration` refuses to set it at runtime. Add a key

@@ -15,8 +15,8 @@ All code examples in this document follow [ANGULAR_STANDARDS.md](./ANGULAR_STAND
   styleUrls: ['./dot-my-feature.component.scss']
 })
 export class DotMyFeatureComponent {
-  private readonly myService = inject(MyService);
-  private readonly destroyRef = inject(DestroyRef);
+  readonly #myService = inject(MyService);
+  readonly #destroyRef = inject(DestroyRef);
 
   // Input signals ($ prefix per ANGULAR_STANDARDS)
   readonly $config = input<MyFeatureConfig>();
@@ -59,8 +59,8 @@ export class DotMyFeatureComponent {
     this.$loading.set(true);
     this.$error.set(null);
 
-    this.myService.getItems(this.$config()!)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+    this.#myService.getItems(this.$config()!)
+      .pipe(takeUntilDestroyed(this.#destroyRef))
       .subscribe({
         next: (items) => {
           this.$items.set(items);
@@ -111,22 +111,37 @@ Template (`dot-my-feature.component.html`) — use `$` prefix when reading signa
 ```
 
 ### Component Interface Definition
+
+The feature's types live in its `models.ts`, and the runtime value sets they use live in its
+`constants.ts` (see [TYPESCRIPT_STANDARDS → Where Types Live](./TYPESCRIPT_STANDARDS.md#where-types-live)).
+
 ```typescript
-// my-feature-config.interface.ts
+// constants.ts
+export const SortBy = { NAME: 'name', DATE: 'date' } as const;
+export type SortBy = (typeof SortBy)[keyof typeof SortBy];
+
+export const SortDirection = { ASC: 'asc', DESC: 'desc' } as const;
+export type SortDirection = (typeof SortDirection)[keyof typeof SortDirection];
+
+export const ALL_ITEMS = 'all';
+
+export const ItemStatus = { ACTIVE: 'active', INACTIVE: 'inactive', PENDING: 'pending' } as const;
+export type ItemStatus = (typeof ItemStatus)[keyof typeof ItemStatus];
+
+// models.ts
 export interface MyFeatureConfig {
     readonly apiEndpoint: string;
     readonly pageSize: number;
     readonly enableSelection: boolean;
-    readonly sortBy: 'name' | 'date' | 'priority';
+    readonly sortBy: SortBy;
 }
 
-// my-item.interface.ts
 export interface MyItem {
     readonly id: string;
     readonly name: string;
     readonly description: string;
     readonly createdDate: Date;
-    readonly status: 'active' | 'inactive' | 'pending';
+    readonly status: ItemStatus;
 }
 ```
 
@@ -140,16 +155,16 @@ export interface MyItem {
   templateUrl: './dot-form-component.component.html'
 })
 export class DotFormComponent {
-  private readonly fb = inject(FormBuilder);
-  private readonly myService = inject(MyService);
-  private readonly destroyRef = inject(DestroyRef);
+  readonly #fb = inject(FormBuilder);
+  readonly #myService = inject(MyService);
+  readonly #destroyRef = inject(DestroyRef);
 
   readonly $data = input<MyItem | null>(null);
   readonly $saved = output<MyItem>();
   readonly $cancelled = output<void>();
 
   // Form state
-  readonly formGroup = this.fb.group({
+  readonly formGroup = this.#fb.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
     description: ['', [Validators.maxLength(1000)]]
   });
@@ -198,11 +213,11 @@ export class DotFormComponent {
         name: formValue.name!,
         description: formValue.description || '',
         createdDate: new Date(),
-        status: 'active'
+        status: ItemStatus.ACTIVE
       };
 
-      this.myService.saveItem(item)
-        .pipe(takeUntilDestroyed(this.destroyRef))
+      this.#myService.saveItem(item)
+        .pipe(takeUntilDestroyed(this.#destroyRef))
         .subscribe({
           next: (savedItem) => {
             this.$saving.set(false);
@@ -262,7 +277,7 @@ Template (`dot-form-component.component.html`):
   providedIn: 'root'
 })
 export class MyService {
-  private readonly http = inject(HttpClient);
+  readonly #http = inject(HttpClient);
 
   // State signals ($ prefix per ANGULAR_STANDARDS)
   readonly $items = signal<MyItem[]>([]);
@@ -274,7 +289,7 @@ export class MyService {
   readonly $hasItems = computed(() => this.$items().length > 0);
 
   getItems(config: MyFeatureConfig): Observable<MyItem[]> {
-    return this.http.get<MyItem[]>(`${config.apiEndpoint}/items`).pipe(
+    return this.#http.get<MyItem[]>(`${config.apiEndpoint}/items`).pipe(
       tap(items => this.$items.set(items)),
       catchError(() => {
         this.$error.set('Failed to load items');
@@ -285,8 +300,8 @@ export class MyService {
 
   saveItem(item: MyItem): Observable<MyItem> {
     const request = item.id
-      ? this.http.put<MyItem>(`/api/v1/items/${item.id}`, item)
-      : this.http.post<MyItem>('/api/v1/items', item);
+      ? this.#http.put<MyItem>(`/api/v1/items/${item.id}`, item)
+      : this.#http.post<MyItem>('/api/v1/items', item);
 
     return request.pipe(
       tap(savedItem => {
@@ -306,7 +321,7 @@ export class MyService {
   }
 
   deleteItem(id: string): Observable<void> {
-    return this.http.delete<void>(`/api/v1/items/${id}`).pipe(
+    return this.#http.delete<void>(`/api/v1/items/${id}`).pipe(
       tap(() => {
         this.$items.update(items => items.filter(i => i.id !== id));
       }),
@@ -330,7 +345,7 @@ export class MyService {
   templateUrl: './dot-feature-container.component.html'
 })
 export class DotFeatureContainerComponent {
-  private readonly featureService = inject(FeatureService);
+  readonly #featureService = inject(FeatureService);
 
   // State signals ($ prefix)
   readonly $items = signal<MyItem[]>([]);
@@ -338,7 +353,12 @@ export class DotFeatureContainerComponent {
   readonly $selectedId = signal<string | null>(null);
 
   // Computed signals ($ prefix)
-  readonly $title = computed(() => `My Feature (${this.$items().length})`);
+  readonly #dotMessageService = inject(DotMessageService);
+  readonly #httpErrorManager = inject(DotHttpErrorManagerService);
+
+  readonly $title = computed(() =>
+    this.#dotMessageService.get('my-feature.title', String(this.$items().length))
+  );
   readonly $showActions = computed(() => this.$items().length > 0);
   readonly $selectedItem = computed(() =>
     this.$items().find(item => item.id === this.$selectedId()) ?? null
@@ -350,26 +370,33 @@ export class DotFeatureContainerComponent {
   }
 
   onItemDeleted(id: string): void {
-    this.featureService.deleteItem(id).subscribe();
-    if (this.$selectedId() === id) {
-      this.$selectedId.set(null);
-    }
+    this.#featureService.deleteItem(id).subscribe({
+      next: () => {
+        if (this.$selectedId() === id) {
+          this.$selectedId.set(null);
+        }
+      },
+      error: (error: HttpErrorResponse) => this.#httpErrorManager.handle(error)
+    });
   }
 
   onItemUpdated(item: MyItem): void {
-    this.featureService.saveItem(item).subscribe();
+    this.#featureService.saveItem(item).subscribe({
+      error: (error: HttpErrorResponse) => this.#httpErrorManager.handle(error)
+    });
   }
 
   onDetailsClosed(): void {
     this.$selectedId.set(null);
   }
 
-  handleAction(action: string): void {
+  // FeatureAction = { REFRESH: 'refresh', ADD: 'add' } as const, in the feature's constants.ts
+  handleAction(action: FeatureAction): void {
     switch (action) {
-      case 'refresh':
+      case FeatureAction.REFRESH:
         this.loadItems();
         break;
-      case 'add':
+      case FeatureAction.ADD:
         this.addNewItem();
         break;
     }
@@ -414,16 +441,16 @@ Template — bind to signals with `$` prefix:
 export class DotInteractiveComponent {
   // Search state ($ prefix)
   readonly $searchTerm = signal('');
-  readonly $selectedFilter = signal<string>('all');
-  readonly $sortBy = signal<'name' | 'date'>('name');
-  readonly $sortDirection = signal<'asc' | 'desc'>('asc');
+  readonly $selectedFilter = signal<ItemStatus | typeof ALL_ITEMS>(ALL_ITEMS);
+  readonly $sortBy = signal<SortBy>(SortBy.NAME);
+  readonly $sortDirection = signal<SortDirection>(SortDirection.ASC);
 
   // Data ($ prefix)
   readonly $items = signal<MyItem[]>([]);
   readonly $filterOptions = signal<FilterOption[]>([
-    { value: 'all', label: 'All Items' },
-    { value: 'active', label: 'Active' },
-    { value: 'inactive', label: 'Inactive' }
+    { value: ALL_ITEMS, label: 'All Items' },
+    { value: ItemStatus.ACTIVE, label: 'Active' },
+    { value: ItemStatus.INACTIVE, label: 'Inactive' }
   ]);
 
   // Output ($ prefix)
@@ -442,7 +469,7 @@ export class DotInteractiveComponent {
     }
 
     const filter = this.$selectedFilter();
-    if (filter !== 'all') {
+    if (filter !== ALL_ITEMS) {
       filtered = filtered.filter(item => item.status === filter);
     }
 
@@ -451,12 +478,12 @@ export class DotInteractiveComponent {
 
     return filtered.sort((a, b) => {
       let comparison = 0;
-      if (sortBy === 'name') {
+      if (sortBy === SortBy.NAME) {
         comparison = a.name.localeCompare(b.name);
-      } else if (sortBy === 'date') {
+      } else if (sortBy === SortBy.DATE) {
         comparison = a.createdDate.getTime() - b.createdDate.getTime();
       }
-      return direction === 'asc' ? comparison : -comparison;
+      return direction === SortDirection.ASC ? comparison : -comparison;
     });
   });
 
@@ -464,11 +491,11 @@ export class DotInteractiveComponent {
     this.$searchTerm.set(term);
   }
 
-  onFilterChanged(filter: string): void {
+  onFilterChanged(filter: ItemStatus | typeof ALL_ITEMS): void {
     this.$selectedFilter.set(filter);
   }
 
-  onSortChanged(sort: { by: 'name' | 'date'; direction: 'asc' | 'desc' }): void {
+  onSortChanged(sort: { by: SortBy; direction: SortDirection }): void {
     this.$sortBy.set(sort.by);
     this.$sortDirection.set(sort.direction);
   }
@@ -513,6 +540,49 @@ Template — bind to signals with `$` prefix:
     (itemContextMenu)="onItemContextMenu($event)"
   />
 </div>
+```
+
+## Opening content in the side panel
+
+Every screen that edits or creates content outside the full-screen `#/content` route opens it in the side panel, through one opener in `@dotcms/edit-content` (#38303). A surface never opens an editor, a dialog or a tab for content on its own.
+
+- **Build one request.** A surface describes *what* to open as a [`DotEditContentRequest`](../../core-web/libs/edit-content/src/lib/models/dot-edit-content-request.model.ts): `mode: 'edit'` with an `inode`, or `mode: 'new'` with a `contentType`, plus the context it has (`languageId`, `folderPath`, `variantName`, `portletId`…). It never says *which* editor.
+- **Hand it to the opener.** Call [`DotEditContentOpenerService.open(request, { injector, ...handlers })`](../../core-web/libs/edit-content/src/lib/opener/dot-edit-content-opener.service.ts) for a one-off open, or bind a request signal with [`injectEditContentPanel($request, handlers)`](../../core-web/libs/edit-content/src/lib/opener/inject-edit-content-panel.ts) when the panel follows the surface's state: it opens when the signal is set and closes when it is cleared. The opener picks the new or the legacy editor from the content type.
+- **Handle the five events** ([`DotEditContentPanelEvents`](../../core-web/libs/edit-content/src/lib/models/dot-edit-content-panel-events.model.ts)): `saved` on every save, with the contentlet; `languageChanged`; `pageEditorRequested`; `deleted`, always followed by `closed`; and `closed`, exactly once. Refresh on `saved` **and** on `closed`, because some legacy-editor changes (a move, a translation) send no usable save.
+- **Fields never open overlays.** A field that needs other content opened (Relationship, the block editors) calls `openContent()` on the injected [`EDIT_CONTENT_HOST`](../../core-web/libs/edit-content/src/lib/services/host/edit-content-host.model.ts). The host decides between a new panel, one stacked over the current panel, or replacing its own content in place with a breadcrumb.
+- **Put the open panel in the URL.** Every surface except the page editor passes `url: {}` to the opener or to `injectEditContentPanel`. The opener then writes the panel to the surface's URL as `editContent` and `editContentLang` (or `createContent`, or `editCode`) beside the surface's own params, with one history entry per open, rewrites them in place on a language switch, on a create's or a new translation's first save and on close, and routes browser Back through the editor's unsaved-changes guard. With panels stacked, the URL names the front one. The surface never writes these params itself. On load it reads them once with [`readPanelUrlIntent(route.snapshot.queryParams)`](../../core-web/libs/utils/src/lib/panel-url/read-panel-url-intent.ts), opens what the result names, and calls `DotPanelUrlStateService.clear()` when it is a `conflict`. A URL names content by identifier and language, never by inode, and the opener takes an edit in that form (`{ mode: 'edit', identifier, languageId }`): it finds the working version itself. `readPanelUrlIntent` lives in `@dotcms/utils` so the admin app, which loads `@dotcms/edit-content` only on demand and may not import it statically, can read a URL without the editor library; there, clear through `clearPanelUrl(injector, extraKeys)` beside `openEditContentPanel` in `apps/dotcms-ui/src/app/api/util/`. A path deep link to content (`/c/<id>/<inode>`, `/pages/<inode>`, `.../new/<type>`) loads `DotEditContentDeepLinkComponent`, which redirects to its route's parent with these params; do not add path routes that open a panel themselves. A portlet with such children renders a `<router-outlet>` for them and follows `route.queryParams`, deduplicated by value, rather than reading the snapshot once, because it is built before the redirect and reused by it (the legacy portlets and Pages do). A side panel the opener does not open registers itself with `DotPanelUrlStateService.register()`, from `injectSidePanel`'s `opened` hook, as Content Drive's Edit Code does.
+- **Never write these params through the router.** [`DotPanelUrlStateService`](../../core-web/libs/edit-content/src/lib/opener/url/dot-panel-url-state.service.ts) writes them with `Location.go` and `Location.replaceState` because a router navigation reloads the legacy iframe portlets (they reload on every `queryParams` emission) and recreates every `reuseRoute: false` portlet. It also reads the surface's own params from `Location`, not the router, since the router does not see URLs written with `Location`. A surface that writes params of its own does the same: build the URL from `Location.path(true)` with `UrlSerializer` and change only your own keys, or a write drops the open panel (Content Drive's `updateQueryParamsEffect`).
+- **A surface with a panel in its URL does not set `reuseRoute: false` on its route.** The router answers every browser Back with a navigation (`onSameUrlNavigation: 'reload'` in `app.config.ts`), and `DotCustomReuseStrategyService` rebuilds a `reuseRoute: false` route on it, query-only or not, which throws away the open panel and its unsaved-changes prompt. Drop the flag from the route instead, as the Query Tool's and the Publishing Queue's routes do. Do not change the strategy: UVE (`/edit-page`) reads its page from the URL once and depends on that rebuild for Back between pages and for its vanity-URL redirect.
+
+```ts
+export class DotMyListComponent {
+    readonly #store = inject(DotMyListStore);
+    readonly #route = inject(ActivatedRoute);
+    readonly $editRequest = signal<DotEditContentRequest | null>(null);
+
+    readonly #panel = injectEditContentPanel(this.$editRequest, {
+        saved: () => this.#store.reload(),
+        closed: () => {
+            this.#store.reload();
+            this.$editRequest.set(null);
+        },
+        url: {}
+    });
+
+    constructor() {
+        // A shared link or a refresh reopens the panel that was open.
+        const intent = readPanelUrlIntent(this.#route.snapshot.queryParams);
+
+        if (intent.kind === 'edit') {
+            const { identifier, languageId } = intent;
+            this.$editRequest.set({ mode: 'edit', identifier, languageId });
+        }
+    }
+
+    edit(row: DotCMSContentlet): void {
+        this.$editRequest.set({ mode: 'edit', inode: row.inode, contentType: row.contentType });
+    }
+}
 ```
 
 ## Performance Patterns
@@ -687,6 +757,8 @@ export interface DotFilterFacade {
     removeFilter(key: string): void;
     clearFilters(): void;
     readonly $hasNonDefaultFilters: Signal<boolean>;
+    // Optional: changes when the surface wants every open filter overlay closed.
+    readonly $closeOverlays?: Signal<number>;
 }
 
 export const DOT_FILTER_FACADE = new InjectionToken<DotFilterFacade>('DOT_FILTER_FACADE');
@@ -716,6 +788,12 @@ Three rules make it work in practice:
 `data-filter-chip="<id>"`, one id in `dot-filter-bar/constants.ts`, and one element in each
 toolbar that opts in. Ordering is asserted per toolbar against `DOT_CANONICAL_FILTER_ORDER` rather
 than enforced by machinery, so a surface may omit a chip but not reorder one.
+
+**A chip with a popover puts `dotCloseOnFilterRequest` on its `<p-popover>`.** The directive hides
+the popover whenever the surface's `$closeOverlays` changes (Content Drive bumps it on a site
+switch, when an open panel would describe the old site) and does nothing on a surface that leaves
+`$closeOverlays` out. It calls the popover's own `hide()`, so the chip's `onHide` handlers still
+run.
 
 ## See also
 - [ANGULAR_STANDARDS.md](./ANGULAR_STANDARDS.md) — Syntax, signals, change detection defaults

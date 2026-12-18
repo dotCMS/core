@@ -22,6 +22,32 @@ export interface ContentTypeWorkflowSchemesView {
     schemes: DotCMSWorkflow[];
 }
 
+/** The codes of the `errors` in a `GET /api/v1/workflow/contenttypes/schemes` answer. */
+export const CONTENT_TYPE_WORKFLOW_SCHEMES_ERROR_CODE = {
+    CONTENT_TYPE_NOT_FOUND: 'CONTENT_TYPE_NOT_FOUND',
+    SCHEMES_FETCH_FAILED: 'SCHEMES_FETCH_FAILED'
+} as const;
+
+export type ContentTypeWorkflowSchemesErrorCode =
+    (typeof CONTENT_TYPE_WORKFLOW_SCHEMES_ERROR_CODE)[keyof typeof CONTENT_TYPE_WORKFLOW_SCHEMES_ERROR_CODE];
+
+/**
+ * One entry of `errors` in a `GET /api/v1/workflow/contenttypes/schemes` answer: a content type
+ * the server could not find, or whose schemes it could not read.
+ */
+export interface ContentTypeWorkflowSchemesError {
+    errorCode: ContentTypeWorkflowSchemesErrorCode;
+    message: string;
+    /** The content type id or variable it is about. */
+    fieldName: string;
+}
+
+/** Options for reading the workflow schemes of several content types. */
+export interface DotWorkflowSchemesOptions {
+    /** Error, rather than return an incomplete list, when some types' schemes could not be read. */
+    failOnPartial?: boolean;
+}
+
 export interface DotWorkflowPayload {
     assign: string;
     comments: string;

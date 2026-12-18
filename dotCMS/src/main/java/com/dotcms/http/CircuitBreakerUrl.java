@@ -390,7 +390,7 @@ public class CircuitBreakerUrl {
                     });
         } catch (FailsafeException ee) {
 
-            Logger.debug(this.getClass(), ee.getMessage() + " " + this);
+            Logger.debug(this.getClass(), () -> ee.getMessage() + " " + this);
 
             if (ee.getCause() instanceof ResponseSizeLimitExceededException sizeLimit) {
                 // The status was recorded before the copy aborted; keep it on the exception for
@@ -466,7 +466,7 @@ public class CircuitBreakerUrl {
                     });
         } catch (Exception ee) {
 
-            Logger.debug(this.getClass(), ee.getMessage() + " " + this);
+            Logger.debug(this.getClass(), () -> ee.getMessage() + " " + this);
         } finally {
 
             circuitBreakerConnectionControl.end(Thread.currentThread().getId());

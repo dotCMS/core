@@ -167,6 +167,7 @@ extract_run_body() {
   ' "$1" | sed -E \
       -e 's/\$\{\{ *inputs\.artifact-suffix *\}\}/$IN_ARTIFACT_SUFFIX/g' \
       -e 's/\$\{\{ *inputs\.java-version *\}\}/$IN_JAVA_VERSION/g' \
+  -e 's/\$\{\{ *inputs\.maven-timeout-minutes *\}\}/$IN_MAVEN_TIMEOUT/g' \
       -e 's/\$\{\{ *inputs\.release_version *\}\}/$IN_RELEASE_VERSION/g'
 }
 
@@ -660,6 +661,7 @@ extract_run_body "$MAVEN_JOB" run-maven-build | sed -E \
   -e 's/\$\{\{ *inputs\.release-build *\}\}/$IN_RELEASE_BUILD/g' \
   -e 's/\$\{\{ *inputs\.maven-compiler-release *\}\}/$IN_COMPILER_RELEASE/g' \
   -e 's/\$\{\{ *inputs\.java-version *\}\}/$IN_JAVA_VERSION/g' \
+  -e 's/\$\{\{ *inputs\.maven-timeout-minutes *\}\}/$IN_MAVEN_TIMEOUT/g' \
   -e 's/\$\{\{ *steps\.artifact-suffix\.outputs\.suffix *\}\}/$IN_SUFFIX/g' \
   -e 's/\$\{\{ *runner\.os *\}\}/$RUNNER_OS/g' \
   > "$WORKDIR/mvnbody.sh"
@@ -678,7 +680,7 @@ mvn_args_run() {  # release-build, suffix
     && IN_MAVEN_ARGS="clean install -Dprod=true -DskipTests=true" \
        IN_GENERATE_DOCKER="true" IN_NATIVE="false" \
        IN_RELEASE_BUILD="$1" IN_COMPILER_RELEASE="" \
-       IN_JAVA_VERSION="" IN_SUFFIX="$2" RUNNER_OS="Linux" \
+       IN_JAVA_VERSION="" IN_MAVEN_TIMEOUT="" IN_SUFFIX="$2" RUNNER_OS="Linux" \
        bash "$WORKDIR/mvnbody.sh" ) 2>/dev/null
 }
 
@@ -722,7 +724,7 @@ mvn_args_stderr() {  # release-build, suffix -> stderr only
     && IN_MAVEN_ARGS="clean install -Dprod=true -DskipTests=true" \
        IN_GENERATE_DOCKER="true" IN_NATIVE="false" \
        IN_RELEASE_BUILD="$1" IN_COMPILER_RELEASE="" \
-       IN_JAVA_VERSION="" IN_SUFFIX="$2" RUNNER_OS="Linux" \
+       IN_JAVA_VERSION="" IN_MAVEN_TIMEOUT="" IN_SUFFIX="$2" RUNNER_OS="Linux" \
        bash "$WORKDIR/mvnbody.sh" ) 2>&1 >/dev/null
 }
 

@@ -1,11 +1,15 @@
 import { createComponentFactory, mockProvider, Spectator } from '@openng/spectator/vitest';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { vi } from 'vitest';
 
 import { signal } from '@angular/core';
 
 import { DotContentTypeService, DotMessageService } from '@dotcms/data-access';
-import { DotCMSBaseTypesContentTypes } from '@dotcms/dotcms-models';
+import {
+    DotCMSBaseTypesContentTypes,
+    DotCMSContentType,
+    DotPagination
+} from '@dotcms/dotcms-models';
 import { MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotContentTypeFilterChipComponent } from './dot-content-type-filter-chip.component';
@@ -73,6 +77,16 @@ describe('DotContentTypeFilterChipComponent', () => {
         expect(inner()?.$allowedBaseTypes()).toEqual([DotCMSBaseTypesContentTypes.FILEASSET]);
     });
 
+    it('should pass the caller labels for base types through to the presentational filter', () => {
+        // Content Drive calls the dotAsset base type "Asset"; the AssetPicker keeps "DotAsset".
+        spectator.setInput('baseTypeLabels', { DOTASSET: 'content-drive.base-type.dotasset' });
+        spectator.detectChanges();
+
+        expect(inner()?.$baseTypeLabels()).toEqual({
+            DOTASSET: 'content-drive.base-type.dotasset'
+        });
+    });
+
     it('should survive a single stored string rather than an array', () => {
         // `DotFilterValue` is `string | string[]`, and Content Drive's own status filter documents
         // that a bare string is what a URL decoder produces when it loses the array shape. A cast
@@ -110,5 +124,71 @@ describe('DotContentTypeFilterChipComponent', () => {
         expect(removeFilter).toHaveBeenCalledWith('baseType');
         expect(removeFilter).toHaveBeenCalledWith('contentType');
         expect(patchFilters).not.toHaveBeenCalled();
+    });
+
+    // The selector reports the content types the server does not have (#38089, FR-008c). They are
+    // taken out of what the surface holds now, which may have changed since the selector asked.
+    describe('content types the server does not have', () => {
+        it('should remove them from the stored selection and leave the base types alone', () => {
+            stored.set({ contentType: ['Blog', 'Gone'] });
+
+            spectator.triggerEventHandler(DotContentTypeFilterComponent, 'contentTypesMissing', [
+                'Gone'
+            ]);
+
+            expect(patchFilters).toHaveBeenCalledTimes(1);
+            expect(patchFilters).toHaveBeenCalledWith({ contentType: ['Blog'] });
+            expect(removeFilter).not.toHaveBeenCalled();
+        });
+
+        it('should remove the key when none is left', () => {
+            stored.set({ contentType: ['Gone'] });
+
+            spectator.triggerEventHandler(DotContentTypeFilterComponent, 'contentTypesMissing', [
+                'Gone'
+            ]);
+
+            expect(removeFilter).toHaveBeenCalledTimes(1);
+            expect(removeFilter).toHaveBeenCalledWith('contentType');
+            expect(patchFilters).not.toHaveBeenCalled();
+        });
+
+        it('should write nothing when the stored selection no longer names them', () => {
+            stored.set({ contentType: ['News'] });
+
+            spectator.triggerEventHandler(DotContentTypeFilterComponent, 'contentTypesMissing', [
+                'Gone'
+            ]);
+
+            expect(patchFilters).not.toHaveBeenCalled();
+            expect(removeFilter).not.toHaveBeenCalled();
+        });
+
+        // Back then Forward: the selector asked about the older address, and the surface holds the
+        // newer one before the answer arrives and before the selector's inputs catch up. The
+        // answer must not put the older types back (#38089, FR-008c).
+        it('should keep a selection the surface changed to while the selector was loading', () => {
+            const page$ = new Subject<{
+                contentTypes: DotCMSContentType[];
+                pagination: DotPagination;
+            }>();
+            spectator
+                .inject(DotContentTypeService)
+                .getContentTypesWithPagination.mockReturnValueOnce(page$);
+            stored.set({ contentType: ['Destination', 'Gone'] });
+            spectator = createComponent();
+            spectator.detectChanges();
+
+            stored.set({ contentType: ['Activity'] });
+            page$.next({
+                contentTypes: [
+                    { variable: 'Destination', baseType: 'CONTENT' } as DotCMSContentType
+                ],
+                pagination: { currentPage: 1, perPage: 40, totalEntries: 1 }
+            });
+
+            expect(patchFilters).not.toHaveBeenCalled();
+            expect(removeFilter).not.toHaveBeenCalled();
+        });
     });
 });

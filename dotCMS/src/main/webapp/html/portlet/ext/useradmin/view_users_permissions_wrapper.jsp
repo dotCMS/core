@@ -66,8 +66,7 @@
 </style>
 
 <script type="text/javascript">
-    // The role-permissions include does NOT declare its own dojo.require calls
-    // (they normally live in view_roles_js_inc.jsp / view_users_js_inc.jsp),
+    // The role-permissions include does NOT declare its own dojo.require calls,
     // so declare them here or the page loads blank.
     dojo.require("dijit.Dialog");
     dojo.require("dijit.ProgressBar");
@@ -78,10 +77,9 @@
     dojo.require("dijit.layout.ContentPane");
     dojo.require("dotcms.dijit.form.HostFolderFilteringSelect");
 
-    // Callers of view_role_permissions_js_inc.jsp are expected to expose a
-    // `norm()` helper in scope; view_users_js_inc.jsp / view_roles_js_inc.jsp
-    // each define one. When embedded standalone we must provide our own or
-    // loadRoleCallback throws `ReferenceError: norm is not defined`.
+    // Callers of view_role_permissions_js_inc.jsp must expose a `norm()`
+    // helper in scope, or loadRoleCallback throws
+    // `ReferenceError: norm is not defined`.
     function norm(value) {
         return dojo.isArray(value) ? value[0] : value;
     }

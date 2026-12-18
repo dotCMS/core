@@ -74,7 +74,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import org.apache.commons.lang.builder.ToStringBuilder;
 import org.apache.commons.lang3.BooleanUtils;
 
 /**
@@ -158,12 +157,23 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
   public static final String STYLE_PROPERTIES_KEY = "dotStyleProperties";
 
   /**
-   * Transient map key holding {@code List<String>} advisory warnings produced while converting
-   * a Story Block field value (Markdown/HTML → Tiptap JSON) on the save path. The REST layer
-   * pops this key off the fired contentlet and surfaces each entry in the response envelope's
-   * {@code messages}; it is never persisted (stripped with the other transient workflow keys).
+   * Transient map key holding {@code List<String>} advisory warnings produced on the save path:
+   * a Story Block value that could not be converted losslessly, related content that will not
+   * resolve as the caller expects, a field key that only matches a field by case. The REST
+   * layer pops this key off the fired contentlet and surfaces each entry in the response
+   * envelope's {@code messages}; it is never persisted (stripped with the other transient
+   * workflow keys).
    */
-  public static final String STORY_BLOCK_CONVERSION_WARNINGS_KEY = "__storyBlockConversionWarnings__";
+  // The value predates the name: it is kept because callers compiled against the released
+  // STORY_BLOCK_CONVERSION_WARNINGS_KEY have this string inlined.
+  public static final String SAVE_WARNINGS_KEY = "__storyBlockConversionWarnings__";
+
+  /**
+   * @deprecated The key now carries every save warning, not only Story Block conversion ones.
+   * Use {@link #SAVE_WARNINGS_KEY}.
+   */
+  @Deprecated
+  public static final String STORY_BLOCK_CONVERSION_WARNINGS_KEY = SAVE_WARNINGS_KEY;
 
   // means the contentlet is being used on unit test mode.
   // this is only for unit test. do not use on production.
@@ -367,7 +377,7 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
 
     	    return title;
 		} catch (Exception e) {
-			Logger.debug(this,"Unable to get title for contentlet, id: " + getIdentifier(), e);
+			Logger.debug(this,e, () -> "Unable to get title for contentlet, id: " + getIdentifier());
 			return  "";
 		}
 	}
@@ -615,10 +625,12 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
     }
 
     /**
-     *
+     * Identifies the contentlet by inode and identifier only. Field values are deliberately
+     * omitted to keep logging cheap and avoid exposing content in logs.
      */
+    @Override
     public String toString() {
-        return ToStringBuilder.reflectionToString(this);
+        return "Contentlet{inode=" + getInode() + ", identifier=" + getIdentifier() + "}";
     }
 
     /**
@@ -1216,17 +1228,27 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
     }
 
 	/**
+	 * Returns the file stored in a binary field. When the field holds no file, a file that no
+	 * longer exists, or a value that is not a file, the first file in the field's folder under
+	 * the assets root is returned instead. The content's values are only read, never changed, so
+	 * the field keeps whatever it held. A name containing a path separator or {@code ..} is not
+	 * a field variable, so it returns {@code null} without reading the field or the assets folder.
 	 *
-	 * @param velocityVarName
-	 * @return
-	 * @throws IOException
+	 * @param velocityVarName the binary field's variable name
+	 * @return the file, or {@code null} if the field has none
+	 * @throws IOException if the assets folder cannot be read
 	 */
 	public java.io.File getBinary(String velocityVarName)throws IOException {
+		if (velocityVarName == null || velocityVarName.contains("/") || velocityVarName.contains("\\")
+				|| velocityVarName.contains("..")) {
+			return null;
+		}
 		final Object rawValue = map.get(velocityVarName);
-		File f = (rawValue instanceof File) ? (File) rawValue : null;
+		// Checkin treats a null result as a removed file, so a value that is not a file still gets
+		// the stored file back
+		File f = rawValue instanceof File ? (File) rawValue : null;
 		if((f==null || !f.exists()) ){
 			f=null;
-			map.remove(velocityVarName);
             if ( map.get( INODE_KEY ) != null && InodeUtils.isSet( (String) map.get( INODE_KEY ) ) ) {
                 String inode = (String) map.get(INODE_KEY);
 	        	try{
@@ -1243,7 +1265,6 @@ public class Contentlet implements Serializable, Permissionable, Categorizable, 
 	                    	java.io.File[] files = binaryFileFolder.listFiles(new BinaryFileFilter());
 		                    if(null != files && files.length > 0){
 		                    	f = files[0];
-		                    	map.put(velocityVarName, f);
 		                    }
 		                } 
 	            }catch(Exception e){

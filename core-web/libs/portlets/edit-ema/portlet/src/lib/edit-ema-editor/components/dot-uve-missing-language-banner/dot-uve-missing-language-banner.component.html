@@ -1,0 +1,25 @@
+<p-message
+    severity="warn"
+    size="small"
+    icon="pi pi-exclamation-triangle"
+    [dt]="messageTokens"
+    data-testid="missing-language-banner">
+    <span>
+        <strong data-testid="missing-language-banner-title">
+            {{ 'uve.editor.page.missing.language.title' | dm: [$language()] }}
+        </strong>
+        <span data-testid="missing-language-banner-description">
+            {{ 'uve.editor.page.missing.language.description' | dm }}
+        </span>
+    </span>
+    @if ($canCreate()) {
+        <p-button
+            [link]="true"
+            size="small"
+            type="button"
+            [label]="'uve.editor.page.missing.language.create' | dm"
+            [dt]="buttonTokens"
+            data-testid="missing-language-banner-create"
+            (click)="createVersion.emit()" />
+    }
+</p-message>

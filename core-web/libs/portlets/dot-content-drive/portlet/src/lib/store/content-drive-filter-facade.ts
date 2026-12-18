@@ -92,7 +92,10 @@ export function createContentDriveFilterFacade(store: ContentDriveStore): DotFil
 
         clearFilters: (): void => store.clearFilters(),
 
-        $hasNonDefaultFilters
+        $hasNonDefaultFilters,
+
+        // A site switch leaves every open chip panel describing the old site's view (#38089, FR-007).
+        $closeOverlays: store.siteSwitchCount
     };
 }
 

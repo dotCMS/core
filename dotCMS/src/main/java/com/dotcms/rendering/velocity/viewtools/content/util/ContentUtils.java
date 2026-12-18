@@ -4,6 +4,9 @@ import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotcms.api.web.HttpServletResponseThreadLocal;
 import com.dotcms.content.elasticsearch.business.ESMappingAPIImpl;
 import com.dotcms.content.elasticsearch.util.PaginationUtil;
+import com.dotcms.content.index.IndexContentletScroll;
+import com.dotcms.rendering.velocity.util.VelocityRenderScope;
+import com.dotcms.rendering.velocity.viewtools.exception.DotToolException;
 import com.dotcms.rest.ContentHelper;
 import com.dotcms.rest.api.v1.DotObjectMapperProvider;
 import com.dotcms.util.ConversionUtils;
@@ -38,7 +41,10 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -353,7 +359,90 @@ public class ContentUtils {
 		public static PaginatedArrayList<Contentlet> pullPagenated(String query, int limit, int offset, String sort,User user, String tmDate){
 			return pull(query, offset, limit, sort, user, tmDate);
 		}
-		
+
+    /**
+     * Opens a permission-filtered search owned by the current Velocity render.
+     *
+     * @param query content query with render defaults already applied
+     * @param batchSize maximum hits per batch
+     * @param sort search order
+     * @param user the {@link User} rendering the template
+     * @param respectFrontendRoles whether to include frontend read grants
+     * @return matching {@link Contentlet}s in search order, one batch at a time
+     */
+    public static Iterator<Contentlet> scroll(final String query, final int batchSize,
+            final String sort, final User user, final boolean respectFrontendRoles) {
+        final ContentletAPI api = APILocator.getContentletAPI();
+        try {
+            return VelocityRenderScope.open(() -> new ScrollIterator(api,
+                    api.createScrollQuery(query, user, respectFrontendRoles, batchSize, sort)));
+        } catch (Exception e) {
+            throw new DotToolException("Could not open a content scroll", e);
+        }
+    }
+
+    private static final class ScrollIterator implements Iterator<Contentlet>, AutoCloseable {
+
+        private final ContentletAPI api;
+        private IndexContentletScroll cursor;
+        private Iterator<Contentlet> batch = Collections.emptyIterator();
+
+        /** Wraps the cursor so teardown also discards any buffered content. */
+        private ScrollIterator(final ContentletAPI api, final IndexContentletScroll cursor) {
+            this.api = api;
+            this.cursor = cursor;
+        }
+
+        /** Skips stale hits without treating a batch of missing contentlets as exhaustion. */
+        @Override
+        public boolean hasNext() {
+            try {
+                while (!batch.hasNext() && cursor != null) {
+                    final List<ContentletSearch> hits = cursor.nextBatch();
+                    if (hits.isEmpty()) {
+                        close();
+                        return false;
+                    }
+                    batch = loadBatch(hits).iterator();
+                }
+                return batch.hasNext();
+            } catch (DotDataException | DotSecurityException e) {
+                throw new DotToolException("Could not read the next content scroll batch", e);
+            }
+        }
+
+        /** Returns one contentlet, fetching a new batch only when needed. */
+        @Override
+        public Contentlet next() {
+            if (!hasNext()) {
+                throw new NoSuchElementException();
+            }
+            return batch.next();
+        }
+
+        /** Releases the cursor once, whether exhausted or closed by render teardown. */
+        @Override
+        public void close() {
+            final IndexContentletScroll current = cursor;
+            cursor = null;
+            batch = Collections.emptyIterator();
+            if (current != null) {
+                current.close();
+            }
+        }
+
+        /** Bulk-loads the inodes and restores index order after the database read. */
+        private List<Contentlet> loadBatch(final List<ContentletSearch> hits)
+                throws DotDataException, DotSecurityException {
+            final List<String> inodes = hits.stream().map(ContentletSearch::getInode).toList();
+            final Map<String, Contentlet> byInode = new HashMap<>();
+            for (final Contentlet contentlet : api.findContentlets(inodes)) {
+                byInode.put(contentlet.getInode(), contentlet);
+            }
+            return inodes.stream().map(byInode::get).filter(Objects::nonNull).toList();
+        }
+    }
+
 		/**
 		 * Works just similar to the pullPagenated. Will return a ContentMap object which can be used on dotCMS front end. 
 		 * This method is better then the old #pullcontent macro because it doesn't have to 
