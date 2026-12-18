@@ -155,6 +155,9 @@
                                          when the old row is still there. Delete in the request instead. -->
                                     <DOT_DELETE_CONTENT_TYPE_ASYNC>false</DOT_DELETE_CONTENT_TYPE_ASYNC>
                                     <DOT_ENABLE_SCRIPTING>true</DOT_ENABLE_SCRIPTING>
+                                    <!-- Observability_Resource exercises the Observability endpoints, which answer 404
+                                         unless this is on. It is read once at startup, so it is set for the server. -->
+                                    <DOT_FEATURE_FLAG_OBSERVABILITY_PORTLET>true</DOT_FEATURE_FLAG_OBSERVABILITY_PORTLET>
                                     <DOT_ANNOUNCEMENTS_BASE_URL>http://localhost:8080</DOT_ANNOUNCEMENTS_BASE_URL>
                                     <DOT_ALLOW_ACCESS_TO_PRIVATE_SUBNETS>true</DOT_ALLOW_ACCESS_TO_PRIVATE_SUBNETS>
                                     <DOT_DOTCMS_DEV_MODE>true</DOT_DOTCMS_DEV_MODE>
