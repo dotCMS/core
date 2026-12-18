@@ -383,8 +383,8 @@ describe('DotUsersRolesTabComponent', () => {
         });
 
         it('lists inherited roles from the initial grants under their ancestor, not as grants', () => {
-            // `getForUser` returns inherited roles mixed in with direct
-            // ones, plus ids the tree doesn't know (the personal role).
+            // Children assigned on their own as well as through a granted
+            // parent, plus an id the tree doesn't know (the personal role).
             spectator.setInput('initialGrantedIds', ['2', '3', '4', 'personal-role']);
 
             expect(spectator.component['$directGranted']()).toEqual(['2', 'personal-role']);
@@ -411,10 +411,10 @@ describe('DotUsersRolesTabComponent', () => {
             expect(spectator.component['$grantedCount']()).toBe(2);
         });
 
-        it('revoking a parent revokes the roles the user only held through it, and brings the branch back', () => {
+        it('revoking a parent brings back the branch the user only held through it', () => {
             let emitted: string[] | undefined;
             spectator.component.grantedChange.subscribe((ids) => (emitted = ids));
-            spectator.setInput('initialGrantedIds', ['1', '2', '3', 'personal-role']);
+            spectator.setInput('initialGrantedIds', ['1', 'personal-role']);
 
             spectator.component['onGrantedTreeSelectionChange']([
                 spectator.component['$grantedTreeNodes']()[0]
@@ -425,6 +425,24 @@ describe('DotUsersRolesTabComponent', () => {
             expect(emitted).toEqual(['personal-role']);
             expect(findAvailable('1')).toBeDefined();
             expect(findAvailable('3')).toBeDefined();
+        });
+
+        it('revoking a parent keeps a child that is also assigned on its own', () => {
+            let emitted: string[] | undefined;
+            spectator.component.grantedChange.subscribe((ids) => (emitted = ids));
+            spectator.setInput('initialGrantedIds', ['1', '2', 'personal-role']);
+
+            spectator.component['onGrantedTreeSelectionChange']([
+                spectator.component['$grantedTreeNodes']()[0]
+            ]);
+            spectator.component['revoke']();
+
+            expect(emitted).toEqual(['2', 'personal-role']);
+            expect(spectator.component['$grantedList']().map((role) => role.id)).toEqual(['2']);
+            // Sub A1's own branch stays granted; the rest of Root A comes back.
+            expect(findAvailable('1')).toBeDefined();
+            expect(findAvailable('5')).toBeDefined();
+            expect(findAvailable('3')).toBeUndefined();
         });
 
         it('only direct grants can be selected for revoking', () => {

@@ -107,8 +107,8 @@ export class DotUsersRolesTabComponent {
     };
 
     /**
-     * Role IDs the user currently holds — sourced from the parent
-     * dialog's `getUserRoles` fetch. `granted` is seeded from this
+     * Role IDs assigned to the user directly — sourced from the parent
+     * dialog's `getForUser(userId, false)` fetch. `granted` is seeded from this
      * value on the first non-empty change; subsequent parent
      * mutations don't clobber in-flight user edits.
      */
@@ -268,16 +268,12 @@ export class DotUsersRolesTabComponent {
     protected readonly $isLoading = signal(false);
 
     /**
-     * Roles the user holds through a granted ancestor. `$granted` can
-     * contain them — `getForUser` returns inherited roles mixed in with
-     * direct ones — and they are listed under their granted ancestor and
-     * go when that ancestor is revoked.
-     *
-     * They stay in `$granted`, and so in the save: the frontend can't
-     * tell a role held only through an ancestor from one also assigned
-     * directly, and the PUT removes every direct role it isn't sent. The
-     * backend skips the roles the user already holds, so sending the
-     * inherited ones changes nothing.
+     * Roles the user holds through a granted ancestor, listed under it in
+     * Granted. `$granted` holds the direct grants only (the shell loads
+     * them with `includeImplicitRoles=false`), so a role in both sets is
+     * also assigned on its own: it stays in the save, since the PUT
+     * removes every direct grant it isn't sent, and it keeps its own row
+     * once the ancestor is revoked.
      */
     readonly #$inheritedIds = computed(() => this.inheritedFrom(this.$granted()));
 
@@ -587,20 +583,17 @@ export class DotUsersRolesTabComponent {
     }
 
     /**
-     * Revokes the ticked direct grants, together with the roles listed
-     * under them, and emits the rest of `$granted` through
-     * `grantedChange`. The branch goes back to Available as a whole, so
-     * a role under it that was also assigned directly goes too.
+     * Revokes the ticked direct grants and emits the rest of `$granted`
+     * through `grantedChange`. The roles the user only held through them
+     * go back to Available; one that is also assigned on its own stays
+     * granted and gets its own row.
      */
     protected revoke(): void {
         const toRemove = new Set(this.$selectedGranted());
         if (toRemove.size === 0) {
             return;
         }
-        const inherited = this.inheritedFrom(toRemove);
-        this.$granted.update((current) =>
-            current.filter((id) => !toRemove.has(id) && !inherited.has(id))
-        );
+        this.$granted.update((current) => current.filter((id) => !toRemove.has(id)));
         this.$selectedGranted.set([]);
         this.grantedChange.emit(this.$granted());
     }
