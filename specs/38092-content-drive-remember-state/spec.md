@@ -325,6 +325,10 @@ link: the Drive filters to that type. Open the Drive again: no row.
   (Sign In As, Sign Out As), every per-user write MUST stay in memory until the page reloads, so a
   screen still open from before the switch can't write over the administrator's values. A user
   who logs in themselves always gets their own values (Owner Decisions 7).
+- **FR-015a**: Sign In As and Sign Out As reload the page at its current address, as today. When
+  Content Drive opens on the page that reload brings, it MUST show that address as usual (FR-001)
+  but MUST NOT save it: the address belongs to the session that just ended. The user's next change
+  saves as usual (FR-010). Opening the Drive any other way, a link included, saves as usual.
 - **FR-016**: Logging out MUST NOT remove the saved state.
 - **FR-017**: When the browser refuses to store, the Drive MUST NOT fail; it relies on the storage
   layer, which keeps the value in memory for the page load.
@@ -449,7 +453,9 @@ link: the Drive filters to that type. Open the Drive again: no row.
    As is saved or overwrites the administrator's values, which is the storage layer's rule today.
    The one gap was a Drive left open during Sign Out As, which saved the impersonated view over
    the administrator's; the storage layer now guards the switch itself for every per-user entry
-   (FR-015). This departs from the intake decision to leave the storage layer unchanged.
+   (FR-015). This departs from the intake decision to leave the storage layer unchanged. The
+   reload after a switch keeps the current address; the Drive just doesn't save what it opens on
+   right after a switch (FR-015a).
 
 ## Assumptions
 
