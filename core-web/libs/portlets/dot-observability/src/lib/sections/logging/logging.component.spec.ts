@@ -9,6 +9,8 @@ import { vi } from 'vitest';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 
+import { ConfirmationService } from 'primeng/api';
+
 import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
 
@@ -34,6 +36,7 @@ describe('DotObservabilityLoggingComponent', () => {
         providers: [
             provideRouter([]),
             provideNoopAnimations(),
+            ConfirmationService,
             mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }
         ]
@@ -69,5 +72,21 @@ describe('DotObservabilityLoggingComponent', () => {
         expect(stale).toContainText('The active logging changes are out of date');
         expect(stale?.querySelector('time')).toExist();
         expect(spectator.query(byTestId('profile-list-item-sign-in'))).toExist();
+    });
+
+    it('should hold the profiles, the logger levels and the record of changes, in that order', () => {
+        spectator.detectChanges();
+
+        const parts = Array.from(
+            spectator.element.querySelectorAll(
+                'dot-observability-profile-list, dot-observability-logger-table, dot-observability-change-history'
+            )
+        ).map((element) => element.tagName.toLowerCase());
+
+        expect(parts).toEqual([
+            'dot-observability-profile-list',
+            'dot-observability-logger-table',
+            'dot-observability-change-history'
+        ]);
     });
 });
