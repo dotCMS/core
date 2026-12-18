@@ -178,45 +178,6 @@ export async function restoreAuthType(request: APIRequestContext, authType: stri
 }
 
 /**
- * Asks whether the instance has the stock dotCMS login logo.
- *
- *   GET /api/v1/configuration/dotcmsLogo -> 200 entity (a /dA/... path) | 404
- *
- * @returns The status and, on 200, the logo's path.
- */
-export async function getDotcmsLogoStatus(
-    request: APIRequestContext
-): Promise<{ status: number; path: string | null }> {
-    const response = await request.get(`${CONFIGURATION_URL}/dotcmsLogo`, { headers: headers() });
-    const status = response.status();
-    expect([200, 404], `unexpected dotcmsLogo answer: ${await response.text()}`).toContain(status);
-
-    return { status, path: status === 200 ? (await response.json()).entity : null };
-}
-
-/**
- * Reads the branding with the given credentials, or with none, so a spec can check how the server
- * answers a user who fails its gate. The context passed in must not carry the admin's cookies.
- *
- *   GET /api/v1/configuration/branding
- */
-export async function getBrandingAs(
-    request: APIRequestContext,
-    credentials?: { username: string; password: string }
-): Promise<APIResponse> {
-    return request.get(`${CONFIGURATION_URL}/branding`, {
-        headers: credentials
-            ? {
-                  Authorization: generateBase64Credentials(
-                      credentials.username,
-                      credentials.password
-                  )
-              }
-            : {}
-    });
-}
-
-/**
  * Tries to save the branding with the given credentials. The context passed in must not carry the
  * admin's cookies.
  *

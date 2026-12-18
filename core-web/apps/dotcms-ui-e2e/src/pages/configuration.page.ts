@@ -61,28 +61,12 @@ export class ConfigurationPage {
         ];
     }
 
-    get loading(): Locator {
-        return this.page.getByTestId('configuration-loading');
-    }
-
-    get loadError(): Locator {
-        return this.page.getByTestId('configuration-error');
-    }
-
     get accessDenied(): Locator {
         return this.page.getByTestId('configuration-access-denied');
     }
 
-    get actionBar(): Locator {
-        return this.page.getByTestId('configuration-action-bar');
-    }
-
     get saveButton(): Locator {
         return this.page.getByTestId('configuration-action-bar-save-btn').getByRole('button');
-    }
-
-    get cancelButton(): Locator {
-        return this.page.getByTestId('configuration-action-bar-cancel-btn').getByRole('button');
     }
 
     get restoreButton(): Locator {
@@ -107,40 +91,11 @@ export class ConfigurationPage {
             .getByTestId('configuration-color-input');
     }
 
-    colorPicker(color: ConfigurationColor): Locator {
-        return this.page
-            .getByTestId(`configuration-${color}-color`)
-            .getByTestId('configuration-color-picker');
-    }
-
     /** Types a hex value into a color field and leaves it, the way a user commits it. */
     async setColor(color: ConfigurationColor, hex: string): Promise<void> {
         const input = this.colorInput(color);
         await input.fill(hex);
         await input.press('Tab');
-    }
-
-    /**
-     * Picks a color through the field's color picker: opens its overlay and clicks inside the
-     * saturation/brightness area. PrimeNG's overlay has no test id, so it is found by its class.
-     */
-    async pickColor(color: ConfigurationColor): Promise<void> {
-        await this.colorPicker(color).getByRole('textbox').click();
-        const selector = this.page.locator('.p-colorpicker-color-selector').last();
-        await expect(selector).toBeVisible();
-        const box = await selector.boundingBox();
-        await selector.click({
-            position: { x: (box?.width ?? 100) * 0.3, y: (box?.height ?? 100) * 0.4 }
-        });
-        await this.page.keyboard.press('Escape');
-    }
-
-    get loginLogoPreview(): Locator {
-        return this.page.getByTestId('configuration-login-logo-preview');
-    }
-
-    get backgroundPreview(): Locator {
-        return this.page.getByTestId('configuration-background-preview');
     }
 
     get logoDialogPreview(): Locator {
@@ -151,20 +106,12 @@ export class ConfigurationPage {
         return this.page.getByTestId('configuration-logo-apply-btn').getByRole('button');
     }
 
-    get logoCancelButton(): Locator {
-        return this.page.getByTestId('configuration-logo-cancel-btn').getByRole('button');
-    }
-
     get backgroundGallery(): Locator {
         return this.page.getByTestId('configuration-background-gallery');
     }
 
     get backgroundApplyButton(): Locator {
         return this.page.getByTestId('configuration-background-apply-btn').getByRole('button');
-    }
-
-    get backgroundCancelButton(): Locator {
-        return this.page.getByTestId('configuration-background-cancel-btn').getByRole('button');
     }
 
     /** Opens the login logo dialog and uploads a file through its drop zone, up to the preview. */
@@ -214,13 +161,6 @@ export class ConfigurationPage {
         return thumbnail.replace(/-sm\.jpg$/, '.jpg');
     }
 
-    /** Selects "no background" in the background dialog, which must be open. */
-    async chooseNoBackground(): Promise<void> {
-        const tile = this.page.getByTestId('configuration-background-none-tile');
-        await tile.click();
-        await expect(tile).toHaveAttribute('aria-checked', 'true');
-    }
-
     async openBackgroundDialog(): Promise<void> {
         await this.page
             .getByTestId('configuration-background-change-btn')
@@ -248,18 +188,11 @@ export class ConfigurationPage {
         return this.page.getByRole('alertdialog', { name: 'Restore defaults?' });
     }
 
-    /** Clicks Restore Defaults and answers the confirmation. */
-    async restoreDefaults(confirm: boolean): Promise<void> {
+    /** Clicks Restore Defaults and confirms it. */
+    async restoreDefaults(): Promise<void> {
         await this.restoreButton.click();
         await expect(this.restoreDialog).toBeVisible();
-        await this.restoreDialog
-            .getByRole('button', { name: confirm ? 'Restore Defaults' : 'Cancel' })
-            .click();
+        await this.restoreDialog.getByRole('button', { name: 'Restore Defaults' }).click();
         await expect(this.restoreDialog).toBeHidden();
-    }
-
-    /** The info message shown when Restore Defaults cannot find the stock dotCMS logo. */
-    get dotcmsLogoKeptMessage(): Locator {
-        return this.page.getByText('The dotCMS logo is not available on this instance');
     }
 }

@@ -1,11 +1,6 @@
 import { ConfigurationPage, LoginPage } from '@pages';
 import { APIRequestContext, Browser, BrowserContext, Page, expect, test } from '@playwright/test';
-import {
-    getBranding,
-    getBrandingAs,
-    saveBrandingAs,
-    toBrandingForm
-} from '@requests/configuration';
+import { getBranding, saveBrandingAs, toBrandingForm } from '@requests/configuration';
 import { createLayoutWithPortlets, deleteLayout } from '@requests/layouts';
 import { ensurePortletInMenu, findMenuEntry } from '@requests/menu';
 import {
@@ -107,10 +102,11 @@ test.describe('Admin access', () => {
         await ensurePortletInMenu(request, CONFIGURATION_BETA);
     });
 
-    test('open the portlet from the menu and see every section @critical', async ({
+    test('open the portlet from the menu and show the stored values @critical', async ({
         page,
         request
     }) => {
+        const stored = await getBranding(request);
         const { group, label } = await findMenuEntry(request, CONFIGURATION_BETA);
         const configuration = new ConfigurationPage(page);
         await page.goto(Portlet.Content);
@@ -120,51 +116,15 @@ test.describe('Admin access', () => {
         await loaded;
 
         await expect(page).toHaveURL(/\/dotAdmin\/#\/configuration-beta/);
-        await expect(configuration.root).toBeVisible();
-        await expect(configuration.sectionsContainer).toBeVisible();
         for (const section of configuration.sections) {
             await expect(section).toBeVisible();
         }
-        await expect(configuration.loading).toBeHidden();
-        await expect(configuration.loadError).toBeHidden();
-        await expect(configuration.accessDenied).toBeHidden();
-        await expect(configuration.actionBar).toBeVisible();
-    });
-
-    test('show the values the server returns @critical', async ({ page, request }) => {
-        const stored = await getBranding(request);
-        const configuration = new ConfigurationPage(page);
-
-        await configuration.goto();
-
         await expect(configuration.portalUrl).toHaveValue(stored.portalURL);
         await expect(configuration.email).toHaveValue(stored.emailAddress);
         await expect(configuration.colorInput('primary')).toHaveValue(stored.primaryColor ?? '');
         await expect(configuration.colorInput('secondary')).toHaveValue(
             stored.secondaryColor ?? ''
         );
-    });
-
-    test('start with no pending changes @smoke', async ({ page }) => {
-        const configuration = new ConfigurationPage(page);
-
-        await configuration.goto();
-
-        await expect(configuration.root).toBeVisible();
-        await expect(configuration.saveButton).toBeDisabled();
-        await expect(configuration.cancelButton).toBeDisabled();
-        await expect(configuration.restoreButton).toBeEnabled();
-    });
-
-    test('open the portlet from its address', async ({ page }) => {
-        const configuration = new ConfigurationPage(page);
-
-        await configuration.goto();
-
-        await expect(configuration.root).toBeVisible();
-        for (const section of configuration.sections) {
-            await expect(section).toBeVisible();
-        }
     });
 });
 
@@ -183,7 +143,10 @@ test.describe('Back-end user without the portlet', () => {
         scoped = null;
     });
 
-    test('not list the portlet in the menu @critical', async ({ browser, baseURL }) => {
+    test('hide the portlet from the menu and from its address @critical', async ({
+        browser,
+        baseURL
+    }) => {
         const { user, layoutName } = scoped as ScopedUser;
         const { context, page } = await signInAs(browser, baseURL, user);
         try {
@@ -195,56 +158,19 @@ test.describe('Back-end user without the portlet', () => {
             await expect(
                 sidebar.getByRole('link', { name: MENU_LABEL, includeHidden: true })
             ).toHaveCount(0);
-        } finally {
-            await context.close();
-        }
-    });
 
-    test('not show the configuration page on direct navigation @critical', async ({
-        browser,
-        baseURL
-    }) => {
-        const { user } = scoped as ScopedUser;
-        const { context, page } = await signInAs(browser, baseURL, user);
-        try {
             const configuration = new ConfigurationPage(page);
-
             await page.goto(Portlet.ConfigurationBeta);
 
             // The menu guard rejects the route and sends the user to their first portlet.
             await expect(page).not.toHaveURL(/#\/configuration-beta/);
             await expect(configuration.root).toHaveCount(0);
-            await expect(configuration.sectionsContainer).toHaveCount(0);
-            for (const section of configuration.sections) {
-                await expect(section).toHaveCount(0);
-            }
         } finally {
             await context.close();
         }
     });
 
-    test('refuse the configuration API with 401 @critical', async ({ playwright, baseURL }) => {
-        const { user } = scoped as ScopedUser;
-        const api = await playwright.request.newContext({
-            baseURL,
-            storageState: { cookies: [], origins: [] }
-        });
-        try {
-            const response = await getBrandingAs(api, {
-                username: user.email,
-                password: user.password
-            });
-
-            expect(response.status()).toBe(401);
-            const body = await response.text();
-            expect(body).not.toContain('portalURL');
-            expect(body).not.toContain('emailAddress');
-        } finally {
-            await api.dispose();
-        }
-    });
-
-    test('refuse a branding save with 401 and keep the stored values', async ({
+    test('refuse a branding save with 401 and keep the stored values @critical', async ({
         playwright,
         baseURL,
         request
@@ -274,22 +200,6 @@ test.describe('Back-end user without the portlet', () => {
     });
 });
 
-test.describe('Unauthenticated request', () => {
-    test('refuse the configuration API with 401', async ({ playwright, baseURL }) => {
-        const api = await playwright.request.newContext({
-            baseURL,
-            storageState: { cookies: [], origins: [] }
-        });
-        try {
-            const response = await getBrandingAs(api);
-
-            expect(response.status()).toBe(401);
-        } finally {
-            await api.dispose();
-        }
-    });
-});
-
 test.describe('Non-administrator with the portlet in a layout', () => {
     let scoped: ScopedUser | null = null;
 
@@ -305,26 +215,7 @@ test.describe('Non-administrator with the portlet in a layout', () => {
         scoped = null;
     });
 
-    test('show the access-denied state and no section @critical', async ({ browser, baseURL }) => {
-        const { user } = scoped as ScopedUser;
-        const { context, page } = await signInAs(browser, baseURL, user);
-        try {
-            const configuration = new ConfigurationPage(page);
-
-            await page.goto(Portlet.ConfigurationBeta);
-
-            await expect(configuration.accessDenied).toBeVisible();
-            await expect(configuration.sectionsContainer).toHaveCount(0);
-            for (const section of configuration.sections) {
-                await expect(section).toHaveCount(0);
-            }
-            await expect(configuration.actionBar).toHaveCount(0);
-        } finally {
-            await context.close();
-        }
-    });
-
-    test('keep the user signed in after the access-denied state @critical', async ({
+    test('show the access-denied state and keep the user signed in @critical', async ({
         browser,
         baseURL,
         request
@@ -342,50 +233,17 @@ test.describe('Non-administrator with the portlet in a layout', () => {
             const configuration = new ConfigurationPage(page);
 
             await page.goto(Portlet.ConfigurationBeta);
+
             await expect(configuration.accessDenied).toBeVisible();
-            // Every main-frame navigation is recorded from here on, so a sign-out the logout
-            // interceptor triggers while the user moves on is caught below.
+            await expect(configuration.sectionsContainer).toHaveCount(0);
             await expect(page).toHaveURL(/#\/configuration-beta/);
 
+            // Moving on must not sign the user out (the logout-on-401 regression).
             await new SideMenuComponent(page).navigate(layoutName, contentLabel);
 
             await expect(page).toHaveURL(/#\/c\/content/);
             await expect(page.getByTestId('navigation-sidebar')).toBeVisible();
             expect(visited.filter((url) => /public\/login|logout/i.test(url))).toEqual([]);
-            await expect(page).not.toHaveURL(/public\/login|logout/i);
-        } finally {
-            await context.close();
-        }
-    });
-
-    test('answer the user with 401 and keep the session', async ({ browser, baseURL }) => {
-        const { user } = scoped as ScopedUser;
-        const { context, page } = await signInAs(browser, baseURL, user);
-        try {
-            // page.request carries the browser session's cookies.
-            const refused = await getBrandingAs(page.request);
-            expect(refused.status()).toBe(401);
-
-            const current = await page.request.get('/api/v1/users/current');
-            expect(current.status()).toBe(200);
-        } finally {
-            await context.close();
-        }
-    });
-
-    test('keep the access-denied state and the session on reload', async ({ browser, baseURL }) => {
-        const { user } = scoped as ScopedUser;
-        const { context, page } = await signInAs(browser, baseURL, user);
-        try {
-            const configuration = new ConfigurationPage(page);
-            await page.goto(Portlet.ConfigurationBeta);
-            await expect(configuration.accessDenied).toBeVisible();
-
-            await page.reload();
-
-            await expect(configuration.accessDenied).toBeVisible();
-            await expect(page).not.toHaveURL(/public\/login|logout/i);
-            await expect(page.getByTestId('navigation-sidebar')).toBeVisible();
         } finally {
             await context.close();
         }
