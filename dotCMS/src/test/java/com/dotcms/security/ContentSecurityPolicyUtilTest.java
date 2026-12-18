@@ -385,6 +385,12 @@ public class ContentSecurityPolicyUtilTest {
         }
     }
 
+    /** Asserts that no {@code Content-Security-Policy} was written, whichever call writes it. */
+    private static void assertNoPolicy(final HttpServletResponse response) {
+        verify(response, never()).setHeader(eq(CSP), any());
+        verify(response, never()).addHeader(eq(CSP), any());
+    }
+
     private HttpServletResponse fileAssetHeaderFor(final String contentType) {
         return fileAssetHeaderWith(null, null, contentType);
     }
@@ -464,7 +470,7 @@ public class ContentSecurityPolicyUtilTest {
         for (final String type : new String[]{"image/png", "image/jpeg", "application/pdf",
                 "text/plain", "text/css", "application/javascript", "video/mp4",
                 "application/octet-stream"}) {
-            verify(fileAssetHeaderFor(type), never()).addHeader(eq(CSP), any());
+            assertNoPolicy(fileAssetHeaderFor(type));
         }
     }
 
@@ -477,7 +483,7 @@ public class ContentSecurityPolicyUtilTest {
     @Test
     public void addFileAssetHeader_whenTypeOnlyResemblesXml_shouldSendNothing() {
         for (final String type : new String[]{"application/xml-dtd", "application/vnd.example+json"}) {
-            verify(fileAssetHeaderFor(type), never()).addHeader(eq(CSP), any());
+            assertNoPolicy(fileAssetHeaderFor(type));
         }
     }
 
@@ -488,8 +494,8 @@ public class ContentSecurityPolicyUtilTest {
      */
     @Test
     public void addFileAssetHeader_whenTypeNullOrBlank_shouldSendNothing() {
-        verify(fileAssetHeaderFor(null), never()).addHeader(eq(CSP), any());
-        verify(fileAssetHeaderFor("  "), never()).addHeader(eq(CSP), any());
+        assertNoPolicy(fileAssetHeaderFor(null));
+        assertNoPolicy(fileAssetHeaderFor("  "));
     }
 
     /**
@@ -499,8 +505,7 @@ public class ContentSecurityPolicyUtilTest {
      */
     @Test
     public void addFileAssetHeader_whenSwitchFalseWithCaseAndSpaces_shouldSendNothing() {
-        verify(fileAssetHeaderWith(FILE_ASSET_ENABLED, " FALSE ", "text/html"), never())
-                .addHeader(eq(CSP), any());
+        assertNoPolicy(fileAssetHeaderWith(FILE_ASSET_ENABLED, " FALSE ", "text/html"));
     }
 
     /**
@@ -521,8 +526,7 @@ public class ContentSecurityPolicyUtilTest {
      */
     @Test
     public void addFileAssetHeader_whenPolicyBlank_shouldSendNothing() {
-        verify(fileAssetHeaderWith(FILE_ASSET_POLICY, " ", "text/html"), never())
-                .addHeader(eq(CSP), any());
+        assertNoPolicy(fileAssetHeaderWith(FILE_ASSET_POLICY, " ", "text/html"));
     }
 
     /**
@@ -571,8 +575,22 @@ public class ContentSecurityPolicyUtilTest {
     @Test
     public void addFileAssetHeader_whenSamePolicyPresent_shouldNotRepeatIt() {
         final HttpServletResponse response = fileAssetHeaderOver("sandbox", "image/svg+xml");
-        verify(response, never()).addHeader(eq(CSP), any());
-        verify(response, never()).setHeader(eq(CSP), any());
+        assertNoPolicy(response);
+    }
+
+    /**
+     * Method to test: {@link ContentSecurityPolicyUtil#addFileAssetHeader(HttpServletResponse, String)}
+     * Given scenario: the response carries another policy and the default one with surrounding
+     *                 spaces, and the file is HTML
+     * Expected result: the default policy is recognised and not sent again
+     */
+    @Test
+    public void addFileAssetHeader_whenSamePolicyPresentAmongOthersWithSpaces_shouldNotRepeatIt() {
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getHeaders(CSP))
+                .thenReturn(java.util.List.of("default-src 'self'", " sandbox "));
+        ContentSecurityPolicyUtil.addFileAssetHeader(response, "text/html");
+        assertNoPolicy(response);
     }
 
 }

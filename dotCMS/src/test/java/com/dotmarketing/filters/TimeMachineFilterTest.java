@@ -117,6 +117,7 @@ class TimeMachineFilterTest {
                 mock(HttpServletRequest.class), response);
 
         verify(response, never()).addHeader(eq(CSP), any());
+        verify(response, never()).setHeader(eq(CSP), any());
     }
 
     /**
@@ -131,6 +132,7 @@ class TimeMachineFilterTest {
                 mock(HttpServletRequest.class), response);
 
         verify(response, never()).addHeader(eq(CSP), any());
+        verify(response, never()).setHeader(eq(CSP), any());
         assertArrayEquals(content.getBytes(StandardCharsets.UTF_8), body.toByteArray());
     }
 }

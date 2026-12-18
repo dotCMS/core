@@ -814,8 +814,10 @@ public class DotWebdavHelperTest {
         final FileResourceImpl resource = liveWebdavFile("notes-" + System.nanoTime() + ".txt",
                 "plain text", "text/plain");
 
-        verify(sendWebdavContent(resource, new ByteArrayOutputStream()), never())
-                .addHeader(eq("Content-Security-Policy"), any());
+        final HttpServletResponse response =
+                sendWebdavContent(resource, new ByteArrayOutputStream());
+        verify(response, never()).addHeader(eq("Content-Security-Policy"), any());
+        verify(response, never()).setHeader(eq("Content-Security-Policy"), any());
     }
 
     /**

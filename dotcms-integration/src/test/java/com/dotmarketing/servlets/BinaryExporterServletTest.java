@@ -731,8 +731,9 @@ public class BinaryExporterServletTest {
     @Test
     public void requestBinaryFile_pngFile_carriesNoContentPolicy() throws Exception {
         when(Config.CONTEXT.getMimeType(matches(".*\\.png"))).thenReturn("image/png");
-        verify(requestRawData(sharedFileAsset, null), never())
-                .addHeader(eq(CONTENT_SECURITY_POLICY), any());
+        final HttpServletResponse headers = requestRawData(sharedFileAsset, null);
+        verify(headers, never()).addHeader(eq(CONTENT_SECURITY_POLICY), any());
+        verify(headers, never()).setHeader(eq(CONTENT_SECURITY_POLICY), any());
     }
 
     /**
