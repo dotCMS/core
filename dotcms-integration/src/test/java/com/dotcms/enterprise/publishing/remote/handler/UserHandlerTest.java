@@ -1,24 +1,36 @@
 package com.dotcms.enterprise.publishing.remote.handler;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.spy;
 
 import com.dotcms.IntegrationTestBase;
+import com.dotcms.datagen.BundleDataGen;
+import com.dotcms.datagen.FilterDescriptorDataGen;
 import com.dotcms.datagen.RoleDataGen;
 import com.dotcms.datagen.UserDataGen;
 import com.dotcms.enterprise.PasswordFactoryProxy;
 import com.dotcms.enterprise.PasswordFactoryProxy.AuthenticationStatus;
+import com.dotcms.enterprise.publishing.remote.bundler.TestManifestBuilder;
 import com.dotcms.enterprise.publishing.remote.bundler.UserBundler;
+import com.dotcms.publisher.bundle.bean.Bundle;
 import com.dotcms.publisher.pusher.PushPublisherConfig;
 import com.dotcms.publisher.pusher.wrapper.UserWrapper;
 import com.dotcms.publisher.receiver.BundleOrigin;
+import com.dotcms.publisher.util.PusheableAsset;
+import com.dotcms.publishing.BundlerStatus;
 import com.dotcms.publishing.BundlerUtil;
+import com.dotcms.publishing.FilterDescriptor;
 import com.dotcms.publishing.PublisherConfig;
 import com.dotcms.publishing.PublisherConfig.Operation;
+import com.dotcms.publishing.manifest.ManifestBuilder;
+import com.dotcms.publishing.output.BundleOutput;
+import com.dotcms.publishing.output.DirectoryBundleOutput;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.CacheLocator;
@@ -31,6 +43,7 @@ import com.liferay.portal.model.Company;
 import com.liferay.portal.model.User;
 import io.vavr.control.Try;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -60,6 +73,7 @@ public class UserHandlerTest extends IntegrationTestBase {
 
     private final List<String> userIds = new ArrayList<>();
     private final List<String> roleIds = new ArrayList<>();
+    private final List<String> bundleIds = new ArrayList<>();
     private final List<File> toDelete = new ArrayList<>();
 
     @FunctionalInterface
@@ -99,6 +113,10 @@ public class UserHandlerTest extends IntegrationTestBase {
             });
         }
         roleIds.clear();
+        for (final String bundleId : bundleIds) {
+            Try.run(() -> APILocator.getBundleAPI().deleteBundle(bundleId));
+        }
+        bundleIds.clear();
         toDelete.forEach(FileUtils::deleteQuietly);
         toDelete.clear();
     }
@@ -601,6 +619,106 @@ public class UserHandlerTest extends IntegrationTestBase {
             assertNull(context + ": the remove request for an unknown user must create nothing",
                     findById(unknownToRemove.getUserId()));
         }
+    }
+
+    /**
+     * Method to Test: {@link UserHandler#handle(File)}
+     * Given: a bundle file for a user that does not exist on the receiver and carries no password
+     * When: the bundle is handled, for every bundle origin
+     * Should: create the user with a password of its own.
+     */
+    @Test
+    public void test_handle_newUserFromFileWithoutPassword_isCreated() throws Exception {
+        for (final BundleOrigin origin : ORIGINS) {
+            final User fromBundle = newUserFromBundle();
+            fromBundle.setPassword(null);
+
+            withLoginBy(Company.AUTH_TYPE_EA, () -> handle(origin,
+                    bundleWith(fromBundle, personalRoleFor(fromBundle), Operation.PUBLISH)));
+
+            final String context = describe(Company.AUTH_TYPE_EA, origin);
+            final User created = findById(fromBundle.getUserId());
+            assertNotNull(context + ": the new user must be created", created);
+            assertEquals(context, fromBundle.getEmailAddress(), created.getEmailAddress());
+            assertNotNull(context + ": the new user must have a password", created.getPassword());
+        }
+    }
+
+    // ---------------------------------------------------------------- user files written by the bundler
+
+    /**
+     * Method to Test: {@link UserBundler#generate(BundleOutput, BundlerStatus)}
+     * Given: a stored user with a password, a pending password-reset token and a remember-me token
+     * When: a bundle with that user is generated
+     * Should: write a user file with the user's ID and email address and none of those values, and
+     * leave the stored user, as dotCMS loads it, with its password and reset token.
+     */
+    @Test
+    public void test_userBundler_writesUserFileWithoutStoredPassword() throws Exception {
+        final User stored = new UserDataGen()
+                .id(uniqueId())
+                .emailAddress(uniqueEmail())
+                .firstName("Bundled")
+                .lastName("User " + UUIDGenerator.shorty())
+                .password(PasswordFactoryProxy.generateHash(KNOWN_PASSWORD))
+                .nextPersisted();
+        userIds.add(stored.getUserId());
+        final String resetToken = "reset-" + UUIDGenerator.shorty();
+        final String rememberMeToken = "remember-" + UUIDGenerator.shorty();
+        stored.setIcqId(resetToken);
+        stored.setRememberMeToken(rememberMeToken);
+        APILocator.getUserAPI().save(stored, APILocator.systemUser(), false);
+        final String storedPassword = findById(stored.getUserId()).getPassword();
+        assertNotNull("the stored user must have a password", storedPassword);
+        assertEquals(resetToken, findById(stored.getUserId()).getIcqId());
+
+        final PushPublisherConfig config = new PushPublisherConfig();
+        final FilterDescriptor filterDescriptor = new FilterDescriptorDataGen().nextPersisted();
+        try (ManifestBuilder manifestBuilder = new TestManifestBuilder()) {
+            config.setManifestBuilder(manifestBuilder);
+            final Bundle bundle = new BundleDataGen()
+                    .pushPublisherConfig(config)
+                    .addAsset(UserBundler.USER_PREFIX + stored.getUserId(), PusheableAsset.USER)
+                    .filter(filterDescriptor)
+                    .nextPersisted();
+            bundleIds.add(bundle.getId());
+            final DirectoryBundleOutput output = new DirectoryBundleOutput(config);
+            toDelete.add(output.getFile());
+
+            final UserBundler bundler = new UserBundler();
+            bundler.setConfig(config);
+            bundler.generate(output, Mockito.mock(BundlerStatus.class));
+
+            final File userFile = new File(output.getFile(), UserBundler.FOLDER_USERS
+                    + File.separator + stored.getUserId() + UserBundler.WRAPPER_DESCRIPTOR_EXTENSION);
+            assertTrue("the user file must be written", userFile.exists());
+            final String content = FileUtils.readFileToString(userFile, StandardCharsets.UTF_8);
+            assertTrue("the user file must carry the user ID", content.contains(stored.getUserId()));
+            assertTrue("the user file must carry the email address",
+                    content.contains(stored.getEmailAddress()));
+            assertFalse("the user file must carry no password element",
+                    content.contains("__password>"));
+            assertFalse("the user file must carry no copy of the stored password",
+                    content.contains(storedPassword));
+            assertFalse("the user file must carry no password-reset token",
+                    content.contains(resetToken));
+            assertFalse("the user file must carry no remember-me token",
+                    content.contains(rememberMeToken));
+
+            final UserWrapper wrapper = (UserWrapper) BundlerUtil.xmlToObject(userFile);
+            assertEquals(stored.getUserId(), wrapper.getUser().getUserId());
+            assertNull("the bundled user must carry no password", wrapper.getUser().getPassword());
+            assertNull("the bundled user must carry no reset token", wrapper.getUser().getIcqId());
+            assertNull("the bundled user must carry no remember-me token",
+                    wrapper.getUser().getRememberMeToken());
+        }
+
+        assertEquals("the user dotCMS holds must keep its password", storedPassword,
+                APILocator.getUserAPI().loadUserById(stored.getUserId()).getPassword());
+        assertEquals("the stored user must keep its password", storedPassword,
+                findById(stored.getUserId()).getPassword());
+        assertEquals("the stored user must keep its reset token", resetToken,
+                findById(stored.getUserId()).getIcqId());
     }
 
     // ---------------------------------------------------------------- helpers
