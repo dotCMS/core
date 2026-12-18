@@ -3,13 +3,15 @@
 This guide is for two audiences:
 
 - **Plugin and integration developers** who call `ContentletAPI` or `ESSeachAPI` from Java —
-  sections 1, 2, 4 and 5.
+  sections 1, 2, 4 and 5, and [section 7](#7-plugin-migration-lifecycle) for when to migrate.
 - **Template authors** who use the `$estool` Velocity tool — section 3, which is self-contained
   and written entirely in Velocity rather than Java.
 
 The changes described here are part of the ongoing ES → OpenSearch migration. The
 deprecated Java methods listed below **will be removed** when dotCMS completes the cutover
-to OpenSearch. Migrate before that happens: Java code will fail to compile. Templates that
+to OpenSearch. Migrate before that happens: Java code will fail to compile. Java calls to
+`esSearch` / `esSearchRaw` already fail at runtime in Phase 3, and hooks on them stop running
+for template searches from Phase 2 (see [section 7](#7-plugin-migration-lifecycle)). Templates that
 call the deprecated `$estool.esSearch` / `$estool.esRaw` keep working in every phase,
 including Phase 3 (see [section 3](#estool-essearch-esraw)); new templates should still use
 `$estool.search` / `$estool.raw`.
@@ -114,15 +116,25 @@ public class MyPreHook implements ContentletAPIPreHook {
     }
 }
 
-// After
+// After — until Phase 3, keep the esSearch override next to the new one:
+// in Phases 0–1 template searches still fire esSearch, from Phase 2 they fire search.
 public class MyPreHook implements ContentletAPIPreHook {
     @Override
     public boolean search(String query, boolean live, User user, boolean respectFrontendRoles) {
         Logger.info(this, "intercepted search: " + query);
         return true;
     }
+
+    @Override
+    public boolean esSearch(String esQuery, boolean live, User user, boolean respectFrontendRoles) {
+        return search(esQuery, live, user, respectFrontendRoles);
+    }
 }
 ```
+
+A search fires one of the two hooks, never both, so delegating one to the other does not
+count anything twice. Do the same for `searchRaw` / `esSearchRaw`, and remove the deprecated
+overrides once the installation is in Phase 3.
 
 ---
 
@@ -504,7 +516,36 @@ These classes replace the Elasticsearch-specific types in the public API:
 | Phase | Action |
 |-------|--------|
 | Now (this release) | `esSearch` / `esSearchRaw` marked `@Deprecated(forRemoval = true)`. New `search` / `searchRaw` methods available. |
+| Phase 2 | `$estool.esSearch` / `esRaw` in templates go through `search` / `searchRaw`: the `esSearch` / `esSearchRaw` hooks no longer run for them. |
+| Phase 3 | Java calls to `esSearch` / `esSearchRaw` throw `DotStateException`: Elasticsearch no longer receives writes. |
 | OpenSearch cutover | `esSearch`, `esSearchRaw`, and ES-specific return types removed. Plugins that have not migrated will **fail to compile**. |
 | Velocity, every phase | `$estool.esSearch` / `$estool.esRaw` stay deprecated and bridged: they keep working in every phase, including Phase 3 (section 3). |
 
 Migrate as soon as possible to get the full migration window.
+
+---
+
+## 7. Plugin migration lifecycle
+
+A plugin can depend on the deprecated search in two ways, and each stops working in a
+different phase:
+
+| Your plugin… | Phase 2 (reads from OpenSearch) | Phase 3 (OpenSearch only) |
+|---|---|---|
+| **calls** `ContentletAPI.esSearch` / `esSearchRaw` | Keeps working, but still reads Elasticsearch, so its queries are never checked against OpenSearch | Throws `DotStateException` |
+| **hooks** `esSearch` / `esSearchRaw` | The hook stops running for searches made by templates (`$estool.esSearch` / `esRaw`), with no error. Java calls to `esSearch` still fire it | The hook still does not run for template searches; Java calls to `esSearch` fail as above |
+
+**Migrate in Phase 0 or 1.** `search` / `searchRaw` work in every phase (they read
+Elasticsearch in Phases 0–1), so you can deploy the migrated plugin before the migration
+starts and confirm nothing changed.
+
+**Do not move to Phase 2 until every plugin is migrated.** For hook plugins Phase 2 is the
+hard limit, and the failure is silent. For plugins that call `esSearch` the hard limit is
+Phase 3, but Phase 2 is where reads are validated against OpenSearch while you can still roll
+back to Phase 1; a plugin first exercised against OpenSearch in Phase 3 has no way back.
+
+A plugin is migrated when:
+
+- it no longer calls `esSearch` or `esSearchRaw`;
+- its hooks implement `search` and `searchRaw`, keeping the `esSearch` / `esSearchRaw`
+  overrides until Phase 3 (see the [hook migration example](#migration-example-1)).
