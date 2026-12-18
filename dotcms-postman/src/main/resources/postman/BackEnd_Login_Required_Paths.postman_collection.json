@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "ad31eb71-5c1c-5452-afff-6856533cacdc",
     "name": "BackEnd_Login_Required_Paths",
-    "description": "Anonymous requests for back-end paths are refused however the path is spelled (percent-encoded dot segments in either case, path parameters, repeated slashes, servlet paths without a trailing slash), while public paths and logged-in users keep working.",
+    "description": "Anonymous requests for back-end paths are refused however the path is spelled (percent-encoded dot segments in either case, path parameters, repeated slashes, servlet paths without a trailing slash), the bare back-end entry point /c is redirected to the back-end login, while public paths and logged-in users keep working.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -465,6 +465,112 @@
             "followRedirects": false,
             "disableUrlEncoding": true
           }
+        },
+        {
+          "name": "Back-end portal page",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('anonymous request is refused, not served', function () {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([400, 401, 403, 404]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Referer",
+                "value": "{{serverURL}}/dotAdmin/"
+              }
+            ],
+            "url": "{{serverURL}}/c/portal/layout"
+          },
+          "protocolProfileBehavior": {
+            "followRedirects": false,
+            "disableUrlEncoding": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "Anonymous back-end entry point goes to the login",
+      "item": [
+        {
+          "name": "Bare back-end entry point",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('anonymous request is sent to the back-end login', function () {",
+                  "    pm.response.to.have.status(302);",
+                  "    pm.expect(pm.response.headers.get('Location')).to.match(/^(https?:\\/\\/[^/]+)?\\/dotAdmin\\/$/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Referer",
+                "value": "{{serverURL}}/dotAdmin/"
+              }
+            ],
+            "url": "{{serverURL}}/c"
+          },
+          "protocolProfileBehavior": {
+            "followRedirects": false,
+            "disableUrlEncoding": true
+          }
+        },
+        {
+          "name": "Bare back-end entry point with a trailing slash",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('anonymous request is sent to the back-end login', function () {",
+                  "    pm.response.to.have.status(302);",
+                  "    pm.expect(pm.response.headers.get('Location')).to.match(/^(https?:\\/\\/[^/]+)?\\/dotAdmin\\/$/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Referer",
+                "value": "{{serverURL}}/dotAdmin/"
+              }
+            ],
+            "url": "{{serverURL}}/c/"
+          },
+          "protocolProfileBehavior": {
+            "followRedirects": false,
+            "disableUrlEncoding": true
+          }
         }
       ]
     },
@@ -709,6 +815,85 @@
               }
             ],
             "url": "{{serverURL}}/html/portlet/ext/contentlet/image_tools/index.jsp"
+          },
+          "protocolProfileBehavior": {
+            "followRedirects": false,
+            "disableUrlEncoding": true
+          }
+        },
+        {
+          "name": "Bare back-end entry point for a logged-in admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('logged-in admin is not refused', function () {",
+                  "    pm.expect(pm.response.code).to.not.equal(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{backendLoginToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Referer",
+                "value": "{{serverURL}}/dotAdmin/"
+              }
+            ],
+            "url": "{{serverURL}}/c"
+          },
+          "protocolProfileBehavior": {
+            "followRedirects": false,
+            "disableUrlEncoding": true
+          }
+        },
+        {
+          "name": "Bare back-end entry point for a logged-in admin without a Referer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('no Referer header is sent', function () {",
+                  "    pm.expect(pm.request.headers.has('Referer')).to.be.false;",
+                  "});",
+                  "pm.test('logged-in admin is sent to the back end', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.text()).to.include(\"top.location.href='/dotAdmin/'\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{backendLoginToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{serverURL}}/c"
           },
           "protocolProfileBehavior": {
             "followRedirects": false,
