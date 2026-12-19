@@ -448,8 +448,9 @@ public class PublisherAPIImpl extends PublisherAPI{
      * own permissions are not checked while the type is resolved. Users, plugins, categories,
      * languages and workflow schemes need the tool that manages them (a CMS Administrator holds
      * every tool); a rule needs the Rules API's Publish check on it, and Publish on the page of the
-     * experiment it belongs to, if any; a folder needs the Publish permission on it; an identifier whose
-     * type could not be resolved is accepted from a CMS Administrator only. Every other type was
+     * experiment it belongs to, if any; a folder needs the Publish permission on it; an identifier
+     * whose type could not be resolved, a workflow scheme id included when the lookups before the
+     * workflow one do not fail, is accepted from a CMS Administrator only. Every other type was
      * already checked by {@link #addAssetsToQueue(List, String, Date, User, long, DeliveryStrategy, boolean)}
      * while its type was resolved, and refused there without the permission: an asset found by its
      * identifier (contentlet, page, template, container, link, site) needs Publish on that
@@ -1285,6 +1286,19 @@ public class PublisherAPIImpl extends PublisherAPI{
 		}
 	}
 
+	/**
+	 * Schedules the bundle's assets to be published on the publish date and, in a new bundle sent
+	 * to the same environments, to be removed on the expire date. The assets are added to the
+	 * expiry bundle as the given user, all of them or none: when the user may not add any one of
+	 * them, nothing of the operation is kept.
+	 *
+	 * @param bundleId    the bundle to publish
+	 * @param publishDate when the assets are published
+	 * @param expireDate  when the assets are removed again
+	 * @param user        the user sending the bundle
+	 * @throws DotPublisherException when the assets could not be scheduled, or the user may not add
+	 *                               one of them to the expiry bundle
+	 */
 	@WrapInTransaction
 	@Override
 	public void publishAndExpireBundleAssets(final String bundleId, final Date publishDate,
@@ -1312,7 +1326,16 @@ public class PublisherAPIImpl extends PublisherAPI{
 			Bundle deleteBundle = new Bundle(publishBundle.getName(), publishDate, expireDate, user.getUserId(), publishBundle.isForcePush(),publishBundle.getFilterKey());
 	    	APILocator.getBundleAPI().saveBundle(deleteBundle, envsToSendTo);
 
-	        addContentsToUnpublish( ids, deleteBundle.getId(), expireDate, user );
+	        // every asset is scheduled for expiration or none is: a refused one fails the whole
+	        // operation, and the transaction rolls back the publish update and the expiry bundle
+	        final Map<String, Object> expireResult = addContentsToUnpublish(ids, deleteBundle.getId(),
+	                expireDate, user, DeliveryStrategy.ALL_ENDPOINTS, true);
+	        final Object errors = expireResult != null ? expireResult.get("errors") : null;
+	        if (errors instanceof Integer && (Integer) errors > 0) {
+	            throw new DotPublisherException(String.format(
+	                    "Bundle '%s' was not sent: %d of its assets could not be scheduled for expiration",
+	                    bundleId, (Integer) errors));
+	        }
 		} catch (DotDataException e) {
 			throw new DotPublisherException(e);
 		}

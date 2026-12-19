@@ -29,6 +29,7 @@ import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.*;
+import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.exception.AlreadyExistException;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
@@ -719,6 +720,86 @@ public class PublisherTest extends IntegrationTestBase {
         } finally {
             removeTestData(bundle, limitedUser, folder);
         }
+    }
+
+    /**
+     * Method to test: {@link PublisherAPI#publishAndExpireBundleAssets(String, Date, Date, User)}
+     * Given Scenario: an administrator's bundle holds a folder and a user record; a limited user
+     * who may publish the folder but lacks the Users tool sends it to be published and expired
+     * ExpectedResult: the operation fails, the bundle's elements keep their date, and no expiry
+     * bundle is left behind
+     */
+    @Test
+    public void publishAndExpire_withAnAssetTheSenderMayNotAdd_failsAndChangesNothing()
+            throws Exception {
+        final User admin = TestUserUtils.getAdminUser();
+        final User limitedUser = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Folder folder = folderPublishableBy(limitedUser, "publishExpireRefused");
+        final Bundle bundle = bundleWithoutEnvironment(admin);
+        try {
+            final Date originalDate = farFuture();
+            PublisherAPI.getInstance().addContentsToPublish(
+                    List.of(folder.getIdentifier(), "user_" + limitedUser.getUserId()),
+                    bundle.getId(), originalDate, admin);
+            final Calendar publishDate = Calendar.getInstance();
+            publishDate.add(Calendar.DAY_OF_YEAR, 1);
+            final Calendar expireDate = Calendar.getInstance();
+            expireDate.add(Calendar.DAY_OF_YEAR, 2);
+
+            assertThrows(DotPublisherException.class, () -> PublisherAPI.getInstance()
+                    .publishAndExpireBundleAssets(bundle.getId(), publishDate.getTime(),
+                            expireDate.getTime(), limitedUser));
+
+            assertTrue("The bundle's elements should keep their publish date",
+                    PublisherAPI.getInstance().getQueueElementsByBundleId(bundle.getId()).stream()
+                            .allMatch(element -> element.getPublishDate().getTime()
+                                    / 1000 == originalDate.getTime() / 1000));
+            assertEquals("No expiry bundle should be left behind", 1,
+                    bundlesNamed(bundle.getName()));
+        } finally {
+            new DotConnect().setSQL("delete from publishing_bundle where name = ? and id <> ?")
+                    .addParam(bundle.getName()).addParam(bundle.getId()).loadResult();
+            removeTestData(bundle, limitedUser, folder);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherAPI#publishAndExpireBundleAssets(String, Date, Date, User)}
+     * Given Scenario: a limited user who may publish a folder sends their bundle holding it to be
+     * published and expired
+     * ExpectedResult: an expiry bundle is created holding the folder
+     */
+    @Test
+    public void publishAndExpire_withEveryAssetAllowed_createsTheExpiryBundle() throws Exception {
+        final User limitedUser = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Folder folder = folderPublishableBy(limitedUser, "publishExpireAllowed");
+        final Bundle bundle = bundleWithoutEnvironment(limitedUser);
+        try {
+            PublisherAPI.getInstance().addContentsToPublish(List.of(folder.getIdentifier()),
+                    bundle.getId(), farFuture(), limitedUser);
+            final Calendar publishDate = Calendar.getInstance();
+            publishDate.add(Calendar.DAY_OF_YEAR, 1);
+            final Calendar expireDate = Calendar.getInstance();
+            expireDate.add(Calendar.DAY_OF_YEAR, 2);
+
+            PublisherAPI.getInstance().publishAndExpireBundleAssets(bundle.getId(),
+                    publishDate.getTime(), expireDate.getTime(), limitedUser);
+
+            assertEquals("An expiry bundle should be created", 2, bundlesNamed(bundle.getName()));
+        } finally {
+            new DotConnect().setSQL("delete from publishing_queue where bundle_id in "
+                            + "(select id from publishing_bundle where name = ? and id <> ?)")
+                    .addParam(bundle.getName()).addParam(bundle.getId()).loadResult();
+            new DotConnect().setSQL("delete from publishing_bundle where name = ? and id <> ?")
+                    .addParam(bundle.getName()).addParam(bundle.getId()).loadResult();
+            removeTestData(bundle, limitedUser, folder);
+        }
+    }
+
+    /** How many bundles carry the given name. */
+    private static int bundlesNamed(final String name) {
+        return new DotConnect().setSQL("select count(*) as total from publishing_bundle where name = ?")
+                .addParam(name).getInt("total");
     }
 
     /** A new folder the given user may publish (Read, Edit and Publish on it). */
