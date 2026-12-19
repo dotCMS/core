@@ -37,6 +37,8 @@ import com.dotcms.rest.exception.NotFoundException;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.CacheLocator;
+import com.dotmarketing.startup.runonce.Task220824CreateDefaultVariant;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.business.Layout;
@@ -99,6 +101,14 @@ public class BundleManagementResourceIntegrationTest {
         publishAuditAPI = PublishAuditAPI.getInstance();
         publisherQueueAPI = PublisherAPI.getInstance();
         testContentType = new ContentTypeDataGen().nextPersisted();
+
+        // the experiment tests need the DEFAULT variant, which a schema test earlier in the same
+        // suite may have removed
+        final Task220824CreateDefaultVariant defaultVariant = new Task220824CreateDefaultVariant();
+        if (defaultVariant.forceRun()) {
+            defaultVariant.executeUpgrade();
+            CacheLocator.getVariantCache().clearCache();
+        }
     }
 
     private static final List<User> createdUsers = new ArrayList<>();
