@@ -4,6 +4,7 @@ import static junit.framework.TestCase.assertTrue;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
@@ -698,6 +699,49 @@ public class AjaxDirectorServletIntegrationTest {
                 PublishAuditAPI.getInstance().deletePublishAuditStatus(bundle.getId());
             }
             PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Given: a bundle owned by a back-end user who may use an environment, holding a user record
+     * the owner may not add (no Users tool), added by an administrator
+     * When: the owner sends the bundle to be published and expired
+     * Then: the command fails and the bundle is left as it was: no environment and no dates
+     */
+    @Test
+    public void test_pushBundle_publishAndExpireWithAnAssetTheUserMayNotAdd_changesNothing()
+            throws Exception {
+        final User owner = track(new UserDataGen().roles(TestUserUtils.getBackendRole())
+                .nextPersisted());
+        final Bundle bundle = new Bundle("send-expire-refused-" + System.nanoTime(), null, null,
+                owner.getUserId());
+        APILocator.getBundleAPI().saveBundle(bundle);
+        PublisherAPI.getInstance().addContentsToPublish(List.of("user_" + owner.getUserId()),
+                bundle.getId(), new Date(), TestUserUtils.getAdminUser());
+        final Environment environment = environmentUsableBy(owner);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+        try {
+            runAction(owner, "pushBundle", "{\n"
+                    + "    \"assetIdentifier\": \"" + bundle.getId() + "\",\n"
+                    + "    \"remotePublishDate\": \"2051-01-01\",\n"
+                    + "    \"remotePublishTime\": \"10-00\",\n"
+                    + "    \"remotePublishExpireDate\": \"2051-01-02\",\n"
+                    + "    \"remotePublishExpireTime\": \"10-00\",\n"
+                    + "    \"iWantTo\": \"publishexpire\",\n"
+                    + "    \"whoToSend\": \"" + environment.getId() + "\"\n"
+                    + "}", response);
+
+            verify(response).sendError(anyInt(), anyString());
+            assertTrue("The bundle should target no environment", APILocator.getEnvironmentAPI()
+                    .findEnvironmentsByBundleId(bundle.getId()).isEmpty());
+            final Bundle saved = APILocator.getBundleAPI().getBundleById(bundle.getId());
+            assertNull("The bundle's publish date should be left as it was", saved.getPublishDate());
+            assertNull("The bundle's expire date should be left as it was", saved.getExpireDate());
+        } finally {
+            APILocator.getBundleAPI().deleteBundleAndDependencies(bundle.getId(),
+                    APILocator.systemUser());
+            APILocator.getEnvironmentAPI().deleteEnvironment(environment.getId());
         }
     }
 

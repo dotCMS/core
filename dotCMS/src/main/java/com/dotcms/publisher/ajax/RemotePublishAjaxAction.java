@@ -1001,30 +1001,35 @@ public class RemotePublishAjaxAction extends AjaxAction {
                 response.sendError(HttpServletResponse.SC_FORBIDDEN);
                 return;
             }
-            bundle.setForcePush(forcePush);
-            bundle.setFilterKey(filterKey);
-            bundleAPI.saveBundleEnvironments(bundle, envsToSendTo);
+            // the bundle's environments, dates and scheduled assets are saved together: a refused
+            // asset leaves none of them changed
+            LocalTransaction.wrapReturn(() -> {
+                bundle.setForcePush(forcePush);
+                bundle.setFilterKey(filterKey);
+                bundleAPI.saveBundleEnvironments(bundle, envsToSendTo);
 
-            if ( iWantTo.equals( RemotePublishAjaxAction.DIALOG_ACTION_PUBLISH )) {
-            	bundle.setPublishDate(publishDate);
-                bundleAPI.updateBundle(bundle);
-             	publisherAPI.publishBundleAssets(bundle.getId(), publishDate);
-            } else if (iWantTo.equals(RemotePublishAjaxAction.DIALOG_ACTION_EXPIRE) && UtilMethods.isSet(contentPushExpireDate) && UtilMethods.isSet(contentPushExpireTime)) {
-                final Date expireDate = DateUtil
-                        .convertDate(contentPushExpireDate + "-" + contentPushExpireTime,
-                                currentTimeZone, STANDARD_DATE_FORMAT);
-                bundle.setExpireDate(expireDate);
-                bundleAPI.updateBundle(bundle);
-                publisherAPI.unpublishBundleAssets(bundle.getId(), expireDate);
-            } else if (iWantTo.equals(RemotePublishAjaxAction.DIALOG_ACTION_PUBLISH_AND_EXPIRE) && UtilMethods.isSet(contentPushExpireDate) && UtilMethods.isSet(contentPushExpireTime)) {
-                final Date expireDate = DateUtil
-                        .convertDate(contentPushExpireDate + "-" + contentPushExpireTime,
-                                currentTimeZone, STANDARD_DATE_FORMAT);
-                bundle.setPublishDate(publishDate);
-                bundle.setExpireDate(expireDate);
-                bundleAPI.updateBundle(bundle);
-                publisherAPI.publishAndExpireBundleAssets(bundle.getId(), publishDate, expireDate, getUser());
-            }
+                if ( iWantTo.equals( RemotePublishAjaxAction.DIALOG_ACTION_PUBLISH )) {
+                	bundle.setPublishDate(publishDate);
+                    bundleAPI.updateBundle(bundle);
+                 	publisherAPI.publishBundleAssets(bundle.getId(), publishDate);
+                } else if (iWantTo.equals(RemotePublishAjaxAction.DIALOG_ACTION_EXPIRE) && UtilMethods.isSet(contentPushExpireDate) && UtilMethods.isSet(contentPushExpireTime)) {
+                    final Date expireDate = DateUtil
+                            .convertDate(contentPushExpireDate + "-" + contentPushExpireTime,
+                                    currentTimeZone, STANDARD_DATE_FORMAT);
+                    bundle.setExpireDate(expireDate);
+                    bundleAPI.updateBundle(bundle);
+                    publisherAPI.unpublishBundleAssets(bundle.getId(), expireDate);
+                } else if (iWantTo.equals(RemotePublishAjaxAction.DIALOG_ACTION_PUBLISH_AND_EXPIRE) && UtilMethods.isSet(contentPushExpireDate) && UtilMethods.isSet(contentPushExpireTime)) {
+                    final Date expireDate = DateUtil
+                            .convertDate(contentPushExpireDate + "-" + contentPushExpireTime,
+                                    currentTimeZone, STANDARD_DATE_FORMAT);
+                    bundle.setPublishDate(publishDate);
+                    bundle.setExpireDate(expireDate);
+                    bundleAPI.updateBundle(bundle);
+                    publisherAPI.publishAndExpireBundleAssets(bundle.getId(), publishDate, expireDate, getUser());
+                }
+                return null;
+            });
             final Map<String, Object> dataMap = Map.of("deliveryStrategy", DeliveryStrategy.ALL_ENDPOINTS);
             publisherAPI.firePublisherQueueNow(dataMap);
         } catch (final Exception e) {

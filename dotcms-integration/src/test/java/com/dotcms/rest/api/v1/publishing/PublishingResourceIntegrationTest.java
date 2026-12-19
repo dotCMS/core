@@ -2106,6 +2106,43 @@ public class PublishingResourceIntegrationTest {
     }
 
     /**
+     * Given: an administrator's bundle holding a user record, and a back-end user with the
+     *        publishing tool and Use on an environment, but without the Users tool
+     * When:  that user sends the bundle with the "publishexpire" operation
+     * Then:  the request fails and the bundle is left as it was: no environment, and its dates
+     *        unchanged
+     */
+    @Test
+    public void test_pushBundle_publishExpireWithAnAssetTheUserMayNotAdd_failsAndChangesNothing()
+            throws Exception {
+        final User user = createBackendUserWithPortlets("publishing-queue");
+        final Environment env = createEnvironmentWithPermission("push-refused-env");
+        APILocator.getPermissionAPI().save(new Permission(env.getId(),
+                APILocator.getRoleAPI().getUserRole(user).getId(), PermissionAPI.PERMISSION_USE, true),
+                env, APILocator.systemUser(), false);
+        final FilterDescriptor filter = createFilter("push-refused-filter");
+        final String bundleId = createBundleForPush("push-refused-bundle");
+        PublisherAPI.getInstance().addContentsToPublish(List.of("user_" + user.getUserId()),
+                bundleId, new Date(), adminUser);
+        final Bundle before = APILocator.getBundleAPI().getBundleById(bundleId);
+        final PushBundleForm form = new PushBundleForm("publishexpire",
+                formatISO8601(Instant.now().plusSeconds(3600)),
+                formatISO8601(Instant.now().plusSeconds(7200)),
+                List.of(env.getId()), filter.getKey());
+
+        assertThrows(Exception.class, () -> publishingResource.pushBundle(
+                mockAuthenticatedRequest(user), response, bundleId, form));
+
+        assertTrue("The bundle should target no environment", APILocator.getEnvironmentAPI()
+                .findEnvironmentsByBundleId(bundleId).isEmpty());
+        final Bundle bundle = APILocator.getBundleAPI().getBundleById(bundleId);
+        assertEquals("The bundle's publish date should be left as it was",
+                before.getPublishDate(), bundle.getPublishDate());
+        assertEquals("The bundle's expire date should be left as it was",
+                before.getExpireDate(), bundle.getExpireDate());
+    }
+
+    /**
      * Given: Valid bundle, environment, and filter exist
      * When: pushBundle called with "expire" operation
      * Then: Bundle is queued for unpublishing and result returned
