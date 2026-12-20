@@ -110,7 +110,13 @@ export class DotUploadService {
                 }
             })
             .catch((request) => {
-                throw this.errorHandler(JSON.parse(request.response), request.status);
+                // As in uploadFileByURL: a rejected upload arrives as the { message, status }
+                // thrown above, which has no `response` to parse.
+                const { message, response } = request;
+                const parsedResponse =
+                    typeof response === 'string' ? JSON.parse(response) : response;
+
+                throw this.errorHandler(parsedResponse || { message }, request.status);
             });
     }
 

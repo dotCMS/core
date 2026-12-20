@@ -2,6 +2,7 @@ import { patchState } from '@ngrx/signals';
 import {
     Spectator,
     SpyObject,
+    byTestId,
     createComponentFactory,
     mockProvider
 } from '@openng/spectator/vitest';
@@ -140,6 +141,68 @@ describe('DotFormImportUrlComponent', () => {
             spectator.component.onSubmit();
 
             expect(uploadFileByUrlSpy).toHaveBeenCalled();
+        });
+    });
+
+    describe('Import button', () => {
+        const importButton = () =>
+            spectator.query<HTMLButtonElement>('[data-testid="import-button"] button');
+
+        beforeEach(() => spectator.detectChanges());
+
+        it('should be disabled while the URL is empty', () => {
+            expect(spectator.component.$canImport()).toBe(false);
+            expect(importButton().disabled).toBe(true);
+        });
+
+        it('should be disabled while the URL is not valid', () => {
+            spectator.typeInElement('not a url', '[data-testid="url-input"]');
+            spectator.detectChanges();
+
+            expect(spectator.component.$canImport()).toBe(false);
+            expect(importButton().disabled).toBe(true);
+        });
+
+        it('should be enabled once the URL is valid', () => {
+            spectator.typeInElement('https://example.com/file.png', '[data-testid="url-input"]');
+            spectator.detectChanges();
+
+            expect(spectator.component.$canImport()).toBe(true);
+            expect(importButton().disabled).toBe(false);
+        });
+
+        it('should be disabled while the file is importing', () => {
+            spectator.typeInElement('https://example.com/file.png', '[data-testid="url-input"]');
+            patchState(store, { status: ComponentStatus.LOADING });
+            spectator.detectChanges();
+
+            expect(spectator.component.$canImport()).toBe(false);
+            expect(importButton().disabled).toBe(true);
+        });
+    });
+
+    describe('Server error', () => {
+        const urlInput = () => spectator.query<HTMLInputElement>('[data-testid="url-input"]');
+
+        beforeEach(() => {
+            spectator.detectChanges();
+            spectator.typeInElement('https://example.com/file.png', '[data-testid="url-input"]');
+            patchState(store, { error: 'Invalid url', status: ComponentStatus.ERROR });
+            spectator.detectChanges();
+        });
+
+        it('should show the message and give the URL input the invalid style', () => {
+            expect(spectator.query(byTestId('error-msg'))).toExist();
+            expect(urlInput()).toHaveClass('p-invalid');
+        });
+
+        it('should clear the message and the invalid style once the URL is edited', () => {
+            spectator.typeInElement('https://example.com/other.png', '[data-testid="url-input"]');
+            spectator.detectChanges();
+
+            expect(store.error()).toBeNull();
+            expect(spectator.query(byTestId('error-msg'))).toBeNull();
+            expect(urlInput()).not.toHaveClass('p-invalid');
         });
     });
 

@@ -117,6 +117,38 @@ describe('DotFormFileEditorComponent', () => {
         });
     });
 
+    describe('Save button', () => {
+        beforeEach(() => spectator.component.ngOnInit());
+
+        it('should be disabled while the file name is empty, as the body is optional', () => {
+            expect(spectator.component.form.controls.content.value).toBe('');
+            expect(spectator.component.$canSave()).toBe(false);
+        });
+
+        it('should be disabled while the file name has no extension', () => {
+            spectator.component.form.controls.name.setValue('nodotextension');
+
+            expect(spectator.component.$canSave()).toBe(false);
+        });
+
+        it('should be enabled once the file name is valid, even with an empty body', () => {
+            spectator.component.form.controls.name.setValue('page.html');
+
+            expect(spectator.component.$canSave()).toBe(true);
+        });
+    });
+
+    describe('Server error', () => {
+        it('should clear the error once the file name is edited', () => {
+            const clearErrorSpy = vi.spyOn(spectator.component.store, 'clearError');
+            spectator.component.ngOnInit();
+
+            spectator.component.form.controls.name.setValue('page.html');
+
+            expect(clearErrorSpy).toHaveBeenCalled();
+        });
+    });
+
     describe('Content validation (Monaco markers)', () => {
         // Builds a single Monaco marker of the given severity. Only `severity`/`message`
         // matter to the gate; the position fields just satisfy the marker shape.
@@ -232,6 +264,12 @@ describe('DotFormFileEditorComponent', () => {
             spectator.component.onSubmit();
 
             expect(uploadFileSpy).toHaveBeenCalled();
+        });
+
+        it('should disable Save while the content has an Error-severity marker', () => {
+            setMarkers([marker(monaco.MarkerSeverity.Error, "'}' expected.")]);
+
+            expect(spectator.component.$canSave()).toBe(false);
         });
 
         it('should still block saving when the name field is invalid, regardless of content markers', () => {
