@@ -21,7 +21,7 @@ describe('DotEditContentSkeletonComponent', () => {
 
     afterEach(() => sessionStorage.removeItem(UI_STORAGE_KEY));
 
-    it('stands in for the tab bar and for each field, with a label and an input', () => {
+    it('stands in for the tab bar and for each field, starting with its label', () => {
         spectator = createComponent();
         spectator.detectChanges();
 
@@ -29,7 +29,26 @@ describe('DotEditContentSkeletonComponent', () => {
 
         const fields = spectator.queryAll(byTestId('edit-content-skeleton__field'));
         expect(fields.length).toBeGreaterThan(1);
-        fields.forEach((field) => expect(field.querySelectorAll('p-skeleton')).toHaveLength(2));
+        fields.forEach((field) => {
+            // The label first, then whatever stands in for the field's input.
+            expect(field.firstElementChild?.querySelector('p-skeleton')).not.toBeNull();
+            expect(field.querySelectorAll('p-skeleton').length).toBeGreaterThan(1);
+        });
+    });
+
+    // The placeholders include PrimeNG tabs, which are buttons: `inert` keeps them out of the tab
+    // order, so keyboard focus cannot land on a tab that only stands in for a real one.
+    it('hides its placeholders from assistive technology and keeps them out of the tab order', () => {
+        spectator = createComponent();
+        spectator.setInput('showSidebar', true);
+        spectator.detectChanges();
+
+        const root = spectator.query(byTestId('edit-content-skeleton'));
+        expect(root?.querySelectorAll('p-tab').length).toBeGreaterThan(0);
+        Array.from(root?.children ?? []).forEach((child) => {
+            expect(child.getAttribute('aria-hidden')).toBe('true');
+            expect(child.hasAttribute('inert')).toBe(true);
+        });
     });
 
     it('tells assistive technology the editor is loading', () => {
