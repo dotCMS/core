@@ -28,8 +28,9 @@ How the skeleton is built:
 - **Field outlines, cards and borders are Tailwind** (`border-surface-*`, `bg-surface-50`).
 - **Sizes copy the real values, not the design's pixels.** The `#input` template uses the same
   padding, font size and line height as Lara's `pInputText`, so it is exactly as tall as a real
-  input. The spacing copies the form's (`p-4`, the `space-y-5` from `.form .fields`, the `gap-1`
-  from `.form .field`). The app's root font size is 14px, so a rem-based Tailwind size such as
+  input. The field column sits in the same `p-tabpanels` / `p-tabpanel` as the form's, with the
+  same classes, so the theme's panel padding applies to both; the rest of the spacing copies the
+  form's (`p-4`, the `space-y-5` from `.form .fields`, the `gap-1` from `.form .field`). The app's root font size is 14px, so a rem-based Tailwind size such as
   `w-90` comes out smaller than the same number in a 16px-root design: write px widths as `w-[…px]`.
 - **The placeholder areas stay `aria-hidden` and `inert`.** Screen readers hear only "Loading",
   and keyboard focus cannot land on a placeholder tab.
