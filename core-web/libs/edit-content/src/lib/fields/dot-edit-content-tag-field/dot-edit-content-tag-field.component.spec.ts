@@ -67,7 +67,7 @@ describe('DotEditContentTagFieldComponent', () => {
                     'edit.content.form.field.tags.placeholder':
                         'Search tags or type to create one.',
                     'edit.content.form.field.tags.empty':
-                        'No results found. Search tags or type to create one.'
+                        'No matching tags. Press Enter to create it.'
                 })
             }
         ]
@@ -117,7 +117,7 @@ describe('DotEditContentTagFieldComponent', () => {
 
         it('should hint that typing creates a new tag when no existing tag matches', () => {
             expect(autocomplete.emptySearchMessageText).toBe(
-                'No results found. Search tags or type to create one.'
+                'No matching tags. Press Enter to create it.'
             );
         });
 
