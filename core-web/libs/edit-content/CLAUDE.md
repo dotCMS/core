@@ -23,7 +23,7 @@ means anything that moves or resizes what the skeleton copies:
 How the skeleton is built:
 
 - **Every placeholder block is a PrimeNG `p-skeleton`.** Where the editor uses a PrimeNG
-  component for its chrome (the `p-tabs` tab bars, `p-divider`), the skeleton uses the same one
+  component for its chrome (the `p-tabs` tab bars), the skeleton uses the same one
   with the same classes, so the theme gives both the same size.
 - **Field outlines, cards and borders are Tailwind** (`border-surface-*`, `bg-surface-50`).
 - **Sizes copy the real values, not the design's pixels.** The `#input` template uses the same

@@ -141,7 +141,7 @@ export class DotFormFileEditorComponent implements OnInit {
         content: ['']
     });
 
-    readonly #nameStatus = toSignal(
+    readonly #$nameStatus = toSignal(
         this.form.controls.name.statusChanges.pipe(startWith(this.form.controls.name.status))
     );
 
@@ -150,7 +150,8 @@ export class DotFormFileEditorComponent implements OnInit {
      * upload is running. The body may be empty: `/api/v1/temp` accepts an empty file.
      */
     readonly $canSave = computed(
-        () => this.#nameStatus() === 'VALID' && !this.$hasSyntaxError() && !this.store.isUploading()
+        () =>
+            this.#$nameStatus() === 'VALID' && !this.$hasSyntaxError() && !this.store.isUploading()
     );
 
     /**

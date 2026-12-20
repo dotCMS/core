@@ -52,14 +52,14 @@ export class DotFormImportUrlComponent implements OnInit {
         url: ['', [Validators.required, DotValidators.url]]
     });
 
-    readonly #urlStatus = toSignal(
+    readonly #$urlStatus = toSignal(
         this.form.controls.url.statusChanges.pipe(startWith(this.form.controls.url.status))
     );
 
     /**
      * Whether Import can run: the URL is filled in and valid, and no import is running.
      */
-    readonly $canImport = computed(() => this.#urlStatus() === 'VALID' && !this.store.isLoading());
+    readonly $canImport = computed(() => this.#$urlStatus() === 'VALID' && !this.store.isLoading());
 
     /**
      * Listens to the `file` and `isDone` signals and closes the dialog once both are truthy.

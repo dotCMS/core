@@ -1,3 +1,5 @@
+import { patchState } from '@ngrx/signals';
+import { unprotected } from '@ngrx/signals/testing';
 import { createComponentFactory, mockProvider, Spectator } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
@@ -140,12 +142,13 @@ describe('DotFormFileEditorComponent', () => {
 
     describe('Server error', () => {
         it('should clear the error once the file name is edited', () => {
-            const clearErrorSpy = vi.spyOn(spectator.component.store, 'clearError');
-            spectator.component.ngOnInit();
+            patchState(unprotected(spectator.component.store), {
+                error: 'The server rejected the file'
+            });
 
             spectator.component.form.controls.name.setValue('page.html');
 
-            expect(clearErrorSpy).toHaveBeenCalled();
+            expect(spectator.component.store.error()).toBeNull();
         });
     });
 

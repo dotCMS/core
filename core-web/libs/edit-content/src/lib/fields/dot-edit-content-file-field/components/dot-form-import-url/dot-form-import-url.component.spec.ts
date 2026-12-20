@@ -152,7 +152,7 @@ describe('DotFormImportUrlComponent', () => {
 
         it('should be disabled while the URL is empty', () => {
             expect(spectator.component.$canImport()).toBe(false);
-            expect(importButton().disabled).toBe(true);
+            expect(importButton()?.disabled).toBe(true);
         });
 
         it('should be disabled while the URL is not valid', () => {
@@ -160,7 +160,7 @@ describe('DotFormImportUrlComponent', () => {
             spectator.detectChanges();
 
             expect(spectator.component.$canImport()).toBe(false);
-            expect(importButton().disabled).toBe(true);
+            expect(importButton()?.disabled).toBe(true);
         });
 
         it('should be enabled once the URL is valid', () => {
@@ -168,7 +168,7 @@ describe('DotFormImportUrlComponent', () => {
             spectator.detectChanges();
 
             expect(spectator.component.$canImport()).toBe(true);
-            expect(importButton().disabled).toBe(false);
+            expect(importButton()?.disabled).toBe(false);
         });
 
         it('should be disabled while the file is importing', () => {
@@ -177,7 +177,7 @@ describe('DotFormImportUrlComponent', () => {
             spectator.detectChanges();
 
             expect(spectator.component.$canImport()).toBe(false);
-            expect(importButton().disabled).toBe(true);
+            expect(importButton()?.disabled).toBe(true);
         });
     });
 

@@ -69,6 +69,18 @@ describe('DotFileFieldPreviewComponent', () => {
         });
 
         describe('Remove', () => {
+            const clickRemove = (): void => {
+                const button = spectator
+                    .query(byTestId('remove-button'))
+                    ?.querySelector<HTMLButtonElement>('button');
+
+                if (!button) {
+                    throw new Error('The remove button was not rendered');
+                }
+
+                spectator.click(button);
+            };
+
             // A centered dialog has no anchor to position, so it cannot push the page past the
             // window as the ConfirmPopup did near the bottom of the screen (#38965).
             it('should confirm in a dialog, not a popup anchored to the button', () => {
@@ -83,7 +95,7 @@ describe('DotFileFieldPreviewComponent', () => {
                 const confirmSpy = vi.spyOn(confirmationService, 'confirm');
                 spectator.detectChanges();
 
-                spectator.click(spectator.query(byTestId('remove-button')).querySelector('button'));
+                clickRemove();
 
                 expect(confirmSpy).toHaveBeenCalledWith(
                     expect.objectContaining({
@@ -99,8 +111,8 @@ describe('DotFileFieldPreviewComponent', () => {
                 const removeSpy = vi.spyOn(spectator.component.removeFile, 'emit');
                 spectator.detectChanges();
 
-                spectator.click(spectator.query(byTestId('remove-button')).querySelector('button'));
-                confirmSpy.mock.calls[0][0].accept();
+                clickRemove();
+                confirmSpy.mock.calls[0][0].accept?.();
 
                 expect(removeSpy).toHaveBeenCalled();
             });

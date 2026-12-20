@@ -224,15 +224,18 @@ describe('DotCalendarFieldComponent', () => {
      * The pickers close as PrimeNG's do by default (#38965): picking a day closes a Date and a
      * Date and Time picker, and a Time picker, which has no days, stays open while its arrows
      * are pressed, until a click outside. PrimeNG hides the popup 150 ms after the click, hence
-     * the wait.
+     * the fake-timer advance.
      */
     describe('Closing on a day pick (#38965)', () => {
+        beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
+        afterEach(() => vi.useRealTimers());
+
         const pickADay = async (): Promise<void> => {
             const day = queryInOverlay(
                 'td:not(.p-datepicker-other-month) span[data-date]:not(.p-disabled)'
             );
             spectator.click(day as HTMLElement);
-            await new Promise((resolve) => setTimeout(resolve, 200));
+            await vi.advanceTimersByTimeAsync(200);
             spectator.detectChanges();
         };
 
@@ -266,7 +269,7 @@ describe('DotCalendarFieldComponent', () => {
             ) as HTMLElement;
             spectator.dispatchMouseEvent(hourUp, 'mousedown');
             spectator.dispatchMouseEvent(hourUp, 'mouseup');
-            await new Promise((resolve) => setTimeout(resolve, 200));
+            await vi.advanceTimersByTimeAsync(200);
             spectator.detectChanges();
 
             expect(spectator.query(DatePicker)?.overlayVisible).toBe(true);
