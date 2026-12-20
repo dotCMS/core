@@ -116,11 +116,12 @@ export class FileField {
         await this.removeButton.or(this.removeButtonResponsive).first().click();
     }
 
-    async confirmRemoveInPopup() {
-        const popup = this.page.locator('.p-confirmpopup');
-        await expect(popup).toBeVisible({ timeout: 10000 });
-        await expect(popup).toContainText('Are you sure you want to remove this file?');
-        await popup.getByRole('button', { name: 'Remove' }).click();
+    /** Removal is confirmed in a centered ConfirmDialog (it was an anchored ConfirmPopup). */
+    async confirmRemoveInDialog() {
+        const dialog = this.page.getByRole('alertdialog');
+        await expect(dialog).toBeVisible({ timeout: 10000 });
+        await expect(dialog).toContainText('Are you sure you want to remove this file?');
+        await dialog.getByRole('button', { name: 'Remove' }).click();
     }
 
     async expectNoServerErrorMessage() {
