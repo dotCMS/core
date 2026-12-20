@@ -63,8 +63,10 @@
                     </p-tab>
                 }
             </p-tablist>
-            <!-- Zero the tabpanel's own padding; the inner content div (p-4) is the single
-                 source of content padding, so the panel doesn't double-pad. -->
+            <!-- The fields sit inside two paddings: the theme's, on `p-tabpanels` itself, and the
+                 content div's `p-4`. Only the inner `p-tabpanel`'s padding is zeroed. The loading
+                 skeleton (dot-edit-content-skeleton) uses the same panels, so it follows any
+                 change here. -->
             <p-tabpanels
                 class="min-h-0 flex-1 overflow-y-auto [&_.p-tabpanel]:p-0!"
                 data-testid="edit-content-form-scroll">
