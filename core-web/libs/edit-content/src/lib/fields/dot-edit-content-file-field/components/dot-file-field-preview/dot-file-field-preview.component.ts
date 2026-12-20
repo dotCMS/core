@@ -13,7 +13,7 @@ import {
 
 import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
-import { ConfirmPopupModule } from 'primeng/confirmpopup';
+import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogModule } from 'primeng/dialog';
 import { TooltipModule } from 'primeng/tooltip';
 
@@ -67,7 +67,7 @@ const buildTempDownloadLink = (referenceUrl: string): string => {
         DotFileSizeFormatPipe,
         DotMessagePipe,
         ButtonModule,
-        ConfirmPopupModule,
+        ConfirmDialogModule,
         DialogModule,
         TooltipModule,
         DotCopyButtonComponent
@@ -211,27 +211,24 @@ export class DotFileFieldPreviewComponent implements OnInit {
     }
 
     /**
-     * Asks for confirmation before removing the file, displaying a ConfirmPopup
-     * anchored to the triggering button. Emits {@link removeFile} only on accept.
-     *
-     * @param {Event} event The click event from the remove button.
+     * Asks for confirmation in a ConfirmDialog before removing the file.
+     * Emits {@link removeFile} only on accept.
      *
      * @memberof DotFileFieldPreviewComponent
      */
-    confirmRemove(event: Event): void {
+    confirmRemove(): void {
         if (this.$disabled()) {
             return;
         }
 
         this.#confirmationService.confirm({
-            target: event.currentTarget as EventTarget,
+            header: this.#dotMessageService.get('dot.file.field.action.remove'),
             message: this.#dotMessageService.get('dot.file.field.action.remove.confirm'),
-            icon: 'pi pi-info-circle',
             closeOnEscape: true,
             acceptLabel: this.#dotMessageService.get('dot.common.remove'),
             rejectLabel: this.#dotMessageService.get('dot.common.cancel'),
-            acceptButtonStyleClass: 'p-button-sm p-button-danger',
-            rejectButtonStyleClass: 'p-button-sm p-button-text p-button-secondary',
+            acceptButtonProps: { severity: 'danger', size: 'small' },
+            rejectButtonProps: { severity: 'secondary', outlined: true, size: 'small' },
             accept: () => this.removeFile.emit()
         });
     }
