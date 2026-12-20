@@ -523,29 +523,25 @@ describe('DotEditContentCalendarFieldComponent', () => {
             ['Time', DotCMSFieldTypes.TIME]
         ] as const;
 
-        // #38965: a Date is complete after one pick, so it closes like PrimeNG's default; the two
-        // types that also take a time close only on a click outside.
-        it.each([
-            ['Date', DotCMSFieldTypes.DATE, true],
-            ['Date/Time', DotCMSFieldTypes.DATE_AND_TIME, false],
-            ['Time', DotCMSFieldTypes.TIME, false]
-        ] as const)(
-            'should set hideOnDateTimeSelect on the %s picker to %s',
-            (_label, fieldType, expected) => {
+        // #38965: every picker keeps PrimeNG's default, closing once a day is picked. A Time
+        // picker has no days, so it stays open until a click outside.
+        it.each(FIELD_TYPES_UNDER_TEST)(
+            "should keep PrimeNG's close-on-pick on the %s picker",
+            (_label, fieldType) => {
                 buildHost(fieldType);
 
                 const calendar = spectator.query(DatePicker);
-                expect(calendar?.hideOnDateTimeSelect).toBe(expected);
+                expect(calendar?.hideOnDateTimeSelect).toBe(true);
             }
         );
 
         it.each(FIELD_TYPES_UNDER_TEST)(
-            'should not widen the %s control with utility classes',
+            'should size the %s control through PrimeNG, not utility classes',
             (_label, fieldType) => {
                 buildHost(fieldType);
 
-                // The control keeps PrimeNG's default width (#38965), so no width utility class
-                // or inputStyleClass should appear here.
+                // The control fills its column (#37465 FR-001) through PrimeNG's fluid mode, so
+                // no width utility class or inputStyleClass should appear here.
                 const calendar = spectator.query(DatePicker);
                 expect(calendar?.inputStyleClass).toBeFalsy();
 

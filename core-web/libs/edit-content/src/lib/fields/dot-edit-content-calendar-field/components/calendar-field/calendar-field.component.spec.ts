@@ -221,9 +221,10 @@ describe('DotCalendarFieldComponent', () => {
     });
 
     /**
-     * A Date field is done once a day is picked, so the popup closes like PrimeNG's default. Date
-     * and Time takes two values (a day, then a time), so picking the day must leave it open.
-     * PrimeNG hides the popup 150 ms after the click, hence the wait.
+     * The pickers close as PrimeNG's do by default (#38965): picking a day closes a Date and a
+     * Date and Time picker, and a Time picker, which has no days, stays open while its arrows
+     * are pressed, until a click outside. PrimeNG hides the popup 150 ms after the click, hence
+     * the wait.
      */
     describe('Closing on a day pick (#38965)', () => {
         const pickADay = async (): Promise<void> => {
@@ -245,42 +246,48 @@ describe('DotCalendarFieldComponent', () => {
             expect(spectator.query(DatePicker)?.overlayVisible).toBe(false);
         });
 
-        it('should keep the Date and Time picker open once a day is picked', async () => {
+        it('should close the Date and Time picker once a day is picked', async () => {
             spectator = buildHost(DotCMSFieldTypes.DATE_AND_TIME);
             spectator.detectChanges();
             openPicker();
 
             await pickADay();
 
-            expect(spectator.query(DatePicker)?.overlayVisible).toBe(true);
+            expect(spectator.query(DatePicker)?.overlayVisible).toBe(false);
         });
 
-        it('should keep the Time picker open when a value is picked', () => {
+        it('should keep the Time picker open while its arrows are pressed', async () => {
             spectator = buildHost(DotCMSFieldTypes.TIME);
             spectator.detectChanges();
+            openPicker();
 
-            expect(spectator.query(DatePicker)?.hideOnDateTimeSelect).toBe(false);
+            const hourUp = queryInOverlay(
+                '.p-datepicker-hour-picker .p-datepicker-increment-button'
+            ) as HTMLElement;
+            spectator.dispatchMouseEvent(hourUp, 'mousedown');
+            spectator.dispatchMouseEvent(hourUp, 'mouseup');
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            spectator.detectChanges();
+
+            expect(spectator.query(DatePicker)?.overlayVisible).toBe(true);
         });
     });
 
     /**
-     * The input keeps PrimeNG's default width rather than stretching across the field (#38965).
-     * PrimeNG stretches it only in fluid mode, through these two classes; the pixel width itself
-     * comes from the theme and is checked in the browser.
+     * The input stretches across the field, like every other input in the form (#37465 FR-001).
+     * PrimeNG stretches it in fluid mode, through these two classes; the pixel width is checked
+     * in the browser.
      */
-    describe('Input width (#38965)', () => {
-        it.each([...ALL_TYPES])(
-            'should not stretch the %s input to the field width',
-            (fieldType) => {
-                spectator = buildHost(fieldType);
-                spectator.detectChanges();
+    describe('Input width', () => {
+        it.each([...ALL_TYPES])('should stretch the %s input to the field width', (fieldType) => {
+            spectator = buildHost(fieldType);
+            spectator.detectChanges();
 
-                expect(spectator.query('p-datepicker')).not.toHaveClass('p-datepicker-fluid');
-                expect(spectator.query(`#${DATE_FIELD_MOCK.variable}`)).not.toHaveClass(
-                    'p-inputtext-fluid'
-                );
-            }
-        );
+            expect(spectator.query('p-datepicker')).toHaveClass('p-datepicker-fluid');
+            expect(spectator.query(`#${DATE_FIELD_MOCK.variable}`)).toHaveClass(
+                'p-inputtext-fluid'
+            );
+        });
     });
 
     /**
@@ -873,7 +880,7 @@ describe('DotCalendarFieldComponent', () => {
 
         // T037 — FR-014a.
         // The footer action never closes the picker: it sets the value without going through
-        // PrimeNG's day click, so hideOnDateTimeSelect (true only on Date, #38965) does not apply
+        // PrimeNG's day click, so PrimeNG's close-on-pick (#38965) does not apply
         // and the overlay stays open until the author clicks outside it.
         it.each([...ALL_TYPES])(
             'should leave the picker open after the footer action on a %s field',

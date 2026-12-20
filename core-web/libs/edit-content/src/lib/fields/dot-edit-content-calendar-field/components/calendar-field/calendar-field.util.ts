@@ -8,11 +8,6 @@ export interface DateOptions {
     showTime: boolean;
     timeOnly: boolean;
     icon: string;
-    /**
-     * Whether the popup closes once a value is picked. Only a Date is complete after one pick;
-     * Date and Time and Time take more than one, so they close on a click outside instead.
-     */
-    hideOnDateTimeSelect: boolean;
 }
 
 export type CalendarTypes =
@@ -22,25 +17,26 @@ export type CalendarTypes =
 
 export type CalendarConfig = Record<CalendarTypes, DateOptions>;
 
-// Object to hold the options of the calendar component per field type
+/**
+ * The options of the calendar component per field type. Closing on a pick is left to PrimeNG's
+ * default (#38965): picking a day closes a Date and a Date and Time picker; a Time picker has no
+ * days, so it stays open while its arrows are pressed, until a click outside.
+ */
 export const CALENDAR_OPTIONS_PER_TYPE: CalendarConfig = {
     [DotCMSFieldTypes.DATE_AND_TIME]: {
         showTime: true,
         timeOnly: false,
-        icon: 'pi pi-calendar',
-        hideOnDateTimeSelect: false
+        icon: 'pi pi-calendar'
     },
     [DotCMSFieldTypes.DATE]: {
         showTime: false,
         timeOnly: false,
-        icon: 'pi pi-calendar',
-        hideOnDateTimeSelect: true
+        icon: 'pi pi-calendar'
     },
     [DotCMSFieldTypes.TIME]: {
         showTime: true,
         timeOnly: true,
-        icon: 'pi pi-clock',
-        hideOnDateTimeSelect: false
+        icon: 'pi pi-clock'
     }
 };
 
