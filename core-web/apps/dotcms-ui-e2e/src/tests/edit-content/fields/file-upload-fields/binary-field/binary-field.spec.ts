@@ -120,7 +120,10 @@ test('upload text file does not show Edit image button', async ({ page, request 
     });
 });
 
-test('remove file asks for confirmation in a dialog and clears preview', async ({ page, request }) => {
+test('remove file asks for confirmation in a dialog and clears preview', async ({
+    page,
+    request
+}) => {
     await withBinaryContentType(request, {}, async (contentType) => {
         const formPage = new NewEditContentFormPage(page);
         await formPage.goToNew(contentType.variable);
