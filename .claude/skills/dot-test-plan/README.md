@@ -94,7 +94,7 @@ automatically, when an opted-in PR merges.
 
 **Automatic runs are opt-in.** A merged PR is planned only when it carries **`PR : dotbot review`**
 *and* `Area : Backend` or `Area : Frontend`. Either label alone is not enough. That is the same label
-that requests a dotbot code review, so one gesture gets both: the review while the PR is open, and
+that requests a dotReviewer code review, so one gesture gets both: the review while the PR is open, and
 the test plan after it merges.
 
 Running it by hand from Actions → *Claude AI Post-Merge Test Plan* → **Run workflow** skips the

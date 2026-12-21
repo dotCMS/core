@@ -242,7 +242,7 @@ describe('withPageApi', () => {
             store.pageLoad({ ...pageParamsBase, language_id: '1', [LEGACY_LANGUAGE]: '2' });
             spectator.flushEffects();
 
-            // What declining "Create New Language Version?" does.
+            // What picking another language in the toolbar does.
             store.pageLoad({ language_id: '1' });
             spectator.flushEffects();
 

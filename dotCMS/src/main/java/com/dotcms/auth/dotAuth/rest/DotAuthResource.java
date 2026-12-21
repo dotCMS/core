@@ -206,8 +206,8 @@ public class DotAuthResource {
                     rows);
             return Response.ok(new ResponseEntityDotAuthSitesView(entity)).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), "Error listing dotAuth sites", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error listing dotAuth sites", e);
         }
     }
 
@@ -287,9 +287,8 @@ public class DotAuthResource {
                     new DotAuthConfigView(hostId, host.isSystemHost() ? null : host.getHostname(), ssoProtocol,
                             ssoConfigured, ssoInherited, ssoValues, headlessValues))).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     String.format("Error loading dotAuth config for hostId `%s`", hostId), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     }
 
@@ -365,9 +364,8 @@ public class DotAuthResource {
                             user.getUserId(), chosen, hostId));
             return Response.ok(new ResponseEntityStringView(OK)).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     String.format("Error saving dotAuth config for hostId `%s`", hostId), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     }
 
@@ -402,9 +400,8 @@ public class DotAuthResource {
                             user.getUserId(), hostId));
             return Response.noContent().build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     String.format("Error clearing dotAuth config for hostId `%s`", hostId), e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     }
 
@@ -439,8 +436,8 @@ public class DotAuthResource {
                     String.format("User %s saved headless config", user.getUserId()));
             return Response.ok(new ResponseEntityStringView(OK)).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), "Error saving headless config", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error saving headless config", e);
         }
     }
 
@@ -469,8 +466,8 @@ public class DotAuthResource {
                     String.format("User %s cleared headless config", user.getUserId()));
             return Response.noContent().build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), "Error clearing headless config", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error clearing headless config", e);
         }
     }
 
@@ -515,8 +512,8 @@ public class DotAuthResource {
                             "attachment; filename=dotauth-appSecrets.export")
                     .build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), "Error exporting dotAuth AppSecrets", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error exporting dotAuth AppSecrets", e);
         }
     }
 
@@ -584,8 +581,8 @@ public class DotAuthResource {
                     String.format("User %s imported %s dotAuth AppSecrets", user.getUserId(), imported));
             return Response.ok(new ResponseEntityView<>(Map.of("imported", imported))).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), "Error importing dotAuth AppSecrets", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error importing dotAuth AppSecrets", e);
         }
     }
 
@@ -638,8 +635,8 @@ public class DotAuthResource {
                     String.format("User %s ran dotAuth OIDC discovery", user.getUserId()));
             return Response.ok(new ResponseEntityView<>(entity)).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), "Error discovering dotAuth OIDC metadata", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error discovering dotAuth OIDC metadata", e);
         }
     }
 
@@ -679,8 +676,8 @@ public class DotAuthResource {
                     String.format("User %s fetched SAML metadata from %s", user.getUserId(), url));
             return Response.ok(new ResponseEntityView<>(Map.of("xml", xml))).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), "Error fetching SAML metadata", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error fetching SAML metadata", e);
         }
     }
 
@@ -763,9 +760,8 @@ public class DotAuthResource {
                             "attachment; filename=\"saml-sp-metadata-" + safeHost + ".xml\"")
                     .build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(),
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
                     "Error generating SAML SP metadata for " + hostId, e);
-            return ResponseUtil.mapExceptionResponse(e);
         }
     }
 
@@ -835,8 +831,8 @@ public class DotAuthResource {
                     String.format("User %s revoked all dotAuth sessionRefs", user.getUserId()));
             return Response.ok(new ResponseEntityStringView(OK)).build();
         } catch (final Exception e) {
-            Logger.error(this.getClass(), "Error revoking dotAuth sessionRefs", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error revoking dotAuth sessionRefs", e);
         }
     }
 

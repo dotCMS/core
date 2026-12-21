@@ -40,8 +40,15 @@
                 <!-- One Export button for both modes (#37900), first in the row: with nothing
                      selected it exports the listing (filter mode), with a selection it exports the
                      selection. It decides for itself whether to show, so it renders nothing when
-                     there is nothing it can export. -->
-                <dot-content-drive-export-button data-testid="export-button" />
+                     there is nothing it can export. Its mode follows the buttons beside it, so it
+                     leaves and comes back with them rather than changing ahead of them (#38089). -->
+                @if ($exportMode(); as mode) {
+                    <dot-content-drive-export-button
+                        animate.enter="toolbar-enter"
+                        animate.leave="toolbar-leave"
+                        [mode]="mode"
+                        data-testid="export-button" />
+                }
 
                 @if ($displayButton()) {
                     <!-- Upload is always offered (#37896): it also holds Import CSV, which places
@@ -67,12 +74,13 @@
                         <p-button
                             animate.enter="toolbar-enter"
                             animate.leave="toolbar-leave"
-                            [label]="'content-drive.add-new' | dm"
-                            icon="pi pi-chevron-down"
+                            [label]="$addNewLabel()"
+                            [icon]="$addNewIcon()"
                             iconPos="right"
-                            [disabled]="!$canAddChildren()"
+                            [loading]="$addNewLoading()"
+                            [disabled]="$addNewDisabled()"
                             data-testid="add-new-button"
-                            (click)="menu.toggle($event)"
+                            (click)="onAddNew($event, menu)"
                             #button />
                     </span>
                 }

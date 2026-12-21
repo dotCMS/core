@@ -27,6 +27,10 @@ describe('DotConfigurationBrandingComponent', () => {
                 useValue: new MockDotMessageService({
                     'configuration.branding.background.none': 'None',
                     'configuration.branding.navbar-logo.empty': 'No logo selected',
+                    'configuration.branding.change-background': 'Change Background',
+                    'configuration.branding.change-logo': 'Change Logo',
+                    'configuration.branding.change-login-logo.aria': 'Change Logo, login screen',
+                    'configuration.branding.change-navbar-logo.aria': 'Change Logo, navbar',
                     'configuration.validation.required': 'This field is required.'
                 })
             }
@@ -54,6 +58,26 @@ describe('DotConfigurationBrandingComponent', () => {
         store = createStoreStub();
         spectator = createComponent({
             providers: [{ provide: DotConfigurationStore, useValue: store }]
+        });
+    });
+
+    describe('Change buttons', () => {
+        it('say which image each one changes', () => {
+            render();
+            store.navBarLogoOverride.set(true);
+            spectator.detectChanges();
+
+            expect(button('configuration-background-change-btn')).toHaveText('Change Background');
+            expect(button('configuration-login-logo-change-btn')).toHaveText('Change Logo');
+            expect(button('configuration-login-logo-change-btn')).toHaveAttribute(
+                'aria-label',
+                'Change Logo, login screen'
+            );
+            expect(button('configuration-navbar-logo-change-btn')).toHaveText('Change Logo');
+            expect(button('configuration-navbar-logo-change-btn')).toHaveAttribute(
+                'aria-label',
+                'Change Logo, navbar'
+            );
         });
     });
 

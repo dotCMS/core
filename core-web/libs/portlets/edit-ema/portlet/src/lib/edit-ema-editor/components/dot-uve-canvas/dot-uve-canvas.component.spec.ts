@@ -22,7 +22,7 @@ import {
     DotTempFileUploadService,
     DotWorkflowActionsFireService
 } from '@dotcms/data-access';
-import { DotCMSContentlet, DotTreeNode } from '@dotcms/dotcms-models';
+import { DotCMSContentlet, DotLanguage, DotTreeNode } from '@dotcms/dotcms-models';
 import { DotCMSUVEAction, UVE_MODE } from '@dotcms/types';
 import { __DOTCMS_UVE_EVENT__ } from '@dotcms/types/internal';
 import { WINDOW } from '@dotcms/utils';
@@ -30,6 +30,7 @@ import {
     MockDotMessageService,
     createFakeContentlet,
     createFakeEvent,
+    createFakeLanguage,
     mockDotCMSTempFile
 } from '@dotcms/utils-testing';
 
@@ -67,6 +68,7 @@ import { DotUveContentletToolsComponent } from '../dot-uve-contentlet-tools/dot-
 import { DotUveIframeComponent } from '../dot-uve-iframe/dot-uve-iframe.component';
 import { DotUveIframeResizeHandlesComponent } from '../dot-uve-iframe-resize-handles/dot-uve-iframe-resize-handles.component';
 import { DotUveLockOverlayComponent } from '../dot-uve-lock-overlay/dot-uve-lock-overlay.component';
+import { DotUveMissingLanguageBannerComponent } from '../dot-uve-missing-language-banner/dot-uve-missing-language-banner.component';
 import { DotUvePageVersionNotFoundComponent } from '../dot-uve-page-version-not-found/dot-uve-page-version-not-found.component';
 import { EmaPageDropzoneComponent } from '../ema-page-dropzone/ema-page-dropzone.component';
 import { Container, ContentletArea, EmaDragItem, EmaDropTarget } from '../ema-page-dropzone/types';
@@ -103,6 +105,14 @@ class DotUvePageVersionNotFoundStubComponent {}
 /** The resize handles have their own spec; here they only need to be placed. */
 @Component({ selector: 'dot-uve-iframe-resize-handles', template: '' })
 class DotUveIframeResizeHandlesStubComponent {}
+
+/** The missing-language banner has its own spec; here it only needs to show and to ask. */
+@Component({ selector: 'dot-uve-missing-language-banner', template: '' })
+class DotUveMissingLanguageBannerStubComponent {
+    readonly language = input.required<string>();
+    readonly canCreate = input<boolean>();
+    readonly createVersion = output<void>();
+}
 
 const MESSAGES = {
     'editpage.content.contentlet.remove.confirmation_message.header': 'Deleting Content',
@@ -265,6 +275,7 @@ function createUVEStoreMock() {
     return {
         // What the canvas shows
         uveStatus: signal(UVE_STATUS.LOADED),
+        $pageMissingLanguage: signal<DotLanguage | null>(null),
         viewMode: signal(UVE_MODE.EDIT),
         $iframeURL: signal<string | InstanceType<typeof String>>(PAGE_URL),
         $editorIsIframeLoading: signal(false),
@@ -398,7 +409,8 @@ describe('DotUveCanvasComponent', () => {
                             EmaPageDropzoneComponent,
                             DotUveLockOverlayComponent,
                             DotUvePageVersionNotFoundComponent,
-                            DotUveIframeResizeHandlesComponent
+                            DotUveIframeResizeHandlesComponent,
+                            DotUveMissingLanguageBannerComponent
                         ]
                     },
                     add: {
@@ -407,7 +419,8 @@ describe('DotUveCanvasComponent', () => {
                             EmaPageDropzoneStubComponent,
                             DotUveLockOverlayStubComponent,
                             DotUvePageVersionNotFoundStubComponent,
-                            DotUveIframeResizeHandlesStubComponent
+                            DotUveIframeResizeHandlesStubComponent,
+                            DotUveMissingLanguageBannerStubComponent
                         ]
                     }
                 }
@@ -599,6 +612,88 @@ describe('DotUveCanvasComponent', () => {
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('page-version-not-found'))).toBeNull();
+        });
+    });
+
+    // The page shows in a language it has no version in (language fallback). The warning sits at
+    // the top of the canvas, next to the page it is about, and outside the viewport the iframe is
+    // sized from, so it never takes room from the page.
+    describe('missing language banner', () => {
+        const SPANISH = createFakeLanguage({ id: 2, language: 'Spanish', translated: false });
+
+        const banner = () => spectator.query(DotUveMissingLanguageBannerStubComponent);
+
+        it('should not show while the page has a version in its language', () => {
+            expect(banner()).toBeNull();
+        });
+
+        describe('while the page shows in a language it has no version in', () => {
+            beforeEach(() => {
+                store.$pageMissingLanguage.set(SPANISH);
+                spectator.detectChanges();
+            });
+
+            it('should show, naming the language', () => {
+                expect(banner()?.language()).toBe('Spanish');
+            });
+
+            it('should let a user who can edit the page create the version', () => {
+                expect(banner()?.canCreate()).toBe(true);
+            });
+
+            it('should not let a user who cannot edit the page create the version', () => {
+                store.pageAsset.set({
+                    ...MOCK_RESPONSE_HEADLESS,
+                    page: { ...MOCK_RESPONSE_HEADLESS.page, canEdit: false }
+                });
+                spectator.detectChanges();
+
+                expect(banner()?.canCreate()).toBe(false);
+            });
+
+            it('should sit above the viewport the iframe is sized from, not inside it', () => {
+                const element = spectator.query(byTestId('uve-missing-language-banner'));
+                const viewport = spectator.query(byTestId('canvas-viewport'));
+
+                expect(element).toBeTruthy();
+                expect(viewport).toBeTruthy();
+                expect(viewport?.contains(element)).toBe(false);
+                const position = element?.compareDocumentPosition(viewport as Node) ?? 0;
+                expect(Boolean(position & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+            });
+
+            it('should line up with the page, following it as it resizes', () => {
+                const slot = () =>
+                    spectator.query<HTMLElement>(byTestId('uve-missing-language-banner-slot'));
+
+                expect(slot()?.style.width).toBe('1200px');
+
+                store.$viewCanvasOuterStyles.set({ width: '390px', height: '844px' });
+                spectator.detectChanges();
+
+                expect(slot()?.style.width).toBe('390px');
+            });
+
+            it('should ask the content editor to create the version in that language', () => {
+                const dispatch = vi.spyOn(spectator.inject(Dispatcher), 'dispatch');
+
+                banner()?.createVersion.emit();
+
+                expect(dispatch).toHaveBeenCalledWith(
+                    uveContentEditorEvents.uveTranslatePageRequested({
+                        page: MOCK_RESPONSE_HEADLESS.page,
+                        newLanguage: 2
+                    }),
+                    { scope: 'self' }
+                );
+            });
+
+            it('should go away once the page has a version in that language', () => {
+                store.$pageMissingLanguage.set(null);
+                spectator.detectChanges();
+
+                expect(banner()).toBeNull();
+            });
         });
     });
 

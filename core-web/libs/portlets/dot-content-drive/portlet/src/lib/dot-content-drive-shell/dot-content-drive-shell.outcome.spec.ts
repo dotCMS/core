@@ -36,7 +36,8 @@ import {
     DotWorkflowActionsFireService,
     DotWorkflowEventHandlerService,
     DotWorkflowsActionsService,
-    PushPublishService
+    PushPublishService,
+    DotWorkflowService
 } from '@dotcms/data-access';
 import { LoggerService, StringUtils } from '@dotcms/dotcms-js';
 import { DotCMSContentTypeField, DotContentDriveItem } from '@dotcms/dotcms-models';
@@ -258,6 +259,10 @@ describe('DotContentDriveShellComponent (outcomes)', () => {
             // The folder context menu confirms folder deletes through this.
             mockProvider(DotAlertConfirmService, { confirm: vi.fn() }),
             mockProvider(DotContentTypeService, {
+                // The toolbar asks which base types the New menu offers as soon as it opens.
+                getAvailableBaseTypes: vi
+                    .fn()
+                    .mockReturnValue(of(['CONTENT', 'WIDGET', 'HTMLPAGE'])),
                 getAllContentTypes: vi.fn().mockReturnValue(of(MOCK_BASE_TYPES)),
                 getContentTypes: vi.fn().mockImplementation(() => of([]))
             }),
@@ -318,6 +323,8 @@ describe('DotContentDriveShellComponent (outcomes)', () => {
             { provide: DotEditContentOpenerService, useFactory: () => opener }
         ],
         componentProviders: [
+            // The shell provides it for the store, which loads the workflow filter's schemes.
+            mockProvider(DotWorkflowService, { getSteps: vi.fn(() => of([])) }),
             DotContentDriveStore,
             mockProvider(DialogService, { open: dialogServiceOpen }),
             provideContentDriveFilterFacade(),
@@ -491,7 +498,13 @@ describe('DotContentDriveShellComponent (outcomes)', () => {
                     addUserSearchableField: vi.fn(),
                     clearUserSearchableFilters: vi.fn(),
                     viewType: viewTypeSignal,
-                    setViewType: vi.fn()
+                    setViewType: vi.fn(),
+                    // Bumped by the store on a site switch; no test here switches site.
+                    siteSwitchCount: signal(0),
+                    missingFolder: signal(null),
+                    contentTypeChecks: signal({}),
+                    workflowSchemes: signal([]),
+                    workflowSchemesStatus: signal('loaded')
                 }),
                 // Keeps the URL the last write left, as the browser does, so a write that keeps
                 // params the shell does not own can be told from one that drops them.
@@ -504,6 +517,10 @@ describe('DotContentDriveShellComponent (outcomes)', () => {
                     subscribe: vi.fn().mockReturnValue({ unsubscribe: vi.fn() })
                 }),
                 mockProvider(DotContentTypeService, {
+                    // The toolbar asks which base types the New menu offers as soon as it opens.
+                    getAvailableBaseTypes: vi
+                        .fn()
+                        .mockReturnValue(of(['CONTENT', 'WIDGET', 'HTMLPAGE'])),
                     getAllContentTypes: vi.fn().mockReturnValue(of(MOCK_BASE_TYPES)),
                     getContentTypes: vi.fn().mockReturnValue(of(MOCK_BASE_TYPES)),
                     // The Import dialog's content type picker loads its first page on open.

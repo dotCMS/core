@@ -5,6 +5,7 @@ import static com.dotmarketing.util.Constants.DONT_RESPECT_FRONT_END_ROLES;
 import static com.dotmarketing.util.Constants.RESPECT_FRONT_END_ROLES;
 import static com.dotmarketing.util.CookieUtil.createJsonWebTokenCookie;
 
+import com.dotcms.adminsite.AdminSiteAPI;
 import com.dotcms.api.system.event.message.MessageSeverity;
 import com.dotcms.api.system.event.message.MessageType;
 import com.dotcms.api.system.event.message.SystemMessageEventUtil;
@@ -21,7 +22,6 @@ import com.dotcms.business.CloseDBIfOpened;
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.dotcms.cost.RequestCost;
 import com.dotcms.cost.RequestPrices.Price;
-import com.dotcms.enterprise.LicenseUtil;
 import com.dotcms.exception.ExceptionUtil;
 import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.util.ReflectionUtils;
@@ -45,11 +45,9 @@ import com.liferay.portal.PortalException;
 import com.liferay.portal.SystemException;
 import com.liferay.portal.auth.AuthException;
 import com.liferay.portal.auth.Authenticator;
-import com.liferay.portal.auth.PrincipalFinder;
 import com.liferay.portal.ejb.UserLocalManagerUtil;
 import com.liferay.portal.ejb.UserManagerUtil;
 import com.liferay.portal.events.EventsProcessor;
-import com.liferay.portal.language.LanguageException;
 import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.Company;
 import com.liferay.portal.model.User;
@@ -58,11 +56,9 @@ import com.liferay.portal.util.CookieKeys;
 import com.liferay.portal.util.PortalUtil;
 import com.liferay.portal.util.PropsUtil;
 import com.liferay.portal.util.WebKeys;
-import com.liferay.util.InstancePool;
 import io.vavr.Lazy;
+import io.vavr.control.Try;
 import java.io.Serializable;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.time.Duration;
 import java.util.Date;
 import java.util.Iterator;
@@ -279,84 +275,84 @@ public class LoginServiceAPIFactory implements Serializable {
         
         }
         
+        /**
+         * {@inheritDoc}
+         * Backend membership, including mixed-role accounts, is checked before creating a session.
+         */
         @CloseDBIfOpened
         @Override
         @RequestCost(Price.LOGIN_USERNAME_PASS)
-        public boolean doActionLogin(String userId,
+        public boolean doActionLogin(String emailOrUserId,
                                      final String password,
                                      final boolean rememberMe,
                                      final HttpServletRequest request,
                                      final HttpServletResponse response) throws Exception {
 
-            boolean authenticated = false;
-            int authResult = Authenticator.FAILURE;
+
 
             final Company company = PortalUtil.getCompany(request);
 
-            //Search for the system user
-            final User systemUser = APILocator.getUserAPI().getSystemUser();
-
-            if ( Company.AUTH_TYPE_EA.equals(company.getAuthType()) ) {
-
-                //Verify that the System User is not been use to log in inside the system
-                if ( systemUser.getEmailAddress().equalsIgnoreCase( userId ) ) {
-                    SecurityLogger.logInfo(this.getClass(),"An invalid attempt to login as a System User has been made  - you cannot login as the System User");
-                    throw new AuthException( "Unable to login as System User - you cannot login as the System User." );
-                }
-
-                authResult = UserManagerUtil.authenticateByEmailAddress( company.getCompanyId(), userId, password );
-                userId     = UserManagerUtil.getUserId( company.getCompanyId(), userId );
-            } else {
-
-                //Verify that the System User is not been use to log in inside the system
-                if ( systemUser.getUserId().equalsIgnoreCase( userId ) ) {
-                    SecurityLogger.logInfo(this.getClass(),"An invalid attempt to login as a System User has been made  - you cannot login as the System User");
-                    throw new AuthException( "Unable to login as System User - you cannot login as the System User." );
-                }
-
-                authResult = UserManagerUtil.authenticateByUserId( company.getCompanyId(), userId, password );
+            //Verify that the System User is not being used to log in inside the system
+            if (APILocator.systemUser().getEmailAddress().equalsIgnoreCase(emailOrUserId) ||
+                    APILocator.systemUser().getUserId().equalsIgnoreCase(emailOrUserId)) {
+                SecurityLogger.logInfo(this.getClass(),
+                        "1. An invalid attempt to login as a System User has been made  - you cannot login as the System User");
+                throw new AuthException("Unable to login as System User - you cannot login as the System User.");
             }
 
-            try {
-
-                final PrincipalFinder principalFinder =
-                        (PrincipalFinder) InstancePool.get(
-                                PropsUtil.get(PropsUtil.PRINCIPAL_FINDER));
-
-                userId = principalFinder.fromLiferay(userId);
-            }
-            catch (Exception e) {
-
-                // quiet
-            }
-
-            if (authResult == Authenticator.SUCCESS) {
-
-                this.doAuthentication(userId, rememberMe, request, response);
-                authenticated = true;
-                final User logInUser = APILocator.getUserAPI().loadUserById(userId);
-                LicenseUtil.licenseExpiresMessage(logInUser);
-                if (Config.getBooleanProperty("show.lts.eol.message", false)) {
-                    messageLTSVersionEOL(logInUser);
-                }
-                new Thread(() -> {
-                    try {
-                        Thread.sleep(3000);
-                    } catch (InterruptedException e) {
-                        throw new RuntimeException(e);
-                    }
-                    messageTokensToExpire(logInUser);
-                }).start();
-            }
+            int authResult = Company.AUTH_TYPE_EA.equals(company.getAuthType())
+                    ? UserManagerUtil.authenticateByEmailAddress(company.getCompanyId(), emailOrUserId, password)
+                    : UserManagerUtil.authenticateByUserId(company.getCompanyId(), emailOrUserId, password);
 
             if (authResult != Authenticator.SUCCESS) {
-                SecurityLogger.logInfo(this.getClass(), "An invalid attempt to login as " + userId + " has been made from IP: " + request.getRemoteAddr());
+                SecurityLogger.logInfo(this.getClass(),
+                        "4. An invalid attempt to login as " + emailOrUserId + " has been made from IP: "
+                                + request.getRemoteAddr());
                 throw new AuthException();
             }
 
-            SecurityLogger.logInfo(this.getClass(), "User " + userId + " has successfully login from IP: " + request.getRemoteAddr());
+            final String userId = Company.AUTH_TYPE_EA.equals(company.getAuthType())
+                    ? UserManagerUtil.getUserId(company.getCompanyId(), emailOrUserId) : emailOrUserId;
+            User loggedInUser = Try.of(() -> APILocator.getUserAPI().loadUserById(userId))
+                    .onFailure(e -> Logger.warnAndDebug(this.getClass(), "Failed to load user:" + e.getMessage(), e))
+                    .getOrNull();
 
-            return authenticated;
+            if (loggedInUser == null || loggedInUser.getUserId() == null || !loggedInUser.isActive()) {
+                SecurityLogger.logInfo(this.getClass(),
+                        "2. An invalid attempt to login with " + emailOrUserId + " has been made from IP: "
+                                + request.getRemoteAddr());
+                return false;
+            }
+
+            String userString = loggedInUser.getUserId() + "/" + loggedInUser.getEmailAddress();
+
+            final AdminSiteAPI adminSite = APILocator.getAdminSiteAPI();
+            if (!adminSite.isBackendLoginAllowed(loggedInUser, request)) {
+                SecurityLogger.logInfo(this.getClass(), "3. User: " + userString
+                        + " cannot login to dotCMS under the admin-site host/HTTPS policy from: '"
+                        + request.getHeader("host") + "'. Please use a secure admin URL: '"
+                        + adminSite.getAdminSiteUrl() + "'.");
+                return false;
+            }
+
+            try {
+                this.doAuthentication(loggedInUser.getUserId(), rememberMe, request, response);
+            }
+            catch (Exception e) {
+                SecurityLogger.logInfo(this.getClass(),
+                        "5. An invalid attempt to login as " + userString + " has been made from IP: "
+                                + request.getRemoteAddr());
+                Logger.warn(this.getClass(), "An invalid attempt to login as " + userString + ":" + e.getMessage(), e);
+                throw new AuthException(e.getMessage());
+            }
+
+            DotConcurrentFactory.getInstance().getSubmitter()
+                    .delay(() -> messageTokensToExpire(loggedInUser), 3, TimeUnit.SECONDS);
+
+            SecurityLogger.logInfo(this.getClass(),
+                    "User " + userString + " has successfully login from IP: " + request.getRemoteAddr());
+
+            return true;
         }
 
         /**
@@ -722,6 +718,10 @@ public class LoginServiceAPIFactory implements Serializable {
             }
         }
 
+        /**
+         * {@inheritDoc}
+         * Clears an existing login cookie on rejection; SSO requests may have no cookies yet.
+         */
         @CloseDBIfOpened
         @Override
         public boolean doCookieLogin(final String encryptedId, final HttpServletRequest request, final HttpServletResponse response) {
@@ -729,8 +729,10 @@ public class LoginServiceAPIFactory implements Serializable {
             final boolean doCookieLogin = LoginServiceAPI.super.doCookieLogin(encryptedId, request, response);
 
             if (!doCookieLogin) {
+                if (request.getCookies() != null) {
                     com.liferay.util.CookieUtil.deleteCookie(request, response, CookieKeys.JWT_ACCESS_TOKEN);
-                    SecurityLogger.logInfo(this.getClass(), "Cookie login failed, deleting rMe cookie.");
+                }
+                SecurityLogger.logInfo(this.getClass(), "Cookie login failed; any existing login cookie was cleared.");
 
             }
 
@@ -921,51 +923,9 @@ public class LoginServiceAPIFactory implements Serializable {
             Logger.error(this, "Error sending message: " + e.getMessage(), e);
         }
     }
-    
 
-    /**
-     * Message to show LTS version is reaching or already reached EOL.
-     * Must set the property date.lts.eol in dotmarketing-config.properties, the date should be in MM/dd/yyyy format.
-     * Must set the property show.lts.eol.message in dotmarketing-config.properties to true.
-     * If the user has the CMSAdmin role, show the message when the days left for LTS to EOL is less than 30.
-     * If the LTS already went EOL, show the message to everyone.
-     */
-    public static void messageLTSVersionEOL(final User user) throws DotDataException, LanguageException, ParseException {
-        final SimpleDateFormat dateFormat = new SimpleDateFormat("MM/dd/yyyy");
-        final Date dateLTSEOL = dateFormat.parse(Config.getStringProperty("date.lts.eol", "12/31/2099")); //LTS EOL Date
-        final long daysleftToEOL = DateUtil.diffDates(new Date(), dateLTSEOL).get("diffDays"); //days left for LTS to EOL
-        SystemMessageBuilder message = null;
-        if (APILocator.getRoleAPI().doesUserHaveRole(user, APILocator.getRoleAPI().loadCMSAdminRole()) && //check if user have CMSAdmin Role
-                (daysleftToEOL <= 30) && (daysleftToEOL > 0)) { //check if days left for LTS to EOL is less than 30 and over 0
-            //Message Admins that EOL is less than 30 days
-            message = new SystemMessageBuilder()
-                    .setMessage(LanguageUtil.format(
-                            user.getLocale(),
-                            "lts.expires.soon.message",
-                            daysleftToEOL))
-                    .setSeverity(MessageSeverity.WARNING)
-                    .setType(MessageType.SIMPLE_MESSAGE)
-                    .setLife(86400000);
-        }
-        //if LTS already EOL show message to everyone
-        if (daysleftToEOL <= 0) {
-            message = new SystemMessageBuilder()
-                    .setMessage(LanguageUtil.get(
-                            user.getLocale(),
-                            "lts.expired.message"))
-                    .setSeverity(MessageSeverity.ERROR)
-                    .setType(MessageType.SIMPLE_MESSAGE)
-                    .setLife(86400000);
-        }
-        if (null != message) {
-            final SystemMessageBuilder finalMessage = message;
-            DotConcurrentFactory.getInstance().getSubmitter().delay(() -> {
-                        SystemMessageEventUtil.getInstance().pushMessage(finalMessage.create(), list(user.getUserId()));
-                        Logger.debug("", () -> finalMessage.create().getMessage().toString());
-                    },
-                    3000, TimeUnit.MILLISECONDS);
-        }
-    }
+
+
 
 
 } // E:O:F:LoginServiceAPIFactory.

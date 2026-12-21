@@ -64,6 +64,19 @@ export class UveEditorPage {
         await this.page.goto(`/dotAdmin/#/edit-page/content?${params.toString()}`);
     }
 
+    /**
+     * Picks a language in the toolbar's language selector, as a user switching the page's language
+     * does. The selector labels each option `language - countryCode`, or the language alone.
+     *
+     * @param language - The language's name, as the languages API returns it (e.g. `Italian`)
+     */
+    async pickLanguage(language: string) {
+        const name = language.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+        await this.page.getByTestId('uve-toolbar-language-selector').getByRole('combobox').click();
+        await this.page.getByRole('option', { name: new RegExp(`^${name}( - |$)`) }).click();
+    }
+
     get navBar(): Locator {
         return this.page.getByTestId('ema-nav-bar');
     }

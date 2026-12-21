@@ -2,11 +2,14 @@ package com.dotmarketing.cms.login.factories;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import com.dotcms.IntegrationTestBase;
+import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
+import com.dotcms.mock.request.DotCMSMockRequestWithSession;
 import com.dotcms.mock.request.MockAttributeRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
@@ -18,8 +21,11 @@ import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.portal.struts.DotCustomLoginPostAction;
+import com.dotmarketing.util.Config;
 import com.dotmarketing.util.UUIDGenerator;
 import com.liferay.portal.model.User;
+import com.liferay.portal.util.PortalUtil;
+import com.liferay.portal.util.WebKeys;
 import java.util.ArrayList;
 import java.util.List;
 import javax.servlet.http.HttpServletRequest;
@@ -156,19 +162,54 @@ public class LoginFactoryTest extends IntegrationTestBase {
         assertTrue(LoginFactory.passwordMatch(PASSWORD, user));
     }
 
+    /** Switching to a frontend-only account must replace both the request and session identity. */
+    @Test
+    public void ssoReplacesPreviousUser() throws Exception {
+        final User previous = TestUserUtils.getAdminUser();
+        final User frontend = new UserDataGen().roles(TestUserUtils.getFrontendRole()).nextPersisted();
+        createdUsers.add(frontend);
+        final HttpServletRequest request = requestWithSession();
+        request.getSession().setAttribute(WebKeys.USER, previous);
+        request.getSession().setAttribute(WebKeys.USER_ID, previous.getUserId());
+        assertEquals(previous.getUserId(), PortalUtil.getUser(request).getUserId());
+
+        assertTrue(LoginFactory.doCookieLogin(PublicEncryptionFactory.encryptString(frontend.getUserId()),
+                request, mock(HttpServletResponse.class)));
+
+        assertEquals(frontend.getUserId(), PortalUtil.getUserId(request));
+        assertEquals(frontend.getUserId(), PortalUtil.getUser(request).getUserId());
+        assertNull(request.getSession().getAttribute(WebKeys.USER_ID));
+        final HttpServletRequest next = new DotCMSMockRequestWithSession(request.getSession(), request.isSecure());
+        assertEquals(frontend.getUserId(), PortalUtil.getUser(next).getUserId());
+    }
+
     /**
      * Given: an account that an administrator deactivated, with its own right password.
      * When:  it tries to sign in, with and without a session.
-     * Then:  both login methods refuse it, before the password is even compared.
+     * Then:  both refuse it by default. Opting in permits password login, not cookie login.
      */
     @Test
-    public void test_doLogin_deactivatedAccount_isRefused() throws Exception {
+    public void inactiveLoginRequiresOptIn() throws Exception {
         final User user = userWithStoredPassword(PasswordFactoryProxy.generateHash(PASSWORD));
+        APILocator.getRoleAPI().addRoleToUser(TestUserUtils.getFrontendRole(), user);
         deactivate(user);
 
-        assertFalse(LoginFactory.doLogin(user.getEmailAddress(), PASSWORD));
-        assertFalse(LoginFactory.doLogin(user.getEmailAddress(), PASSWORD, false, requestWithSession(),
-                mock(HttpServletResponse.class)));
+        final String key = "ALLOW_INACTIVE_ACCOUNTS_TO_LOGIN";
+        final boolean previous = Config.getBooleanProperty(key, false);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        try {
+            Config.setProperty(key, false);
+            assertFalse(LoginFactory.doLogin(user.getEmailAddress(), PASSWORD));
+            assertFalse(LoginFactory.doLogin(user.getEmailAddress(), PASSWORD, false, requestWithSession(), response));
+
+            Config.setProperty(key, true);
+            assertTrue(LoginFactory.doLogin(user.getEmailAddress(), PASSWORD, false, requestWithSession(), response));
+            assertFalse(LoginFactory.doLogin(user.getEmailAddress(), PASSWORD, false, requestWithSession(), response, true));
+            assertFalse(LoginFactory.doCookieLogin(PublicEncryptionFactory.encryptString(user.getUserId()),
+                    requestWithSession(), response));
+        } finally {
+            Config.setProperty(key, previous);
+        }
     }
 
     /**

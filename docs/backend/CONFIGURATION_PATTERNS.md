@@ -108,7 +108,8 @@ resolver, the request/session wrapper, `WebResource.authenticate` and the creden
 **Provisioning keys skip the System table.** The keys in `SystemTableConfigSource.PROVISIONING_KEYS`
 (the remote-call address policy: `REMOTE_CALL_SUBNET_BLACKLIST`, `REMOTE_CALL_SUBNET_ALLOWLIST`,
 `REMOTE_CALL_ALLOW_IPV6`, `REMOTE_CALL_ALLOW_REDIRECTS`, `ALLOW_ACCESS_TO_PRIVATE_SUBNETS`, and the
-download-by-URL settings `TEMP_RESOURCE_BY_URL_ADMIN_ONLY` and `TEMP_RESOURCE_BY_URL_ALLOWED_EXTENSIONS`)
+download-by-URL settings `TEMP_RESOURCE_BY_URL_ADMIN_ONLY` and `TEMP_RESOURCE_BY_URL_ALLOWED_EXTENSIONS`, and the
+Content Analytics Read Token settings `ANALYTICS_TOKEN_REQUEST_KEY` and `ANALYTICS_TOKEN_REQUEST_ALLOW_HTTP`)
 are read from the environment and the properties files only. A System table row for one of them has
 no effect, `/api/v1/system-table` refuses to store the key (it can still be read and deleted, so a
 stale row can be cleaned up), and `PUT /api/v1/configuration` refuses to set it at runtime. Add a key
@@ -145,6 +146,38 @@ ignores `DOT_ALLOW_BASIC_AUTH`, so that override cannot preserve either `NONE` o
 across rollback. Block password-based Basic/DOTAUTH and legacy credential access at an upstream
 gateway, or use a binary that supports the policy. Call the default-change and this rollback
 limitation out in the release notes.
+
+## Admin-Site Login and Role Checks
+
+Production deployments should set `DOT_ADMIN_SITE_URL` in the environment. It is authoritative:
+resolving it does not load the company, and branding edits never write it. The editable branding
+`portalURL` and company JSON exports retain the stored legacy value. Without an explicit admin
+URL, local/upgrade installs use that stored value, or the built-in default for an unset or
+`localhost` placeholder. A failed company lookup is not cached as a default.
+
+`ADMIN_SITE_ALLOW_BACKEND_LOGINS_ANY_SITE` defaults to `true`: backend logins and role checks
+remain independent of the request's host, including synthetic requests created by background
+jobs without the originating site's host. Normal authentication and role checks still apply.
+
+With `ADMIN_SITE_ENABLED=true`, set `DOT_ADMIN_SITE_ALLOW_BACKEND_LOGINS_ANY_SITE=false` to
+explicitly require an admin host for backend logins and request-scoped backend role checks.
+Ensure synthetic requests carry the correct host before enabling this stricter policy.
+Admin-console URI filtering remains active on non-admin hosts regardless of this setting.
+With `ADMIN_SITE_ENABLED=false`, neither setting imposes admin-site host restrictions.
+The strict policy also covers users holding both frontend and backend roles and REST backend
+role checks. The same login policy covers password, cookie/remember-me and browser SSO flows,
+including administrator-only accounts and an SSO identity different from the existing session.
+Email logins resolve the user ID within the authenticating company.
+
+`ADMIN_SITE_REQUESTS_FORCE_SECURE=true` rejects insecure backend logins before establishing
+an authenticated session. It also rejects insecure authenticated backend/admin REST requests,
+including cached sessions and API JWTs, outside the admin URI list. Skipping the global REST SSL
+check does not bypass this admin-site transport policy. Frontend-only users are unaffected.
+
+Company updates publish cluster-wide invalidation with their transaction. Calculated admin-site
+values also expire after five minutes to bound staleness if a notification is missed. Management
+probes run before admin-site filtering, so the filter does not introduce a company lookup on
+that path. The ingress must validate Host headers and prevent untrusted direct-origin access.
 
 ## Configuration Documentation Pattern
 When adding new properties, include:

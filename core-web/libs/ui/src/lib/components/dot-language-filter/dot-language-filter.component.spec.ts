@@ -8,6 +8,7 @@ import {
 import { of } from 'rxjs';
 import { vi } from 'vitest';
 
+import { signal } from '@angular/core';
 import { By } from '@angular/platform-browser';
 
 import { Listbox } from 'primeng/listbox';
@@ -20,6 +21,7 @@ import { createFakeLanguage, MockDotMessageService } from '@dotcms/utils-testing
 import { DotLanguageFilterComponent } from './dot-language-filter.component';
 
 import { DotChipFilterComponent } from '../dot-chip-filter/dot-chip-filter.component';
+import { DOT_FILTER_FACADE, DotFilterFacade } from '../dot-filter-bar/filter-facade.token';
 
 const MOCK_LANGUAGES: DotLanguage[] = [
     createFakeLanguage({
@@ -53,9 +55,18 @@ describe('DotLanguageFilterComponent', () => {
     let component: DotLanguageFilterComponent;
     let languagesService: SpyObject<DotLanguagesService>;
 
+    /** Bumped to ask the panel, like every filter overlay, to close. */
+    const closeOverlays = signal(0);
+
     const createComponent = createComponentFactory({
         component: DotLanguageFilterComponent,
         providers: [
+            // Inside the filter bar the surface's facade is in reach; the selector reads only its
+            // request to close.
+            {
+                provide: DOT_FILTER_FACADE,
+                useValue: { $closeOverlays: closeOverlays } as Partial<DotFilterFacade>
+            },
             mockProvider(DotLanguagesService, {
                 get: vi.fn().mockReturnValue(of(MOCK_LANGUAGES))
             }),
@@ -261,5 +272,18 @@ describe('DotLanguageFilterComponent', () => {
             expect(listbox.multiple).toBe(true);
             expect(listbox.checkbox).toBe(true);
         });
+    });
+
+    // A Content Drive site switch asks for this: the panel was opened for the old site (#38089, FR-007).
+    it('closes its panel when the surface asks every filter overlay to close', () => {
+        spectator.detectChanges();
+        spectator.triggerEventHandler(DotChipFilterComponent, 'clicked', new MouseEvent('click'));
+        spectator.detectChanges();
+        expect(spectator.query(Popover)?.overlayVisible).toBe(true);
+
+        closeOverlays.update((count) => count + 1);
+        spectator.detectChanges();
+
+        expect(spectator.query(Popover)?.overlayVisible).toBe(false);
     });
 });
