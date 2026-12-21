@@ -1953,4 +1953,33 @@ public class FieldAPITest extends IntegrationTestBase {
         }
     }
 
+    /**
+     * <ul>
+     *     <li><b>Method to test: </b>{@link FieldAPI#save(Field, User)}</li>
+     *     <li><b>Given Scenario: </b>A Multi-Select or Checkbox field already stored with a comma
+     *     in an option value (written straight through the factory, as a field created before
+     *     the rule existed would be) has its options fixed so that no value contains a comma.</li>
+     *     <li><b>Expected Result: </b>The save succeeds and the fixed options are stored, so a
+     *     legacy field can be brought out of its unsupported state.</li>
+     * </ul>
+     */
+    @Test
+    @UseDataProvider("commaSeparatedOptionFieldTypes")
+    public void test_save_existingCommaSeparatedOptionField_withCommaRemoved_shouldSave(
+            final Class<? extends Field> fieldClass) throws DotSecurityException, DotDataException {
+
+        final ContentType type = createAndSaveSimpleContentType("optionsType" + UUIDGenerator.shorty());
+        try {
+            final Field legacyField = FactoryLocator.getFieldFactory()
+                    .save(optionsField(fieldClass, type, "Science|science, math\r\nArt|art"));
+
+            final String fixedValues = "Science, Math|science-math\r\nArt|art";
+            fieldAPI.save(FieldBuilder.builder(legacyField).values(fixedValues).build(), user);
+
+            assertEquals(fixedValues, fieldAPI.find(legacyField.id()).values());
+        } finally {
+            contentTypeAPI.delete(type);
+        }
+    }
+
 }
