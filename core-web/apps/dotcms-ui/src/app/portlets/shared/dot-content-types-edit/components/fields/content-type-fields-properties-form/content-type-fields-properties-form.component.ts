@@ -31,16 +31,10 @@ import {
 import { isEqual } from '@dotcms/utils';
 
 import { FieldPropertyService } from '../service';
-import { validateOptionValuesWithoutComma } from '../service/validators';
-
-/**
- * Field types that store their selected options as one comma-separated string, so their option
- * values cannot contain a comma.
- */
-const COMMA_SEPARATED_OPTION_CLAZZES: string[] = [
-    DotCMSClazzes.MULTI_SELECT,
-    DotCMSClazzes.CHECKBOX
-];
+import {
+    COMMA_SEPARATED_OPTION_CLAZZES,
+    validateOptionValuesWithoutComma
+} from '../service/validators';
 
 @Component({
     selector: 'dot-content-type-fields-properties-form',

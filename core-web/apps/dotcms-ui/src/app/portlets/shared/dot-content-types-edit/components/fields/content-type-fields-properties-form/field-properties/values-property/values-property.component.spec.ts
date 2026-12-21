@@ -11,6 +11,8 @@ import {
 } from '@angular/forms';
 import { By } from '@angular/platform-browser';
 
+import { MessageModule } from 'primeng/message';
+
 import { DotMessageService } from '@dotcms/data-access';
 import { DotCMSClazzes } from '@dotcms/dotcms-models';
 import { DotMessagePipe, DotSafeHtmlPipe } from '@dotcms/ui';
@@ -70,7 +72,9 @@ describe('ValuesPropertyComponent', () => {
     const messageServiceMock = new MockDotMessageService({
         'Validation-RegEx': 'Validation-RegEx',
         'contenttypes.field.properties.value.error.comma':
-            'Option values cannot contain commas: {0}.'
+            'Option values cannot contain commas: {0}.',
+        'contenttypes.field.properties.value.warning.comma':
+            'These saved option values contain a comma: {0}.'
     });
 
     const defaultGroup = new UntypedFormGroup({
@@ -86,7 +90,13 @@ describe('ValuesPropertyComponent', () => {
     const createComponent = createComponentFactory({
         component: ValuesPropertyComponent,
         declarations: [TestFieldValidationMessageComponent, DotTextareaContentMockComponent],
-        imports: [ReactiveFormsModule, DotFieldHelperComponent, DotSafeHtmlPipe, DotMessagePipe],
+        imports: [
+            ReactiveFormsModule,
+            DotFieldHelperComponent,
+            DotSafeHtmlPipe,
+            DotMessagePipe,
+            MessageModule
+        ],
         providers: [{ provide: DotMessageService, useValue: messageServiceMock }]
     });
 
@@ -155,6 +165,53 @@ describe('ValuesPropertyComponent', () => {
 
             expect(spectator.query(byTestId('values-comma-error'))).toBeNull();
             expect(spectator.query('dot-field-validation-message')).toBeTruthy();
+        });
+    });
+
+    describe('saved option values with a comma', () => {
+        const SAVED = 'Science, Math, and Computer Science\r\nArts|arts';
+
+        const setup = (clazz: string, value: string, persisted?: string) => {
+            spectator.component.property = {
+                ...defaultProperty,
+                field: { ...dotcmsContentTypeFieldBasicMock, clazz }
+            };
+            spectator.component.group = new UntypedFormGroup({
+                values: new UntypedFormControl(value, [validateOptionValuesWithoutComma(persisted)])
+            });
+            spectator.detectChanges();
+        };
+
+        it('should warn right away, while the options are unchanged, without blocking the save', () => {
+            setup(DotCMSClazzes.MULTI_SELECT, SAVED, SAVED);
+
+            expect(spectator.query(byTestId('values-comma-warning'))).toHaveText(
+                'These saved option values contain a comma: "Science, Math, and Computer Science".'
+            );
+            expect(spectator.query(byTestId('values-comma-error'))).toBeNull();
+            expect(spectator.component.group.valid).toBe(true);
+        });
+
+        it('should warn for a Checkbox field too', () => {
+            setup(DotCMSClazzes.CHECKBOX, SAVED, SAVED);
+
+            expect(spectator.query(byTestId('values-comma-warning'))).toBeTruthy();
+        });
+
+        it('should replace the warning with the blocking error once the options are edited', () => {
+            setup(DotCMSClazzes.MULTI_SELECT, SAVED, SAVED);
+
+            spectator.component.group.controls['values'].setValue(`${SAVED}\r\nHealth|health`);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('values-comma-warning'))).toBeNull();
+            expect(spectator.query(byTestId('values-comma-error'))).toBeTruthy();
+        });
+
+        it('should not warn for field types whose values may contain commas', () => {
+            setup(DotCMSClazzes.CUSTOM_FIELD, 'Hello, $name', 'Hello, $name');
+
+            expect(spectator.query(byTestId('values-comma-warning'))).toBeNull();
         });
     });
 

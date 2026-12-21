@@ -3,6 +3,8 @@ import { UntypedFormGroup } from '@angular/forms';
 
 import { DotTextareaContentComponent } from '../../../../../../../../view/components/_common/dot-textarea-content/dot-textarea-content.component';
 import {
+    COMMA_SEPARATED_OPTION_CLAZZES,
+    getOptionLinesWithComma,
     OPTION_VALUE_WITH_COMMA_ERROR,
     OptionValueWithCommaError
 } from '../../../service/validators';
@@ -49,5 +51,31 @@ export class ValuesPropertyComponent {
             this.group.controls[this.property.name]?.errors?.[OPTION_VALUE_WITH_COMMA_ERROR];
 
         return error ? error.options.map((option) => `"${option}"`).join(', ') : null;
+    }
+
+    /**
+     * Returns the saved options whose stored value contains a comma, quoted and joined for the
+     * warning shown as soon as the field is opened, or `null` when there is nothing to warn about.
+     *
+     * The validator skips options that are unchanged from what is saved, so a field created
+     * before commas were rejected can still be saved with other edits. Those options are still
+     * unsupported, so the user is warned right away instead of only after editing them; once they
+     * are edited, the blocking error from {@link getOptionsWithComma} takes over.
+     *
+     * @returns {string | null}
+     * @memberof ValuesPropertyComponent
+     */
+    getSavedOptionsWithComma(): string | null {
+        if (
+            !COMMA_SEPARATED_OPTION_CLAZZES.includes(this.property.field.clazz) ||
+            this.getOptionsWithComma()
+        ) {
+            return null;
+        }
+
+        const value: unknown = this.group.controls[this.property.name]?.value;
+        const options = getOptionLinesWithComma(typeof value === 'string' ? value : '');
+
+        return options.length ? options.map((option) => `"${option}"`).join(', ') : null;
     }
 }

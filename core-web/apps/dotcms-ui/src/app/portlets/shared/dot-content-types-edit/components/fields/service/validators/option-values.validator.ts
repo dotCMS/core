@@ -1,5 +1,16 @@
 import { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
 
+import { DotCMSClazzes } from '@dotcms/dotcms-models';
+
+/**
+ * Field types that store their selected options as one comma-separated string, so their option
+ * values cannot contain a comma.
+ */
+export const COMMA_SEPARATED_OPTION_CLAZZES: string[] = [
+    DotCMSClazzes.MULTI_SELECT,
+    DotCMSClazzes.CHECKBOX
+];
+
 /** Key of the error set on the `values` control when an option value contains a comma. */
 export const OPTION_VALUE_WITH_COMMA_ERROR = 'optionValueWithComma';
 
@@ -33,15 +44,26 @@ export function validateOptionValuesWithoutComma(persistedValue?: string): Valid
             return null;
         }
 
-        const options = value
-            .split(/\r?\n/)
-            .map((line) => line.trim())
-            .filter((line) => !!line && getStoredValue(line).includes(','));
+        const options = getOptionLinesWithComma(value);
 
         return options.length
             ? { [OPTION_VALUE_WITH_COMMA_ERROR]: { options } satisfies OptionValueWithCommaError }
             : null;
     };
+}
+
+/**
+ * Returns the option lines whose stored value contains a comma, trimmed and in the order they
+ * were written. Options are one per line as `label|value`; a line without `|` is its own value.
+ *
+ * @param value the options text of a field
+ * @returns the offending lines, or an empty array when there are none
+ */
+export function getOptionLinesWithComma(value: string | null | undefined): string[] {
+    return (value ?? '')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => !!line && getStoredValue(line).includes(','));
 }
 
 function getStoredValue(line: string): string {
