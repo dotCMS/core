@@ -1412,8 +1412,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InferenceErrorView"
-          description: Too many streamed completions are already in flight on this
-            node
+          description: "The caller's per-user AI request rate or running-request cap\
+            \ was reached, or too many streamed completions are already in flight\
+            \ on this node; the Retry-After header gives the seconds to wait"
         "502":
           content:
             application/json:
@@ -1479,6 +1480,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/InferenceErrorView"
           description: The requested model is not configured for the resolved site
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InferenceErrorView"
+          description: The caller's per-user AI request rate or running-request cap
+            was reached; the Retry-After header gives the seconds to wait
         "502":
           content:
             application/json:
@@ -1527,7 +1535,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InferenceErrorView"
-          description: "Malformed request, or one asking for something unsupported"
+          description: "Malformed request, or one asking for something unsupported,\
+            \ including more images (n) than the per-user AI request rate allows in\
+            \ a minute"
         "401":
           content:
             application/json:
@@ -1546,6 +1556,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/InferenceErrorView"
           description: The requested model is not configured for the resolved site
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InferenceErrorView"
+          description: The caller's per-user AI request rate or running-request cap
+            was reached; the Retry-After header gives the seconds to wait
         "502":
           content:
             application/json:
@@ -3052,6 +3069,10 @@ paths:
           description: Bad request - Missing or invalid prompt
         "401":
           description: Unauthorized - User not authenticated
+        "429":
+          description: "Too many requests - the per-user AI request rate or running-request\
+            \ cap was reached, or, for a streamed answer, this node's ceiling of concurrent\
+            \ streams; the Retry-After header gives the seconds to wait"
         "500":
           description: Internal server error
       summary: Generate AI completions from content
@@ -3138,6 +3159,10 @@ paths:
           description: Bad request - Missing or invalid prompt
         "401":
           description: Unauthorized - User not authenticated
+        "429":
+          description: "Too many requests - the per-user AI request rate or running-request\
+            \ cap was reached, or, for a streamed answer, this node's ceiling of concurrent\
+            \ streams; the Retry-After header gives the seconds to wait"
         "500":
           description: Internal server error
       summary: Generate AI completions from raw prompt

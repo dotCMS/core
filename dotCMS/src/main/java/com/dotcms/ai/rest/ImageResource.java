@@ -6,6 +6,7 @@ import com.dotcms.ai.app.AppConfig;
 import com.dotcms.ai.app.ConfigService;
 import com.dotcms.ai.model.AIImageRequestDTO;
 import com.dotcms.ai.api.ImageAPI;
+import com.dotcms.ai.ratelimit.AiRequestLimits;
 import com.dotcms.rest.WebResource;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.web.WebAPILocator;
@@ -77,10 +78,14 @@ public class ImageResource {
     /**
      * Handles POST requests to generate images based on a given AIImageRequestDTO.
      *
+     * <p>Subject to the per-user dotAI request limits: a request over them is refused with
+     * {@code 429} before the provider is called. The GET form hands off here, so it is checked
+     * and counted once.</p>
+     *
      * @param request the HTTP request
      * @param response the HTTP response
      * @param aiImageRequestDTO the AIImageRequestDTO containing the prompt and other parameters
-     * @return a Response object containing the generated images
+     * @return a Response object containing the generated images, or a {@code 429} refusal
      * @throws IOException if an I/O error occurs
      */
     @POST
@@ -94,6 +99,30 @@ public class ImageResource {
                 .requiredFrontendUser(true)
                 .init().getUser();
 
+        final AiRequestLimits.Admission admission = AiRequestLimits.get()
+                .checkV1(request, user, false, ImageResource.class, "handleImageRequest");
+        if (admission.refused()) {
+            return admission.refusal();
+        }
+
+        try {
+            return generateImage(request, user, aiImageRequestDTO);
+        } finally {
+            admission.permit().close();
+        }
+    }
+
+    /**
+     * Generates the image once the request has passed the limits.
+     *
+     * @param request           the HTTP request
+     * @param user              the signed-in user
+     * @param aiImageRequestDTO what to generate
+     * @return the generated image, or an error response
+     * @throws IOException if the request cannot be described for the debug log
+     */
+    private Response generateImage(final HttpServletRequest request, final User user,
+                                   final AIImageRequestDTO aiImageRequestDTO) throws IOException {
         Logger.debug(this.getClass(), String.format(
                 "[DotAI API request] : IP address = %s, URL = %s, method = %s, parameters = %s, body = %s",
                 request.getRemoteAddr(), request.getRequestURL().toString(), request.getMethod(),

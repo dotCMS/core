@@ -95,6 +95,7 @@ import org.junit.runners.Suite;
         com.dotcms.rendering.js.FileJavascriptReaderTest.class,
         FixTask00090RecreateMissingFoldersInParentPathTest.class,
     com.dotcms.adminsite.AdminSiteAPITest.class,
+    com.dotcms.ai.rest.AiRateLimitTest.class,
         AnalyticsValidatorUtilTest.class,
         Task250826AddIndexesToUniqueFieldsTableTest.class,
         SecondaryCategoryPermissionTest.class,
