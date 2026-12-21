@@ -116,9 +116,13 @@ export class FileField {
         await this.removeButton.or(this.removeButtonResponsive).first().click();
     }
 
-    /** Removal is confirmed in a centered ConfirmDialog (it was an anchored ConfirmPopup). */
+    /**
+     * Removal is confirmed in a centered ConfirmDialog (it was an anchored ConfirmPopup).
+     * Every `p-confirmdialog` on the page leaves a `role="alertdialog"` host even while closed,
+     * so the open one is picked by its header.
+     */
     async confirmRemoveInDialog() {
-        const dialog = this.page.getByRole('alertdialog');
+        const dialog = this.page.getByRole('alertdialog', { name: 'Remove', exact: true });
         await expect(dialog).toBeVisible({ timeout: 10000 });
         await expect(dialog).toContainText('Are you sure you want to remove this file?');
         await dialog.getByRole('button', { name: 'Remove' }).click();
