@@ -1,10 +1,10 @@
 {
   "/api": {
-    "target": "https://dotcms-staging-latest.dotcms.dev",
+    "target": "https://demo.dotcms.com",
     "secure": false
   },
   "/dA": {
-    "target": "https://dotcms-staging-latest.dotcms.dev",
+    "target": "https://demo.dotcms.com",
     "secure": false
   }
 }
