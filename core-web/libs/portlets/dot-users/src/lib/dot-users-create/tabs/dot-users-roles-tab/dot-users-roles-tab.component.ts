@@ -400,13 +400,26 @@ export class DotUsersRolesTabComponent {
         );
     });
 
+    /**
+     * Direct grants the tree knows, narrowed by the Granted filter. A grant
+     * stays when its own name or the name of any role nested under it
+     * matches, so searching for an inherited role finds its granted
+     * ancestor; the whole branch is shown, as in Available.
+     */
     protected readonly $grantedList = computed<RoleOption[]>(() => {
         const query = this.$grantedFilter().toLowerCase().trim();
         const map = this.#$rolesById();
+        const descendantsByRole = this.#$descendantsByRole();
+        const matches = (id: string): boolean => !!map.get(id)?.name.toLowerCase().includes(query);
         const list: RoleOption[] = [];
         for (const id of this.$directGranted()) {
             const role = map.get(id);
-            if (role && (!query || role.name.toLowerCase().includes(query))) {
+            if (
+                role &&
+                (!query ||
+                    matches(id) ||
+                    (descendantsByRole.get(id) ?? []).some((descendant) => matches(descendant)))
+            ) {
                 list.push(role);
             }
         }

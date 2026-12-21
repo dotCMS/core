@@ -403,6 +403,19 @@ describe('DotUsersRolesTabComponent', () => {
             expect(emitted).toEqual(['1', '2', 'personal-role', '6']);
         });
 
+        it('the Granted filter finds a role nested under a granted ancestor', () => {
+            spectator.setInput('initialGrantedIds', ['1', '6']);
+
+            spectator.component['onGrantedFilter']('Leaf A1b');
+            expect(spectator.component['$grantedList']().map((role) => role.id)).toEqual(['1']);
+            expect(
+                flattenTreeNodes(spectator.component['$grantedTreeNodes']()).map((node) => node.key)
+            ).toContain('4');
+
+            spectator.component['onGrantedFilter']('no such role');
+            expect(spectator.component['$grantedList']()).toEqual([]);
+        });
+
         it('the granted count ignores the Granted filter', () => {
             spectator.setInput('initialGrantedIds', ['2', '3', '6', 'personal-role']);
             spectator.component['onGrantedFilter']('Root B');
