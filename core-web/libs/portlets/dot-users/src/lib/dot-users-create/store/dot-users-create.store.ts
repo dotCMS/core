@@ -28,13 +28,18 @@ export interface DotUsersCreateState {
     /** Full profile returned by getUser — additionalInfo/birthday/etc. */
     detail: DotUserDetail | null;
     /**
-     * Every role currently on the user. Feeds Access-toggle hydration
-     * (by `roleKey`) and the "preserve unrelated roles" merge on save
-     * (by `id`). Both fields are always populated; `roleKey` may be
-     * empty for user-created keyless roles — those are preserved,
-     * since #37218 lets the backend resolve them by id.
+     * The roles assigned to the user directly, without the ones inherited
+     * from a parent role (`getForUser(userId, false)`). The save replaces
+     * the user's direct roles with the list it is sent, so a role held
+     * only through a parent must not be in it, and one also assigned on
+     * its own must stay distinguishable from one that isn't.
+     *
+     * Feeds Access-toggle hydration (by `roleKey`) and the "preserve
+     * unrelated roles" merge on save (by `id`). Both fields are always
+     * populated; `roleKey` may be empty for user-created keyless roles —
+     * those are preserved, since #37218 lets the backend resolve them by id.
      */
-    roles: DotUsersCreateRole[];
+    directRoles: DotUsersCreateRole[];
     /**
      * Full additionalInfo map returned by getUser. Persisted here so
      * the shell can spread unmanaged keys through on save — the
@@ -48,7 +53,7 @@ export interface DotUsersCreateState {
 const initialState: DotUsersCreateState = {
     status: ComponentStatus.IDLE,
     detail: null,
-    roles: [],
+    directRoles: [],
     additionalInfo: {},
     gettingStarted: false
 };
@@ -87,29 +92,24 @@ export const DotUsersCreateStore = signalStore(
                     switchMap((userId) =>
                         forkJoin({
                             user: usersService.getUser(userId),
-                            // Direct grants only: the save replaces the
-                            // user's direct grants with the list it is sent,
-                            // so a role held only through a parent must not
-                            // be in it, and a role also assigned on its own
-                            // must stay distinguishable from one that isn't.
-                            userRoles: rolesService.getForUser(userId, false),
+                            directRoles: rolesService.getForUser(userId, false),
                             gettingStarted: usersService
                                 .getGettingStartedState(userId)
                                 .pipe(catchError(() => of(false)))
                         }).pipe(
-                            tap(({ user, userRoles, gettingStarted }) => {
+                            tap(({ user, directRoles, gettingStarted }) => {
                                 // Preserve every role, keyless included —
                                 // #37218 lets the backend resolve either
                                 // id or key per entry, so we no longer
                                 // silently strip roles whose `roleKey`
                                 // is empty.
-                                const roles: DotUsersCreateRole[] = userRoles.map((role) => ({
+                                const roles: DotUsersCreateRole[] = directRoles.map((role) => ({
                                     id: role.id,
                                     roleKey: role.roleKey ?? ''
                                 }));
                                 patchState(store, {
                                     detail: user,
-                                    roles,
+                                    directRoles: roles,
                                     additionalInfo: user.additionalInfo ?? {},
                                     gettingStarted,
                                     status: ComponentStatus.LOADED

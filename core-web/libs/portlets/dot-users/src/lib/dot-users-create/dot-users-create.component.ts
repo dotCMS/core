@@ -509,7 +509,7 @@ export class DotUsersCreateComponent {
         if (!detail) {
             return;
         }
-        const roles = this.#store.roles();
+        const roles = this.#store.directRoles();
         const roleKeySet = new Set(roles.map((role) => role.roleKey));
         const additionalInfo = this.#store.additionalInfo();
 
@@ -675,7 +675,7 @@ export class DotUsersCreateComponent {
             return [...entries];
         }
 
-        const personal = this.#store.roles().find((role) => role.roleKey === userId);
+        const personal = this.#store.directRoles().find((role) => role.roleKey === userId);
         if (!personal) {
             // Personal role isn't in the fetched membership (create
             // mode, or an unexpected shape) — fall back to matching
@@ -707,11 +707,11 @@ export class DotUsersCreateComponent {
         backend: boolean;
         frontend: boolean;
     }): string[] {
-        const base = this.currentRoleIds() ?? this.#store.roles().map((role) => role.id);
+        const base = this.currentRoleIds() ?? this.#store.directRoles().map((role) => role.id);
         const accessKeys = new Set<string>(ACCESS_ROLE_KEYS_LIST);
         const accessRoleIds = new Set(
             this.#store
-                .roles()
+                .directRoles()
                 .filter((role) => accessKeys.has(role.roleKey))
                 .map((role) => role.id)
         );
