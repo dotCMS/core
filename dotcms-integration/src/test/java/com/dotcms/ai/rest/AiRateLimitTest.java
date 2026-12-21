@@ -46,6 +46,7 @@ import javax.ws.rs.core.StreamingOutput;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -90,6 +91,8 @@ public class AiRateLimitTest {
 
     private static WireMockServer wireMockServer;
     private final List<User> users = new ArrayList<>();
+    /** The limit settings as they were before each test, restored after it. */
+    private final Map<String, String> previousLimits = new HashMap<>();
 
     @BeforeClass
     public static void beforeClass() throws Exception {
@@ -120,6 +123,7 @@ public class AiRateLimitTest {
 
     @Before
     public void before() {
+        LIMIT_KEYS.forEach(key -> previousLimits.put(key, Config.getStringProperty(key, null)));
         wireMockServer.resetAll();
         wireMockServer.stubFor(post(urlPathMatching(CHAT_PATH))
                 .willReturn(okJson("{\"id\":\"chatcmpl-rl\",\"object\":\"chat.completion\","
@@ -129,7 +133,10 @@ public class AiRateLimitTest {
 
     @After
     public void after() throws Exception {
-        LIMIT_KEYS.forEach(key -> Config.setProperty(key, null));
+        // Restored rather than cleared, so a value the suite set elsewhere (or through the
+        // environment) is not wiped for the tests that run after this class.
+        previousLimits.forEach(Config::setProperty);
+        previousLimits.clear();
         HttpServletRequestThreadLocal.INSTANCE.setRequest(null);
         for (final User user : users) {
             UserDataGen.removeReplacingWithAdmin(user);
