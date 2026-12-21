@@ -2,6 +2,9 @@ import { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
 
 import { DotCMSClazzes } from '@dotcms/dotcms-models';
 
+/** Name of the field property that holds a field's options, one per line. */
+export const VALUES_PROPERTY = 'values' as const;
+
 /**
  * Field types that store their selected options as one comma-separated string, so their option
  * values cannot contain a comma.

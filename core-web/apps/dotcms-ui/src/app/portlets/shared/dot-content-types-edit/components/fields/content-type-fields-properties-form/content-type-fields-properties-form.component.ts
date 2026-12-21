@@ -15,7 +15,7 @@ import {
     viewChild,
     ChangeDetectionStrategy
 } from '@angular/core';
-import { AbstractControl, UntypedFormBuilder, UntypedFormGroup } from '@angular/forms';
+import { AbstractControl, UntypedFormBuilder, UntypedFormGroup, ValidatorFn } from '@angular/forms';
 
 import { takeUntil } from 'rxjs/operators';
 
@@ -33,7 +33,8 @@ import { isEqual } from '@dotcms/utils';
 import { FieldPropertyService } from '../service';
 import {
     COMMA_SEPARATED_OPTION_CLAZZES,
-    validateOptionValuesWithoutComma
+    validateOptionValuesWithoutComma,
+    VALUES_PROPERTY
 } from '../service/validators';
 
 @Component({
@@ -272,19 +273,20 @@ export class ContentTypeFieldsPropertiesFormComponent implements OnChanges, OnIn
      * @param property - The property name
      * @returns The validators to attach to the property's form control
      */
-    private getPropertyValidations(property: string) {
+    private getPropertyValidations(property: string): ValidatorFn[] {
         const validations = this.fieldPropertyService.getValidations(property);
 
         if (
-            property !== 'values' ||
+            property !== VALUES_PROPERTY ||
             !COMMA_SEPARATED_OPTION_CLAZZES.includes(this.formFieldData.clazz)
         ) {
             return validations;
         }
 
-        const persistedValues = this.formFieldData.id
-            ? (this.fieldPropertyService.getValue(this.formFieldData, property) as string)
+        const saved: unknown = this.formFieldData.id
+            ? this.fieldPropertyService.getValue(this.formFieldData, property)
             : undefined;
+        const persistedValues = typeof saved === 'string' ? saved : undefined;
 
         return [...validations, validateOptionValuesWithoutComma(persistedValues)];
     }

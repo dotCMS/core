@@ -316,10 +316,10 @@ describe('ContentTypeFieldsPropertiesFormComponent', () => {
         it.each([DotCMSClazzes.MULTI_SELECT, DotCMSClazzes.CHECKBOX])(
             'should reject an option value with a comma for %s',
             (clazz) => {
-                createWithField({ clazz, id: null });
-                comp.form.get('values').setValue('Science|science, math');
+                createWithField({ clazz, id: undefined });
+                comp.form.controls['values'].setValue('Science|science, math');
 
-                expect(comp.form.get('values').errors).toEqual({
+                expect(comp.form.controls['values'].errors).toEqual({
                     optionValueWithComma: { options: ['Science|science, math'] }
                 });
             }
@@ -328,10 +328,10 @@ describe('ContentTypeFieldsPropertiesFormComponent', () => {
         it.each([DotCMSClazzes.SELECT, DotCMSClazzes.RADIO, DotCMSClazzes.CUSTOM_FIELD])(
             'should accept commas in the values of %s',
             (clazz) => {
-                createWithField({ clazz, id: null });
-                comp.form.get('values').setValue('Science|science, math');
+                createWithField({ clazz, id: undefined });
+                comp.form.controls['values'].setValue('Science|science, math');
 
-                expect(comp.form.get('values').valid).toBe(true);
+                expect(comp.form.controls['values'].valid).toBe(true);
             }
         );
 
@@ -342,11 +342,11 @@ describe('ContentTypeFieldsPropertiesFormComponent', () => {
                 values: 'Science|science, math'
             });
 
-            expect(comp.form.get('values').valid).toBe(true);
+            expect(comp.form.controls['values'].valid).toBe(true);
 
-            comp.form.get('values').setValue('Science|science, math\r\nArt|art');
+            comp.form.controls['values'].setValue('Science|science, math\r\nArt|art');
 
-            expect(comp.form.get('values').valid).toBe(false);
+            expect(comp.form.controls['values'].valid).toBe(false);
         });
     });
 

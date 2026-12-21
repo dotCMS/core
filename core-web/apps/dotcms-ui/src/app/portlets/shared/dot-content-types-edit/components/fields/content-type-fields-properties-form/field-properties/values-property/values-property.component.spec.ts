@@ -14,9 +14,15 @@ import { By } from '@angular/platform-browser';
 import { MessageModule } from 'primeng/message';
 
 import { DotMessageService } from '@dotcms/data-access';
-import { DotCMSClazzes } from '@dotcms/dotcms-models';
+import { DotCMSClazzes, DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import { DotMessagePipe, DotSafeHtmlPipe } from '@dotcms/ui';
-import { dotcmsContentTypeFieldBasicMock, MockDotMessageService } from '@dotcms/utils-testing';
+import {
+    createFakeCheckboxField,
+    createFakeCustomField,
+    createFakeMultiSelectField,
+    dotcmsContentTypeFieldBasicMock,
+    MockDotMessageService
+} from '@dotcms/utils-testing';
 
 import { ValuesPropertyComponent } from './index';
 
@@ -171,11 +177,8 @@ describe('ValuesPropertyComponent', () => {
     describe('saved option values with a comma', () => {
         const SAVED = 'Science, Math, and Computer Science\r\nArts|arts';
 
-        const setup = (clazz: string, value: string, persisted?: string) => {
-            spectator.component.property = {
-                ...defaultProperty,
-                field: { ...dotcmsContentTypeFieldBasicMock, clazz }
-            };
+        const setup = (field: DotCMSContentTypeField, value: string, persisted?: string) => {
+            spectator.component.property = { ...defaultProperty, field };
             spectator.component.group = new UntypedFormGroup({
                 values: new UntypedFormControl(value, [validateOptionValuesWithoutComma(persisted)])
             });
@@ -183,7 +186,7 @@ describe('ValuesPropertyComponent', () => {
         };
 
         it('should warn right away, while the options are unchanged, without blocking the save', () => {
-            setup(DotCMSClazzes.MULTI_SELECT, SAVED, SAVED);
+            setup(createFakeMultiSelectField(), SAVED, SAVED);
 
             expect(spectator.query(byTestId('values-comma-warning'))).toHaveText(
                 'These saved option values contain a comma: "Science, Math, and Computer Science".'
@@ -193,13 +196,13 @@ describe('ValuesPropertyComponent', () => {
         });
 
         it('should warn for a Checkbox field too', () => {
-            setup(DotCMSClazzes.CHECKBOX, SAVED, SAVED);
+            setup(createFakeCheckboxField(), SAVED, SAVED);
 
             expect(spectator.query(byTestId('values-comma-warning'))).toBeTruthy();
         });
 
         it('should replace the warning with the blocking error once the options are edited', () => {
-            setup(DotCMSClazzes.MULTI_SELECT, SAVED, SAVED);
+            setup(createFakeMultiSelectField(), SAVED, SAVED);
 
             spectator.component.group.controls['values'].setValue(`${SAVED}\r\nHealth|health`);
             spectator.detectChanges();
@@ -209,7 +212,7 @@ describe('ValuesPropertyComponent', () => {
         });
 
         it('should not warn for field types whose values may contain commas', () => {
-            setup(DotCMSClazzes.CUSTOM_FIELD, 'Hello, $name', 'Hello, $name');
+            setup(createFakeCustomField(), 'Hello, $name', 'Hello, $name');
 
             expect(spectator.query(byTestId('values-comma-warning'))).toBeNull();
         });

@@ -6,7 +6,7 @@ import {
 } from './option-values.validator';
 
 describe('validateOptionValuesWithoutComma', () => {
-    const validate = (value: string, persistedValue?: string) =>
+    const validate = (value: string | null, persistedValue?: string) =>
         validateOptionValuesWithoutComma(persistedValue)(new UntypedFormControl(value));
 
     it('should be valid when there are no options', () => {

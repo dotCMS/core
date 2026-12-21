@@ -208,8 +208,8 @@ describe('DotEditContentMultiselectFieldComponent — option values with commas'
 
         const multiSelect = spectator.query(MultiSelect);
 
-        expect(multiSelect.options).toContainEqual({ label: 'Biology', value: 'Biology' });
-        expect(multiSelect.label()).toBe('One, Biology');
-        expect(multiSelect.label()).not.toContain('null');
+        expect(multiSelect?.options).toContainEqual({ label: 'Biology', value: 'Biology' });
+        expect(multiSelect?.label()).toBe('One, Biology');
+        expect(multiSelect?.label()).not.toContain('null');
     });
 });
