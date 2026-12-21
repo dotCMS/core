@@ -46,7 +46,9 @@ public class LongTermsBucketKeyTest {
             + "\"buckets\":[{\"key\":" + MOD_DATE + ",\"key_as_string\":\"" + MOD_DATE_TEXT
             + "\",\"doc_count\":3}]},"
             + "\"lterms#by_lang\":{\"doc_count_error_upper_bound\":0,\"sum_other_doc_count\":0,"
-            + "\"buckets\":[{\"key\":1,\"doc_count\":2}]}"
+            + "\"buckets\":[{\"key\":1,\"doc_count\":2}]},"
+            + "\"dterms#by_score\":{\"doc_count_error_upper_bound\":0,\"sum_other_doc_count\":0,"
+            + "\"buckets\":[{\"key\":1.5,\"doc_count\":1}]}"
             + "}}";
 
     private static SearchResponse es;
@@ -121,13 +123,14 @@ public class LongTermsBucketKeyTest {
      *          ({@link AggregationBucket#withLegacyKeyAsString()}), printed by {@code $json.generate}.
      * Given Scenario: a terms bucket on a date field. Before Phase 2, {@code esSearch} hands templates
      *          Elasticsearch's own bucket; from Phase 2 on it hands the legacy view of the neutral one.
-     * ExpectedResult: {@code $json.generate($b).key} and {@code $b.key} print the same epoch-millis in both.
+     * ExpectedResult: {@code $json.generate($b).key}, {@code $b.key} and {@code $b.keyAsNumber} print the
+     *          same epoch-millis in both.
      */
     @Test
     public void testLegacyView_WhenDateField_ShouldGenerateTheKeyElasticsearchGenerated() {
-        final String vtl = "$json.generate($b).get(\"key\")|$b.key";
+        final String vtl = "$json.generate($b).get(\"key\")|$b.key|$b.keyAsNumber";
         final String phase0 = render(vtl, esBucket("by_date"));
-        assertEquals(MOD_DATE + "|" + MOD_DATE, phase0);
+        assertEquals(MOD_DATE + "|" + MOD_DATE + "|" + MOD_DATE, phase0);
         assertEquals(phase0, render(vtl, osDate().withLegacyKeyAsString()));
     }
 
@@ -142,5 +145,22 @@ public class LongTermsBucketKeyTest {
         final AggregationBucket bucket = AggregationBucket.fromOS(
                 LongTermsBucket.of(b -> b.key(k -> k.unsigned(MAX_UNSIGNED)).docCount(1L)));
         assertEquals(MAX_UNSIGNED, bucket.key());
+        assertEquals(new java.math.BigInteger(MAX_UNSIGNED), bucket.getKeyAsNumber());
+    }
+
+    /**
+     * Method to test: the {@code esSearch} legacy view of a bucket built from Elasticsearch, printed by
+     *          {@code $json.generate}.
+     * Given Scenario: a terms bucket on a double field (key {@code 1.5}), read through {@code esSearch}
+     *          with the compatibility flag on before Phase 2, so the neutral bucket serves it.
+     * ExpectedResult: it prints the same key as Elasticsearch's own bucket, instead of failing on a
+     *          number that is not an integer.
+     */
+    @Test
+    public void testLegacyView_WhenDoubleField_ShouldGenerateTheDecimalKey() {
+        final String vtl = "$json.generate($b).get(\"key\")|$b.keyAsNumber";
+        final String phase0 = render(vtl, esBucket("by_score"));
+        assertEquals("1.5|1.5", phase0);
+        assertEquals(phase0, render(vtl, fromEs("by_score").withLegacyKeyAsString()));
     }
 }

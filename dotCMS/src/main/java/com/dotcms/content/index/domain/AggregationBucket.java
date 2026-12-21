@@ -145,13 +145,31 @@ public record AggregationBucket(
     /** @return {@link #numericKey()} as a {@link Number}, or {@code null} when there is none */
     @Nullable
     private Number numericKeyAsNumber() {
-        if (numericKey() == null) {
-            return null;
-        }
+        return numericKey() == null ? null : parseNumber(numericKey());
+    }
+
+    /**
+     * Parses a bucket key as the narrowest {@link Number} that holds it exactly: a {@link Long}, a
+     * {@link java.math.BigInteger} for an integer beyond {@code Long.MAX_VALUE} (an
+     * {@code unsigned_long} field), or a {@link Double} for a decimal key (a {@code double} field).
+     *
+     * @param text the key text
+     * @return the number, or {@code null} when the text is not a number
+     */
+    @Nullable
+    private static Number parseNumber(final String text) {
         try {
-            return Long.valueOf(numericKey());
-        } catch (final NumberFormatException beyondLong) {
-            return new java.math.BigInteger(numericKey());
+            return Long.valueOf(text);
+        } catch (final NumberFormatException notLong) {
+            try {
+                return new java.math.BigInteger(text);
+            } catch (final NumberFormatException notInteger) {
+                try {
+                    return Double.valueOf(text);
+                } catch (final NumberFormatException notNumber) {
+                    return null;
+                }
+            }
         }
     }
 
@@ -170,21 +188,20 @@ public record AggregationBucket(
     }
 
     /**
-     * The key parsed as a {@link Number}, mirroring {@code Terms.Bucket#getKeyAsNumber()}.
-     * Returns {@code null} when the key is not numeric (so {@code $!{bucket.getKeyAsNumber()}}
-     * renders empty rather than throwing).
+     * The key as a {@link Number}, mirroring {@code Terms.Bucket#getKeyAsNumber()}. In the legacy view
+     * of a bucket that kept the engine's number ({@link #numericKey()}), it is that number, as
+     * Elasticsearch's own bucket answered (epoch-millis for a terms bucket on a date field);
+     * otherwise {@link #key()} parsed as a number. Returns {@code null} when the key is not numeric
+     * (so {@code $!{bucket.getKeyAsNumber()}} renders empty rather than throwing).
+     *
+     * @return the numeric key, or {@code null}
      */
     @Nullable
     public Number getKeyAsNumber() {
-        try {
-            return Long.valueOf(key());
-        } catch (final NumberFormatException longMiss) {
-            try {
-                return Double.valueOf(key());
-            } catch (final NumberFormatException doubleMiss) {
-                return null;
-            }
+        if (legacyKeyAsString() && numericKey() != null) {
+            return numericKeyAsNumber();
         }
+        return parseNumber(key());
     }
 
     public long getDocCount() {
