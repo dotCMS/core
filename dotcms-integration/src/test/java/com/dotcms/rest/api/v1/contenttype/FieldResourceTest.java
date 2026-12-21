@@ -2432,4 +2432,31 @@ public class FieldResourceTest {
 			ContentTypeDataGen.remove(contentType);
 		}
 	}
+
+	/**
+	 * Method to test: {@link FieldResource#createContentTypeField(String, String, HttpServletRequest)}
+	 * Given Scenario: A Multi-Select field whose option value contains a comma, which the field
+	 * API rejects because commas separate the selected values (this used to answer 500)
+	 * Expected Result: 400, the message names the option, and no field is created
+	 */
+	@Test
+	public void test_createField_multiSelectOptionValueWithComma_returnsBadRequest() throws Exception {
+		final ContentType contentType = new ContentTypeDataGen().nextPersisted();
+		try {
+			final String json = "{"
+					+ "\"clazz\": \"com.dotcms.contenttype.model.field.ImmutableMultiSelectField\","
+					+ "\"name\": \"commaTopics\", \"variable\": \"commaTopics\", \"dataType\": \"LONG_TEXT\","
+					+ "\"values\": \"Science|science, math\\r\\nArts|arts\"}";
+
+			final Response response = new FieldResource()
+					.createContentTypeField(contentType.id(), json, getHttpRequest());
+
+			assertEquals(response.getEntity().toString(), 400, response.getStatus());
+			assertTrue(response.getEntity().toString().contains("science, math"));
+			assertFalse(APILocator.getContentTypeFieldAPI().byContentTypeId(contentType.id()).stream()
+					.anyMatch(field -> "commaTopics".equals(field.variable())));
+		} finally {
+			ContentTypeDataGen.remove(contentType);
+		}
+	}
 }
