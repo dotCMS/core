@@ -294,6 +294,62 @@ describe('ContentTypeFieldsPropertiesFormComponent', () => {
         });
     });
 
+    describe('values validation', () => {
+        const createWithField = (field: Partial<DotCMSContentTypeField>) => {
+            const service = TestBed.inject(FieldPropertyService);
+            vi.spyOn(service, 'getProperties').mockReturnValue(['values']);
+            vi.spyOn(service, 'existsComponent').mockReturnValue(true);
+            vi.spyOn(service, 'isDisabledInEditMode').mockReturnValue(false);
+
+            hostFixture = TestBed.createComponent(DotHostTesterComponent);
+            hostComp = hostFixture.componentInstance;
+            hostComp.mockDFormFieldData = {
+                ...dotcmsContentTypeFieldBasicMock,
+                ...field
+            } as DotCMSContentTypeField;
+            hostFixture.detectChanges();
+            comp = hostFixture.debugElement.query(
+                By.css('dot-content-type-fields-properties-form')
+            ).componentInstance;
+        };
+
+        it.each([DotCMSClazzes.MULTI_SELECT, DotCMSClazzes.CHECKBOX])(
+            'should reject an option value with a comma for %s',
+            (clazz) => {
+                createWithField({ clazz, id: null });
+                comp.form.get('values').setValue('Science|science, math');
+
+                expect(comp.form.get('values').errors).toEqual({
+                    optionValueWithComma: { options: ['Science|science, math'] }
+                });
+            }
+        );
+
+        it.each([DotCMSClazzes.SELECT, DotCMSClazzes.RADIO, DotCMSClazzes.CUSTOM_FIELD])(
+            'should accept commas in the values of %s',
+            (clazz) => {
+                createWithField({ clazz, id: null });
+                comp.form.get('values').setValue('Science|science, math');
+
+                expect(comp.form.get('values').valid).toBe(true);
+            }
+        );
+
+        it('should accept the saved options of an existing field until they are changed', () => {
+            createWithField({
+                clazz: DotCMSClazzes.MULTI_SELECT,
+                id: '123',
+                values: 'Science|science, math'
+            });
+
+            expect(comp.form.get('values').valid).toBe(true);
+
+            comp.form.get('values').setValue('Science|science, math\r\nArt|art');
+
+            expect(comp.form.get('values').valid).toBe(false);
+        });
+    });
+
     describe('transformFormValue', () => {
         beforeEach(() => {
             vi.spyOn(mockFieldPropertyService, 'getProperties').mockReturnValue([

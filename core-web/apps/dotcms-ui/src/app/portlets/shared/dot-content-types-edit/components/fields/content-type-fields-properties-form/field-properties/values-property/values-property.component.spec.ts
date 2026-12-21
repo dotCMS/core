@@ -1,4 +1,4 @@
-import { createComponentFactory, Spectator } from '@openng/spectator/vitest';
+import { byTestId, createComponentFactory, Spectator } from '@openng/spectator/vitest';
 
 import { Component, forwardRef, Input } from '@angular/core';
 import {
@@ -19,6 +19,7 @@ import { dotcmsContentTypeFieldBasicMock, MockDotMessageService } from '@dotcms/
 import { ValuesPropertyComponent } from './index';
 
 import { DotFieldHelperComponent } from '../../../../../../../../view/components/dot-field-helper/dot-field-helper.component';
+import { validateOptionValuesWithoutComma } from '../../../service/validators';
 
 @Component({
     selector: 'dot-field-validation-message',
@@ -67,7 +68,9 @@ describe('ValuesPropertyComponent', () => {
     let spectator: Spectator<ValuesPropertyComponent>;
 
     const messageServiceMock = new MockDotMessageService({
-        'Validation-RegEx': 'Validation-RegEx'
+        'Validation-RegEx': 'Validation-RegEx',
+        'contenttypes.field.properties.value.error.comma':
+            'Option values cannot contain commas: {0}.'
     });
 
     const defaultGroup = new UntypedFormGroup({
@@ -124,6 +127,35 @@ describe('ValuesPropertyComponent', () => {
     it('should have value component with the right options', () => {
         expect(spectator.component.value?.show).toEqual(['code']);
         expect(spectator.component.value?.height).toBe('15.7rem');
+    });
+
+    describe('option value with a comma', () => {
+        beforeEach(() => {
+            spectator.component.group = new UntypedFormGroup({
+                values: new UntypedFormControl('', [validateOptionValuesWithoutComma()])
+            });
+            spectator.detectChanges();
+        });
+
+        it('should name the offending options instead of the required message', () => {
+            spectator.component.group.controls['values'].setValue(
+                'Science|science, math\r\nArt|art\r\nHealth, Nutrition'
+            );
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('values-comma-error'))).toHaveText(
+                'Option values cannot contain commas: "Science|science, math", "Health, Nutrition".'
+            );
+            expect(spectator.query('dot-field-validation-message')).toBeNull();
+        });
+
+        it('should not show the comma error when the comma is only in the label', () => {
+            spectator.component.group.controls['values'].setValue('Science, Math|science');
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('values-comma-error'))).toBeNull();
+            expect(spectator.query('dot-field-validation-message')).toBeTruthy();
+        });
     });
 
     it('should show dot-helper for required clazz', () => {

@@ -31,6 +31,16 @@ import {
 import { isEqual } from '@dotcms/utils';
 
 import { FieldPropertyService } from '../service';
+import { validateOptionValuesWithoutComma } from '../service/validators';
+
+/**
+ * Field types that store their selected options as one comma-separated string, so their option
+ * values cannot contain a comma.
+ */
+const COMMA_SEPARATED_OPTION_CLAZZES: string[] = [
+    DotCMSClazzes.MULTI_SELECT,
+    DotCMSClazzes.CHECKBOX
+];
 
 @Component({
     selector: 'dot-content-type-fields-properties-form',
@@ -247,7 +257,7 @@ export class ContentTypeFieldsPropertiesFormComponent implements OnChanges, OnIn
                                 ),
                             disabled: this.formFieldData.id && this.isPropertyDisabled(property)
                         },
-                        this.fieldPropertyService.getValidations(property)
+                        this.getPropertyValidations(property)
                     ];
                 });
 
@@ -258,6 +268,31 @@ export class ContentTypeFieldsPropertiesFormComponent implements OnChanges, OnIn
         this.form = this.fb.group(formFields);
         this.setAutoCheckValues();
         this.notifyFormChanges();
+    }
+
+    /**
+     * Returns the validators of a property. The `values` property of Multi-Select and Checkbox
+     * fields also rejects option values that contain a comma; for an existing field the options
+     * as saved are passed along, so they are only checked once the user edits them.
+     *
+     * @param property - The property name
+     * @returns The validators to attach to the property's form control
+     */
+    private getPropertyValidations(property: string) {
+        const validations = this.fieldPropertyService.getValidations(property);
+
+        if (
+            property !== 'values' ||
+            !COMMA_SEPARATED_OPTION_CLAZZES.includes(this.formFieldData.clazz)
+        ) {
+            return validations;
+        }
+
+        const persistedValues = this.formFieldData.id
+            ? (this.fieldPropertyService.getValue(this.formFieldData, property) as string)
+            : undefined;
+
+        return [...validations, validateOptionValuesWithoutComma(persistedValues)];
     }
 
     /**
