@@ -200,3 +200,4 @@ Release-25.07.10 LTS
 194. https://github.com/dotCMS/private-issues/issues/908 : Struts DirectorAction: container and link unlock subcommands run as the system user with no permission check (5.4 Medium) #38559 #908
 195. https://github.com/dotCMS/core/issues/38779 : LTS v28+ backported Task261104 as run-once, so Evergreen skips upgrade tasks 250603 to 261103 (the task now runs as a backported task and a run-always task removes the db_version 261104 row) #38779
 196. https://github.com/dotCMS/core/issues/38740 : Backport nested-group Maven publishing fix (#37855) to 25.07.10 LTS #37855 #38740
+197. https://github.com/dotCMS/core/issues/37976 : chore(deps): rebuild SAML bundle with patched cryptacular, xmlsec and commons-io (bump com.dotcms.samlbundle 26.10.17 -> 26.11.10-02, export javax.security.auth) #38465 #37976
