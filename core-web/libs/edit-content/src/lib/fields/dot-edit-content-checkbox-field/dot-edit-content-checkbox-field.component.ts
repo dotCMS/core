@@ -2,11 +2,13 @@ import { ChangeDetectionStrategy, Component, computed, inject, input } from '@an
 import { ControlContainer, FormsModule, ReactiveFormsModule } from '@angular/forms';
 
 import { CheckboxModule } from 'primeng/checkbox';
+import { MessageModule } from 'primeng/message';
 
 import { DotCMSContentlet, DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { getSingleSelectableFieldOptions } from '../../utils/functions.util';
+import { getOptionValuesWithComma } from '../../utils/selectable-values.util';
 import { DotCardFieldContentComponent } from '../dot-card-field/components/dot-card-field-content.component';
 import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-card-field-footer.component';
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
@@ -23,7 +25,8 @@ import { BaseWrapperField } from '../shared/base-wrapper-field';
         DotCardFieldContentComponent,
         DotCardFieldFooterComponent,
         DotCardFieldLabelComponent,
-        DotMessagePipe
+        DotMessagePipe,
+        MessageModule
     ],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './dot-edit-content-checkbox-field.component.html',
@@ -49,5 +52,16 @@ export class DotEditContentCheckboxFieldComponent extends BaseWrapperField {
      */
     $options = computed(() =>
         getSingleSelectableFieldOptions(this.$field().values || '', this.$field().dataType)
+    );
+
+    /**
+     * The field's option values that contain a comma, quoted and joined for the warning shown
+     * under the field; empty when there are none. Commas separate the selected values, so such
+     * options are not supported and the Content Type should be fixed.
+     */
+    $optionValuesWithComma = computed(() =>
+        getOptionValuesWithComma(this.$field())
+            .map((value) => `"${value}"`)
+            .join(', ')
     );
 }

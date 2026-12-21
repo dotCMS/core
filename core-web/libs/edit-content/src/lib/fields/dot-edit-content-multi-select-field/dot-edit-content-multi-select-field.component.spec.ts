@@ -1,4 +1,4 @@
-import { SpectatorHost, createHostFactory } from '@openng/spectator/vitest';
+import { SpectatorHost, byTestId, createHostFactory } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
 import { Component } from '@angular/core';
@@ -6,8 +6,9 @@ import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
 import { MultiSelect, MultiSelectItem } from 'primeng/multiselect';
 
+import { DotMessageService } from '@dotcms/data-access';
 import { DotCMSContentlet, DotCMSContentTypeField } from '@dotcms/dotcms-models';
-import { createFakeContentlet } from '@dotcms/utils-testing';
+import { createFakeContentlet, MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotEditContentMultiSelectFieldComponent } from './dot-edit-content-multi-select-field.component';
 
@@ -147,5 +148,68 @@ describe('DotEditContentMultiselectFieldComponent', () => {
             }
         ];
         expect(spectator.query(MultiSelect).options).toEqual(expectedList);
+    });
+});
+
+describe('DotEditContentMultiselectFieldComponent — option values with commas', () => {
+    let spectator: SpectatorHost<DotEditContentMultiSelectFieldComponent, MockFormComponent>;
+
+    const createHost = createHostFactory({
+        component: DotEditContentMultiSelectFieldComponent,
+        host: MockFormComponent,
+        imports: [ReactiveFormsModule],
+        detectChanges: false,
+        providers: [
+            {
+                provide: DotMessageService,
+                useValue: new MockDotMessageService({
+                    'dot.edit.content.form.field.option.values.comma': 'Unsupported values: {0}'
+                })
+            }
+        ]
+    });
+
+    const setup = (values: string, selected: string[] | null) => {
+        const field = { ...MULTI_SELECT_FIELD_MOCK, values };
+
+        spectator = createHost(
+            `<form [formGroup]="formGroup">
+                <dot-edit-content-multi-select-field [field]="field" [contentlet]="contentlet" />
+            </form>`,
+            {
+                hostProps: {
+                    formGroup: new FormGroup({
+                        [field.variable]: new FormControl(selected)
+                    }),
+                    field,
+                    contentlet: createFakeContentlet({ [field.variable]: selected })
+                }
+            }
+        );
+        spectator.detectChanges();
+    };
+
+    it('should warn and name the options whose value contains a comma', () => {
+        setup('Science, Math, and Computer Science\r\nArts|arts', null);
+
+        expect(spectator.query(byTestId('option-values-comma-warning'))).toHaveText(
+            'Unsupported values: "Science, Math, and Computer Science"'
+        );
+    });
+
+    it('should not warn when commas are only in the labels', () => {
+        setup('Science, Math, and Computer Science|stem\r\nArts|arts', null);
+
+        expect(spectator.query(byTestId('option-values-comma-warning'))).toBeNull();
+    });
+
+    it('should show a selected value that matches no option under its own text, not "null"', () => {
+        setup('One|one\r\nTwo|two', ['one', 'Biology']);
+
+        const multiSelect = spectator.query(MultiSelect);
+
+        expect(multiSelect.options).toContainEqual({ label: 'Biology', value: 'Biology' });
+        expect(multiSelect.label()).toBe('One, Biology');
+        expect(multiSelect.label()).not.toContain('null');
     });
 });

@@ -180,8 +180,8 @@ describe('DotEditContentFormResolutions', () => {
         ];
 
         describe.each(SELECTION_CASES)('$fieldType', ({ variable, resolve }) => {
-            // null, not '': castResolvedValue flattens these types with split(','), and ''
-            // would become [''] — length 1, which Validators.required accepts.
+            // null, not '': castResolvedValue splits these types into an array of selections,
+            // and null stays empty there, so Validators.required still sees nothing selected.
             it('should return null when the key is absent on a saved contentlet', () => {
                 const contentlet = createFakeContentlet({ identifier: 'saved-123' });
                 delete contentlet[variable];

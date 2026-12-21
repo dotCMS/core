@@ -1,12 +1,13 @@
-import { SpectatorHost, createHostFactory } from '@openng/spectator/vitest';
+import { SpectatorHost, byTestId, createHostFactory } from '@openng/spectator/vitest';
 
 import { Component } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
 import { Checkbox } from 'primeng/checkbox';
 
+import { DotMessageService } from '@dotcms/data-access';
 import { DotCMSContentlet, DotCMSContentTypeField } from '@dotcms/dotcms-models';
-import { createFakeContentlet } from '@dotcms/utils-testing';
+import { createFakeContentlet, MockDotMessageService } from '@dotcms/utils-testing';
 
 import { DotEditContentCheckboxFieldComponent } from './dot-edit-content-checkbox-field.component';
 
@@ -548,5 +549,58 @@ describe('DotEditContentCheckboxFieldComponent — option group semantics (AC-20
 
         expect(group).toBeTruthy();
         expect(group?.getAttribute('aria-required')).toBeNull();
+    });
+});
+
+describe('DotEditContentCheckboxFieldComponent — option values with commas', () => {
+    let spectator: SpectatorHost<DotEditContentCheckboxFieldComponent, MockFormComponent>;
+
+    const createHost = createHostFactory({
+        component: DotEditContentCheckboxFieldComponent,
+        host: MockFormComponent,
+        imports: [ReactiveFormsModule],
+        detectChanges: false,
+        providers: [
+            {
+                provide: DotMessageService,
+                useValue: new MockDotMessageService({
+                    'dot.edit.content.form.field.option.values.comma': 'Unsupported values: {0}'
+                })
+            }
+        ]
+    });
+
+    const setup = (values: string, selected: string[] | null) => {
+        const field = { ...CHECKBOX_FIELD_MOCK, values };
+
+        spectator = createHost(
+            `<form [formGroup]="formGroup">
+                <dot-edit-content-checkbox-field [field]="field" [contentlet]="contentlet" />
+            </form>`,
+            {
+                hostProps: {
+                    formGroup: new FormGroup({
+                        [field.variable]: new FormControl(selected)
+                    }),
+                    field,
+                    contentlet: createFakeContentlet({ [field.variable]: selected })
+                }
+            }
+        );
+        spectator.detectChanges();
+    };
+
+    it('should warn and name the options whose value contains a comma', () => {
+        setup('Science, Math, and Computer Science\r\nArts|arts', null);
+
+        expect(spectator.query(byTestId('option-values-comma-warning'))).toHaveText(
+            'Unsupported values: "Science, Math, and Computer Science"'
+        );
+    });
+
+    it('should not warn when commas are only in the labels', () => {
+        setup('Science, Math, and Computer Science|stem\r\nArts|arts', null);
+
+        expect(spectator.query(byTestId('option-values-comma-warning'))).toBeNull();
     });
 });
