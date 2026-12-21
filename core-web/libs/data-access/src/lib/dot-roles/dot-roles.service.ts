@@ -144,18 +144,23 @@ export class DotRolesService {
     }
 
     /**
-     * GET /v1/roles/users/{userIdOrEmail} — every role the user holds.
+     * GET /v1/roles/users/{userIdOrEmail} — the roles the user holds.
      *
-     * Served by the `includeImplicitRoles = true` overload, so inherited
-     * roles come back alongside direct grants with no discriminator between
-     * them. Echoing this list into `PUT /v1/users` promotes inherited roles
-     * to direct grants — callers doing a save must account for that.
+     * By default the list includes the roles inherited from a granted
+     * parent, with no discriminator between them and the direct grants.
+     * Pass `includeImplicitRoles = false` for the direct grants only, which
+     * is what a screen that saves through `PUT /v1/users` needs: that call
+     * replaces the direct grants with the list it is sent.
      */
-    getForUser(userIdOrEmail: string): Observable<DotRole[]> {
+    getForUser(userIdOrEmail: string, includeImplicitRoles = true): Observable<DotRole[]> {
+        const options = includeImplicitRoles
+            ? {}
+            : { params: new HttpParams().set('includeImplicitRoles', 'false') };
+
         return this.http
             .get<
                 DotCMSResponse<DotRole[]>
-            >(`/api/v1/roles/users/${encodeURIComponent(userIdOrEmail)}`)
+            >(`/api/v1/roles/users/${encodeURIComponent(userIdOrEmail)}`, options)
             .pipe(map((response) => response.entity ?? []));
     }
 
