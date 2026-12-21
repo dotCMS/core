@@ -30,6 +30,7 @@ import { ComponentStatus, DotCMSWorkflow, DotContentletDepths } from '@dotcms/do
 
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
+import { contentHeading } from '../../../utils/content-heading.util';
 import { saveStoreUIState, transformFormDataFn } from '../../../utils/functions.util';
 import {
     getContentletStateFromStatus,
@@ -467,7 +468,10 @@ export function withWorkflow() {
                                         host.goToSavedContent(
                                             {
                                                 inode: contentlet.inode,
-                                                title: contentlet.title
+                                                title: contentHeading(
+                                                    contentlet,
+                                                    store.contentType()?.name ?? ''
+                                                )
                                             },
                                             currentContentlet?.inode
                                         );
