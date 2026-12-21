@@ -468,7 +468,8 @@ describe('DotFolderListViewComponent', () => {
     });
 
     describe('current page report', () => {
-        const pageReport = () => spectator.query('.p-paginator-current')?.textContent?.trim();
+        // The report template the component hands PrimeNG, not PrimeNG's rendered markup.
+        const pageReport = () => spectator.query(Table)?.currentPageReportTemplate;
 
         it('should report the page being fetched while the first count is still loading', () => {
             // The count arrives with the rows, so on every first load PrimeNG has no records to
@@ -492,7 +493,7 @@ describe('DotFolderListViewComponent', () => {
             expect(pageReport()).toBe('Page 3');
         });
 
-        it('should report the current page once there is a count', () => {
+        it('should let PrimeNG fill in the current page once there is a count', () => {
             spectator.setInput('items', mockItems);
             spectator.setInput('totalItems', 50);
             spectator.setInput('rows', 20);
@@ -500,7 +501,7 @@ describe('DotFolderListViewComponent', () => {
             spectator.setInput('loading', false);
             spectator.detectChanges();
 
-            expect(pageReport()).toBe('Page 2');
+            expect(pageReport()).toBe('Page {currentPage}');
         });
     });
 

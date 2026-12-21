@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { Component, input } from '@angular/core';
 
 import { DividerModule } from 'primeng/divider';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -22,7 +22,6 @@ import { getStoredUIState } from '../../utils/functions.util';
     selector: 'dot-edit-content-skeleton',
     imports: [NgTemplateOutlet, DividerModule, SkeletonModule, TabsModule, DotMessagePipe],
     templateUrl: './dot-edit-content-skeleton.component.html',
-    changeDetection: ChangeDetectionStrategy.OnPush,
     host: { class: 'block size-full' }
 })
 export class DotEditContentSkeletonComponent {

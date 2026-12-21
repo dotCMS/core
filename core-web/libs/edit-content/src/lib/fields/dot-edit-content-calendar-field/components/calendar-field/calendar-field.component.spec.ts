@@ -1,4 +1,5 @@
 import { SpectatorHost, createHostFactory, mockProvider } from '@openng/spectator/vitest';
+import { firstValueFrom } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Component } from '@angular/core';
@@ -180,6 +181,25 @@ describe('DotCalendarFieldComponent', () => {
     const queryInOverlay = (selector: string): HTMLElement | null =>
         document.querySelector(`.p-datepicker-panel ${selector}`);
 
+    /**
+     * Opens the picker and resolves once it has emitted `onShow`, which is when the field adds
+     * its scroll and Escape listeners. PrimeNG's motion waits a frame before the popup enters, so
+     * the test waits for the event itself rather than for a guessed delay.
+     */
+    const openAndShow = async (): Promise<DatePicker> => {
+        const picker = spectator.query(DatePicker);
+
+        if (!picker) {
+            throw new Error('The DatePicker was not rendered');
+        }
+
+        const shown = firstValueFrom(picker.onShow);
+        openPicker();
+        await shown;
+
+        return picker;
+    };
+
     afterEach(() => {
         // The body-appended overlay outlives the fixture; left behind it would leak into the
         // next test's document queries.
@@ -300,14 +320,6 @@ describe('DotCalendarFieldComponent', () => {
      * phase, which is why dispatching on any element reaches it.
      */
     describe('Popup follows its input on scroll (#38965)', () => {
-        /** PrimeNG runs the popup's enter hook, which positions it, a frame after the open. */
-        const openAndShow = async (): Promise<DatePicker> => {
-            openPicker();
-            await new Promise((resolve) => setTimeout(resolve, 50));
-
-            return spectator.query(DatePicker) as DatePicker;
-        };
-
         it.each([...ALL_TYPES])(
             'should re-align the %s popup to its input when the form scrolls',
             async (fieldType) => {
@@ -354,9 +366,7 @@ describe('DotCalendarFieldComponent', () => {
             async (fieldType) => {
                 spectator = buildHost(fieldType);
                 spectator.detectChanges();
-                openPicker();
-                await new Promise((resolve) => setTimeout(resolve, 50));
-                const picker = spectator.query(DatePicker);
+                const picker = await openAndShow();
                 expect(picker?.overlayVisible).toBe(true);
 
                 pressEscapeOnPage();
@@ -373,8 +383,7 @@ describe('DotCalendarFieldComponent', () => {
             // the field must not skip an event whose default is prevented.
             spectator = buildHost(DotCMSFieldTypes.DATE);
             spectator.detectChanges();
-            openPicker();
-            await new Promise((resolve) => setTimeout(resolve, 50));
+            await openAndShow();
             const claim = (event: Event) => event.preventDefault();
             document.addEventListener('keydown', claim);
 

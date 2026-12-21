@@ -302,8 +302,10 @@ describe('WorkflowFeature', () => {
                 tick();
                 flush();
 
-                const [savedArg] = mockHost.goToSavedContent.mock.calls[0];
-                expect(savedArg.title).toBe(CONTENT_TYPE_MOCK.name);
+                expect(mockHost.goToSavedContent).toHaveBeenCalledWith(
+                    expect.objectContaining({ title: CONTENT_TYPE_MOCK.name }),
+                    undefined
+                );
             }));
 
             // #38858 review: in the full-screen editor the first save of new content navigates
