@@ -54,26 +54,30 @@
                                 data-testid="edit-content-skeleton__field">
                                 <ng-container
                                     *ngTemplateOutlet="label; context: { $implicit: '56px' }" />
-                                <div class="flex justify-between gap-3">
-                                    <div class="w-[140px]">
-                                        <ng-container
-                                            *ngTemplateOutlet="
-                                                input;
-                                                context: { $implicit: '55%' }
-                                            " />
+                                <!-- `gap-2` between the controls and the editing area, as the
+                                     real WYSIWYG field spaces them. -->
+                                <div class="flex flex-col gap-2">
+                                    <div class="flex justify-between gap-3">
+                                        <div class="w-[140px]">
+                                            <ng-container
+                                                *ngTemplateOutlet="
+                                                    input;
+                                                    context: { $implicit: '55%' }
+                                                " />
+                                        </div>
+                                        <div class="w-[256px]">
+                                            <ng-container
+                                                *ngTemplateOutlet="
+                                                    input;
+                                                    context: { $implicit: '50%' }
+                                                " />
+                                        </div>
                                     </div>
-                                    <div class="w-[256px]">
-                                        <ng-container
-                                            *ngTemplateOutlet="
-                                                input;
-                                                context: { $implicit: '50%' }
-                                            " />
+                                    <div
+                                        class="flex h-[120px] flex-col gap-2 rounded-md border border-surface-300 px-3 py-2.5">
+                                        <p-skeleton width="72%" height="10px" />
+                                        <p-skeleton width="48%" height="10px" />
                                     </div>
-                                </div>
-                                <div
-                                    class="flex h-[120px] flex-col gap-2 rounded-md border border-surface-300 px-3 py-2.5">
-                                    <p-skeleton width="72%" height="10px" />
-                                    <p-skeleton width="48%" height="10px" />
                                 </div>
                             </div>
 
