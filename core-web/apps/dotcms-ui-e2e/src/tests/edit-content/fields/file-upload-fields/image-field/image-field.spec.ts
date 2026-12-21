@@ -170,7 +170,7 @@ test.describe('select an existing image through the AssetPicker', () => {
         const picker = new AssetPickerDialog(page);
         await field.openSelectExistingDialog();
         await picker.waitForVisible();
-        await picker.expectConfirmDisabled();
+        await picker.expectConfirmRequiresSelection();
 
         await picker.searchFor(imageName);
         await picker.expectRowVisible(imageName);

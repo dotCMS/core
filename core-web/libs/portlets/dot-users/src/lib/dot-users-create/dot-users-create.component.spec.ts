@@ -359,6 +359,13 @@ describe('DotUsersCreateComponent', () => {
             expect(dialogRef.close).not.toHaveBeenCalled();
         });
 
+        it('should load only the roles assigned to the user directly', () => {
+            expect(spectator.inject(DotRolesService).getForUser).toHaveBeenCalledWith(
+                expect.any(String),
+                false
+            );
+        });
+
         it('should hydrate the form from the user data', () => {
             const account = spectator.component.form.controls.account.value;
             expect(account.firstName).toBe('Jane');
