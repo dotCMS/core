@@ -349,42 +349,62 @@ public class PublishAuditAPITest {
 
     /**
      * Method to test: {@link PublishAuditAPI#getAllPublishAuditStatus(int, int, int)}
-     * When: Call the methods with limitAssets equals to 1
-     * Should: Return just one assets foe each {@link PublishAuditHistory}
+     * When: Call the methods with limitAssets equals to 2, after this test inserted a row of its
+     * own holding three assets
+     * Should: Return just two assets for each {@link PublishAuditHistory} that holds more than
+     * two, and keep the smaller ones whole. The row is inserted here so the test does not depend
+     * on rows other tests left in the table, which is empty when this test runs first.
      *
      * @throws DotPublisherException
      */
     @Test
     public void allThePublishAuditHistoryWithOneAssets() throws DotPublisherException {
-        final List<PublishAuditStatus> allPublishAuditStatus = publishAuditAPI
-                .getAllPublishAuditStatus(-1, 0, -1);
+        final String ownBundleId = UUIDGenerator.generateUuid();
+        final PublishAuditStatus ownStatus = new PublishAuditStatus(ownBundleId);
+        final PublishAuditHistory ownHistory = new PublishAuditHistory();
+        ownHistory.setAssets(new HashMap<>(Map.of(
+                UUIDGenerator.generateUuid(), PusheableAsset.CONTENTLET.toString(),
+                UUIDGenerator.generateUuid(), PusheableAsset.CONTENTLET.toString(),
+                UUIDGenerator.generateUuid(), PusheableAsset.CONTENTLET.toString())));
+        ownStatus.setStatusPojo(ownHistory);
+        publishAuditAPI.insertPublishAuditStatus(ownStatus);
 
-        final List<String> emptyBundles = allPublishAuditStatus.stream()
-                .filter(publishAuditStatus -> publishAuditStatus.getStatusPojo().getAssets()
-                        .isEmpty())
-                .map(publishAuditStatus -> publishAuditStatus.getBundleId())
-                .collect(Collectors.toList());
+        try {
+            final List<PublishAuditStatus> allPublishAuditStatus = publishAuditAPI
+                    .getAllPublishAuditStatus(-1, 0, -1);
 
-        final List<String> justOneAssets = allPublishAuditStatus.stream()
-                .filter(publishAuditStatus -> publishAuditStatus.getStatusPojo().getAssets().size() == 1)
-                .map(publishAuditStatus -> publishAuditStatus.getBundleId())
-                .collect(Collectors.toList());
+            final List<String> emptyBundles = allPublishAuditStatus.stream()
+                    .filter(publishAuditStatus -> publishAuditStatus.getStatusPojo().getAssets()
+                            .isEmpty())
+                    .map(publishAuditStatus -> publishAuditStatus.getBundleId())
+                    .collect(Collectors.toList());
 
-        final List<PublishAuditStatus> allPublishAuditStatusWithAssetsLimit = publishAuditAPI
-                .getAllPublishAuditStatus(-1, 0, 2);
+            final List<String> justOneAssets = allPublishAuditStatus.stream()
+                    .filter(publishAuditStatus -> publishAuditStatus.getStatusPojo().getAssets().size() == 1)
+                    .map(publishAuditStatus -> publishAuditStatus.getBundleId())
+                    .collect(Collectors.toList());
 
-        assertFalse(allPublishAuditStatusWithAssetsLimit.isEmpty());
+            final List<PublishAuditStatus> allPublishAuditStatusWithAssetsLimit = publishAuditAPI
+                    .getAllPublishAuditStatus(-1, 0, 2);
 
-        allPublishAuditStatusWithAssetsLimit
-                .forEach(publishAuditStatus -> {
-                    if (emptyBundles.contains(publishAuditStatus.getBundleId())) {
-                        assertTrue(publishAuditStatus.getStatusPojo().getAssets().isEmpty());
-                    } else if (justOneAssets.contains(publishAuditStatus.getBundleId())) {
-                        assertEquals(1, publishAuditStatus.getStatusPojo().getAssets().size());
-                    } else {
-                        assertEquals(2, publishAuditStatus.getStatusPojo().getAssets().size());
-                    }
-                });
+            assertFalse(allPublishAuditStatusWithAssetsLimit.isEmpty());
+            assertTrue("the row inserted by this test must be returned",
+                    allPublishAuditStatusWithAssetsLimit.stream()
+                            .anyMatch(status -> ownBundleId.equals(status.getBundleId())));
+
+            allPublishAuditStatusWithAssetsLimit
+                    .forEach(publishAuditStatus -> {
+                        if (emptyBundles.contains(publishAuditStatus.getBundleId())) {
+                            assertTrue(publishAuditStatus.getStatusPojo().getAssets().isEmpty());
+                        } else if (justOneAssets.contains(publishAuditStatus.getBundleId())) {
+                            assertEquals(1, publishAuditStatus.getStatusPojo().getAssets().size());
+                        } else {
+                            assertEquals(2, publishAuditStatus.getStatusPojo().getAssets().size());
+                        }
+                    });
+        } finally {
+            publishAuditAPI.deletePublishAuditStatus(ownBundleId);
+        }
     }
 
     /**
