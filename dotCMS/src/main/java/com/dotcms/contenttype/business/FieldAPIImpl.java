@@ -92,11 +92,13 @@ import org.apache.commons.lang.StringUtils;
 import javax.servlet.http.HttpServletRequest;
 import java.net.ConnectException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import static com.dotcms.content.elasticsearch.business.ESContentletAPIImpl.UNIQUE_PER_SITE_FIELD_VARIABLE_NAME;
 import static com.dotcms.exception.ExceptionUtil.getErrorMessage;
@@ -105,6 +107,13 @@ import static com.liferay.util.StringPool.BLANK;
 
 
 public class FieldAPIImpl implements FieldAPI {
+
+    /**
+     * Language key of the message shown when a Multi-Select or Checkbox option has a comma in
+     * its stored value. Its only placeholder receives the offending options.
+     */
+    static final String OPTION_VALUE_WITH_COMMA_MESSAGE_KEY =
+            "contenttypes.field.properties.value.error.comma";
 
     private final List<Class<? extends Field>> baseFieldTypes = ImmutableList.of(BinaryField.class, StoryBlockField.class,
             CategoryField.class, ConstantField.class, CheckboxField.class, CustomField.class, DateField.class,
@@ -183,6 +192,9 @@ public class FieldAPIImpl implements FieldAPI {
                 return field;
             }
         }
+
+        // Multi-Select and Checkbox options cannot use a comma in their stored value
+        validateOptionValuesHaveNoComma(field, existingFieldOptional.orElse(null), user);
 
         // Validating the field data and applying reordering if necessary
         validateAndReorder(type.id(), reorder, field, existingFieldOptional.orElse(null));
@@ -366,6 +378,80 @@ public class FieldAPIImpl implements FieldAPI {
             Logger.error(this, errorMessage);
             throw new DotDataException(errorMessage);
         }
+    }
+
+    /**
+     * Rejects Multi-Select and Checkbox options whose stored value contains a comma.
+     *
+     * <p>Both field types store the selected options of a contentlet as a single comma-separated
+     * string, so an option value that holds a comma is split in two when the content is read
+     * back, and the selection gets corrupted on the next save. A comma in the option label is
+     * fine, since only the value is stored.</p>
+     *
+     * <p>Only new fields, and existing fields whose options were edited, are checked. Fields
+     * created before this rule may already have such options; they keep saving as long as their
+     * options are left as they are, so editing another property or re-importing the content
+     * type does not fail.</p>
+     *
+     * @param field    the field about to be saved
+     * @param oldField the field as currently stored, or {@code null} when the field is new
+     * @param user     the {@link User} saving the field, used to translate the error message
+     * @throws DotDataValidationException if at least one option value contains a comma; the
+     *                                    message names every offending option
+     */
+    private void validateOptionValuesHaveNoComma(final Field field, final Field oldField,
+                                                 final User user) throws DotDataValidationException {
+
+        if (!(field instanceof MultiSelectField || field instanceof CheckboxField)) {
+            return;
+        }
+
+        if (null != oldField && StringUtils.equals(oldField.values(), field.values())) {
+            return;
+        }
+
+        final List<String> invalidOptions = findOptionsWithCommaInValue(field.values());
+        if (invalidOptions.isEmpty()) {
+            return;
+        }
+
+        final String optionList = invalidOptions.stream()
+                .map(option -> "\"" + option + "\"")
+                .collect(Collectors.joining(", "));
+        final String errorMessage = Try.of(() -> LanguageUtil.get(user,
+                        OPTION_VALUE_WITH_COMMA_MESSAGE_KEY, optionList))
+                .filter(message -> !OPTION_VALUE_WITH_COMMA_MESSAGE_KEY.equals(message))
+                .getOrElse(() -> "Option values cannot contain commas: " + optionList
+                        + ". Commas separate the selected values of Multi-Select and Checkbox"
+                        + " fields. Keep the comma in the label only, using the label|value format.");
+        throw new DotDataValidationException(errorMessage);
+    }
+
+    /**
+     * Returns the options whose stored value contains a comma.
+     *
+     * <p>Options are written one per line as {@code label|value}. Everything after the first
+     * {@code |} is the stored value; a line without {@code |} is a value on its own.</p>
+     *
+     * @param values the raw options of the field, as returned by {@link Field#values()}
+     * @return the offending option lines, trimmed and in their original order; empty when there
+     *         are none
+     */
+    private static List<String> findOptionsWithCommaInValue(final String values) {
+
+        if (!UtilMethods.isSet(values)) {
+            return List.of();
+        }
+
+        return Arrays.stream(values.split("\\r?\\n"))
+                .map(String::trim)
+                .filter(line -> !line.isEmpty())
+                .filter(line -> {
+                    final int separator = line.indexOf('|');
+                    final String storedValue = separator >= 0 ? line.substring(separator + 1) : line;
+                    return storedValue.indexOf(',') >= 0;
+                })
+                .collect(Collectors.toList());
     }
 
     /**
