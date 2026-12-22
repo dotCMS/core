@@ -190,7 +190,7 @@ The site ID variable refers to the site that will be used to pull content into y
 
 You can find the values for this variable — site keys or identifiers both work, though keys are simpler and more recommended — under System > Sites. Learn more about [dotCMS Multi-Site management here](https://dev.dotcms.com/docs/multi-site-management#multi-site-management).
 
-> **Deploying?** Set these variables in your hosting provider before building. The example reads them at build time, so rebuild after changing them.
+> **Deploying?** Set these variables in your hosting provider (e.g. Vercel) before building. `PUBLIC_DOTCMS_HOST` and `PUBLIC_DOTCMS_AUTH_TOKEN` are required: pages and images won't load without them. The example reads them at build time, so rebuild after changing them.
 
 ### Step 4: Run the Application
 
