@@ -1,7 +1,6 @@
 @let field = $field();
 @let showLabel = $showLabel();
 @let fieldHasError = $hasError();
-@let optionValuesWithComma = $optionValuesWithComma();
 
 <dot-card-field [hasError]="fieldHasError" [isRequired]="isRequired">
     @if (showLabel) {
@@ -36,25 +35,12 @@
             }
         </div>
     </dot-card-field-content>
-    @if ((fieldHasError && isRequired) || field.hint || optionValuesWithComma) {
+    @if ((fieldHasError && isRequired) || field.hint) {
         <dot-card-field-footer>
             @if (fieldHasError && isRequired) {
                 <small class="p-field-error">
                     {{ 'dot.edit.content.form.field.required' | dm }}
                 </small>
-            }
-
-            @if (optionValuesWithComma) {
-                <p-message
-                    severity="warn"
-                    variant="simple"
-                    size="small"
-                    data-testid="option-values-comma-warning">
-                    {{
-                        'dot.edit.content.form.field.option.values.comma'
-                            | dm: [optionValuesWithComma]
-                    }}
-                </p-message>
             }
 
             @if (field.hint) {

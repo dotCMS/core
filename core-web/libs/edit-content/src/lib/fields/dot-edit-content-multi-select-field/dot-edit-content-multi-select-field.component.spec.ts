@@ -1,4 +1,4 @@
-import { SpectatorHost, byTestId, createHostFactory } from '@openng/spectator/vitest';
+import { SpectatorHost, createHostFactory } from '@openng/spectator/vitest';
 import { vi } from 'vitest';
 
 import { Component } from '@angular/core';
@@ -6,9 +6,8 @@ import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
 import { MultiSelect, MultiSelectItem } from 'primeng/multiselect';
 
-import { DotMessageService } from '@dotcms/data-access';
 import { DotCMSContentlet, DotCMSContentTypeField } from '@dotcms/dotcms-models';
-import { createFakeContentlet, MockDotMessageService } from '@dotcms/utils-testing';
+import { createFakeContentlet } from '@dotcms/utils-testing';
 
 import { DotEditContentMultiSelectFieldComponent } from './dot-edit-content-multi-select-field.component';
 
@@ -151,22 +150,14 @@ describe('DotEditContentMultiselectFieldComponent', () => {
     });
 });
 
-describe('DotEditContentMultiselectFieldComponent — option values with commas', () => {
+describe('DotEditContentMultiselectFieldComponent — selected values that match no option', () => {
     let spectator: SpectatorHost<DotEditContentMultiSelectFieldComponent, MockFormComponent>;
 
     const createHost = createHostFactory({
         component: DotEditContentMultiSelectFieldComponent,
         host: MockFormComponent,
         imports: [ReactiveFormsModule],
-        detectChanges: false,
-        providers: [
-            {
-                provide: DotMessageService,
-                useValue: new MockDotMessageService({
-                    'dot.edit.content.form.field.option.values.comma': 'Unsupported values: {0}'
-                })
-            }
-        ]
+        detectChanges: false
     });
 
     const setup = (values: string, selected: string[] | null) => {
@@ -188,20 +179,6 @@ describe('DotEditContentMultiselectFieldComponent — option values with commas'
         );
         spectator.detectChanges();
     };
-
-    it('should warn and name the options whose value contains a comma', () => {
-        setup('Science, Math, and Computer Science\r\nArts|arts', null);
-
-        expect(spectator.query(byTestId('option-values-comma-warning'))).toHaveText(
-            'Unsupported values: "Science, Math, and Computer Science"'
-        );
-    });
-
-    it('should not warn when commas are only in the labels', () => {
-        setup('Science, Math, and Computer Science|stem\r\nArts|arts', null);
-
-        expect(spectator.query(byTestId('option-values-comma-warning'))).toBeNull();
-    });
 
     it('should show a selected value that matches no option under its own text, not "null"', () => {
         setup('One|one\r\nTwo|two', ['one', 'Biology']);

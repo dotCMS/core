@@ -1,53 +1,12 @@
 import { createFakeCheckboxField, createFakeMultiSelectField } from '@dotcms/utils-testing';
 
-import { getOptionValuesWithComma, splitSelectedOptionValues } from './selectable-values.util';
+import { splitSelectedOptionValues } from './selectable-values.util';
 
 const COMMA_OPTIONS = [
     'Science, Math, and Computer Science',
     'Health, Nutrition, and Exercise Science',
     'Arts'
 ].join('\r\n');
-
-describe('getOptionValuesWithComma', () => {
-    it('returns nothing when no option value has a comma', () => {
-        const field = createFakeMultiSelectField({ values: 'Option A|a\r\nOption B|b' });
-
-        expect(getOptionValuesWithComma(field)).toEqual([]);
-    });
-
-    it('ignores a comma that is only in the label', () => {
-        const field = createFakeMultiSelectField({
-            values: 'Science, Math, and Computer Science|stem\r\nArts|arts'
-        });
-
-        expect(getOptionValuesWithComma(field)).toEqual([]);
-    });
-
-    it('reports a comma in the value after the pipe', () => {
-        const field = createFakeCheckboxField({ values: 'Science|science, math\r\nArts|arts' });
-
-        expect(getOptionValuesWithComma(field)).toEqual(['science, math']);
-    });
-
-    it('treats a line without a pipe as its own value', () => {
-        const field = createFakeMultiSelectField({ values: COMMA_OPTIONS });
-
-        expect(getOptionValuesWithComma(field)).toEqual([
-            'Science, Math, and Computer Science',
-            'Health, Nutrition, and Exercise Science'
-        ]);
-    });
-
-    it('reads options separated by a bare line feed', () => {
-        const field = createFakeMultiSelectField({ values: 'A|a,b\nB|b' });
-
-        expect(getOptionValuesWithComma(field)).toEqual(['a,b']);
-    });
-
-    it('returns nothing when the field has no options', () => {
-        expect(getOptionValuesWithComma(createFakeMultiSelectField({ values: '' }))).toEqual([]);
-    });
-});
 
 describe('splitSelectedOptionValues', () => {
     const field = createFakeMultiSelectField({ values: COMMA_OPTIONS });
