@@ -190,6 +190,8 @@ The site ID variable refers to the site that will be used to pull content into y
 
 You can find the values for this variable — site keys or identifiers both work, though keys are simpler and more recommended — under System > Sites. Learn more about [dotCMS Multi-Site management here](https://dev.dotcms.com/docs/multi-site-management#multi-site-management).
 
+> **Deploying to Vercel?** Add these variables to your Vercel project's environment variables. `PUBLIC_DOTCMS_HOST` is required there: `vercel.ts` uses it to send image requests (`/dA/*`) to your dotCMS instance.
+
 ### Step 4: Run the Application
 
 Run the development server with one of the following commands:
