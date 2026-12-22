@@ -41,7 +41,7 @@ a line without any error:
 
 ```bash
 shasum -a 256 vtl_migration.py
-# must print: a779dde23d8789ed77166e7c2e4f71c9b38bad47b2eac518eb2ffd94665d35f5
+# must print: eb7571e7df2784128128a68c8c60853238603fcb4c45e4f5b06a15b471a76ff6
 ```
 
 If the hash differs, delete the file and write it again. Never run a copy that does not match. The
@@ -169,32 +169,52 @@ printed in the `pathKey` field. The agent reads `pathKey` and constructs the des
 | Form | `host` in entry | Resolution rule |
 |---|---|---|
 | `//hostname/path.vtl` | the hostname | Look up the site by name or alias first (see below), then search within that site |
-| `/path.vtl` (no host) | null | Search the site marked as the **default host** (`isDefault: true`) in `GET /api/v1/site`; if the content type is bound to one site, use that site instead |
+| `/path.vtl` (no host) | null | Search the site marked as the **default host** (`default: true`) in `GET /api/v1/site`; if the content type is bound to one site, use that site instead |
 
 **Site alias lookup.** A host in `//host/path.vtl` may be a site alias, not the primary
-hostname. Resolve it before searching:
+hostname. Resolve it before searching. `GET /api/v1/site` returns all sites in `entity` (an
+array); `aliases` is a whitespace/comma-separated string, not an array; `?filter=` only
+matches the primary hostname, not aliases — so list all pages and match client-side:
 
 ```js
 const host = '<hostname-from-pathsToResolve>';
-const sites = await api.request({ method: 'GET', path: '/api/v1/site', query: { filter: host, perPage: 10 } });
-// Pick the site whose hostName or aliases list matches `host`
-const site = (sites.entity?.sites || []).find(s =>
-  s.hostName === host || (s.aliases || []).includes(host)
-);
-const siteId = site?.identifier; // use in the content search below
+let site = null;
+let page = 1;
+while (!site) {
+  const res = await api.request({ method: 'GET', path: '/api/v1/site', query: { perPage: 100, page } });
+  const list = res.entity || [];          // entity is the array directly
+  if (!list.length) break;
+  site = list.find(s => {
+    if (s.hostname === host) return true;
+    // aliases is a whitespace/newline/comma-separated string
+    const aliases = (s.aliases || '').split(/[\s,]+/).filter(Boolean);
+    return aliases.includes(host);
+  });
+  if (list.length < 100) break;
+  page++;
+}
+// Use site.identifier for the content search, or the default site when host is null:
+const defaultSite = !host
+  ? await (async () => {
+      const res = await api.request({ method: 'GET', path: '/api/v1/site', query: { perPage: 100 } });
+      return (res.entity || []).find(s => s.default);
+    })()
+  : null;
+const siteId = (site || defaultSite)?.identifier; // use in the content search below
 ```
 
-**Path search.** For each path in `pathsToResolve`, search for the File Asset by path and site:
+**Path search.** For each path in `pathsToResolve`, search for the File Asset by path and site.
+Use `POST /api/content/_search` — the `GET /api/v1/content/search` endpoint does not exist:
 
 ```js
 const { pathKey, host, path } = entry; // one item from pathsToResolve
 // siteId: resolved from `host` above, or the default site's identifier when host is null
 const query = `+path:${path} +conhost:${siteId} +baseType:4 +live:true`;
 const res = await api.request({
-  method: 'GET', path: '/api/v1/content/search',
-  query: { query, limit: 2, offset: 0 },
+  method: 'POST', path: '/api/content/_search',
+  body: { query, limit: 2 },
 });
-const results = res.entity?.contentlets || [];
+const results = res.entity?.jsonObjectView?.contentlets || [];
 ```
 
 Write one of the following to `paths/<filename>.json`:
@@ -230,12 +250,18 @@ Then:
 python3 scripts/vtl_migration.py assets-plan
 ```
 
-It prints `toDownload` (each with its `destination` path and the dotCMS `path`/`hostName` to
-fetch), plus `pinned` (the field points at an inode, not the identifier: report only, because
-publishing always lands on the latest version), `unresolved` and `alreadyMigrated`. Download each
-`toDownload` file to its `destination` with the asset-download tool. If the tool cannot reach the
-file by path, read it with `GET /api/v1/content/<id>`'s `<binaryField>Version` URL through
-`execute` (the response is a base64 envelope) and write the decoded bytes. Then:
+It prints `toDownload` (each with its `destination` directory path and the dotCMS `path`/`hostName`
+to fetch), plus `pinned` (the field points at an inode, not the identifier: report only, because
+publishing always lands on the latest version), `unresolved` and `alreadyMigrated`.
+
+Download each `toDownload` file using the `download_assets` tool, passing `item.destination` as the
+`dest` argument. The tool treats `dest` as a **directory** and writes the file to `<dest>/<fileName>`.
+The script already accounts for this: `item.file` is `assets/<id>__/<safe_name>` so that
+`original/<item.file>` resolves to the downloaded file.
+
+If the tool cannot reach the file by path, read it with `GET /api/v1/content/<id>`'s
+`<binaryField>Version` URL through `execute` (the response is a base64 envelope) and write the
+decoded bytes to `original/<item.file>`. Then:
 
 ```bash
 python3 scripts/vtl_migration.py build-manifest --instance <host>

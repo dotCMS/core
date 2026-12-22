@@ -292,7 +292,13 @@ def cmd_classify(workdir: Path) -> dict:
         },
         "assetsToResolve": sorted(scan.asset_refs),
         "pathsToResolve": [
-            {"pathKey": k, "host": v["host"], "path": v["path"], "owners": v["owners"]}
+            {
+                "pathKey": k,
+                "host": v["host"],
+                "path": v["path"],
+                "owners": v["owners"],
+                "metaFile": f"paths/{path_key_to_filename(k)}.json",
+            }
             for k, v in sorted(scan.path_refs.items())
         ],
         "report": {
@@ -366,12 +372,14 @@ def cmd_assets_plan(workdir: Path) -> dict:
         to_download.append(
             {
                 "id": da_id,
-                "file": f"assets/{da_id}__{safe}",
-                "destination": str(workdir / "original" / f"assets/{da_id}__{safe}"),
+                # destination is a DIRECTORY; download_assets writes <dest>/<fileName> there
+                "file": f"assets/{da_id}__/{safe}",
+                "destination": str((workdir / "original" / f"assets/{da_id}__").resolve()),
                 "fileName": file_name,
                 "path": meta.get("path"),
                 "hostName": meta.get("hostName"),
                 "usedBy": owners,
+                "_meta": meta,
             }
         )
 
@@ -432,18 +440,25 @@ def cmd_assets_plan(workdir: Path) -> dict:
             safe = sanitize_path_component(file_name, fallback=f"asset-{identifier}")
             entry = {
                 "id": identifier,
-                "file": f"assets/{identifier}__{safe}",
-                "destination": str(workdir / "original" / f"assets/{identifier}__{safe}"),
+                # destination is a DIRECTORY; download_assets writes <dest>/<fileName> there
+                "file": f"assets/{identifier}__/{safe}",
+                "destination": str((workdir / "original" / f"assets/{identifier}__").resolve()),
                 "fileName": file_name,
                 "path": meta.get("path"),
                 "hostName": meta.get("hostName"),
                 "usedBy": list(owners),
+                "_meta": meta,
             }
             identifier_to_idx[identifier] = len(to_download)
             to_download.append(entry)
 
+    # Build identifierMeta from the _meta stored on each toDownload entry.
+    # build-manifest reads this to avoid needing assets/<id>.json for path-resolved entries.
+    identifier_meta = {item["id"]: item.pop("_meta") for item in to_download}
+
     plan = {
         "toDownload": to_download,
+        "identifierMeta": identifier_meta,
         "unresolved": unresolved,
         "pinned": pinned,
         "alreadyMigrated": already_migrated,
@@ -548,14 +563,21 @@ def cmd_build_manifest(workdir: Path, instance: str | None) -> dict:
     already_migrated = list(plan["alreadyMigrated"])
     unpublished: list[str] = []
     confirmed_migrated = dict(plan.get("alreadyMigratedIds") or {})
+    # Metadata carried from assets-plan so path-resolved entries don't need assets/<id>.json
+    identifier_meta: dict[str, dict] = plan.get("identifierMeta") or {}
 
     for item in plan["toDownload"]:
         da_id = item["id"]
-        try:
-            meta = read_json(workdir / "assets" / f"{da_id}.json")
-        except InputError as e:
-            unresolved.append(f"{da_id} ({e}, used by {', '.join(item['usedBy'])})")
-            continue
+        # Prefer the metadata carried from assets-plan (covers both /dA/ and path refs).
+        # Fall back to reading assets/<id>.json for manifests built by older script versions.
+        if da_id in identifier_meta:
+            meta = identifier_meta[da_id]
+        else:
+            try:
+                meta = read_json(workdir / "assets" / f"{da_id}.json")
+            except InputError as e:
+                unresolved.append(f"{da_id} ({e}, used by {', '.join(item['usedBy'])})")
+                continue
         downloaded = original_dir / item["file"]
         label = f"{meta.get('contentType')} {item['fileName']} ({da_id})"
         if not downloaded.is_file():

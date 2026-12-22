@@ -26,6 +26,7 @@ from vtl_migration import (
     Scan,
     _extend_unique,
     cmd_assets_plan,
+    cmd_build_manifest,
     cmd_classify,
     path_key_to_filename,
     render_mode_entries,
@@ -473,6 +474,134 @@ class TestExtendUnique(unittest.TestCase):
         lst = ["a", "b"]
         _extend_unique(lst, ["a", "c"])
         self.assertEqual(lst, ["a", "b", "c"])
+
+
+# ─── end-to-end: classify → assets-plan → build-manifest (bug #1 regression) ─
+
+
+_LEGACY_VTL = b"dojo.ready(function() { DotCustomFieldApi.get('fld'); });"
+_INLINE_MIGRATED_VTL = (
+    b"#if( $structures.isNewEditModeEnabled() )\n"
+    b"DotCustomFieldApi.ready(function() { DotCustomFieldApi.getField('fld').getValue(); });\n"
+    b"#else\n"
+    b"dojo.ready(function() { DotCustomFieldApi.get('fld'); });\n"
+    b"#end"
+)
+
+
+class TestEndToEndPathRefsChain(unittest.TestCase):
+    """Verifies that classify → assets-plan → build-manifest produces asset manifest
+    entries for path-based references (regression for bug #1: build-manifest was
+    reading assets/<id>.json which doesn't exist for path-resolved entries)."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def _full_chain(self, fields, path_metas: dict[str, dict], downloaded: dict[str, bytes]):
+        """
+        fields: list of field dicts
+        path_metas: {pathKey: metadata_dict}  — written to paths/<key>.json
+        downloaded: {relative_file_path: bytes} — written to original/<path>
+        Returns the build-manifest result dict.
+        """
+        # 1. Write scan and classify
+        _write_scan(self.tmp, *fields)
+        cmd_classify(self.tmp)
+
+        # 2. Write paths/<key>.json (agent-side resolution)
+        for path_key, meta in path_metas.items():
+            _write_path_meta(self.tmp, path_key, meta)
+
+        # 3. assets-plan
+        cmd_assets_plan(self.tmp)
+
+        # 4. Write downloaded files to original/<file>
+        original_dir = self.tmp / "original"
+        for rel_path, content in downloaded.items():
+            dest = original_dir / rel_path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(content)
+
+        # 5. build-manifest
+        return cmd_build_manifest(self.tmp, instance="test-instance")
+
+    def test_path_ref_produces_pending_asset_entry(self):
+        """A single path reference that resolves to a File Asset → one pending asset entry."""
+        path_key = "/application/vtl/url-title.vtl"
+        meta = _base_meta(identifier="id-url", inode="inode-1", file_name="url-title.vtl")
+
+        # Compute where the script will put the file
+        from vtl_migration import sanitize_path_component
+        safe = sanitize_path_component("url-title.vtl", fallback="asset-id-url")
+        rel_file = f"assets/id-url__/{safe}"
+
+        result = self._full_chain(
+            fields=[_field("T", "f", f"#dotParse('{path_key}')", type_id="t1", field_id="f1")],
+            path_metas={path_key: meta},
+            downloaded={rel_file: _LEGACY_VTL},
+        )
+
+        self.assertEqual(result["counts"]["pending"], 1, result)
+        entry = next((e for e in result["entries"] if e["kind"] == "asset"), None)
+        self.assertIsNotNone(entry, "expected an asset entry in the manifest")
+        self.assertEqual(entry["key"], "id-url")
+        self.assertIn("T.f", entry["usedBy"])
+
+    def test_missing_meta_file_means_no_pending_entry(self):
+        """A path ref with no paths/<key>.json → reported as unresolved, no manifest entry."""
+        path_key = "/application/vtl/gone.vtl"
+        result = self._full_chain(
+            fields=[_field("T", "f", f"#dotParse('{path_key}')")],
+            path_metas={},     # agent never wrote the meta file
+            downloaded={},
+        )
+        self.assertEqual(result["counts"]["pending"], 0)
+        self.assertGreater(result["counts"]["unresolved"], 0)
+
+    def test_destination_is_absolute_directory(self):
+        """destination in assets-plan is an absolute directory path, not a file path."""
+        path_key = "/vtl/check.vtl"
+        meta = _base_meta(identifier="id-chk", inode="inode-2", file_name="check.vtl")
+        _write_scan(self.tmp, _field("T", "f", f"#dotParse('{path_key}')"))
+        cmd_classify(self.tmp)
+        _write_path_meta(self.tmp, path_key, meta)
+        plan_result = cmd_assets_plan(self.tmp)
+
+        self.assertEqual(len(plan_result["toDownload"]), 1)
+        item = plan_result["toDownload"][0]
+
+        dest = Path(item["destination"])
+        self.assertTrue(dest.is_absolute(), f"destination should be absolute: {dest}")
+        # destination is a directory (no extension), file has a subpath structure
+        self.assertNotIn(".", dest.name, f"destination should be a dir, not a file: {dest}")
+        self.assertIn("/", item["file"], f"item['file'] should include subdir: {item['file']}")
+
+    def test_meta_file_field_on_paths_to_resolve(self):
+        """pathsToResolve entries carry metaFile so agent knows exactly where to write."""
+        _write_scan(self.tmp, _field("T", "f", "#dotParse('/vtl/file.vtl')"))
+        result = cmd_classify(self.tmp)
+        item = result["pathsToResolve"][0]
+        self.assertIn("metaFile", item)
+        self.assertTrue(item["metaFile"].startswith("paths/"))
+        self.assertTrue(item["metaFile"].endswith(".json"))
+
+    def test_already_migrated_path_ref_not_re_queued(self):
+        """A path ref that resolves to a file that already has isNewEditModeEnabled → not queued."""
+        path_key = "/vtl/already-done.vtl"
+        meta = _base_meta(identifier="id-done", inode="inode-done", file_name="already-done.vtl")
+
+        from vtl_migration import sanitize_path_component
+        safe = sanitize_path_component("already-done.vtl", fallback="asset-id-done")
+        rel_file = f"assets/id-done__/{safe}"
+
+        result = self._full_chain(
+            fields=[_field("T", "f", f"#dotParse('{path_key}')", type_id="t1", field_id="f1")],
+            path_metas={path_key: meta},
+            downloaded={rel_file: _INLINE_MIGRATED_VTL},
+        )
+        self.assertEqual(result["counts"]["pending"], 0, result)
+        self.assertGreater(result["counts"]["alreadyMigrated"], 0)
 
 
 if __name__ == "__main__":
