@@ -205,7 +205,8 @@ public class PublisherAPIImpl extends PublisherAPI{
 	 * Adds the given identifiers to the Push Publish Queue, like
 	 * {@link #addAssetsToQueue(List, String, Date, User, long, DeliveryStrategy)}. Every identifier
 	 * is resolved and checked before any is added. With {@code allOrNothing}, none is added when
-	 * any one of them is reported as an error, so an existing bundle is never re-sent in part.
+	 * any one of them is reported as an error, so an existing bundle is never re-sent in part, and
+	 * an identifier that no longer matches any asset is skipped instead of being reported.
 	 *
 	 * @param identifiers      identifiers to add to the Push Publish Queue
 	 * @param bundleId         the id of the bundle the assets will be part of
@@ -339,9 +340,16 @@ public class PublisherAPIImpl extends PublisherAPI{
                       }
 
                       if ( !UtilMethods.isSet( type ) ) {
-                          // No asset of any pusheable type has this id: report it instead of
-                          // queueing a row with an empty type
-                          appendError( errorsList, ErrorType.DATA, user, type, "", identifier );
+                          // No asset of any pusheable type has this id. A retry (all-or-nothing)
+                          // skips it, since the asset was deleted after it was added to the bundle
+                          // and must not block the rest; otherwise it is reported. Neither queues
+                          // a row with an empty type
+                          if ( allOrNothing ) {
+                              Logger.debug( this, () -> "Skipping " + identifier + " in bundle " + bundleId
+                                      + ": it no longer matches any asset" );
+                          } else {
+                              appendError( errorsList, ErrorType.DATA, user, type, "", identifier );
+                          }
                           continue;
                       }
 

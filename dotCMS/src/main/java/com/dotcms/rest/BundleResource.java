@@ -455,7 +455,8 @@ public class BundleResource {
 
     /**
      * Deletes all bundles by identifier
-     * Note: the response will be notified by socket message. The synchronous response lists the
+     * Note: the response will be notified by socket message, which counts the bundles that do not
+     * exist or that the caller may not delete as failed. The synchronous response lists the
      * bundles being removed, the ones that do not exist and the ones left alone because the
      * caller is not an admin and does not own them.
      * @param request   {@link HttpServletRequest}
@@ -484,8 +485,9 @@ public class BundleResource {
                 + " by the user: " + initData.getUser().getUserId());
 
         // Must run before the delete is submitted: once the background delete starts, bundles
-        // that existed when the request arrived may already be gone. Bundles the caller may not
-        // delete (not an admin and not the owner) are reported and not handed to the delete.
+        // that existed when the request arrived may already be gone. Only the synchronous response
+        // uses this; the background delete still gets every identifier and refuses the bundles the
+        // caller may not delete, so its notification counts them as failed.
         final List<String> existingBundles    = new ArrayList<>();
         final List<String> notExistingBundles = new ArrayList<>();
         final List<String> notOwnedBundles    = new ArrayList<>();
@@ -503,10 +505,6 @@ public class BundleResource {
             }
         }
 
-        if (existingBundles.isEmpty()) {
-            return buildResponseToDeleteEndpoint(existingBundles, notExistingBundles, notOwnedBundles);
-        }
-
         final DotSubmitter dotSubmitter = DotConcurrentFactory
                 .getInstance().getSubmitter(BUNDLE_THREAD_POOL_SUBMITTER_NAME);
         final Locale locale    = LocaleUtil.getLocale(request);
@@ -515,7 +513,7 @@ public class BundleResource {
 
             try {
 
-                final Tuple2<Integer, Set<String>> result = this.deleteBundleByIdentifier(existingBundles, initData);
+                final Tuple2<Integer, Set<String>> result = this.deleteBundleByIdentifier(deleteBundlesByIdentifierForm.getIdentifiers(), initData);
                 if (!UtilMethods.isSet(result._2)) { // no errors
 
                     this.sendSuccessDeleteBundleMessage(result._1, initData, locale);
@@ -527,7 +525,7 @@ public class BundleResource {
 
                 Logger.error(this.getClass(),
                         "Exception on deleteBundlesByIdentifiers, couldn't delete the identifiers: "
-                                + existingBundles +
+                                + deleteBundlesByIdentifierForm.getIdentifiers() +
                                 ", exception message: " + e.getMessage(), e);
 
                 this.sendErrorDeleteBundleMessage(initData, locale, e);
@@ -645,7 +643,8 @@ public class BundleResource {
      *
      * @param bundleIds identifiers of the bundles to delete
      * @param initData  the request data holding the {@link User} who asked for the delete
-     * @return how many bundles were deleted, and the identifiers of the ones that failed
+     * @return how many bundles were deleted, and the identifiers of the ones that failed, which
+     *         include the bundles that do not exist and the ones the user may not delete
      */
     private Tuple2<Integer, Set<String>> deleteBundleByIdentifier(final List<String> bundleIds, final InitDataObject initData) throws DotDataException {
 

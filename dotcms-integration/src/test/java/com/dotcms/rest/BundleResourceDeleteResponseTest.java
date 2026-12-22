@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 
+import com.dotcms.api.system.event.SystemEventType;
 import com.dotcms.concurrent.DotConcurrentFactory;
 import com.dotcms.concurrent.DotConcurrentFactory.SubmitterConfigBuilder;
 import com.dotcms.datagen.TestUserUtils;
@@ -27,6 +28,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.stream.Collectors;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.core.Response;
@@ -141,6 +143,73 @@ public class BundleResourceDeleteResponseTest {
                 + "the result of the operation will be notified: " + ownBundleId + ", "));
         assertTrue(message, message.endsWith(
                 "The following bundles were not deleted because you do not own them: " + otherBundleId));
+    }
+
+    /**
+     * Method to Test: {@link BundleResource#deleteBundlesByIdentifiers(HttpServletRequest, HttpServletResponse, DeleteBundlesByIdentifierForm)}
+     * Given: a back-end user who is not an admin, one bundle they own and one owned by someone else
+     * When:  both are deleted in one request
+     * Should: notify the user, as before, that one bundle was deleted and one failed, since the
+     *         UI only shows that notification
+     */
+    @Test
+    public void test_deleteBundlesByIdentifiers_nonOwner_notifiesBundleNotDeletedAsFailed() throws Exception {
+        final User owner = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final String ownBundleId = insertBundle(owner);
+        final String otherBundleId = insertBundle(APILocator.systemUser());
+        final long since = System.currentTimeMillis();
+
+        deleteWithBusyPool(owner, List.of(ownBundleId, otherBundleId));
+
+        assertEquals(List.of("1 Bundles successfully deleted, Deletion failed for 1 Bundle(s)"),
+                deleteBundleMessagesFor(owner, since));
+    }
+
+    /**
+     * Method to Test: {@link BundleResource#deleteBundlesByIdentifiers(HttpServletRequest, HttpServletResponse, DeleteBundlesByIdentifierForm)}
+     * Given: a back-end user who is not an admin and a bundle owned by someone else
+     * When:  only that bundle is deleted
+     * Should: still notify the user that the delete failed for it
+     */
+    @Test
+    public void test_deleteBundlesByIdentifiers_nonOwnerOfEveryBundle_stillNotifies() throws Exception {
+        final User owner = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final String otherBundleId = insertBundle(APILocator.systemUser());
+        final long since = System.currentTimeMillis();
+
+        deleteWithBusyPool(owner, List.of(otherBundleId));
+
+        assertNotNull("a bundle the caller does not own must be kept",
+                APILocator.getBundleAPI().getBundleById(otherBundleId));
+        assertEquals(List.of("0 Bundles successfully deleted, Deletion failed for 1 Bundle(s)"),
+                deleteBundleMessagesFor(owner, since));
+    }
+
+    /**
+     * Deletes the given bundles as the given user while the bundle pool runs the delete on the
+     * request thread, so it has finished when this returns.
+     */
+    private static Response deleteWithBusyPool(final User user, final List<String> bundleIds) throws Exception {
+        final CountDownLatch release = new CountDownLatch(1);
+        try {
+            occupyBundlePool(release);
+            return new BundleResource().deleteBundlesByIdentifiers(
+                    getRequest(TOKEN_UTILS.bearerHeader(user)), mock(HttpServletResponse.class),
+                    new DeleteBundlesByIdentifierForm.Builder().identifiers(bundleIds).build());
+        } finally {
+            release.countDown();
+        }
+    }
+
+    /**
+     * The messages of the delete-bundle notifications sent to the given user since the given time.
+     */
+    private static List<String> deleteBundleMessagesFor(final User user, final long since) throws DotDataException {
+        return APILocator.getSystemEventsAPI().getEventsSince(since).stream()
+                .filter(event -> event.getEventType() == SystemEventType.DELETE_BUNDLE)
+                .filter(event -> user.getUserId().equals(event.getPayload().getVisibilityValue()))
+                .map(event -> String.valueOf(event.getPayload().getData()))
+                .collect(Collectors.toList());
     }
 
     /**

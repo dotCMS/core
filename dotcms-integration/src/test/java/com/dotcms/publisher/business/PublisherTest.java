@@ -45,6 +45,7 @@ import com.dotmarketing.portlets.structure.model.Relationship;
 import com.dotmarketing.quartz.QuartzUtils;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
+import com.dotmarketing.util.UUIDGenerator;
 import com.dotmarketing.util.UtilMethods;
 import com.google.common.collect.ImmutableMap;
 import com.liferay.portal.model.User;
@@ -800,6 +801,31 @@ public class PublisherTest extends IntegrationTestBase {
     private static int bundlesNamed(final String name) {
         return new DotConnect().setSQL("select count(*) as total from publishing_bundle where name = ?")
                 .addParam(name).getInt("total");
+    }
+
+    /**
+     * Method to test: {@link PublisherAPI#addContentsToPublish(List, String, Date, User, DeliveryStrategy, boolean)}
+     * Given Scenario: an admin retries, in all-or-nothing mode, a bundle holding a folder and an
+     * id that no longer matches any asset, as when an asset is deleted after being added
+     * ExpectedResult: the missing id is skipped without an error, and the folder is queued
+     */
+    @Test
+    public void addingAllOrNothing_withAnAssetThatNoLongerExists_queuesTheRest() throws Exception {
+        final User admin = APILocator.getUserAPI().loadByUserByEmail("admin@dotcms.com",
+                APILocator.systemUser(), false);
+        final Folder folder = PublisherTestUtil.createFolder("allOrNothingMissing" + System.currentTimeMillis());
+        final Bundle bundle = bundleWithoutEnvironment(admin);
+        try {
+            final Map<String, Object> response = PublisherAPI.getInstance().addContentsToPublish(
+                    List.of(folder.getIdentifier(), UUIDGenerator.generateUuid()), bundle.getId(),
+                    farFuture(), admin, DeliveryStrategy.ALL_ENDPOINTS, true);
+
+            assertEquals(0, response.get("errors"));
+            assertEquals(List.of(folder.getIdentifier()), queuedAssets(bundle.getId()));
+        } finally {
+            APILocator.getBundleAPI().deleteBundleAndDependencies(bundle.getId(), APILocator.systemUser());
+            APILocator.getFolderAPI().delete(folder, APILocator.systemUser(), false);
+        }
     }
 
     /** A new folder the given user may publish (Read, Edit and Publish on it). */

@@ -144,7 +144,8 @@ public abstract class PublisherAPI {
 	 * {@link #addContentsToPublish(List, String, Date, User, DeliveryStrategy)}. With
 	 * {@code allOrNothing}, every asset is checked first and none is added when the user may not
 	 * add any one of them; this is what re-sending an existing bundle needs, so that it is never
-	 * sent in part.
+	 * sent in part. An identifier that no longer matches any asset, because it was deleted after
+	 * it was added to the bundle, is skipped and not reported as an error.
 	 *
 	 * @param identifiers      the pusheable assets to include in the bundle
 	 * @param bundleId         the ID of the bundle
@@ -162,7 +163,8 @@ public abstract class PublisherAPI {
 	 * {@link #addContentsToUnpublish(List, String, Date, User, DeliveryStrategy)}. With
 	 * {@code allOrNothing}, every asset is checked first and none is added when the user may not
 	 * add any one of them; this is what re-sending an existing bundle needs, so that it is never
-	 * sent in part.
+	 * sent in part. An identifier that no longer matches any asset, because it was deleted after
+	 * it was added to the bundle, is skipped and not reported as an error.
 	 *
 	 * @param identifiers      the pusheable assets to include in the bundle
 	 * @param bundleId         the ID of the bundle
