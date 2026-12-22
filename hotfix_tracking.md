@@ -201,3 +201,4 @@ Release-25.07.10 LTS
 195. https://github.com/dotCMS/core/issues/38779 : LTS v28+ backported Task261104 as run-once, so Evergreen skips upgrade tasks 250603 to 261103 (the task now runs as a backported task and a run-always task removes the db_version 261104 row) #38779
 196. https://github.com/dotCMS/core/issues/38740 : Backport nested-group Maven publishing fix (#37855) to 25.07.10 LTS #37855 #38740
 197. https://github.com/dotCMS/core/issues/37976 : chore(deps): rebuild SAML bundle with patched cryptacular, xmlsec and commons-io (bump com.dotcms.samlbundle 26.10.17 -> 26.11.10-02, export javax.security.auth) #38465 #37976
+198. https://github.com/dotCMS/core/issues/38982 : 25.07.10 LTS ships date.lts.eol=01/11/2027; published EOL is March 2027, so the EOL warning fires early #38982
