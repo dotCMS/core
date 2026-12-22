@@ -1069,6 +1069,38 @@ describe('DotRelationshipFieldComponent', () => {
         });
     });
 
+    describe('the picker language', () => {
+        const pickerLanguageId = () => {
+            const dialogService = spectator.inject(DialogService);
+            (dialogService.open as Mock).mockClear();
+
+            spectator.component.showExistingContentDialog();
+
+            return (dialogService.open as Mock).mock.calls[0][1].data.contentletContext.languageId;
+        };
+
+        beforeEach(() => {
+            setup({ contentType: vi.fn().mockReturnValue({ id: 'ct-1', name: 'Activity' }) });
+            spectator.setInput('contentlet', buildItem({ languageId: ENGLISH_LANGUAGE.id }));
+        });
+
+        afterEach(() => {
+            const editStore = spectator.inject(DotEditContentStore);
+            (editStore.currentLocale as unknown as Mock).mockReturnValue(null);
+        });
+
+        it('uses the language of the contentlet', () => {
+            expect(pickerLanguageId()).toBe(ENGLISH_LANGUAGE.id);
+        });
+
+        it('uses the new language while a translation still holds the source contentlet', () => {
+            const editStore = spectator.inject(DotEditContentStore);
+            (editStore.currentLocale as unknown as Mock).mockReturnValue(SPANISH_LANGUAGE);
+
+            expect(pickerLanguageId()).toBe(SPANISH_LANGUAGE.id);
+        });
+    });
+
     describe('when the picker must not open (US2)', () => {
         it('does not open a dialog when the field is disabled', () => {
             const dialogService = spectator.inject(DialogService);

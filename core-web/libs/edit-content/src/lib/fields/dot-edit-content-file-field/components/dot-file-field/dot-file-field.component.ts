@@ -352,17 +352,17 @@ export class DotFileFieldComponent
     });
 
     /**
-     * Locale the AssetPicker pre-selects.
+     * Language the AssetPicker is limited to.
      *
-     * The contentlet's own language wins when editing. When creating there is no contentlet yet, so
-     * it falls back to the locale currently selected in the editor — without that fallback the
-     * picker would open unfiltered on every new contentlet.
+     * The language open in the editor wins: a translation copied from another language keeps the
+     * source contentlet, and its language, until the first save. The contentlet's own language
+     * covers the time before the editor's locales load.
      *
      * @returns {string | undefined} the language id as a string, or `undefined` when neither source has one
      */
     $pickerLanguageId = computed(() => {
         const languageId =
-            this.$contentlet()?.languageId ?? this.#editContentStore?.currentLocale()?.id;
+            this.#editContentStore?.currentLocale()?.id ?? this.$contentlet()?.languageId;
 
         return languageId ? String(languageId) : undefined;
     });

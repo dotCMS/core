@@ -534,8 +534,10 @@ export class DotRelationshipFieldComponent
                 isParentField: relationships.isParentField,
                 currentContentIdentifier: contentlet?.identifier ?? null,
                 contentletContext: {
+                    // The editor's language first: a translation copied from another language
+                    // keeps the source contentlet, and its language, until the first save.
                     languageId:
-                        contentlet?.languageId ?? this.#editContentStore.currentLocale()?.id,
+                        this.#editContentStore.currentLocale()?.id ?? contentlet?.languageId,
                     ...(hasSiteFolder && {
                         host: contentlet?.host,
                         hostName: contentlet?.hostName,

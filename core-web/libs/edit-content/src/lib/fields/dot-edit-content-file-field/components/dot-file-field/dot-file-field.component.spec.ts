@@ -20,7 +20,13 @@ import {
     DotSiteService,
     DotWorkflowActionsFireService
 } from '@dotcms/data-access';
-import { DotCMSContentlet, DotGeneratedAIImage, DotSite, PromptType } from '@dotcms/dotcms-models';
+import {
+    DotCMSContentlet,
+    DotGeneratedAIImage,
+    DotLanguage,
+    DotSite,
+    PromptType
+} from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 import {
     ASSET_PICKER_LAUNCHER,
@@ -31,6 +37,7 @@ import { createFakeContentlet } from '@dotcms/utils-testing';
 
 import { DotFileFieldComponent } from './dot-file-field.component';
 
+import { DotEditContentStore } from '../../../../store/edit-content.store';
 import { BINARY_FIELD_MOCK, FILE_FIELD_MOCK, IMAGE_FIELD_MOCK } from '../../../../utils/mocks';
 import { IMAGE_EDITOR_LAUNCHER } from '../../../shared/image-editor-launcher';
 import { expectFieldLoading } from '../../../shared/testing/field-loading.testing';
@@ -63,6 +70,9 @@ describe('DotFileFieldComponent', () => {
         open: vi.fn().mockReturnValue(of(null))
     };
 
+    /** The language open in the editor. `undefined` while the locales load. */
+    const currentLocale = signal<DotLanguage | undefined>(undefined);
+
     const createComponent = createComponentFactory({
         component: DotFileFieldComponent,
         imports: [ReactiveFormsModule],
@@ -71,6 +81,10 @@ describe('DotFileFieldComponent', () => {
             mockProvider(GlobalStore, { siteDetails: signal(SITE_MOCK) }),
             FileFieldStore,
             mockProvider(DotFileFieldUploadService),
+            mockProvider(DotEditContentStore, {
+                currentLocale,
+                hasAttemptedSubmit: signal(false)
+            }),
             mockProvider(DialogService),
             mockProvider(DotSiteService, { getCurrentSite: vi.fn(() => of(SITE_MOCK)) }),
             // Angular Edit Content host: the launcher is what makes the new AssetPicker the
@@ -95,6 +109,7 @@ describe('DotFileFieldComponent', () => {
     beforeEach(() => {
         mockImageEditorLauncher.isAvailable.mockReset().mockReturnValue(false);
         mockImageEditorLauncher.open.mockReset().mockReturnValue(of(null));
+        currentLocale.set(undefined);
 
         spectator = createComponent({
             props: {
@@ -546,6 +561,16 @@ describe('DotFileFieldComponent', () => {
             expect((dialogService.open as Mock).mock.calls[0][1].data).toEqual(
                 expect.objectContaining({ site: SITE_MOCK, mimeTypes: ['image/*'] })
             );
+        });
+
+        it('should use the new language while a translation still holds the source contentlet', () => {
+            const dialogService = stubDialog();
+            spectator.setInput('contentlet', createFakeContentlet({ languageId: 1 }));
+            currentLocale.set({ id: 2 } as DotLanguage);
+
+            spectator.component.showSelectExistingFileDialog();
+
+            expect((dialogService.open as Mock).mock.calls[0][1].data.languageId).toBe('2');
         });
     });
 

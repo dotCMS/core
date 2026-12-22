@@ -164,6 +164,18 @@ describe('DotEditContentBlockEditorComponent', () => {
         expect(contentlet[BLOCK_EDITOR_FIELD_MOCK.variable]).toBe('');
     });
 
+    it('should give the editor the open language when a translation still holds the source contentlet', () => {
+        spectator.setHostInput('contentlet', createFakeContentlet({ languageId: 1 }));
+        spectator.detectChanges();
+
+        const blockEditorDebugElement = spectator.debugElement.query(By.css('dot-block-editor'));
+        const blockEditorComponent = blockEditorDebugElement?.componentInstance as Record<
+            string,
+            unknown
+        >;
+        expect((blockEditorComponent.contentlet as DotCMSContentlet).languageId).toBe(2);
+    });
+
     it('should pass hasFieldError to dot-block-editor', () => {
         spectator.detectChanges();
 

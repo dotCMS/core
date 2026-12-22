@@ -684,6 +684,20 @@ describe('DotAssetPickerComponent', () => {
             );
         });
 
+        it('should upload in the language the picker is limited to', () => {
+            const files = [new File([''], 'a.png')] as unknown as FileList;
+            Object.defineProperty(files, 'length', { value: 1 });
+
+            spectator.component['onRequestUpload']({ files, targetFolder: PINNED_FOLDER });
+
+            // Created in any other language, the new asset would be missing from the list.
+            expect(uploadService.uploadFileByBaseType).toHaveBeenCalledWith(
+                expect.anything(),
+                DotCMSBaseTypesContentTypes.DOTASSET,
+                expect.objectContaining({ languageId: CONFIG.languageId })
+            );
+        });
+
         it('should refresh the list after a successful upload', () => {
             const files = [new File([''], 'a.png')] as unknown as FileList;
             Object.defineProperty(files, 'length', { value: 1 });
