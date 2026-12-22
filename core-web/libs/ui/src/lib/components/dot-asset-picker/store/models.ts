@@ -103,7 +103,10 @@ export interface DotAssetPickerConfig {
      */
     path?: string;
 
-    /** Locale pre-selected from the contentlet's language. */
+    /**
+     * Language of the content being edited. When set, the picker lists only this language, offers
+     * no Locale chip and uploads in it.
+     */
     languageId?: string;
 
     /**

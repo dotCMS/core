@@ -628,11 +628,15 @@ export class DotAssetPickerComponent implements OnInit {
     }
 
     #uploadByBaseType(file: File, baseType: string, targetFolder?: TreeNodeData): void {
+        const languageId = this.store.config()?.languageId;
+
         this.#uploadFileService
             .uploadFileByBaseType(file, baseType, {
                 // A folder id carries its site; at the root fall back to the site being browsed.
                 hostFolder: targetFolder?.id ?? this.store.browsingSite()?.identifier ?? '',
-                indexPolicy: 'WAIT_FOR'
+                indexPolicy: 'WAIT_FOR',
+                // In any other language the new asset would be missing from the list.
+                ...(languageId ? { languageId } : {})
             })
             .pipe(takeUntilDestroyed(this.#destroyRef))
             .subscribe({

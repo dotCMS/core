@@ -485,6 +485,7 @@ export class DotRelationshipFieldComponent
 
         const hasSiteFolder = this.#hasHostFolderField();
         const contentlet = this.$contentlet();
+        const localeId = this.#editContentStore.currentLocale()?.id;
 
         this.#dialogRef = this.#dialogService.open(AddRelationshipsComponent, {
             // The dialog renders its own header (title + full screen + ✕), so PrimeNG's chrome
@@ -534,8 +535,11 @@ export class DotRelationshipFieldComponent
                 isParentField: relationships.isParentField,
                 currentContentIdentifier: contentlet?.identifier ?? null,
                 contentletContext: {
-                    languageId:
-                        contentlet?.languageId ?? this.#editContentStore.currentLocale()?.id,
+                    // A translation copied from another language keeps the source contentlet, and
+                    // its language, until the first save.
+                    languageId: this.#editContentStore.isCopyingLocale()
+                        ? localeId
+                        : (contentlet?.languageId ?? localeId),
                     ...(hasSiteFolder && {
                         host: contentlet?.host,
                         hostName: contentlet?.hostName,

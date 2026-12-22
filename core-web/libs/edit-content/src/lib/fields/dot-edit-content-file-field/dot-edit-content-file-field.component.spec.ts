@@ -187,7 +187,10 @@ describe('DotFileFieldComponent', () => {
             spectator.detectChanges();
 
             expect(spyGetAssetData).toHaveBeenCalledTimes(1);
-            expect(spyGetAssetData).toHaveBeenCalledWith(mockContentlet.identifier);
+            expect(spyGetAssetData).toHaveBeenCalledWith({
+                identifier: mockContentlet.identifier,
+                languageId: String(spectator.hostComponent['contentlet'].languageId)
+            });
         });
 
         it('should does not call getAssetData when an null value', () => {
