@@ -134,8 +134,12 @@ class MarkdownJsonlDocletTest {
                 && row.contains("IllegalStateException")
                 && row.contains("if the name cannot be resolved")));
 
+        final String genericMd = Files.readString(output.resolve("markdown/com/example/api/GenericBox.md"));
+        assertTrue(genericMd.contains("Type parameters:"));
+        assertTrue(genericMd.contains("`T` — the boxed value type"));
         final String genericJsonl = Files.readString(output.resolve("jsonl/com/example/api/GenericBox.jsonl"));
         assertTrue(genericJsonl.contains("\"anchor\":\"identity(T)\""));
+        assertTrue(genericJsonl.contains("\"typeParams\":[{\"name\":\"T\",\"doc\":\"the boxed value type\"}]"));
 
         final String helperJsonl = Files.readString(output.resolve("jsonl/com/example/api/SampleHelper.jsonl"));
         assertTrue(helperJsonl.contains("\"deprecated\":true"));
@@ -150,7 +154,11 @@ class MarkdownJsonlDocletTest {
         assertFalse(members.contains("\"qualified\":"));
         assertFalse(members.contains("\"version\":"));
         assertTrue(members.contains("\"summary\":"));
-        assertTrue(members.contains("Finds an item by name."));
+        assertTrue(members.contains("Finds an item by name, or"));
+        assertTrue(members.contains("#find(String, boolean)")
+                || members.contains("find(String, boolean)"));
+        assertFalse(members.contains("boolean).)"));
+        assertFalse(members.contains("boolean))"));
         assertFalse(members.contains("](SampleHelper.md)"));
         assertTrue(members.contains("Links to SampleHelper and"));
 

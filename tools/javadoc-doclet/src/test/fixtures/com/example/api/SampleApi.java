@@ -24,7 +24,7 @@ public interface SampleApi extends Labeled {
 
 
     /**
-     * Finds an item by name.
+     * Finds an item by name, or {@link #find(String, boolean)}.
      *
      * @param name the item name
      * @return the matching item

@@ -26,6 +26,7 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
@@ -218,6 +219,7 @@ public final class MarkdownJsonlDoclet implements Doclet {
         if (!body.isBlank()) {
             out.append(body).append("\n\n");
         }
+        appendTypeParams(out, comments, type);
         appendDocTags(out, type, comments);
 
         final List<TypeElement> nested = ElementFilter.typesIn(type.getEnclosedElements()).stream()
@@ -300,6 +302,7 @@ public final class MarkdownJsonlDoclet implements Doclet {
             if (!body.isBlank()) {
                 out.append(body).append("\n\n");
             }
+            appendTypeParams(out, comments, member);
             appendParamList(out, comments, member);
             appendReturn(out, comments, member);
             appendThrows(out, comments, member);
@@ -311,7 +314,9 @@ public final class MarkdownJsonlDoclet implements Doclet {
      * Appends {@code @param} descriptions when the member comment has them.
      */
     private void appendParamList(final StringBuilder out, final CommentRenderer comments, final Element member) {
-        final List<DocTree> params = comments.blockTags(member, DocTree.Kind.PARAM);
+        final List<DocTree> params = comments.blockTags(member, DocTree.Kind.PARAM).stream()
+                .filter(tag -> !((ParamTree) tag).isTypeParameter())
+                .toList();
         if (params.isEmpty()) {
             return;
         }
@@ -390,6 +395,7 @@ public final class MarkdownJsonlDoclet implements Doclet {
         record.put("deprecated", isDeprecated(type));
         record.put("summary", comments.summary(type));
         record.put("doc", comments.body(type));
+        record.put("typeParams", typeParams(comments, type));
         record.put("html", htmlUrl);
         record.put("markdown", markdownUrl);
         return record;
@@ -427,6 +433,7 @@ public final class MarkdownJsonlDoclet implements Doclet {
         record.put("summary", comments.summary(member));
         record.put("doc", comments.body(member));
         if (member instanceof ExecutableElement executable) {
+            record.put("typeParams", typeParams(comments, executable));
             record.put("params", params(comments, signatures, executable));
             if (executable.getKind() == ElementKind.METHOD) {
                 final Map<String, Object> returns = new LinkedHashMap<>();
@@ -470,7 +477,7 @@ public final class MarkdownJsonlDoclet implements Doclet {
         while (i < summary.length()) {
             if (summary.charAt(i) == '[') {
                 final int close = summary.indexOf("](", i + 1);
-                final int end = close < 0 ? -1 : summary.indexOf(')', close + 2);
+                final int end = close < 0 ? -1 : markdownLinkEnd(summary, close + 2);
                 if (close > i && end > close) {
                     plain.append(summary, i + 1, close);
                     i = end + 1;
@@ -481,6 +488,84 @@ public final class MarkdownJsonlDoclet implements Doclet {
             i++;
         }
         return plain.toString().replace("`", "").replaceAll("\\s+", " ").trim();
+    }
+
+    /**
+     * Finds the closing parenthesis of a Markdown link destination, including nested parentheses.
+     *
+     * @param text the summary text
+     * @param destStart index of the first destination character
+     * @return the closing index, or {@code -1}
+     */
+    private static int markdownLinkEnd(final String text, final int destStart) {
+        int depth = 0;
+        for (int i = destStart; i < text.length(); i++) {
+            final char ch = text.charAt(i);
+            if (ch == '(') {
+                depth++;
+            } else if (ch == ')') {
+                if (depth == 0) {
+                    return i;
+                }
+                depth--;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Appends type-parameter documentation for a type or executable.
+     */
+    private void appendTypeParams(final StringBuilder out, final CommentRenderer comments, final Element element) {
+        final List<Map<String, Object>> params = typeParams(comments, element);
+        if (params.isEmpty()) {
+            return;
+        }
+        out.append("Type parameters:\n\n");
+        for (final Map<String, Object> param : params) {
+            out.append("- `").append(param.get("name")).append("`");
+            final String description = String.valueOf(param.getOrDefault("doc", ""));
+            if (!description.isBlank()) {
+                out.append(" — ").append(description);
+            }
+            out.append('\n');
+        }
+        out.append('\n');
+    }
+
+    /**
+     * Returns declared type parameters and any {@code @param} text for them.
+     */
+    private List<Map<String, Object>> typeParams(final CommentRenderer comments, final Element element) {
+        final List<? extends TypeParameterElement> declared;
+        if (element instanceof TypeElement type) {
+            declared = type.getTypeParameters();
+        } else if (element instanceof ExecutableElement executable) {
+            declared = executable.getTypeParameters();
+        } else {
+            return List.of();
+        }
+        if (declared.isEmpty()) {
+            return List.of();
+        }
+        final Map<String, String> docs = new LinkedHashMap<>();
+        for (final DocTree tag : comments.blockTags(element, DocTree.Kind.PARAM)) {
+            final ParamTree param = (ParamTree) tag;
+            if (param.isTypeParameter()) {
+                docs.put(param.getName().toString(), HtmlCommentConverter.toMarkdown(
+                        comments.renderTrees(element, comments.resolvedComment(element, 0),
+                                param.getDescription())));
+            }
+        }
+        final List<Map<String, Object>> rows = new ArrayList<>();
+        for (final var parameter : declared) {
+            final Map<String, Object> row = new LinkedHashMap<>();
+            final String name = parameter.getSimpleName().toString();
+            row.put("name", name);
+            row.put("doc", docs.getOrDefault(name, ""));
+            rows.add(row);
+        }
+        return rows;
     }
 
     /**

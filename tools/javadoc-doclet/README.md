@@ -9,7 +9,7 @@ Written into the HTML output directory, then uploaded with it under `/docs/{vers
 | Path | Contents |
 |---|---|
 | `markdown/.../Type.md` | One readable page per type |
-| `jsonl/.../Type.jsonl` | First line is the type, including `summary` and the full `doc`; each later line is one member |
+| `jsonl/.../Type.jsonl` | First line is the type, including `summary`, the full `doc`, and `typeParams`; each later line is one member |
 | `types.jsonl` | One line per type, with HTML, Markdown, and JSONL URLs |
 | `members.jsonl` | One line per member: `owner`, `name`, `signature`, `anchor`, `kind`, `deprecated`, `summary` |
 
