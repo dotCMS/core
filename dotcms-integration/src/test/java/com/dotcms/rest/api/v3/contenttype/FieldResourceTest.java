@@ -9,6 +9,7 @@ import com.dotcms.contenttype.model.field.Field;
 import com.dotcms.contenttype.model.field.FieldBuilder;
 import com.dotcms.contenttype.model.field.ImmutableColumnField;
 import com.dotcms.contenttype.model.field.ImmutableRowField;
+import com.dotcms.contenttype.model.field.MultiSelectField;
 import com.dotcms.contenttype.model.field.RelationshipField;
 import com.dotcms.contenttype.model.field.RowField;
 import com.dotcms.contenttype.model.field.TabDividerField;
@@ -30,6 +31,7 @@ import com.dotcms.rest.exception.NotFoundException;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotDataValidationException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.structure.model.Relationship;
 import com.dotmarketing.util.UUIDUtil;
@@ -53,6 +55,7 @@ import static junit.framework.TestCase.assertTrue;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.fail;
 
 public class FieldResourceTest {
 
@@ -522,6 +525,48 @@ public class FieldResourceTest {
         checkAllFieldsIds(fields, contentTypeFromDB.fields());
 
         assertNotNull(responseFields.get(2).id());
+    }
+
+    /**
+     * <ul>
+     *     <li><b>Method to test: </b>{@link FieldResource#moveFields(String, MoveFieldsForm, HttpServletRequest)},
+     *     the endpoint the Content Type editor saves its layout with</li>
+     *     <li><b>Given Scenario: </b>The layout adds a Multi-Select field whose option value
+     *     contains a comma.</li>
+     *     <li><b>Expected Result: </b>The layout is rejected with a
+     *     {@link DotDataValidationException} naming the option, and no field is created.</li>
+     * </ul>
+     */
+    @Test
+    public void shouldRejectCommaInMultiSelectOptionValueWithMoveEndPoint()
+            throws DotSecurityException, DotDataException {
+        final ContentType type = createContentType();
+        try {
+            final List<Field> fields = createFields(type);
+            final int fieldCount = APILocator.getContentTypeAPI(APILocator.systemUser())
+                    .find(type.id()).fields().size();
+            fields.add(2, FieldBuilder.builder(MultiSelectField.class)
+                    .name("comma topics")
+                    .values("Science|science, math\r\nArt|art")
+                    .sortOrder(0)
+                    .contentTypeId(type.id())
+                    .build());
+
+            final MoveFieldsForm form = new MoveFieldsForm.Builder()
+                    .layout(getToLayoutMap(fields)).build();
+
+            try {
+                new FieldResource().moveFields(type.id(), form, getHttpRequest());
+                fail("A Multi-Select option value with a comma should have been rejected");
+            } catch (final DotDataValidationException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("\"Science|science, math\""));
+            }
+
+            assertEquals(fieldCount, APILocator.getContentTypeAPI(APILocator.systemUser())
+                    .find(type.id()).fields().size());
+        } finally {
+            APILocator.getContentTypeAPI(APILocator.systemUser()).delete(type);
+        }
     }
 
     /**
