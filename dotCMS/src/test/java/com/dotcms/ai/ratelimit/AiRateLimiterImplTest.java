@@ -179,6 +179,46 @@ public class AiRateLimiterImplTest {
         assertEquals(Outcome.GRANTED, acquireAndClose(BOB, 1, false).outcome());
     }
 
+    /**
+     * Given a user whose rate is used up
+     * When a request arrives carrying a clock reading older than one already applied (requests
+     * read the clock before they wait for the user's lock, so readings can arrive out of order)
+     * Then that stale reading does not move the refill clock backwards: the same time is never
+     * credited twice, so a burst of simultaneous requests cannot exceed the rate (FR-001, FR-019)
+     */
+    @Test
+    public void testAcquire_WhenClockReadingsArriveOutOfOrder_ShouldNotCreditTimeTwice() {
+        settings.set(limits(60, 100, true, 100));
+        exhaust(ALICE, 60);
+
+        advance(Duration.ofSeconds(2));                      // two units earned
+        exhaust(ALICE, 2);
+
+        clock.addAndGet(-Duration.ofSeconds(1).toNanos());   // a stale reading, one second older
+        assertEquals(Outcome.RATE, limiter.acquire(ALICE, 1, false).outcome());
+
+        advance(Duration.ofSeconds(1));                      // back to the latest time already applied
+        assertEquals("no time has passed since the last refill, so nothing may be granted",
+                Outcome.RATE, limiter.acquire(ALICE, 1, false).outcome());
+    }
+
+    /**
+     * Given a high configured rate and a user whose entry is kept (a request still running)
+     * When eleven days pass with no other AI traffic on the node
+     * Then the user's budget is full, not negative: the refill arithmetic cannot overflow
+     * (FR-001, FR-007)
+     */
+    @Test
+    public void testAcquire_WhenIdleForDaysAtAHighRate_ShouldRefillWithoutOverflow() {
+        settings.set(limits(10_000, 100, true, 100));
+        final Decision held = limiter.acquire(ALICE, 1, false);
+
+        advance(Duration.ofDays(11));
+
+        assertEquals(Outcome.GRANTED, acquireAndClose(ALICE, 1, false).outcome());
+        held.permit().close();
+    }
+
     // ---------------------------------------------------------------- running cap (US3)
 
     /**

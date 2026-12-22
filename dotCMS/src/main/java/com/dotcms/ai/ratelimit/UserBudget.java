@@ -38,9 +38,18 @@ final class UserBudget {
      * @param requestsPerMinute the rate N
      */
     void refill(final long nowNanos, final int requestsPerMinute) {
-        final long elapsed = Math.max(0, nowNanos - lastRefillNanos);
-        available = Math.min(requestsPerMinute,
-                available + elapsed * requestsPerMinute / NANOS_PER_MINUTE);
+        // Callers read the clock before they wait for this budget's lock, so readings can arrive
+        // out of order. A reading older than the last one applied earns nothing and must not move
+        // the refill time back, or the same interval would be credited again by the next caller.
+        if (nowNanos - lastRefillNanos <= 0) {
+            available = Math.min(requestsPerMinute, available);
+            return;
+        }
+        // In double arithmetic: elapsed nanoseconds times the rate overflows a long after a long
+        // idle period at a high rate, which would leave the budget negative.
+        final double earned = (double) (nowNanos - lastRefillNanos) * requestsPerMinute
+                / NANOS_PER_MINUTE;
+        available = Math.min(requestsPerMinute, available + earned);
         lastRefillNanos = nowNanos;
     }
 
