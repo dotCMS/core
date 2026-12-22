@@ -40,7 +40,7 @@ class MarkdownJsonlDocletTest {
                 "--base-url", "https://example.test/javadocs",
                 "--sourcepath", fixtures.toString(),
                 "--classpath", fixtures.toString(),
-                "--packages", "com.example.api"
+                "--packages", "com.example.api,com.example.other"
         });
     }
 
@@ -76,6 +76,32 @@ class MarkdownJsonlDocletTest {
         assertTrue(md.contains("docs.oracle.com/en/java/javase/25/docs/api/"));
         assertTrue(md.contains("[SampleHelper](SampleHelper.md)"));
         assertTrue(md.contains("Returns the inherited label text."));
+        assertTrue(md.contains("[ImportedType](../other/ImportedType.md)")
+                || md.contains("[ImportedType](../../other/ImportedType.md)"));
+        assertTrue(md.contains("[#find(String)](SampleApi.md#find(java.lang.String))")
+                || md.contains("[find(String)](SampleApi.md#find(java.lang.String))"));
+        assertTrue(md.contains("`List<String>`"));
+        assertFalse(md.contains("Returns: \n"));
+        assertTrue(md.contains("**See also**"));
+        assertFalse(md.contains("@see"));
+
+        final String helperMd = Files.readString(output.resolve("markdown/com/example/api/SampleHelper.md"));
+        final int constructor = helperMd.indexOf("### SampleHelper()");
+        final int findHost = helperMd.indexOf("### findSystemHost()");
+        assertTrue(constructor >= 0 && findHost > constructor);
+        final String constructorSection = helperMd.substring(constructor, findHost);
+        assertFalse(constructorSection.contains("Find the system host"));
+        assertTrue(helperMd.contains("`List<String>`"));
+        assertTrue(helperMd.contains("](SampleHelper.md#current())"));
+        assertFalse(helperMd.contains("{@link this#current()}"));
+        assertTrue(helperMd.contains("**Deprecated.** Use"));
+        assertTrue(helperMd.contains("**Since:** 1.0") || helperMd.contains("**Since:**"));
+        assertTrue(helperMd.contains("**See also**"));
+
+        final String decoderMd = Files.readString(output.resolve("markdown/com/example/api/GifDecoder.md"));
+        assertEquals(1, decoderMd.split("Old decoder body that must appear once.", -1).length - 1);
+        assertTrue(decoderMd.contains("**Deprecated.** Use"));
+        assertTrue(decoderMd.contains("[SampleHelper](SampleHelper.md)"));
 
         final List<String> rows = Files.readAllLines(jsonl).stream().filter(line -> !line.isBlank()).toList();
         assertTrue(rows.get(0).contains("\"kind\":\"type\""));
@@ -96,11 +122,15 @@ class MarkdownJsonlDocletTest {
         assertFalse(members.contains("\"jsonl\":"));
         assertFalse(members.contains("\"qualified\":"));
         assertFalse(members.contains("\"version\":"));
+        assertTrue(members.contains("\"summary\":"));
+        assertTrue(members.contains("Finds an item by name."));
 
         final String types = Files.readString(output.resolve("types.jsonl"));
         assertTrue(types.contains("com.example.api.SampleApi"));
         assertTrue(types.contains("com.example.api.SampleHelper.Nested"));
         assertTrue(types.contains("com.example.api.PackageVisible"));
+        assertTrue(types.contains("com.example.other.ImportedType"));
+        assertTrue(types.contains("com.example.api.GifDecoder"));
     }
 
     /**
@@ -110,5 +140,27 @@ class MarkdownJsonlDocletTest {
     void jsonEscapesQuotesAndNewlines() {
         final String json = Json.object(Map.of("doc", "a \"quote\"\nline"));
         assertEquals("{\"doc\":\"a \\\"quote\\\"\\nline\"}", json);
+    }
+
+    /**
+     * JSONL records must escape line-separator characters that {@code splitlines()} treats as breaks.
+     */
+    @Test
+    void jsonEscapesLineAndParagraphSeparators() {
+        final String json = Json.object(Map.of("doc", "a\u2028b\u2029c"));
+        assertEquals("{\"doc\":\"a\\u2028b\\u2029c\"}", json);
+        assertFalse(json.contains("\u2028"));
+        assertFalse(json.contains("\u2029"));
+    }
+
+    /**
+     * {@code {@code List<String>}} must keep the generic after HTML conversion.
+     */
+    @Test
+    void codeTagKeepsGenerics() {
+        assertEquals("`List<String>`", HtmlCommentConverter.toMarkdown("`List<String>`"));
+        assertEquals("`List<String>`", HtmlCommentConverter.toMarkdown("<code>List<String></code>"));
+        assertEquals("[SampleHelper()](SampleHelper.md#<init>())",
+                HtmlCommentConverter.toMarkdown("[SampleHelper()](SampleHelper.md#<init>())"));
     }
 }

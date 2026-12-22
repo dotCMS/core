@@ -78,7 +78,7 @@ final class Json {
     }
 
     /**
-     * Writes a JSON string with the required escapes.
+     * Writes a JSON string with the required escapes, including {@code U+2028} and {@code U+2029}.
      */
     private static void writeString(final StringBuilder out, final String text) {
         out.append('"');
@@ -93,7 +93,7 @@ final class Json {
                 case '\r' -> out.append("\\r");
                 case '\t' -> out.append("\\t");
                 default -> {
-                    if (ch < 0x20) {
+                    if (ch < 0x20 || ch == '\u2028' || ch == '\u2029') {
                         out.append(String.format("\\u%04x", (int) ch));
                     } else {
                         out.append(ch);

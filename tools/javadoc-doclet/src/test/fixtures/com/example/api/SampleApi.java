@@ -1,7 +1,11 @@
 package com.example.api;
 
+import com.example.other.ImportedType;
+
 /**
  * Sample API used by the doclet fixture tests.
+ *
+ * Links to {@link ImportedType} and {@link #find(String)}.
  *
  * @since 1.0
  */
@@ -44,9 +48,18 @@ public interface SampleApi extends Labeled {
     /**
      * Links to {@link SampleHelper} and {@link String}.
      *
+     * Holds {@code List<String>} values.
+     *
      * @return a helper
      */
     SampleHelper helper();
+
+    /**
+     * Returns nothing useful.
+     *
+     * @return
+     */
+    String emptyReturn();
 
     /**
      * {@inheritDoc}

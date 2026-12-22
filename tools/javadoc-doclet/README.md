@@ -11,7 +11,7 @@ Written into the HTML output directory, then uploaded with it under `/docs/{vers
 | `markdown/.../Type.md` | One readable page per type |
 | `jsonl/.../Type.jsonl` | First line is the type; each later line is one member |
 | `types.jsonl` | One line per type, with HTML, Markdown, and JSONL URLs |
-| `members.jsonl` | One line per member: `owner`, `name`, `signature`, `anchor`, `kind`, `deprecated` |
+| `members.jsonl` | One line per member: `owner`, `name`, `signature`, `anchor`, `kind`, `deprecated`, `summary` |
 
 Nested types use the HTML dotted file name, for example `Contentlet.ContentletHashMap.md`. Package visibility matches the HTML run.
 
@@ -38,7 +38,7 @@ HTML must already exist, and `dotcms-core` must be compiled so generated sources
 ./mvnw -pl :dotcms-javadoc-doclet -am test
 ```
 
-The fixture corpus covers overloads, nested types, deprecation, links, `{@inheritDoc}`, package-private types, arrays, and varargs.
+The fixture corpus covers overloads, nested types, deprecation, imported `{@link}` targets, same-class `#member` links, `{@code}` generics, `{@inheritDoc}`, package-private types, arrays, and varargs.
 
 ## Release
 

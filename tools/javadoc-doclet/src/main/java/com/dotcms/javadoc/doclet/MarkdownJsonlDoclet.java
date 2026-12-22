@@ -1,5 +1,6 @@
 package com.dotcms.javadoc.doclet;
 
+import com.sun.source.doctree.DeprecatedTree;
 import com.sun.source.doctree.DocTree;
 import com.sun.source.doctree.ParamTree;
 import com.sun.source.doctree.ReturnTree;
@@ -27,6 +28,7 @@ import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.util.ElementFilter;
+import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
 import jdk.javadoc.doclet.Doclet;
 import jdk.javadoc.doclet.DocletEnvironment;
@@ -43,6 +45,7 @@ public final class MarkdownJsonlDoclet implements Doclet {
     private String version = "SNAPSHOT";
     private String baseUrl = "";
     private DocTrees trees;
+    private Elements elements;
 
     /**
      * {@inheritDoc}
@@ -107,6 +110,7 @@ public final class MarkdownJsonlDoclet implements Doclet {
      */
     private void generate(final DocletEnvironment environment) throws IOException {
         final DocTrees trees = environment.getDocTrees();
+        this.elements = environment.getElementUtils();
         final Signatures signatures = new Signatures(environment.getTypeUtils());
         final List<TypeElement> types = documentedTypes(environment);
         final Set<String> corpus = types.stream()
@@ -214,7 +218,7 @@ public final class MarkdownJsonlDoclet implements Doclet {
         if (!body.isBlank()) {
             out.append(body).append("\n\n");
         }
-        appendTypeTags(out, type, comments);
+        appendDocTags(out, type, comments);
 
         final List<TypeElement> nested = ElementFilter.typesIn(type.getEnclosedElements()).stream()
                 .filter(this::visible)
@@ -238,26 +242,26 @@ public final class MarkdownJsonlDoclet implements Doclet {
     }
 
     /**
-     * Appends deprecation, since, and see-also tags for the type.
+     * Appends deprecation, since, and see-also tags for a type or member.
      */
-    private void appendTypeTags(final StringBuilder out, final TypeElement type, final CommentRenderer comments) {
-        if (isDeprecated(type)) {
+    private void appendDocTags(final StringBuilder out, final Element element, final CommentRenderer comments) {
+        if (isDeprecated(element)) {
             out.append("**Deprecated.**");
-            final String deprecated = renderTags(comments, type, DocTree.Kind.DEPRECATED);
+            final String deprecated = renderTags(comments, element, DocTree.Kind.DEPRECATED);
             if (!deprecated.isBlank()) {
                 out.append(' ').append(deprecated);
             }
             out.append("\n\n");
         }
-        final String since = renderTags(comments, type, DocTree.Kind.SINCE);
+        final String since = renderTags(comments, element, DocTree.Kind.SINCE);
         if (!since.isBlank()) {
             out.append("**Since:** ").append(since).append("\n\n");
         }
-        final List<DocTree> sees = comments.blockTags(type, DocTree.Kind.SEE);
+        final List<DocTree> sees = comments.blockTags(element, DocTree.Kind.SEE);
         if (!sees.isEmpty()) {
             out.append("**See also**\n\n");
             for (final DocTree see : sees) {
-                out.append("- ").append(comments.renderTrees(type, comments.resolvedComment(type, 0),
+                out.append("- ").append(comments.renderTrees(element, comments.resolvedComment(element, 0),
                         ((SeeTree) see).getReference())).append('\n');
             }
             out.append('\n');
@@ -296,9 +300,7 @@ public final class MarkdownJsonlDoclet implements Doclet {
             appendParamList(out, comments, member);
             appendReturn(out, comments, member);
             appendThrows(out, comments, member);
-            if (isDeprecated(member)) {
-                out.append("**Deprecated.**\n\n");
-            }
+            appendDocTags(out, member, comments);
         }
     }
 
@@ -333,10 +335,12 @@ public final class MarkdownJsonlDoclet implements Doclet {
             return;
         }
         final ReturnTree tag = (ReturnTree) returns.get(0);
-        out.append("Returns: ")
-                .append(HtmlCommentConverter.toMarkdown(comments.renderTrees(
-                        member, comments.resolvedComment(member, 0), tag.getDescription())))
-                .append("\n\n");
+        final String description = HtmlCommentConverter.toMarkdown(comments.renderTrees(
+                member, comments.resolvedComment(member, 0), tag.getDescription()));
+        if (description.isBlank()) {
+            return;
+        }
+        out.append("Returns: ").append(description).append("\n\n");
     }
 
     /**
@@ -432,9 +436,8 @@ public final class MarkdownJsonlDoclet implements Doclet {
     }
 
     /**
-     * Builds one {@code members.jsonl} row: the type name and the member identity.
+     * Builds one {@code members.jsonl} row: the type name, the member identity, and the summary.
      * The release lives in the folder, and the JSONL URL lives once on {@code types.jsonl}.
-     * Summaries stay on the per-type records.
      */
     private Map<String, Object> memberIndexRecord(final Map<String, Object> member) {
         final Map<String, Object> index = new LinkedHashMap<>();
@@ -444,6 +447,7 @@ public final class MarkdownJsonlDoclet implements Doclet {
         index.put("anchor", member.get("anchor"));
         index.put("kind", member.get("kind"));
         index.put("deprecated", member.get("deprecated"));
+        index.put("summary", member.get("summary"));
         return index;
     }
 
@@ -571,9 +575,12 @@ public final class MarkdownJsonlDoclet implements Doclet {
     }
 
     /**
-     * Returns whether the element carries {@code @Deprecated}.
+     * Returns whether the element is deprecated by annotation or by an {@code @deprecated} tag.
      */
     private boolean isDeprecated(final Element element) {
+        if (elements != null && elements.isDeprecated(element)) {
+            return true;
+        }
         return element.getAnnotation(Deprecated.class) != null
                 || element.getAnnotationMirrors().stream()
                 .anyMatch(mirror -> mirror.getAnnotationType().toString().equals("java.lang.Deprecated"));
@@ -688,7 +695,7 @@ public final class MarkdownJsonlDoclet implements Doclet {
     }
 
     /**
-     * Renders {@code @since} or {@code @deprecated} text from the resolved comment.
+     * Renders {@code @since} or {@code @deprecated} tag text from the resolved comment.
      */
     private String renderTags(final CommentRenderer comments, final Element element, final DocTree.Kind kind) {
         final List<DocTree> tags = comments.blockTags(element, kind);
@@ -696,10 +703,14 @@ public final class MarkdownJsonlDoclet implements Doclet {
             return "";
         }
         if (kind == DocTree.Kind.SINCE) {
-            return comments.renderTrees(element, comments.resolvedComment(element, 0),
-                    ((SinceTree) tags.get(0)).getBody());
+            return HtmlCommentConverter.toMarkdown(comments.renderTrees(element, comments.resolvedComment(element, 0),
+                    ((SinceTree) tags.get(0)).getBody()));
         }
-        return comments.body(element);
+        if (kind == DocTree.Kind.DEPRECATED) {
+            return HtmlCommentConverter.toMarkdown(comments.renderTrees(element, comments.resolvedComment(element, 0),
+                    ((DeprecatedTree) tags.get(0)).getBody()));
+        }
+        return "";
     }
 
     /**

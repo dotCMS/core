@@ -55,6 +55,7 @@ backend: &backend
   - 'plugins-core/**'
   - 'pom.xml'
   - 'reports/**'
+  - 'tools/javadoc-doclet/**'
   - *full_build_test
 
 frontend: &frontend

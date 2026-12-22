@@ -35,16 +35,22 @@ import com.sun.source.doctree.UnknownInlineTagTree;
 import com.sun.source.doctree.UsesTree;
 import com.sun.source.doctree.ValueTree;
 import com.sun.source.doctree.VersionTree;
+import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.ImportTree;
 import com.sun.source.util.DocTreePath;
 import com.sun.source.util.DocTrees;
 import com.sun.source.util.SimpleDocTreeVisitor;
+import com.sun.source.util.TreePath;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
@@ -59,6 +65,8 @@ final class CommentRenderer {
     private final Set<String> corpus;
     private final Signatures signatures;
     private final String markdownRootRelativeHint;
+    private static final Pattern LEFTOVER_LINK = Pattern.compile(
+            "\\{@link(?:plain)?\\s+([^}\\s]+)(?:\\s+([^}]+))?\\}");
 
     /**
      * @param trees javadoc comment trees
@@ -91,7 +99,8 @@ final class CommentRenderer {
         if (comment == null) {
             return "";
         }
-        return HtmlCommentConverter.toMarkdown(renderTrees(element, comment, comment.getFullBody()));
+        return HtmlCommentConverter.toMarkdown(resolveLeftoverLinks(element,
+                renderTrees(element, comment, comment.getFullBody())));
     }
 
     /**
@@ -106,7 +115,8 @@ final class CommentRenderer {
             return "";
         }
         final List<? extends DocTree> first = trees.getFirstSentence(comment.getFullBody());
-        return HtmlCommentConverter.toMarkdown(renderTrees(element, comment, first));
+        return HtmlCommentConverter.toMarkdown(resolveLeftoverLinks(element,
+                renderTrees(element, comment, first)));
     }
 
     /**
@@ -148,6 +158,29 @@ final class CommentRenderer {
         for (final DocTree node : nodes) {
             node.accept(visitor, null);
         }
+        return resolveLeftoverLinks(element, out.toString());
+    }
+
+    /**
+     * Resolves {@code {@link}} text that the comment parser left in place, including {@code this#member}.
+     * Unresolved tags stay in the source form.
+     */
+    private String resolveLeftoverLinks(final Element owner, final String text) {
+        if (text == null || !text.contains("{@link")) {
+            return text == null ? "" : text;
+        }
+        final Matcher matcher = LEFTOVER_LINK.matcher(text);
+        final StringBuilder out = new StringBuilder();
+        while (matcher.find()) {
+            final String signature = matcher.group(1);
+            final String label = matcher.group(2) == null || matcher.group(2).isBlank()
+                    ? signature
+                    : matcher.group(2).trim();
+            final String rendered = new RenderVisitor(owner, null, new StringBuilder())
+                    .renderResolved(signature, label);
+            matcher.appendReplacement(out, Matcher.quoteReplacement(rendered));
+        }
+        matcher.appendTail(out);
         return out.toString();
     }
 
@@ -253,11 +286,14 @@ final class CommentRenderer {
     }
 
     /**
-     * Returns whether two executables have the same name and erased parameter types.
+     * Returns whether two executables have the same kind, name, and erased parameter types.
+     * Constructors never match methods, even when both take no arguments.
      */
     private boolean sameExecutable(final ExecutableElement left, final ExecutableElement right) {
-        if (!left.getSimpleName().equals(right.getSimpleName())
-                && left.getKind() != ElementKind.CONSTRUCTOR) {
+        if (left.getKind() != right.getKind()) {
+            return false;
+        }
+        if (!left.getSimpleName().equals(right.getSimpleName())) {
             return false;
         }
         if (left.getParameters().size() != right.getParameters().size()) {
@@ -270,6 +306,250 @@ final class CommentRenderer {
             }
         }
         return true;
+    }
+
+    /**
+     * Resolves a {@code {@link}} or {@code @see} signature, including imports and {@code #member} targets.
+     *
+     * @param owner the element whose comment contains the reference
+     * @param signature the reference text, such as {@code Contentlet} or {@code #find(String)}
+     * @return the referenced element, or {@code null} when it cannot be resolved
+     */
+    private Element resolveBySignature(final Element owner, final String signature) {
+        if (signature == null || signature.isBlank()) {
+            return enclosingType(owner);
+        }
+        final int hash = signature.indexOf('#');
+        final String typeName = hash < 0 ? signature.trim() : signature.substring(0, hash).trim();
+        final String memberSig = hash < 0 ? null : signature.substring(hash + 1).trim();
+        final TypeElement type;
+        if (typeName.isEmpty() || "this".equals(typeName)) {
+            type = enclosingType(owner);
+        } else {
+            type = resolveTypeName(owner, typeName);
+        }
+        if (type == null) {
+            return null;
+        }
+        if (memberSig == null || memberSig.isEmpty()) {
+            return type;
+        }
+        final Element member = resolveMember(type, memberSig);
+        if (member != null) {
+            return member;
+        }
+        if (typeName.isEmpty() || "this".equals(typeName)) {
+            final Element imported = resolveStaticImportedMember(type, memberSig);
+            if (imported != null) {
+                return imported;
+            }
+        }
+        return type;
+    }
+
+    /**
+     * Looks up a {@code #member} name on a static import of the current type.
+     */
+    private Element resolveStaticImportedMember(final TypeElement ownerType, final String memberSig) {
+        final TreePath path = trees.getPath(ownerType);
+        if (path == null) {
+            return null;
+        }
+        final int paren = memberSig.indexOf('(');
+        final String name = (paren < 0 ? memberSig : memberSig.substring(0, paren)).trim();
+        for (final ImportTree imported : path.getCompilationUnit().getImports()) {
+            if (!imported.isStatic()) {
+                continue;
+            }
+            final String qualified = imported.getQualifiedIdentifier().toString();
+            if (qualified.endsWith(".*")) {
+                final TypeElement importedType = elements.getTypeElement(qualified.substring(0, qualified.length() - 2));
+                if (importedType != null) {
+                    final Element member = resolveMember(importedType, memberSig);
+                    if (member != null) {
+                        return member;
+                    }
+                }
+            } else if (qualified.endsWith("." + name)) {
+                final TypeElement importedType = elements.getTypeElement(
+                        qualified.substring(0, qualified.length() - name.length() - 1));
+                if (importedType != null) {
+                    final Element member = resolveMember(importedType, memberSig);
+                    if (member != null) {
+                        return member;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Looks up a type by fully qualified name, same package, import, {@code java.lang}, or nesting.
+     */
+    private TypeElement resolveTypeName(final Element owner, final String typeName) {
+        final TypeElement direct = elements.getTypeElement(typeName);
+        if (direct != null) {
+            return direct;
+        }
+        final TypeElement ownerType = enclosingType(owner);
+        if (ownerType == null) {
+            return null;
+        }
+        final String pkg = elements.getPackageOf(ownerType).getQualifiedName().toString();
+        if (!pkg.isEmpty()) {
+            final TypeElement samePackage = elements.getTypeElement(pkg + "." + typeName);
+            if (samePackage != null) {
+                return samePackage;
+            }
+        }
+        final TypeElement imported = resolveImportedType(ownerType, typeName);
+        if (imported != null) {
+            return imported;
+        }
+        final TypeElement javaLang = elements.getTypeElement("java.lang." + typeName);
+        if (javaLang != null) {
+            return javaLang;
+        }
+        return elements.getTypeElement(ownerType.getQualifiedName() + "." + typeName);
+    }
+
+    /**
+     * Resolves a simple or nested name through the compilation unit imports of {@code ownerType}.
+     */
+    private TypeElement resolveImportedType(final TypeElement ownerType, final String typeName) {
+        final TreePath path = trees.getPath(ownerType);
+        if (path == null) {
+            return null;
+        }
+        final CompilationUnitTree unit = path.getCompilationUnit();
+        final int dot = typeName.indexOf('.');
+        final String simple = dot < 0 ? typeName : typeName.substring(0, dot);
+        final String nested = dot < 0 ? null : typeName.substring(dot + 1);
+        for (final ImportTree imported : unit.getImports()) {
+            if (imported.isStatic()) {
+                continue;
+            }
+            final String qualified = imported.getQualifiedIdentifier().toString();
+            if (qualified.endsWith(".*")) {
+                final String candidate = qualified.substring(0, qualified.length() - 1) + typeName;
+                final TypeElement found = elements.getTypeElement(candidate);
+                if (found != null) {
+                    return found;
+                }
+            } else if (qualified.endsWith("." + simple) || qualified.equals(simple)) {
+                final String candidate = nested == null ? qualified : qualified + "." + nested;
+                final TypeElement found = elements.getTypeElement(candidate);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Finds a field, constructor, or method named by a {@code #member} signature.
+     */
+    private Element resolveMember(final TypeElement type, final String memberSig) {
+        final int paren = memberSig.indexOf('(');
+        final String name = (paren < 0 ? memberSig : memberSig.substring(0, paren)).trim();
+        final List<String> params = paren < 0 ? null : splitParams(memberSig.substring(paren + 1,
+                memberSig.endsWith(")") ? memberSig.length() - 1 : memberSig.length()));
+        final boolean constructor = "<init>".equals(name) || name.equals(type.getSimpleName().toString());
+        Element firstMatch = null;
+        for (final Element member : elements.getAllMembers(type)) {
+            if (constructor) {
+                if (member.getKind() == ElementKind.CONSTRUCTOR && member instanceof ExecutableElement executable
+                        && (params == null || paramsMatch(executable, params))) {
+                    return executable;
+                }
+                continue;
+            }
+            if (!member.getSimpleName().contentEquals(name)) {
+                continue;
+            }
+            if (member instanceof ExecutableElement executable) {
+                if (params != null && !paramsMatch(executable, params)) {
+                    continue;
+                }
+                if (params != null) {
+                    return executable;
+                }
+                if (firstMatch == null) {
+                    firstMatch = executable;
+                }
+            } else if (params == null && (member instanceof VariableElement
+                    || member.getKind() == ElementKind.ENUM_CONSTANT
+                    || member.getKind() == ElementKind.FIELD)) {
+                return member;
+            }
+        }
+        return firstMatch;
+    }
+
+    /**
+     * Splits a {@code {@link}} parameter list on commas that are not inside generics.
+     */
+    private static List<String> splitParams(final String raw) {
+        final List<String> params = new ArrayList<>();
+        if (raw == null || raw.isBlank()) {
+            return params;
+        }
+        final StringBuilder current = new StringBuilder();
+        int depth = 0;
+        for (int i = 0; i < raw.length(); i++) {
+            final char ch = raw.charAt(i);
+            if (ch == '<') {
+                depth++;
+            } else if (ch == '>') {
+                depth = Math.max(0, depth - 1);
+            }
+            if (ch == ',' && depth == 0) {
+                params.add(current.toString().trim());
+                current.setLength(0);
+            } else {
+                current.append(ch);
+            }
+        }
+        if (!current.isEmpty()) {
+            params.add(current.toString().trim());
+        }
+        return params;
+    }
+
+    /**
+     * Returns whether the executable parameters match the names written in a {@code {@link}} signature.
+     */
+    private boolean paramsMatch(final ExecutableElement executable, final List<String> params) {
+        final List<? extends VariableElement> declared = executable.getParameters();
+        if (declared.size() != params.size()) {
+            return false;
+        }
+        for (int i = 0; i < declared.size(); i++) {
+            if (!simpleParamName(signatures.erasedQualified(declared.get(i).asType()))
+                    .equals(simpleParamName(params.get(i)))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Reduces a parameter type to the simple name used in Javadoc links.
+     */
+    private static String simpleParamName(final String type) {
+        String value = type == null ? "" : type.trim();
+        final int generic = value.indexOf('<');
+        if (generic >= 0) {
+            value = value.substring(0, generic);
+        }
+        value = value.replace("...", "[]");
+        final int lastDot = value.lastIndexOf('.');
+        if (lastDot >= 0) {
+            value = value.substring(lastDot + 1);
+        }
+        return value;
     }
 
     private final class RenderVisitor extends SimpleDocTreeVisitor<Void, Void> {
@@ -503,36 +783,43 @@ final class CommentRenderer {
 
         /**
          * Turns a resolved reference into a Markdown link or inline code.
+         * Unresolved references keep the source text so malformed tags stay visible.
          */
         private String renderReference(final DocTree node, final String label) {
+            final ReferenceTree reference = referenceOf(node);
+            final String signature = reference == null ? null : reference.getSignature();
             final var treePath = trees.getPath(owner);
-            final DocTreePath path = treePath == null ? null : DocTreePath.getPath(treePath, comment, node);
+            final DocTree lookup = reference == null ? node : reference;
+            final DocTreePath path = treePath == null || lookup == null
+                    ? null
+                    : DocTreePath.getPath(treePath, comment, lookup);
             Element referenced = path == null ? null : trees.getElement(path);
-            if (referenced == null && node instanceof LinkTree link && link.getReference() != null) {
-                referenced = resolveBySignature(link.getReference().getSignature());
-            }
-            if (referenced == null && node instanceof ReferenceTree reference) {
-                referenced = resolveBySignature(reference.getSignature());
+            if (signature != null && (referenced == null
+                    || (signature.contains("#") && referenced instanceof TypeElement))) {
+                final Element fallback = CommentRenderer.this.resolveBySignature(owner, signature);
+                if (fallback != null) {
+                    referenced = fallback;
+                }
             }
             final String text = label == null || label.isBlank()
-                    ? (referenced == null ? "" : referenced.getSimpleName().toString())
+                    ? (referenced == null
+                    ? (signature == null ? "" : signature)
+                    : referenced.getSimpleName().toString())
                     : label;
             if (referenced == null) {
-                return "`" + text + "`";
+                return text.isBlank() ? "" : "`" + text + "`";
             }
             final TypeElement type = referenced instanceof TypeElement typeElement
                     ? typeElement
                     : enclosingType(referenced);
             if (type == null) {
-                return "`" + text + "`";
+                return text.isBlank() ? "" : "`" + text + "`";
             }
             final String qualified = type.getQualifiedName().toString();
             if (corpus.contains(qualified)) {
                 final String target = markdownPath(type);
                 final String relative = relativeLink(markdownRootRelativeHint, target);
-                final String fragment = referenced instanceof ExecutableElement executable
-                        ? "#" + signatures.anchor(type, executable)
-                        : "";
+                final String fragment = fragmentOf(type, referenced);
                 return "[" + text + "](" + relative + fragment + ")";
             }
             if (isJdk(qualified)) {
@@ -542,26 +829,67 @@ final class CommentRenderer {
         }
 
         /**
-         * Looks up a type from a link signature when the tree path cannot resolve it.
+         * Renders a leftover {@code {@link}} signature that the parser did not turn into a tree.
          */
-        private Element resolveBySignature(final String signature) {
-            if (signature == null || signature.isBlank()) {
-                return owner;
+        private String renderResolved(final String signature, final String label) {
+            final Element referenced = CommentRenderer.this.resolveBySignature(owner, signature);
+            if (referenced == null) {
+                return "{@link " + signature + (label.equals(signature) ? "" : " " + label) + "}";
             }
-            final String typeName = signature.contains("#")
-                    ? signature.substring(0, signature.indexOf('#'))
-                    : signature;
-            if (typeName.isBlank()) {
-                return owner;
-            }
-            TypeElement type = elements.getTypeElement(typeName);
-            if (type == null && owner.getEnclosingElement() != null) {
-                type = elements.getTypeElement(elements.getPackageOf(owner).getQualifiedName() + "." + typeName);
-            }
+            final TypeElement type = referenced instanceof TypeElement typeElement
+                    ? typeElement
+                    : enclosingType(referenced);
             if (type == null) {
-                type = elements.getTypeElement("java.lang." + typeName);
+                return "{@link " + signature + (label.equals(signature) ? "" : " " + label) + "}";
             }
-            return type;
+            final String qualified = type.getQualifiedName().toString();
+            final String text = label;
+            if (corpus.contains(qualified)) {
+                final String target = markdownPath(type);
+                final String relative = relativeLink(markdownRootRelativeHint, target);
+                return "[" + text + "](" + relative + fragmentOf(type, referenced) + ")";
+            }
+            if (isJdk(qualified)) {
+                return "[" + text + "](" + jdkUrl(type, referenced) + ")";
+            }
+            return "`" + text + "`";
+        }
+
+        /**
+         * Returns the {@link ReferenceTree} inside a link, see tag, or bare reference.
+         */
+        private ReferenceTree referenceOf(final DocTree node) {
+            if (node instanceof ReferenceTree reference) {
+                return reference;
+            }
+            if (node instanceof LinkTree link) {
+                return link.getReference();
+            }
+            if (node instanceof SeeTree see && !see.getReference().isEmpty()
+                    && see.getReference().get(0) instanceof ReferenceTree reference) {
+                return reference;
+            }
+            return null;
+        }
+
+        /**
+         * Returns the Markdown fragment for a member reference, or an empty string for a type.
+         */
+        private String fragmentOf(final TypeElement type, final Element referenced) {
+            if (referenced instanceof ExecutableElement executable) {
+                return "#" + encodeFragment(signatures.anchor(type, executable));
+            }
+            if (referenced instanceof VariableElement field) {
+                return "#" + encodeFragment(field.getSimpleName().toString());
+            }
+            return "";
+        }
+
+        /**
+         * Encodes {@code <} and {@code >} so constructor anchors survive Markdown and HTML conversion.
+         */
+        private String encodeFragment(final String anchor) {
+            return anchor.replace("<", "%3C").replace(">", "%3E");
         }
     }
 
@@ -662,7 +990,7 @@ final class CommentRenderer {
         final String base = "https://docs.oracle.com/en/java/javase/25/docs/api/"
                 + moduleName + "/" + pkg + "/" + file;
         if (referenced instanceof ExecutableElement executable) {
-            return base + "#" + signatures.anchor(type, executable);
+            return base + "#" + signatures.anchor(type, executable).replace("<", "%3C").replace(">", "%3E");
         }
         return base;
     }
