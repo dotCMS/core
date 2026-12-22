@@ -524,6 +524,18 @@ public class RulesAPIImpl implements RulesAPI {
         return rule;
     }
 
+    @CloseDBIfOpened
+    @Override
+    public boolean doesUserHaveRulePermission(final Rule rule, final int permissionLevel, final User user,
+            final boolean respectFrontendRoles) throws DotDataException {
+        try {
+            checkRulePermission(user, rule, permissionLevel, respectFrontendRoles);
+            return true;
+        } catch (final DotSecurityException e) {
+            return false;
+        }
+    }
+
     // todo: should it be a transaction (all or nothing)
     @Override
     public void deleteRulesByParent(Ruleable parent, User user, boolean respectFrontendRoles) throws DotDataException, DotSecurityException {
