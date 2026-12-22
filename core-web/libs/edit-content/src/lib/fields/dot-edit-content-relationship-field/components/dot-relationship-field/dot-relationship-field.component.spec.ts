@@ -1087,6 +1087,7 @@ describe('DotRelationshipFieldComponent', () => {
         afterEach(() => {
             const editStore = spectator.inject(DotEditContentStore);
             (editStore.currentLocale as unknown as Mock).mockReturnValue(null);
+            (editStore.isCopyingLocale as unknown as Mock).mockReturnValue(false);
         });
 
         it('uses the language of the contentlet', () => {
@@ -1096,6 +1097,7 @@ describe('DotRelationshipFieldComponent', () => {
         it('uses the new language while a translation still holds the source contentlet', () => {
             const editStore = spectator.inject(DotEditContentStore);
             (editStore.currentLocale as unknown as Mock).mockReturnValue(SPANISH_LANGUAGE);
+            (editStore.isCopyingLocale as unknown as Mock).mockReturnValue(true);
 
             expect(pickerLanguageId()).toBe(SPANISH_LANGUAGE.id);
         });

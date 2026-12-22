@@ -12,7 +12,8 @@ import {
     input,
     OnDestroy,
     OnInit,
-    output
+    output,
+    untracked
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NG_VALUE_ACCESSOR } from '@angular/forms';
@@ -352,17 +353,22 @@ export class DotFileFieldComponent
     });
 
     /**
-     * Language the AssetPicker is limited to.
+     * Language of the content being edited. The stored asset is loaded in it, and the AssetPicker is
+     * limited to it.
      *
-     * The language open in the editor wins: a translation copied from another language keeps the
-     * source contentlet, and its language, until the first save. The contentlet's own language
-     * covers the time before the editor's locales load.
+     * A translation copied from another language keeps the source contentlet, and its language,
+     * until the first save, so the editor's locale wins there. Otherwise the contentlet wins: after
+     * switching languages it arrives before the editor's locale is updated. New content has no
+     * contentlet and uses the editor's locale.
      *
      * @returns {string | undefined} the language id as a string, or `undefined` when neither source has one
      */
-    $pickerLanguageId = computed(() => {
-        const languageId =
-            this.#editContentStore?.currentLocale()?.id ?? this.$contentlet()?.languageId;
+    readonly $contentLanguageId = computed(() => {
+        const localeId = this.#editContentStore?.currentLocale()?.id;
+        const contentletLanguageId = this.$contentlet()?.languageId;
+        const languageId = this.#editContentStore?.isCopyingLocale()
+            ? (localeId ?? contentletLanguageId)
+            : (contentletLanguageId ?? localeId);
 
         return languageId ? String(languageId) : undefined;
     });
@@ -982,7 +988,7 @@ export class DotFileFieldComponent
                     mode,
                     site,
                     title: this.#dotMessageService.get(ASSET_PICKER_TITLE_KEYS[mode]),
-                    languageId: this.$pickerLanguageId()
+                    languageId: this.$contentLanguageId()
                 }
             )
         );
@@ -1172,6 +1178,11 @@ export class DotFileFieldComponent
             return;
         }
 
-        this.store.getAssetData(value);
+        this.store.getAssetData({
+            identifier: value,
+            // Not a dependency: reloading when only the language changes could bring back the stored
+            // asset over one the author just picked. A translation rebuilds the field anyway.
+            languageId: untracked(this.$contentLanguageId)
+        });
     });
 }

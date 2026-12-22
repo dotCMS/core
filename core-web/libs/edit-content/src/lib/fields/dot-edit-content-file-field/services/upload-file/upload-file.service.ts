@@ -1,10 +1,16 @@
-import { from, Observable } from 'rxjs';
+import { from, Observable, throwError } from 'rxjs';
 
+import { HttpErrorResponse, HttpParams, HttpStatusCode } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
-import { map, switchMap, tap } from 'rxjs/operators';
+import { catchError, map, switchMap, tap } from 'rxjs/operators';
 
-import { DotContentletService, DotUploadFileService, DotUploadService } from '@dotcms/data-access';
+import {
+    DotContentletService,
+    DotLanguagesService,
+    DotUploadFileService,
+    DotUploadService
+} from '@dotcms/data-access';
 import { DotCMSContentlet, DotCMSTempFile } from '@dotcms/dotcms-models';
 import { checkMimeType } from '@dotcms/utils';
 
@@ -23,6 +29,7 @@ export class DotFileFieldUploadService {
     readonly #fileService = inject(DotUploadFileService);
     readonly #tempFileService = inject(DotUploadService);
     readonly #dotContentletService = inject(DotContentletService);
+    readonly #languagesService = inject(DotLanguagesService);
 
     /**
      * Uploads a file or a string as a dotAsset contentlet.
@@ -120,10 +127,43 @@ export class DotFileFieldUploadService {
 
     /**
      * Returns a contentlet by its identifier and adds the content if it's a editable as text file.
+     *
+     * With a language, returns the version in that language or, when there is none, the one in the
+     * default language. The old editor resolves File and Image fields the same way. Without one,
+     * the server uses the language of the session.
+     *
      * @param identifier the identifier of the contentlet
+     * @param languageId the language of the content that references it
      * @returns a contentlet with the content if it's a editable as text file
      */
-    getContentById(identifier: string) {
-        return this.#dotContentletService.getContentletByInodeWithContent(identifier);
+    getContentById(identifier: string, languageId?: string): Observable<DotCMSContentlet> {
+        if (!languageId) {
+            return this.#dotContentletService.getContentletByInodeWithContent(identifier);
+        }
+
+        return this.#getContentInLanguage(identifier, languageId).pipe(
+            catchError((error: HttpErrorResponse) => {
+                if (error.status !== HttpStatusCode.NotFound) {
+                    return throwError(() => error);
+                }
+
+                return this.#languagesService
+                    .getDefault()
+                    .pipe(
+                        switchMap(({ id }) =>
+                            String(id) === languageId
+                                ? throwError(() => error)
+                                : this.#getContentInLanguage(identifier, String(id))
+                        )
+                    );
+            })
+        );
+    }
+
+    #getContentInLanguage(identifier: string, languageId: string): Observable<DotCMSContentlet> {
+        return this.#dotContentletService.getContentletByInodeWithContent(
+            identifier,
+            new HttpParams().set('language', languageId)
+        );
     }
 }

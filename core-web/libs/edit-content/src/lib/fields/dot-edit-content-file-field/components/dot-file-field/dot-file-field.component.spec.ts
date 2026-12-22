@@ -72,6 +72,8 @@ describe('DotFileFieldComponent', () => {
 
     /** The language open in the editor. `undefined` while the locales load. */
     const currentLocale = signal<DotLanguage | undefined>(undefined);
+    /** Whether the editor holds a translation copied from another language, not saved yet. */
+    const isCopyingLocale = signal(false);
 
     const createComponent = createComponentFactory({
         component: DotFileFieldComponent,
@@ -83,6 +85,7 @@ describe('DotFileFieldComponent', () => {
             mockProvider(DotFileFieldUploadService),
             mockProvider(DotEditContentStore, {
                 currentLocale,
+                isCopyingLocale,
                 hasAttemptedSubmit: signal(false)
             }),
             mockProvider(DialogService),
@@ -110,6 +113,7 @@ describe('DotFileFieldComponent', () => {
         mockImageEditorLauncher.isAvailable.mockReset().mockReturnValue(false);
         mockImageEditorLauncher.open.mockReset().mockReturnValue(of(null));
         currentLocale.set(undefined);
+        isCopyingLocale.set(false);
 
         spectator = createComponent({
             props: {
@@ -567,10 +571,38 @@ describe('DotFileFieldComponent', () => {
             const dialogService = stubDialog();
             spectator.setInput('contentlet', createFakeContentlet({ languageId: 1 }));
             currentLocale.set({ id: 2 } as DotLanguage);
+            isCopyingLocale.set(true);
 
             spectator.component.showSelectExistingFileDialog();
 
             expect((dialogService.open as Mock).mock.calls[0][1].data.languageId).toBe('2');
+        });
+    });
+
+    describe('language of the stored asset', () => {
+        /** Writes a stored value and returns the language its asset was asked for in. */
+        const loadedLanguage = () => {
+            const getAssetData = vi.spyOn(spectator.component.store, 'getAssetData');
+            spectator.component.writeValue('asset-identifier');
+            spectator.detectChanges();
+
+            return (getAssetData.mock.calls[0][0] as { languageId?: string }).languageId;
+        };
+
+        it('should be the language of the content, not one the editor is leaving', () => {
+            // After switching to a saved translation, its contentlet arrives before the locales.
+            spectator.setInput('contentlet', createFakeContentlet({ languageId: 2 }));
+            currentLocale.set({ id: 1 } as DotLanguage);
+
+            expect(loadedLanguage()).toBe('2');
+        });
+
+        it('should be the new language in a translation copied from another one', () => {
+            spectator.setInput('contentlet', createFakeContentlet({ languageId: 1 }));
+            currentLocale.set({ id: 2 } as DotLanguage);
+            isCopyingLocale.set(true);
+
+            expect(loadedLanguage()).toBe('2');
         });
     });
 

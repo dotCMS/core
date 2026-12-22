@@ -57,6 +57,9 @@ const BLOCK_EDITOR_FIELD_MOCK: DotCMSContentTypeField = {
     variable: 'storyBlock'
 };
 
+/** Whether the editor holds a translation copied from another language, not saved yet. */
+const isCopyingLocale = signal(false);
+
 describe('DotEditContentBlockEditorComponent', () => {
     let spectator: SpectatorHost<DotEditContentBlockEditorComponent, MockFormComponent>;
 
@@ -79,7 +82,8 @@ describe('DotEditContentBlockEditorComponent', () => {
                 useValue: {
                     setFieldLoading: vi.fn(),
                     hasAttemptedSubmit: signal(false),
-                    currentLocale: signal({ id: 2, language: 'Spanish', country: 'Spain' })
+                    currentLocale: signal({ id: 2, language: 'Spanish', country: 'Spain' }),
+                    isCopyingLocale
                 }
             },
             mockProvider(DotPropertiesService, {
@@ -97,6 +101,7 @@ describe('DotEditContentBlockEditorComponent', () => {
     });
 
     beforeEach(() => {
+        isCopyingLocale.set(false);
         spectator = createHost(
             `<form [formGroup]="formGroup">
                 <dot-edit-content-block-editor [field]="field" [contentlet]="contentlet" />
@@ -117,7 +122,8 @@ describe('DotEditContentBlockEditorComponent', () => {
                         useValue: {
                             setFieldLoading: vi.fn(),
                             hasAttemptedSubmit: signal(false),
-                            currentLocale: signal({ id: 2, language: 'Spanish', country: 'Spain' })
+                            currentLocale: signal({ id: 2, language: 'Spanish', country: 'Spain' }),
+                            isCopyingLocale
                         }
                     }
                 ]
@@ -165,6 +171,7 @@ describe('DotEditContentBlockEditorComponent', () => {
     });
 
     it('should give the editor the open language when a translation still holds the source contentlet', () => {
+        isCopyingLocale.set(true);
         spectator.setHostInput('contentlet', createFakeContentlet({ languageId: 1 }));
         spectator.detectChanges();
 
@@ -234,7 +241,8 @@ describe('DotEditContentBlockEditorComponent — required indicator', () => {
                 useValue: {
                     setFieldLoading: vi.fn(),
                     hasAttemptedSubmit: signal(false),
-                    currentLocale: signal({ id: 2, language: 'Spanish', country: 'Spain' })
+                    currentLocale: signal({ id: 2, language: 'Spanish', country: 'Spain' }),
+                    isCopyingLocale
                 }
             },
             mockProvider(DotPropertiesService, {
@@ -337,7 +345,8 @@ describe('DotEditContentBlockEditorComponent — opening embedded content', () =
                 useValue: {
                     setFieldLoading: vi.fn(),
                     hasAttemptedSubmit: signal(false),
-                    currentLocale: signal({ id: 2, language: 'Spanish', country: 'Spain' })
+                    currentLocale: signal({ id: 2, language: 'Spanish', country: 'Spain' }),
+                    isCopyingLocale
                 }
             },
             { provide: EDIT_CONTENT_HOST, useFactory: () => host },
