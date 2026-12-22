@@ -1,8 +1,19 @@
 """
 Unit tests for vtl_migration.py — path-ref resolution (issue #39122).
 
-Run with:  python3 -m pytest test_vtl_migration.py  (or python3 -m unittest)
+Run from this directory:
+  python3 -m unittest test_vtl_migration -v
+  python3 -m pytest test_vtl_migration.py      (if pytest is installed)
+
+The test file lives in scripts/ (not inside src/skills/) so xmcp does
+not serve it as a skill resource.
 """
+
+import sys
+import os
+
+# Allow importing vtl_migration without installing it
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../src/skills/dot-ui-vtl-migration/scripts'))
 
 import json
 import textwrap
