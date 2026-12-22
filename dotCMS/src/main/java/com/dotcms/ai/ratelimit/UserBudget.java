@@ -38,9 +38,9 @@ final class UserBudget {
      * @param requestsPerMinute the rate N
      */
     void refill(final long nowNanos, final int requestsPerMinute) {
-        // Callers read the clock before they wait for this budget's lock, so readings can arrive
-        // out of order. A reading older than the last one applied earns nothing and must not move
-        // the refill time back, or the same interval would be credited again by the next caller.
+        // Safety net: callers read the clock inside this budget's lock, so readings arrive in
+        // order. Should an older reading ever reach here anyway, it earns nothing and must not
+        // move the refill time back, or the same interval would be credited again.
         if (nowNanos - lastRefillNanos <= 0) {
             available = Math.min(requestsPerMinute, available);
             return;

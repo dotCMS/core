@@ -84,7 +84,7 @@ public final class AiRateLimiterImpl implements AiRateLimiter {
             return Decision.refuse(Outcome.TOO_MANY_UNITS, 0);
         }
 
-        final UserTake take = takeUserSlot(userId, units, perMinute, limits.maxRunning(), now);
+        final UserTake take = takeUserSlot(userId, units, perMinute, limits.maxRunning());
         if (take.refusal() != null) {
             return take.refusal();
         }
@@ -117,19 +117,21 @@ public final class AiRateLimiterImpl implements AiRateLimiter {
      * @param units      units the request uses
      * @param perMinute  the rate N
      * @param maxRunning the running cap M
-     * @param now        the clock reading now
      * @return what was taken, or the refusal
      */
     private UserTake takeUserSlot(final String userId, final int units, final int perMinute,
-                                  final int maxRunning, final long now) {
+                                  final int maxRunning) {
         while (true) {
-            final UserBudget budget =
-                    budgets.computeIfAbsent(userId, id -> new UserBudget(perMinute, now));
+            final UserBudget budget = budgets.computeIfAbsent(userId,
+                    id -> new UserBudget(perMinute, nanoClock.getAsLong()));
             synchronized (budget) {
                 if (budget.removed()) {
                     continue; // the sweep dropped it after we looked it up; use the new entry
                 }
-                budget.refill(now, perMinute);
+                // The clock is read inside the lock, as Guava's RateLimiter does: readings then
+                // reach the budget in the order the lock admits them, so no interval is credited
+                // twice when one user's requests arrive together.
+                budget.refill(nanoClock.getAsLong(), perMinute);
                 if (budget.running() >= maxRunning) {
                     return new UserTake(null,
                             Decision.refuse(Outcome.RUNNING_CAP, SLOT_RETRY_AFTER_SECONDS));
@@ -177,7 +179,7 @@ public final class AiRateLimiterImpl implements AiRateLimiter {
      * caller that looked it up just before sees the mark and looks up a fresh entry. An entry with
      * requests running is never removed, so a running count is never lost.</p>
      *
-     * @param now       the clock reading now
+     * @param now       the clock reading taken on entry, used only to decide whether the sweep is due
      * @param perMinute the rate N
      */
     private void sweepIfDue(final long now, final int perMinute) {
@@ -188,7 +190,7 @@ public final class AiRateLimiterImpl implements AiRateLimiter {
         for (final String userId : budgets.keySet()) {
             budgets.computeIfPresent(userId, (id, budget) -> {
                 synchronized (budget) {
-                    budget.refill(now, perMinute);
+                    budget.refill(nanoClock.getAsLong(), perMinute);
                     if (budget.running() == 0 && budget.available() >= perMinute) {
                         budget.markRemoved();
                         return null;
