@@ -1,8 +1,10 @@
 {
-  "rewrites": [
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "routes": [
     {
-      "source": "/dA/:path*",
-      "destination": "https://dotcms-staging-latest.dotcms.dev/dA/:path*"
+      "src": "/dA/(.*)",
+      "dest": "${PUBLIC_DOTCMS_HOST}/dA/$1",
+      "env": ["PUBLIC_DOTCMS_HOST"]
     }
   ]
 }
