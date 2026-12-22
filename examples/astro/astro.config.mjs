@@ -1,4 +1,3 @@
-import "dotenv/config";
 import { defineConfig } from "astro/config";
 import react from "@astrojs/react";
 import vercel from "@astrojs/vercel";
@@ -10,12 +9,5 @@ export default defineConfig({
   adapter: vercel(),
   vite: {
     plugins: [tailwindcss()],
-    server: {
-      proxy: {
-        /* Proxy to dotCMS API for Assets (images, videos, etc.)
-        Learn more: https://dev.dotcms.com/docs/image-resizing-and-processing#simpleShortyResize */
-        "/dA": process.env.PUBLIC_DOTCMS_HOST || "http://localhost:8080",
-      },
-    },
   },
 });
