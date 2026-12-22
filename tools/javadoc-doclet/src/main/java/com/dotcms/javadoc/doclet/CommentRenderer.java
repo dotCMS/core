@@ -49,6 +49,7 @@ import java.util.regex.Pattern;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
@@ -120,7 +121,8 @@ final class CommentRenderer {
     }
 
     /**
-     * Returns the resolved comment tree, following {@code {@inheritDoc}} when the comment is empty.
+     * Returns the resolved comment tree. Methods inherit a parent comment when their own
+     * comment is empty or only {@code {@inheritDoc}}. Types and constructors keep their own comment.
      *
      * @param element the documented element
      * @param depth recursion guard
@@ -240,15 +242,12 @@ final class CommentRenderer {
     }
 
     /**
-     * Finds the superclass or interface member that can supply {@code {@inheritDoc}}.
+     * Finds the superclass or interface method that can supply a missing method comment.
+     * Types and constructors do not inherit comments.
      */
     private Element inheritedSource(final Element element) {
-        if (!(element instanceof ExecutableElement executable)) {
-            if (element instanceof TypeElement type && type.getSuperclass() != null
-                    && type.getSuperclass() instanceof DeclaredType declared
-                    && declared.asElement() instanceof TypeElement superType) {
-                return superType;
-            }
+        if (!(element instanceof ExecutableElement executable)
+                || executable.getKind() != ElementKind.METHOD) {
             return null;
         }
         final Element enclosing = executable.getEnclosingElement();
@@ -809,6 +808,9 @@ final class CommentRenderer {
             if (referenced == null) {
                 return text.isBlank() ? "" : "`" + text + "`";
             }
+            if (referenced.getModifiers().contains(Modifier.PRIVATE)) {
+                return "`" + text + "`";
+            }
             final TypeElement type = referenced instanceof TypeElement typeElement
                     ? typeElement
                     : enclosingType(referenced);
@@ -822,7 +824,7 @@ final class CommentRenderer {
                 final String fragment = fragmentOf(type, referenced);
                 return "[" + text + "](" + relative + fragment + ")";
             }
-            if (isJdk(qualified)) {
+            if (isJdk(type)) {
                 return "[" + text + "](" + jdkUrl(type, referenced) + ")";
             }
             return "`" + text + "`";
@@ -844,12 +846,15 @@ final class CommentRenderer {
             }
             final String qualified = type.getQualifiedName().toString();
             final String text = label;
+            if (referenced.getModifiers().contains(Modifier.PRIVATE)) {
+                return "`" + text + "`";
+            }
             if (corpus.contains(qualified)) {
                 final String target = markdownPath(type);
                 final String relative = relativeLink(markdownRootRelativeHint, target);
                 return "[" + text + "](" + relative + fragmentOf(type, referenced) + ")";
             }
-            if (isJdk(qualified)) {
+            if (isJdk(type)) {
                 return "[" + text + "](" + jdkUrl(type, referenced) + ")";
             }
             return "`" + text + "`";
@@ -969,12 +974,16 @@ final class CommentRenderer {
     }
 
     /**
-     * Returns whether the type belongs to the JDK documentation set.
+     * Returns whether the type belongs to a named {@code java.*} or {@code jdk.*} module.
+     * Servlet, JAX-RS, and other {@code javax.*} libraries are not JDK documentation.
      */
-    private static boolean isJdk(final String qualified) {
-        return qualified.startsWith("java.")
-                || qualified.startsWith("javax.")
-                || qualified.startsWith("jdk.");
+    private boolean isJdk(final TypeElement type) {
+        final var module = elements.getModuleOf(type);
+        if (module == null || module.isUnnamed()) {
+            return false;
+        }
+        final String moduleName = module.getQualifiedName().toString();
+        return moduleName.startsWith("java.") || moduleName.startsWith("jdk.");
     }
 
     /**
@@ -982,9 +991,7 @@ final class CommentRenderer {
      */
     private String jdkUrl(final TypeElement type, final Element referenced) {
         final var module = elements.getModuleOf(type);
-        final String moduleName = module == null || module.isUnnamed()
-                ? "java.base"
-                : module.getQualifiedName().toString();
+        final String moduleName = module.getQualifiedName().toString();
         final String pkg = elements.getPackageOf(type).getQualifiedName().toString().replace('.', '/');
         final String file = nestedFileName(type) + ".html";
         final String base = "https://docs.oracle.com/en/java/javase/25/docs/api/"

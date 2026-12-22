@@ -17,9 +17,11 @@ Nested types use the HTML dotted file name, for example `Contentlet.ContentletHa
 
 `members.jsonl` does not repeat the release version or the JSONL URL. The version is the folder. The URL is on the matching `types.jsonl` row. A lookup tool joins those two files and returns one member.
 
-Member identity follows the HTML anchors: erased parameter types, no spaces. Example: `find(java.lang.String,com.liferay.portal.model.User,boolean)`. The display `signature` uses simple names: `find(String, User, boolean)`.
+Member identity follows the HTML anchors: erased parameter types, no spaces, and type-variable names such as `T`. Example: `find(java.lang.String,com.liferay.portal.model.User,boolean)` and `marshal(T)`. The display `signature` uses simple names: `find(String, User, boolean)`.
 
-Comments are emitted from the source Javadoc. `{@link}`, `{@code}`, `{@literal}`, and `{@inheritDoc}` are resolved. A type in this corpus links to its sibling `.md`. A JDK type links to the same Oracle Java 25 URL the HTML uses.
+`members.jsonl` summaries are plain text on one line so the index can be searched without opening each type file.
+
+Comments are emitted from the source Javadoc. `{@link}`, `{@code}`, `{@literal}`, and `{@inheritDoc}` are resolved. A type in this corpus links to its sibling `.md`. A type in a named `java.*` or `jdk.*` module links to the same Oracle Java 25 URL the HTML uses. Other types, including servlet and JAX-RS, stay inline code.
 
 ## Generate locally
 

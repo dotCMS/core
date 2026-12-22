@@ -83,7 +83,8 @@ final class Signatures {
     }
 
     /**
-     * Formats erased parameter types for an HTML anchor.
+     * Formats parameter types for an HTML anchor. Declared types are erased;
+     * type variables keep names such as {@code T}.
      */
     private String erasedParameters(final ExecutableElement executable, final boolean qualified) {
         return executable.getParameters().stream()
@@ -108,7 +109,12 @@ final class Signatures {
             final VariableElement parameter,
             final boolean qualified,
             final boolean erased) {
-        TypeMirror type = erased ? types.erasure(parameter.asType()) : parameter.asType();
+        TypeMirror type = parameter.asType();
+        if (erased && type.getKind() != TypeKind.TYPEVAR
+                && !(type.getKind() == TypeKind.ARRAY
+                && ((ArrayType) type).getComponentType().getKind() == TypeKind.TYPEVAR)) {
+            type = types.erasure(type);
+        }
         String formatted = format(type, qualified);
         if (executable.isVarArgs() && isLast(executable, parameter) && formatted.endsWith("[]")) {
             formatted = formatted.substring(0, formatted.length() - 2) + "...";
@@ -126,12 +132,16 @@ final class Signatures {
 
     /**
      * Formats a type as a qualified or simple name, including arrays.
+     * Type variables stay as {@code T} so anchors match JDK 25 section ids.
      */
     private String format(final TypeMirror type, final boolean qualified) {
         if (type.getKind() == TypeKind.ARRAY) {
             return format(((ArrayType) type).getComponentType(), qualified) + "[]";
         }
         if (type.getKind().isPrimitive() || type.getKind() == TypeKind.VOID) {
+            return type.toString();
+        }
+        if (type.getKind() == TypeKind.TYPEVAR) {
             return type.toString();
         }
         if (type instanceof DeclaredType declared) {

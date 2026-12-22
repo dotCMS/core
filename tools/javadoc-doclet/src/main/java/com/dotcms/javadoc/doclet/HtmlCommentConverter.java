@@ -9,9 +9,8 @@ import java.util.regex.Pattern;
 
 /**
  * Converts the small HTML subset that appears in Javadoc comments into Markdown.
- * Unknown tags are stripped and their text is kept. Contents of code spans,
- * fenced blocks, {@code <code>}, and {@code <pre>} are left unchanged so
- * generics such as {@code List<String>} survive.
+ * Real HTML tags are converted or stripped. Generics such as {@code List<String>}
+ * stay intact. Contents of code spans and fenced blocks are left unchanged.
  */
 final class HtmlCommentConverter {
 
@@ -19,8 +18,16 @@ final class HtmlCommentConverter {
     private static final Pattern HREF = Pattern.compile("(?is)href\\s*=\\s*['\"]([^'\"]+)['\"]");
     private static final Pattern PRE = Pattern.compile("(?is)<pre\\b[^>]*>(.*?)</pre>");
     private static final Pattern CODE = Pattern.compile("(?is)<code\\b[^>]*>(.*?)</code>");
+    private static final Pattern WRAPPING_CODE = Pattern.compile("(?is)^\\s*<code\\b[^>]*>(.*)</code>\\s*$");
     private static final Set<String> KNOWN_TAGS = Set.of(
             "p", "div", "br", "ul", "ol", "li", "pre", "code", "b", "strong", "i", "em", "a");
+    private static final Set<String> STRIP_TAGS = Set.of(
+            "h1", "h2", "h3", "h4", "h5", "h6",
+            "table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption", "col", "colgroup",
+            "span", "hr", "img", "dl", "dt", "dd", "blockquote", "font", "center", "tt",
+            "small", "big", "sub", "sup", "u", "s", "strike", "nobr", "wbr",
+            "section", "article", "header", "footer", "nav", "main", "figure", "figcaption",
+            "label", "form", "input", "button", "select", "option", "textarea");
 
     private HtmlCommentConverter() {
     }
@@ -35,13 +42,45 @@ final class HtmlCommentConverter {
         if (html == null || html.isEmpty()) {
             return "";
         }
-        final String withBlocks = replaceTagged(html, PRE, true);
+        final String withBlocks = replacePre(html);
         final String withCode = replaceTagged(withBlocks, CODE, false);
         return collapseBlankLines(decodeEntities(convertOutsideCode(withCode))).trim();
     }
 
     /**
-     * Rewrites {@code <pre>} or {@code <code>} regions to Markdown and leaves the inner text alone.
+     * Rewrites {@code <pre>} regions to fenced blocks and unwraps nested {@code <code>} or backticks.
+     */
+    private static String replacePre(final String html) {
+        final Matcher matcher = PRE.matcher(html);
+        final StringBuilder out = new StringBuilder();
+        int last = 0;
+        while (matcher.find()) {
+            out.append(html, last, matcher.start());
+            out.append("\n```\n").append(unwrapPreInner(matcher.group(1))).append("\n```\n");
+            last = matcher.end();
+        }
+        out.append(html.substring(last));
+        return out.toString();
+    }
+
+    /**
+     * Removes a wrapping {@code <code>} pair or a wrapping pair of Markdown backticks.
+     */
+    private static String unwrapPreInner(final String inner) {
+        String text = inner == null ? "" : inner;
+        final Matcher code = WRAPPING_CODE.matcher(text);
+        if (code.matches()) {
+            text = code.group(1);
+        }
+        text = text.strip();
+        if (text.startsWith("`") && text.endsWith("`") && text.length() >= 2) {
+            text = text.substring(1, text.length() - 1);
+        }
+        return text.strip();
+    }
+
+    /**
+     * Rewrites {@code <code>} regions to Markdown backticks and leaves the inner text alone.
      */
     private static String replaceTagged(final String html, final Pattern pattern, final boolean fence) {
         final Matcher matcher = pattern.matcher(html);
@@ -100,6 +139,7 @@ final class HtmlCommentConverter {
 
     /**
      * Converts HTML tags in a fragment that is known to sit outside code.
+     * Unknown tags that are not real HTML, such as {@code <String>}, are kept.
      */
     private static String convertHtml(final String html) {
         final StringBuilder out = new StringBuilder();
@@ -113,6 +153,8 @@ final class HtmlCommentConverter {
             final String attrs = matcher.group(3) == null ? "" : matcher.group(3);
             if (KNOWN_TAGS.contains(tag)) {
                 apply(out, open, closing, tag, attrs);
+            } else if (STRIP_TAGS.contains(tag) || !attrs.isBlank()) {
+                // Drop real HTML tags and keep the enclosed text.
             } else {
                 out.append(matcher.group());
             }
@@ -165,7 +207,7 @@ final class HtmlCommentConverter {
                 }
             }
             default -> {
-                // Drop unknown tags and keep the enclosed text.
+                // Known tags are handled above.
             }
         }
     }

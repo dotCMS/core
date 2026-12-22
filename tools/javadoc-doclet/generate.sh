@@ -16,7 +16,7 @@ if [[ -z "${DOCLET_JAR}" || ! -f "${DOCLET_JAR}" ]]; then
 fi
 
 # Generated Immutable types must exist or javadoc cannot resolve the source tree.
-"$ROOT/mvnw" -ntp -pl :dotcms-core -am compile -DskipTests
+"$ROOT/mvnw" -ntp -pl :dotcms-core compile -DskipTests
 
 SOURCEPATH="$ROOT/dotCMS/src/main/java:$ROOT/dotCMS/src/enterprise/java"
 if [[ -d "$ROOT/dotCMS/target/generated-sources/annotations" ]]; then

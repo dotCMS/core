@@ -261,8 +261,9 @@ public final class MarkdownJsonlDoclet implements Doclet {
         if (!sees.isEmpty()) {
             out.append("**See also**\n\n");
             for (final DocTree see : sees) {
-                out.append("- ").append(comments.renderTrees(element, comments.resolvedComment(element, 0),
-                        ((SeeTree) see).getReference())).append('\n');
+                out.append("- ").append(HtmlCommentConverter.toMarkdown(comments.renderTrees(
+                        element, comments.resolvedComment(element, 0),
+                        ((SeeTree) see).getReference()))).append('\n');
             }
             out.append('\n');
         }
@@ -417,6 +418,9 @@ public final class MarkdownJsonlDoclet implements Doclet {
                 .sorted()
                 .toList());
         record.put("deprecated", isDeprecated(member));
+        record.put("deprecatedDoc", isDeprecated(member)
+                ? renderTags(comments, member, DocTree.Kind.DEPRECATED)
+                : "");
         record.put("summary", comments.summary(member));
         record.put("doc", comments.body(member));
         if (member instanceof ExecutableElement executable) {
@@ -447,8 +451,33 @@ public final class MarkdownJsonlDoclet implements Doclet {
         index.put("anchor", member.get("anchor"));
         index.put("kind", member.get("kind"));
         index.put("deprecated", member.get("deprecated"));
-        index.put("summary", member.get("summary"));
+        index.put("summary", plainSummary(String.valueOf(member.getOrDefault("summary", ""))));
         return index;
+    }
+
+    /**
+     * Turns a member summary into a single plain-text line for {@code members.jsonl} search.
+     */
+    private static String plainSummary(final String summary) {
+        if (summary == null || summary.isBlank() || "null".equals(summary)) {
+            return "";
+        }
+        final StringBuilder plain = new StringBuilder();
+        int i = 0;
+        while (i < summary.length()) {
+            if (summary.charAt(i) == '[') {
+                final int close = summary.indexOf("](", i + 1);
+                final int end = close < 0 ? -1 : summary.indexOf(')', close + 2);
+                if (close > i && end > close) {
+                    plain.append(summary, i + 1, close);
+                    i = end + 1;
+                    continue;
+                }
+            }
+            plain.append(summary.charAt(i));
+            i++;
+        }
+        return plain.toString().replace("`", "").replaceAll("\\s+", " ").trim();
     }
 
     /**
@@ -494,14 +523,35 @@ public final class MarkdownJsonlDoclet implements Doclet {
                     comments.renderTrees(executable, comments.resolvedComment(executable, 0),
                             throwsTree.getDescription())));
         }
+        final Set<String> written = new LinkedHashSet<>();
         for (final var thrownType : executable.getThrownTypes()) {
             final Map<String, Object> row = new LinkedHashMap<>();
             final String simple = signatures.simple(thrownType);
             row.put("type", simple);
             row.put("doc", docs.getOrDefault(simple, docs.getOrDefault(thrownType.toString(), "")));
             thrown.add(row);
+            written.add(simple);
+            written.add(thrownType.toString());
+        }
+        for (final Map.Entry<String, String> tag : docs.entrySet()) {
+            if (written.contains(tag.getKey()) || written.contains(simpleName(tag.getKey()))) {
+                continue;
+            }
+            final Map<String, Object> row = new LinkedHashMap<>();
+            row.put("type", simpleName(tag.getKey()));
+            row.put("doc", tag.getValue());
+            thrown.add(row);
+            written.add(tag.getKey());
         }
         return thrown;
+    }
+
+    /**
+     * Returns the last segment of a possibly qualified type name.
+     */
+    private static String simpleName(final String type) {
+        final int last = type.lastIndexOf('.');
+        return last < 0 ? type : type.substring(last + 1);
     }
 
     /**

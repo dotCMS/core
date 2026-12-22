@@ -16,7 +16,7 @@ public interface SampleApi extends Labeled {
      *
      * @param name the item name
      * @return the matching item
-     * @see SampleApi#find(String, boolean)
+     * @see <a href="https://example.test/formats">Valid formats</a>
      */
     String find(String name);
 
@@ -60,6 +60,15 @@ public interface SampleApi extends Labeled {
      * @return
      */
     String emptyReturn();
+
+    /**
+     * Looks up a name and documents an undeclared failure.
+     *
+     * @param name the item name
+     * @return the matching item
+     * @throws IllegalStateException if the name cannot be resolved
+     */
+    String lookup(String name);
 
     /**
      * {@inheritDoc}

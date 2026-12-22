@@ -84,6 +84,8 @@ class MarkdownJsonlDocletTest {
         assertFalse(md.contains("Returns: \n"));
         assertTrue(md.contains("**See also**"));
         assertFalse(md.contains("@see"));
+        assertTrue(md.contains("[Valid formats](https://example.test/formats)"));
+        assertFalse(md.contains("<a href"));
 
         final String helperMd = Files.readString(output.resolve("markdown/com/example/api/SampleHelper.md"));
         final int constructor = helperMd.indexOf("### SampleHelper()");
@@ -97,6 +99,18 @@ class MarkdownJsonlDocletTest {
         assertTrue(helperMd.contains("**Deprecated.** Use"));
         assertTrue(helperMd.contains("**Since:** 1.0") || helperMd.contains("**Since:**"));
         assertTrue(helperMd.contains("**See also**"));
+        assertTrue(helperMd.contains("`#ES_QUERY_TEMPLATE`") || helperMd.contains("`ES_QUERY_TEMPLATE`"));
+        assertFalse(helperMd.contains("](SampleHelper.md#ES_QUERY_TEMPLATE)"));
+
+        final String childMd = Files.readString(output.resolve("markdown/com/example/api/UndocumentedChild.md"));
+        assertFalse(childMd.contains("Parent description that an undocumented subclass must not inherit."));
+        assertFalse(childMd.contains("Creates a parent."));
+
+        final String htmlMd = Files.readString(output.resolve("markdown/com/example/api/HtmlCommentSample.md"));
+        assertFalse(htmlMd.contains("<h2>"));
+        assertTrue(htmlMd.contains("Worker lifecycle"));
+        assertFalse(htmlMd.contains("```\n\n`") || htmlMd.contains("```\n`"));
+        assertTrue(htmlMd.contains("List<String>"));
 
         final String decoderMd = Files.readString(output.resolve("markdown/com/example/api/GifDecoder.md"));
         assertEquals(1, decoderMd.split("Old decoder body that must appear once.", -1).length - 1);
@@ -110,9 +124,16 @@ class MarkdownJsonlDocletTest {
         assertTrue(rows.stream().anyMatch(row -> row.contains("find(java.lang.String)")));
         assertTrue(rows.stream().anyMatch(row -> row.contains("java.lang.String[]")));
         assertTrue(rows.stream().anyMatch(row -> row.contains("java.lang.String...")));
+        assertTrue(rows.stream().anyMatch(row -> row.contains("\"signature\":\"lookup(String)\"")
+                && row.contains("IllegalStateException")
+                && row.contains("if the name cannot be resolved")));
+
+        final String genericJsonl = Files.readString(output.resolve("jsonl/com/example/api/GenericBox.jsonl"));
+        assertTrue(genericJsonl.contains("\"anchor\":\"identity(T)\""));
 
         final String helperJsonl = Files.readString(output.resolve("jsonl/com/example/api/SampleHelper.jsonl"));
         assertTrue(helperJsonl.contains("\"deprecated\":true"));
+        assertTrue(helperJsonl.contains("\"deprecatedDoc\":\"Use"));
 
         final String members = Files.readString(output.resolve("members.jsonl"));
         assertTrue(members.contains("\"owner\":\"com.example.api.SampleApi\""));
@@ -124,6 +145,8 @@ class MarkdownJsonlDocletTest {
         assertFalse(members.contains("\"version\":"));
         assertTrue(members.contains("\"summary\":"));
         assertTrue(members.contains("Finds an item by name."));
+        assertFalse(members.contains("](SampleHelper.md)"));
+        assertTrue(members.contains("Links to SampleHelper and"));
 
         final String types = Files.readString(output.resolve("types.jsonl"));
         assertTrue(types.contains("com.example.api.SampleApi"));
@@ -131,6 +154,8 @@ class MarkdownJsonlDocletTest {
         assertTrue(types.contains("com.example.api.PackageVisible"));
         assertTrue(types.contains("com.example.other.ImportedType"));
         assertTrue(types.contains("com.example.api.GifDecoder"));
+        assertTrue(types.contains("com.example.api.UndocumentedChild"));
+        assertTrue(types.contains("com.example.api.GenericBox"));
     }
 
     /**
@@ -162,5 +187,11 @@ class MarkdownJsonlDocletTest {
         assertEquals("`List<String>`", HtmlCommentConverter.toMarkdown("<code>List<String></code>"));
         assertEquals("[SampleHelper()](SampleHelper.md#<init>())",
                 HtmlCommentConverter.toMarkdown("[SampleHelper()](SampleHelper.md#<init>())"));
+        assertEquals("Worker lifecycle", HtmlCommentConverter.toMarkdown("<h2>Worker lifecycle</h2>"));
+        assertEquals("[Valid formats](https://example.test/formats)",
+                HtmlCommentConverter.toMarkdown("<a href=\"https://example.test/formats\">Valid formats</a>"));
+        final String fenced = HtmlCommentConverter.toMarkdown("<pre><code>\nList<String> names;\n</code></pre>");
+        assertTrue(fenced.contains("List<String> names;"));
+        assertFalse(fenced.contains("`List<String>"));
     }
 }

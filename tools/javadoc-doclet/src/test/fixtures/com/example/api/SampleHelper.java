@@ -7,7 +7,21 @@ package com.example.api;
  */
 public class SampleHelper {
 
+    /**
+     * Private query template. Links to this field must stay inline code.
+     */
+    private static final String ES_QUERY_TEMPLATE = "{}";
+
     public SampleHelper() {
+    }
+
+    /**
+     * Uses {@link #ES_QUERY_TEMPLATE}.
+     *
+     * @return the template
+     */
+    public String queryTemplate() {
+        return ES_QUERY_TEMPLATE;
     }
 
     /**
