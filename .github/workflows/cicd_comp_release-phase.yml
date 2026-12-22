@@ -336,10 +336,14 @@ jobs:
           fi
 
           # Reuse mode skips the second reactor install, so the doclet is built here.
+          # shellcheck disable=SC2086
+          # Reason: JVM_TEST_MAVEN_OPTS must be word-split to pass multiple Maven arguments
           ./mvnw -ntp \
             ${JVM_TEST_MAVEN_OPTS} \
             -pl :dotcms-javadoc-doclet -am \
             test
+          # shellcheck disable=SC2086
+          # Reason: JVM_TEST_MAVEN_OPTS must be word-split to pass multiple Maven arguments
           ./mvnw -ntp \
             ${JVM_TEST_MAVEN_OPTS} \
             -pl :dotcms-javadoc-doclet -am \
