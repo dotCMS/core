@@ -5,6 +5,9 @@ import { DotCMSClazzes } from '@dotcms/dotcms-models';
 /** Name of the field property that holds a field's options, one per line. */
 export const VALUES_PROPERTY = 'values' as const;
 
+/** Line breaks an options text may use, the same set the Edit Content option parser accepts. */
+const LINE_BREAKS = /\r\n|\n|\r/;
+
 /**
  * Field types that store their selected options as one comma-separated string, so their option
  * values cannot contain a comma.
@@ -35,7 +38,7 @@ export interface OptionValueWithCommaError {
  * own. A comma in the label is fine.
  *
  * @param persistedValue the options as currently saved for an existing field. When the control
- * still holds exactly that text the check is skipped, so fields created before this rule can
+ * still holds that text, line endings aside, the check is skipped, so fields created before this rule can
  * still be edited without forcing their options to change (the backend applies the same rule).
  * @returns a validator that sets `{ optionValueWithComma: { options } }` when any option value
  * contains a comma, or `null` otherwise
@@ -44,7 +47,11 @@ export function validateOptionValuesWithoutComma(persistedValue?: string): Valid
     return (control: AbstractControl): ValidationErrors | null => {
         const value: unknown = control.value;
 
-        if (typeof value !== 'string' || !value || value === persistedValue) {
+        if (
+            typeof value !== 'string' ||
+            !value ||
+            normalizeLineEndings(value) === normalizeLineEndings(persistedValue)
+        ) {
             return null;
         }
 
@@ -65,7 +72,7 @@ export function validateOptionValuesWithoutComma(persistedValue?: string): Valid
  */
 export function getOptionLinesWithComma(value: string | null | undefined): string[] {
     return (value ?? '')
-        .split(/\r?\n/)
+        .split(LINE_BREAKS)
         .map((line) => line.trim())
         .filter((line) => !!line && getStoredValue(line).includes(','));
 }
@@ -88,4 +95,16 @@ function getStoredValue(line: string): string {
     const suffix = line.substring(separatorIndex + 1);
 
     return suffix.trim() ? suffix : line.substring(0, separatorIndex);
+}
+
+/**
+ * Returns the options text with every line break turned into `\n`, so two option lists that
+ * differ only in line endings compare as equal (a textarea can hand back other line endings than
+ * the ones saved).
+ *
+ * @param value an options text, possibly missing
+ * @returns the text with `\n` line breaks, or an empty string when there is none
+ */
+function normalizeLineEndings(value: string | null | undefined): string {
+    return (value ?? '').split(LINE_BREAKS).join('\n');
 }

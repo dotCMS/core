@@ -462,15 +462,15 @@ public class FieldAPIImpl implements FieldAPI {
     }
 
     /**
-     * Returns the options text with every {@code \r\n} turned into {@code \n}, so two option
-     * lists that differ only in line endings compare as equal.
+     * Returns the options text with every {@code \r\n} and lone {@code \r} turned into
+     * {@code \n}, so two option lists that differ only in line endings compare as equal.
      *
      * @param values the raw options of a field, possibly {@code null}
      * @return the options with {@code \n} line endings, or {@code null} when {@code values} is
      *         {@code null}
      */
     private static String normalizeLineEndings(final String values) {
-        return null == values ? null : values.replace("\r\n", "\n");
+        return null == values ? null : values.replaceAll("\\r\\n|\\r", "\n");
     }
 
     /**
@@ -492,7 +492,7 @@ public class FieldAPIImpl implements FieldAPI {
             return List.of();
         }
 
-        return Arrays.stream(values.split("\\r?\\n"))
+        return Arrays.stream(values.split("\\r\\n|\\n|\\r"))
                 .map(String::trim)
                 .filter(line -> !line.isEmpty())
                 .filter(line -> {

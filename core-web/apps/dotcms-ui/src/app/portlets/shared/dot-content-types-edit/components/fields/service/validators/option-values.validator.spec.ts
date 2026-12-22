@@ -68,6 +68,18 @@ describe('validateOptionValuesWithoutComma', () => {
         expect(validate(saved, saved)).toBeNull();
     });
 
+    it('should accept saved options that only differ in line endings', () => {
+        expect(
+            validate('Science|science, math\nArt|art', 'Science|science, math\r\nArt|art')
+        ).toBeNull();
+    });
+
+    it('should split options on a lone carriage return', () => {
+        expect(validate('Science|science\rMath|math, algebra')).toEqual({
+            [OPTION_VALUE_WITH_COMMA_ERROR]: { options: ['Math|math, algebra'] }
+        });
+    });
+
     it('should reject saved options once they are changed', () => {
         expect(validate('Science|science, math\r\nArt|art', 'Science|science, math')).toEqual({
             [OPTION_VALUE_WITH_COMMA_ERROR]: { options: ['Science|science, math'] }

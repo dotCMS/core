@@ -1904,6 +1904,33 @@ public class FieldAPITest extends IntegrationTestBase {
     /**
      * <ul>
      *     <li><b>Method to test: </b>{@link FieldAPI#validateOptionValuesHaveNoComma(Field, User)}</li>
+     *     <li><b>Given Scenario: </b>A new Multi-Select or Checkbox field has its options separated
+     *     by a lone {@code \r}, one of them with a comma in its value.</li>
+     *     <li><b>Expected Result: </b>Each line is checked on its own: the message names only the
+     *     option with the comma.</li>
+     * </ul>
+     */
+    @Test
+    @UseDataProvider("commaSeparatedOptionFieldTypes")
+    public void test_validateOptionValues_newCommaSeparatedOptionField_withCarriageReturnSeparators_shouldNameOnlyTheBadOption(
+            final Class<? extends Field> fieldClass) throws DotSecurityException, DotDataException {
+
+        final ContentType type = createAndSaveSimpleContentType("optionsType" + UUIDGenerator.shorty());
+        try {
+            fieldAPI.validateOptionValuesHaveNoComma(optionsField(fieldClass, type,
+                    "Science|science\rMath|math, algebra"), user);
+            fail("An option value with a comma should have been rejected for " + fieldClass.getSimpleName());
+        } catch (final DotDataValidationException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("\"Math|math, algebra\""));
+            assertFalse(e.getMessage(), e.getMessage().contains("Science|science"));
+        } finally {
+            contentTypeAPI.delete(type);
+        }
+    }
+
+    /**
+     * <ul>
+     *     <li><b>Method to test: </b>{@link FieldAPI#validateOptionValuesHaveNoComma(Field, User)}</li>
      *     <li><b>Given Scenario: </b>A new Multi-Select or Checkbox field has commas only in the
      *     labels of its options, with the stored values free of commas.</li>
      *     <li><b>Expected Result: </b>The field passes the check and is saved with its options
