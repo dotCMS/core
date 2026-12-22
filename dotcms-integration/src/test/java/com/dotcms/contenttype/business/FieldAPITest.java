@@ -1866,6 +1866,44 @@ public class FieldAPITest extends IntegrationTestBase {
     /**
      * <ul>
      *     <li><b>Method to test: </b>{@link FieldAPI#validateOptionValuesHaveNoComma(Field, User)}</li>
+     *     <li><b>Given Scenario: </b>A new Multi-Select or Checkbox field has options with nothing
+     *     after the {@code |} ({@code Science, Math|}, and one with only blanks after it), so the
+     *     label is what gets stored; it also has a bare {@code |} and a comma-free label with
+     *     nothing after the {@code |}.</li>
+     *     <li><b>Expected Result: </b>The field is rejected with a
+     *     {@link DotDataValidationException} naming the two options whose label has a comma, and
+     *     not the bare {@code |} nor the comma-free one. Without them, the field passes.</li>
+     * </ul>
+     */
+    @Test
+    @UseDataProvider("commaSeparatedOptionFieldTypes")
+    public void test_validateOptionValues_newCommaSeparatedOptionField_withCommaInLabelAndEmptyValue_shouldBeRejected(
+            final Class<? extends Field> fieldClass) throws DotSecurityException, DotDataException {
+
+        final ContentType type = createAndSaveSimpleContentType("optionsType" + UUIDGenerator.shorty());
+        try {
+            try {
+                fieldAPI.validateOptionValuesHaveNoComma(optionsField(fieldClass, type,
+                        "Science, Math|\r\nHealth, Nutrition|   \r\n|\r\nArt|"), user);
+                fail("A label with a comma and no value should have been rejected for "
+                        + fieldClass.getSimpleName());
+            } catch (final DotDataValidationException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("\"Science, Math|\""));
+                assertTrue(e.getMessage(), e.getMessage().contains("\"Health, Nutrition|\""));
+                assertFalse(e.getMessage(), e.getMessage().contains("Art|"));
+                assertFalse(e.getMessage(), e.getMessage().contains("\"|\""));
+            }
+
+            fieldAPI.validateOptionValuesHaveNoComma(
+                    optionsField(fieldClass, type, "|\r\nArt|\r\nScience|science"), user);
+        } finally {
+            contentTypeAPI.delete(type);
+        }
+    }
+
+    /**
+     * <ul>
+     *     <li><b>Method to test: </b>{@link FieldAPI#validateOptionValuesHaveNoComma(Field, User)}</li>
      *     <li><b>Given Scenario: </b>A new Multi-Select or Checkbox field has commas only in the
      *     labels of its options, with the stored values free of commas.</li>
      *     <li><b>Expected Result: </b>The field passes the check and is saved with its options

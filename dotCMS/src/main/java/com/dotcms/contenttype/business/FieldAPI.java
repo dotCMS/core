@@ -158,17 +158,20 @@ public interface FieldAPI {
 	 * Rejects a Multi-Select or Checkbox field whose options have a comma in their stored value.
 	 * These fields save their selection as one comma-separated string, so a comma inside a value
 	 * would be split apart on read and the selection corrupted on the next save. Options are one
-	 * per line as {@code label|value}; a comma in the label is fine.
+	 * per line as {@code label|value}; a comma in the label is fine. When nothing follows the
+	 * {@code |}, the label is what gets stored, so the label is checked instead.
 	 * <p>
 	 * {@link #save(Field, User)} does <b>not</b> run this check. Call it where a person defines
-	 * the options (the field endpoints and the field layout API used by the Content Type editor),
-	 * so that copying, push publishing and importing a content type saved before this rule keep
-	 * working. An existing field whose options are unchanged is always accepted, for the same
-	 * reason; it is only checked once its options are edited.
+	 * the options (the field endpoints, the content type endpoints and the field layout API used
+	 * by the Content Type editor), so that copying, push publishing and importing a content type
+	 * saved before this rule keep working. An existing field whose options are unchanged is always
+	 * accepted, for the same reason; it is only checked once its options are edited.
 	 *
-	 * @param field The {@link Field} about to be saved, new or existing.
-	 * @param user  The {@link User} saving it; needs edit permission on its content type, and
-	 *              their language is used for the error message.
+	 * @param field The {@link Field} about to be saved, new or existing. A field without a
+	 *              content type id belongs to a content type that is being created, so it is
+	 *              checked as a new field.
+	 * @param user  The {@link User} saving it; needs edit permission on its content type, when it
+	 *              has one, and their language is used for the error message.
 	 *
 	 * @throws DotDataValidationException One or more option values contain a comma. The message
 	 *                                    names every offending option.

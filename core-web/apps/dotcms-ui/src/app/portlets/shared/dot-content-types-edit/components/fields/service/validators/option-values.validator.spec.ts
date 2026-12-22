@@ -36,6 +36,20 @@ describe('validateOptionValuesWithoutComma', () => {
         });
     });
 
+    it('should check the label when nothing follows the pipe, since the label is stored', () => {
+        expect(validate('Science, Math|\r\nHealth, Nutrition|   \r\nArt|art')).toEqual({
+            [OPTION_VALUE_WITH_COMMA_ERROR]: { options: ['Science, Math|', 'Health, Nutrition|'] }
+        });
+    });
+
+    it('should be valid for a label without commas and nothing after the pipe', () => {
+        expect(validate('Science|\r\nArt|art')).toBeNull();
+    });
+
+    it('should be valid for a bare pipe', () => {
+        expect(validate('|\r\nArt|art')).toBeNull();
+    });
+
     it('should only take the text after the first pipe as the value', () => {
         expect(validate('Label|value|with, comma')).toEqual({
             [OPTION_VALUE_WITH_COMMA_ERROR]: { options: ['Label|value|with, comma'] }

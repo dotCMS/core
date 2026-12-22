@@ -393,8 +393,14 @@ public class FieldAPIImpl implements FieldAPI {
     public void validateOptionValuesHaveNoComma(final Field field, final User user)
             throws DotDataException, DotSecurityException {
 
-        if (!(field instanceof MultiSelectField || field instanceof CheckboxField)
-                || !UtilMethods.isSet(field.contentTypeId())) {
+        if (!(field instanceof MultiSelectField || field instanceof CheckboxField)) {
+            return;
+        }
+
+        if (!UtilMethods.isSet(field.contentTypeId())) {
+            // The content type is being created with this field: nothing is stored yet, so there
+            // is no old field to compare with and no stored option to protect
+            validateOptionValuesHaveNoComma(field, null, user);
             return;
         }
 
@@ -432,7 +438,9 @@ public class FieldAPIImpl implements FieldAPI {
             return;
         }
 
-        if (null != oldField && StringUtils.equals(oldField.values(), field.values())) {
+        // Line endings are ignored: a CLI push can send back \n for options stored with \r\n
+        if (null != oldField && StringUtils.equals(normalizeLineEndings(oldField.values()),
+                normalizeLineEndings(field.values()))) {
             return;
         }
 
@@ -454,10 +462,25 @@ public class FieldAPIImpl implements FieldAPI {
     }
 
     /**
+     * Returns the options text with every {@code \r\n} turned into {@code \n}, so two option
+     * lists that differ only in line endings compare as equal.
+     *
+     * @param values the raw options of a field, possibly {@code null}
+     * @return the options with {@code \n} line endings, or {@code null} when {@code values} is
+     *         {@code null}
+     */
+    private static String normalizeLineEndings(final String values) {
+        return null == values ? null : values.replace("\r\n", "\n");
+    }
+
+    /**
      * Returns the options whose stored value contains a comma.
      *
      * <p>Options are written one per line as {@code label|value}. Everything after the first
-     * {@code |} is the stored value; a line without {@code |} is a value on its own.</p>
+     * {@code |} is the stored value; a line without {@code |} is a value on its own. When nothing
+     * but blanks follows the {@code |} ({@code Science, Math|}), every reader (Edit Content, the
+     * legacy editor and Velocity) stores the label, so the label is the value checked. A bare
+     * {@code |} has neither and passes.</p>
      *
      * @param values the raw options of the field, as returned by {@link Field#values()}
      * @return the offending option lines, trimmed and in their original order; empty when there
@@ -474,7 +497,11 @@ public class FieldAPIImpl implements FieldAPI {
                 .filter(line -> !line.isEmpty())
                 .filter(line -> {
                     final int separator = line.indexOf('|');
-                    final String storedValue = separator >= 0 ? line.substring(separator + 1) : line;
+                    if (separator < 0) {
+                        return line.indexOf(',') >= 0;
+                    }
+                    final String suffix = line.substring(separator + 1);
+                    final String storedValue = suffix.isBlank() ? line.substring(0, separator) : suffix;
                     return storedValue.indexOf(',') >= 0;
                 })
                 .collect(Collectors.toList());

@@ -31,7 +31,8 @@ export interface OptionValueWithCommaError {
  * Both field types store the selected options of a contentlet as one comma-separated string, so
  * an option whose stored value contains a comma is split in two when the content is read back.
  * Options are written one per line as `label|value`; only the part after the first `|` is the
- * stored value, and a line without `|` is a value on its own. A comma in the label is fine.
+ * stored value (the label, when nothing follows the `|`), and a line without `|` is a value on its
+ * own. A comma in the label is fine.
  *
  * @param persistedValue the options as currently saved for an existing field. When the control
  * still holds exactly that text the check is skipped, so fields created before this rule can
@@ -69,8 +70,22 @@ export function getOptionLinesWithComma(value: string | null | undefined): strin
         .filter((line) => !!line && getStoredValue(line).includes(','));
 }
 
+/**
+ * Returns the value an option line is stored as. When nothing but blanks follows the `|`
+ * (`Science, Math|`), every reader (Edit Content, the legacy editor and Velocity) stores the
+ * label instead, so the label is returned. A bare `|` returns an empty string.
+ *
+ * @param line one trimmed option line
+ * @returns the stored value of the option
+ */
 function getStoredValue(line: string): string {
     const separatorIndex = line.indexOf('|');
 
-    return separatorIndex >= 0 ? line.substring(separatorIndex + 1) : line;
+    if (separatorIndex < 0) {
+        return line;
+    }
+
+    const suffix = line.substring(separatorIndex + 1);
+
+    return suffix.trim() ? suffix : line.substring(0, separatorIndex);
 }
