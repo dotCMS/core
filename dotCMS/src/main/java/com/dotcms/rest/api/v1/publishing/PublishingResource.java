@@ -25,6 +25,7 @@ import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ConflictException;
 import com.dotcms.rest.exception.NotFoundException;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.db.LocalTransaction;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.DateUtil;
@@ -871,11 +872,16 @@ public class PublishingResource {
                 .getOrDefault(FilterDescriptor.FORCE_PUSH_KEY, false);
 
         // 8 and 9 run in one transaction: when the operation is refused (an asset the user may
-        // not schedule for expiration), the bundle's environments and dates stay as they were
+        // not schedule for expiration), the bundle's environments and dates stay as they were.
+        // The bundle row is locked first and the check repeated, so of two pushes of the same
+        // bundle arriving together the second waits for the first and then gets a 409
         final Date publishOn = publishDate;
         final Date expireOn = expireDate;
         try {
             LocalTransaction.wrapReturn(() -> {
+                lockBundle(bundleId);
+                checkNotPushedYet(bundleAPI.get().getBundleById(bundleId));
+
                 // 8. Update bundle with settings. The filter's own key is saved, since the lookup ignores case.
                 bundle.setForcePush(forcePush);
                 bundle.setFilterKey(filter.getKey());
@@ -933,6 +939,21 @@ public class PublishingResource {
                 bundleId, validEnvs.size(), user.getUserId()));
 
         return new ResponseEntityPushBundleResultView(result);
+    }
+
+    /**
+     * Locks the bundle's row until the current transaction ends, so that concurrent pushes of the
+     * same bundle run one after the other.
+     *
+     * @param bundleId the bundle about to be pushed
+     * @throws DotDataException if the row cannot be locked
+     */
+    private static void lockBundle(final String bundleId) throws DotDataException {
+        // nosemgrep: gitlab.find_sec_bugs.CUSTOM_INJECTION-2 -- static SQL, the id is a bound parameter
+        new DotConnect()
+                .setSQL("SELECT id FROM publishing_bundle WHERE id = ? FOR UPDATE")
+                .addParam(bundleId)
+                .loadResults();
     }
 
     /**

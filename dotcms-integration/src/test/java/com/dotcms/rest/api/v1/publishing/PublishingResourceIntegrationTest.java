@@ -29,6 +29,7 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Layout;
 import com.dotmarketing.util.PortletID;
 import com.dotmarketing.common.db.DotConnect;
+import com.dotmarketing.db.DbConnectionFactory;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Role;
@@ -69,6 +70,11 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.awaitility.Awaitility.await;
@@ -2652,6 +2658,63 @@ public class PublishingResourceIntegrationTest {
         assertEquals("The environment must not be listed twice",
                 1, APILocator.getEnvironmentAPI().findEnvironmentsByBundleId(bundleId).size());
         assertEquals("No second expire bundle may be created", 2, countBundlesNamed(bundleName));
+    }
+
+    /**
+     * Given: New bundles, each with one asset
+     * When: two Publish &amp; Expire pushes of the same bundle arrive at the same time
+     * Then: one push succeeds and the other gets 409, so the environment is attached once and only
+     *       one expire bundle is created. Several bundles are pushed to make the race likely.
+     */
+    @Test
+    public void test_pushBundle_concurrentPushes_onlyOneSucceeds() throws Exception {
+        final Environment env = createEnvironmentWithPermission("push-race-env");
+        final FilterDescriptor filter = createFilter("push-race-filter");
+        final var contentType = new ContentTypeDataGen().nextPersisted();
+        final ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            for (int i = 0; i < 5; i++) {
+                final String bundleId = createBundleForPush("push-race-bundle-" + i);
+                final String bundleName = APILocator.getBundleAPI().getBundleById(bundleId).getName();
+                PublisherAPI.getInstance().saveBundleAssets(
+                        List.of(new ContentletDataGen(contentType).nextPersisted().getIdentifier()),
+                        bundleId, adminUser);
+                final PushBundleForm form = new PushBundleForm(
+                        "publishexpire",
+                        formatISO8601(Instant.now().plusSeconds(3600)),
+                        formatISO8601(Instant.now().plusSeconds(7200)),
+                        List.of(env.getId()),
+                        filter.getKey());
+
+                final CyclicBarrier start = new CyclicBarrier(2);
+                final Callable<String> push = () -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    try {
+                        publishingResource.pushBundle(mockAuthenticatedRequest(), response, bundleId, form);
+                        return "pushed";
+                    } catch (final ConflictException e) {
+                        return "conflict";
+                    } finally {
+                        DbConnectionFactory.closeSilently();
+                    }
+                };
+                final List<Future<String>> outcomes = executor.invokeAll(List.of(push, push));
+                final List<String> results = new ArrayList<>();
+                for (final Future<String> outcome : outcomes) {
+                    results.add(outcome.get(60, TimeUnit.SECONDS));
+                }
+                trackBundlesNamed(bundleName);
+
+                results.sort(String::compareTo);
+                assertEquals("Exactly one push of bundle " + i + " should succeed",
+                        List.of("conflict", "pushed"), results);
+                assertEquals("The environment must be attached once to bundle " + i,
+                        1, APILocator.getEnvironmentAPI().findEnvironmentsByBundleId(bundleId).size());
+                assertEquals("Bundle " + i + " should have one expire bundle", 2, countBundlesNamed(bundleName));
+            }
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     /**

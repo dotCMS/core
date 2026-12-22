@@ -42,6 +42,8 @@ import com.dotmarketing.portlets.htmlpageasset.model.HTMLPageAsset;
 import com.dotmarketing.portlets.languagesmanager.model.Language;
 import com.dotmarketing.portlets.templates.model.Template;
 import com.dotmarketing.portlets.structure.model.Relationship;
+import com.dotmarketing.portlets.rules.RuleDataGen;
+import com.dotmarketing.portlets.rules.model.Rule;
 import com.dotmarketing.quartz.QuartzUtils;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
@@ -825,6 +827,56 @@ public class PublisherTest extends IntegrationTestBase {
         } finally {
             APILocator.getBundleAPI().deleteBundleAndDependencies(bundle.getId(), APILocator.systemUser());
             APILocator.getFolderAPI().delete(folder, APILocator.systemUser(), false);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherAPI#addContentsToPublish(List, String, Date, User, DeliveryStrategy, boolean)}
+     * Given Scenario: a limited user adds, in all-or-nothing mode, a folder they may publish and a
+     * rule they may not use, whose lookup fails with a permission error
+     * ExpectedResult: the rule is reported, not skipped, and neither asset is queued
+     */
+    @Test
+    public void addingAllOrNothing_withAnAssetWhoseLookupFails_queuesNone() throws Exception {
+        final User limitedUser = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Folder folder = folderPublishableBy(limitedUser, "allOrNothingLookupFails");
+        final RuleDataGen ruleDataGen = new RuleDataGen();
+        final Rule rule = ruleDataGen.nextPersisted();
+        final Bundle bundle = bundleWithoutEnvironment(limitedUser);
+        try {
+            final Map<String, Object> response = PublisherAPI.getInstance().addContentsToPublish(
+                    List.of(folder.getIdentifier(), rule.getId()), bundle.getId(), farFuture(),
+                    limitedUser, DeliveryStrategy.ALL_ENDPOINTS, true);
+
+            assertEquals(1, response.get("errors"));
+            assertTrue("Nothing of the bundle should be queued, got " + queuedAssets(bundle.getId()),
+                    queuedAssets(bundle.getId()).isEmpty());
+        } finally {
+            ruleDataGen.remove(rule);
+            removeTestData(bundle, limitedUser, folder);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherAPI#addContentsToPublish(List, String, Date, User, DeliveryStrategy, boolean)}
+     * Given Scenario: a limited user adds, in all-or-nothing mode, a folder they may publish and an
+     * id that matches no asset
+     * ExpectedResult: the missing id is skipped without an error, and the folder is queued
+     */
+    @Test
+    public void addingAllOrNothing_asLimitedUser_withAnAssetThatNoLongerExists_queuesTheRest() throws Exception {
+        final User limitedUser = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Folder folder = folderPublishableBy(limitedUser, "allOrNothingMissingLimited");
+        final Bundle bundle = bundleWithoutEnvironment(limitedUser);
+        try {
+            final Map<String, Object> response = PublisherAPI.getInstance().addContentsToPublish(
+                    List.of(folder.getIdentifier(), UUIDGenerator.generateUuid()), bundle.getId(),
+                    farFuture(), limitedUser, DeliveryStrategy.ALL_ENDPOINTS, true);
+
+            assertEquals(0, response.get("errors"));
+            assertEquals(List.of(folder.getIdentifier()), queuedAssets(bundle.getId()));
+        } finally {
+            removeTestData(bundle, limitedUser, folder);
         }
     }
 

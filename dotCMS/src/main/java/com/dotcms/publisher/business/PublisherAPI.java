@@ -145,7 +145,8 @@ public abstract class PublisherAPI {
 	 * {@code allOrNothing}, every asset is checked first and none is added when the user may not
 	 * add any one of them; this is what re-sending an existing bundle needs, so that it is never
 	 * sent in part. An identifier that no longer matches any asset, because it was deleted after
-	 * it was added to the bundle, is skipped and not reported as an error.
+	 * it was added to the bundle, is skipped and not reported as an error; one whose lookup fails,
+	 * for instance because the user may not use it, is still reported.
 	 *
 	 * @param identifiers      the pusheable assets to include in the bundle
 	 * @param bundleId         the ID of the bundle
@@ -164,7 +165,8 @@ public abstract class PublisherAPI {
 	 * {@code allOrNothing}, every asset is checked first and none is added when the user may not
 	 * add any one of them; this is what re-sending an existing bundle needs, so that it is never
 	 * sent in part. An identifier that no longer matches any asset, because it was deleted after
-	 * it was added to the bundle, is skipped and not reported as an error.
+	 * it was added to the bundle, is skipped and not reported as an error; one whose lookup fails,
+	 * for instance because the user may not use it, is still reported.
 	 *
 	 * @param identifiers      the pusheable assets to include in the bundle
 	 * @param bundleId         the ID of the bundle

@@ -206,7 +206,8 @@ public class PublisherAPIImpl extends PublisherAPI{
 	 * {@link #addAssetsToQueue(List, String, Date, User, long, DeliveryStrategy)}. Every identifier
 	 * is resolved and checked before any is added. With {@code allOrNothing}, none is added when
 	 * any one of them is reported as an error, so an existing bundle is never re-sent in part, and
-	 * an identifier that no longer matches any asset is skipped instead of being reported.
+	 * an identifier that no longer matches any asset is skipped instead of being reported. One
+	 * whose lookup fails, for instance because the user may not use it, is still reported.
 	 *
 	 * @param identifiers      identifiers to add to the Push Publish Queue
 	 * @param bundleId         the id of the bundle the assets will be part of
@@ -249,6 +250,9 @@ public class PublisherAPIImpl extends PublisherAPI{
                       PermissionAPI strPerAPI = APILocator.getPermissionAPI();
 
                       String type = "";
+                      // set when an asset lookup throws, e.g. the user may not use a rule, so the
+                      // id is reported instead of being taken for a missing asset
+                      boolean lookupFailed = false;
 
                       //First verify what kind of element we want to publish in order to avoid unnecessary calls
                       if ( identifier.contains( "user_" ) ) {//Trying to publish a user
@@ -324,6 +328,7 @@ public class PublisherAPIImpl extends PublisherAPI{
 									  type = PusheableAsset.EXPERIMENT.getType();
 								  }
                               } catch ( Exception ex ) {
+                                  lookupFailed = true;
                                   Logger.debug(this, () -> "Id " + identifier + " did not match the inode lookups: " + ex.getMessage());
                               }
                               if ( !UtilMethods.isSet( type ) ) {
@@ -340,11 +345,12 @@ public class PublisherAPIImpl extends PublisherAPI{
                       }
 
                       if ( !UtilMethods.isSet( type ) ) {
-                          // No asset of any pusheable type has this id. A retry (all-or-nothing)
-                          // skips it, since the asset was deleted after it was added to the bundle
-                          // and must not block the rest; otherwise it is reported. Neither queues
-                          // a row with an empty type
-                          if ( allOrNothing ) {
+                          // No asset of any pusheable type has this id. In all-or-nothing mode
+                          // (retry, Publish & Expire) an id that every lookup found missing is
+                          // skipped, since the asset was deleted after it was added to the bundle
+                          // and must not block the rest. An id whose lookup failed, and any id in
+                          // the other mode, is reported. Neither queues a row with an empty type
+                          if ( allOrNothing && !lookupFailed ) {
                               Logger.debug( this, () -> "Skipping " + identifier + " in bundle " + bundleId
                                       + ": it no longer matches any asset" );
                           } else {
