@@ -22,7 +22,7 @@
     "skipLibCheck": true,
     "allowJs": true,
     "resolveJsonModule": true,
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "isolatedModules": true,
     "noEmit": true
   },
