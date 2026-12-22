@@ -409,23 +409,11 @@ public class PortletAPIImplTest {
     /**
      * Method to test: {@link PortletAPI#hasUserAdminRights(User)}
      * Given Scenario: a back-end user whose only portlet is {@code users}.
-     * ExpectedResult: true. This is the baseline for the {@code users-legacy} case below.
+     * ExpectedResult: true.
      */
     @Test
     public void test_hasUserAdminRights_usersPortletHolder_true() throws DotDataException {
         assertTrue(portletApi.hasUserAdminRights(backendUserWithOnly(PortletID.USERS.toString())));
-    }
-
-    /**
-     * Method to test: {@link PortletAPI#hasUserAdminRights(User)}
-     * Given Scenario: a back-end user whose only portlet is the old Users screen, kept as
-     * {@code users-legacy} after the Angular portlet took over {@code users}.
-     * ExpectedResult: true, exactly as for a holder of {@code users}, so the screens that ask this
-     * question keep working for a role that kept the old screen.
-     */
-    @Test
-    public void test_hasUserAdminRights_usersLegacyPortletHolder_true() throws DotDataException {
-        assertTrue(portletApi.hasUserAdminRights(backendUserWithOnly(PortletID.USERS_LEGACY.toString())));
     }
 
     /**

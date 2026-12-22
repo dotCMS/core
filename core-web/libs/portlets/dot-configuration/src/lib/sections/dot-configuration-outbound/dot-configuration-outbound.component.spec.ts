@@ -40,6 +40,19 @@ describe('DotConfigurationOutboundComponent', () => {
         spectator.detectChanges();
     });
 
+    it('puts Send Test Email in an input group addon, so PrimeNG squares the corners it shares with the email field', () => {
+        const button = spectator.query(byTestId('configuration-send-test-mail-btn'));
+
+        expect(button?.parentElement?.tagName).toBe('P-INPUTGROUP-ADDON');
+    });
+
+    it.each(['configuration-portal-url', 'configuration-email'])(
+        'tells screen readers that %s is required, as its label asterisk shows',
+        (testId) => {
+            expect(spectator.query(byTestId(testId))).toHaveAttribute('aria-required', 'true');
+        }
+    );
+
     it('writes the portal URL to the store', () => {
         spectator.typeInElement('demo.dotcms.com', byTestId('configuration-portal-url'));
 
@@ -81,6 +94,16 @@ describe('DotConfigurationOutboundComponent', () => {
         it('does not let the user send a test mail', () => {
             expect(sendButton()).toBeDisabled();
         });
+
+        it('links the message to the field, so a screen reader reads why it is invalid', () => {
+            const error = spectator.query(byTestId('configuration-email-error'));
+
+            expect(error?.id).toBeTruthy();
+            expect(spectator.query(byTestId('configuration-email'))).toHaveAttribute(
+                'aria-describedby',
+                error?.id
+            );
+        });
     });
 
     it('shows the portal URL validation message', () => {
@@ -88,5 +111,27 @@ describe('DotConfigurationOutboundComponent', () => {
         spectator.detectChanges();
 
         expect(spectator.query(byTestId('configuration-portal-url-error'))).toExist();
+    });
+
+    it('links the portal URL message to the field, so a screen reader reads why it is invalid', () => {
+        store.errors.set({ portalURL: 'configuration.validation.required' });
+        spectator.detectChanges();
+
+        const error = spectator.query(byTestId('configuration-portal-url-error'));
+
+        expect(error?.id).toBeTruthy();
+        expect(spectator.query(byTestId('configuration-portal-url'))).toHaveAttribute(
+            'aria-describedby',
+            error?.id
+        );
+    });
+
+    it('describes neither field with an error while both are valid', () => {
+        expect(spectator.query(byTestId('configuration-portal-url'))).not.toHaveAttribute(
+            'aria-describedby'
+        );
+        expect(spectator.query(byTestId('configuration-email'))).not.toHaveAttribute(
+            'aria-describedby'
+        );
     });
 });

@@ -115,7 +115,7 @@ public class PublishingEndpointAjaxAction extends AjaxAction {
 
         	if(existingServer!=null) {
 
-        		Logger.info(getClass(), "Can't save EndPoint. An Endpoint with the given name already exists. ");
+        		Logger.debug(getClass(), "Can't save EndPoint. An Endpoint with the given name already exists. ");
         		User user = getUser();
     			response.getWriter().println("FAILURE: " + LanguageUtil.get(user, "publisher_Endpoint_name_exists"));
     			return;
@@ -177,7 +177,7 @@ public class PublishingEndpointAjaxAction extends AjaxAction {
 
         	if(existingServer!=null && !id.equals(existingServer.getId())) {
 
-        		Logger.info(getClass(), "Can't save EndPoint. An Endpoint with the given name already exists. ");
+        		Logger.debug(getClass(), "Can't save EndPoint. An Endpoint with the given name already exists. ");
         		User user = getUser();
     			response.getWriter().println("FAILURE: " + LanguageUtil.get(user, "publisher_Endpoint_name_exists"));
     			return;

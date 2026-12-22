@@ -106,7 +106,7 @@ public class SendFormEmailActionlet extends WorkFlowActionlet {
     final String condition = velocity.eval(params.get(CONDITION).getValue());
     
     if (UtilMethods.isSet(condition) && condition.indexOf("false") > -1) {
-      Logger.info(this.getClass(), processor.getAction().getName() + " email condition contains false, skipping email send");
+      Logger.debug(this.getClass(), () -> processor.getAction().getName() + " email condition contains false, skipping email send");
       return;
     }
     

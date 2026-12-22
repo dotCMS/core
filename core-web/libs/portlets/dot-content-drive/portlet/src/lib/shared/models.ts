@@ -1,7 +1,12 @@
+import { MenuItem } from 'primeng/api';
+
 import {
+    ComponentStatus,
     DotBatchItemResult,
     DotBulkUploadFailureReason,
+    DotCMSContentType,
     DotCMSContentTypeField,
+    DotCMSWorkflow,
     DotContentDriveActionableFolder,
     DotContentDriveActionableItem,
     DotContentDriveItem,
@@ -35,7 +40,18 @@ export interface BuildTreeFolderNodesParams {
  * portlet keeps its own naming.
  */
 export type DotContentDriveUploadBaseType = DotUploadBaseType;
-export type DotContentDriveUploadSelectorPayload = DotUploadSelectorPayload;
+/**
+ * What the Upload menu or the drop prompt shows. The Upload button's menu (#37896) also offers
+ * Import CSV, and narrows the upload types to what the folder allows; a drop never imports.
+ */
+export type DotContentDriveUploadSelectorPayload = DotUploadSelectorPayload & {
+    /** Opened from the Upload button, so Import CSV is offered too. */
+    fromButton?: boolean;
+    /** Whether the user may upload into the folder at all; `false` hides the upload types. */
+    showUploadTypes?: boolean;
+    /** The upload types to offer when the folder pins one; all when unset. */
+    allowedBaseTypes?: DotUploadBaseType[];
+};
 export type DotContentDriveUploadSelection = DotUploadSelection;
 
 /**
@@ -270,7 +286,8 @@ export interface DotContentDriveRun extends DotContentDriveActionExecution {
 export const OUTCOME_KIND = {
     UPLOAD: 'upload',
     FOLDER_DELETE: 'folderDelete',
-    FOLDER_DUPLICATE: 'folderDuplicate'
+    FOLDER_DUPLICATE: 'folderDuplicate',
+    IMPORT: 'import'
 } as const;
 
 export type DotContentDriveOutcomeKind = (typeof OUTCOME_KIND)[keyof typeof OUTCOME_KIND];
@@ -384,6 +401,23 @@ export interface DotContentDriveActionExecutionResult {
      * they are in the middle of.
      */
     backgrounded?: boolean;
+    /**
+     * Items a CSV import created (#37896).
+     *
+     * An import reports created and updated separately, because "12 imported" hides whether the
+     * author just added content or overwrote what was there. `successCount` stays their sum, so
+     * the code that only asks "did anything work" needs no special case.
+     */
+    createdCount?: number;
+    /** Items a CSV import updated (#37896). See {@link createdCount}. */
+    updatedCount?: number;
+    /**
+     * The server's own message for a run that failed outright (#37896).
+     *
+     * An import that never got to its rows has no per-item results to describe; its single error
+     * is the only thing that tells the author what to fix in the file or the form.
+     */
+    message?: string;
 }
 
 /**
@@ -450,6 +484,42 @@ export interface DotContentDriveState extends DotContentDriveInit {
      */
     isTreeForceCollapsed: boolean;
     /**
+     * How many times the user has switched site while Content Drive was open. The shell watches it
+     * to close what is open and to write the new address without a history entry (#38089, FR-007,
+     * FR-008a). A counter rather than a flag, so every switch is a change, even two in a row.
+     */
+    siteSwitchCount: number;
+    /**
+     * The folder the server last said does not exist on the site, so Content Drive showed all of the
+     * site's content instead (#38089, FR-008b). The shell watches it to tell the user and to write
+     * the address without a history entry. The count makes every such answer a change, even for
+     * the same folder twice. `null` until it first happens.
+     */
+    missingFolder: { path: string; count: number } | null;
+    /**
+     * What the server answered for each content type Content Drive asked about, by variable
+     * (#38089, FR-008c). Asked once per type: the toolbar's New button, the Export button and the
+     * field filters all read this answer rather than asking again. A type not in here has not
+     * answered yet.
+     */
+    contentTypeChecks: Record<string, DotContentTypeCheck>;
+    /**
+     * Whether every content type in the address just applied has been checked. The first search
+     * waits for it, so it never runs with a type that does not exist (FR-008c).
+     */
+    contentTypesChecked: boolean;
+    /** The workflow schemes of the selected content types, or of every type when none is selected. */
+    workflowSchemes: DotCMSWorkflow[];
+    /** Where loading {@link workflowSchemes} stands. */
+    workflowSchemesStatus: ComponentStatus;
+    /** The content types {@link workflowSchemes} were last asked for, joined with commas. */
+    workflowSchemesKey: string | null;
+    /**
+     * Whether the workflow filter in the address just applied has been checked against the schemes.
+     * The first search waits for it (FR-008c).
+     */
+    workflowChecked: boolean;
+    /**
      * Every language configured in the environment, from `DotLanguagesService.get()`.
      *
      * Held here rather than fetched per consumer so the Locale filter and the default-language seed
@@ -468,7 +538,7 @@ export interface DotContentDriveState extends DotContentDriveInit {
      * `undefined` while the request is in flight, and if it fails or the environment declares no
      * default — see {@link defaultLanguageLoaded}.
      */
-    defaultLanguageId?: number;
+    defaultLanguageId: number | undefined;
     /**
      * Whether the languages request has settled — to a default id, to no default, or to a failure.
      * Distinguishes "not fetched yet" from "fetched, nothing to seed", which lets the first search
@@ -499,11 +569,11 @@ export interface DotContentDriveState extends DotContentDriveInit {
      */
     viewType: DotContentDriveViewType;
     /**
-     * Where the view picked with the switcher is remembered, keyed by the screen the Drive opened
+     * The screen the view picked with the switcher is remembered for: the portlet the Drive opened
      * on. Worked out once when the Drive opens, so the view it opened with and the switches saved
-     * later always use the same key, even once one Drive serves several tools (#37931).
+     * later always use the same screen, even once one Drive serves several tools (#37931).
      */
-    viewTypeStorageKey: string;
+    viewTypeScreen: string;
 }
 
 /**
@@ -650,3 +720,75 @@ export const DOT_CONTENT_DRIVE_VIEW_TYPE = {
 
 export type DotContentDriveViewType =
     (typeof DOT_CONTENT_DRIVE_VIEW_TYPE)[keyof typeof DOT_CONTENT_DRIVE_VIEW_TYPE];
+
+/**
+ * The server's answer about one content type (#38089, FR-008c): it exists, with the user's
+ * permissions on it; it does not exist; or the server could not say.
+ */
+export const DOT_CONTENT_TYPE_CHECK_STATUS = {
+    FOUND: 'found',
+    MISSING: 'missing',
+    FAILED: 'failed'
+} as const;
+
+export type DotContentTypeCheck =
+    | {
+          status: typeof DOT_CONTENT_TYPE_CHECK_STATUS.FOUND;
+          contentType: DotCMSContentType;
+          permissions: string[];
+      }
+    | { status: typeof DOT_CONTENT_TYPE_CHECK_STATUS.MISSING }
+    | { status: typeof DOT_CONTENT_TYPE_CHECK_STATUS.FAILED };
+
+/**
+ * What the Export button exports (#38089): the results of the filters, or the selected items.
+ */
+export const DOT_CONTENT_DRIVE_EXPORT_MODE = {
+    FILTER: 'filter',
+    SELECTION: 'selection'
+} as const;
+
+export type DotContentDriveExportMode =
+    (typeof DOT_CONTENT_DRIVE_EXPORT_MODE)[keyof typeof DOT_CONTENT_DRIVE_EXPORT_MODE];
+
+/** A base type option of the New menu, with the palette list it opens (#38089). */
+export interface DotContentDriveBaseTypeMenuOption {
+    labelKey: string;
+    /** Material Symbols icon, rendered by the menu's item template. */
+    icon: string;
+    listType: DotUVEPaletteListTypes;
+}
+
+/**
+ * What the New menu knows about the base types the user has content types of (#38089, FR-012):
+ * not asked yet (every base type, as before), asking, or the answer.
+ */
+export type DotContentDriveAvailableBaseTypes =
+    | { status: typeof ComponentStatus.INIT }
+    | { status: typeof ComponentStatus.LOADING }
+    | { status: typeof ComponentStatus.LOADED; baseTypes: string[] };
+
+/**
+ * A New menu entry the button can run on its own (#38089, FR-013a): every entry the menu builds
+ * has a label, and a usable one has a command.
+ */
+export type DotContentDriveSingleMenuEntry = MenuItem & {
+    label: string;
+    command: NonNullable<MenuItem['command']>;
+};
+
+/**
+ * What the toolbar knows about the one content type the filter names (#38089, FR-009): still
+ * asking, or the type's name and whether the user may create content of it. `null` when the
+ * filter names none or several types, or when the question failed: the button is then the New
+ * button (FR-010).
+ */
+export type DotContentDriveCreateTypeState =
+    | { status: typeof ComponentStatus.LOADING }
+    | {
+          status: typeof ComponentStatus.LOADED;
+          variable: string;
+          name: string;
+          canCreate: boolean;
+      }
+    | null;

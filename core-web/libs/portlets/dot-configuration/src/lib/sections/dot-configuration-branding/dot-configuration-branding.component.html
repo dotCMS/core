@@ -55,7 +55,7 @@
                         [outlined]="true"
                         severity="secondary"
                         size="small"
-                        [label]="'configuration.branding.change' | dm"
+                        [label]="'configuration.branding.change-background' | dm"
                         [disabled]="store.saving()"
                         (onClick)="changeBackground.emit()"
                         data-testid="configuration-background-change-btn" />
@@ -95,7 +95,8 @@
                         [outlined]="true"
                         severity="secondary"
                         size="small"
-                        [label]="'configuration.branding.change' | dm"
+                        [label]="'configuration.branding.change-logo' | dm"
+                        [ariaLabel]="'configuration.branding.change-login-logo.aria' | dm"
                         [disabled]="store.saving()"
                         (onClick)="changeLoginLogo.emit()"
                         data-testid="configuration-login-logo-change-btn" />
@@ -153,7 +154,8 @@
                         [outlined]="true"
                         severity="secondary"
                         size="small"
-                        [label]="'configuration.branding.change' | dm"
+                        [label]="'configuration.branding.change-logo' | dm"
+                        [ariaLabel]="'configuration.branding.change-navbar-logo.aria' | dm"
                         [disabled]="store.saving()"
                         (onClick)="changeNavBarLogo.emit()"
                         data-testid="configuration-navbar-logo-change-btn" />

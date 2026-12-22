@@ -16,6 +16,7 @@ import {
 import { map, switchMap, takeUntil, tap } from 'rxjs/operators';
 
 import {
+    DOT_CONTENT_EDITOR,
     DotActionUrlService,
     DotContentChangeKind,
     DotContentChangeService,
@@ -33,10 +34,15 @@ import { DOT_PANEL_URL_PARAM, isDotIdentifier } from '@dotcms/utils';
 import { DotPanelUrlStateService } from './url/dot-panel-url-state.service';
 
 import { loadDotEditContentSidePanel } from '../components/dot-edit-content-side-panel/load-dot-edit-content-side-panel';
+import { DotEditContentSkeletonComponent } from '../components/dot-edit-content-skeleton/dot-edit-content-skeleton.component';
 import { loadDotLegacyEditorSidePanel } from '../components/dot-legacy-editor-side-panel/load-dot-legacy-editor-side-panel';
 import { DotEditContentPanelHandlers } from '../models/dot-edit-content-panel-events.model';
-import { DotEditContentRequest } from '../models/dot-edit-content-request.model';
+import {
+    DOT_EDIT_CONTENT_MODE,
+    DotEditContentRequest
+} from '../models/dot-edit-content-request.model';
 import { DotOpenContentEvent } from '../models/dot-open-content-event.model';
+import { contentHeading } from '../utils/content-heading.util';
 
 /** How to open a panel: the opener's injector, and handlers for any of the panel events. */
 export interface DotEditContentOpenOptions extends DotEditContentPanelHandlers {
@@ -139,7 +145,7 @@ export class DotEditContentOpenerService {
     /**
      * Opens the side panel for a request. Everything server-side is resolved first (the content type
      * of an edit that named none, the editor, the create screen of a legacy create), while the
-     * panel's spinner shows; a refused request shows the standard error and no editor. An invalid
+     * panel's skeleton shows; a refused request shows the standard error and no editor. An invalid
      * request opens nothing.
      *
      * Pass a signal to keep the heading and the panel's request following it while the panel stays
@@ -211,11 +217,14 @@ export class DotEditContentOpenerService {
             : null;
 
         const ref = this.#sidePanels.open(component, {
-            heading: computed(
-                () => $request().title || $typeName() || $request().contentType || ''
+            heading: computed(() =>
+                contentHeading($request(), $typeName() || $request().contentType || '')
             ),
+            // While the editor is resolved and its chunk loads: the skeleton the new editor keeps
+            // showing until its content loads, so opening the panel reads as one loading (#38965).
+            placeholder: DotEditContentSkeletonComponent,
             inputs,
-            outputs: this.#outputs(options, url, depth, () =>
+            outputs: this.#outputs(options, url, depth, initial.mode, () =>
                 untracked(() => $contentlet() ?? asContentlet($request()))
             ),
             injector: options.injector
@@ -228,7 +237,7 @@ export class DotEditContentOpenerService {
         // URL needs the identifier of an edit, so with the option a request that lacks it is fetched
         // even when it names its content type.
         const fetch =
-            initial.mode === 'edit' &&
+            initial.mode === DOT_EDIT_CONTENT_MODE.EDIT &&
             (!initial.inode ||
                 !initial.contentType ||
                 !initial.title ||
@@ -237,7 +246,7 @@ export class DotEditContentOpenerService {
         // An edit that names its identifier is in the URL before any lookup, in the language it asked
         // for: a link to content that cannot be opened then closes a panel the URL names, and that
         // close takes the params out of the URL.
-        if (initial.mode === 'edit' && initial.identifier) {
+        if (initial.mode === DOT_EDIT_CONTENT_MODE.EDIT && initial.identifier) {
             url?.register(ref, initial);
         }
 
@@ -253,12 +262,12 @@ export class DotEditContentOpenerService {
                     $typeName.set(contentType?.name ?? null);
                     options.editorResolved?.(editor);
 
-                    if (editor === 'legacy') {
+                    if (editor === DOT_CONTENT_EDITOR.LEGACY) {
                         $keepAskedLanguage.set(false);
                         url?.found(ref, withContentlet(initial, contentlet, false));
                     }
 
-                    if (editor === 'new') {
+                    if (editor === DOT_CONTENT_EDITOR.NEW) {
                         showEditor(loadDotEditContentSidePanel());
 
                         return;
@@ -377,13 +386,17 @@ export class DotEditContentOpenerService {
             resolved ? of(resolved) : this.#editUrl.resolveEditor(variable)
         ).pipe(
             map((choice) =>
-                forced === 'legacy' ? { ...choice, editor: 'legacy' as const } : choice
+                forced === DOT_CONTENT_EDITOR.LEGACY
+                    ? { ...choice, editor: DOT_CONTENT_EDITOR.LEGACY }
+                    : choice
             )
         );
 
         return choice$.pipe(
             switchMap(({ editor, contentType }) => {
-                const legacyCreate = editor === 'legacy' && request.mode === 'new';
+                const legacyCreate =
+                    editor === DOT_CONTENT_EDITOR.LEGACY &&
+                    request.mode === DOT_EDIT_CONTENT_MODE.NEW;
                 const createUrl$: Observable<string | null> = !legacyCreate
                     ? of(null)
                     : givenCreateUrl
@@ -410,12 +423,15 @@ export class DotEditContentOpenerService {
      *
      * Every save and delete is then announced on {@link DotContentChangeService}, after the caller's
      * handler, with the panel's depth: that is how a listing learns its content changed, whichever
-     * panel changed it (#38303, T174). A delete carries the content as it was last saved, or as the
+     * panel changed it (#38303, T174). The first save of a create is marked as the one that
+     * created the content (#38089). A delete carries the content as it was last saved, or as the
      * panel opened it.
      *
      * @param options The caller's injector and handlers.
      * @param url The panel's name in the URL, when it is written there.
      * @param depth How many panels this one is stacked over.
+     * @param mode Whether the panel creates content or edits it: the first save of a create is
+     * announced as the one that created it.
      * @param opened The content the panel opened, as far as it is known.
      * @returns The handlers, by output name.
      */
@@ -423,9 +439,12 @@ export class DotEditContentOpenerService {
         options: DotEditContentOpenOptions,
         url: DotPanelUrlTracker | null,
         depth: number,
+        mode: DotEditContentRequest['mode'],
         opened: () => DotCMSContentlet
     ): Record<string, (value: never) => void> {
         let lastSaved: DotCMSContentlet | null = null;
+        // Until the first save of a create, which is the save that made the content (#38089).
+        let creating = mode === DOT_EDIT_CONTENT_MODE.NEW;
 
         const outputs: Record<string, (value: never) => void> = {
             openContent: (event: DotOpenContentEvent) =>
@@ -434,6 +453,7 @@ export class DotEditContentOpenerService {
                     {
                         injector: event.injector ?? options.injector,
                         saved: event.onSaved,
+                        resolved: event.resolved,
                         url: options.url && {}
                     },
                     depth + 1
@@ -453,13 +473,21 @@ export class DotEditContentOpenerService {
                 url.languageChanged(languageId);
                 options.languageChanged?.(languageId);
             };
+            // URL only: the editor shows no version in this language yet, so the surface is not
+            // told (UVE would reload its page in a language the content lacks) (#38655).
+            outputs['urlLanguageChanged'] = (languageId: number) => url.languageChanged(languageId);
         }
 
         outputs['saved'] = (contentlet: DotCMSContentlet) => {
             lastSaved = contentlet;
             url?.saved(contentlet);
             options.saved?.(contentlet);
-            this.#changes.notify({ kind: DotContentChangeKind.SAVED, contentlet, depth });
+            this.#changes.notify({
+                kind: creating ? DotContentChangeKind.CREATED : DotContentChangeKind.SAVED,
+                contentlet,
+                depth
+            });
+            creating = false;
         };
         outputs['deleted'] = () => {
             options.deleted?.();
@@ -521,7 +549,7 @@ class DotPanelUrlTracker {
         }
 
         if (
-            request.mode === 'edit' &&
+            request.mode === DOT_EDIT_CONTENT_MODE.EDIT &&
             request.identifier &&
             (request.identifier !== this.#identifier || request.languageId !== this.#languageId)
         ) {
@@ -536,7 +564,7 @@ class DotPanelUrlTracker {
      * @param request The request, as far as it is known.
      */
     register(ref: DotSidePanelRef, request: DotEditContentRequest): void {
-        if (request.mode === 'new') {
+        if (request.mode === DOT_EDIT_CONTENT_MODE.NEW) {
             this.#ref = ref;
             this.#registerWith(ref, {
                 [DOT_PANEL_URL_PARAM.CREATE_CONTENT]: request.contentType as string,
@@ -556,7 +584,12 @@ class DotPanelUrlTracker {
         this.#registerWith(ref, this.#editParams(request.identifier, request.languageId));
     }
 
-    /** The author switched language: the URL names that version, in place. */
+    /**
+     * The author switched language, to a version the content has or to a new translation: the URL
+     * names that language, in place.
+     *
+     * @param languageId The language to name.
+     */
     languageChanged(languageId: number): void {
         if (this.#ref && this.#identifier) {
             this.#rename(this.#identifier, languageId);
@@ -566,9 +599,12 @@ class DotPanelUrlTracker {
     /**
      * A save. A create's first save makes it an edit: the URL names the new content, in place. A
      * save of the content the URL names, in another language, is a new translation's first save:
-     * switching to a language the content lacks reports no language, so this is the first the URL
-     * hears of it. A save of other content, such as related content opened in place, leaves the URL
+     * the new editor already named that language when the author confirmed the translation
+     * (`urlLanguageChanged`, #38655), so this only renames when nothing did, as with the legacy
+     * editor. A save of other content, such as related content opened in place, leaves the URL
      * alone.
+     *
+     * @param contentlet The saved content.
      */
     saved(contentlet: DotCMSContentlet): void {
         if (!this.#ref || !contentlet.identifier) {
@@ -576,7 +612,7 @@ class DotPanelUrlTracker {
         }
 
         if (!this.#identifier) {
-            if (this.#mode === 'new') {
+            if (this.#mode === DOT_EDIT_CONTENT_MODE.NEW) {
                 this.#rename(contentlet.identifier, contentlet.languageId);
             }
 
@@ -630,7 +666,7 @@ class DotPanelUrlTracker {
  * @param request The request.
  */
 function isOpenable(request: DotEditContentRequest): boolean {
-    if (request.mode !== 'edit') {
+    if (request.mode !== DOT_EDIT_CONTENT_MODE.EDIT) {
         return !!request.contentType;
     }
 

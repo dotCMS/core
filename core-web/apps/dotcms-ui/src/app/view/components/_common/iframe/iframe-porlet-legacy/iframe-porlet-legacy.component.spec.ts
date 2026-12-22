@@ -1,6 +1,6 @@
 import { createComponentFactory, mockProvider, Spectator } from '@openng/spectator/vitest';
 import { BehaviorSubject, NEVER, of } from 'rxjs';
-import { Mock, describe, expect, it, vi } from 'vitest';
+import { Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { signal } from '@angular/core';
 import { ActivatedRoute, Navigation, Params, Router } from '@angular/router';
@@ -13,6 +13,7 @@ import {
     DotRouterService
 } from '@dotcms/data-access';
 import { LoggerService } from '@dotcms/dotcms-js';
+import { UI_STORAGE_KEY } from '@dotcms/dotcms-models';
 // The service that owns the panel params; the app also lazy-loads the library's routes (#38303).
 // eslint-disable-next-line @nx/enforce-module-boundaries
 import { DotPanelUrlStateService } from '@dotcms/edit-content';
@@ -288,5 +289,81 @@ describe('IframePortletLegacyComponent — the panel in the URL', () => {
         expect(openContent).not.toHaveBeenCalled();
         expect(refuse).toHaveBeenCalledTimes(1);
         expect(refuse).toHaveBeenCalledWith(['folder']);
+    });
+
+    /**
+     * Loading a legacy portlet resets the Edit Content editor's UI preferences (#31410), but keeps
+     * the tab the last contentlet was shown on, so coming back to it through Content search
+     * reopens it there (#38858, QA-6.1).
+     */
+    describe('the Edit Content UI state in sessionStorage', () => {
+        const lastTab = { identifier: IDENTIFIER, title: 'Tab Four', index: 3 };
+
+        // The app's test setup stubs sessionStorage with no-op mocks; these tests need one that keeps
+        // what is written.
+        const testSetupStorage = window.sessionStorage;
+        let entries: Map<string, string>;
+
+        const stored = () => {
+            const value = sessionStorage.getItem(UI_STORAGE_KEY);
+
+            return value === null ? null : JSON.parse(value);
+        };
+
+        beforeEach(() => {
+            entries = new Map<string, string>();
+            Object.defineProperty(window, 'sessionStorage', {
+                value: {
+                    getItem: (key: string) => entries.get(key) ?? null,
+                    setItem: (key: string, value: string) => entries.set(key, value),
+                    removeItem: (key: string) => entries.delete(key)
+                },
+                writable: true
+            });
+        });
+
+        afterEach(() => {
+            Object.defineProperty(window, 'sessionStorage', {
+                value: testSetupStorage,
+                writable: true
+            });
+        });
+
+        it('keeps the remembered tab and resets the other preferences', () => {
+            sessionStorage.setItem(
+                UI_STORAGE_KEY,
+                JSON.stringify({
+                    view: 'compare',
+                    lastTab,
+                    isSidebarOpen: false,
+                    activeSidebarTab: 2,
+                    isBetaMessageVisible: false,
+                    localeSelectorTab: 'pending'
+                })
+            );
+
+            mount({});
+
+            expect(stored()).toEqual({ lastTab });
+        });
+
+        it('removes the state when no tab is remembered', () => {
+            sessionStorage.setItem(
+                UI_STORAGE_KEY,
+                JSON.stringify({ view: 'compare', lastTab: null, activeSidebarTab: 2 })
+            );
+
+            mount({});
+
+            expect(stored()).toBeNull();
+        });
+
+        it('removes a state that is not valid JSON', () => {
+            sessionStorage.setItem(UI_STORAGE_KEY, '{not json');
+
+            mount({});
+
+            expect(stored()).toBeNull();
+        });
     });
 });

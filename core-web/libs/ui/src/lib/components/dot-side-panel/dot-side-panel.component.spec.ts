@@ -1,6 +1,8 @@
 import { byTestId, createHostFactory, mockProvider, SpectatorHost } from '@openng/spectator/vitest';
+import { firstValueFrom } from 'rxjs';
 import { Mock, vi } from 'vitest';
 
+import { DatePicker } from 'primeng/datepicker';
 import { Drawer } from 'primeng/drawer';
 import { ZIndexUtils } from 'primeng/utils';
 
@@ -100,6 +102,21 @@ describe('DotSidePanelComponent', () => {
 
             expect(closeRequested).toHaveBeenCalledTimes(1);
         });
+
+        /**
+         * A full-width line separates the header (title + expand/close) from the content, in the
+         * colour of a tab list's bottom border, at 80% and at full width (#37958).
+         */
+        it('draws a divider under the header', () => {
+            open();
+
+            const header = spectator.query<HTMLElement>('.p-drawer [data-pc-section="header"]', {
+                root: true
+            });
+
+            expect(header).toHaveClass('border-b');
+            expect(header).toHaveClass('border-surface-200');
+        });
     });
 
     describe('Escape', () => {
@@ -119,6 +136,48 @@ describe('DotSidePanelComponent', () => {
 
             expect(closeRequested).not.toHaveBeenCalled();
             expect(event.defaultPrevented).toBe(true);
+        });
+
+        /**
+         * The Escape bug this guards (#38965): a date picker open in the panel let the key close
+         * the panel too. The stand-in above proves the rule; this proves a real DatePicker popup
+         * is what the rule sees, so a change to how either registers cannot reopen it unnoticed.
+         */
+        describe('with a date picker open in the panel (#38965)', () => {
+            const createHostWithPicker = createHostFactory({
+                component: DotSidePanelComponent,
+                imports: [DatePicker],
+                providers: [mockProvider(DotMessageService, { get: (key: string) => key })],
+                detectChanges: false
+            });
+
+            it('stays open while the picker popup is showing', async () => {
+                spectator = createHostWithPicker(
+                    `<dot-side-panel heading="Event" [front]="true">
+                        <p-datepicker appendTo="body" />
+                    </dot-side-panel>`
+                );
+                closeRequested = vi.fn();
+                spectator.output('closeRequested').subscribe(closeRequested);
+                spectator.detectChanges();
+
+                const picker = spectator.query(DatePicker, { root: true });
+
+                if (!picker) {
+                    throw new Error('The panel rendered no date picker');
+                }
+
+                const shown = firstValueFrom(picker.onShow);
+                picker.showOverlay();
+                spectator.detectChanges();
+                picker.cd.detectChanges();
+                await shown;
+
+                pressEscape();
+
+                expect(closeRequested).not.toHaveBeenCalled();
+                picker.hideOverlay();
+            });
         });
 
         it('leaves the key to an overlay above the panel', () => {

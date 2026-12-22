@@ -183,7 +183,7 @@ public class ConcurrentDependencyProcessor implements DependencyProcessor {
                 throw new ExecutionException(this.errors.get(0));
             }
 
-            Logger.info(ConcurrentDependencyProcessor.class, "DependencyProcessor Finished");
+            Logger.debug(ConcurrentDependencyProcessor.class, "DependencyProcessor Finished");
         } finally {
             submitter.shutdownNow();
         }

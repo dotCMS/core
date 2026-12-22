@@ -6,7 +6,7 @@
 
     @if (filters.$hasNonDefaultFilters()) {
         <p-button
-            [label]="'content-drive.filters.clear-all' | dm"
+            [label]="$clearAllLabel() | dm"
             [text]="true"
             [rounded]="true"
             size="small"

@@ -167,15 +167,21 @@ public abstract class ImageFilter implements ImageFilterIf {
                     .onFailure(e -> Logger.error(ImageFilter.class, e)).getOrNull());
 
 
+    /** Checks whether the result needs work without charging for a cache probe. */
+    final boolean needsOverwrite(final File result, final Map<String, String[]> parameters) {
+        return !result.exists() || result.length() < 50 || parameters.get("overwrite") != null;
+    }
+
+    /** Checks whether to render and records the cost of a cache miss. */
 	protected boolean overwrite(File resultFile, Map<String, String[]> parameters){
-        boolean overwrite = !resultFile.exists() || resultFile.length() < 50 || parameters.get("overwrite") != null;
+        final boolean overwrite = needsOverwrite(resultFile, parameters);
 
         if (overwrite) {
             // Try to increment cost, but don't fail if CDI is not initialized (e.g., in unit tests)
             Try.run(() -> APILocator.getRequestCostAPI().incrementCost(Price.IMAGE_FILTER_TRANSFORM,
                             overwriteMethod.get(), new Object[]{resultFile.toPath()}))
                     .onFailure(e -> Logger.debug(ImageFilter.class,
-                            "Unable to increment request cost (CDI may not be initialized): " + e.getMessage()));
+                            () -> "Unable to increment request cost (CDI may not be initialized): " + e.getMessage()));
         }
 
 		return overwrite;
@@ -323,6 +329,22 @@ public abstract class ImageFilter implements ImageFilterIf {
 				: java.util.Optional.empty();
 	}
 	
+    /**
+     * Resolve the output path and any effective parameters without rendering. Filters that
+     * need dimensions can read them from the local or shared copy of the input, or return
+     * null when that copy is not available yet.
+     */
+    public File prepare(final File file, final File metadataSource,
+            final Map<String, String[]> parameters) {
+        return getResultsFile(file, parameters);
+    }
+
+    /** Predicts the cached output, or returns null if the filter must run to do other work. */
+    public File cachePath(final File file, final File metadataSource,
+            final Map<String, String[]> parameters) {
+        return prepare(file, metadataSource, parameters);
+    }
+
     public String[] getAcceptedParameters() {
         return new String[] {
         };

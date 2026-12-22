@@ -153,6 +153,15 @@ public class RulesAPIProxy extends ParentProxy implements RulesAPI {
 	}
 
 	@Override
+	public boolean doesUserHaveRulePermission(final Rule rule, final int permissionLevel, final User user,
+			final boolean respectFrontendRoles) throws DotDataException {
+		if (!allowExecution()) {
+			throw new InvalidLicenseException("Enterprise License required");
+		}
+		return getRulesAPIInstance().doesUserHaveRulePermission(rule, permissionLevel, user, respectFrontendRoles);
+	}
+
+	@Override
 	public void deleteRulesByParent(Ruleable parent, User user, boolean respectFrontendRoles) throws DotDataException,
 			DotSecurityException {
 		if (!allowExecution()) {

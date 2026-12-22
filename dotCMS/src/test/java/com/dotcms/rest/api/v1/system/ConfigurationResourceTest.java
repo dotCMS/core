@@ -11,10 +11,12 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import com.dotcms.featureflag.FeatureFlagName;
+import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.exception.BadRequestException;
+import com.dotcms.rest.api.v1.drive.export.ContentDriveExportHelper;
 import com.dotmarketing.util.Config;
 
 import org.junit.jupiter.api.AfterEach;
@@ -26,6 +28,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.core.Response;
 import java.util.Map;
+import java.util.Set;
 import java.util.List;
 
 /**
@@ -85,6 +88,7 @@ public class ConfigurationResourceTest {
 
     @AfterEach
     void tearDown() {
+        ObservabilityFeature.setEnabledForTesting(null);
         mockedConfig.close();
     }
 
@@ -329,6 +333,60 @@ public class ConfigurationResourceTest {
 
     /**
      * Method to test: {@link ConfigurationResource#getConfigVariables}
+     * Given scenario: {@code FEATURE_FLAG_OBSERVABILITY_PORTLET} is requested while the node's
+     *   cached answer is on. The key must be on the whitelist.
+     * Expected result: the normalised string {@code "true"}.
+     */
+    @Test
+    void getConfigVariables_observabilityPortletFlagOn_returnsTrueString() {
+        final String flag = FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET;
+        ObservabilityFeature.setEnabledForTesting(true);
+
+        final Map<String, Object> entity = entityMap(
+                resource.getConfigVariables(request, response, flag));
+
+        assertEquals("true", entity.get(flag));
+    }
+
+    /**
+     * Method to test: {@link ConfigurationResource#getConfigVariables}
+     * Given scenario: the node started with the Observability feature off, and the property now
+     *   reads {@code true} (changed without a restart).
+     * Expected result: the endpoint answers {@code "false"}, the cached answer the backend
+     *   endpoints use, not the live property, so the UI and the backend agree.
+     */
+    @Test
+    void getConfigVariables_observabilityPortletCachedOffLiveOn_returnsCachedFalse() {
+        final String flag = FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET;
+        ObservabilityFeature.setEnabledForTesting(false);
+        mockedConfig.when(() -> Config.getStringProperty(flag, null)).thenReturn("true");
+
+        final Map<String, Object> entity = entityMap(
+                resource.getConfigVariables(request, response, flag));
+
+        assertEquals("false", entity.get(flag));
+    }
+
+    /**
+     * Method to test: {@link ConfigurationResource#getConfigVariables}
+     * Given scenario: the cached answer is on and the property now reads {@code false}, asked
+     *   for with the {@code boolean:} prefix.
+     * Expected result: a native JSON boolean {@code true}, the cached answer.
+     */
+    @Test
+    void getConfigVariables_observabilityPortletCachedOnLiveOffBooleanPrefix_returnsCachedTrue() {
+        final String flag = FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET;
+        ObservabilityFeature.setEnabledForTesting(true);
+        mockedConfig.when(() -> Config.getBooleanProperty(flag, false)).thenReturn(false);
+
+        final Map<String, Object> entity = entityMap(
+                resource.getConfigVariables(request, response, "boolean:" + flag));
+
+        assertEquals(true, entity.get(flag));
+    }
+
+    /**
+     * Method to test: {@link ConfigurationResource#getConfigVariables}
      * Given scenario: {@code FEATURE_FLAG_EXPERIMENTS_PORTLET} is requested and IS on the
      *   whitelist, whatever its value.
      * Expected result: The key is PRESENT in the response.
@@ -427,5 +485,39 @@ public class ConfigurationResourceTest {
         ConfigurationResource.rejectProvisioningKeys(List.of(NON_FLAG_KEY, "REMOTE_CALL_TIMEOUT"));
         ConfigurationResource.rejectProvisioningKeys(List.of());
         ConfigurationResource.rejectProvisioningKeys(null);
+    }
+    // ── CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS (#37900) ─────────────────────
+
+    /**
+     * Method to test: {@link ConfigurationResource#whiteList}
+     * Given scenario: An installation sets its own {@code CONFIGURATION_WHITE_LIST}, which replaces
+     *   the defaults and leaves the export's selection limit out.
+     * Expected result: The selection limit is still readable, so the Export button and the server
+     *   never disagree about it (FR-004a); the configured keys are kept.
+     */
+    @Test
+    void whiteList_customList_stillExposesTheExportSelectionLimit() {
+        final Set<String> allowed = ConfigurationResource.whiteList(new String[] {"CHARSET"});
+
+        assertTrue(allowed.contains(ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY));
+        assertTrue(allowed.contains("CHARSET"));
+    }
+
+    /**
+     * Method to test: {@link ConfigurationResource#getConfigVariables}
+     * Given scenario: The Content Drive export's selection limit is configured to 5.
+     * Expected result: The key is whitelisted and returned as set, so the Export button can read the
+     * same limit the server enforces.
+     */
+    @Test
+    void getConfigVariables_contentDriveExportSelectionLimit_isReturned() {
+        final String key = ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY;
+        // Non-flag keys are read with "NOT_FOUND" as the default, as EMAIL_SYSTEM_ADDRESS is
+        mockedConfig.when(() -> Config.getStringProperty(key, "NOT_FOUND")).thenReturn("5");
+
+        final Map<String, Object> entity =
+                entityMap(resource.getConfigVariables(request, response, key));
+
+        assertEquals("5", entity.get(key));
     }
 }

@@ -7,6 +7,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import com.dotcms.config.SystemTableConfigSource;
 import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -18,6 +19,7 @@ import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Ignore;
 import org.junit.Test;
+import org.mockito.Mockito;
 import sun.misc.Unsafe;
 
 public class ConfigTest {
@@ -274,6 +276,28 @@ public class ConfigTest {
         assertTrue(properties.size() >= 2);
         assertTrue(properties.contains("DOT_testSubset_anyKey"));
         assertTrue(properties.contains("testSubset.anyKey"));
+    }
+
+    /**
+     * Given Scenario: the system-table source holds {@code true} for a property that is set nowhere else.
+     * Expected Result: {@link Config#getBooleanProperty(String, boolean)} sees the system-table value, while
+     * {@link Config#getBooleanPropertyIgnoringSystemTable(String, boolean)} ignores it and gives the default.
+     */
+    @Test
+    public void test_getBooleanPropertyIgnoringSystemTable_ignoresSystemTableValue() throws Exception {
+        final String name = "config.test.only.in.system.table";
+        final Field source = Config.class.getDeclaredField("systemTableConfigSource");
+        source.setAccessible(true);
+        final Object original = source.get(null);
+        final SystemTableConfigSource systemTable = Mockito.mock(SystemTableConfigSource.class);
+        Mockito.when(systemTable.getValue(Mockito.anyString())).thenReturn("true");
+        source.set(null, systemTable);
+        try {
+            assertTrue(Config.getBooleanProperty(name, false));
+            assertFalse(Config.getBooleanPropertyIgnoringSystemTable(name, false));
+        } finally {
+            source.set(null, original);
+        }
     }
 
     @AfterClass

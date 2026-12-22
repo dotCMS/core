@@ -58,6 +58,7 @@ import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.contentlet.business.BinaryContentExporter;
 import com.dotmarketing.portlets.contentlet.business.BinaryContentExporterException;
+import com.dotmarketing.portlets.contentlet.business.exporter.ImageGenerationBusyException;
 import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.contentlet.model.ResourceLink;
@@ -362,7 +363,7 @@ public class BinaryExporterServlet extends HttpServlet {
 				try {
 					field = APILocator.getContentTypeFieldAPI().byContentTypeAndVar(type, fieldVarName);
 				} catch (NotFoundInDbException e) {
-					Logger.debug(this,"Field " + fieldVarName + " does not exist within Content Type: " + type.variable());
+					Logger.debug(this,() -> "Field " + fieldVarName + " does not exist within Content Type: " + type.variable());
 					resp.sendError(HttpServletResponse.SC_NOT_FOUND);
 					return;
 				}
@@ -634,7 +635,7 @@ public class BinaryExporterServlet extends HttpServlet {
 					}
 				} catch (Exception e) {
 					Logger.warn(this, e + " Error for = " + req.getRequestURI() + (req.getQueryString() != null?"?"+req.getQueryString():"") );
-					Logger.debug(this, "Error serving asset = " + req.getRequestURI() + (req.getQueryString() != null?"?"+req.getQueryString():""), e);
+					Logger.debug(this, e, () -> "Error serving asset = " + req.getRequestURI() + (req.getQueryString() != null?"?"+req.getQueryString():""));
 
 				}
 			}else{
@@ -688,6 +689,12 @@ public class BinaryExporterServlet extends HttpServlet {
 	            if(!resp.isCommitted()){
 	              resp.sendError(HttpServletResponse.SC_NOT_FOUND);
 	            }
+			}
+		} catch (ImageGenerationBusyException e) {
+			if (!resp.isCommitted()) {
+				resp.setHeader(CACHE_CONTROL, "no-store");
+				// A custom 503 error page may redirect; keep this overload response as-is.
+				resp.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
 			}
 		} catch (BinaryContentExporterException e) {
 			Logger.debug(BinaryExporterServlet.class, e.getMessage(),e);

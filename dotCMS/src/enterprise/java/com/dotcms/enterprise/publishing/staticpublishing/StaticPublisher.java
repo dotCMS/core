@@ -150,7 +150,7 @@ public class StaticPublisher extends Publisher {
     public PublisherConfig process(PublishStatus status) throws DotPublishingException {
         this.checkLicense();
 
-        Logger.info(this, "Starting Static Publish process");
+        Logger.debug(this, "Starting Static Publish process");
 
         PublishAuditHistory currentStatusHistory = null;
         final String configId = config.getId();
@@ -224,7 +224,7 @@ public class StaticPublisher extends Publisher {
             throw new DotPublishingException(e.getMessage(),e);
         }
 
-        Logger.info(this, "End of Static Publish process");
+        Logger.debug(this, "End of Static Publish process");
         return config;
     } //process.
 

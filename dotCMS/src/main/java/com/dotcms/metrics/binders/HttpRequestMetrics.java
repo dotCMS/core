@@ -1,6 +1,7 @@
 package com.dotcms.metrics.binders;
 
 import com.dotcms.metrics.RequestTracker;
+import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.metrics.StatusCodeRange;
 import com.dotmarketing.util.Logger;
 import io.micrometer.core.instrument.Counter;
@@ -112,7 +113,7 @@ public class HttpRequestMetrics implements MeterBinder {
                 // Request rate (requests per second)
                 Gauge.builder(METRIC_PREFIX + ".requests.rate.rps", this,
                     metrics -> getRequestRate(processor))
-                    .description("HTTP requests per second")
+                    .description("Average HTTP requests per second over JVM uptime")
                     .tag("processor", processorName)
                     .register(registry);
             }
@@ -136,6 +137,14 @@ public class HttpRequestMetrics implements MeterBinder {
             .description("Total number of HTTP requests tracked by RequestTracker")
             .register(registry);
         
+        // Total request duration from RequestTracker, so an average over any interval can be computed;
+        // exposed only while the Observability feature is on, so a node without it keeps its series
+        if (ObservabilityFeature.isEnabled()) {
+            Gauge.builder(METRIC_PREFIX + ".requests.duration.total_ms_tracked", requestTracker, RequestTracker::getTotalDuration)
+                .description("Total duration in milliseconds of the HTTP requests tracked by RequestTracker")
+                .register(registry);
+        }
+
         // Average request duration from RequestTracker
         Gauge.builder(METRIC_PREFIX + ".requests.duration.avg_ms_tracked", requestTracker, RequestTracker::getAverageDuration)
             .description("Average HTTP request duration in milliseconds from RequestTracker")
@@ -269,7 +278,7 @@ public class HttpRequestMetrics implements MeterBinder {
         // Throughput (requests per minute)
         Gauge.builder(METRIC_PREFIX + ".performance.throughput_rpm", this,
             metrics -> getThroughputRPM())
-            .description("Request throughput in requests per minute")
+            .description("Average HTTP requests per minute over JVM uptime")
             .register(registry);
     }
     
@@ -277,77 +286,103 @@ public class HttpRequestMetrics implements MeterBinder {
     // HELPER METHODS FOR ACCESSING TOMCAT METRICS
     // ====================================================================
     
-    private double getRequestProcessorAttribute(ObjectName objectName, String attributeName) {
+    /**
+     * Reads a numeric attribute of a Tomcat request processor MBean.
+     *
+     * @param objectName the request processor MBean
+     * @param attributeName the attribute to read
+     * @return the value, or NaN when it cannot be read or is not a number, so a missing value is
+     *         never reported as 0
+     */
+    private double getRequestProcessorAttribute(final ObjectName objectName, final String attributeName) {
         try {
-            Object value = mBeanServer.getAttribute(objectName, attributeName);
-            return value instanceof Number ? ((Number) value).doubleValue() : 0.0;
+            final Object value = mBeanServer.getAttribute(objectName, attributeName);
+            return value instanceof Number ? ((Number) value).doubleValue() : Unreadable.value();
         } catch (Exception e) {
-            Logger.debug(this, "Failed to get request processor attribute " + attributeName + ": " + e.getMessage());
-            return 0.0;
+            Logger.debug(this, () -> "Failed to get request processor attribute " + attributeName + ": " + e.getMessage());
+            return Unreadable.value();
         }
     }
-    
-    private double getAverageProcessingTime(ObjectName processor) {
+
+    /**
+     * Returns the average processing time since start of one request processor.
+     *
+     * @param processor the request processor MBean
+     * @return the average in milliseconds, 0 before the first request, or NaN when the
+     *         processor's counts cannot be read
+     */
+    private double getAverageProcessingTime(final ObjectName processor) {
+        final double totalTime = getRequestProcessorAttribute(processor, "processingTime");
+        final double requestCount = getRequestProcessorAttribute(processor, "requestCount");
+        if (!Double.isFinite(totalTime) || !Double.isFinite(requestCount)) {
+            return Unreadable.value();
+        }
+        return requestCount > 0 ? totalTime / requestCount : 0.0;
+    }
+
+    /**
+     * Returns the request count of one request processor averaged over the JVM uptime in seconds.
+     *
+     * @param processor the request processor MBean
+     * @return the rate, 0 right at start, or NaN when the request count cannot be read
+     */
+    private double getRequestRate(final ObjectName processor) {
+        final double requestCount = getRequestProcessorAttribute(processor, "requestCount");
+        final double seconds = ManagementFactory.getRuntimeMXBean().getUptime() / 1000.0;
+        return seconds > 0 ? requestCount / seconds : 0.0;
+    }
+
+    /**
+     * Sums one attribute over every Tomcat request processor.
+     *
+     * @param attributeName the attribute to sum
+     * @return the sum, or NaN when there is no request processor or one cannot be read
+     */
+    private double sumOverProcessors(final String attributeName) {
         try {
-            double totalTime = getRequestProcessorAttribute(processor, "processingTime");
-            double requestCount = getRequestProcessorAttribute(processor, "requestCount");
-            return requestCount > 0 ? totalTime / requestCount : 0.0;
+            final Set<ObjectName> processors = mBeanServer.queryNames(
+                new ObjectName("Catalina:type=GlobalRequestProcessor,name=*"), null);
+            if (processors.isEmpty()) {
+                return Unreadable.value();
+            }
+            double total = 0;
+            for (final ObjectName processor : processors) {
+                total += getRequestProcessorAttribute(processor, attributeName);
+            }
+            return total;
         } catch (Exception e) {
-            Logger.debug(this, "Failed to calculate average processing time: " + e.getMessage());
-            return 0.0;
+            Logger.debug(this, () -> "Failed to sum request processor attribute " + attributeName + ": " + e.getMessage());
+            return Unreadable.value();
         }
     }
-    
-    private double getRequestRate(ObjectName processor) {
-        try {
-            // Simple approximation - would need time tracking for accurate rate
-            double requestCount = getRequestProcessorAttribute(processor, "requestCount");
-            // Assuming server uptime, this is very rough - ideally track over time windows
-            return requestCount > 0 ? requestCount / 3600 : 0.0; // Very rough RPS estimate
-        } catch (Exception e) {
-            Logger.debug(this, "Failed to calculate request rate: " + e.getMessage());
-            return 0.0;
-        }
-    }
-    
+
+    /**
+     * Returns the error rate since start across all request processors, as a percentage.
+     *
+     * @return the rate, 0 before the first request, or NaN when there is no request processor or
+     *         it cannot be read
+     */
     private double getTomcatErrorRate() {
-        try {
-            Set<ObjectName> processors = mBeanServer.queryNames(
-                new ObjectName("Catalina:type=GlobalRequestProcessor,name=*"), null);
-            
-            double totalRequests = 0;
-            double totalErrors = 0;
-            
-            for (ObjectName processor : processors) {
-                totalRequests += getRequestProcessorAttribute(processor, "requestCount");
-                totalErrors += getRequestProcessorAttribute(processor, "errorCount");
-            }
-            
-            return totalRequests > 0 ? (totalErrors / totalRequests) * 100 : 0.0;
-        } catch (Exception e) {
-            Logger.debug(this, "Failed to calculate Tomcat error rate: " + e.getMessage());
-            return 0.0;
+        final double totalRequests = sumOverProcessors("requestCount");
+        final double totalErrors = sumOverProcessors("errorCount");
+        if (!Double.isFinite(totalRequests) || !Double.isFinite(totalErrors)) {
+            return Unreadable.value();
         }
+        return totalRequests > 0 ? (totalErrors / totalRequests) * 100 : 0.0;
     }
-    
+
+    /**
+     * Returns all processor request counts averaged over the JVM uptime in minutes.
+     *
+     * @return the rate, 0 right at start, or NaN when there is no request processor or it cannot
+     *         be read
+     */
     private double getThroughputRPM() {
-        try {
-            Set<ObjectName> processors = mBeanServer.queryNames(
-                new ObjectName("Catalina:type=GlobalRequestProcessor,name=*"), null);
-            
-            double totalRequests = 0;
-            for (ObjectName processor : processors) {
-                totalRequests += getRequestProcessorAttribute(processor, "requestCount");
-            }
-            
-            // Very rough estimate - would need proper time tracking
-            return totalRequests / 60; // Rough RPM estimate
-        } catch (Exception e) {
-            Logger.debug(this, "Failed to calculate throughput: " + e.getMessage());
-            return 0.0;
-        }
+        final double totalRequests = sumOverProcessors("requestCount");
+        final double minutes = ManagementFactory.getRuntimeMXBean().getUptime() / 60000.0;
+        return minutes > 0 ? totalRequests / minutes : 0.0;
     }
-    
+
     // ====================================================================
     // LEGACY METHODS (now handled by RequestTracker)
     // ====================================================================

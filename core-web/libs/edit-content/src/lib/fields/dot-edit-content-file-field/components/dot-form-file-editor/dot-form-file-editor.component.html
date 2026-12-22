@@ -52,6 +52,7 @@
                     autocomplete="off"
                     formControlName="name"
                     pInputText
+                    [invalid]="!!store.error()"
                     placeholder="Ex. template.html"
                     type="text"
                     data-testid="editor-file-name" />
@@ -107,6 +108,7 @@
 
         <p-button
             [label]="'dot.common.save' | dm"
+            [disabled]="!$canSave()"
             aria-label="Import button"
             data-testid="import-button"
             type="submit" />

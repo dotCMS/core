@@ -1,0 +1,8 @@
+@if ($visible()) {
+    <p-button
+        [label]="$label()"
+        [text]="true"
+        [disabled]="$disabled()"
+        data-testid="content-drive-export-button"
+        (click)="onExport()" />
+}

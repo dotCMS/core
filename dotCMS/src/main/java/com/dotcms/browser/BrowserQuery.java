@@ -496,12 +496,17 @@ public class BrowserQuery {
         }
 
         /**
-         * When enabled, folder selection ignores site filtering for backward compatibility.
-         * This flag allows maintaining compatibility while enabling new folder selection behavior
-         * where site filtering is not applied when a folder is selected.
-         * @param ignoreSiteForFolders flag
-         * @return this
+         * When enabled, a folder listing drops the site clause and matches the folder by its path
+         * alone. Every site with a folder at the same path then contributes its content to the
+         * listing, which is rarely what a caller wants.
+         *
+         * @param ignoreSiteForFolders {@code true} to drop the site clause inside a folder
+         * @return this builder
+         * @deprecated Content Drive, the only production caller, stopped using it because it mixed
+         *             sites inside a folder (issue #38280). Leave it unset: the site is already
+         *             taken from the folder, so the default listing is the folder's own content.
          */
+        @Deprecated
         public Builder ignoreSiteForFolders(boolean ignoreSiteForFolders) {
             this.ignoreSiteForFolders = ignoreSiteForFolders;
             return this;

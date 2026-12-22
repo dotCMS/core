@@ -3,7 +3,9 @@ package com.dotmarketing.business.cache.provider.caffine;
 
 import com.dotcms.cache.DynamicTTLCache;
 import com.dotcms.enterprise.cache.provider.CacheProviderAPI;
+import com.dotcms.observability.ObservabilityFeature;
 import com.dotmarketing.business.DotStateException;
+import com.dotmarketing.business.cache.provider.CacheLookupTotals;
 import com.dotmarketing.business.cache.provider.CacheProvider;
 import com.dotmarketing.business.cache.provider.CacheProviderStats;
 import com.dotmarketing.business.cache.provider.CacheStats;
@@ -14,9 +16,11 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import java.text.DecimalFormat;
 import java.text.NumberFormat;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.LongAdder;
 
 
 /**
@@ -47,6 +51,13 @@ public class CaffineCache extends CacheProvider {
 
     // we use a cache for groups because concurrentHashMap has a recusion problem in its computeIfAbsent method
     private static final Cache<String, DynamicTTLCache<String, Object>> groups = Caffeine.newBuilder().maximumSize(10000).build();
+
+    /**
+     * Lookups across every region since start, counted as they happen rather than summed from the
+     * regions, so flushing a region never lowers them, not even while a reading is in progress.
+     */
+    private static final LongAdder lookupHits = new LongAdder();
+    private static final LongAdder lookupMisses = new LongAdder();
     private static final AtomicBoolean isInitialized = new AtomicBoolean(false);
 
     @Override
@@ -99,11 +110,26 @@ public class CaffineCache extends CacheProvider {
 
     }
 
+    /**
+     * Returns the value cached under the key in the group and, while the Observability feature is
+     * on, counts the lookup as a hit or a miss for {@link #getLookupTotals()}. With the feature off
+     * the only extra work is one read of its cached answer.
+     *
+     * @param group the cache region
+     * @param key the key within the region
+     * @return the cached value, or {@code null} when there is none
+     */
     @Override
     public Object get(String group, String key) {
-        return getCache(group).getIfPresent(key);
-
-
+        final Object value = getCache(group).getIfPresent(key);
+        if (ObservabilityFeature.isEnabled()) {
+            if (value != null) {
+                lookupHits.increment();
+            } else {
+                lookupMisses.increment();
+            }
+        }
+        return value;
     }
 
     @Override
@@ -115,7 +141,7 @@ public class CaffineCache extends CacheProvider {
 
     @Override
     public void remove(String group) {
-        Logger.debug(this.getClass(), "===== Calling remove for [" + getName()
+        Logger.debug(this.getClass(), () -> "===== Calling remove for [" + getName()
                 + "] - " + group);
         if (group == null) {
             return;
@@ -175,8 +201,6 @@ public class CaffineCache extends CacheProvider {
         NumberFormat nf = DecimalFormat.getInstance();
         DecimalFormat pf = new DecimalFormat("##.##%");
         for (String group : currentGroups) {
-            CacheStats stats = new CacheStats();
-
             DynamicTTLCache<String, Object> foundCache = getCache(group);
 
             long size = getMaxSize(group);
@@ -186,6 +210,7 @@ public class CaffineCache extends CacheProvider {
             String duration = millis == Long.MAX_VALUE ? "" : " | ttl:" + nf.format(millis / 1000) + "s";
 
             com.github.benmanes.caffeine.cache.stats.CacheStats cstats = foundCache.stats();
+            CacheStats stats = new CacheStats(cstats.hitCount(), cstats.requestCount());
             stats.addStat(CacheStats.REGION, group)
                 .addStat(CacheStats.REGION_DEFAULT, "false")
                 .addStat(CacheStats.REGION_CONFIGURED_SIZE, "size:" + nf.format(size)  + duration )
@@ -215,6 +240,21 @@ public class CaffineCache extends CacheProvider {
     }
 
 
+    /**
+     * Returns the hits and misses of every lookup through {@link #get(String, String)} since start,
+     * including lookups in regions that have been flushed since, without reading any region.
+     *
+     * @return the totals since start, or empty while the Observability feature is off, when lookups
+     *         are not counted
+     */
+    @Override
+    public Optional<CacheLookupTotals> getLookupTotals() {
+        if (!ObservabilityFeature.isEnabled()) {
+            return Optional.empty();
+        }
+        return Optional.of(new CacheLookupTotals(lookupHits.sum(), lookupMisses.sum()));
+    }
+
     private DynamicTTLCache<String, Object> getCache(String cacheName) {
         if (cacheName == null) {
             throw new DotStateException("Null cache region passed in");
@@ -222,7 +262,7 @@ public class CaffineCache extends CacheProvider {
 
         // Prevent cache reinitialization during shutdown
         if (com.dotcms.shutdown.ShutdownCoordinator.isShutdownStarted()) {
-            Logger.debug(this.getClass(), "Shutdown in progress - returning null cache for: " + cacheName);
+            Logger.debug(this.getClass(), () -> "Shutdown in progress - returning null cache for: " + cacheName);
             return new DynamicTTLCache<>(1, 1000); // Return minimal cache to prevent NPE
         }
 

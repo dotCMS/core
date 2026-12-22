@@ -179,7 +179,7 @@ public class FieldAPIImpl implements FieldAPI {
             final Field newFieldCopy = FieldBuilder.builder(field).
                     modDate(existingField.modDate()).build();
             if (newFieldCopy.equals(existingField)) {
-                Logger.debug(this, "No changes made to field: " + field.variable() + ", returning");
+                Logger.debug(this, () -> "No changes made to field: " + field.variable() + ", returning");
                 return field;
             }
         }
@@ -528,7 +528,7 @@ public class FieldAPIImpl implements FieldAPI {
             }
 
         } catch (DotSecurityException e) {
-            Logger.error(this, "Error saving relationship for field: " + field.variable(), e);
+            Logger.warnAndDebug(this.getClass(), "Error saving relationship for field: " + field.variable(), e);
             throw e;
         } catch (Exception e) {
             //we need to capture any error found during relationship creation

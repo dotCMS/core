@@ -93,7 +93,7 @@ public class SaveContentAsDraftActionlet extends WorkFlowActionlet {
 			List<Category > categories        = null;
 
 			Logger.debug(this,
-					"Saving the content as draft of the contentlet: " + contentlet.getIdentifier());
+					() -> "Saving the content as draft of the contentlet: " + contentlet.getIdentifier());
 
 			contentlet.setProperty(Contentlet.WORKFLOW_IN_PROGRESS, Boolean.TRUE);
 			final ContentletDependencies contentletDependencies = processor.getContentletDependencies();
@@ -137,7 +137,7 @@ public class SaveContentAsDraftActionlet extends WorkFlowActionlet {
 
 			processor.setContentlet(contentletNew);
 			Logger.debug(this,
-					"content draft already saved for the contentlet: " + contentlet.getIdentifier());
+					() -> "content draft already saved for the contentlet: " + contentlet.getIdentifier());
 		} catch (Exception e) {
 
 			if (!(e instanceof DotSecurityException)) {

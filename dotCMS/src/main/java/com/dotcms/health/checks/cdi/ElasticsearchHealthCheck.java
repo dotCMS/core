@@ -1,25 +1,30 @@
 package com.dotcms.health.checks.cdi;
 
+import com.dotcms.content.index.domain.SearchClusterHealth;
 import com.dotcms.health.config.HealthCheckConfig.HealthCheckMode;
 import com.dotcms.health.model.HealthStatus;
 import com.dotcms.health.util.HealthCheckBase;
+import com.dotcms.observability.ObservabilityFeature;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.util.Logger;
 
 import javax.enterprise.context.ApplicationScoped;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
- * CDI-based health check for Elasticsearch availability.
- * This check is marked as ReadinessCheck only since search issues should not
- * trigger pod restarts, just remove the instance from load balancing.
- * 
- * Extends HealthCheckBase to get DEGRADED_SAFE mode logic and tolerance integration.
- * This performs real connectivity tests to verify Elasticsearch is responding.
+ * Reports Search availability without failing readiness or liveness.
  */
 @ApplicationScoped
 public class ElasticsearchHealthCheck extends HealthCheckBase {
+
+    /**
+     * The cluster health summary fetched by the current run, handed from {@link #performCheck()}
+     * to {@link #buildStructuredData} on the same thread, so the data describes the answer the
+     * check was judged on without asking the cluster a second time.
+     */
+    private static final ThreadLocal<SearchClusterHealth> CURRENT_SUMMARY = new ThreadLocal<>();
     
     @Override
     protected CheckResult performCheck() throws Exception {
@@ -43,26 +48,27 @@ public class ElasticsearchHealthCheck extends HealthCheckBase {
     }
     
     /**
-     * Tests actual Elasticsearch connectivity by performing a cluster health check.
-     * This makes a real network call to verify Elasticsearch is responding.
+     * Checks the active search backend without collecting stats from every node, and keeps the
+     * summary for the structured data.
+     *
+     * @return true when the cluster answered without timing out
      */
     private boolean testElasticsearchConnectivity() {
         try {
-            // Get the ES API
-            var esAPI = APILocator.getESIndexAPI();
-            if (esAPI == null) {
+            final var indexAPI = APILocator.getESIndexAPI();
+            if (indexAPI == null) {
                 return false;
             }
-            
-            // Perform a basic cluster health check - this makes a real network call
-            var clusterStats = esAPI.getClusterStats();
-            
-            // If we get here without exception, Elasticsearch is responding
-            return clusterStats != null;
+
+            final SearchClusterHealth health = indexAPI.getClusterHealthSummary();
+            if (ObservabilityFeature.isEnabled()) {
+                CURRENT_SUMMARY.set(health);
+            }
+            return health != null && !health.timedOut();
             
         } catch (Exception e) {
             // Any exception means Elasticsearch is not responding properly
-            Logger.debug(this, "Elasticsearch cluster health check failed: " + e.getMessage());
+            Logger.debug(this, () -> "Elasticsearch cluster health check failed: " + e.getMessage());
             return false;
         }
     }
@@ -72,9 +78,14 @@ public class ElasticsearchHealthCheck extends HealthCheckBase {
         return "elasticsearch";
     }
     
+    /**
+     * Keeps Search failures visible without draining pods. An explicit disable still skips the check.
+     */
     @Override
-    protected HealthCheckMode getDefaultMode() {
-        return HealthCheckMode.MONITOR_MODE;
+    protected HealthCheckMode getMode() {
+        return super.getMode() == HealthCheckMode.DISABLED
+                ? HealthCheckMode.DISABLED
+                : HealthCheckMode.MONITOR_MODE;
     }
     
     @Override
@@ -91,7 +102,7 @@ public class ElasticsearchHealthCheck extends HealthCheckBase {
     }
     
     /**
-     * Important for readiness - search functionality is critical for content operations
+     * Reports Search degradation on readiness without failing the probe.
      */
     @Override
     public boolean isReadinessCheck() {
@@ -104,13 +115,32 @@ public class ElasticsearchHealthCheck extends HealthCheckBase {
         return "Verifies Elasticsearch API availability and connectivity";
     }
     
+    /**
+     * Builds the check's data: whether the API answered, the response time, the time limit, and,
+     * when the cluster answered, its status in upper case ({@code clusterStatus}, for example
+     * {@code GREEN}), the {@code engine} that answered and whether the health request
+     * {@code timedOut}. The observability portlet reads these instead of asking the cluster again.
+     * While the Observability feature is off, which is the default, those three are not added.
+     */
     @Override
     protected Map<String, Object> buildStructuredData(CheckResult result, HealthStatus originalStatus, 
                                                       HealthStatus finalStatus, HealthCheckMode mode) {
+        final SearchClusterHealth summary = CURRENT_SUMMARY.get();
+        CURRENT_SUMMARY.remove();
         Map<String, Object> data = new HashMap<>();
         
         // Include API availability status
         data.put("apiAvailable", originalStatus == HealthStatus.UP);
+
+        if (summary != null) {
+            if (summary.status() != null) {
+                data.put("clusterStatus", summary.status().toUpperCase(Locale.ROOT));
+            }
+            if (summary.engine() != null) {
+                data.put("engine", summary.engine().name());
+            }
+            data.put("timedOut", summary.timedOut());
+        }
         
         // Include response timing since it's relevant for performance monitoring
         if (result.durationMs > 0) {
@@ -128,4 +158,4 @@ public class ElasticsearchHealthCheck extends HealthCheckBase {
         
         return data;
     }
-} 
+}

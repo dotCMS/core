@@ -82,7 +82,7 @@ public class FixTask00020DeleteOrphanedIdentifiers implements FixTask{
 						final String deleteTreesToDelete_child = "delete from tree where exists (select * from identifier i where tree.child=i.id and i.asset_type='" +
 							asset + "' and not exists (select * from " + tableName + " where i.id=identifier))";
 
-						Logger.debug(MaintenanceUtil.class,"Task 20: Deleting from tree(child) type " + asset + " : " + deleteTreesToDelete_child);
+						Logger.debug(MaintenanceUtil.class,() -> "Task 20: Deleting from tree(child) type " + asset + " : " + deleteTreesToDelete_child);
 
 						dc.setSQL(deleteTreesToDelete_child);
 
@@ -94,7 +94,7 @@ public class FixTask00020DeleteOrphanedIdentifiers implements FixTask{
 						final String deleteTreesToDelete_parent = "delete from tree where exists (select * from identifier i where tree.parent=i.id and i.asset_type='" +
 							asset + "' and not exists (select * from " + tableName + " where i.id=identifier))";
 
-						Logger.debug(MaintenanceUtil.class,"Task 20: Deleting from tree(parent) type " + asset + " : " + deleteTreesToDelete_parent);
+						Logger.debug(MaintenanceUtil.class,() -> "Task 20: Deleting from tree(parent) type " + asset + " : " + deleteTreesToDelete_parent);
 
 						dc.setSQL(deleteTreesToDelete_parent);
 
@@ -106,7 +106,7 @@ public class FixTask00020DeleteOrphanedIdentifiers implements FixTask{
 						final String indentifiersToDelete = "delete from identifier where (identifier.asset_type='" +
 							asset + "' and not exists (select * from " + tableName + " where identifier.id=identifier))";
 
-						Logger.debug(MaintenanceUtil.class,"Task 20: Deleting from identifier type " + asset + " : " + indentifiersToDelete);
+						Logger.debug(MaintenanceUtil.class,() -> "Task 20: Deleting from identifier type " + asset + " : " + indentifiersToDelete);
 
 						dc.setSQL(indentifiersToDelete);
 
@@ -198,7 +198,7 @@ public class FixTask00020DeleteOrphanedIdentifiers implements FixTask{
 			try {
 
 				dc.setSQL(treesToDeleteChild);
-				Logger.debug(MaintenanceUtil.class,"Task 20: Checking orphan tree entries (child) for " + asset + ": " + treesToDeleteChild);
+				Logger.debug(MaintenanceUtil.class,() -> "Task 20: Checking orphan tree entries (child) for " + asset + ": " + treesToDeleteChild);
 				result = dc.loadResults();
 				Logger.debug(MaintenanceUtil.class,"Task 20: Checking orphan tree entries (child) for " + asset + ": " + result.get(0).get("count") + " entries");
 				badDataCount.put("tree_child_" + asset, Integer.valueOf(result.get(0).get("count")));
@@ -206,14 +206,14 @@ public class FixTask00020DeleteOrphanedIdentifiers implements FixTask{
 
 
 				dc.setSQL(treesToDeleteParent);
-				Logger.debug(MaintenanceUtil.class,"Task 20: Checking orphan tree entries (parent) for " + asset + ": " + treesToDeleteParent);
+				Logger.debug(MaintenanceUtil.class,() -> "Task 20: Checking orphan tree entries (parent) for " + asset + ": " + treesToDeleteParent);
 				result = dc.loadResults();
 				Logger.debug(MaintenanceUtil.class,"Task 20: Checking orphan tree entries (parent) for " + asset + ": " + result.get(0).get("count") + " entries");
 				badDataCount.put("tree_parent_" + asset, Integer.valueOf(result.get(0).get("count")));
 				total += Integer.parseInt(result.get(0).get("count"));
 
 				dc.setSQL(indentifiersToDelete);
-				Logger.debug(MaintenanceUtil.class,"Task 20: Checking orphan identifier entries for " + asset + ": " + indentifiersToDelete);
+				Logger.debug(MaintenanceUtil.class,() -> "Task 20: Checking orphan identifier entries for " + asset + ": " + indentifiersToDelete);
 				result = dc.loadResults();
 				Logger.debug(MaintenanceUtil.class,"Task 20: Checking orphan identifier entries for " + asset + ": " + result.get(0).get("count") + " entries");
 				badDataCount.put("identifier_" + asset, Integer.valueOf(result.get(0).get("count")));

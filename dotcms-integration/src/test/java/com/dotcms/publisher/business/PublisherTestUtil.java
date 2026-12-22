@@ -4,6 +4,9 @@ import static java.lang.String.valueOf;
 import static org.junit.Assert.assertEquals;
 
 import com.dotcms.datagen.BundleDataGen;
+import com.dotcms.publishing.FilterDescriptor;
+import com.dotcms.datagen.SiteDataGen;
+import com.dotcms.datagen.FolderDataGen;
 import com.dotcms.datagen.HTMLPageDataGen;
 import com.dotcms.datagen.StaticPublishingEndPointDataGen;
 import com.dotcms.datagen.TestUserUtils;
@@ -346,6 +349,68 @@ public class PublisherTestUtil {
         bundleAPI.saveBundle(bundle1);
         bundleAPI.saveBundleEnvironment(bundle1, environment);
         return bundle1;
+    }
+
+    /**
+     * Creates a bundle owned by the given user that targets the given environment and holds a new
+     * folder, and publishes it, so its tar.gz and manifest are on disk; no element of it is left in
+     * the queue. The caller sets the bundle's audit status and deletes the bundle.
+     *
+     * @param bundleName  the bundle's name, also used for its filter descriptor
+     * @param owner       the bundle's owner
+     * @param environment the environment the bundle targets
+     * @return the published bundle
+     * @throws Exception when the bundle cannot be created or published
+     */
+    public static Bundle publishedFolderBundle(final String bundleName, final User owner,
+            final Environment environment) throws Exception {
+        final Bundle bundle = createBundle(bundleName, owner, environment);
+        final String bundleId = bundle.getId();
+
+        // Folders are simpler to bundle than contentlets
+        final Folder folder = new FolderDataGen().site(new SiteDataGen().nextPersisted())
+                .nextPersisted();
+
+        // Audit history, required before publishing
+        final PublishAuditHistory historyPojo = new PublishAuditHistory();
+        final Map<String, String> assetsAsMap = new HashMap<>();
+        assetsAsMap.put(folder.getInode(), PusheableAsset.FOLDER.getType());
+        historyPojo.setAssets(assetsAsMap);
+        final PublishAuditStatus auditStatus = new PublishAuditStatus(bundleId);
+        auditStatus.setStatusPojo(historyPojo);
+        PublishAuditAPI.getInstance().insertPublishAuditStatus(auditStatus);
+
+        final PublishQueueElement queueElement = new PublishQueueElement();
+        queueElement.setId(1);
+        queueElement.setOperation(1);
+        queueElement.setAsset(folder.getInode());
+        queueElement.setEnteredDate(new Date());
+        queueElement.setPublishDate(new Date());
+        queueElement.setBundleId(bundleId);
+        queueElement.setType(PusheableAsset.FOLDER.getType());
+
+        final PushPublisherConfig publisherConfig = new PushPublisherConfig();
+        publisherConfig.setId(bundleId);
+        publisherConfig.setOperation(PublisherConfig.Operation.PUBLISH);
+        publisherConfig.setLanguage(APILocator.getLanguageAPI().getDefaultLanguage().getId());
+        publisherConfig.setAssets(new ArrayList<>(List.of(queueElement)));
+        publisherConfig.setLuceneQueries(new ArrayList<>());
+        publisherConfig.setUser(APILocator.getUserAPI().getSystemUser());
+        publisherConfig.setStartDate(new Date());
+        publisherConfig.setPublishers(new ArrayList<>(List.of(PushPublisher.class)));
+
+        // A default filter descriptor, required by DependencyBundler
+        APILocator.getPublisherAPI().addFilterDescriptor(
+                new FilterDescriptor(bundleName + "-filter.yml", bundleName + " Filter",
+                        Map.<String, Object>of("dependencies", true, "relationships", true),
+                        true, "DOTCMS_BACK_END_USER"));
+
+        // Writes the tar.gz and its manifest
+        APILocator.getPublisherAPI().publish(publisherConfig);
+
+        // Nothing left in the queue, so a retry is not refused as already queued
+        PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundleId);
+        return bundle;
     }
 
     /**

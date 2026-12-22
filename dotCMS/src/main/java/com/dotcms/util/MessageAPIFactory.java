@@ -42,7 +42,7 @@ public class MessageAPIFactory implements Serializable {
 
             if (Logger.isDebugEnabled(MessageAPIFactory.class)) {
 
-                Logger.debug(MessageAPIFactory.class, "Sending an email with a subject: " +
+                Logger.debug(MessageAPIFactory.class, () -> "Sending an email with a subject: " +
                     subject + ", to the user email: " + user.getEmailAddress());
             }
 

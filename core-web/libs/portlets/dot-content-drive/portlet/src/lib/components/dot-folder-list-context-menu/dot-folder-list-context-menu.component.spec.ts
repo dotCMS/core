@@ -17,6 +17,7 @@ import { ContextMenu } from 'primeng/contextmenu';
 import { DialogService } from 'primeng/dynamicdialog';
 
 import {
+    DotContentTypeService,
     DotContentDriveService,
     DotContentletService,
     DotCurrentUserService,
@@ -33,6 +34,7 @@ import {
     DotWorkflowsActionsService,
     AddToBundleService,
     DotAlertConfirmService,
+    DotWorkflowService,
     PushPublishService
 } from '@dotcms/data-access';
 import { DotPushPublishDialogService } from '@dotcms/dotcms-js';
@@ -134,6 +136,14 @@ describe('DotFolderListViewContextMenuComponent', () => {
         component: DotFolderListViewContextMenuComponent,
         componentProviders: [DotContentDriveStore, DialogService],
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             // The real store reads the hosting portlet once, to key the remembered view (#37930).
             mockProvider(DotRouterService, {
                 currentPortlet: { id: 'content-drive', url: '', parentMenuId: '' }
@@ -837,6 +847,41 @@ describe('DotFolderListViewContextMenuComponent', () => {
                 });
             });
 
+            // The menu measures itself when it opens, to decide whether it fits below the click or
+            // must open upward. Opened before its items render, it measures an empty list, opens
+            // downward and then grows past the bottom of the page, which overflows the document.
+            it('should open only once its items are rendered, so it measures its real height', async () => {
+                const menu = spectator.query(ContextMenu) as ContextMenu;
+                const itemsWhenShown: number[] = [];
+                vi.spyOn(menu, 'show').mockImplementation(() => {
+                    itemsWhenShown.push(menu.model?.length ?? 0);
+                });
+
+                await component.getMenuItems(mockFolderContextMenuData);
+                spectator.detectChanges();
+                await spectator.fixture.whenStable();
+
+                expect(itemsWhenShown).toHaveLength(1);
+                expect(itemsWhenShown[0]).toBeGreaterThan(0);
+            });
+
+            // The menu takes its first measure as its panel is created, before the items inside it
+            // are drawn, so it is placed again once it has rendered.
+            it('should place the menu again once it has rendered', async () => {
+                const menu = spectator.query(ContextMenu) as ContextMenu;
+                const calls: string[] = [];
+                vi.spyOn(menu, 'show').mockImplementation(() => calls.push('show'));
+                vi.spyOn(menu, 'position').mockImplementation(() => calls.push('position'));
+
+                await component.getMenuItems(mockFolderContextMenuData);
+                spectator.detectChanges();
+                await spectator.fixture.whenStable();
+                spectator.detectChanges();
+                await spectator.fixture.whenStable();
+
+                expect(calls).toEqual(['show', 'position']);
+            });
+
             it('should show context menu for folders', async () => {
                 const mockContextMenu = {
                     show: vi.fn(),
@@ -847,6 +892,9 @@ describe('DotFolderListViewContextMenuComponent', () => {
                 vi.spyOn(component, 'contextMenu').mockReturnValue(mockContextMenu);
 
                 await component.getMenuItems(mockFolderContextMenuData);
+                // The menu opens after its items render
+                spectator.detectChanges();
+                await spectator.fixture.whenStable();
 
                 expect(mockContextMenu.show).toHaveBeenCalledWith(mockEvent);
             });
@@ -1066,8 +1114,10 @@ describe('DotFolderListViewContextMenuComponent', () => {
                 } as unknown as ContextMenu;
                 vi.spyOn(component, 'contextMenu').mockReturnValue(menu);
 
-                // A contentlet first, which does have actions.
+                // A contentlet first, which does have actions. The menu opens after they render.
                 await component.getMenuItems(mockContextMenuData);
+                spectator.detectChanges();
+                await spectator.fixture.whenStable();
                 expect(menu.show).toHaveBeenCalled();
 
                 // Then a folder with nothing on offer.

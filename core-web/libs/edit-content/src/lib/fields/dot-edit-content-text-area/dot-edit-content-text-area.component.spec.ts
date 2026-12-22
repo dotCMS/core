@@ -6,6 +6,8 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 
+import { Select } from 'primeng/select';
+
 import { DotLanguagesService, DotMessageService } from '@dotcms/data-access';
 import { DotCMSContentlet, DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import { DotLanguageVariableSelectorComponent } from '@dotcms/ui';
@@ -25,6 +27,7 @@ import {
 
 import { DotEditContentMonacoEditorControlComponent } from '../../shared/dot-edit-content-monaco-editor-control/dot-edit-content-monaco-editor-control.component';
 import { DotEditContentStore } from '../../store/edit-content.store';
+import { FormReadOnlyReason } from '../../store/features/form-editability/form-editability.feature';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 (global as any).monaco = monacoMock;
@@ -69,6 +72,76 @@ describe('DotEditContentTextAreaComponent', () => {
                 useValue: new MockDotMessageService({})
             }
         ]
+    });
+
+    describe('editable state (#38724 R4, #38858)', () => {
+        /**
+         * The dropdown follows the store's `isFormEditable` (no permission, permission pending,
+         * loading or saving). The language-variable selector is hidden only for a user without
+         * permission (`readOnlyReason` 'no-permission'), so it doesn't flicker on every save.
+         */
+        const render = (
+            isFormEditable: boolean,
+            readOnlyReason: FormReadOnlyReason | null,
+            controlDisabled = !isFormEditable
+        ) => {
+            spectator = createHost(
+                `<form [formGroup]="formGroup">
+                    <dot-edit-content-text-area [field]="field" [contentlet]="contentlet" />
+                </form>`,
+                {
+                    hostProps: {
+                        formGroup: new FormGroup({
+                            [TEXT_AREA_FIELD_MOCK.variable]: new FormControl({
+                                value: '',
+                                disabled: controlDisabled
+                            })
+                        }),
+                        field: TEXT_AREA_FIELD_MOCK,
+                        contentlet: createFakeContentlet({ [TEXT_AREA_FIELD_MOCK.variable]: '' })
+                    },
+                    providers: [
+                        {
+                            provide: DotEditContentStore,
+                            useValue: {
+                                isFormEditable: signal(isFormEditable),
+                                readOnlyReason: signal(readOnlyReason),
+                                hasAttemptedSubmit: signal(false)
+                            }
+                        }
+                    ]
+                }
+            );
+            spectator.detectChanges();
+        };
+
+        it('should disable the dropdown and hide the language-variable selector without permission', () => {
+            render(false, 'no-permission');
+
+            expect(spectator.query(Select)?.disabled()).toBe(true);
+            expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeNull();
+        });
+
+        it('should disable the dropdown but keep the selector while saving', () => {
+            render(false, null);
+
+            expect(spectator.query(Select)?.disabled()).toBe(true);
+            expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeTruthy();
+        });
+
+        it('should disable the dropdown but keep the selector while permission is pending', () => {
+            render(false, 'permissions-pending');
+
+            expect(spectator.query(Select)?.disabled()).toBe(true);
+            expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeTruthy();
+        });
+
+        it('should enable the dropdown and show the selector when the form is editable', () => {
+            render(true, null);
+
+            expect(spectator.query(Select)?.disabled()).toBe(false);
+            expect(spectator.query(DotLanguageVariableSelectorComponent)).toBeTruthy();
+        });
     });
 
     describe('should have the variable as id', () => {

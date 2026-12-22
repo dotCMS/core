@@ -297,7 +297,7 @@ public class PublishingJobsHelper {
         try {
             return bundleAPI.getBundleById(bundleId);
         } catch (Exception e) {
-            Logger.debug(this, "Unable to get bundle: " + bundleId, e);
+            Logger.debug(this, e, () -> "Unable to get bundle: " + bundleId);
             return null;
         }
     }
@@ -321,7 +321,7 @@ public class PublishingJobsHelper {
             final FilterDescriptor filter = publisherAPI.getFilterDescriptorByKey(filterKey);
             return filter != null ? filter.getTitle() : filterKey;
         } catch (Exception e) {
-            Logger.debug(this, "Unable to resolve filter: " + filterKey, e);
+            Logger.debug(this, e, () -> "Unable to resolve filter: " + filterKey);
             return filterKey;
         }
     }
@@ -354,7 +354,7 @@ public class PublishingJobsHelper {
             final String title = publishAuditUtil.getTitle(assetType, assetId);
             return UtilMethods.isSet(title) ? title : assetType;
         } catch (Exception e) {
-            Logger.debug(this, "Unable to resolve title for " + assetType + ":" + assetId, e);
+            Logger.debug(this, e, () -> "Unable to resolve title for " + assetType + ":" + assetId);
             return assetType;
         }
     }
@@ -498,7 +498,7 @@ public class PublishingJobsHelper {
                         .build());
             }
         } catch (Exception e) {
-            Logger.debug(this, "Unable to build environments for scheduled bundle: " + bundleId, e);
+            Logger.debug(this, e, () -> "Unable to build environments for scheduled bundle: " + bundleId);
         }
         return environments;
     }
@@ -530,7 +530,7 @@ public class PublishingJobsHelper {
             return com.dotcms.publisher.business.PublisherAPI.getInstance()
                     .getQueueElementsByBundleId(bundleId);
         } catch (Exception e) {
-            Logger.debug(this, "Unable to get queue elements for bundle: " + bundleId, e);
+            Logger.debug(this, e, () -> "Unable to get queue elements for bundle: " + bundleId);
             return List.of();
         }
     }
@@ -641,7 +641,7 @@ public class PublishingJobsHelper {
         try {
             return environmentAPI.findEnvironmentById(environmentId);
         } catch (Exception e) {
-            Logger.debug(this, "Unable to get environment: " + environmentId, e);
+            Logger.debug(this, e, () -> "Unable to get environment: " + environmentId);
             return null;
         }
     }
@@ -656,7 +656,7 @@ public class PublishingJobsHelper {
         try {
             return publishingEndPointAPI.findEndPointById(endpointId);
         } catch (Exception e) {
-            Logger.debug(this, "Unable to get endpoint: " + endpointId, e);
+            Logger.debug(this, e, () -> "Unable to get endpoint: " + endpointId);
             return null;
         }
     }
@@ -729,7 +729,7 @@ public class PublishingJobsHelper {
                     validEnvironments.add(environment);
                 } else {
                     noPermissionEnvs.add(envId);
-                    Logger.debug(this, String.format("User '%s' lacks PERMISSION_USE on environment '%s'",
+                    Logger.debug(this, () -> String.format("User '%s' lacks PERMISSION_USE on environment '%s'",
                             user.getUserId(), envId));
                 }
             } catch (Exception e) {

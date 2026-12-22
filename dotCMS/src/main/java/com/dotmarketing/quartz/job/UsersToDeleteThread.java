@@ -86,7 +86,7 @@ public class UsersToDeleteThread extends Thread implements Job {
 
 	@CloseDBIfOpened
 	public void execute(JobExecutionContext context) throws JobExecutionException {
-		Logger.debug(this, "Running UsersToDeleteThread - " + new Date());
+		Logger.debug(this, () -> "Running UsersToDeleteThread - " + new Date());
 
 		run();
 	}

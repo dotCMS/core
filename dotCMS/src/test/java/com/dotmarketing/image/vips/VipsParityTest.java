@@ -3,13 +3,18 @@ package com.dotmarketing.image.vips;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import com.dotmarketing.image.filter.ThumbnailImageFilter;
 import com.dotmarketing.util.Config;
+import com.dotmarketing.util.WebKeys;
 import java.awt.Dimension;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.net.URL;
+import java.nio.file.Files;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -194,6 +199,27 @@ public class VipsParityTest {
         final Dimension d = dims(out);
         assertEquals(100, d.width);
         assertEquals(80, d.height);
+    }
+
+    /** Both engines must cap the padded canvas, not just the image placed inside it. */
+    @Test
+    public void thumbnail_filters_cap_canvas() throws Exception {
+        final String pixelLimit = "image.resize.max.pixels";
+        final String previous = Config.getStringProperty(pixelLimit, null);
+        final File dir = TRUNCATED_ROOT.newFolder();
+        final File input = new File(dir, WebKeys.GENERATED_FILE + UUID.randomUUID() + "_source.jpg");
+        Files.copy(image("test.jpg").toPath(), input.toPath());
+        final Map<String, String[]> request = params("filter", "thumbnail", "thumbnail_w", "100", "thumbnail_h", "80");
+        final File nativeOutput = new File(dir, "native.png");
+        try {
+            Config.setProperty(pixelLimit, 2_000);
+            final File javaOutput = new ThumbnailImageFilter().runFilter(input, request);
+            new VipsThumbnailImageFilter().transform(input, nativeOutput, request);
+            final Dimension expected = new Dimension(50, 40);
+            assertEquals(List.of(expected, expected), List.of(dims(javaOutput), dims(nativeOutput)));
+        } finally {
+            Config.setProperty(pixelLimit, previous);
+        }
     }
 
     @Test

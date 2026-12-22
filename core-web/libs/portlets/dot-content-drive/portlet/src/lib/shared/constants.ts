@@ -3,12 +3,14 @@ import {
     DotCMSBaseTypesContentTypes,
     DotSite
 } from '@dotcms/dotcms-models';
+import { DotUVEPaletteListTypes } from '@dotcms/portlets/dot-ema/ui';
 import { CHIP_FILTER_SCROLL_HEIGHT, SYSTEM_HOST_ID } from '@dotcms/ui';
 import { DOT_PANEL_URL_PARAM } from '@dotcms/utils';
 
 import {
     DOT_CONTENT_DRIVE_SEARCH_SCOPE,
     DOT_CONTENT_DRIVE_VIEW_TYPE,
+    DotContentDriveBaseTypeMenuOption,
     DotContentDrivePage,
     DotContentDrivePagination,
     DotContentDriveSearchScope,
@@ -88,12 +90,6 @@ export const DEFAULT_TREE_EXPANDED = true;
 /** The listing the Drive opens in when nothing says otherwise (FR-020). */
 export const DEFAULT_VIEW_TYPE: DotContentDriveViewType = DOT_CONTENT_DRIVE_VIEW_TYPE.LIST;
 
-/**
- * Browser storage key prefix for the remembered view. The portlet's id is appended, so each screen
- * that hosts the Drive (the Drive itself, and later each custom tool, #37931) remembers its own.
- */
-export const VIEW_TYPE_STORAGE_KEY_PREFIX = 'dotcms.content-drive.view-type.';
-
 // Default path, it needs to be undefined to show the root folder
 export const DEFAULT_PATH = undefined;
 
@@ -115,6 +111,12 @@ export const ROOT_PATH = '/';
  * without a second value beside it that could disagree.
  */
 export const SYSTEM_HOST_PATH = 'SYSTEM_HOST';
+
+/**
+ * The `folder` a contentlet saved at its site's root carries: the site's root, not a folder that
+ * can be looked up (#38089).
+ */
+export const SYSTEM_FOLDER_ID = 'SYSTEM_FOLDER';
 
 export const DEFAULT_PAGE: DotContentDrivePage = {
     hasMoreContent: true,
@@ -215,7 +217,12 @@ export const DIALOG_TYPE = {
      * the URL can name it while it is open (#37759, FR-030); the shell renders it as the JSP
      * permissions dialog rather than in its own `p-dialog`.
      */
-    FOLDER_PERMISSIONS: 'FOLDER_PERMISSIONS'
+    FOLDER_PERMISSIONS: 'FOLDER_PERMISSIONS',
+    /**
+     * Import content from a CSV (#37896). Opened from the Upload menu; not named in the URL, since
+     * the file the form holds can't survive a reload anyway.
+     */
+    IMPORT: 'IMPORT'
 } as const;
 
 /**
@@ -250,6 +257,21 @@ export const ACTION_CENTER_DIALOG_CLASS =
  * `overflow-hidden`. Inline styles win without needing `!` overrides. `min-height: 0` lets the box
  * shrink inside the flex column; without it a flex item refuses to go below its content height.
  */
+/**
+ * Root classes for the Import dialog: the Import form's width, and a height capped at 80vh so a
+ * long form or preview scrolls inside the dialog. With {@link ACTION_CENTER_DIALOG_CONTENT_STYLE}
+ * on its content box, the body scrolls and the buttons stay pinned below it.
+ */
+export const IMPORT_DIALOG_CLASS = 'w-175 max-w-[92vw] max-h-[80vh]! overflow-hidden';
+
+/**
+ * Root classes for the content type selector: room for about four cards per row, and a height of
+ * at most 46rem or 80vh. With {@link ACTION_CENTER_DIALOG_CONTENT_STYLE} on its content box the
+ * card list scrolls inside the dialog, however short the window is.
+ */
+export const CONTENT_TYPE_SELECTOR_DIALOG_CLASS =
+    'w-152 max-w-[92vw] h-[min(80vh,46rem)] max-h-[80vh]! overflow-hidden';
+
 export const ACTION_CENTER_DIALOG_CONTENT_STYLE = {
     display: 'flex',
     'flex-direction': 'column',
@@ -316,6 +338,26 @@ export const SUCCESS_MESSAGE_LIFE = 4500;
  */
 export const WARNING_MESSAGE_LIFE = 7000;
 export const ERROR_MESSAGE_LIFE = 4500;
+
+/**
+ * How long an exported file stays in memory after its download starts (#37900). Releasing it at
+ * once can abort a large download in some browsers; after this the browser has it.
+ */
+export const EXPORT_DOWNLOAD_URL_LIFETIME = 10_000;
+
+/**
+ * The default selection limit for an export, mirroring the server's default. The real limit is
+ * `CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS`, read through the export state; this value is only used
+ * until that read answers, or when the key is missing or not a positive whole number. Changing it
+ * does not move the server's limit.
+ */
+export const MAX_SELECTION_ITEMS = 60;
+
+/**
+ * The configuration key holding the export selection limit; the server enforces the same value
+ * (#37900).
+ */
+export const MAX_SELECTED_ITEMS_KEY = 'CONTENT_DRIVE_EXPORT_MAX_SELECTED_ITEMS';
 export const MOVE_TO_FOLDER_WORKFLOW_ACTION_ID = 'dd4c4b7c-e9d3-4dc0-8fbf-36102f9c6324';
 
 /**
@@ -394,3 +436,51 @@ export const MAX_FOLDER_NAMES = 8;
  */
 export const DELETE_FOLDER_OPERATION = 'DELETE_FOLDER';
 export const DUPLICATE_FOLDER_OPERATION = 'DUPLICATE_FOLDER';
+
+/**
+ * Base-type options in the "New" menu (all base types except FORM, which is deprecated).
+ * Each maps to a palette list type, whose base type `LIST_TYPE_BASE_TYPES` gives, and a Material
+ * Symbols icon (rendered by the menu's custom item template, following the design's icon pattern).
+ */
+export const BASE_TYPE_MENU_OPTIONS: DotContentDriveBaseTypeMenuOption[] = [
+    {
+        labelKey: 'content-drive.base-type.content',
+        icon: 'description',
+        listType: DotUVEPaletteListTypes.ALL_CONTENT
+    },
+    {
+        labelKey: 'content-drive.base-type.widget',
+        icon: 'widgets',
+        listType: DotUVEPaletteListTypes.ALL_WIDGET
+    },
+    {
+        labelKey: 'content-drive.base-type.fileasset',
+        icon: 'draft',
+        listType: DotUVEPaletteListTypes.ALL_FILEASSET
+    },
+    {
+        labelKey: 'content-drive.base-type.dotasset',
+        icon: 'deployed_code',
+        listType: DotUVEPaletteListTypes.ALL_DOTASSET
+    },
+    {
+        labelKey: 'content-drive.base-type.persona',
+        icon: 'person',
+        listType: DotUVEPaletteListTypes.ALL_PERSONA
+    },
+    {
+        labelKey: 'content-drive.base-type.vanity_url',
+        icon: 'link',
+        listType: DotUVEPaletteListTypes.ALL_VANITY_URL
+    },
+    {
+        labelKey: 'content-drive.base-type.key_value',
+        icon: 'key',
+        listType: DotUVEPaletteListTypes.ALL_KEY_VALUE
+    },
+    {
+        labelKey: 'content-drive.base-type.htmlpage',
+        icon: 'article',
+        listType: DotUVEPaletteListTypes.ALL_HTMLPAGE
+    }
+];

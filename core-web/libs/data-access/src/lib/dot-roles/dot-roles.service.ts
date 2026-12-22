@@ -144,18 +144,23 @@ export class DotRolesService {
     }
 
     /**
-     * GET /v1/roles/users/{userIdOrEmail} — every role the user holds.
+     * GET /v1/roles/users/{userIdOrEmail} — the roles the user holds.
      *
-     * Served by the `includeImplicitRoles = true` overload, so inherited
-     * roles come back alongside direct grants with no discriminator between
-     * them. Echoing this list into `PUT /v1/users` promotes inherited roles
-     * to direct grants — callers doing a save must account for that.
+     * By default the list includes the roles inherited from a granted
+     * parent, with no discriminator between them and the direct grants.
+     * Pass `includeImplicitRoles = false` for the direct grants only, which
+     * is what a screen that saves through `PUT /v1/users` needs: that call
+     * replaces the direct grants with the list it is sent.
      */
-    getForUser(userIdOrEmail: string): Observable<DotRole[]> {
+    getForUser(userIdOrEmail: string, includeImplicitRoles = true): Observable<DotRole[]> {
+        const options = includeImplicitRoles
+            ? {}
+            : { params: new HttpParams().set('includeImplicitRoles', 'false') };
+
         return this.http
             .get<
                 DotCMSResponse<DotRole[]>
-            >(`/api/v1/roles/users/${encodeURIComponent(userIdOrEmail)}`)
+            >(`/api/v1/roles/users/${encodeURIComponent(userIdOrEmail)}`, options)
             .pipe(map((response) => response.entity ?? []));
     }
 
@@ -180,9 +185,11 @@ export class DotRolesService {
      *
      * Direct grants only: the backend resolves this as
      * `from LayoutsRoles where role_id = ?` with no hierarchy walk
-     * (`RoleFactoryImpl#loadLayoutIdsForRole`), so effective grants have to be
-     * composed by the caller across the ancestor chain — the same shape as
-     * {@link getForUser} and the role members endpoint.
+     * (`RoleFactoryImpl#loadLayoutIdsForRole`). That is also the whole answer:
+     * tool groups are not inherited, since the server gives a user only the
+     * tool groups of the roles assigned to it directly
+     * (`LayoutAPIImpl#loadLayoutsForUser`). Unlike role members, there is
+     * nothing to compose across the ancestor chain.
      *
      * Items are raw `Layout` objects and carry no `portletTitles`; pair this
      * with {@link getAllToolGroups} for anything rendered.
@@ -203,8 +210,8 @@ export class DotRolesService {
      * the difference and adds the rest (`RoleHelper#saveRoleLayouts`). Callers
      * must send the complete set they want the role to end up with.
      *
-     * Only direct grants belong in the payload. Echoing an inherited grant
-     * here would silently promote it to a direct grant on this role.
+     * Tool groups are not inherited, so this set is everything the role's
+     * members get from the role: a group missing from it is revoked.
      */
     saveToolGroups(roleId: string, toolGroupIds: string[]): Observable<unknown> {
         return this.http.post('/api/v1/roles/layouts', {

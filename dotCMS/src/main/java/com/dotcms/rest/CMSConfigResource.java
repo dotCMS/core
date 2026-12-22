@@ -637,8 +637,8 @@ public class CMSConfigResource {
             final Company updatedCompany = companyAPI.regenerateKey(defaultCompany, user);
             return Response.ok(new ResponseEntityView(updatedCompany.getKeyDigest())).build(); // 200
         } catch (Exception e) {
-            Logger.error(this.getClass(), "Exception calling regenerateKey." , e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Exception calling regenerateKey.", e);
         }
     }
 

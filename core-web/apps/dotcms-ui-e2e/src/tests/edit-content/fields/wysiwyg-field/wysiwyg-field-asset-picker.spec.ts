@@ -84,7 +84,7 @@ test.describe('WYSIWYG — insert an image through the AssetPicker', () => {
         const picker = new AssetPickerDialog(page);
         await field.openImagePicker();
         await picker.waitForVisible();
-        await picker.expectConfirmDisabled();
+        await picker.expectConfirmRequiresSelection();
 
         await picker.expectRowVisible(image.title);
 
@@ -114,7 +114,7 @@ test.describe('WYSIWYG — insert an image through the AssetPicker', () => {
         await field.openImagePicker();
         await picker.waitForVisible();
 
-        await picker.expectTitle('Add Image');
+        await picker.expectTitle('Select Image');
         await expect(picker.sidebar).toBeVisible();
         await expect(picker.folderSearch).toBeVisible();
         await picker.expectNoRowActions();

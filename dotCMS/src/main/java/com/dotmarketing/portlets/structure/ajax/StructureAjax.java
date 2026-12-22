@@ -85,7 +85,7 @@ public class StructureAjax {
 		} catch (DotDataException e) {
 			Logger.error(this,e.getMessage(),e);
 		} catch (DotSecurityException e) {
-			Logger.error(this,e.getMessage(),e);
+			Logger.warnAndDebug(this.getClass(), "Could not load the widget Content Types for the current user", e);
 		}
 		for (Structure structure : wstructures) {
 			wids.add(structure.getMap());
@@ -523,7 +523,7 @@ public class StructureAjax {
 		} catch (final DotSecurityException e) {
 			throw e;
 		} catch (final NumberFormatException e) {
-			Logger.info(StructureAjax.class,
+			Logger.debug(StructureAjax.class,
 					"Fields were not reordered: every sort order must be a whole number");
 			return "Fields-could-not-be-reorderd";
 		} catch (final Exception e) {

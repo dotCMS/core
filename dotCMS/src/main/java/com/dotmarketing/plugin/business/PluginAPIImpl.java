@@ -210,7 +210,7 @@ public class PluginAPIImpl implements PluginAPI {
 					String fileName = filePathAndName.substring(filePathAndName.lastIndexOf("/")+1);
 					String pluginFolderPath = "/plugins/"+pluginId;
 
-					Logger.debug(this,"files in dotcms:"+filePathAndName+"\n");
+					Logger.debug(this,() -> "files in dotcms:"+filePathAndName+"\n");
 					//Create temporary file with the inputstream
 					InputStream input = jar.getInputStream(entry);
 					File temporaryFile = new File("file.temp");

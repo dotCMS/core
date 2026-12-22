@@ -302,14 +302,14 @@ public class SystemEventsFactory implements Serializable {
 			final DotSubmitter dotSubmitter = this.concurrentFactory.getSubmitter(EVENTS_THREAD_POOL_SUBMITTER_NAME);
 			// if by any reason the submitter couldn't be created, sends the message syn
 			if (null == dotSubmitter) {
-				Logger.debug(this, "Sending a message: " + event + "sync, it seems the dotSubmitter could not be created");
+				Logger.debug(this, () -> "Sending a message: " + event + "sync, it seems the dotSubmitter could not be created");
 				this.push(event, payload);
 			} else {
 				dotSubmitter.execute(() -> {
 
 					try {
 
-						Logger.debug(this, "Sending an async message: " + event);
+						Logger.debug(this, () -> "Sending an async message: " + event);
 						push(new SystemEvent(event, payload), true);
 					} catch (DotDataException e) {
 						Logger.info(this, e.getMessage());

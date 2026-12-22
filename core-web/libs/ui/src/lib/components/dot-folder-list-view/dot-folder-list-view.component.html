@@ -43,7 +43,7 @@
         data-testId="table"
         scrollHeight="flex"
         (focusin)="onRowFocus($event)"
-        [currentPageReportTemplate]="`${('Page' | dm)} {currentPage}`"
+        [currentPageReportTemplate]="('Page' | dm) + ' ' + $currentPageToken()"
         [pt]="$ptConfig()">
         <ng-template #header>
             <tr data-testId="header-row">
@@ -116,6 +116,8 @@
                  Full `role="grid"` wiring (cell navigation, `aria-rowcount`/`aria-colindex`) is
                  tracked in #37439. -->
                 @let isUnselectable = $unselectableSet().has(item[$dataKey()]);
+                @let unselectableReason =
+                    isUnselectable ? $unselectableReasons()[item[$dataKey()]] : undefined;
                 <!-- Either key, matching `isNodeInFlight` in the sidebar tree. A run registers
                  both a folder's inode and its identifier because the search service only
                  backfills one from the other when the API returned none — so testing inode
@@ -134,6 +136,9 @@
                     [pSelectableRowIndex]="rowIndex"
                     [attr.aria-selected]="$selectedKeys().has(item[$dataKey()])"
                     [attr.aria-disabled]="isUnselectable || null"
+                    [pTooltip]="unselectableReason"
+                    [tooltipDisabled]="!unselectableReason"
+                    tooltipPosition="top"
                     [pSelectableRowDisabled]="
                         $disabled() || $readOnly() || isUnselectable || isBusyRow
                     "
@@ -168,6 +173,13 @@
                          init, so a bound `[disabled]` that flips back to false leaves a dead
                          control. Rebuilding it is the only way it recovers. -->
                         @if (isUnselectable) {
+                            <!-- The reason is read out with the row; the tooltip alone is
+                             hover-only, and the disabled control cannot take focus. -->
+                            @if (unselectableReason) {
+                                <span class="sr-only" data-testId="item-unselectable-reason">
+                                    {{ unselectableReason }}
+                                </span>
+                            }
                             @if ($selectionMode() === 'multiple') {
                                 <p-tableCheckbox [value]="item" [disabled]="true" />
                             } @else {
@@ -230,7 +242,10 @@
                                  rest is unreachable. -->
                                 <span
                                     data-testId="item-title-text"
-                                    class="block cursor-pointer truncate"
+                                    class="block cursor-pointer"
+                                    [class.truncate]="!$wrapLabels()"
+                                    [class.line-clamp-2]="$wrapLabels()"
+                                    [class.wrap-anywhere]="$wrapLabels()"
                                     [title]="isFolder ? item.name : item.title"
                                     (click)="onTitleClick($event, item)">
                                     {{ isFolder ? item.name : item.title }}
@@ -296,7 +311,8 @@
                                     class="whitespace-nowrap"
                                     severity="info"
                                     [value]="
-                                        item.languageId | dotLocaleTag: state.languagesMap()
+                                        item.languageId
+                                            | dotLocaleTag: state.languagesMap() : $localeFormat()
                                     " />
                             }
                         </td>
@@ -384,8 +400,21 @@
                         @let editedBy =
                             (isFolder ? item.owner : item.modUserName) ??
                             ('content-drive.list-view.edited-by.unknown' | dm);
-                        <td class="truncate" [title]="editedBy" data-testId="item-mod-user-name">
-                            {{ editedBy }}
+                        <td
+                            [class.truncate]="!$wrapLabels()"
+                            [title]="editedBy"
+                            data-testId="item-mod-user-name">
+                            <!-- `line-clamp` sets `display: -webkit-box`, which would stop the cell
+                             being a table cell, so the wrapped variant clamps an inner element. -->
+                            @if ($wrapLabels()) {
+                                <span
+                                    class="line-clamp-2 wrap-anywhere"
+                                    data-testId="item-mod-user-name-text">
+                                    {{ editedBy }}
+                                </span>
+                            } @else {
+                                {{ editedBy }}
+                            }
                         </td>
                     }
                     @if ($visibleColumnSet().has('modDate')) {
@@ -546,7 +575,7 @@
                 [showFirstLastIcon]="false"
                 [showPageLinks]="false"
                 [showCurrentPageReport]="true"
-                [currentPageReportTemplate]="('Page' | dm) + ' {currentPage}'"
+                [currentPageReportTemplate]="('Page' | dm) + ' ' + $currentPageToken()"
                 [pt]="$paginatorPt()"
                 dropdownAppendTo="body"
                 data-testid="grid-paginator"

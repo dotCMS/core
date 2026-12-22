@@ -215,7 +215,7 @@ public class ContentTypeForm  {
 
                     Logger.debug(
                             ContentTypeFormDeserialize.class,
-                            String.format("Content Type Workflow form entry [%s]", entry.toString())
+                            () -> String.format("Content Type Workflow form entry [%s]", entry.toString())
                     );
 
                     final WorkflowFormEntry workflowFormEntry;

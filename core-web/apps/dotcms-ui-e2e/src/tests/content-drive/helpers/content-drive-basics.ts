@@ -75,11 +75,10 @@ export class ContentDriveBasics {
         await this.page.getByRole('menuitem', { name: entry, exact: true }).click();
     }
 
-    /** In the content type picker the New menu opens, picks a type and confirms. */
+    /** In the content type picker the New menu opens, picks a type; the click creates it. */
     async pickContentType(name: string) {
         await this.page.getByTestId('palette-search-input').fill(name);
         await this.page.getByTestId('content-type-name').filter({ hasText: name }).first().click();
-        await this.page.getByTestId('content-type-selector-create').click();
     }
 
     /** The folder dialog's URL name field. */

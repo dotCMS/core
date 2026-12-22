@@ -7,6 +7,7 @@ import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import com.dotcms.business.WrapInTransaction;
 import com.dotcms.cluster.bean.Server;
@@ -14,6 +15,7 @@ import com.dotcms.cluster.bean.ServerPort;
 import com.dotcms.cluster.business.ServerAPI;
 import com.dotcms.enterprise.cache.provider.CacheProviderAPI;
 import com.dotcms.enterprise.cluster.ClusterFactory;
+import com.dotmarketing.business.cache.provider.CacheLookupTotals;
 import com.dotmarketing.business.cache.provider.CacheProviderStats;
 import com.dotmarketing.business.cache.transport.CacheTransport;
 import com.dotmarketing.business.cache.transport.CacheTransportException;
@@ -89,7 +91,7 @@ public class ChainableCacheAdministratorImpl implements DotCacheAdministrator {
         final String mCastPort = Config.getStringProperty("CACHE_MULTICAST_PORT", "45588");
         final boolean preferIPv4 = Config.getBooleanProperty("CACHE_FORCE_IPV4", true);
 
-        Logger.debug(this, "***\t Prefer IPv4: " + (preferIPv4 ? "enabled" : "disabled"));
+        Logger.debug(this, () -> "***\t Prefer IPv4: " + (preferIPv4 ? "enabled" : "disabled"));
         System.setProperty("java.net.preferIPv4Stack", String.valueOf(preferIPv4));
 
         
@@ -347,6 +349,16 @@ public class ChainableCacheAdministratorImpl implements DotCacheAdministrator {
     public List<CacheProviderStats> getCacheStatsList() {
         // Returns the stats for all the cache providers
         return cacheProviderAPI.getStats();
+    }
+
+    /**
+     * Returns the lookups counted by the cache providers, from in-memory counters only.
+     *
+     * @return the totals, or empty when no provider counts lookups
+     */
+    @Override
+    public Optional<CacheLookupTotals> getLookupTotals() {
+        return cacheProviderAPI.getLookupTotals();
     }
 
     public void shutdown() {

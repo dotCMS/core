@@ -39,6 +39,29 @@ public class CompanyBasicInfoForm extends Validated {
             Pattern.compile("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$");
 
     /**
+     * A host name or an http(s) address, with an optional port (1 to 65535) and path:
+     * {@code localhost}, {@code demo.dotcms.com:8080}, {@code https://demo.dotcms.com/dotcms}.
+     * A bare host is accepted because the server adds {@code https://} when it builds links. The
+     * Configuration portlet applies the same rule before Save.
+     */
+    private static final Pattern PORTAL_URL_PATTERN = Pattern.compile(
+            "^(?:https?://)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*"
+                    + "(?::(?:6553[0-5]|655[0-2]\\d|65[0-4]\\d{2}|6[0-4]\\d{3}"
+                    + "|[1-5]\\d{4}|[1-9]\\d{0,3}))?"
+                    + "(?:/\\S*)?$",
+            Pattern.CASE_INSENSITIVE);
+
+    /**
+     * A plain address or a display name with an address in angle brackets, either way with a
+     * domain that has at least one dot: {@code admin@dotcms.com},
+     * {@code dotCMS Website <website@dotcms.com>}. The Configuration portlet applies the same
+     * rule before Save.
+     */
+    private static final Pattern SENDER_EMAIL_PATTERN = Pattern.compile(
+            "^(?:[^<>]*<[^\\s<>@]+@[^\\s<>@.]+(?:\\.[^\\s<>@.]+)+>"
+                    + "|[^\\s<>@]+@[^\\s<>@.]+(?:\\.[^\\s<>@.]+)+)$");
+
+    /**
      * Number of the last login background bundled under {@code /html/images/backgrounds/}.
      */
     static final int LAST_BACKGROUND_PRESET = 11;
@@ -58,7 +81,10 @@ public class CompanyBasicInfoForm extends Validated {
             .collect(Collectors.toUnmodifiableSet());
 
     @JsonProperty("portalURL")
-    @Schema(description = "Portal URL for the dotCMS instance", example = "http://localhost:8080",
+    @Schema(description = "Portal URL for the dotCMS instance: a host name or an http(s) address, "
+            + "with an optional port and path (e.g. 'demo.dotcms.com' or "
+            + "'https://demo.dotcms.com'). At most 100 characters.",
+            example = "http://localhost:8080",
             requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "portalURL is required")
     private final String portalURL;
@@ -134,6 +160,12 @@ public class CompanyBasicInfoForm extends Validated {
         this.navBarLogo = navBarLogo;
     }
 
+    /**
+     * Rejects the form with a {@link BadRequestException} that names the first field that is
+     * missing, longer than the column that stores it, or not in the expected format: the portal
+     * URL must be a host name or an http(s) address, the system email address needs a domain with
+     * a dot, colors must be hex values and logos dotAsset paths.
+     */
     @Override
     public void checkValid() {
         super.checkValid();
@@ -187,6 +219,18 @@ public class CompanyBasicInfoForm extends Validated {
                 || portalURLLower.startsWith("vbscript:")) {
             throw new BadRequestException(
                     "portalURL must not use javascript:, data:, or vbscript: URI schemes");
+        }
+
+        if (!PORTAL_URL_PATTERN.matcher(portalURL.trim()).matches()) {
+            throw new BadRequestException(
+                    "portalURL must be a host name or an http(s) address, like demo.dotcms.com"
+                            + " or https://demo.dotcms.com");
+        }
+
+        if (!SENDER_EMAIL_PATTERN.matcher(emailAddress.trim()).matches()) {
+            throw new BadRequestException(
+                    "emailAddress must be an email address with a domain, like admin@dotcms.com"
+                            + " or dotCMS Website <website@dotcms.com>");
         }
 
         // Color format validation

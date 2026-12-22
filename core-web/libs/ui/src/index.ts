@@ -46,6 +46,7 @@ export * from './lib/components/dot-filter-bar/chips/dot-field-filter-menu/dot-f
 export * from './lib/components/dot-filter-bar/chips/dot-shared-assets-filter/constants';
 export * from './lib/components/dot-filter-bar/chips/dot-shared-assets-filter/dot-shared-assets-filter.component';
 export * from './lib/components/dot-filter-bar/filter-facade.token';
+export * from './lib/components/dot-filter-bar/close-on-filter-request.directive';
 export * from './lib/components/dot-contentlet-status-badge/dot-contentlet-status-badge.component';
 export * from './lib/components/dot-collapse-breadcrumb/dot-collapse-breadcrumb.component';
 export * from './lib/components/dot-copy-button/dot-copy-button.component';

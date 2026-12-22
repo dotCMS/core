@@ -316,6 +316,12 @@
                               14.8 GB under 6144, while 3072 makes it die with a real V8 heap
                               error. Lowering that ceiling buys nothing here and breaks the suite;
                               the number of concurrent coordinators is the lever that works.
+
+                              Streams each project's output as it runs. Nx's CI default
+                              (static-failures-only) holds a task's output until the task ends,
+                              so a Vitest run that never ends left no trace: the logs only showed
+                              which projects had finished, never which spec files of the running
+                              one had. Streamed, a hang shows the last spec file that completed.
                             -->
                             <arguments>
                                 <argument>exec</argument>
@@ -326,6 +332,7 @@
                                 <argument>--base=${git.origin.branch}</argument>
                                 <argument>--exclude=tag:skip:test</argument>
                                 <argument>--parallel=1</argument>
+                                <argument>--output-style=stream</argument>
                             </arguments>
                         </configuration>
                     </execution>

@@ -158,7 +158,7 @@ public abstract class WebAsset extends Inode implements Permissionable, Versiona
 		this.sortOrder = currentWebAsset.getSortOrder();
 		this.modDate = new java.util.Date();
 		this.title = currentWebAsset.getTitle();
-        Logger.debug(WebAsset.class, "Calling WebAsset Copy Method"+this.modDate);
+        Logger.debug(WebAsset.class, () -> "Calling WebAsset Copy Method"+this.modDate);
 	}
 	
 	public abstract String getURI(Folder folder) throws DotStateException, DotDataException;

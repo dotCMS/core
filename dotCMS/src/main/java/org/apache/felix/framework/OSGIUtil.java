@@ -596,7 +596,7 @@ public class OSGIUtil {
             final Set<String> osgiUserPackages = new TreeSet<>();
             for (final String pathname : pathnames) {
 
-                Logger.info(this, "OSGI - pathname: " + pathname);
+                Logger.debug(this, () -> "OSGI - pathname: " + pathname);
                 final File fileJar = new File(uploadFolderFile, pathname);
                 Collection<String> packages = Collections.emptyList();
                 if (fileJar.exists() && fileJar.canRead()) {
@@ -784,11 +784,11 @@ public class OSGIUtil {
         if (ResourceCollectorUtil.isFragmentJar(bundle)) { // now we delete the bundle if it is a fragment since we already have the exported packages covered
 
             Files.delete(bundle.toPath());
-            Logger.debug(this, "Deleted the fragment bundle: " + bundle);
+            Logger.debug(this, () -> "Deleted the fragment bundle: " + bundle);
             return;
         }
 
-        Logger.debug(this, "Moving the bundle: " + bundle + " to " + deployDirectory);
+        Logger.debug(this, () -> "Moving the bundle: " + bundle + " to " + deployDirectory);
 
         move(pathnames, deployDirectory, bundle, bundleDestination);
     }
@@ -804,7 +804,7 @@ public class OSGIUtil {
                     .push(SystemEventType.OSGI_BUNDLES_LOADED, new Payload(pathnames)))
                     .onFailure(e -> Logger.error(OSGIUtil.this, e.getMessage()));
 
-            Logger.debug(this, "Moved the bundle: " + bundle + " to " + deployDirectory);
+            Logger.debug(this, () -> "Moved the bundle: " + bundle + " to " + deployDirectory);
         } else {
             final String errorMsg = "Could not move the bundle: " + bundle + " to " + deployDirectory;
             Logger.error(this, errorMsg);
@@ -1001,7 +1001,7 @@ public class OSGIUtil {
                                 : null;
                 String felixKey = key.substring(6);
                 properties.put(felixKey, value);
-                Logger.info(OSGIUtil.class, () -> "Found property  " + felixKey + "=" + value);
+                Logger.debug(OSGIUtil.class, () -> "Found property  " + felixKey + "=" + value);
 
             }
             if (key.startsWith("DOT_FELIX_FELIX")) {
@@ -1009,14 +1009,14 @@ public class OSGIUtil {
                 String value = (UtilMethods.isSet(Config.getStringProperty(key, null))) ? Config.getStringProperty(key)
                                 : null;
                 properties.put(felixKey, value);
-                Logger.info(OSGIUtil.class, () -> "Found property  " + felixKey + "=" + value);
+                Logger.debug(OSGIUtil.class, () -> "Found property  " + felixKey + "=" + value);
             }
             if (key.startsWith("DOT_FELIX_OSGI")) {
                 final String felixKey = key.replace("DOT_FELIX_OSGI", "OSGI").replace("_", ".").toLowerCase();
                 String value = (UtilMethods.isSet(Config.getStringProperty(key, null))) ? Config.getStringProperty(key)
                                 : null;
                 properties.put(felixKey, value);
-                Logger.info(OSGIUtil.class, () -> "Found property  " + felixKey + "=" + value);
+                Logger.debug(OSGIUtil.class, () -> "Found property  " + felixKey + "=" + value);
             }
 
         }

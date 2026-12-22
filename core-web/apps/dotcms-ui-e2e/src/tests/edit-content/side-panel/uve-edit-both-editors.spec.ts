@@ -59,8 +59,14 @@ test.describe('UVE pencil opens content in the side panel', () => {
             contentType: legacyEditorType.variable,
             [TITLE_FIELD]: legacyEditorTitle
         });
-        // The legacy editor opens content read-only unless the user holds its lock.
-        await lockContentlet(request, legacyEditorContent.identifier);
+        // The legacy editor opens content read-only unless the user holds its lock. The lock is
+        // asked for in the content's own language: without one the endpoint resolves the language
+        // from the request and answers 404 when the content has no version in it.
+        await lockContentlet(
+            request,
+            legacyEditorContent.identifier,
+            legacyEditorContent.languageId
+        );
 
         uvePage = await createUvePage(request, suffix, {
             contentTypeIds: [newEditorType.id, legacyEditorType.id],

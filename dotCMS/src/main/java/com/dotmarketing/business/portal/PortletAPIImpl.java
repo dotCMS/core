@@ -78,16 +78,14 @@ public class PortletAPIImpl implements PortletAPI {
     }
 
     /**
-     * Tells whether the user can administer users: they hold the Users portlet or the old Users
-     * screen kept as {@code users-legacy}.
+     * Tells whether the user can administer users: they hold the Users portlet.
      *
      * @param user the {@link User} to check
-     * @return {@code true} when the user holds either portlet
+     * @return {@code true} when the user holds the Users portlet
      */
     @Override
     public boolean hasUserAdminRights(final User user) {
-        return hasPortletRights(user, PortletID.USERS.toString())
-                || hasPortletRights(user, PortletID.USERS_LEGACY.toString());
+        return hasPortletRights(user, PortletID.USERS.toString());
     }
 
     public boolean hasContainerManagerRights(User user) {

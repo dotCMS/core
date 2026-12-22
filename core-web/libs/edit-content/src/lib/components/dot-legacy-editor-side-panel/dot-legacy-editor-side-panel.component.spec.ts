@@ -22,7 +22,12 @@ import {
 } from '@dotcms/data-access';
 import { DotPushPublishDialogService } from '@dotcms/dotcms-js';
 import { DotCMSContentlet, DotFunctionInfo } from '@dotcms/dotcms-models';
-import { DotSidePanelEntry, DotSidePanelRef, DotSidePanelService } from '@dotcms/ui';
+import {
+    DotCollapseBreadcrumbComponent,
+    DotSidePanelEntry,
+    DotSidePanelRef,
+    DotSidePanelService
+} from '@dotcms/ui';
 import { createFakeContentlet } from '@dotcms/utils-testing';
 
 import { DotLegacyEditorSidePanelComponent } from './dot-legacy-editor-side-panel.component';
@@ -244,25 +249,48 @@ describe('DotLegacyEditorSidePanelComponent', () => {
         it('pre-selects the folder by appending its inode to the create screen', () => {
             open(CREATE_REQUEST);
 
-            expect(getIframe()?.getAttribute('src')).toBe(`${CREATE_URL}&folder=f-1`);
+            expect(getIframe()?.getAttribute('src')).toBe(
+                `${CREATE_URL}&folder=f-1&angularCurrentPortlet=content-drive`
+            );
         });
 
         it('starts the query string when the create screen has none', () => {
             open(CREATE_REQUEST, '/c/portal/layout');
 
-            expect(getIframe()?.getAttribute('src')).toBe('/c/portal/layout?folder=f-1');
+            expect(getIframe()?.getAttribute('src')).toBe(
+                '/c/portal/layout?folder=f-1&angularCurrentPortlet=content-drive'
+            );
         });
 
         it('encodes the folder value', () => {
             open({ ...CREATE_REQUEST, folderInode: 'a b/c' });
 
-            expect(getIframe()?.getAttribute('src')).toBe(`${CREATE_URL}&folder=a%20b%2Fc`);
+            expect(getIframe()?.getAttribute('src')).toBe(
+                `${CREATE_URL}&folder=a%20b%2Fc&angularCurrentPortlet=content-drive`
+            );
         });
 
         it('adds no folder when the request names none', () => {
             open({ ...CREATE_REQUEST, folderInode: undefined });
 
-            expect(getIframe()?.getAttribute('src')).toBe(CREATE_URL);
+            expect(getIframe()?.getAttribute('src')).toBe(
+                `${CREATE_URL}&angularCurrentPortlet=content-drive`
+            );
+        });
+
+        // The legacy screen checks access against angularCurrentPortlet and, without it, against
+        // its own 'content' portlet: a user who holds the surface's portlet but not Content Search
+        // got the generic portlet error page instead of the create form.
+        it('names the portlet the request came from, as the edit URL does', () => {
+            open({ ...CREATE_REQUEST, portletId: 'pages' });
+
+            expect(searchParams()['angularCurrentPortlet']).toBe('pages');
+        });
+
+        it("defaults the portlet to 'content' when the request names none", () => {
+            open({ ...CREATE_REQUEST, portletId: undefined });
+
+            expect(searchParams()['angularCurrentPortlet']).toBe('content');
         });
 
         it('opens nothing for a create without a create screen', () => {
@@ -380,11 +408,11 @@ describe('DotLegacyEditorSidePanelComponent', () => {
         /** Answers the next prompt the way the author would. */
         const answerPrompt = (answer: 'keep' | 'discard' | 'dismiss') =>
             vi.spyOn(panelConfirmation(), 'confirm').mockImplementation((options: Confirmation) => {
-                if (answer === 'keep') {
+                if (answer === 'discard') {
                     options.accept?.();
                 } else {
                     options.reject?.(
-                        answer === 'discard' ? ConfirmEventType.REJECT : ConfirmEventType.CANCEL
+                        answer === 'keep' ? ConfirmEventType.REJECT : ConfirmEventType.CANCEL
                     );
                 }
 
@@ -413,8 +441,10 @@ describe('DotLegacyEditorSidePanelComponent', () => {
                 expect.objectContaining({
                     header: 'edit.content.unsaved.changes.title',
                     message: 'edit.content.unsaved.changes.message',
-                    acceptLabel: 'edit.content.unsaved.changes.keep',
-                    rejectLabel: 'edit.content.unsaved.changes.discard'
+                    // "Keep editing" is the reject button, rendered first so it gets the
+                    // focus; "Discard changes" is the accept (#38858 defect 2).
+                    rejectLabel: 'edit.content.unsaved.changes.keep',
+                    acceptLabel: 'edit.content.unsaved.changes.discard'
                 })
             );
         });
@@ -742,6 +772,20 @@ describe('DotLegacyEditorSidePanelComponent', () => {
 
             expect(changed).not.toHaveBeenCalled();
         });
+
+        // The opener binds the same outputs to both editor panels, so this panel must declare the
+        // new editor's URL-only language report even though it never emits it: binding an output
+        // a component lacks throws when Content Drive opens a legacy type (#38655).
+        it('declares the URL-only language output and never emits it', () => {
+            open();
+            loadFrame();
+            const urlLanguage = vi.fn();
+            spectator.output('urlLanguageChanged').subscribe(urlLanguage);
+
+            loadFrame('?p_p_id=content&lang=3&inode=abc-es&identifier=id-1');
+
+            expect(urlLanguage).not.toHaveBeenCalled();
+        });
     });
 
     /**
@@ -894,6 +938,69 @@ describe('DotLegacyEditorSidePanelComponent', () => {
             open({ ...EDIT_REQUEST, inode: 'other-inode' });
 
             expect(spinner()).toBeTruthy();
+        });
+    });
+
+    /**
+     * Related content a new editor panel stacks here carries its trail, so this panel shows the
+     * same "Relating content" breadcrumb (#38664).
+     */
+    describe('Relating content breadcrumb', () => {
+        const TRAIL = [
+            { inode: 'origin', title: 'Origin' },
+            { inode: 'parent', title: 'Parent' },
+            { inode: 'abc', title: 'My legacy content' }
+        ];
+
+        const banner = () =>
+            spectator.query(byTestId('legacy-editor-relating-content'), { root: true });
+        const crumbs = () => spectator.query(DotCollapseBreadcrumbComponent)?.$model() ?? [];
+
+        it('shows no breadcrumb for a request without a trail', () => {
+            open();
+
+            expect(banner()).toBeNull();
+        });
+
+        it('shows no breadcrumb for a trail of one, as the new editor does', () => {
+            open({ ...EDIT_REQUEST, relatedTrail: [TRAIL[2]] });
+
+            expect(banner()).toBeNull();
+        });
+
+        it('shows the trail, labelled, ending with the content in this panel', () => {
+            open({ ...EDIT_REQUEST, relatedTrail: TRAIL });
+
+            expect(banner()?.textContent).toContain('edit.content.relating.content');
+            expect(crumbs().map((item) => item.label)).toEqual([
+                'Origin',
+                'Parent',
+                'My legacy content'
+            ]);
+        });
+
+        it('makes only the panel underneath a link; this content and older ones are labels', () => {
+            open({ ...EDIT_REQUEST, relatedTrail: TRAIL });
+
+            expect(crumbs().map((item) => !!item.command)).toEqual([false, true, false]);
+        });
+
+        it('closes this panel when the author clicks the panel underneath', () => {
+            open({ ...EDIT_REQUEST, relatedTrail: TRAIL });
+
+            crumbs()[1].command?.({});
+
+            expect(panel.close).toHaveBeenCalledTimes(1);
+        });
+
+        it('asks before closing when the author has unsaved changes', () => {
+            open({ ...EDIT_REQUEST, relatedTrail: TRAIL });
+            const { doc } = loadFrame();
+            sendLegacyEvent(doc, { name: 'edit-contentlet-data-updated', payload: true });
+
+            crumbs()[1].command?.({});
+
+            expect(panel.close).not.toHaveBeenCalled();
         });
     });
 

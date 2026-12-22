@@ -12,8 +12,10 @@ package com.dotcms.enterprise.cache.provider;
 
 import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.business.cache.CacheOSGIService;
+import com.dotmarketing.business.cache.provider.CacheLookupTotals;
 import com.dotmarketing.business.cache.provider.CacheProvider;
 import com.dotmarketing.business.cache.provider.CacheProviderStats;
+import com.dotmarketing.business.cache.provider.CacheStats;
 import com.dotmarketing.business.cache.provider.caffine.CaffineCache;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
@@ -334,26 +336,47 @@ public class CacheProviderAPIImpl implements CacheProviderAPI, CacheOSGIService 
         return groups;
     }
 
+    /**
+     * Sums the lookup totals of every provider that counts them. A provider that fails is left
+     * out, as {@link #getStats()} does.
+     *
+     * @return the summed totals, or empty when no provider counts lookups
+     */
     @Override
-    public List<CacheProviderStats> getStats () {
+    public Optional<CacheLookupTotals> getLookupTotals () {
 
-        //Getting the list of all the cache providers
-
-        List<CacheProviderStats> ret = new ArrayList<>();
+        Optional<CacheLookupTotals> sum = Optional.empty();
         for ( CacheProvider provider : getAllProviders() ) {
-
             try {
-                CacheProviderStats providerStat = provider.getStats();
-                if(providerStat != null){
-                    ret.add(providerStat);
+                final Optional<CacheLookupTotals> totals = provider.getLookupTotals();
+                if ( totals.isPresent() ) {
+                    sum = Optional.of(sum.map(totals.get()::plus).orElse(totals.get()));
                 }
-
             } catch ( Exception e ) {
-                //On Error we don't want to stop the execution of the other providers
-                Logger.error(this.getClass(), "Error calculating stats from CacheProvider [" + provider.getName() + "].", e);
+                Logger.debug(this.getClass(), () -> "Error reading lookup totals from CacheProvider ["
+                        + provider.getName() + "]: " + e.getMessage());
             }
         }
+        return sum;
+    }
 
+    /** Collects every provider, preserving failed or null collections as unavailable metadata. */
+    @Override
+    public List<CacheProviderStats> getStats () {
+        final List<CacheProviderStats> ret = new ArrayList<>();
+        for (final CacheProvider provider : getAllProviders()) {
+            CacheProviderStats providerStat = null;
+            try {
+                providerStat = provider.getStats();
+            } catch (Exception e) {
+                Logger.error(this.getClass(), "Error calculating stats from CacheProvider [" + provider.getName() + "].", e);
+            }
+            if (providerStat == null) {
+                providerStat = new CacheProviderStats(new CacheStats(), provider.getName());
+                providerStat.markUnavailable();
+            }
+            ret.add(providerStat);
+        }
         return ret;
     }
 

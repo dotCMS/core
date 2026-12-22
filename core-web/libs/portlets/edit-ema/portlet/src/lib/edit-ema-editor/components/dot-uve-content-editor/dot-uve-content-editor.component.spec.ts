@@ -13,9 +13,12 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, Signal, input, output, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
-import { Confirmation, ConfirmationService, MessageService } from 'primeng/api';
+import { ConfirmationService, MessageService } from 'primeng/api';
+
+import { take } from 'rxjs/operators';
 
 import {
+    DotContentEditorChoice,
     DotContentletEditUrlService,
     DotContentletService,
     DotCopyContentService,
@@ -28,6 +31,7 @@ import {
     DotCMSBaseTypesContentTypes,
     DotCMSContentlet,
     DotContentletCanLock,
+    DotLanguage,
     DotTreeNode
 } from '@dotcms/dotcms-models';
 import {
@@ -257,7 +261,7 @@ const ENGLISH = createFakeLanguage({ id: 1, language: 'English', translated: tru
 /** A language the page has no version in yet. */
 const SPANISH = createFakeLanguage({ id: 2, language: 'Spanish', translated: false });
 
-/** What the toolbar asks for once the user agreed to translate the page into Spanish. */
+/** What the shell's missing-language banner asks for, to create the page's Spanish version. */
 const TRANSLATE_TO_SPANISH: DotUveTranslatePageRequest = { page: PAGE, newLanguage: 2 };
 
 /** The contentlet a URL-mapped page shows. */
@@ -303,6 +307,7 @@ function createStoreMock() {
         pageLanguageId: signal(1),
         pageVariantId: signal('DEFAULT'),
         pageTranslateProps: signal<TranslateProps>({ page: PAGE, currentLanguage: ENGLISH }),
+        pageLanguages: signal<DotLanguage[]>([ENGLISH, SPANISH]),
         $reloadEditorContent: signal<ReloadEditorContent>({
             code: undefined,
             pageType: PageType.TRADITIONAL,
@@ -380,10 +385,6 @@ describe('DotUveContentEditorComponent', () => {
                     'editpage.content.container.limit.title': 'Container full',
                     'editpage.content.container.limit.message':
                         'This container holds up to {0} contentlets',
-                    'editpage.language-change-missing-lang-populate.confirm.header':
-                        'Create a new language version?',
-                    'editpage.language-change-missing-lang-populate.confirm.message':
-                        'This page has no {0} version yet. Do you want to create it?',
                     'editpage.content.contentlet.menu.reorder.title': 'Reorder Menu',
                     'message.menu.reordered': 'Menu reordered',
                     'error.menu.reorder.user_has_not_permission':
@@ -1240,128 +1241,73 @@ describe('DotUveContentEditorComponent', () => {
                 expect(store.pageReload).not.toHaveBeenCalled();
             });
         });
+
+        // The banner's link sends a request per click. The editor choice is read from the server
+        // on every open, so a second click can land before the panel and its mask are up.
+        describe.each(['legacy', 'new'] as const)(
+            'one translation at a time, on the %s editor',
+            (editor) => {
+                let choice: Subject<DotContentEditorChoice>;
+
+                beforeEach(() => {
+                    choice = new Subject<DotContentEditorChoice>();
+                    resolveEditor.mockReturnValue(choice.pipe(take(1)));
+                });
+
+                it('should open one panel for requests sent while the first is still opening', () => {
+                    translatePage(TRANSLATE_TO_SPANISH);
+                    translatePage(TRANSLATE_TO_SPANISH);
+                    choice.next({ editor, contentType: null });
+
+                    expect(resolveEditor).toHaveBeenCalledTimes(1);
+                    expect(opener.opened).toHaveLength(1);
+                });
+
+                it('should open no second panel while the first is open', () => {
+                    translatePage(TRANSLATE_TO_SPANISH);
+                    choice.next({ editor, contentType: null });
+
+                    translatePage(TRANSLATE_TO_SPANISH);
+                    choice.next({ editor, contentType: null });
+
+                    expect(opener.opened).toHaveLength(1);
+                });
+
+                it('should open the translation again once the first panel closed', () => {
+                    translatePage(TRANSLATE_TO_SPANISH);
+                    choice.next({ editor, contentType: null });
+                    editPanel().ref.close();
+
+                    translatePage(TRANSLATE_TO_SPANISH);
+                    choice.next({ editor, contentType: null });
+
+                    expect(opener.opened).toHaveLength(2);
+                });
+            }
+        );
     });
 
-    // A page can also load in a language it has no version in, from a link or a typed URL. The
-    // content editor then offers to create that version, in the shell's confirm dialog.
+    // A page can load in a language it has no version in: from the toolbar's language selector,
+    // a link, a typed URL or the Edit Content panel's language switch. dotCMS renders it through
+    // language fallback, so the editor shows it as it is; creating that version is offered by the
+    // canvas's banner, not forced here.
     describe('a page loaded in a language it has no version in', () => {
-        /** Loads the page in Spanish, as far as the content editor can tell. */
-        const loadPageInSpanish = () => {
+        beforeEach(() => {
+            store.pageLanguages.set([ENGLISH, SPANISH]);
             store.pageTranslateProps.set({ page: PAGE, currentLanguage: SPANISH });
-            spectator.detectChanges();
-        };
-
-        /** The prompt the content editor showed. */
-        const translationPrompt = () =>
-            confirmationService.confirm.mock.calls[0][0] as Confirmation;
-
-        /** Records the URL the user was on before the editor, as `DotRouterService` does. */
-        const setPreviousUrl = (previousUrl: string, isPublicUrl = false) => {
-            Object.defineProperty(dotRouterService, 'previousUrl', {
-                get: () => previousUrl,
-                configurable: true
-            });
-            dotRouterService.isPublicUrl.mockReturnValue(isPublicUrl);
-        };
-
-        it("should ask whether to create the page's version in that language, in the shell's confirm dialog", () => {
-            loadPageInSpanish();
-
-            expect(confirmationService.confirm).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    header: 'Create a new language version?',
-                    message: 'This page has no Spanish version yet. Do you want to create it?',
-                    acceptIcon: 'hidden',
-                    rejectIcon: 'hidden',
-                    key: 'shell-confirm-dialog'
-                })
-            );
-        });
-
-        it('should not ask while the page is still loading', () => {
-            // The language may still be the previous page's.
-            store.uveStatus.set(UVE_STATUS.LOADING);
-
-            loadPageInSpanish();
-
-            expect(confirmationService.confirm).not.toHaveBeenCalled();
-        });
-
-        it('should ask once the page finished loading', () => {
-            store.uveStatus.set(UVE_STATUS.LOADING);
-            loadPageInSpanish();
-
             store.uveStatus.set(UVE_STATUS.LOADED);
             spectator.detectChanges();
-
-            expect(confirmationService.confirm).toHaveBeenCalledTimes(1);
         });
 
-        it('should not ask when the page has a version in its language', () => {
-            store.pageTranslateProps.set({
-                page: PAGE,
-                currentLanguage: createFakeLanguage({ id: 3, language: 'French', translated: true })
-            });
-            spectator.detectChanges();
-
+        it('should ask nothing', () => {
             expect(confirmationService.confirm).not.toHaveBeenCalled();
+            expect(opener.opened).toEqual([]);
         });
 
-        it('should open the new language version when the user accepts', () => {
-            loadPageInSpanish();
-
-            translationPrompt().accept?.();
-
-            expect(resolveEditor).toHaveBeenCalledWith(PAGE.contentType);
-            expect(requestOf(editPanel())).toEqual(expect.objectContaining({ languageId: 2 }));
-        });
-
-        // Reloading the same URL would only show the prompt again (#36661), so declining takes
-        // the user out of the editor, to a page they can use.
-        describe('when the user declines', () => {
-            it('should go back to the dotCMS URL the user was on before the editor', () => {
-                setPreviousUrl('/pages/import');
-                loadPageInSpanish();
-
-                translationPrompt().reject?.();
-
-                expect(router.navigateByUrl).toHaveBeenCalledWith('/pages/import');
-                expect(dotRouterService.gotoPortlet).not.toHaveBeenCalled();
-                expect(store.pageLoad).not.toHaveBeenCalled();
-                expect(store.pageReload).not.toHaveBeenCalled();
-            });
-
-            it('should go to the Pages portlet when there is no previous URL', () => {
-                // The user opened the editor directly.
-                setPreviousUrl('');
-                loadPageInSpanish();
-
-                translationPrompt().reject?.();
-
-                expect(dotRouterService.gotoPortlet).toHaveBeenCalledWith('/pages');
-                expect(router.navigateByUrl).not.toHaveBeenCalled();
-            });
-
-            it('should go to the Pages portlet when the previous URL is another edit-page route', () => {
-                // It could resolve to the same page in the same language, and ask again.
-                setPreviousUrl('/edit-page/content?url=/index&language_id=2');
-                loadPageInSpanish();
-
-                translationPrompt().reject?.();
-
-                expect(dotRouterService.gotoPortlet).toHaveBeenCalledWith('/pages');
-                expect(router.navigateByUrl).not.toHaveBeenCalled();
-            });
-
-            it('should go to the Pages portlet when the previous URL is a public route', () => {
-                setPreviousUrl('/public/login', true);
-                loadPageInSpanish();
-
-                translationPrompt().reject?.();
-
-                expect(dotRouterService.gotoPortlet).toHaveBeenCalledWith('/pages');
-                expect(router.navigateByUrl).not.toHaveBeenCalled();
-            });
+        it('should keep the page in that language, in the editor', () => {
+            expect(store.pageLoad).not.toHaveBeenCalled();
+            expect(router.navigateByUrl).not.toHaveBeenCalled();
+            expect(dotRouterService.gotoPortlet).not.toHaveBeenCalled();
         });
     });
 

@@ -8,6 +8,8 @@ import com.dotcms.enterprise.PasswordFactoryProxy;
 import com.dotcms.enterprise.de.qaware.heimdall.PasswordException;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.DuplicateUserException;
+import com.dotmarketing.business.LoginAsSession;
+import com.dotmarketing.business.RoleAPI;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
@@ -18,6 +20,7 @@ import com.dotmarketing.util.SecurityLogger;
 import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.WebKeys;
 import com.liferay.portal.NoSuchUserException;
+import com.liferay.portal.ejb.UserManagerUtil;
 import com.liferay.portal.model.Company;
 import com.liferay.portal.model.User;
 import com.liferay.portal.util.PortalUtil;
@@ -41,29 +44,28 @@ public class LoginFactory {
     private static final DotKeyLockManager<String> lockManager = DotKeyLockManagerBuilder.newLockManager("LOGIN_LOCK");
     
 
+    /**
+     * Re-establishes a verified cookie or SSO identity only after active-account and admin-site
+     * policy checks. An existing session for the same identity is revalidated without replacement.
+     *
+     * @param userId the verified user ID, encrypted ID or company-scoped email
+     * @param request the login request
+     * @param response the response used by the login flow
+     * @return true when login policy permits the identity
+     */
     public static boolean doCookieLogin(String userId, HttpServletRequest request, HttpServletResponse response) {
 
         try {
             return lockManager.tryLock(LOCK_PREFIX + userId, () -> {
 
-				// if multiple threads are stuck trying to login with the same encryptedId, we need to check if the user is already logged in
-				if(PortalUtil.getUserId(request) != null) {
-					return true;
-				}
-                String decryptedId = Try.of(()->PublicEncryptionFactory.decryptString(userId)).getOrElse(userId);
-                if(decryptedId.equals(PortalUtil.getUserId(request))) {
-                    return true;
-                }
-                
-                /*Custom Code*/
-				User user = null;
-				if (Validator.isEmailAddress(decryptedId)) {
-					user = APILocator.getUserAPI()
-							.loadByUserByEmail(decryptedId, APILocator.getUserAPI().getSystemUser(), false);
-				} else {
-					user = APILocator.getUserAPI()
-							.loadUserById(decryptedId, APILocator.getUserAPI().getSystemUser(), false);
-				}
+                // Check the incoming SSO identity, not a possibly different existing session user.
+                final String currentUserId = PortalUtil.getUserId(request);
+                final String decryptedId = Try.of(() -> PublicEncryptionFactory.decryptString(userId)).getOrElse(userId);
+                final String resolvedId = Validator.isEmailAddress(decryptedId)
+                        ? UserManagerUtil.getUserId(PortalUtil.getCompany(request).getCompanyId(), decryptedId)
+                        : decryptedId;
+                final User user = APILocator.getUserAPI()
+                        .loadUserById(resolvedId, APILocator.getUserAPI().getSystemUser(), false);
 
 				if(user == null) {
 					SecurityLogger.logInfo(LoginFactory.class,"Auto login failed (No user found) from  id: " + userId);
@@ -76,27 +78,35 @@ public class LoginFactory {
 				}
 
 
-				final HttpSession session = PreventSessionFixationUtil.getInstance().preventSessionFixation(request, true);
+                if (!APILocator.getAdminSiteAPI().isBackendLoginAllowed(user, request)) {
+                    SecurityLogger.logInfo(LoginFactory.class, "Cookie/SSO login rejected by admin-site policy.");
+                    return false;
+                }
+                if (user.getUserId().equals(currentUserId)) {
+                    return true;
+                }
 
-				if(user.isBackendUser() || user.isAdmin()){
-					session.setAttribute(WebKeys.CMS_USER, user);
-					session.removeAttribute(com.dotmarketing.util.WebKeys.VISITOR);
-					session.setAttribute(com.liferay.portal.util.WebKeys.USER_ID, user.getUserId());
-					session.setAttribute(com.liferay.portal.util.WebKeys.USER, user);
-					request.setAttribute(com.liferay.portal.util.WebKeys.USER_ID, user.getUserId());
-					request.setAttribute(com.liferay.portal.util.WebKeys.USER, user);
-					session.setAttribute(WebKeys.CMS_USER, user);
-					SecurityLogger.logInfo(LoginFactory.class,"Successful login name:" + user.getFullName() + " id:+" + user.getUserId() +" email:" + user.getEmailAddress());
-					session.setAttribute(WebKeys.CMS_USER, user);
-					return true;
-				}
+                final boolean backend = user.isBackendUser() || user.isAdmin();
+                if (!backend && !user.isFrontendUser()) {
+                    return false;
+                }
 
-				if(user.isFrontendUser()){
-					SecurityLogger.logInfo(LoginFactory.class,"Successful front end login name:" + user.getFullName() + " id:+" + user.getUserId() +" email:" + user.getEmailAddress());
-					session.setAttribute(WebKeys.CMS_USER, user);
-					return true;
-				}
-				return false;
+                // Session rotation copies attributes, including any previous Login As identity.
+                final HttpSession session = PreventSessionFixationUtil.getInstance().preventSessionFixation(request, true);
+                session.removeAttribute(com.liferay.portal.util.WebKeys.PRINCIPAL_USER_ID);
+                session.removeAttribute(LoginAsSession.SESSION_KEY);
+                if (backend) {
+                    session.removeAttribute(WebKeys.VISITOR);
+                    session.setAttribute(com.liferay.portal.util.WebKeys.USER_ID, user.getUserId());
+                } else {
+                    session.removeAttribute(com.liferay.portal.util.WebKeys.USER_ID);
+                }
+
+                session.setAttribute(WebKeys.CMS_USER, user);
+                request.setAttribute(com.liferay.portal.util.WebKeys.USER_ID, user.getUserId());
+                request.setAttribute(com.liferay.portal.util.WebKeys.USER, user);
+                SecurityLogger.logInfo(LoginFactory.class, "Successful cookie/SSO login for user " + user.getUserId());
+                return true;
 
             });
         } catch (Throwable e) {
@@ -162,11 +172,10 @@ public class LoginFactory {
 				}
 			}
 
-            if (comp.getAuthType().equals(Company.AUTH_TYPE_EA)) {
-            	user = APILocator.getUserAPI().loadByUserByEmail(userName, APILocator.getUserAPI().getSystemUser(), false);
-            } else {
-            	user = APILocator.getUserAPI().loadUserById(userName, APILocator.getUserAPI().getSystemUser(), false);
-            }
+            final String resolvedId = Company.AUTH_TYPE_EA.equals(comp.getAuthType())
+                    ? UserManagerUtil.getUserId(comp.getCompanyId(), userName) : userName;
+            user = APILocator.getUserAPI().loadUserById(resolvedId,
+                    APILocator.getUserAPI().getSystemUser(), false);
 
             if ((user == null) || (!UtilMethods.isSet(user.getEmailAddress()))) {
         		SecurityLogger.logInfo(LoginFactory.class,"An invalid attempt to login or no email set for " + userName + " from IP: " + request.getRemoteAddr());
@@ -174,8 +183,8 @@ public class LoginFactory {
             	throw new NoSuchUserException();
             }
 
-            if (user.isNew() ||
-            		(!Config.getBooleanProperty("ALLOW_INACTIVE_ACCOUNTS_TO_LOGIN", false) && !user.isActive())) {
+            if (user.isNew() || (!user.isActive() && (skipPasswordCheck
+                    || !Config.getBooleanProperty("ALLOW_INACTIVE_ACCOUNTS_TO_LOGIN", false)))) {
         		SecurityLogger.logInfo(LoginFactory.class,"An invalid attempt to login to an inactive account as " + userName + " from IP: " + request.getRemoteAddr());
 
             	return false;
@@ -188,7 +197,16 @@ public class LoginFactory {
             		LoginLockout.clientAddress(request), (secret, candidate) -> false);
             }
 
+            if (match && !APILocator.getAdminSiteAPI().isBackendLoginAllowed(user, request)) {
+                SecurityLogger.logInfo(LoginFactory.class, "Login rejected by admin-site policy.");
+                return false;
+            }
+
             if (match) {
+                if (!hasLoginRole(user)) {
+                    SecurityLogger.logInfo(LoginFactory.class, "Login rejected: no frontend or backend role.");
+                    return false;
+                }
 
             	user.setLastLoginDate(new java.util.Date());
 				user.setLastLoginIP(request.getRemoteAddr());
@@ -202,14 +220,6 @@ public class LoginFactory {
 
             // if passwords match
             if (match) {
-                //finally we need to verify if they user can be identified as a front-end or back-end user.
-				if (null != user) {
-					if (!user.isFrontendUser() && !user.isBackendUser()) {
-						SecurityLogger.logInfo(LoginFactory.class, String.format("User `%s` can not be identified neither as front-end nor back-end user ", user.getUserId()));
-						return false;
-					}
-				}
-
             	final HttpSession session = PreventSessionFixationUtil.getInstance().preventSessionFixation(request, true);
             	session.removeAttribute(com.dotmarketing.util.WebKeys.VISITOR);
                 // session stuff
@@ -223,7 +233,7 @@ public class LoginFactory {
                 return true;
             }
         } catch (NoSuchUserException e) {
-            Logger.error(LoginFactory.class, "User " + userName + " does not exist.", e);
+            Logger.debug(LoginFactory.class, e, () -> "User " + userName + " does not exist.");
 			SecurityLogger.logInfo(LoginFactory.class,"An invalid attempt to login as " + userName + " has been made from IP: " + request.getRemoteAddr());
         	throw e;
         } catch (Exception e) {
@@ -234,6 +244,24 @@ public class LoginFactory {
         return false;
     }
 
+
+    /**
+     * Checks login roles after the account and admin-site checks. For an opted-in inactive
+     * account, check membership without granting active-user permissions.
+     *
+     * @param user the authenticated account
+     * @return whether the account has a frontend or backend role
+     * @throws DotDataException if role membership cannot be read
+     */
+    private static boolean hasLoginRole(final User user) throws DotDataException {
+        if (user.isActive()) {
+            return user.isFrontendUser() || user.isBackendUser();
+        }
+
+        final RoleAPI roles = APILocator.getRoleAPI();
+        return !user.isAnonymousUser() && (roles.doesUserHaveRole(user, roles.loadFrontEndUserRole())
+                || roles.doesUserHaveRole(user, roles.loadBackEndUserRole()));
+    }
 
 	/**
     * Checks a user's credentials without creating a session. The password stored in dotCMS is

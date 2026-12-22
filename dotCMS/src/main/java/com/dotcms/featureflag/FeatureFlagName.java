@@ -30,6 +30,26 @@ public interface FeatureFlagName {
     String FEATURE_FLAG_EXPERIMENTS_PORTLET = "FEATURE_FLAG_EXPERIMENTS_PORTLET";
 
     /**
+     * Turns on the backend of the Observability (Beta) portlet: its REST endpoints, which answer
+     * 404 Not Found while this is off, and the background work later parts of the feature start
+     * at boot. Off by default ({@code dotmarketing-config.properties} sets
+     * {@code FEATURE_FLAG_OBSERVABILITY_PORTLET=false}), so an install that does not opt in is
+     * unaffected by the feature.
+     *
+     * <p>Set it in {@code dotmarketing-config.properties} or with the
+     * {@code DOT_FEATURE_FLAG_OBSERVABILITY_PORTLET} environment variable. The system table is not
+     * consulted, so a value kept there has no effect. The value is read once, when first needed, and
+     * kept until the node restarts, so every check in the feature gives the same answer: changing
+     * the property needs a restart. Read it
+     * through {@code com.dotcms.observability.ObservabilityFeature#isEnabled()}, never directly.
+     *
+     * <p>What stays regardless of this flag: the portlet's registration in {@code portlet.xml}
+     * (it is in no layout until an administrator adds it) and, when it is off, the portlet
+     * itself, which shows a notice naming this property instead of loading data.
+     */
+    String FEATURE_FLAG_OBSERVABILITY_PORTLET = "FEATURE_FLAG_OBSERVABILITY_PORTLET";
+
+    /**
      * Lets a template hand {@code $xslttool} a URL as the XML to transform, instead of a document
      * stored in dotCMS. Off by default: the tool is meant to transform content that already lives
      * in the instance, and the remote fetch is deprecated.
@@ -77,8 +97,6 @@ public interface FeatureFlagName {
     // others
     String FULLSCREEN_FIELD_FEATURE_FLAG = "content.edit.ui.fullscreen";
 
-    String FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET = "FEATURE_FLAG_LOCALES_HIDE_OLD_LANGUAGES_PORTLET";
-
     String DOTFAVORITEPAGE_FEATURE_ENABLE = "DOTFAVORITEPAGE_FEATURE_ENABLE";
 
     String FEATURE_FLAG_TEMPLATE_BUILDER_2 = "FEATURE_FLAG_TEMPLATE_BUILDER_2";
@@ -118,20 +136,30 @@ public interface FeatureFlagName {
     String FEATURE_FLAG_OPEN_SEARCH_PHASE = "FEATURE_FLAG_OPEN_SEARCH_PHASE";
 
     /**
-     * Escape hatch for Velocity templates that still call the deprecated Elasticsearch-only
-     * {@code $estool.esSearch()} / {@code $estool.esRaw()} once the migration reaches Phase 3.
+     * No longer has any effect (#38914). It used to make {@code $estool.esSearch()} /
+     * {@code $estool.esRaw()} return {@code null} in Phase 3 instead of failing the page. Since
+     * #38914 those calls are served by the vendor-neutral search in Phase 3 and return results, so
+     * there is nothing left to switch: the value is ignored. Kept only so that existing
+     * configuration that still sets it does not refer to an unknown name.
      *
-     * <p>In Phase 3 Elasticsearch no longer receives writes, so those calls could only answer from the
-     * index frozen at cutover. By default (off) they fail with a clear error, which fails the page
-     * render. Turning this on makes them return {@code null} instead — the page renders, the block
-     * that used the call shows nothing (or its unresolved {@code $variable}, depending on how the
-     * template references it) — and logs a rate-limited warning naming the migration to do. Neither
-     * mode ever serves frozen Elasticsearch results. Meant to be switched on temporarily by support
-     * while a customer migrates those calls to {@code $estool.search()} / {@code $estool.raw()}; it
-     * has no effect before Phase 3 and does not change the Java API, which always fails in Phase 3.</p>
+     * @deprecated ignored; see {@link #FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT}
      */
+    @Deprecated(forRemoval = true)
     String FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_RETURNS_NULL =
             "FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_RETURNS_NULL";
+
+    /**
+     * Serves the deprecated {@code $estool.esSearch()} / {@code $estool.esRaw()} with the
+     * vendor-neutral search instead of the old Elasticsearch-only path (#38914). The neutral types
+     * answer the Elasticsearch member names templates use, so the template syntax keeps working.
+     *
+     * <p>Default: not set, which means on in Phase 2 and off in Phases 0 and 1. An explicit value wins
+     * before Phase 3. In Phase 3 the neutral search is always used and this flag is ignored. Read on
+     * every call, so changing it takes effect without a restart. It changes nothing for
+     * {@code $estool.search()} / {@code $estool.raw()} or for the Java API.</p>
+     */
+    String FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT =
+            "FEATURE_FLAG_OPEN_SEARCH_LEGACY_ES_SEARCH_COMPAT";
 
     String FEATURE_FLAG_NEW_BLOCK_EDITOR = "FEATURE_FLAG_NEW_BLOCK_EDITOR";
 
@@ -256,4 +284,48 @@ public interface FeatureFlagName {
      */
     String FEATURE_FLAG_CUSTOM_FIELD_VIEW_TOOL_PREVIEW_ENABLED =
             "FEATURE_FLAG_CUSTOM_FIELD_VIEW_TOOL_PREVIEW_ENABLED";
+
+    /**
+     * Lets template code change content, site, container, template, folder and identifier objects:
+     * call their setters and other changing methods, assign their properties with {@code #set}, and
+     * write into a content object's field map. Off by default: these objects are read-only in
+     * templates, the changing call is ignored and logged once, and a date, map, list or array a
+     * template reads from one of them (a content object's field map, for instance) is its own
+     * copy. The content a workflow action is processing stays editable from the action's Velocity
+     * either way. Read on each call, so a change made at runtime applies without a restart.
+     *
+     * @see org.apache.velocity.util.introspection.SecureUberspector
+     */
+    String FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS = "FEATURE_FLAG_VELOCITY_ALLOW_MODEL_MUTATORS";
+
+    /**
+     * Opt-in switch that makes a Push Publishing receiver keep the workflow step of received content
+     * in sync with its state. Off by default.
+     *
+     * <p>Off: the receiver publishes, unpublishes, archives and unarchives received content directly,
+     * with workflow disabled, so the workflow step is left as it was (live content can still show
+     * "Draft"). On: for those four operations the receiver lets the content API fire the content
+     * type's default {@code PUBLISH}, {@code UNPUBLISH}, {@code ARCHIVE} or {@code UNARCHIVE}
+     * workflow action, as the system user, with all its actionlets, when that action is available
+     * from the content's current step. When there is no such action the receiver logs a warning and
+     * does the direct call as before.
+     *
+     * <p>Not affected either way: saving received content (check-in keeps workflow disabled),
+     * removals that destroy the content, the sender, and the bundle format. Because the actionlets of
+     * the default action run on the receiver, enable it only when those actionlets are safe there
+     * (notifications, external calls, onward push publishing). Publishing a page this way also
+     * publishes the unpublished content and template the page uses, including any that are not in
+     * the bundle, exactly as publishing it through the workflow does on the sender. A default action
+     * that saves the content, as the one of the System Workflow does, leaves a version of its own
+     * stored on the receiver; once the action has run, the receiver points at the sender's inodes
+     * again, so a delivery is compared with what the sender sent. Delivering the same state again
+     * fires nothing, and neither does a newer draft over an unchanged live version; a new live
+     * version, even one the receiver stored earlier as a draft, runs the actionlets again. When an
+     * actionlet changes the content (for example generated tags), the receiver keeps the version
+     * the workflow saved, so a redelivery of that item runs the actionlets again.
+     *
+     * @see com.dotcms.enterprise.publishing.remote.handler.ContentHandler
+     */
+    String FEATURE_FLAG_PUSH_PUBLISH_USE_DEFAULT_WORKFLOW_ON_RECEIVER =
+            "FEATURE_FLAG_PUSH_PUBLISH_USE_DEFAULT_WORKFLOW_ON_RECEIVER";
 }

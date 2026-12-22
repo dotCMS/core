@@ -19,6 +19,7 @@ import { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { MenuModule } from 'primeng/menu';
+import { SkeletonModule } from 'primeng/skeleton';
 import { TableModule, TableRowReorderEvent } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 
@@ -44,6 +45,29 @@ import { LanguagePipe } from '../../../../pipes/language.pipe';
 import { EDIT_CONTENT_HOST } from '../../../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../../../store/edit-content.store';
 import { BaseControlValueAccessor } from '../../../shared/base-control-value-accesor';
+import { DEFAULT_RELATIONSHIP_COLUMNS } from '../../dot-edit-content-relationship-field.constants';
+import { TableColumn, TableColumnType } from '../../models/relationship.models';
+
+/**
+ * Revision of the contentlet data a relationship field initialises from: the version
+ * (`identifier|inode|languageId|modDate`) and the field's own related items. Lock,
+ * unlock and release lock replace the contentlet with the same values plus new lock
+ * fields (`lock.feature.ts`), so they yield the same revision; a new version, another
+ * item or a server-side change of the relationship yield a new one.
+ *
+ * @param contentlet - The contentlet the field renders; null while manually translating.
+ * @param variable - The relationship field variable.
+ * @returns A string that only changes when the field has to re-initialise.
+ */
+function relationshipRevisionOf(contentlet: DotCMSContentlet | null, variable: string): string {
+    if (!contentlet) {
+        return '';
+    }
+
+    const { identifier, inode, languageId, modDate } = contentlet;
+
+    return `${identifier}|${inode}|${languageId}|${modDate}|${JSON.stringify(contentlet[variable] ?? null)}`;
+}
 
 @Component({
     selector: 'dot-relationship-field',
@@ -52,6 +76,7 @@ import { BaseControlValueAccessor } from '../../../shared/base-control-value-acc
         TagModule,
         ButtonModule,
         MenuModule,
+        SkeletonModule,
         DotMessagePipe,
         DotContentletStatusBadgeComponent,
         DotContentThumbnailComponent,
@@ -156,14 +181,18 @@ export class DotRelationshipFieldComponent
                 label: this.#dotMessageService.get(
                     'dot.file.relationship.field.table.existing.content'
                 ),
-                disabled: isDisabledCreateNewContent || this.$isDisabled(),
+                automationId: 'relationship-existing-content-item',
+                disabled: isDisabledCreateNewContent || this.$isInteractionDisabled(),
                 command: () => {
                     this.showExistingContentDialog();
                 }
             },
             {
                 label: this.#dotMessageService.get('dot.file.relationship.field.table.new.content'),
-                disabled: isDisabledCreateNewContent || this.$isDisabled() || !isNewEditorEnabled,
+                disabled:
+                    isDisabledCreateNewContent ||
+                    this.$isInteractionDisabled() ||
+                    !isNewEditorEnabled,
                 command: () => {
                     this.showCreateNewContentDialog();
                 }
@@ -212,20 +241,45 @@ export class DotRelationshipFieldComponent
             ? this.#editContentStore.currentLocale()
             : undefined;
 
+        // Track the contentlet through its revision, not its reference: a lock toggle hands
+        // down a new object with the same data, and re-initialising on it would restore the
+        // saved relationships over the user's unsaved edits (#38724 R5).
+        this.#contentletRevision();
+        const contentlet = untracked(() => this.$contentlet());
+
         return {
             field: this.$field(),
-            contentlet: this.$contentlet(),
+            contentlet,
             targetLanguageId: locale?.id,
             targetLanguage: locale
         };
     });
 
     /**
+     * Revision of the contentlet data this field initialises from (see
+     * {@link relationshipRevisionOf}). Equal strings do not notify, so `$inputs` — and the
+     * store initialisation it drives — only re-run when that data changed.
+     */
+    readonly #contentletRevision = computed(() =>
+        relationshipRevisionOf(this.$contentlet(), this.$field().variable)
+    );
+
+    /**
      * Computed signal that holds the total number of columns.
      *
      * @memberof DotEditContentRelationshipFieldComponent
      */
-    $totalColumns = computed(() => this.store.columns().length + this.store.staticColumns());
+    $totalColumns = computed(() => this.$columns().length + this.store.staticColumns());
+
+    /**
+     * The table's data columns; the defaults stand in until the store's load answers, so the
+     * skeleton rows get cells.
+     */
+    protected readonly $columns = computed((): TableColumn[] => {
+        const columns = this.store.columns();
+
+        return columns.length || !this.$isLoading() ? columns : DEFAULT_RELATIONSHIP_COLUMNS;
+    });
 
     /**
      * Whether related content can be navigated to by clicking its title. Enabled
@@ -236,6 +290,19 @@ export class DotRelationshipFieldComponent
      * @memberof DotRelationshipFieldComponent
      */
     $canNavigate = computed(() => !this.$isDisabled());
+
+    /** Whether the stored related items are loading for the first time; re-inits keep the rows. */
+    override readonly $isLoading = this.store.isLoading;
+
+    /** The column kinds the template switches on. */
+    protected readonly columnType = TableColumnType;
+
+    /** Placeholder rows shown while loading; only their count and title widths matter. */
+    protected readonly skeletonRows: { width: string }[] = [
+        { width: '55%' },
+        { width: '70%' },
+        { width: '45%' }
+    ];
 
     /**
      * Creates an instance of DotEditContentRelationshipFieldComponent.
@@ -268,7 +335,7 @@ export class DotRelationshipFieldComponent
      * @param index - The index of the item to delete.
      */
     deleteItem(inode: string) {
-        if (this.$isDisabled()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 
@@ -302,7 +369,14 @@ export class DotRelationshipFieldComponent
         }
 
         this.#host.openContent({
-            request: { mode: 'edit', inode: item.inode, title: item.title ?? '' },
+            // The type tells a side panel whether the item can replace its content in place
+            // (new editor) or needs a panel of its own (legacy editor) (#38664).
+            request: {
+                mode: 'edit',
+                inode: item.inode,
+                title: item.title ?? '',
+                contentType: item.contentType
+            },
             source: 'relationship',
             from: this.#relatedOrigin(item.inode),
             onSaved: (contentlet) => this.#refreshRelatedItem(contentlet)
@@ -395,7 +469,7 @@ export class DotRelationshipFieldComponent
      * Shows the existing content dialog.
      */
     showExistingContentDialog() {
-        if (this.$isDisabled()) {
+        if (this.$isInteractionDisabled()) {
             return;
         }
 
@@ -444,6 +518,7 @@ export class DotRelationshipFieldComponent
             maskStyleClass: 'p-dialog-mask-dynamic p-dialog-relationship-field',
             data: {
                 contentTypeId: contentType.id,
+                contentTypeName: contentType.name,
                 selectionMode: this.store.selectionMode(),
                 // The contentlets, not their ids. The dialog seeds its selection from these and
                 // never rebuilds it from a search response, so an already-related item the search
@@ -500,7 +575,7 @@ export class DotRelationshipFieldComponent
     onRowReorder(event: TableRowReorderEvent) {
         const dragIndex = event?.dragIndex;
         const dropIndex = event?.dropIndex;
-        if (this.$isDisabled() || dragIndex == null || dropIndex == null) {
+        if (this.$isInteractionDisabled() || dragIndex == null || dropIndex == null) {
             return;
         }
 
@@ -522,7 +597,7 @@ export class DotRelationshipFieldComponent
     showCreateNewContentDialog(): void {
         const contentType = this.store.contentType();
         const relationships = this.store.relationships();
-        if (this.$isDisabled() || !contentType || !relationships) {
+        if (this.$isInteractionDisabled() || !contentType || !relationships) {
             return;
         }
 
@@ -550,12 +625,14 @@ export class DotRelationshipFieldComponent
     /**
      * Syncs the formatted relationship value to the form control.
      *
-     * `onChange` marks the control dirty and touched. That is correct for genuine
-     * user edits (relate/unrelate/reorder), but NOT for programmatic population —
-     * the initial load and locale re-init both flow through here, and the
-     * relationship items are fetched asynchronously, so a load-driven sync can
-     * re-dirty the form AFTER the editor's pristine-after-init window and make the
-     * unsaved-changes guard fire on a content the user never touched.
+     * `onChange` marks the control dirty. That is correct for genuine user edits
+     * (relate/unrelate/reorder), but not for programmatic population: the initial
+     * load and locale re-init both flow through here too.
+     *
+     * The unsaved-changes prompt doesn't depend on this: it follows the store's
+     * value-based `isFormDirty`. Marking the control pristine after a load keeps
+     * the control's own `dirty` flag accurate for whatever reads it, such as a
+     * custom field calling the form bridge's `getValidationState()`.
      *
      * We therefore drive dirty/touched off the store's `lastChangeSource`:
      * - `'user'`: keep the control dirty and mark it touched.

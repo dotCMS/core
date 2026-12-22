@@ -26,7 +26,7 @@ import {
     DotTempFileUploadService,
     DotWorkflowActionsFireService
 } from '@dotcms/data-access';
-import { DotCMSContentlet, DotCMSTempFile, DotTreeNode } from '@dotcms/dotcms-models';
+import { DotCMSContentlet, DotCMSTempFile, DotLanguage, DotTreeNode } from '@dotcms/dotcms-models';
 import { DotCMSUVEAction, UVE_MODE } from '@dotcms/types';
 import { __DOTCMS_UVE_EVENT__ } from '@dotcms/types/internal';
 import { DotCopyContentModalService } from '@dotcms/ui';
@@ -76,6 +76,7 @@ import { DotUveContentletToolsComponent } from '../dot-uve-contentlet-tools/dot-
 import { DotUveIframeComponent } from '../dot-uve-iframe/dot-uve-iframe.component';
 import { DotUveIframeResizeHandlesComponent } from '../dot-uve-iframe-resize-handles/dot-uve-iframe-resize-handles.component';
 import { DotUveLockOverlayComponent } from '../dot-uve-lock-overlay/dot-uve-lock-overlay.component';
+import { DotUveMissingLanguageBannerComponent } from '../dot-uve-missing-language-banner/dot-uve-missing-language-banner.component';
 import { DotUvePageVersionNotFoundComponent } from '../dot-uve-page-version-not-found/dot-uve-page-version-not-found.component';
 import { EmaPageDropzoneComponent } from '../ema-page-dropzone/ema-page-dropzone.component';
 import { EmaDragItem, EmaDropTarget } from '../ema-page-dropzone/types';
@@ -98,7 +99,8 @@ import { EmaDragItem, EmaDropTarget } from '../ema-page-dropzone/types';
         DotUvePageVersionNotFoundComponent,
         DotUveContentletToolsComponent,
         EmaPageDropzoneComponent,
-        DotUveLockOverlayComponent
+        DotUveLockOverlayComponent,
+        DotUveMissingLanguageBannerComponent
     ],
     providers: [
         DotCopyContentModalService,
@@ -385,6 +387,21 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
      */
     protected onDropTargetChange(target: EmaDropTarget): void {
         this.#dropTarget = target;
+    }
+
+    /**
+     * Asks the content editor to create the page's version in the language the page shows in
+     * without one, from the missing-language banner. Once it is saved the page reloads in it, and
+     * the banner goes away on its own.
+     *
+     * @param language the language the page has no version in
+     */
+    protected createMissingLanguageVersion(language: DotLanguage): void {
+        const page = this.uveStore.pageAsset()?.page;
+
+        if (page) {
+            this.#contentEditor.uveTranslatePageRequested({ page, newLanguage: language.id });
+        }
     }
 
     /**

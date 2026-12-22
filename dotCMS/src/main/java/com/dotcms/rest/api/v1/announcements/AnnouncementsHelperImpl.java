@@ -40,10 +40,10 @@ public class AnnouncementsHelperImpl implements AnnouncementsHelper{
     @Override
     public List<Announcement> getAnnouncements(final boolean refreshCache, final Integer limit, final User user) {
 
-        Logger.debug(AnnouncementsHelperImpl.class,String.format("Getting announcements refreshCache: %s limit: %d, user: %s ", refreshCache, limit, user.getUserId()));
+        Logger.debug(AnnouncementsHelperImpl.class,() -> String.format("Getting announcements refreshCache: %s limit: %d, user: %s ", refreshCache, limit, user.getUserId()));
         final int limitValue = getLimit(limit);
         if(!refreshCache) {
-            Logger.debug(this, "Getting announcements from cache for limit: " + limitValue);
+            Logger.debug(this, () -> "Getting announcements from cache for limit: " + limitValue);
             final List<Announcement> announcements = announcementsCache.get();
             if (announcements != null && !announcements.isEmpty()) {
                 return getSubList(limitValue, announcements);

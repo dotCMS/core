@@ -2,9 +2,12 @@ import { createServiceFactory, mockProvider, SpectatorService } from '@openng/sp
 import { EMPTY } from 'rxjs';
 import { Mock, Mocked, vi } from 'vitest';
 
-import { Injector, signal } from '@angular/core';
+import { Component, ErrorHandler, Injector, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
-import { ActivatedRouteSnapshot, Router } from '@angular/router';
+import { ActivatedRouteSnapshot, provideRouter, Router } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { DotCMSContentlet } from '@dotcms/dotcms-models';
@@ -80,8 +83,9 @@ describe('RouterEditContentHost', () => {
     const createHost = createServiceFactory({
         service: RouterEditContentHost,
         providers: [
+            mockProvider(ErrorHandler),
             mockProvider(Router, {
-                navigate: vi.fn(),
+                navigate: vi.fn().mockResolvedValue(true),
                 // identityChanges$ subscribes to router.events at construction.
                 events: EMPTY,
                 routerState: {
@@ -126,6 +130,16 @@ describe('RouterEditContentHost', () => {
         (spectator.inject(DotEditContentOpenerService).open as Mock).mockClear();
     });
 
+    /** Points the mocked router's current route at a single leaf. */
+    const setRoute = (leaf: {
+        params?: Record<string, string>;
+        queryParams?: Record<string, string>;
+    }) => {
+        (
+            router as unknown as { routerState: { snapshot: { root: ActivatedRouteSnapshot } } }
+        ).routerState.snapshot.root = routeTree([leaf]);
+    };
+
     it('reports that it does not navigate in place', () => {
         expect(host.inPlaceNavigation).toBe(false);
         expect(host.inPlaceNavigation$).toBeUndefined();
@@ -155,9 +169,9 @@ describe('RouterEditContentHost', () => {
             });
         });
 
-        // The full-page editor keeps today's behavior: a new content starts in the default
-        // language, whatever the URL carries (#37759, FR-003 applies to Content Drive's panel only).
-        it('never carries a starting language', () => {
+        // Only `language_id` names a language (#38655); any other spelling is not read, so a new
+        // content still starts in the default language for it.
+        it('does not read a language from any param other than language_id', () => {
             (
                 router as unknown as { routerState: { snapshot: { root: ActivatedRouteSnapshot } } }
             ).routerState.snapshot.root = routeTree([
@@ -166,6 +180,22 @@ describe('RouterEditContentHost', () => {
 
             expect(host.resolveIdentity().languageId).toBeUndefined();
         });
+
+        // A refresh or a shared link of a new, unsaved translation names its language (#38655).
+        it('reads the language from the language_id query param', () => {
+            setRoute({ params: { id: 'inode-1' }, queryParams: { language_id: '3' } });
+
+            expect(host.resolveIdentity().languageId).toBe(3);
+        });
+
+        it.each(['abc', '0', '-1', '1.5', ''])(
+            'ignores a language_id that is not a positive integer (%s)',
+            (value) => {
+                setRoute({ params: { id: 'inode-1' }, queryParams: { language_id: value } });
+
+                expect(host.resolveIdentity().languageId).toBeUndefined();
+            }
+        );
 
         it('walks firstChild down to the leaf route (nested routes)', () => {
             (
@@ -221,7 +251,7 @@ describe('RouterEditContentHost', () => {
             expect(relatedNav.buildTrailForSavedInode).toHaveBeenCalledWith('456');
             expect(router.navigate).toHaveBeenCalledWith(['/content', '456'], {
                 replaceUrl: true,
-                queryParams: { rc: 'a,b' },
+                queryParams: { rc: 'a,b', language_id: null },
                 queryParamsHandling: 'merge'
             });
         });
@@ -257,7 +287,7 @@ describe('RouterEditContentHost', () => {
             expect(relatedNav.buildTrailForSavedInode).toHaveBeenCalledWith('789');
             expect(router.navigate).toHaveBeenCalledWith(['/content', '789'], {
                 replaceUrl: true,
-                queryParams: { rc: 'a,b' },
+                queryParams: { rc: 'a,b', language_id: null },
                 queryParamsHandling: 'merge'
             });
         });
@@ -270,9 +300,89 @@ describe('RouterEditContentHost', () => {
             expect(relatedNav.buildTrailForSavedInode).toHaveBeenCalledWith('789');
             expect(router.navigate).toHaveBeenCalledWith(['/content', '789'], {
                 replaceUrl: true,
-                queryParams: { rc: 'a,b' },
+                queryParams: { rc: 'a,b', language_id: null },
                 queryParamsHandling: 'merge'
             });
+        });
+    });
+
+    // The URL names the language of a new, unsaved translation, so a refresh or a shared link
+    // reopens it (#38655). Query-only and replace: no new history entry, no reload of the editor.
+    // A navigation the router rejects (a guard or resolver that throws) goes to Angular's
+    // ErrorHandler, not to an unhandled promise rejection, and does not reload the editor as if
+    // it had landed.
+    describe('a navigation the router rejects', () => {
+        it('is reported to the ErrorHandler, and does not reload the editor', async () => {
+            const errorHandler = spectator.inject(ErrorHandler);
+            const emitted = vi.fn();
+            const subscription = host.identityChanges$.subscribe(emitted);
+            const error = new Error('guard failed');
+            setRoute({ params: { id: '789' } });
+            router.navigate.mockRejectedValueOnce(error);
+
+            host.reloadContent('789');
+            // Let the rejected navigation settle: then() passes it on, the handler gets it.
+            await Promise.resolve();
+            await Promise.resolve();
+
+            expect(errorHandler.handleError).toHaveBeenCalledWith(error);
+            expect(emitted).not.toHaveBeenCalled();
+            subscription.unsubscribe();
+        });
+    });
+
+    // Like the overlay host, it completes its own streams when the shell that provides it goes.
+    it('completes identityChanges$ when destroyed', () => {
+        const complete = vi.fn();
+        const subscription = host.identityChanges$.subscribe({ complete });
+
+        host.ngOnDestroy();
+
+        expect(complete).toHaveBeenCalled();
+        subscription.unsubscribe();
+    });
+
+    describe('reportUrlLanguage', () => {
+        it('writes language_id for a pending translation, keeping the path', () => {
+            setRoute({ params: { id: 'inode-1' } });
+
+            host.reportUrlLanguage(3, true);
+
+            expect(router.navigate).toHaveBeenCalledTimes(1);
+            expect(router.navigate).toHaveBeenCalledWith([], {
+                queryParams: { language_id: 3 },
+                queryParamsHandling: 'merge',
+                replaceUrl: true
+            });
+        });
+
+        it('clears language_id when the editor went back to the version it shows', () => {
+            setRoute({ params: { id: 'inode-1' }, queryParams: { language_id: '3' } });
+
+            host.reportUrlLanguage(1, false);
+
+            expect(router.navigate).toHaveBeenCalledTimes(1);
+            expect(router.navigate).toHaveBeenCalledWith([], {
+                queryParams: { language_id: null },
+                queryParamsHandling: 'merge',
+                replaceUrl: true
+            });
+        });
+
+        it('does not navigate when the URL already names the pending language', () => {
+            setRoute({ params: { id: 'inode-1' }, queryParams: { language_id: '3' } });
+
+            host.reportUrlLanguage(3, true);
+
+            expect(router.navigate).not.toHaveBeenCalled();
+        });
+
+        it('does not navigate when there is no language_id to clear', () => {
+            setRoute({ params: { id: 'inode-1' } });
+
+            host.reportUrlLanguage(1, false);
+
+            expect(router.navigate).not.toHaveBeenCalled();
         });
     });
 
@@ -289,7 +399,7 @@ describe('RouterEditContentHost', () => {
                 { inode: 'inode-b', title: 'B' }
             );
             expect(router.navigate).toHaveBeenCalledWith(['/content', 'inode-b'], {
-                queryParams: { rc: 'inode-a,inode-b' },
+                queryParams: { rc: 'inode-a,inode-b', language_id: null },
                 queryParamsHandling: 'merge'
             });
         });
@@ -300,7 +410,7 @@ describe('RouterEditContentHost', () => {
             host.goToCrumb('inode-a', ['inode-a', 'inode-b']);
 
             expect(router.navigate).toHaveBeenCalledWith(['/content', 'inode-a'], {
-                queryParams: { rc: 'inode-a,inode-b' },
+                queryParams: { rc: 'inode-a,inode-b', language_id: null },
                 queryParamsHandling: 'merge'
             });
         });
@@ -309,7 +419,7 @@ describe('RouterEditContentHost', () => {
             host.goToCrumb('inode-a', ['inode-a']);
 
             expect(router.navigate).toHaveBeenCalledWith(['/content', 'inode-a'], {
-                queryParams: { rc: null },
+                queryParams: { rc: null, language_id: null },
                 queryParamsHandling: 'merge'
             });
         });
@@ -381,5 +491,167 @@ describe('RouterEditContentHost', () => {
             expect(router.navigate).not.toHaveBeenCalled();
             expect(relatedNav.appendToTrail).not.toHaveBeenCalled();
         });
+    });
+});
+
+/** A stand-in for the editor route's component. */
+@Component({ selector: 'dot-test-editor-route', template: '' })
+class EditorRouteStubComponent {}
+
+/**
+ * The same report against the real router, to check the URL it produces: the path stays as it was
+ * (an existing content, or a new one of a content type) and the other query params survive.
+ */
+describe('RouterEditContentHost — URL written by reportUrlLanguage', () => {
+    let harness: RouterTestingHarness;
+    let host: RouterEditContentHost;
+
+    beforeEach(async () => {
+        TestBed.configureTestingModule({
+            providers: [
+                provideRouter([
+                    { path: 'content/new/:contentType', component: EditorRouteStubComponent },
+                    { path: 'content/:id', component: EditorRouteStubComponent }
+                ]),
+                RouterEditContentHost,
+                mockProvider(Title),
+                mockProvider(GlobalStore),
+                mockProvider(DotRelatedContentNavigationStore, {
+                    trail: signal<DotRelatedContentCrumb[]>([]),
+                    // No trail is active: `rc` stays cleared.
+                    buildTrailForSavedInode: vi.fn().mockReturnValue(null)
+                }),
+                mockProvider(DotMessageService),
+                mockProvider(DotEditContentOpenerService)
+            ]
+        });
+
+        harness = await RouterTestingHarness.create();
+        host = TestBed.inject(RouterEditContentHost);
+    });
+
+    it('adds language_id to an existing content URL, keeping rc', async () => {
+        await harness.navigateByUrl('/content/inode-1?rc=a,b');
+
+        host.reportUrlLanguage(3, true);
+        await harness.fixture.whenStable();
+
+        expect(TestBed.inject(Router).url).toBe('/content/inode-1?rc=a,b&language_id=3');
+    });
+
+    it('adds language_id to a new content URL, keeping the content type path', async () => {
+        await harness.navigateByUrl('/content/new/Blog');
+
+        host.reportUrlLanguage(3, true);
+        await harness.fixture.whenStable();
+
+        expect(TestBed.inject(Router).url).toBe('/content/new/Blog?language_id=3');
+    });
+
+    // The editor re-initializes on identityChanges$; writing the language must not trigger it.
+    it('does not re-initialize the editor for a language_id-only change', async () => {
+        await harness.navigateByUrl('/content/inode-1');
+        const emitted = vi.fn();
+        const subscription = host.identityChanges$.subscribe(emitted);
+
+        host.reportUrlLanguage(3, true);
+        await harness.fixture.whenStable();
+        expect(emitted).not.toHaveBeenCalled();
+
+        // Control: a change of inode does reach it.
+        await harness.navigateByUrl('/content/inode-2');
+        expect(emitted).toHaveBeenCalledTimes(1);
+
+        subscription.unsubscribe();
+    });
+
+    // Back from an unsaved translation to the version it was copied from: same inode, so only the
+    // forced reload re-initializes the editor over the blank draft.
+    it('re-initializes the editor when a locale switch returns to the inode already in the URL', async () => {
+        await harness.navigateByUrl('/content/inode-1');
+        const emitted = vi.fn();
+        const subscription = host.identityChanges$.subscribe(emitted);
+
+        host.reportUrlLanguage(2, true);
+        await harness.fixture.whenStable();
+        host.reloadContent('inode-1');
+        await harness.fixture.whenStable();
+
+        expect(emitted).toHaveBeenCalledTimes(1);
+        expect(TestBed.inject(Router).url).toBe('/content/inode-1');
+
+        subscription.unsubscribe();
+    });
+
+    it('re-initializes the editor once, not twice, when a locale switch changes the inode', async () => {
+        await harness.navigateByUrl('/content/inode-1?language_id=2');
+        const emitted = vi.fn();
+        const subscription = host.identityChanges$.subscribe(emitted);
+
+        host.reloadContent('inode-2');
+        await harness.fixture.whenStable();
+
+        expect(emitted).toHaveBeenCalledTimes(1);
+        expect(TestBed.inject(Router).url).toBe('/content/inode-2');
+
+        subscription.unsubscribe();
+    });
+
+    it('removes language_id when the translation is dismissed', async () => {
+        await harness.navigateByUrl('/content/inode-1?language_id=3');
+
+        host.reportUrlLanguage(1, false);
+        await harness.fixture.whenStable();
+
+        expect(TestBed.inject(Router).url).toBe('/content/inode-1');
+    });
+});
+
+/** Every emission of `identityChanges$` heard by {@link SubscribingEditorStubComponent}. */
+const heardByEditor = vi.fn();
+
+/**
+ * Stands in for the editor layout, which subscribes to `identityChanges$` in its constructor,
+ * during route activation and before the first `NavigationEnd`.
+ */
+@Component({ selector: 'dot-test-subscribing-editor', template: '' })
+class SubscribingEditorStubComponent {
+    constructor() {
+        TestBed.inject(RouterEditContentHost)
+            .identityChanges$.pipe(takeUntilDestroyed())
+            .subscribe(heardByEditor);
+    }
+}
+
+describe('RouterEditContentHost — identityChanges$ as the editor subscribes to it', () => {
+    let harness: RouterTestingHarness;
+
+    beforeEach(async () => {
+        heardByEditor.mockClear();
+        TestBed.configureTestingModule({
+            providers: [
+                provideRouter([{ path: 'content/:id', component: SubscribingEditorStubComponent }]),
+                RouterEditContentHost,
+                mockProvider(Title),
+                mockProvider(GlobalStore),
+                mockProvider(DotRelatedContentNavigationStore, {
+                    trail: signal<DotRelatedContentCrumb[]>([]),
+                    // No trail is active: `rc` stays cleared.
+                    buildTrailForSavedInode: vi.fn().mockReturnValue(null)
+                }),
+                mockProvider(DotMessageService),
+                mockProvider(DotEditContentOpenerService)
+            ]
+        });
+
+        harness = await RouterTestingHarness.create();
+    });
+
+    it('does not emit for the first load, and emits once for a later change of inode', async () => {
+        await harness.navigateByUrl('/content/inode-1');
+        expect(heardByEditor).not.toHaveBeenCalled();
+
+        await harness.navigateByUrl('/content/inode-2');
+        expect(heardByEditor).toHaveBeenCalledTimes(1);
     });
 });

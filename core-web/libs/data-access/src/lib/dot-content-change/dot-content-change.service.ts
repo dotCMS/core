@@ -11,8 +11,13 @@ import { DotCMSContentlet } from '@dotcms/dotcms-models';
  * string, so a new kind is one entry here.
  */
 export const DotContentChangeKind = {
-    /** Every save and restored version. */
+    /** Every save and restored version, except the first save of a create. */
     SAVED: 'saved',
+    /**
+     * The first save of a panel opened to create content: the save that made it. A surface reads
+     * it to say where new content went, or to open a new page in the page editor (#38089).
+     */
+    CREATED: 'created',
     /** The content was removed. */
     DELETED: 'deleted',
     /** The content was locked or unlocked, which is not a save (#38379). */
@@ -24,8 +29,9 @@ export type DotContentChangeKind = (typeof DotContentChangeKind)[keyof typeof Do
 /** A save, a delete or a lock change in a side panel, at any depth (#38303, T174; #38379). */
 export interface DotContentChange {
     /**
-     * `saved` for every save and restored version; `deleted` when the content was removed;
-     * `locked` when it was locked or unlocked, which is not a save (#38379).
+     * `created` for the first save of a create; `saved` for every other save and restored version;
+     * `deleted` when the content was removed; `locked` when it was locked or unlocked, which is
+     * not a save (#38379).
      */
     kind: DotContentChangeKind;
     /**

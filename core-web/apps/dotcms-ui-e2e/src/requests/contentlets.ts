@@ -189,22 +189,38 @@ export async function relateContent(
  * (`EditContentletAction` sets `CONTENT_EDITABLE` only for the lock owner), so a test that edits
  * in it locks the content first rather than clicking "Make Editable".
  *
+ * The endpoint looks the contentlet up in one language, read from the database and cache. With
+ * no `language` it takes the request's language (a `language_id` parameter, the session's
+ * language, else the instance default), and a contentlet with no version in that language answers
+ * 404 "The contentlet ... and language ... does not exist". That language can change between
+ * seeding and locking: the Playwright `request` fixture shares one admin server session across
+ * workers through `storageState` (`playwright.config.ts:107`), specs such as
+ * `uve-translate-new-editor.spec.ts` and `deep-link-missing-language.spec.ts` set `language_id`
+ * on that session, and `LanguageWebAPIImpl.getLanguage` stores it there. So the language is
+ * required: pass the contentlet's own.
+ *
  * @param request - Playwright APIRequestContext
  * @param inodeOrIdentifier - The contentlet to lock
+ * @param languageId - The language of the contentlet to lock
  */
 export async function lockContentlet(
     request: APIRequestContext,
-    inodeOrIdentifier: string
+    inodeOrIdentifier: string,
+    languageId: number
 ): Promise<void> {
-    const response = await request.put(`/api/v1/content/_lock/${inodeOrIdentifier}`, {
-        headers: {
-            Authorization: generateBase64Credentials(admin1.username, admin1.password)
+    const response = await request.put(
+        `/api/v1/content/_lock/${inodeOrIdentifier}?language=${languageId}`,
+        {
+            headers: {
+                Authorization: generateBase64Credentials(admin1.username, admin1.password)
+            }
         }
-    });
-
-    expect(response.status(), `failed to lock ${inodeOrIdentifier}: ${await response.text()}`).toBe(
-        200
     );
+
+    expect(
+        response.status(),
+        `failed to lock ${inodeOrIdentifier} (language ${languageId}): ${await response.text()}`
+    ).toBe(200);
 }
 
 /**
@@ -310,6 +326,37 @@ export async function deleteContentlets(
         // Accept 200 or 404 (already deleted)
         expect([200, 404]).toContain(response.status());
     }
+}
+
+/**
+ * The contentlets of one content type, as the content search API answers them.
+ *
+ * For checks that need what was written rather than what a listing shows: an import places rows by
+ * its own rules, often outside the folder on screen, so the listing is no evidence either way.
+ *
+ * @param request - Playwright APIRequestContext
+ * @param contentTypeVariable - the content type's variable
+ * @returns The contentlets found, possibly none
+ */
+export async function findContentletsOfType(
+    request: APIRequestContext,
+    contentTypeVariable: string
+): Promise<Contentlet[]> {
+    const response = await request.post('/api/content/_search', {
+        headers: {
+            Authorization: generateBase64Credentials(admin1.username, admin1.password)
+        },
+        data: {
+            query: `+contentType:${contentTypeVariable} +deleted:false`,
+            limit: 100,
+            offset: 0
+        }
+    });
+    expect(response.status()).toBe(200);
+
+    const body = await response.json();
+
+    return (body.entity?.jsonObjectView?.contentlets ?? []) as Contentlet[];
 }
 
 /**

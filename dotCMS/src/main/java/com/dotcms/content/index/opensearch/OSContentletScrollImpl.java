@@ -131,7 +131,7 @@ public class OSContentletScrollImpl implements IndexContentletScroll {
 
             // Execute initial search
             final SearchResponse<Object> response = osClient.search(searchRequest, Object.class);
-            this.scrollId = response.scrollId();
+            checkResponse(response);
             final HitsMetadata<Object> osSearchHits = response.hits();
 
             // Convert to domain SearchHits
@@ -149,6 +149,7 @@ public class OSContentletScrollImpl implements IndexContentletScroll {
             return results;
 
         }).getOrElseThrow(e -> {
+            close();
             if (e instanceof DotRuntimeException) {
                 return (DotRuntimeException) e;
             }
@@ -156,14 +157,14 @@ public class OSContentletScrollImpl implements IndexContentletScroll {
         });
     }
 
+    /** Returns the next batch, rejecting an incomplete search result. */
     @Override
     public List<ContentletSearch> nextBatch() throws DotDataException {
-        // On the first call, return the cached first batch
         if (!firstBatchReturned) {
             firstBatchReturned = true;
-            Logger.debug(this.getClass(),
-                    () -> String.format("Returning first batch: size=%d", firstBatch.size()));
-            return firstBatch;
+            final List<ContentletSearch> batch = firstBatch;
+            firstBatch = null;
+            return batch;
         }
 
         // No more results
@@ -178,6 +179,7 @@ public class OSContentletScrollImpl implements IndexContentletScroll {
                     .scroll(Time.of(t -> t.time(SCROLL_KEEP_ALIVE_MINUTES.get() + "m"))));
 
             final SearchResponse<Object> response = osClient.scroll(scrollRequest, Object.class);
+            checkResponse(response);
             final HitsMetadata<Object> osSearchHits = response.hits();
 
             // Convert to domain SearchHits
@@ -197,6 +199,17 @@ public class OSContentletScrollImpl implements IndexContentletScroll {
             }
             return new DotDataException("Error continuing OpenSearch scroll API: " + e.getMessage(), e);
         });
+    }
+
+    /** Keeps the newest cursor ID so even a failed response can be cleared. */
+    private void checkResponse(final SearchResponse<Object> response) {
+        final String responseId = response.scrollId();
+        if (responseId != null) {
+            scrollId = responseId;
+        }
+        if (response.timedOut() || response.shards().failed() > 0) {
+            throw new DotRuntimeException("Content scroll returned an incomplete search result");
+        }
     }
 
     @Override

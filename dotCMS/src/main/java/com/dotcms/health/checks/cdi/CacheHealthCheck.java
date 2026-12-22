@@ -11,6 +11,7 @@ import com.dotmarketing.util.Logger;
 import javax.enterprise.context.ApplicationScoped;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * CDI-based health check for cache availability and performance.
@@ -121,31 +122,50 @@ public class CacheHealthCheck extends HealthCheckBase {
     /**
      * Tests cache functionality with a round-trip write/read/delete operation.
      *
-     * @param testKey the key to use for testing
+     * @param testKey the prefix of the key each run writes; the run adds its own unique suffix
      * @param testGroup the cache group to use
      * @param timeoutMs timeout in milliseconds
      * @return descriptive message about the cache status
      * @throws Exception if cache operations fail
      */
     private  String testCacheOperations(String testKey, String testGroup, long timeoutMs) throws Exception {
-        return HealthCheckUtils.executeWithTimeout(() -> {
-            DotCacheAdministrator cache = CacheLocator.getCacheAdministrator();
-            String testValue = "health-check-" + System.currentTimeMillis();
+        return HealthCheckUtils.executeWithTimeout(
+                () -> roundTrip(CacheLocator.getCacheAdministrator(), testKey, testGroup),
+                timeoutMs, "Cache operations test");
+    }
 
+    /**
+     * Writes, reads and removes one test entry in the given cache. The entry is stored under the
+     * given key plus a suffix unique to this run, so runs that overlap (a scheduled run, a refresh
+     * request, a re-run) never read or remove each other's entry; the run removes its own entry
+     * even when the read fails.
+     *
+     * @param cache the cache to exercise
+     * @param testKey the key prefix to use for testing
+     * @param testGroup the cache group to use
+     * @return descriptive message about the cache status
+     * @throws Exception if the value read back is not the one written
+     */
+    static String roundTrip(DotCacheAdministrator cache, String testKey, String testGroup) throws Exception {
+        String runKey = testKey + "-" + UUID.randomUUID();
+        String testValue = "health-check-" + System.currentTimeMillis();
+
+        String cachedValue;
+        try {
             // Test write
-            cache.put(testKey, testValue, testGroup);
+            cache.put(runKey, testValue, testGroup);
 
             // Test read
-            String cachedValue = (String) cache.get(testKey, testGroup);
-
+            cachedValue = (String) cache.get(runKey, testGroup);
+        } finally {
             // Test delete
-            cache.remove(testKey, testGroup);
+            cache.remove(runKey, testGroup);
+        }
 
-            if (testValue.equals(cachedValue)) {
-                return "Cache write/read/delete successful";
-            } else {
-                throw new Exception("Cache read returned unexpected value");
-            }
-        }, timeoutMs, "Cache operations test");
+        if (testValue.equals(cachedValue)) {
+            return "Cache write/read/delete successful";
+        } else {
+            throw new Exception("Cache read returned unexpected value");
+        }
     }
 } 

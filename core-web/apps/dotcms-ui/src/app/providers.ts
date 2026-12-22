@@ -37,6 +37,7 @@ import {
     DotWorkflowEventHandlerService,
     EmaAppConfigurationService,
     PaginatorService,
+    provideDotStorage,
     PushPublishService
 } from '@dotcms/data-access';
 import {
@@ -143,7 +144,8 @@ const PROVIDERS: (Provider | EnvironmentProviders)[] = [
     GlobalStore,
     DotSystemConfigService,
     DotAppLifecycleEffect,
-    provideAppInitializer(() => void inject(DotAppLifecycleEffect))
+    provideAppInitializer(() => void inject(DotAppLifecycleEffect)),
+    provideDotStorage()
 ];
 
 export const ENV_PROVIDERS = [...PROVIDERS];

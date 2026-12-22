@@ -111,6 +111,8 @@ Custom SCSS is only allowed for:
 - **BEM naming** (`Block__Element--Modifier`) only when custom SCSS is truly needed.
 - **Flat SCSS structure** — no deeply nested selectors (max 3 levels).
 - **No `!important`** unless justified with a comment.
+- **Prefer `rem` over `px`** for sizes a custom rule must set, so the UI follows the user's font size. Check that no variable or Tailwind class already covers the value first.
+- **Class bindings:** use plain `[class]` / `[class.x]`. Reach for PrimeNG's `pClass` (or `cn`) only when the classes you combine conflict and one has to win, such as a component default you override. Never `ngClass`.
 
 ## Tags vs Chips
 

@@ -4,10 +4,10 @@ import {
     mockProvider,
     SpyObject
 } from '@openng/spectator/vitest';
-import { NEVER, Observable, of, Subject, throwError } from 'rxjs';
-import { Mock, Mocked, describe, expect, vi } from 'vitest';
+import { BehaviorSubject, NEVER, Observable, ObservedValueOf, of, Subject, throwError } from 'rxjs';
+import { Mock, MockInstance, Mocked, afterEach, beforeEach, describe, expect, vi } from 'vitest';
 
-import { Location } from '@angular/common';
+import { Location, PopStateEvent } from '@angular/common';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal, WritableSignal } from '@angular/core';
@@ -17,6 +17,7 @@ import { ActivatedRoute } from '@angular/router';
 import {
     AddToBundleService,
     DotBulkRefreshService,
+    DotContentImportService,
     DotFolderBulkDeleteService,
     DotFolderBulkDuplicateService,
     DotEventsSocket,
@@ -27,14 +28,23 @@ import {
     DotCurrentUserService,
     DotFolderService,
     DotHttpErrorManagerService,
+    DotWorkflowSchemesPartialError,
     DotPropertiesService,
     DotRouterService,
     DotSessionStorageService,
+    DotContentTypeService,
     DotUploadFileService,
-    DotWorkflowActionsFireService
+    DotWorkflowActionsFireService,
+    DotWorkflowService,
+    DOT_STORAGE,
+    DotJobQueueService,
+    dotStorage,
+    setDotStorageContext
 } from '@dotcms/data-access';
 import {
+    ComponentStatus,
     DotAjaxActionResponseView,
+    DotCMSContentType,
     DotBulkRefreshCompletedEvent,
     DotBulkUploadCompletedEvent,
     DotCMSContentlet,
@@ -43,9 +53,11 @@ import {
     DotCurrentUser,
     DotFireDefaultActionResult,
     DotFolderDeleteActiveRun,
+    DotJobStatusAnswer,
     DotLanguage,
     DotSite,
-    DotWorkflowPushPublishValue
+    DotWorkflowPushPublishValue,
+    UserPermissions
 } from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 import { createFakeTagField, createFakeTextField, mockLocales } from '@dotcms/utils-testing';
@@ -66,9 +78,11 @@ import {
 } from '../shared/constants';
 import { MOCK_ITEMS, MOCK_SEARCH_RESPONSE, MOCK_SITES } from '../shared/mocks';
 import {
+    DOT_CONTENT_TYPE_CHECK_STATUS,
     DotContentDriveFilters,
     DotContentDriveSortOrder,
-    DotContentDriveStatus
+    DotContentDriveStatus,
+    DotContentDriveViewType
 } from '../shared/models';
 
 /**
@@ -90,6 +104,14 @@ describe('DotContentDriveStore', () => {
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             mockProvider(ActivatedRoute, {
                 snapshot: {
                     queryParams: {}
@@ -301,6 +323,28 @@ describe('DotContentDriveStore', () => {
                 currentSite: SYSTEM_HOST,
                 path: DEFAULT_PATH,
                 filters: {},
+                isTreeExpanded: false
+            });
+
+            expect(store.filters()).toEqual(withSeeded({ languageId: ['1'] }));
+        });
+
+        it('should drop languages the environment does not have (FR-008c)', () => {
+            store.initContentDrive({
+                currentSite: SYSTEM_HOST,
+                path: DEFAULT_PATH,
+                filters: { languageId: ['2', '999'] },
+                isTreeExpanded: false
+            });
+
+            expect(store.filters()).toEqual(withSeeded({ languageId: ['2'] }));
+        });
+
+        it('should fall back to the default language when no language in the URL exists', () => {
+            store.initContentDrive({
+                currentSite: SYSTEM_HOST,
+                path: DEFAULT_PATH,
+                filters: { languageId: ['999'] },
                 isTreeExpanded: false
             });
 
@@ -573,16 +617,9 @@ describe('DotContentDriveStore', () => {
                     expect(request.assetPath).toBe(`//${SYSTEM_HOST.hostname}/`);
                 });
 
-                it('should keep System Host selected when the site is switched', () => {
-                    // **Characterization test: green the day it is written**, like the host-clause
-                    // guard on the backend. System Host belongs to no site, so switching sites does
-                    // not change what it lists, and the selection already survives because it is
-                    // derived from the location while a switch changes the site.
-                    //
-                    // Written precisely because nothing would notice if that stopped being true. A
-                    // later change that reset the path on a site switch would drift the highlight
-                    // onto the new site's root, and the sidebar would claim the user is in two
-                    // places at once — with every other test still passing.
+                it("should leave System Host for all of the new site's content when the site is switched", () => {
+                    // A site switch goes to the new site's default starting point, all of its
+                    // content, wherever the user was browsing, System Host included (spec FR-006).
                     store.initContentDrive({
                         currentSite: SYSTEM_HOST,
                         path: 'SYSTEM_HOST',
@@ -591,23 +628,11 @@ describe('DotContentDriveStore', () => {
                     });
                     expect(store.$systemHostSelected()).toBe(true);
 
-                    // A site switch reaches the store as a re-init carrying the new site and the
-                    // location the route still holds — which is how the switch can change the
-                    // site without disturbing where the drive is browsing.
-                    store.initContentDrive({
-                        currentSite: MOCK_SITES[0],
-                        path: 'SYSTEM_HOST',
-                        filters: {},
-                        isTreeExpanded: false
-                    });
+                    store.switchSite(MOCK_SITES[0]);
 
-                    expect(store.$systemHostSelected()).toBe(true);
-                    expect(store.$allSiteContentSelected()).toBe(false);
-                    // The hierarchy below re-renders for the newly chosen site, so the switch
-                    // visibly does something rather than appearing to fail.
                     expect(store.currentSite()).toEqual(MOCK_SITES[0]);
-                    // And the request still asks for System Host, not for the new site's content.
-                    expect(store.$request().browseScope).toBe('SYSTEM_HOST');
+                    expect(store.$systemHostSelected()).toBe(false);
+                    expect(store.$allSiteContentSelected()).toBe(true);
                 });
 
                 it('should not ask for folders in all site content', () => {
@@ -729,7 +754,7 @@ describe('DotContentDriveStore', () => {
 
             it('should include languageId in request when provided', () => {
                 const filters = {
-                    languageId: ['en']
+                    languageId: ['2']
                 };
 
                 store.initContentDrive({
@@ -741,7 +766,7 @@ describe('DotContentDriveStore', () => {
 
                 const request = store.$request();
 
-                expect(request.language).toEqual(['en']);
+                expect(request.language).toEqual(['2']);
             });
 
             it('should map the workflow filter tokens into request.workflow entries', () => {
@@ -841,7 +866,7 @@ describe('DotContentDriveStore', () => {
                 // — must not tear down the structure being navigated. At the site root for the same
                 // reason as the sibling test above.
                 const filters = {
-                    languageId: ['en']
+                    languageId: ['2']
                 };
 
                 store.initContentDrive({
@@ -957,7 +982,7 @@ describe('DotContentDriveStore', () => {
                     title: 'Test',
                     contentType: ['Blog'],
                     baseType: ['1'],
-                    languageId: ['en']
+                    languageId: ['2']
                 };
 
                 store.initContentDrive({
@@ -975,7 +1000,7 @@ describe('DotContentDriveStore', () => {
                 expect(request.filters?.text).toBe('Test');
                 expect(request.contentTypes).toEqual(['Blog']);
                 expect(request.baseTypes).toEqual(['CONTENT']);
-                expect(request.language).toEqual(['en']);
+                expect(request.language).toEqual(['2']);
                 expect(request.maxResults).toBe(30);
                 expect(request.sortBy).toBe('modDate:desc');
                 expect(request.showFolders).toBe(false);
@@ -1079,16 +1104,16 @@ describe('DotContentDriveStore', () => {
                 );
             });
 
-            it('should drop the search scope when the term is cleared', () => {
+            it('should keep the search scope when the term is cleared', () => {
                 store.setGlobalSearch('pricing');
                 store.setSearchScope('ALL_FIELDS');
-                expect(store.filters()['searchScope']).toBe('ALL_FIELDS');
 
                 store.setGlobalSearch('');
 
-                // The scope qualifies the term; with the term gone it is nonsense in the state —
-                // and a leftover scope would keep "Clear all" lit with nothing filtered (FR-020).
-                expect(Object.hasOwn(store.filters(), 'searchScope')).toBe(false);
+                // Clearing the box is not choosing another scope: the next term is searched the
+                // way the author last picked.
+                expect(store.filters()['searchScope']).toBe('ALL_FIELDS');
+                expect(Object.hasOwn(store.filters(), 'title')).toBe(false);
             });
 
             it('should keep the scope when the term is replaced, not cleared', () => {
@@ -1451,6 +1476,14 @@ describe('DotContentDriveStore - onInit', () => {
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             mockProvider(ActivatedRoute, {
                 snapshot: {
                     queryParams: {
@@ -1536,6 +1569,15 @@ const rememberedContentTypeProviders = (
 ) => [
     mockProvider(ActivatedRoute, { snapshot: routeSnapshot }),
     mockProvider(GlobalStore, { siteDetails }),
+    // The store checks the content types an address names, and loads the workflow schemes
+    // (#38089, FR-008c).
+    mockProvider(DotContentTypeService, {
+        getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+    }),
+    mockProvider(DotWorkflowService, {
+        get: vi.fn(() => of([])),
+        getSchemesByContentTypes: vi.fn(() => of([]))
+    }),
     mockProvider(DotCurrentUserService, {
         getCurrentUser: vi.fn().mockReturnValue(of({ admin: false } as DotCurrentUser))
     }),
@@ -1566,6 +1608,418 @@ const rememberedContentTypeProviders = (
 ];
 
 /**
+ * An address naming content types that do not exist (#38089, FR-008c): they are dropped from the
+ * filter, so the address the filter is written back to drops them too.
+ */
+describe('DotContentDriveStore - content types in the address that do not exist', () => {
+    let spectator: SpectatorService<InstanceType<typeof DotContentDriveStore>>;
+    let store: InstanceType<typeof DotContentDriveStore>;
+
+    const routeSnapshot: { queryParams: Record<string, string> } = { queryParams: {} };
+    const siteDetails = signal<DotSite | null>(MOCK_SITES[0]);
+    const getContentTypeWithPermissions = vi.fn();
+    const search = vi.fn();
+    const getSchemesByContentTypes = vi.fn();
+    const getAllSchemes = vi.fn();
+
+    const createService = createServiceFactory({
+        service: DotContentDriveStore,
+        providers: [
+            ...rememberedContentTypeProviders(routeSnapshot, siteDetails),
+            mockProvider(DotSessionStorageService, {
+                consumeLastContentType: vi.fn().mockReturnValue(null)
+            }),
+            mockProvider(DotContentTypeService, { getContentTypeWithPermissions }),
+            mockProvider(DotContentDriveService, { search }),
+            mockProvider(DotWorkflowService, {
+                getSchemesByContentTypes,
+                get: getAllSchemes
+            }),
+            // Keeps the store's Back and Forward listener, so a test can restore an address.
+            mockProvider(Location, {
+                subscribe: vi.fn((listener: (event: PopStateEvent) => void) => {
+                    restoreAddress = (url) => listener({ url, pop: true, type: 'popstate' });
+
+                    return { unsubscribe: vi.fn() };
+                })
+            })
+        ]
+    });
+
+    /** Restores an address as Back or Forward does. */
+    let restoreAddress: (url: string) => void;
+
+    const openWith = (filters: string) => {
+        routeSnapshot.queryParams = { filters };
+        spectator = createService();
+        store = spectator.service;
+        spectator.flushEffects();
+    };
+
+    const found = (variable: string) =>
+        of({
+            contentType: { variable, name: variable },
+            permissions: [UserPermissions.READ, UserPermissions.WRITE]
+        });
+
+    beforeEach(() => {
+        siteDetails.set(MOCK_SITES[0]);
+        getContentTypeWithPermissions.mockReset();
+        getContentTypeWithPermissions.mockImplementation((variable: string) =>
+            variable === 'DoesNotExist'
+                ? throwError(() => new HttpErrorResponse({ status: 404 }))
+                : found(variable)
+        );
+        search.mockReset();
+        search.mockReturnValue(of(MOCK_SEARCH_RESPONSE));
+        getSchemesByContentTypes.mockReset();
+        getSchemesByContentTypes.mockReturnValue(of([{ id: 'scheme-1' }]));
+        getAllSchemes.mockReset();
+        getAllSchemes.mockReturnValue(of([{ id: 'scheme-1' }]));
+    });
+
+    it('should drop the ones that do not exist and keep the rest', () => {
+        openWith('contentType:Blog,DoesNotExist');
+
+        expect(store.filters().contentType).toEqual(['Blog']);
+    });
+
+    it('should drop the filter when none of them exists', () => {
+        openWith('contentType:DoesNotExist');
+
+        expect(store.filters().contentType).toBeUndefined();
+    });
+
+    it('should keep a type the server could not check', () => {
+        getContentTypeWithPermissions.mockImplementation(() =>
+            throwError(() => new HttpErrorResponse({ status: 500 }))
+        );
+
+        openWith('contentType:Blog');
+
+        expect(store.filters().contentType).toEqual(['Blog']);
+    });
+
+    it("should still drop them when the user's site loads after Content Drive opens", () => {
+        siteDetails.set(null);
+        openWith('contentType:Blog,DoesNotExist');
+
+        siteDetails.set(MOCK_SITES[0]);
+        spectator.flushEffects();
+
+        expect(store.filters().contentType).toEqual(['Blog']);
+    });
+
+    // The field menu loads the kept type's fields once the stale one is dropped, after the
+    // first search. With no field filter that changes nothing to search for (TC-050).
+    it('should search once, with the kept types and no base type, when their fields load', () => {
+        openWith('contentType:Blog,DoesNotExist;sharedAssets:true;languageId:1');
+
+        store.setUserSearchableFields([createFakeTextField({ variable: 'body' })], true);
+        spectator.flushEffects();
+
+        expect(search).toHaveBeenCalledTimes(1);
+        expect(search).toHaveBeenCalledWith(
+            expect.objectContaining({ contentTypes: ['Blog'], baseTypes: undefined })
+        );
+    });
+
+    // Back or Forward to another address starts a check for its content types while an older
+    // check may still be on its way. The older answer is not about the filter any more, so it
+    // must not let the search run before the newer one answers (FR-008c).
+    it('should hold the search until the content types the filter names now are checked', () => {
+        type ContentTypeAnswer = ObservedValueOf<
+            ReturnType<DotContentTypeService['getContentTypeWithPermissions']>
+        >;
+        const blog$ = new Subject<ContentTypeAnswer>();
+        const news$ = new Subject<ContentTypeAnswer>();
+        const answer = (answer$: Subject<ContentTypeAnswer>, variable: string) => {
+            answer$.next({
+                contentType: { variable, name: variable } as DotCMSContentType,
+                permissions: [UserPermissions.READ, UserPermissions.WRITE]
+            });
+            answer$.complete();
+            spectator.flushEffects();
+        };
+        getContentTypeWithPermissions.mockImplementation((variable: string) =>
+            variable === 'Blog' ? blog$ : news$
+        );
+        openWith('contentType:Blog');
+
+        store.initContentDrive({
+            currentSite: MOCK_SITES[0],
+            path: undefined,
+            filters: { contentType: ['News'] },
+            isTreeExpanded: true
+        });
+        spectator.flushEffects();
+        answer(blog$, 'Blog');
+
+        expect(store.contentTypesChecked()).toBe(false);
+        expect(search).not.toHaveBeenCalled();
+
+        answer(news$, 'News');
+
+        expect(search).toHaveBeenCalledTimes(1);
+        expect(search).toHaveBeenCalledWith(expect.objectContaining({ contentTypes: ['News'] }));
+    });
+
+    // Opened through Back before the user's site loads, Content Drive may be sent Forward to
+    // another address meanwhile. The site's arrival applies that one, not the address Content
+    // Drive opened with, which named a type that does not exist (#38089, FR-008c).
+    it("should apply the address Back or Forward restored before the user's site loaded", () => {
+        siteDetails.set(null);
+        openWith('contentType:Blog,DoesNotExist');
+
+        restoreAddress('/content-drive?filters=contentType:News');
+        siteDetails.set(MOCK_SITES[0]);
+        spectator.flushEffects();
+
+        expect(store.filters().contentType).toEqual(['News']);
+        expect(getContentTypeWithPermissions).toHaveBeenCalledWith('News');
+        expect(search).toHaveBeenCalledTimes(1);
+        expect(search).toHaveBeenCalledWith(expect.objectContaining({ contentTypes: ['News'] }));
+    });
+
+    // With the site loaded, the store takes the address Back or Forward restores after the older
+    // address's check dropped its missing type: the newer type is checked and searched for
+    // (#38089, FR-008c). A late answer from the content type filter is the chip's concern.
+    it('should apply the restored address once the site has loaded and an older check dropped a type', () => {
+        openWith('contentType:Blog,DoesNotExist');
+
+        restoreAddress('/content-drive?filters=contentType:News');
+        spectator.flushEffects();
+
+        expect(store.filters().contentType).toEqual(['News']);
+        expect(getContentTypeWithPermissions).toHaveBeenCalledWith('News');
+        expect(search).toHaveBeenLastCalledWith(
+            expect.objectContaining({ contentTypes: ['News'] })
+        );
+        expect(search).not.toHaveBeenCalledWith(
+            expect.objectContaining({ contentTypes: ['Blog', 'DoesNotExist'] })
+        );
+    });
+
+    // The older check found a type missing that the filter no longer names: there is nothing to
+    // drop, so the listing it would reset stays where the user is (FR-008c).
+    it('should change nothing when an older check finds missing a type the filter no longer names', () => {
+        const doesNotExist$ = new Subject<never>();
+        getContentTypeWithPermissions.mockImplementation((variable: string) =>
+            variable === 'DoesNotExist' ? doesNotExist$ : found(variable)
+        );
+        openWith('contentType:Blog,DoesNotExist');
+        store.initContentDrive({
+            currentSite: MOCK_SITES[0],
+            path: undefined,
+            filters: { contentType: ['News'] },
+            isTreeExpanded: true
+        });
+        spectator.flushEffects();
+        store.setPagination({ limit: DEFAULT_PAGINATION.limit, page: 2, offset: 0 });
+
+        doesNotExist$.error(new HttpErrorResponse({ status: 404 }));
+        spectator.flushEffects();
+
+        expect(store.filters().contentType).toEqual(['News']);
+        expect(store.contentTypesChecked()).toBe(true);
+        expect(store.pagination().page).toBe(2);
+    });
+
+    it('should ask nothing when the address names no content type', () => {
+        openWith('baseType:4');
+
+        expect(getContentTypeWithPermissions).not.toHaveBeenCalled();
+    });
+
+    it('should check a content type the filter gains after Content Drive opens', () => {
+        openWith('baseType:4');
+
+        store.patchFilters({ contentType: ['Blog'] });
+        spectator.flushEffects();
+
+        expect(getContentTypeWithPermissions).toHaveBeenCalledWith('Blog');
+        expect(store.contentTypeChecks()['Blog']).toEqual({
+            status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
+            contentType: { variable: 'Blog', name: 'Blog' },
+            permissions: [UserPermissions.READ, UserPermissions.WRITE]
+        });
+    });
+
+    it('should not check again when a filter other than the content type changes', () => {
+        // A failed check is not kept, so checking again would ask the server again.
+        getContentTypeWithPermissions.mockImplementation(() =>
+            throwError(() => new HttpErrorResponse({ status: 500 }))
+        );
+        openWith('contentType:Blog');
+
+        store.patchFilters({ baseType: ['4'] });
+        spectator.flushEffects();
+
+        expect(getContentTypeWithPermissions).toHaveBeenCalledTimes(1);
+    });
+
+    it('should hold the first search until the content types are checked', () => {
+        const answer$ = new Subject<unknown>();
+        getContentTypeWithPermissions.mockReturnValue(answer$);
+
+        openWith('contentType:Blog');
+
+        expect(search).not.toHaveBeenCalled();
+
+        answer$.next({ contentType: { variable: 'Blog', name: 'Blog' }, permissions: [] });
+        answer$.complete();
+        spectator.flushEffects();
+
+        expect(search).toHaveBeenCalledTimes(1);
+        expect(search).toHaveBeenCalledWith(expect.objectContaining({ contentTypes: ['Blog'] }));
+    });
+
+    it('should search without the unknown type, once', () => {
+        openWith('contentType:Blog,DoesNotExist');
+
+        expect(search).toHaveBeenCalledTimes(1);
+        expect(search).toHaveBeenCalledWith(expect.objectContaining({ contentTypes: ['Blog'] }));
+    });
+
+    it('should still search when the check fails', () => {
+        getContentTypeWithPermissions.mockImplementation(() =>
+            throwError(() => new HttpErrorResponse({ status: 500 }))
+        );
+
+        openWith('contentType:Blog');
+
+        expect(search).toHaveBeenCalledWith(expect.objectContaining({ contentTypes: ['Blog'] }));
+    });
+
+    it('should keep the answer, so the toolbar, Export and the field filters ask nothing again', () => {
+        openWith('contentType:Blog');
+
+        expect(store.contentTypeChecks()['Blog']).toEqual({
+            status: DOT_CONTENT_TYPE_CHECK_STATUS.FOUND,
+            contentType: { variable: 'Blog', name: 'Blog' },
+            permissions: [UserPermissions.READ, UserPermissions.WRITE]
+        });
+
+        store.checkContentType('Blog').subscribe();
+
+        expect(getContentTypeWithPermissions).toHaveBeenCalledTimes(1);
+    });
+
+    describe('workflow schemes', () => {
+        it('should drop the schemes that do not exist and keep the rest', () => {
+            openWith('workflow:scheme-1,no-such-scheme');
+
+            expect(store.filters().workflow).toEqual(['scheme-1']);
+        });
+
+        it('should drop the filter when none of its schemes exists', () => {
+            openWith('workflow:no-such-scheme');
+
+            expect(store.filters().workflow).toBeUndefined();
+        });
+
+        it('should load the schemes of the content types that exist only, once', () => {
+            openWith('contentType:Blog,DoesNotExist;workflow:scheme-1');
+
+            expect(getSchemesByContentTypes).toHaveBeenCalledTimes(1);
+            expect(getSchemesByContentTypes).toHaveBeenCalledWith(['Blog'], {
+                failOnPartial: true
+            });
+            expect(store.workflowSchemes()).toEqual([{ id: 'scheme-1' }]);
+        });
+
+        it('should load every scheme when no content type is selected', () => {
+            openWith('workflow:scheme-1');
+
+            expect(getAllSchemes).toHaveBeenCalledTimes(1);
+            expect(getSchemesByContentTypes).not.toHaveBeenCalled();
+        });
+
+        // The address is applied again once the site loads; the schemes are loaded by then, so
+        // the check has to happen right there.
+        it("should still drop them when the user's site loads after Content Drive opens", () => {
+            siteDetails.set(null);
+            openWith('workflow:scheme-1,no-such-scheme');
+
+            siteDetails.set(MOCK_SITES[0]);
+            spectator.flushEffects();
+
+            expect(store.filters().workflow).toEqual(['scheme-1']);
+            // No search, at any point, asked for the scheme that does not exist.
+            expect(search).not.toHaveBeenCalledWith(
+                expect.objectContaining({
+                    workflow: expect.arrayContaining([{ scheme: 'no-such-scheme' }])
+                })
+            );
+            expect(search).toHaveBeenLastCalledWith(
+                expect.objectContaining({ workflow: [{ scheme: 'scheme-1' }] })
+            );
+        });
+
+        it('should hold the first search until the schemes are loaded', () => {
+            const schemes$ = new Subject<unknown>();
+            getAllSchemes.mockReturnValue(schemes$);
+
+            openWith('workflow:scheme-1');
+
+            expect(search).not.toHaveBeenCalled();
+
+            schemes$.next([{ id: 'scheme-1' }]);
+            schemes$.complete();
+            spectator.flushEffects();
+
+            expect(search).toHaveBeenCalledTimes(1);
+        });
+
+        it('should keep the filter, report the error and still search when the schemes fail to load', () => {
+            const error = new HttpErrorResponse({ status: 500 });
+            getAllSchemes.mockReturnValue(throwError(() => error));
+
+            openWith('workflow:scheme-1');
+
+            expect(store.filters().workflow).toEqual(['scheme-1']);
+            expect(spectator.inject(DotHttpErrorManagerService).handle).toHaveBeenCalledWith(error);
+            expect(search).toHaveBeenCalledTimes(1);
+        });
+
+        // The server answers 200 when it could not read the schemes of some content types. That
+        // list is incomplete, so it checks nothing and drops nothing (FR-008c).
+        it('should keep the filter when the schemes of some content types could not be read', () => {
+            getSchemesByContentTypes.mockReturnValue(
+                throwError(() => new DotWorkflowSchemesPartialError(['news-id']))
+            );
+
+            openWith('contentType:Blog;workflow:scheme-1,scheme-of-unread-type');
+
+            expect(store.filters().workflow).toEqual(['scheme-1', 'scheme-of-unread-type']);
+            expect(store.workflowSchemesStatus()).toBe(ComponentStatus.ERROR);
+            expect(spectator.inject(DotHttpErrorManagerService).handle).not.toHaveBeenCalled();
+            expect(search).toHaveBeenCalledTimes(1);
+        });
+
+        describe('an error that is not an HTTP error', () => {
+            let consoleError: MockInstance<typeof console.error>;
+
+            beforeEach(() => {
+                consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            });
+
+            afterEach(() => consoleError.mockRestore());
+
+            it('should log it and keep the filter', () => {
+                const error = new Error('Unexpected answer');
+                getSchemesByContentTypes.mockReturnValue(throwError(() => error));
+
+                openWith('contentType:Blog;workflow:scheme-1');
+
+                expect(store.filters().workflow).toEqual(['scheme-1']);
+                expect(consoleError).toHaveBeenCalledWith(expect.any(String), error);
+            });
+        });
+    });
+});
+
+/**
  * The content type last opened in the Content Types editor, handed to Content Drive once through
  * session storage (#37903).
  */
@@ -1584,6 +2038,14 @@ describe('DotContentDriveStore - remembered content type', () => {
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             ...sharedProviders,
             mockProvider(DotSessionStorageService, { consumeLastContentType })
         ]
@@ -1669,14 +2131,18 @@ describe('DotContentDriveStore - remembered content type', () => {
         expect(consumeLastContentType).toHaveBeenCalledTimes(1);
     });
 
-    it('should not apply the remembered content type again when the site changes', () => {
+    it('should keep the remembered content type filter, without reading it again, when the site changes', () => {
+        // Applied once on open, the type is then just the current filter, and a site switch keeps
+        // the current filters (spec FR-005).
         buildStore({}, 'anyContentType');
 
         siteDetails.set(MOCK_SITES[1]);
         spectator.flushEffects();
 
         expect(store.currentSite()).toBe(MOCK_SITES[1]);
-        expect(store.filters()).toEqual(withSeeded({ languageId: ['1'] }));
+        expect(store.filters()).toEqual(
+            withSeeded({ contentType: ['anyContentType'], languageId: ['1'] })
+        );
         expect(consumeLastContentType).toHaveBeenCalledTimes(1);
     });
 
@@ -1737,6 +2203,136 @@ describe('DotContentDriveStore - remembered content type, next visit', () => {
 });
 
 /**
+ * Switching site keeps what the user chose in Content Drive and resets only what belonged to the
+ * old site's content (#38089, spec User Story 2, FR-005 to FR-008a).
+ */
+describe('DotContentDriveStore - site switch', () => {
+    let spectator: SpectatorService<InstanceType<typeof DotContentDriveStore>>;
+    let store: InstanceType<typeof DotContentDriveStore>;
+
+    const routeSnapshot: { queryParams: Record<string, string> } = { queryParams: {} };
+    /** A real signal, so a test can switch site and re-run the store's effects. */
+    const siteDetails = signal<DotSite | null>(MOCK_SITES[2]);
+
+    const createService = createServiceFactory({
+        service: DotContentDriveStore,
+        providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
+            ...rememberedContentTypeProviders(routeSnapshot, siteDetails),
+            mockProvider(DotSessionStorageService, {
+                consumeLastContentType: vi.fn().mockReturnValue(null)
+            })
+        ]
+    });
+
+    const SORT = { field: 'modDate', order: DotContentDriveSortOrder.DESC };
+
+    /** Opens the Drive on a site, then makes every choice the switch must keep. */
+    const openAndChoose = (queryParams: Record<string, string> = {}) => {
+        routeSnapshot.queryParams = queryParams;
+        siteDetails.set(MOCK_SITES[2]);
+        spectator = createService();
+        store = spectator.service;
+        spectator.flushEffects();
+
+        store.patchFilters({ contentType: ['blog'] });
+        store.setGlobalSearch('summer');
+        store.setSort(SORT);
+        store.setPagination({ limit: 40, page: 3, offset: 80 });
+        store.setIsTreeExpanded(false);
+        store.setPath('/news/2026/');
+        spectator.flushEffects();
+        // After the load those choices start: every load clears the selection.
+        store.setSelectedItems([MOCK_ITEMS[0]]);
+    };
+
+    const switchTo = (site: DotSite) => {
+        siteDetails.set(site);
+        spectator.flushEffects();
+    };
+
+    it('should keep the filters, search, sort, rows per page and tree state', () => {
+        openAndChoose();
+        const filtersBefore = store.filters();
+
+        switchTo(MOCK_SITES[1]);
+
+        expect(store.currentSite()).toEqual(MOCK_SITES[1]);
+        expect(store.filters()).toEqual(filtersBefore);
+        expect(store.filters().title).toBe('summer');
+        expect(store.sort()).toEqual(SORT);
+        expect(store.pagination().limit).toBe(40);
+        expect(store.isTreeExpanded()).toBe(false);
+    });
+
+    it("should show all of the new site's content from page 1 with nothing selected", () => {
+        openAndChoose();
+
+        switchTo(MOCK_SITES[1]);
+
+        expect(store.path()).toBe(DEFAULT_PATH);
+        expect(store.$allSiteContentSelected()).toBe(true);
+        expect(store.pagination().page).toBe(1);
+        expect(store.pagination().offset).toBe(0);
+        expect(store.selectedItems()).toEqual([]);
+        expect(store.selectedNode()).toBeUndefined();
+    });
+
+    it('should not go back to the filters of the address the Drive was opened with', () => {
+        openAndChoose({ filters: 'baseType:4' });
+        store.removeFilter('baseType');
+
+        switchTo(MOCK_SITES[1]);
+
+        expect(store.filters().baseType).toBeUndefined();
+        expect(store.filters().contentType).toEqual(['blog']);
+    });
+
+    it('should count each switch, so the shell can react to it once', () => {
+        openAndChoose();
+        const before = store.siteSwitchCount();
+
+        switchTo(MOCK_SITES[1]);
+        switchTo(MOCK_SITES[0]);
+
+        expect(store.siteSwitchCount()).toBe(before + 2);
+    });
+
+    it('should change nothing when the same site is reported again', () => {
+        openAndChoose();
+        const before = store.siteSwitchCount();
+
+        switchTo({ ...MOCK_SITES[2] });
+
+        expect(store.path()).toBe('/news/2026/');
+        expect(store.selectedItems()).toEqual([MOCK_ITEMS[0]]);
+        expect(store.siteSwitchCount()).toBe(before);
+    });
+
+    it('should apply the opening address when the site first loads after the Drive', () => {
+        routeSnapshot.queryParams = { path: '/from-url/', filters: 'baseType:4' };
+        siteDetails.set(null);
+        spectator = createService();
+        store = spectator.service;
+        spectator.flushEffects();
+
+        switchTo(MOCK_SITES[2]);
+
+        expect(store.currentSite()).toEqual(MOCK_SITES[2]);
+        expect(store.path()).toBe('/from-url/');
+        expect(store.filters().baseType).toEqual(['4']);
+        expect(store.siteSwitchCount()).toBe(0);
+    });
+});
+
+/**
  * Runs still going when Content Drive opens (developer decision, 2026-09-28: FR-015 amended). One
  * read of every queue's active listing, routed to whichever part of the store owns each: delete
  * marks the folders it covers, duplicate and upload put their status back.
@@ -1746,10 +2342,24 @@ describe('DotContentDriveStore - runs in progress on load', () => {
     let store: InstanceType<typeof DotContentDriveStore>;
     let currentUser$: Observable<DotCurrentUser>;
     let activeDeletes$: Observable<DotFolderDeleteActiveRun[]>;
+    /** Empty unless a test needs imports to restore (#37896), so the other tests are unaffected. */
+    let activeImports$: Observable<{ id: string; userId?: string; fileName?: string }[]>;
+    /** The socket's connection state; a drop and return is a reconnect. */
+    let socketStatus$: BehaviorSubject<'connecting' | 'reconnecting' | 'connected' | 'closed'>;
+    /** Never answers: these tests are about which runs are read, not what they answer. */
+    const readJobStatus = vi.fn(() => new Subject<DotJobStatusAnswer<unknown>>());
 
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             mockProvider(ActivatedRoute, {
                 snapshot: {
                     queryParams: {
@@ -1793,6 +2403,9 @@ describe('DotContentDriveStore - runs in progress on load', () => {
                     ])
                 )
             }),
+            mockProvider(DotContentImportService, {
+                readActiveImports: vi.fn(() => activeImports$)
+            }),
             mockProvider(DotUploadFileService, {
                 readActiveUploads: vi.fn(() =>
                     of([
@@ -1802,6 +2415,13 @@ describe('DotContentDriveStore - runs in progress on load', () => {
                 )
             }),
             mockProvider(DotHttpErrorManagerService),
+            // The recovery reads the status of a recorded run the active reads did not return.
+            mockProvider(DotJobQueueService, { readJobStatus }),
+            // No pushed events; the connection state drives the reconnect recovery.
+            mockProvider(DotEventsSocket, {
+                on: vi.fn(() => new Subject()),
+                status$: () => socketStatus$.asObservable()
+            }),
             // The store subscribes to Location (popstate re-hydration); capture the handler here.
             mockProvider(Location, {
                 subscribe: vi.fn().mockReturnValue({ unsubscribe: vi.fn() })
@@ -1828,8 +2448,77 @@ describe('DotContentDriveStore - runs in progress on load', () => {
     };
 
     beforeEach(() => {
+        localStorage.clear();
+        setDotStorageContext({ userId: 'me', loginAs: false });
+        readJobStatus.mockClear();
+        socketStatus$ = new BehaviorSubject<'connecting' | 'reconnecting' | 'connected' | 'closed'>(
+            'connected'
+        );
         currentUser$ = of({ userId: 'me', admin: false } as DotCurrentUser);
         activeDeletes$ = of([{ id: 'delete-1', state: 'RUNNING', paths: ['//demo.com/gone/'] }]);
+        activeImports$ = of([]);
+    });
+
+    it('should read the status only of the recorded runs the active reads did not return', () => {
+        dotStorage.set(DOT_STORAGE.contentDrive.runs, {
+            'upload-mine': { type: 'upload' },
+            'delete-1': { type: 'delete' },
+            'import-finished': { type: 'import' }
+        });
+        build();
+
+        expect(readJobStatus).toHaveBeenCalledTimes(1);
+        expect(readJobStatus).toHaveBeenCalledWith('import-finished');
+    });
+
+    it("should read, after a reconnect, the author's own deletes the load restored and no one else's", () => {
+        activeDeletes$ = of([
+            { id: 'delete-mine', state: 'RUNNING', userId: 'me', paths: ['//demo.com/a/'] },
+            {
+                id: 'delete-theirs',
+                state: 'RUNNING',
+                userId: 'someone-else',
+                paths: ['//demo.com/b/']
+            }
+        ]);
+        build();
+        readJobStatus.mockClear();
+
+        socketStatus$.next('reconnecting');
+        socketStatus$.next('connected');
+
+        expect(readJobStatus).toHaveBeenCalledWith('delete-mine');
+        expect(readJobStatus).not.toHaveBeenCalledWith('delete-theirs');
+    });
+
+    it('should recover the outcomes of an author allowed to use Login As who is not using it', () => {
+        // `loginAs` on the current user says the author may log in as others (an administrator,
+        // say), not that they are doing it now.
+        currentUser$ = of({ userId: 'me', admin: true, loginAs: true } as DotCurrentUser);
+        dotStorage.set(DOT_STORAGE.contentDrive.runs, { 'import-finished': { type: 'import' } });
+        build();
+
+        expect(readJobStatus).toHaveBeenCalledWith('import-finished');
+    });
+
+    it('should read no recorded run while Login As is active', () => {
+        dotStorage.set(DOT_STORAGE.contentDrive.runs, { 'import-finished': { type: 'import' } });
+        setDotStorageContext({ userId: 'me', loginAs: true });
+        build();
+
+        expect(readJobStatus).not.toHaveBeenCalled();
+    });
+
+    it("should restore the author's own CSV imports, and no one else's (#37896)", () => {
+        // Same rule as uploads: only the submitter is sent the completion that ends a run.
+        activeImports$ = of([
+            { id: 'import-mine', userId: 'me', fileName: 'blogs.csv' },
+            { id: 'import-theirs', userId: 'someone-else', fileName: 'news.csv' }
+        ]);
+        build();
+
+        expect(Object.keys(store.importJobs())).toEqual(['import-mine']);
+        expect(store.toolbarRunCount()).toBe(3);
     });
 
     it("should restore the author's own duplicates and uploads, and no one else's", () => {
@@ -1847,6 +2536,29 @@ describe('DotContentDriveStore - runs in progress on load', () => {
         build();
 
         expect(Object.keys(store.folderDeleteRuns())).toEqual(['delete-1']);
+    });
+
+    it("should lift a delete's folder marks once its outcome is reported, however it was found", () => {
+        // A status read after a reconnect reports the outcome without the completion event, the
+        // only other thing that lifts the marks.
+        build();
+
+        store.reportFolderDeleteCompleted('Delete', { jobId: 'delete-1', state: 'SUCCESS' });
+
+        expect(Object.keys(store.folderDeleteRuns())).toEqual([]);
+    });
+
+    it('should not mark the folders of a delete reported before the read of running deletes answered', () => {
+        // The read was taken while the delete ran; its completion overtook the answer.
+        const activeDeletes = new Subject<DotFolderDeleteActiveRun[]>();
+        activeDeletes$ = activeDeletes;
+        build();
+
+        store.reportFolderDeleteCompleted('Delete', { jobId: 'delete-1', state: 'SUCCESS' });
+        activeDeletes.next([{ id: 'delete-1', state: 'RUNNING', paths: ['//demo.com/gone/'] }]);
+        activeDeletes.complete();
+
+        expect(Object.keys(store.folderDeleteRuns())).toEqual([]);
     });
 
     it('should still restore the other runs when one read throws', () => {
@@ -1877,23 +2589,26 @@ describe('DotContentDriveStore - runs in progress on load', () => {
         expect(Object.keys(store.folderDeleteRuns())).toEqual(['delete-1']);
     });
 
-    it('should hold no upload completion for a restore that cannot happen without an author', () => {
-        // With no author nothing is ever restored to claim a held completion, so holding one would
-        // keep it for the portlet's lifetime.
+    it('should hold only a bounded number of upload completions when no restore can claim them', () => {
+        // With no author nothing is restored, but a batch's own answer can still claim its early
+        // completion (#37896). Bounded, so other tabs' completions are not kept for the portlet's
+        // lifetime.
         currentUser$ = throwError(() => new Error('boom'));
         build();
 
-        store.reportUploadCompleted('Upload', {
-            jobId: 'other-tab',
-            state: 'SUCCESS',
-            total: 1,
-            processed: 1,
-            successCount: 1,
-            failedCount: 0,
-            skippedCount: 0
-        } as DotBulkUploadCompletedEvent);
+        for (let index = 0; index <= 20; index++) {
+            store.reportUploadCompleted('Upload', {
+                jobId: `other-tab-${index}`,
+                state: 'SUCCESS',
+                total: 1,
+                processed: 1,
+                successCount: 1,
+                failedCount: 0,
+                skippedCount: 0
+            } as DotBulkUploadCompletedEvent);
+        }
 
-        expect(store.unclaimedUploadCompletions()).toEqual({});
+        expect(Object.keys(store.unclaimedUploadCompletions())).toHaveLength(20);
     });
 });
 
@@ -1904,6 +2619,14 @@ describe('DotContentDriveStore - Browser Back/Forward (popstate) re-hydration', 
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             mockProvider(ActivatedRoute, { snapshot: { queryParams: {} } }),
             mockProvider(GlobalStore, {
                 siteDetails: vi.fn().mockReturnValue(MOCK_SITES[0])
@@ -2057,6 +2780,14 @@ describe('DotContentDriveStore - default language resolution', () => {
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             mockProvider(ActivatedRoute, { snapshot: { queryParams: {} } }),
             mockProvider(GlobalStore, {
                 siteDetails: vi.fn().mockReturnValue(MOCK_SITES[0])
@@ -2169,6 +2900,14 @@ describe('DotContentDriveStore - Content Loading Effect', () => {
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             mockProvider(ActivatedRoute, {
                 snapshot: {
                     queryParams: {}
@@ -2316,6 +3055,92 @@ describe('DotContentDriveStore - Content Loading Effect', () => {
         spectator.flushEffects();
 
         expect(store.status()).toBe(DotContentDriveStatus.ERROR);
+    });
+
+    describe('a folder that does not exist (FR-008b)', () => {
+        const notFound = () => throwError(() => new HttpErrorResponse({ status: 404 }));
+        const searchResponse: DotContentDriveSearchResponse = {
+            ...MOCK_SEARCH_RESPONSE,
+            hasMoreContent: false,
+            hasMoreFolders: false,
+            nextContentCursor: 0,
+            nextFolderCursor: 0
+        };
+
+        /** Opens Content Drive, then browses to a folder whose search answers `answer`. */
+        const browseTo = (path: string, answer: ReturnType<typeof notFound>) => {
+            // Every other search succeeds: an earlier test may have left the mock failing.
+            contentDriveService.search.mockReturnValue(of(searchResponse));
+            spectator.flushEffects();
+            contentDriveService.search.mockReturnValueOnce(answer);
+            store.setPath(path);
+            spectator.flushEffects();
+        };
+
+        it("should show all of the site's content instead of the search error", () => {
+            browseTo('/does-not-exist/', notFound());
+
+            expect(store.path()).toBe(DEFAULT_PATH);
+            expect(store.status()).toBe(DotContentDriveStatus.LOADED);
+        });
+
+        it('should name the folder that was not found', () => {
+            browseTo('/does-not-exist/', notFound());
+
+            expect(store.missingFolder()).toEqual({ path: '/does-not-exist/', count: 1 });
+        });
+
+        // Searches are not cancelled: the old site's answer can arrive after the new site's.
+        it("should keep the new site's list when the old site's search answers late", () => {
+            const late = new Subject<DotContentDriveSearchResponse>();
+            const newSiteItems = { ...searchResponse, list: [MOCK_ITEMS[1]] };
+            contentDriveService.search.mockReturnValue(of(searchResponse));
+            spectator.flushEffects();
+            contentDriveService.search.mockReturnValueOnce(late);
+            store.setPath('/blog/');
+            spectator.flushEffects();
+
+            contentDriveService.search.mockReturnValueOnce(of(newSiteItems));
+            store.switchSite(MOCK_SITES[1]);
+            spectator.flushEffects();
+            late.next(searchResponse);
+
+            expect(store.items()).toEqual([MOCK_ITEMS[1]]);
+            expect(store.status()).toBe(DotContentDriveStatus.LOADED);
+        });
+
+        // A slow answer for a folder the user has already left is about that folder, not the one
+        // on screen.
+        it('should leave the folder on screen alone when a folder left behind answers late', () => {
+            const late = new Subject<never>();
+            browseTo('/gone/', late as unknown as ReturnType<typeof notFound>);
+
+            store.setPath('/blog/');
+            spectator.flushEffects();
+            late.error(new HttpErrorResponse({ status: 404 }));
+
+            expect(store.path()).toBe('/blog/');
+            expect(store.missingFolder()).toBeNull();
+        });
+
+        it("should keep the search error when all of the site's content is not found", () => {
+            contentDriveService.search.mockReturnValue(notFound());
+
+            spectator.flushEffects();
+
+            expect(store.status()).toBe(DotContentDriveStatus.ERROR);
+            expect(store.missingFolder()).toBeNull();
+        });
+
+        it('should keep the folder and the search error on any other failure', () => {
+            browseTo(
+                '/blog/',
+                throwError(() => new HttpErrorResponse({ status: 500 }))
+            );
+
+            expect(store.path()).toBe('/blog/');
+            expect(store.status()).toBe(DotContentDriveStatus.ERROR);
+        });
     });
 
     it('should handle sorting', () => {
@@ -2482,6 +3307,44 @@ describe('DotContentDriveStore - Content Loading Effect', () => {
     });
 
     describe('User-searchable field filters', () => {
+        // A field filter on a field the content type does not have is dropped once its fields are
+        // known (#38089, FR-008c). An empty list may be a fetch that failed, so it drops nothing.
+        it('should drop a field filter on a field the content type does not have', () => {
+            store.patchFilters({ 'us.body': 'summer', 'us.noSuchField': 'x' });
+
+            store.setUserSearchableFields([createFakeTextField({ variable: 'body' })]);
+
+            expect(store.filters()['us.body']).toBe('summer');
+            expect(store.filters()['us.noSuchField']).toBeUndefined();
+            expect(store.userSearchableActive()).not.toContain('noSuchField');
+        });
+
+        it('should keep the field filters when no field is known', () => {
+            store.patchFilters({ 'us.body': 'summer' });
+
+            store.setUserSearchableFields([]);
+
+            expect(store.filters()['us.body']).toBe('summer');
+        });
+
+        it('should keep the field filters when the fields could not be fetched', () => {
+            store.patchFilters({ 'us.body': 'summer' });
+
+            store.setUserSearchableFields([], false);
+
+            expect(store.filters()['us.body']).toBe('summer');
+        });
+
+        it('should drop the field filters of a type that has fields but none to filter by', () => {
+            store.patchFilters({ 'us.body': 'summer' });
+            store.addUserSearchableField('body');
+
+            store.setUserSearchableFields([], true);
+
+            expect(store.filters()['us.body']).toBeUndefined();
+            expect(store.userSearchableActive()).toEqual([]);
+        });
+
         it('should add a chip to the active list without touching the filter bag', () => {
             store.addUserSearchableField('title');
 
@@ -2573,6 +3436,14 @@ describe('DotContentDriveStore - withActionExecution', () => {
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             mockProvider(ActivatedRoute, { snapshot: { queryParams: {} } }),
             mockProvider(GlobalStore, {
                 siteDetails: vi.fn().mockReturnValue(MOCK_SITES[0])
@@ -2604,7 +3475,11 @@ describe('DotContentDriveStore - withActionExecution', () => {
             mockProvider(DotBulkRefreshService, { refresh: vi.fn() }),
             // The completion event is pushed, so the socket is the seam the run settles through.
             // A Subject lets the tests below emit one without a server.
-            mockProvider(DotEventsSocket, { on: vi.fn(() => bulkRefreshEvents$) }),
+            mockProvider(DotEventsSocket, {
+                on: vi.fn(() => bulkRefreshEvents$),
+                // Steady: the reconnect recovery is covered in its own spec.
+                status$: () => of('connected' as const)
+            }),
             mockProvider(DotMessageService, { get: vi.fn((key: string) => key) }),
             mockProvider(DotHttpErrorManagerService, { handle: vi.fn() }),
             // The store subscribes to Location (popstate re-hydration); stub so it is inert here.
@@ -3484,11 +4359,25 @@ describe('DotContentDriveStore - view type', () => {
     const routeSnapshot: { queryParams: Record<string, string> } = { queryParams: {} };
     const siteDetails = signal<DotSite | null>(MOCK_SITES[2]);
     const portlet = { id: 'content-drive' };
-    const DRIVE_KEY = 'dotcms.content-drive.view-type.content-drive';
+    /** The views this user remembered, by screen. */
+    const storedViews = () => dotStorage.get(DOT_STORAGE.contentDrive.viewType);
+    const rememberView = (views: Record<string, string>) =>
+        dotStorage.set(
+            DOT_STORAGE.contentDrive.viewType,
+            views as Record<string, DotContentDriveViewType>
+        );
 
     const createService = createServiceFactory({
         service: DotContentDriveStore,
         providers: [
+            // The store checks the content types an address names (#38089, FR-008c).
+            mockProvider(DotContentTypeService, {
+                getContentTypeWithPermissions: vi.fn(() => of({ contentType: {}, permissions: [] }))
+            }),
+            mockProvider(DotWorkflowService, {
+                get: vi.fn(() => of([])),
+                getSchemesByContentTypes: vi.fn(() => of([]))
+            }),
             ...rememberedContentTypeProviders(routeSnapshot, siteDetails),
             mockProvider(DotSessionStorageService, {
                 consumeLastContentType: vi.fn().mockReturnValue(null)
@@ -3518,7 +4407,10 @@ describe('DotContentDriveStore - view type', () => {
         handler({ url });
     };
 
-    beforeEach(() => localStorage.clear());
+    beforeEach(() => {
+        localStorage.clear();
+        setDotStorageContext({ userId: 'u1', loginAs: false });
+    });
 
     it('should open the table when nothing says otherwise (US4 #6)', () => {
         buildStore();
@@ -3527,7 +4419,7 @@ describe('DotContentDriveStore - view type', () => {
     });
 
     it('should open the view remembered for this screen (US4 #1)', () => {
-        localStorage.setItem(DRIVE_KEY, 'card');
+        rememberView({ 'content-drive': 'card' });
 
         buildStore();
 
@@ -3535,7 +4427,7 @@ describe('DotContentDriveStore - view type', () => {
     });
 
     it('should let the URL win over the remembered view (US4 #3)', () => {
-        localStorage.setItem(DRIVE_KEY, 'card');
+        rememberView({ 'content-drive': 'card' });
 
         buildStore({ viewType: 'List' });
 
@@ -3545,7 +4437,7 @@ describe('DotContentDriveStore - view type', () => {
     it('should not remember a view that came from the URL (US4 #3)', () => {
         buildStore({ viewType: 'card' });
 
-        expect(localStorage.getItem(DRIVE_KEY)).toBeNull();
+        expect(storedViews()).toEqual({});
     });
 
     it('should use the tool default when this screen remembers nothing (US4 #5)', () => {
@@ -3555,7 +4447,7 @@ describe('DotContentDriveStore - view type', () => {
     });
 
     it('should let the remembered view win over the tool default (US4 #5)', () => {
-        localStorage.setItem(DRIVE_KEY, 'list');
+        rememberView({ 'content-drive': 'list' });
 
         buildStore({ defaultViewType: 'card' });
 
@@ -3563,7 +4455,7 @@ describe('DotContentDriveStore - view type', () => {
     });
 
     it('should not use a view remembered for another screen (US4 #4)', () => {
-        localStorage.setItem('dotcms.content-drive.view-type.c_blogs', 'card');
+        rememberView({ c_blogs: 'card' });
 
         buildStore({}, 'content-drive');
 
@@ -3571,7 +4463,7 @@ describe('DotContentDriveStore - view type', () => {
     });
 
     it('should open the table when the remembered value is unreadable (US4 #8)', () => {
-        localStorage.setItem(DRIVE_KEY, 'mosaic');
+        rememberView({ 'content-drive': 'mosaic' });
 
         buildStore();
 
@@ -3584,7 +4476,7 @@ describe('DotContentDriveStore - view type', () => {
         store.setViewType('card', { remember: true });
 
         expect(store.viewType()).toBe('card');
-        expect(localStorage.getItem(DRIVE_KEY)).toBe('card');
+        expect(storedViews()).toEqual({ 'content-drive': 'card' });
     });
 
     it('should remember it for this screen only', () => {
@@ -3592,8 +4484,7 @@ describe('DotContentDriveStore - view type', () => {
 
         store.setViewType('card', { remember: true });
 
-        expect(localStorage.getItem('dotcms.content-drive.view-type.c_blogs')).toBe('card');
-        expect(localStorage.getItem(DRIVE_KEY)).toBeNull();
+        expect(storedViews()).toEqual({ c_blogs: 'card' });
     });
 
     it('should show a view without remembering it when not asked to', () => {
@@ -3602,7 +4493,7 @@ describe('DotContentDriveStore - view type', () => {
         store.setViewType('card');
 
         expect(store.viewType()).toBe('card');
-        expect(localStorage.getItem(DRIVE_KEY)).toBeNull();
+        expect(storedViews()).toEqual({});
     });
 
     it('should still switch when the browser refuses to store the choice (US4 #7)', () => {
@@ -3623,8 +4514,42 @@ describe('DotContentDriveStore - view type', () => {
 
         store.setViewType('card', { remember: true });
 
-        expect(localStorage.getItem('dotcms.content-drive.view-type.c_blogs')).toBe('card');
-        expect(localStorage.getItem('dotcms.content-drive.view-type.c_news')).toBeNull();
+        expect(storedViews()).toEqual({ c_blogs: 'card' });
+    });
+
+    it('should keep the views of other screens when remembering one', () => {
+        rememberView({ c_blogs: 'card' });
+        buildStore();
+
+        store.setViewType('card', { remember: true });
+
+        expect(storedViews()).toEqual({ c_blogs: 'card', 'content-drive': 'card' });
+    });
+
+    it('should remember the view for the current user only', () => {
+        buildStore();
+        store.setViewType('card', { remember: true });
+
+        setDotStorageContext({ userId: 'u2', loginAs: false });
+
+        expect(storedViews()).toEqual({});
+    });
+
+    it('should not open the view another user remembered on this browser', () => {
+        rememberView({ 'content-drive': 'card' });
+        setDotStorageContext({ userId: 'u2', loginAs: false });
+
+        buildStore();
+
+        expect(store.viewType()).toBe('list');
+    });
+
+    it('should ignore a view remembered under the old browser key', () => {
+        localStorage.setItem('dotcms.content-drive.view-type.content-drive', 'card');
+
+        buildStore();
+
+        expect(store.viewType()).toBe('list');
     });
 
     it('should keep the current view on Back and Forward, as the view is a preference (FR-020)', () => {

@@ -446,14 +446,25 @@ public interface RoleAPI {
 
 	/**
 	 * Whether a user may see which users hold a role and which roles a user holds: a CMS
-	 * Administrator, or a user with access to both a Roles screen ({@code roles} or the old
-	 * {@code roles-legacy}) and a Users screen ({@code users} or the old {@code users-legacy}).
+	 * Administrator, or a user with access to both the Roles and the Users portlets.
 	 *
 	 * @param user the {@link User} making the request
 	 * @return {@code true} when the user may read role membership
 	 * @throws DotDataException if the user's portlet access cannot be resolved
 	 */
 	boolean canReadRoleMembership(User user) throws DotDataException;
+
+	/**
+	 * Whether a user may list roles and read their details (names, keys, hierarchy and flags,
+	 * never the users that hold them): a CMS Administrator, or a user with access to the Roles
+	 * portlet ({@code roles}) or the Users portlet ({@code users}). Both portlets pick roles, so
+	 * either one is enough.
+	 *
+	 * @param user the {@link User} making the request
+	 * @return {@code true} when the user may read roles
+	 * @throws DotDataException if the user's portlet access cannot be resolved
+	 */
+	boolean canReadRoles(User user) throws DotDataException;
 
     /**
      * Checks if the first role parameter is indeed a parent of the second role parameter.

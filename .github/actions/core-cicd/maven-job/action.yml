@@ -93,6 +93,13 @@ inputs:
   maven-args:
     description: 'Arguments for Maven build'
     required: true
+  maven-timeout-minutes:
+    description: >-
+      Kill the Maven run after this many minutes (Linux and macOS only), so a hang fails this
+      step and the report uploads below still run. A step-level timeout-minutes on the caller
+      would cancel the whole composite, including those uploads. Empty means unbounded.
+    required: false
+    default: ''
   generates-test-results:
     description: 'Generate test results artifacts'
     required: false
@@ -658,7 +665,12 @@ runs:
           .\mvnw.cmd $FINAL_ARGS --file pom.xml
         else
           echo "Building Maven with args $FINAL_ARGS"
-          ./mvnw $FINAL_ARGS --file pom.xml
+          if [[ -n "${{ inputs.maven-timeout-minutes }}" ]]; then
+            # GNU timeout exits 124 on a hang, which fails this step like any Maven failure.
+            timeout -k 30s "${{ inputs.maven-timeout-minutes }}m" ./mvnw $FINAL_ARGS --file pom.xml
+          else
+            ./mvnw $FINAL_ARGS --file pom.xml
+          fi
         fi
 
     # The artifact carries only what this build installed, not the whole repository:
@@ -773,6 +785,37 @@ runs:
           echo 'Waiting for trusted Java-base publication before building the test image.'
           sleep "$POLL_SECONDS"
         done
+
+    # The trusted default-branch workflow saves public images only. A fork,
+    # Java override or cache miss keeps the normal anonymous Docker build.
+    - name: Restore prepared Docker bases
+      id: pr-bases
+      if: >-
+        github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        inputs.generate-docker == 'true' && inputs.generate-test-image == 'true' &&
+        inputs.java-version == ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/pr-bases.tar
+        key: pr-bases-v1-${{ runner.arch }}-${{ hashFiles('.sdkmanrc', 'dotCMS/src/main/docker/original/Dockerfile') }}-latest
+        restore-keys: |
+          pr-bases-v1-${{ runner.arch }}-${{ hashFiles('.sdkmanrc', 'dotCMS/src/main/docker/original/Dockerfile') }}-
+
+    - name: Load prepared Docker bases
+      if: steps.pr-bases.outputs.cache-matched-key != ''
+      shell: bash
+      run: |
+        archive="$RUNNER_TEMP/pr-bases.tar"
+        # Don't keep using mutable tags indefinitely if daily refresh stops.
+        if [[ -n "$(find "$archive" -mtime +1 -print)" ]]; then
+          echo 'Prepared Docker bases are over two days old; using normal pulls.'
+        else
+          docker load -i "$archive"
+          ubuntu=$(awk '$1 == "FROM" && $2 ~ /^ubuntu:/ {print $2}' dotCMS/src/main/docker/original/Dockerfile)
+          docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "dotcms/java-base:$SDKMAN_JAVA_VERSION" "$ubuntu"
+        fi
+        rm -f "$archive"
 
     # The test image is built and saved in the background while the artifacts below
     # upload: the build and `docker save` are CPU and disk work, the uploads are

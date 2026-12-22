@@ -22,7 +22,9 @@ import com.dotcms.rendering.velocity.services.PageRenderUtil;
 import com.dotcms.rest.PATCH;
 import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.rest.InitDataObject;
+import com.dotcms.rest.Pagination;
 import com.dotcms.rest.ResponseEntityPaginatedDataView;
+import com.dotcms.rest.ResponseEntityListStringView;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.ResponseEntityListMapView;
 import com.dotcms.rest.WebResource;
@@ -41,6 +43,7 @@ import com.dotcms.util.diff.DiffItem;
 import com.dotcms.util.diff.DiffResult;
 import com.dotcms.util.pagination.ContentTypesPaginator;
 import com.dotcms.util.pagination.OrderDirection;
+import com.dotcms.util.pagination.Paginator;
 import com.dotcms.workflow.helper.WorkflowHelper;
 import com.dotmarketing.beans.ContainerStructure;
 import com.dotmarketing.beans.Host;
@@ -65,6 +68,7 @@ import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.json.JSONException;
 import com.dotmarketing.util.json.JSONObject;
 import com.google.common.collect.ImmutableMap;
+import com.liferay.portal.language.LanguageException;
 import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.User;
 import com.liferay.util.StringPool;
@@ -134,6 +138,13 @@ public class ContentTypeResource implements Serializable {
 
 	private static final String MAP_KEY_WORKFLOWS = "workflows";
 	private static final String MAP_KEY_SYSTEM_ACTION_MAPPINGS = "systemActionMappings";
+	/**
+	 * Query parameters of {@code GET /v1/contenttype/page} that its pagination Link header must
+	 * repeat but its paginator must not read: the search was already applied when the page's types
+	 * were chosen, and the paginator would treat {@code type} as a second base-type filter.
+	 */
+	private static final Set<String> PAGE_LINK_ONLY_PARAMETERS = Set.of("pagePathOrId", "language",
+			PaginationUtil.FILTER, ContentTypesPaginator.TYPE_PARAMETER_NAME);
 
 	private final WebResource 		webResource;
 	private final ContentTypeHelper contentTypeHelper;
@@ -316,7 +327,7 @@ public class ContentTypeResource implements Serializable {
 		} catch (final IllegalArgumentException e) {
 			final String errorMsg = String.format("Missing required information when copying Content Type " +
 					"'%s': %s", baseVariableName, ExceptionUtil.getErrorMessage(e));
-			Logger.error(this, errorMsg, e);
+			Logger.debug(this, errorMsg, e);
 			response = ExceptionMapperUtil.createResponse(null, errorMsg);
 		} catch (final DotStateException | DotDataException e) {
 			final String errorMsg = String.format("Failed to copy Content Type '%s': %s",
@@ -324,7 +335,7 @@ public class ContentTypeResource implements Serializable {
 			Logger.error(this, errorMsg, e);
 			response = ExceptionMapperUtil.createResponse(null, errorMsg);
 		} catch (final DotSecurityException e) {
-			Logger.error(this, String.format("User '%s' does not have permission to copy Content Type " +
+			Logger.warnAndDebug(this.getClass(), String.format("User '%s' does not have permission to copy Content Type " +
 					"'%s'", user.getUserId(), baseVariableName), e);
 			throw new ForbiddenException(e);
 		} catch (final Exception e) {
@@ -623,14 +634,14 @@ public class ContentTypeResource implements Serializable {
 		} catch (final IllegalArgumentException e) {
 			final String errorMsg = String.format("Missing required information when creating Content Type(s): " +
 					"%s", ExceptionUtil.getErrorMessage(e));
-			Logger.error(this, errorMsg, e);
+			Logger.debug(this, errorMsg, e);
 			return ExceptionMapperUtil.createResponse(null, errorMsg);
 		}catch (final DotStateException | DotDataException e) {
 			final String errorMsg = String.format("Failed to create Content Type(s): %s", ExceptionUtil.getErrorMessage(e));
 			Logger.error(this, errorMsg, e);
 			return ExceptionMapperUtil.createResponse(null, errorMsg);
 		} catch (final DotSecurityException e) {
-			Logger.error(this, String.format("User '%s' does not have permission to create " +
+			Logger.warnAndDebug(this.getClass(), String.format("User '%s' does not have permission to create " +
 					"Content Type(s)", user.getUserId()), e);
 			throw new ForbiddenException(e);
 		} catch (final Exception e) {
@@ -796,7 +807,7 @@ public class ContentTypeResource implements Serializable {
 			ContentType contentType = contentTypeHelper.evaluateContentTypeRequest(
 					idOrVar, form.getContentType(), user, false
 			);
-			Logger.debug(this, String.format("Updating content type: '%s'", form.getRequestJson()));
+			Logger.debug(this, () -> String.format("Updating content type: '%s'", form.getRequestJson()));
 			checkNotEmpty(contentType.id(), BadRequestException.class,
 					"Content Type 'id' attribute must be set");
 
@@ -823,7 +834,7 @@ public class ContentTypeResource implements Serializable {
 											mapping -> mapping)));
 			return Response.ok(new ResponseEntityContentTypeDetailView(builderMap.build())).build();
 		} catch (final NotFoundInDbException e) {
-			Logger.error(this, String.format("Content Type with ID or var name '%s' was not found", idOrVar), e);
+			Logger.debug(this, e, () -> String.format("Content Type with ID or var name '%s' was not found", idOrVar));
 			return ExceptionMapperUtil.createResponse(e, Response.Status.NOT_FOUND);
 		} catch (final IllegalArgumentException e) {
 			return ExceptionMapperUtil.createResponse(null, e.getMessage());
@@ -833,7 +844,7 @@ public class ContentTypeResource implements Serializable {
 			Logger.error(this, errorMsg, e);
 			return ExceptionMapperUtil.createResponse(null, errorMsg);
 		} catch (final DotSecurityException e) {
-			Logger.error(this, String.format("User '%s' does not have permission to update Content Type with ID or var name " +
+			Logger.warnAndDebug(this.getClass(), String.format("User '%s' does not have permission to update Content Type with ID or var name " +
 					"'%s'", user.getUserId(), idOrVar), e);
 			throw new ForbiddenException(e);
 		} catch (final Exception e) {
@@ -963,13 +974,13 @@ public class ContentTypeResource implements Serializable {
 			final List<DiffItem> fieldVariableList = diffPartition.get(Boolean.TRUE);  // field variable diffs
 			final List<DiffItem> fieldList         = diffPartition.get(Boolean.FALSE); // field diffs
 			if (UtilMethods.isSet(fieldList)) {
-				Logger.debug(this, "Updating the field : " + entry.getValue().variable() + " diff: "
+				Logger.debug(this, () -> "Updating the field : " + entry.getValue().variable() + " diff: "
 						+ fieldList);
 				fieldToUpdate.add(entry.getValue());
 			}
 
 			if (UtilMethods.isSet(fieldVariableList)) {
-				Logger.debug(this, "Updating the field - field Variables : " + entry.getValue().variable() + " diff: " + fieldVariableList);
+				Logger.debug(this, () -> "Updating the field - field Variables : " + entry.getValue().variable() + " diff: " + fieldVariableList);
 				fieldVariableToUpdate.add(Tuple.of(entry.getValue(), fieldVariableList));
 			}
 		}
@@ -1582,6 +1593,68 @@ public class ContentTypeResource implements Serializable {
 		return response;
 	}
 
+	/**
+	 * Lists the base types that have at least one non-system content type the current user can
+	 * read. Content Drive's New menu offers only these, so it never leads to an empty list of
+	 * content types (#38089).
+	 *
+	 * @param request  the HTTP servlet request
+	 * @param response the HTTP servlet response
+	 * @return the base type names, in the order {@code GET /basetypes} lists them; possibly empty
+	 * @throws DotDataException     if the content types or their permissions can't be read
+	 * @throws DotSecurityException if the user can't list content types
+	 * @throws LanguageException    if the base type labels can't be read
+	 */
+	@GET
+	@Path("/basetypes/_available")
+	@JSONP
+	@NoCache
+	@Produces({MediaType.APPLICATION_JSON})
+	@Operation(
+			operationId = "getAvailableBaseTypes",
+			summary = "Lists the base types the user has content types of",
+			description = "Returns the names of the base types that have at least one non-system "
+					+ "content type the current user can read: the same content types the general "
+					+ "listing would show for that base type. Base types are in the order "
+					+ "`GET /basetypes` lists them, and only those offered on this license. Empty "
+					+ "when the user can read no content type.",
+			tags = {"Content Type"},
+			responses = {
+					@ApiResponse(
+							responseCode = "200",
+							description = "The base types the user has content types of (possibly empty).",
+							content = @Content(
+									mediaType = MediaType.APPLICATION_JSON,
+									schema = @Schema(implementation = ResponseEntityListStringView.class),
+									examples = @ExampleObject(value = "{\n"
+											+ "  \"entity\": [\"CONTENT\", \"FILEASSET\", \"HTMLPAGE\"],\n"
+											+ "  \"errors\": [],\n"
+											+ "  \"i18nMessagesMap\": {},\n"
+											+ "  \"messages\": [],\n"
+											+ "  \"permissions\": []\n"
+											+ "}")
+							)
+					),
+					@ApiResponse(responseCode = "401", description = "Unauthorized: Invalid or missing user authentication."),
+					@ApiResponse(responseCode = "500", description = "Internal Server Error: The content types could not be read.")
+			}
+	)
+	public ResponseEntityListStringView getAvailableBaseTypes(
+			@Context final HttpServletRequest request,
+			@Context final HttpServletResponse response)
+			throws DotDataException, DotSecurityException, LanguageException {
+
+		final InitDataObject initData = new WebResource.InitBuilder(this.webResource)
+				.requiredBackendUser(true)
+				.requiredFrontendUser(false)
+				.requestAndResponse(request, response)
+				.rejectWhenNoUser(true)
+				.init();
+
+		return new ResponseEntityListStringView(
+				this.contentTypeHelper.getAvailableBaseTypes(initData.getUser()));
+	}
+
 	@GET
 	@Path("/basetypes")
 	@JSONP
@@ -1890,20 +1963,21 @@ public class ContentTypeResource implements Serializable {
 	 *
 	 * @param httpRequest  The current instance of the {@link HttpServletRequest}.
 	 * @param httpResponse The current instance of the {@link HttpServletResponse}.
-	 * @param filter       Filtering parameter used to pass down the Content Types name, Velocity
-	 *                     Variable Name, or Inode. You can pass down part of the characters.
+	 * @param filter       Text that a Content Type's name or Velocity Variable Name must contain,
+	 *                     ignoring case and taken literally; leave blank to keep every type.
 	 * @param page         The selected results page, for pagination purposes.
 	 * @param perPage      The number of results to return per page, for pagination purposes.
 	 * @param orderByParam The column name that will be used to sort the paginated results. For
 	 *                     reference, please check
 	 *                     {@link com.dotmarketing.common.util.SQLUtil#ORDERBY_WHITELIST}.
 	 * @param direction    The direction of the sorting. It can be either "ASC" or "DESC".
-	 * @param type         The Velocity variable name of the Content Type  to retrieve.
+	 * @param types        The base types to keep, as repeated {@code type} parameters or one
+	 *                     comma-separated value (the form the Link header's URLs use).
 	 * @param siteId       The identifier of the Site where the requested Content Types live.
-	 * @param sites        A comma-separated list of Site identifiers or Site Keys where the
-	 *                     requested Content Types live.
 	 *
-	 * @return A JSON response with the paginated list of Content Types.
+	 * @return A JSON response with the paginated list of Content Types. Its Link header URLs repeat
+	 *         the page, language, search text and base types, so following one returns another
+	 *         page of the same search.
 	 *
 	 * @throws DotDataException An error occurred when retrieving information from the database.
 	 */
@@ -2041,18 +2115,24 @@ public class ContentTypeResource implements Serializable {
 		final Host site = getSite(siteId, user, pageMode.respectAnonPerms); // wondering if this should be current or default
 		final String orderBy = this.getOrderByRealName(orderByParam);
 		final boolean isUsage = "usage".equalsIgnoreCase(orderBy);
-        final Collection<BaseContentType> baseContentTypes = UtilMethods.isSet(types) ? BaseContentType.fromNames(types) : BaseContentType.allBaseTypes();
+        // A Link header URL carries the base types as one comma-separated "type" value
+        final List<String> baseTypeNames = UtilMethods.isSet(types)
+                ? types.stream().flatMap(names -> Arrays.stream(names.split(","))).collect(Collectors.toList())
+                : List.of();
+        final Collection<BaseContentType> baseContentTypes = baseTypeNames.isEmpty() ? BaseContentType.allBaseTypes() : BaseContentType.fromNames(baseTypeNames);
         final List<ContentType> contentTypes = findPageContainersContentTypesVarNamesByPathOrIdAndFilter(pagePathOrId, site, languageId, pageMode, user, filter);
         //Curated list of varNames ensures they belong into the passed BaseTypes
-        List<String> typeVarNames = contentTypes.stream()
+        final List<String> typeVarNames = contentTypes.stream()
                 .filter(contentType -> baseContentTypes.contains(contentType.baseType()))
                 // Excludes system contentTypes
                 .filter(contentType -> !contentType.system())
                 .map(ContentType::variable)
                 .collect(Collectors.toList());
 
+		// Parameters only the paginator reads; the Link header URLs never carry them
+		final Map<String, Object> paginatorParams = new HashMap<>();
 		if (isUsage && UtilMethods.isSet(typeVarNames)) {
-			typeVarNames = doUsage(page, siteId, perPage, direction, user, typeVarNames, extraParams);
+			doUsage(siteId, direction, user, typeVarNames, paginatorParams);
 		}
 
 		if (UtilMethods.isSet(siteId)) {
@@ -2065,17 +2145,34 @@ public class ContentTypeResource implements Serializable {
 					" with languageId: " + languageId + " and pageMode: " + pageMode +
 					" with types: " + typeVarNames);
             //Types param (in plural) is used to filter concrete content-types, This param must be a List
-            extraParams.put(ContentTypesPaginator.TYPES_PARAMETER_NAME, typeVarNames);
+            paginatorParams.put(ContentTypesPaginator.TYPES_PARAMETER_NAME, typeVarNames);
             //unfortunately, if we mix both params "Type" and "Types", the search results get broader not narrower,
             //so we need to filter the results by a curated list that includes only content-types within the BaseTypes constraints
 		}
 
+        // No filter goes to the paginator: typeVarNames already holds only the matching types, and
+        // the paginator doubles the filter's apostrophes before its parameterized LIKE, so a name
+        // with one ("Editor's Pick") would never match again (#38742). The Link header copies
+        // extraParams into its URLs unchanged, so the search and the page go there instead, for a
+        // "next" link to repeat this search; the paginator below drops them. They go in as
+        // one-element lists because PaginationUtil passes every String extra parameter through
+        // SQLUtil.sanitizeParameter, which logs an error for ordinary text such as "News and
+        // Events", and these values never reach SQL.
+        extraParams.put("pagePathOrId", List.of(pagePathOrId));
+        extraParams.put("language", List.of(language));
+        if (UtilMethods.isSet(filter)) {
+            extraParams.put(PaginationUtil.FILTER, List.of(filter));
+        }
+        if (!baseTypeNames.isEmpty()) {
+            extraParams.put(ContentTypesPaginator.TYPE_PARAMETER_NAME, baseTypeNames);
+        }
         final Builder<Map<String, Object>, PaginatedArrayList<?>> builder = new Builder<>();
         builder.withRequest(httpRequest)
                 .withResponse(httpResponse)
-                .withFilter(filter)
                 .withDirection(OrderDirection.valueOf(direction))
                 .withPerPage(perPage)
+                .withPage(page)
+                .withOrderBy(orderBy)
                 .withUser(user)
                 .withExtraParams(extraParams);
         if (typeVarNames.isEmpty()) {
@@ -2086,14 +2183,24 @@ public class ContentTypeResource implements Serializable {
             );
         }
 
-        final PaginationUtil util = new PaginationUtil(new ContentTypesPaginator(APILocator.getContentTypeAPI(user)));
-        if(isUsage){
-            builder.withPage(PaginationUtil.FIRST_PAGE_INDEX)
-                   .withOrderBy(SQLUtil.DOT_NOT_SORT);
-        } else {
-            builder.withPage(page)
-                   .withOrderBy(orderBy);
-        }
+        final ContentTypesPaginator paginator = new ContentTypesPaginator(APILocator.getContentTypeAPI(user));
+        final PaginationUtil util = new PaginationUtil((usr, limit, offset, params) -> {
+            params.keySet().removeAll(PAGE_LINK_ONLY_PARAMETERS);
+            params.putAll(paginatorParams);
+            if (!isUsage) {
+                return paginator.getItems(usr, limit, offset, params);
+            }
+            // Usage is not a column: typeVarNames is already sorted by usage, so this page is cut
+            // from it and its types are fetched unsorted, while the total stays the whole list
+            final List<String> pageVarNames = paginate(typeVarNames, offset / limit + 1, limit);
+            params.put(ContentTypesPaginator.TYPES_PARAMETER_NAME, pageVarNames);
+            params.put(Paginator.ORDER_BY_PARAM_NAME, SQLUtil.DOT_NOT_SORT);
+            final PaginatedArrayList<Map<String, Object>> items = pageVarNames.isEmpty()
+                    ? new PaginatedArrayList<>()
+                    : paginator.getItems(usr, limit, 0, params);
+            items.setTotalResults(typeVarNames.size());
+            return items;
+        });
         return util.getPageView(builder.build());
 	}
 
@@ -2209,25 +2316,31 @@ public class ContentTypeResource implements Serializable {
 				APILocator.getHostAPI().findDefaultHost(user, respectAnonPerms);
 	}
 
-	private List<String> doUsage(final int page,
-								 final String siteId,
-								 final int perPage,
-								 final String direction,
-								 final User user, List<String> typeVarNames,
-								 final Map<String, Object> extraParams) {
+	/**
+	 * Sorts the whole list of type variable names by how many contents each type has, and puts
+	 * those counts and the matching comparator into the paginator's parameters, so the types of a
+	 * page come back in the same order. The list is sorted in place; pages are cut from it later.
+	 *
+	 * @param siteId          the site whose contents are counted, or {@code null} for all of them
+	 * @param direction       {@code ASC} for the least used first, otherwise the most used first
+	 * @param user            the user the counts are read as
+	 * @param typeVarNames    the variable names to sort
+	 * @param paginatorParams the parameters given to the paginator, never to the Link header
+	 */
+	private void doUsage(final String siteId,
+						 final String direction,
+						 final User user, final List<String> typeVarNames,
+						 final Map<String, Object> paginatorParams) {
 
 		final boolean isAscending =  OrderDirection.ASC.name().equalsIgnoreCase(direction);
 		final Map<String, Long> entriesByContentTypes = APILocator.getContentTypeAPI
 				(user, true).getEntriesByContentTypes(siteId);
-		// here are filtered and sorted, but we need to paginate them.
 		this.sort(typeVarNames, isAscending, user, entriesByContentTypes);
-		typeVarNames = this.paginate(typeVarNames, page, perPage);
-		extraParams.put(ContentTypesPaginator.ENTRIES_BY_CONTENT_TYPES, entriesByContentTypes);
+		paginatorParams.put(ContentTypesPaginator.ENTRIES_BY_CONTENT_TYPES, entriesByContentTypes);
 		final Comparator<Map<String, Object>> comparator = Comparator
 				.comparing((Map<String, Object> contentTypeMap) ->
 						ConversionUtils.toLong(contentTypeMap.getOrDefault(ContentTypesPaginator.N_ENTRIES_FIELD_NAME, -1L),-1L));
-		extraParams.put(ContentTypesPaginator.COMPARATOR, isAscending?comparator:comparator.reversed());
-		return typeVarNames;
+		paginatorParams.put(ContentTypesPaginator.COMPARATOR, isAscending?comparator:comparator.reversed());
 	}
 
 	public List<String> paginate(final List<String> typeVarNames, final int page, final int perPage) {
@@ -2253,9 +2366,21 @@ public class ContentTypeResource implements Serializable {
 		typeVarNames.sort(ascending ? comparator : comparator.reversed());
 	}
 
-	/*
-	 * This method retrieves the page by path or ID, then extracts the content types from the containers
-	 * Matching the filter criteria and removing the repeated ones and the ones from the blacklist.
+	/**
+	 * Finds the content types the page's containers accept, without repeats and without the
+	 * types hidden from the content palette, keeping those whose name or variable contains the
+	 * filter, ignoring case. The name counts as well as the variable because the palette is
+	 * searched by the name it shows, and a variable drops the spaces and punctuation a name
+	 * keeps (#38742).
+	 *
+	 * @param pagePathOrId the page's path, identifier or inode; a URL-mapped detail path also works
+	 * @param site         the site to resolve a path against
+	 * @param languageId   the page's language
+	 * @param pageMode     the mode the page is read in (live or working)
+	 * @param user         the user reading the page
+	 * @param filter       the text to search for; {@code null} keeps every type
+	 * @return the matching content types the page's containers accept
+	 * @throws BadRequestException when no page matches {@code pagePathOrId}
 	 */
 	private List<ContentType> findPageContainersContentTypesVarNamesByPathOrIdAndFilter(final String pagePathOrId,
 																				   final Host site,
@@ -2322,9 +2447,105 @@ public class ContentTypeResource implements Serializable {
 				.filter(Objects::nonNull)
 				.filter(Predicate.not(this.contentPaletteHiddenTypes.get()::contains))
                 .distinct()
-				.filter(varName -> filter == null || varName.toLowerCase().contains(filter.toLowerCase()))
                 .map(varName -> Try.of(()->contentTypeAPI.find(varName)).getOrNull() )
                 .filter(Objects::nonNull)
+				.filter(contentType -> filter == null
+						|| contentType.name().toLowerCase().contains(filter.toLowerCase())
+						|| contentType.variable().toLowerCase().contains(filter.toLowerCase()))
 				.collect(Collectors.toList());
 	} // findPageContainersContentTypesVarnamesByPathOrIdAndFilter
+
+    /** Page size of {@code GET /_writable} when none is asked for, as {@code GET /} uses. */
+    static final int DEFAULT_WRITABLE_PER_PAGE = 40;
+
+    /**
+     * Lists, a page at a time, the content types the current user can write to, sorted by name.
+     * For a selector that must not offer types the user can only read: Content Drive's CSV import
+     * uses it, leaving out Host, to list what a user can import into (#37896).
+     *
+     * @param request  the HTTP servlet request
+     * @param response the HTTP servlet response
+     * @param filter   text the name or variable must contain, ignoring case; optional
+     * @param page     the page to return, starting at 1; defaults to 1
+     * @param perPage  how many content types a page holds; defaults to 40
+     * @param exclude  comma-separated variables of content types to leave out; optional
+     * @return the page of writable content types, with the page, its size and the total number of
+     *         matching types
+     * @throws DotDataException     if the content types or their permissions can't be read
+     * @throws DotSecurityException if the user can't list content types
+     */
+    @GET
+    @Path("/_writable")
+    @JSONP
+    @NoCache
+    @Produces({MediaType.APPLICATION_JSON})
+    @Operation(
+            operationId = "getWritableContentTypes",
+            summary = "Lists the content types the user can write to",
+            description = "Returns, a page at a time, the content types the current user has WRITE "
+                    + "permission on, sorted by name, in a short form (id, variable, name, base "
+                    + "type, icon). Unlike the general listing, which filters by READ, it only "
+                    + "offers types the user can create content in. The permission rule and the "
+                    + "exclusions are applied before paging, so the total counts matching types "
+                    + "exactly.",
+            tags = {"Content Type"},
+            responses = {
+                    @ApiResponse(
+                            responseCode = "200",
+                            description = "A page of the content types the user can write to (possibly empty).",
+                            content = @Content(
+                                    mediaType = MediaType.APPLICATION_JSON,
+                                    schema = @Schema(implementation = ResponseEntityContentTypeSummaryListView.class)
+                            )
+                    ),
+                    @ApiResponse(responseCode = "400", description = "Bad Request: page or per_page is below 1."),
+                    @ApiResponse(responseCode = "401", description = "Unauthorized: Invalid or missing user authentication."),
+                    @ApiResponse(responseCode = "500", description = "Internal Server Error: The content types could not be read.")
+            }
+    )
+    public ResponseEntityContentTypeSummaryListView getWritableContentTypes(
+            @Context final HttpServletRequest request,
+            @Context final HttpServletResponse response,
+            @Parameter(description = "Text the content type's name or variable must contain, ignoring case.")
+            @QueryParam("filter") final String filter,
+            @Parameter(description = "The page to return, starting at 1.",
+                    schema = @Schema(type = "integer", defaultValue = "1"))
+            @QueryParam("page") final Integer page,
+            @Parameter(description = "How many content types a page holds.",
+                    schema = @Schema(type = "integer", defaultValue = "40"))
+            @QueryParam("per_page") final Integer perPage,
+            @Parameter(description = "Comma-separated variables of content types to leave out, "
+                    + "ignoring case (for example `Host`).")
+            @QueryParam("exclude") final String exclude)
+            throws DotDataException, DotSecurityException {
+
+        final InitDataObject initData = new WebResource.InitBuilder(this.webResource)
+                .requiredBackendUser(true)
+                .requiredFrontendUser(false)
+                .requestAndResponse(request, response)
+                .rejectWhenNoUser(true)
+                .init();
+
+        final int pageNumber = page == null ? 1 : page;
+        final int pageSize = perPage == null ? DEFAULT_WRITABLE_PER_PAGE : perPage;
+        if (pageNumber < 1 || pageSize < 1) {
+            throw new BadRequestException("page and per_page must be 1 or more");
+        }
+
+        final List<String> excluded = UtilMethods.isSet(exclude)
+                ? Arrays.stream(exclude.split(",")).map(String::trim)
+                        .filter(UtilMethods::isSet).collect(Collectors.toList())
+                : List.of();
+        final List<ContentTypeSummaryView> types = this.contentTypeHelper
+                .getWritableContentTypes(initData.getUser(), filter, excluded);
+        final int from = (int) Math.min((long) (pageNumber - 1) * pageSize, types.size());
+        final int to = (int) Math.min((long) from + pageSize, types.size());
+
+        return new ResponseEntityContentTypeSummaryListView(types.subList(from, to),
+                new Pagination.Builder()
+                        .currentPage(pageNumber)
+                        .perPage(pageSize)
+                        .totalEntries(types.size())
+                        .build());
+    }
 }

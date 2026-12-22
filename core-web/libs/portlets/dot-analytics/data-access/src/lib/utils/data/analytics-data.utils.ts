@@ -16,8 +16,8 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 import {
     AnalyticsChartColors,
     BAR_CHART_STYLE,
-    TIME_RANGE_API_MAPPING,
     TIME_RANGE_CUBEJS_MAPPING,
+    TIME_RANGE_DAYS_MAP,
     TIME_RANGE_OPTIONS
 } from '../../constants';
 import {
@@ -88,24 +88,15 @@ export function toTimeRangeCubeJS(timeRange: TimeRangeInput): TimeRangeCubeJS {
     );
 }
 
-/**
- * Converts TimeRangeInput to the new analytics event API query params.
- * For predefined ranges returns `{ range: 'last_7_days' }`.
- * For custom date arrays returns `{ from: '2026-03-30', to: '2026-04-29' }`.
- *
- * @param timeRange - The time range input (predefined option or custom date array)
- * @returns Object with either `range` or `from`+`to` params
- */
+/** Use explicit dates because CAEM's relative ranges exclude today. */
 export function toApiRangeParams(timeRange: TimeRangeInput): ApiRangeParams {
     if (Array.isArray(timeRange)) {
         return { from: timeRange[0], to: timeRange[1] };
     }
 
-    return {
-        range:
-            TIME_RANGE_API_MAPPING[timeRange as keyof typeof TIME_RANGE_API_MAPPING] ||
-            TIME_RANGE_API_MAPPING[TIME_RANGE_OPTIONS.last7days]
-    };
+    const [start, end] = getDateRange(timeRange);
+
+    return { from: format(start, 'yyyy-MM-dd'), to: format(end, 'yyyy-MM-dd') };
 }
 
 /**
@@ -674,22 +665,11 @@ export const getDateRange = (timeRange: TimeRangeInput): [Date, Date] => {
         return [startDate, endDate];
     }
 
-    // Relative ranges resolve to whole, completed days ending YESTERDAY — today is still in
-    // progress and is excluded. Mirrors the upstream `last_7_days` / `last_30_days` semantics
-    // used by toApiRangeParams, so the client-side fill window lines up exactly with the data
-    // the API returns (otherwise chart labels drift +1 day and today shows as an empty bucket).
-    const yesterday = endOfDay(subDays(today, 1));
+    // Today counts as one of the N calendar days.
+    const days =
+        TIME_RANGE_DAYS_MAP[timeRange] ?? TIME_RANGE_DAYS_MAP[TIME_RANGE_OPTIONS.last7days];
 
-    switch (timeRange) {
-        case TIME_RANGE_OPTIONS.last7days:
-            return [startOfDay(subDays(today, 7)), yesterday];
-
-        case TIME_RANGE_OPTIONS.last30days:
-            return [startOfDay(subDays(today, 30)), yesterday];
-
-        default:
-            return [startOfDay(today), endOfDay(today)];
-    }
+    return [startOfDay(subDays(today, days - 1)), endOfDay(today)];
 };
 
 /**

@@ -1,9 +1,13 @@
 import { Subject } from 'rxjs';
 
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { DynamicDialogConfig } from 'primeng/dynamicdialog';
 
+import { exhaustMap, map } from 'rxjs/operators';
+
+import { DotContentEditorChoice, DotContentletEditUrlService } from '@dotcms/data-access';
 import { DotCMSContentlet } from '@dotcms/dotcms-models';
 
 import {
@@ -35,6 +39,8 @@ import {
  * - **The trail** is a per-instance signal (not the shared root store), so an open
  *   overlay never blanks the breadcrumb of a full-screen editor behind it.
  * - **The save result** is forwarded to the opener via {@link saved$}.
+ * - **The language** goes to the opener's URL: on {@link languageChanged$} when the editor loaded
+ *   another version, on {@link urlLanguage$} for a new, unsaved translation (#38655).
  * - **Content a field stacks** goes to the panel via {@link openContent$}, which hands it to the
  *   opener.
  *
@@ -44,6 +50,7 @@ import {
 @Injectable()
 export class OverlayEditContentHost implements EditContentHost, OnDestroy {
     readonly #relatedNav = inject(DotRelatedContentNavigationStore);
+    readonly #editUrl = inject(DotContentletEditUrlService);
     /** Carries the request the side panel shows (see {@link resolveIdentity}). */
     readonly #config = inject(DynamicDialogConfig, { optional: true });
     readonly #navigation$ = new Subject<InPlaceNavigationRequest>();
@@ -51,6 +58,8 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
     readonly #left$ = new Subject<void>();
     readonly #lockChanged$ = new Subject<DotCMSContentlet>();
     readonly #openContent$ = new Subject<DotOpenContentEvent>();
+    /** Relationship edits waiting for their content type's editor (see {@link openContent}). */
+    readonly #relatedEdits$ = new Subject<DotOpenContentEvent>();
 
     /** Set once the edited content is deleted; later save reports would point at content that is gone. */
     #contentDeleted = false;
@@ -81,6 +90,21 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
     readonly trail = computed<DotRelatedContentCrumb[]>(() =>
         toRelatedContentCrumbs(this.#trailInodes(), this.#relatedNav.titleCache())
     );
+
+    constructor() {
+        // One lookup at a time: a click while one is pending is ignored, so a double click never
+        // stacks two panels or navigates twice. A failed lookup resolves to 'legacy', which stacks.
+        this.#relatedEdits$
+            .pipe(
+                exhaustMap((event) =>
+                    this.#editUrl
+                        .resolveEditor(event.request.contentType as string)
+                        .pipe(map((choice) => ({ event, choice })))
+                ),
+                takeUntilDestroyed()
+            )
+            .subscribe(({ event, choice }) => this.#openRelated(event, choice));
+    }
 
     /**
      * The content to open, read from the request the side panel puts on the dialog config
@@ -113,15 +137,33 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
         this.#saved$.next(contentlet);
     }
 
+    /**
+     * A switch to a language the content has: reloads the editor in place on that version, keeping
+     * the trail. The language is reported once the layout has run the reload ({@link reportLanguage}),
+     * never before, so a "keep editing" at the unsaved-changes prompt reports nothing. A language
+     * the content lacks never comes here; it is reported by {@link reportUrlLanguage}.
+     *
+     * @param inode The version to load.
+     * @param languageId Its language.
+     */
     reloadContent(inode: string, languageId?: number): void {
-        // Locale switch: reload the content, keep the current trail (no `trail`). The language
-        // is only reported once the layout runs the reload (`reportLanguage`).
         this.#navigation$.next(languageId ? { inode, languageId } : { inode });
     }
 
     /** Reports the language on {@link languageChanged$}. */
     reportLanguage(languageId: number): void {
         this.#languageChanged$.next(languageId);
+    }
+
+    /**
+     * Reports the language on {@link urlLanguage$} only. The panel's URL param names the language
+     * either way, so `pending` makes no difference here (#38655).
+     *
+     * @param languageId The language the URL should name.
+     * @param _pending Whether it has no saved version yet; the panel's param names it either way.
+     */
+    reportUrlLanguage(languageId: number, _pending: boolean): void {
+        this.#urlLanguage$.next(languageId);
     }
 
     setTrail(inodes: string[]): void {
@@ -172,6 +214,15 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
      */
     readonly languageChanged$ = this.#languageChanged$.asObservable();
 
+    readonly #urlLanguage$ = new Subject<number>();
+
+    /**
+     * The language the opener's URL should name when the editor shows no version in it yet: a new,
+     * unsaved translation, or back to the shown language when its dialog was dismissed. Kept apart
+     * from {@link languageChanged$}, on which a surface such as UVE reloads its page (#38655).
+     */
+    readonly urlLanguage$ = this.#urlLanguage$.asObservable();
+
     leaveDeletedContent(_contentType: string): void {
         // The side panel has no listing to return to; it closes on `left$`.
         this.#contentDeleted = true;
@@ -190,10 +241,13 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
     }
 
     /**
-     * An edit from a Relationship field replaces this panel's content in place, with a breadcrumb,
-     * as related-content navigation always has: from the content the field names as `from`, or on
-     * a fresh trail when it names none. The field's row refreshes when the author navigates back,
-     * so `onSaved` is not called for it.
+     * An edit from a Relationship field whose content type uses the new editor replaces this
+     * panel's content in place, with a breadcrumb: from the content the field names as `from`, or
+     * on a fresh trail when it names none. The field's row refreshes when the author navigates
+     * back, so `onSaved` is not called for it. This panel only holds the new editor, so related
+     * content whose type uses the legacy editor, or whose type the field did not name, is stacked
+     * instead and the opener picks its editor (#38664). A legacy item stacked from a named origin
+     * carries the trail on its request, so its panel shows the same breadcrumb.
      *
      * Everything else (any create, a block editor's edit, an edit naming no source) stacks a panel
      * over this one: it goes out on {@link openContent$}, and the panel hands it to the opener with
@@ -202,19 +256,66 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
      * when this one is (#38303, FR-044).
      */
     openContent({ request, source, from, onSaved }: DotOpenContentEvent): void {
-        if (source === 'relationship' && request.mode === 'edit' && request.inode) {
-            const target = { inode: request.inode, title: request.title ?? '' };
-
-            if (from) {
-                this.goToRelatedContent(from, target);
-            } else {
-                this.goToCrumb(target.inode, [target.inode]);
-            }
+        if (
+            source === 'relationship' &&
+            request.mode === 'edit' &&
+            request.inode &&
+            request.contentType
+        ) {
+            this.#relatedEdits$.next({ request, from, onSaved });
 
             return;
         }
 
         this.#openContent$.next({ request, onSaved });
+    }
+
+    /**
+     * Opens related content once its editor is known: in place when it uses the new editor, the
+     * only one this panel holds; stacked otherwise, with the breadcrumb and the choice, so the
+     * opener does not look the type up again.
+     *
+     * @param event What the Relationship field asked for.
+     * @param choice The editor the content type uses.
+     */
+    #openRelated(
+        { request, from, onSaved }: DotOpenContentEvent,
+        choice: DotContentEditorChoice
+    ): void {
+        const target = { inode: request.inode as string, title: request.title ?? '' };
+
+        if (choice.editor !== 'new') {
+            this.#openContent$.next({
+                request: from ? { ...request, relatedTrail: this.#trailTo(from, target) } : request,
+                onSaved,
+                resolved: choice
+            });
+
+            return;
+        }
+
+        if (from) {
+            this.goToRelatedContent(from, target);
+        } else {
+            this.goToCrumb(target.inode, [target.inode]);
+        }
+    }
+
+    /**
+     * The breadcrumb a stacked panel shows for related content: this panel's trail, or `from` when
+     * it has none, followed by `target`. This panel's own trail is left as it is.
+     *
+     * @param from The content open in this panel.
+     * @param target The related content being stacked.
+     * @returns The trail as crumbs, oldest first.
+     */
+    #trailTo(
+        from: DotRelatedContentCrumb,
+        target: DotRelatedContentCrumb
+    ): DotRelatedContentCrumb[] {
+        const inodes = this.#relatedNav.appendToTrail(this.#trailInodes(), from, target);
+
+        return toRelatedContentCrumbs(inodes, this.#relatedNav.titleCache());
     }
 
     ngOnDestroy(): void {
@@ -223,5 +324,8 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
         this.#left$.complete();
         this.#lockChanged$.complete();
         this.#openContent$.complete();
+        this.#relatedEdits$.complete();
+        this.#languageChanged$.complete();
+        this.#urlLanguage$.complete();
     }
 }

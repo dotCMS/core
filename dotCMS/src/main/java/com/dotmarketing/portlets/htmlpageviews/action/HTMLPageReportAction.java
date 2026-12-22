@@ -80,11 +80,11 @@ public class HTMLPageReportAction extends DotPortletAction {
         HttpServletRequest httpReq = reqImpl.getHttpServletRequest();
         //gets the session object for the messages
         HttpSession session = httpReq.getSession();
-        Logger.debug(this, "########## req.getParameter(\"searchStartDate\") " + req.getParameter("searchStartDate"));
+        Logger.debug(this, () -> "########## req.getParameter(\"searchStartDate\") " + req.getParameter("searchStartDate"));
 
         java.util.Date startDate = null;
         if (req.getParameter("searchStartDate") != null) {
-            Logger.debug(this, "searchStartDate" + req.getParameter("searchStartDate"));
+            Logger.debug(this, () -> "searchStartDate" + req.getParameter("searchStartDate"));
             startDate = UtilMethods.htmlToDate(req.getParameter("searchStartDate"));
         } else {
             GregorianCalendar gcal = new GregorianCalendar();
@@ -100,7 +100,7 @@ public class HTMLPageReportAction extends DotPortletAction {
 
         java.util.Date endDate = null;
         if (req.getParameter("searchEndDate") != null) {
-            Logger.debug(this, "searchEndDate" + req.getParameter("searchEndDate"));
+            Logger.debug(this, () -> "searchEndDate" + req.getParameter("searchEndDate"));
             endDate = UtilMethods.htmlToDate(req.getParameter("searchEndDate"));
         } else {
             GregorianCalendar gcal = new GregorianCalendar();

@@ -108,7 +108,14 @@ describe('withFolderDeleteRuns', () => {
             // seeded — and `withFolderDeleteRuns`, which requires that member, then has no matching
             // overload. The failure surfaces as `TS2769: No overload matches this call` on the
             // `signalStore(...)` call rather than here, which is what makes it worth spelling out.
-            { state: type<DotContentDriveState & { folders: DotFolderTreeNodeItem[] }>() },
+            {
+                state: type<
+                    DotContentDriveState & {
+                        folders: DotFolderTreeNodeItem[];
+                        settledFolderDeleteJobs: string[];
+                    }
+                >()
+            },
             withComputed(() => ({ busyRows: computed<string[]>(() => []) }))
         );
 
@@ -128,7 +135,7 @@ describe('withFolderDeleteRuns', () => {
 
     const store = signalStore(
         { providedIn: 'root' },
-        withState({ ...initialState, ...treeState }),
+        withState({ ...initialState, ...treeState, settledFolderDeleteJobs: [] as string[] }),
         withBusyRowsStub(),
         withFolderDeleteRuns()
     );
@@ -423,7 +430,11 @@ describe('withFolderDeleteRuns', () => {
             { providedIn: 'root' },
             // `folders: []` because this block is about a listing row on System Host; the tree
             // resolution has its own coverage above.
-            withState({ ...systemHostState, folders: [] as DotFolderTreeNodeItem[] }),
+            withState({
+                ...systemHostState,
+                folders: [] as DotFolderTreeNodeItem[],
+                settledFolderDeleteJobs: [] as string[]
+            }),
             withBusyRowsStub(),
             withFolderDeleteRuns()
         );

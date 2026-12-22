@@ -52,7 +52,7 @@ const MESSAGES = {
     'users.dialog.tabs.permissions': 'Permissions',
     'users.dialog.tabs.api-tokens': 'API Tokens',
     'users.dialog.save': 'Save Changes',
-    'users.dialog.create': 'Create User',
+    'users.dialog.create': 'Create',
     'users.dialog.delete.button': 'Delete User',
     'users.dialog.delete-confirm.header': 'Delete user',
     'users.dialog.warning.form-errors': 'Please fill in all required fields.',
@@ -357,6 +357,13 @@ describe('DotUsersCreateComponent', () => {
             spectator.component['save']();
 
             expect(dialogRef.close).not.toHaveBeenCalled();
+        });
+
+        it('should load only the roles assigned to the user directly', () => {
+            expect(spectator.inject(DotRolesService).getForUser).toHaveBeenCalledWith(
+                expect.any(String),
+                false
+            );
         });
 
         it('should hydrate the form from the user data', () => {

@@ -32,6 +32,7 @@ import { Paginator, PaginatorModule, PaginatorState } from 'primeng/paginator';
 import { SkeletonModule } from 'primeng/skeleton';
 import { Table, TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
+import { TooltipModule } from 'primeng/tooltip';
 
 import { take } from 'rxjs/operators';
 
@@ -63,7 +64,10 @@ import {
 } from './models';
 
 import { DotMessagePipe } from '../../dot-message/dot-message.pipe';
-import { DotLocaleTagPipe } from '../../pipes/dot-locale-tag/dot-locale-tag.pipe';
+import {
+    DotLocaleTagFormat,
+    DotLocaleTagPipe
+} from '../../pipes/dot-locale-tag/dot-locale-tag.pipe';
 import { DotRelativeDatePipe } from '../../pipes/dot-relative-date/dot-relative-date.pipe';
 import { DotContentThumbnailComponent } from '../dot-content-thumbnail/dot-content-thumbnail.component';
 import { DotContentletStatusBadgeComponent } from '../dot-contentlet-status-badge/dot-contentlet-status-badge.component';
@@ -128,6 +132,7 @@ let nextListingId = 0;
         PaginatorModule,
         SkeletonModule,
         TableModule,
+        TooltipModule,
         DotLocaleTagPipe,
         NgTemplateOutlet,
         DatePipe
@@ -249,6 +254,15 @@ export class DotFolderListViewComponent implements OnInit, AfterViewInit, OnDest
     $extraColumns = input<DotFolderListViewColumn[]>([], { alias: 'extraColumns' });
 
     /**
+     * How the Locale column labels each row's language. Defaults to `code` (`en-us`) so Content
+     * Drive and the Asset Picker are unchanged. The Add Relationships dialog passes `nameAndCode`
+     * (`English (en-us)`) so its rows read like the relationship field's own table.
+     *
+     * @alias localeFormat
+     */
+    $localeFormat = input<DotLocaleTagFormat>('code', { alias: 'localeFormat' });
+
+    /**
      * Table selection mode. Defaults to `multiple` so Content Drive behavior is unchanged.
      * AssetPicker passes `single`.
      *
@@ -284,6 +298,19 @@ export class DotFolderListViewComponent implements OnInit, AfterViewInit, OnDest
      * @alias titleOpensItem
      */
     $titleOpensItem = input(true, { alias: 'titleOpensItem' });
+
+    /**
+     * Whether a long name or "Edited By" value wraps to a second line before it is clipped, instead
+     * of being clipped at one.
+     *
+     * Off by default: Content Drive sizes its columns for the portlet's width, where one line holds.
+     * The AssetPicker turns it on — its table sits in one panel of a dialog, so the same percentages
+     * left only a few characters of a name ("demo-dra…"). Two lines stay inside the height the
+     * thumbnail already gives the row, so wrapping does not make rows taller.
+     *
+     * @alias wrapLabels
+     */
+    $wrapLabels = input(false, { alias: 'wrapLabels' });
 
     /**
      * An output that emits the selected items.
@@ -426,6 +453,19 @@ export class DotFolderListViewComponent implements OnInit, AfterViewInit, OnDest
      * @alias unselectable
      */
     $unselectable = input<string[]>([], { alias: 'unselectable' });
+
+    /**
+     * Why each refused row is refused, keyed like `unselectable`. Optional: a refused row with no
+     * entry shows no reason.
+     *
+     * Shown as the row's tooltip and read out with the row. A greyed-out row with nothing saying
+     * why reads as a fault, and only the caller knows the reason — for the relationship picker,
+     * which other item already holds the child.
+     *
+     * @type {InputSignal<Record<string, string>>}
+     * @alias unselectableReasons
+     */
+    $unselectableReasons = input<Record<string, string>>({}, { alias: 'unselectableReasons' });
 
     /** Refused keys as a set — one lookup per row instead of a scan. */
     protected readonly $unselectableSet = computed(() => new Set(this.$unselectable()));
@@ -671,6 +711,17 @@ export class DotFolderListViewComponent implements OnInit, AfterViewInit, OnDest
      */
     protected readonly $recordCount = computed(() =>
         this.$lazy() ? this.$totalItems() : this.$items().length
+    );
+
+    /**
+     * What "Page N" shows for N. PrimeNG reports page 0 whenever it has no records to divide into
+     * pages, which is every first load of a lazy table: the count arrives with the rows. Until there
+     * is a count, report the page being fetched — the one `offset` points at — instead.
+     */
+    protected readonly $currentPageToken = computed(() =>
+        this.$recordCount() > 0
+            ? '{currentPage}'
+            : String(Math.floor(this.$offset() / (this.dataTable()?.rows ?? this.$rows())) + 1)
     );
 
     /** One placeholder per result the coming page will hold. */
