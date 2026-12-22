@@ -111,6 +111,7 @@ area_backend:
   - 'maven-plugins/**'
   - 'independent-projects/**'
   - 'reports/**'
+  - 'tools/javadoc-doclet/**'
   - 'pom.xml'
 
 area_frontend:

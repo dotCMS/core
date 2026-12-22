@@ -1,0 +1,683 @@
+package com.dotcms.javadoc.doclet;
+
+import com.sun.source.doctree.AttributeTree;
+import com.sun.source.doctree.AuthorTree;
+import com.sun.source.doctree.CommentTree;
+import com.sun.source.doctree.DeprecatedTree;
+import com.sun.source.doctree.DocCommentTree;
+import com.sun.source.doctree.DocRootTree;
+import com.sun.source.doctree.DocTree;
+import com.sun.source.doctree.EndElementTree;
+import com.sun.source.doctree.EntityTree;
+import com.sun.source.doctree.ErroneousTree;
+import com.sun.source.doctree.HiddenTree;
+import com.sun.source.doctree.IdentifierTree;
+import com.sun.source.doctree.IndexTree;
+import com.sun.source.doctree.InheritDocTree;
+import com.sun.source.doctree.LinkTree;
+import com.sun.source.doctree.LiteralTree;
+import com.sun.source.doctree.ParamTree;
+import com.sun.source.doctree.ProvidesTree;
+import com.sun.source.doctree.ReferenceTree;
+import com.sun.source.doctree.ReturnTree;
+import com.sun.source.doctree.SeeTree;
+import com.sun.source.doctree.SerialDataTree;
+import com.sun.source.doctree.SerialFieldTree;
+import com.sun.source.doctree.SerialTree;
+import com.sun.source.doctree.SinceTree;
+import com.sun.source.doctree.StartElementTree;
+import com.sun.source.doctree.SummaryTree;
+import com.sun.source.doctree.SystemPropertyTree;
+import com.sun.source.doctree.TextTree;
+import com.sun.source.doctree.ThrowsTree;
+import com.sun.source.doctree.UnknownBlockTagTree;
+import com.sun.source.doctree.UnknownInlineTagTree;
+import com.sun.source.doctree.UsesTree;
+import com.sun.source.doctree.ValueTree;
+import com.sun.source.doctree.VersionTree;
+import com.sun.source.util.DocTreePath;
+import com.sun.source.util.DocTrees;
+import com.sun.source.util.SimpleDocTreeVisitor;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import javax.lang.model.element.Element;
+import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.Elements;
+
+/**
+ * Turns a Javadoc comment tree into Markdown, resolving links and {@code {@inheritDoc}}.
+ */
+final class CommentRenderer {
+
+    private final DocTrees trees;
+    private final Elements elements;
+    private final Set<String> corpus;
+    private final Signatures signatures;
+    private final String markdownRootRelativeHint;
+
+    /**
+     * @param trees javadoc comment trees
+     * @param elements javadoc elements
+     * @param corpus qualified names documented in this run
+     * @param signatures signature helper
+     * @param currentMarkdownPath path of the Markdown file being written, relative to {@code markdown/}
+     */
+    CommentRenderer(
+            final DocTrees trees,
+            final Elements elements,
+            final Set<String> corpus,
+            final Signatures signatures,
+            final String currentMarkdownPath) {
+        this.trees = trees;
+        this.elements = elements;
+        this.corpus = corpus;
+        this.signatures = signatures;
+        this.markdownRootRelativeHint = currentMarkdownPath;
+    }
+
+    /**
+     * Renders the body of an element's comment, without block tags.
+     *
+     * @param element the documented element
+     * @return Markdown body
+     */
+    String body(final Element element) {
+        final DocCommentTree comment = resolvedComment(element, 0);
+        if (comment == null) {
+            return "";
+        }
+        return HtmlCommentConverter.toMarkdown(renderTrees(element, comment, comment.getFullBody()));
+    }
+
+    /**
+     * Returns the first sentence of an element's comment as plain Markdown.
+     *
+     * @param element the documented element
+     * @return summary sentence
+     */
+    String summary(final Element element) {
+        final DocCommentTree comment = resolvedComment(element, 0);
+        if (comment == null) {
+            return "";
+        }
+        final List<? extends DocTree> first = trees.getFirstSentence(comment.getFullBody());
+        return HtmlCommentConverter.toMarkdown(renderTrees(element, comment, first));
+    }
+
+    /**
+     * Returns the resolved comment tree, following {@code {@inheritDoc}} when the comment is empty.
+     *
+     * @param element the documented element
+     * @param depth recursion guard
+     * @return comment tree or {@code null}
+     */
+    DocCommentTree resolvedComment(final Element element, final int depth) {
+        final DocCommentTree own = commentTree(element);
+        if (depth > 8) {
+            return own;
+        }
+        if (own != null && !isInheritOnly(own) && !isBlank(own)) {
+            return own;
+        }
+        final Element inherited = inheritedSource(element);
+        if (inherited != null && inherited != element) {
+            final DocCommentTree parent = resolvedComment(inherited, depth + 1);
+            if (parent != null) {
+                return parent;
+            }
+        }
+        return own;
+    }
+
+    /**
+     * Renders a list of doc trees to Markdown.
+     *
+     * @param element the element that owns the comment
+     * @param comment the comment tree
+     * @param nodes trees to render
+     * @return Markdown
+     */
+    String renderTrees(final Element element, final DocCommentTree comment, final List<? extends DocTree> nodes) {
+        final StringBuilder out = new StringBuilder();
+        final RenderVisitor visitor = new RenderVisitor(element, comment, out);
+        for (final DocTree node : nodes) {
+            node.accept(visitor, null);
+        }
+        return out.toString();
+    }
+
+    /**
+     * Returns block tags of a given kind from the resolved comment.
+     *
+     * @param element the documented element
+     * @param kind the tag kind
+     * @return matching tags
+     */
+    List<DocTree> blockTags(final Element element, final DocTree.Kind kind) {
+        final DocCommentTree comment = resolvedComment(element, 0);
+        final List<DocTree> tags = new ArrayList<>();
+        if (comment == null) {
+            return tags;
+        }
+        for (final DocTree tag : comment.getBlockTags()) {
+            if (tag.getKind() == kind) {
+                tags.add(tag);
+            }
+        }
+        return tags;
+    }
+
+    /**
+     * Returns the comment tree when the element has a source path.
+     */
+    private DocCommentTree commentTree(final Element element) {
+        if (element == null || trees.getPath(element) == null) {
+            return null;
+        }
+        return trees.getDocCommentTree(element);
+    }
+
+    /**
+     * Returns whether the comment body is only {@code {@inheritDoc}}.
+     */
+    private boolean isInheritOnly(final DocCommentTree comment) {
+        boolean sawInherit = false;
+        for (final DocTree node : comment.getFullBody()) {
+            if (node.getKind() == DocTree.Kind.INHERIT_DOC) {
+                sawInherit = true;
+            } else if (node.getKind() == DocTree.Kind.TEXT && node.toString().isBlank()) {
+                continue;
+            } else {
+                return false;
+            }
+        }
+        return sawInherit;
+    }
+
+    /**
+     * Returns whether the comment has no body and no block tags.
+     */
+    private boolean isBlank(final DocCommentTree comment) {
+        return comment.getFullBody().isEmpty() && comment.getBlockTags().isEmpty();
+    }
+
+    /**
+     * Finds the superclass or interface member that can supply {@code {@inheritDoc}}.
+     */
+    private Element inheritedSource(final Element element) {
+        if (!(element instanceof ExecutableElement executable)) {
+            if (element instanceof TypeElement type && type.getSuperclass() != null
+                    && type.getSuperclass() instanceof DeclaredType declared
+                    && declared.asElement() instanceof TypeElement superType) {
+                return superType;
+            }
+            return null;
+        }
+        final Element enclosing = executable.getEnclosingElement();
+        if (!(enclosing instanceof TypeElement type)) {
+            return null;
+        }
+        final List<TypeElement> parents = new ArrayList<>();
+        if (type.getSuperclass() instanceof DeclaredType superDeclared
+                && superDeclared.asElement() instanceof TypeElement superType) {
+            parents.add(superType);
+        }
+        for (final TypeMirror iface : type.getInterfaces()) {
+            if (iface instanceof DeclaredType declared && declared.asElement() instanceof TypeElement ifaceType) {
+                parents.add(ifaceType);
+            }
+        }
+        for (final TypeElement parent : parents) {
+            for (final Element member : elements.getAllMembers(parent)) {
+                if (member instanceof ExecutableElement candidate
+                        && sameExecutable(executable, candidate)
+                        && hasOwnComment(candidate)) {
+                    return candidate;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns whether the element has its own non-empty comment.
+     */
+    private boolean hasOwnComment(final Element element) {
+        final DocCommentTree comment = commentTree(element);
+        return comment != null && (!comment.getFullBody().isEmpty() || !comment.getBlockTags().isEmpty());
+    }
+
+    /**
+     * Returns whether two executables have the same name and erased parameter types.
+     */
+    private boolean sameExecutable(final ExecutableElement left, final ExecutableElement right) {
+        if (!left.getSimpleName().equals(right.getSimpleName())
+                && left.getKind() != ElementKind.CONSTRUCTOR) {
+            return false;
+        }
+        if (left.getParameters().size() != right.getParameters().size()) {
+            return false;
+        }
+        for (int i = 0; i < left.getParameters().size(); i++) {
+            if (!signatures.erasedQualified(left.getParameters().get(i).asType())
+                    .equals(signatures.erasedQualified(right.getParameters().get(i).asType()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private final class RenderVisitor extends SimpleDocTreeVisitor<Void, Void> {
+        private final Element owner;
+        private final DocCommentTree comment;
+        private final StringBuilder out;
+
+        /**
+         * @param owner the element whose comment is being rendered
+         * @param comment the resolved comment tree
+         * @param out destination buffer
+         */
+        private RenderVisitor(final Element owner, final DocCommentTree comment, final StringBuilder out) {
+            this.owner = owner;
+            this.comment = comment;
+            this.out = out;
+        }
+
+        @Override
+        public Void visitText(final TextTree node, final Void unused) {
+            out.append(node.getBody());
+            return null;
+        }
+
+        @Override
+        public Void visitLink(final LinkTree node, final Void unused) {
+            final String fallback = node.getReference() == null ? "" : node.getReference().getSignature();
+            out.append(renderReference(node, node.getLabel().isEmpty()
+                    ? fallback
+                    : renderTrees(owner, comment, node.getLabel())));
+            return null;
+        }
+
+        @Override
+        public Void visitLiteral(final LiteralTree node, final Void unused) {
+            final String body = node.getBody().getBody();
+            if (node.getKind() == DocTree.Kind.CODE) {
+                out.append('`').append(body.replace("`", "'")).append('`');
+            } else {
+                out.append(body);
+            }
+            return null;
+        }
+
+        @Override
+        public Void visitInheritDoc(final InheritDocTree node, final Void unused) {
+            final Element inherited = inheritedSource(owner);
+            if (inherited != null) {
+                out.append(CommentRenderer.this.body(inherited));
+            }
+            return null;
+        }
+
+        @Override
+        public Void visitStartElement(final StartElementTree node, final Void unused) {
+            out.append('<').append(node.getName());
+            for (final DocTree attr : node.getAttributes()) {
+                out.append(' ').append(attr);
+            }
+            out.append(node.isSelfClosing() ? "/>" : ">");
+            return null;
+        }
+
+        @Override
+        public Void visitEndElement(final EndElementTree node, final Void unused) {
+            out.append("</").append(node.getName()).append('>');
+            return null;
+        }
+
+        @Override
+        public Void visitEntity(final EntityTree node, final Void unused) {
+            out.append(node.getName().toString().startsWith("&")
+                    ? node.getName()
+                    : "&" + node.getName() + ";");
+            return null;
+        }
+
+        @Override
+        public Void visitSee(final SeeTree node, final Void unused) {
+            if (!node.getReference().isEmpty()) {
+                out.append(renderReference(node.getReference().get(0), node.getReference().get(0).toString()));
+            }
+            return null;
+        }
+
+        @Override
+        public Void visitReference(final ReferenceTree node, final Void unused) {
+            out.append(renderReference(node, node.getSignature()));
+            return null;
+        }
+
+        @Override
+        public Void visitErroneous(final ErroneousTree node, final Void unused) {
+            out.append(node.getBody());
+            return null;
+        }
+
+        @Override
+        public Void visitUnknownInlineTag(final UnknownInlineTagTree node, final Void unused) {
+            out.append(renderTrees(owner, comment, node.getContent()));
+            return null;
+        }
+
+        @Override
+        protected Void defaultAction(final DocTree node, final Void unused) {
+            out.append(node.toString());
+            return null;
+        }
+
+        @Override
+        public Void visitComment(final CommentTree node, final Void unused) {
+            return null;
+        }
+
+        @Override
+        public Void visitAuthor(final AuthorTree node, final Void unused) {
+            return null;
+        }
+
+        @Override
+        public Void visitDeprecated(final DeprecatedTree node, final Void unused) {
+            out.append(renderTrees(owner, comment, node.getBody()));
+            return null;
+        }
+
+        @Override
+        public Void visitDocRoot(final DocRootTree node, final Void unused) {
+            return null;
+        }
+
+        @Override
+        public Void visitHidden(final HiddenTree node, final Void unused) {
+            return null;
+        }
+
+        @Override
+        public Void visitIdentifier(final IdentifierTree node, final Void unused) {
+            out.append(node.getName());
+            return null;
+        }
+
+        @Override
+        public Void visitIndex(final IndexTree node, final Void unused) {
+            out.append(renderTrees(owner, comment, node.getDescription()));
+            return null;
+        }
+
+        @Override
+        public Void visitParam(final ParamTree node, final Void unused) {
+            out.append(renderTrees(owner, comment, node.getDescription()));
+            return null;
+        }
+
+        @Override
+        public Void visitProvides(final ProvidesTree node, final Void unused) {
+            return null;
+        }
+
+        @Override
+        public Void visitReturn(final ReturnTree node, final Void unused) {
+            out.append(renderTrees(owner, comment, node.getDescription()));
+            return null;
+        }
+
+        @Override
+        public Void visitSerial(final SerialTree node, final Void unused) {
+            return null;
+        }
+
+        @Override
+        public Void visitSerialData(final SerialDataTree node, final Void unused) {
+            return null;
+        }
+
+        @Override
+        public Void visitSerialField(final SerialFieldTree node, final Void unused) {
+            return null;
+        }
+
+        @Override
+        public Void visitSince(final SinceTree node, final Void unused) {
+            out.append(renderTrees(owner, comment, node.getBody()));
+            return null;
+        }
+
+        @Override
+        public Void visitSummary(final SummaryTree node, final Void unused) {
+            out.append(renderTrees(owner, comment, node.getSummary()));
+            return null;
+        }
+
+        @Override
+        public Void visitSystemProperty(final SystemPropertyTree node, final Void unused) {
+            out.append('`').append(node.getPropertyName()).append('`');
+            return null;
+        }
+
+        @Override
+        public Void visitThrows(final ThrowsTree node, final Void unused) {
+            out.append(renderTrees(owner, comment, node.getDescription()));
+            return null;
+        }
+
+        @Override
+        public Void visitUnknownBlockTag(final UnknownBlockTagTree node, final Void unused) {
+            out.append(renderTrees(owner, comment, node.getContent()));
+            return null;
+        }
+
+        @Override
+        public Void visitUses(final UsesTree node, final Void unused) {
+            return null;
+        }
+
+        @Override
+        public Void visitValue(final ValueTree node, final Void unused) {
+            out.append(node.getReference() == null ? "" : node.getReference().getSignature());
+            return null;
+        }
+
+        @Override
+        public Void visitVersion(final VersionTree node, final Void unused) {
+            return null;
+        }
+
+        @Override
+        public Void visitAttribute(final AttributeTree node, final Void unused) {
+            out.append(node.getName()).append("=\"").append(node.getValue()).append('"');
+            return null;
+        }
+
+        /**
+         * Turns a resolved reference into a Markdown link or inline code.
+         */
+        private String renderReference(final DocTree node, final String label) {
+            final var treePath = trees.getPath(owner);
+            final DocTreePath path = treePath == null ? null : DocTreePath.getPath(treePath, comment, node);
+            Element referenced = path == null ? null : trees.getElement(path);
+            if (referenced == null && node instanceof LinkTree link && link.getReference() != null) {
+                referenced = resolveBySignature(link.getReference().getSignature());
+            }
+            if (referenced == null && node instanceof ReferenceTree reference) {
+                referenced = resolveBySignature(reference.getSignature());
+            }
+            final String text = label == null || label.isBlank()
+                    ? (referenced == null ? "" : referenced.getSimpleName().toString())
+                    : label;
+            if (referenced == null) {
+                return "`" + text + "`";
+            }
+            final TypeElement type = referenced instanceof TypeElement typeElement
+                    ? typeElement
+                    : enclosingType(referenced);
+            if (type == null) {
+                return "`" + text + "`";
+            }
+            final String qualified = type.getQualifiedName().toString();
+            if (corpus.contains(qualified)) {
+                final String target = markdownPath(type);
+                final String relative = relativeLink(markdownRootRelativeHint, target);
+                final String fragment = referenced instanceof ExecutableElement executable
+                        ? "#" + signatures.anchor(type, executable)
+                        : "";
+                return "[" + text + "](" + relative + fragment + ")";
+            }
+            if (isJdk(qualified)) {
+                return "[" + text + "](" + jdkUrl(type, referenced) + ")";
+            }
+            return "`" + text + "`";
+        }
+
+        /**
+         * Looks up a type from a link signature when the tree path cannot resolve it.
+         */
+        private Element resolveBySignature(final String signature) {
+            if (signature == null || signature.isBlank()) {
+                return owner;
+            }
+            final String typeName = signature.contains("#")
+                    ? signature.substring(0, signature.indexOf('#'))
+                    : signature;
+            if (typeName.isBlank()) {
+                return owner;
+            }
+            TypeElement type = elements.getTypeElement(typeName);
+            if (type == null && owner.getEnclosingElement() != null) {
+                type = elements.getTypeElement(elements.getPackageOf(owner).getQualifiedName() + "." + typeName);
+            }
+            if (type == null) {
+                type = elements.getTypeElement("java.lang." + typeName);
+            }
+            return type;
+        }
+    }
+
+    /**
+     * Returns the type that owns {@code element}.
+     */
+    private static TypeElement enclosingType(final Element element) {
+        Element current = element;
+        while (current != null && !(current instanceof TypeElement)) {
+            current = current.getEnclosingElement();
+        }
+        return (TypeElement) current;
+    }
+
+    /**
+     * Returns the Markdown path for a type, relative to {@code markdown/}.
+     */
+    static String markdownPath(final TypeElement type) {
+        final String pkg = packagePath(type);
+        final String file = nestedFileName(type) + ".md";
+        return pkg.isEmpty() ? file : pkg + "/" + file;
+    }
+
+    /**
+     * Returns the HTML-style dotted file name, such as {@code Contentlet.ContentletHashMap}.
+     */
+    static String nestedFileName(final TypeElement type) {
+        final List<String> parts = new ArrayList<>();
+        Element current = type;
+        while (current instanceof TypeElement nested) {
+            parts.add(0, nested.getSimpleName().toString());
+            current = nested.getEnclosingElement();
+        }
+        return String.join(".", parts);
+    }
+
+    /**
+     * Returns the package directory for a type, using the outer type for nested types.
+     */
+    static String packagePath(final TypeElement type) {
+        TypeElement outer = type;
+        while (outer.getEnclosingElement() instanceof TypeElement parent) {
+            outer = parent;
+        }
+        final String qualified = outer.getQualifiedName().toString();
+        final int lastDot = qualified.lastIndexOf('.');
+        return lastDot < 0 ? "" : qualified.substring(0, lastDot).replace('.', '/');
+    }
+
+    /**
+     * Returns the HTML file name for a type.
+     */
+    static String htmlFileName(final TypeElement type) {
+        return nestedFileName(type) + ".html";
+    }
+
+    /**
+     * Returns a relative link between two Markdown files.
+     */
+    private static String relativeLink(final String fromFile, final String toFile) {
+        final PathParts from = PathParts.of(fromFile);
+        final PathParts to = PathParts.of(toFile);
+        int shared = 0;
+        while (shared < from.dirs.size() && shared < to.dirs.size()
+                && from.dirs.get(shared).equals(to.dirs.get(shared))) {
+            shared++;
+        }
+        final StringBuilder link = new StringBuilder();
+        for (int i = shared; i < from.dirs.size(); i++) {
+            link.append("../");
+        }
+        for (int i = shared; i < to.dirs.size(); i++) {
+            link.append(to.dirs.get(i)).append('/');
+        }
+        link.append(to.file);
+        return link.isEmpty() ? to.file : link.toString();
+    }
+
+    /**
+     * Returns whether the type belongs to the JDK documentation set.
+     */
+    private static boolean isJdk(final String qualified) {
+        return qualified.startsWith("java.")
+                || qualified.startsWith("javax.")
+                || qualified.startsWith("jdk.");
+    }
+
+    /**
+     * Returns the Oracle JDK 25 documentation URL used by the HTML Javadocs.
+     */
+    private String jdkUrl(final TypeElement type, final Element referenced) {
+        final var module = elements.getModuleOf(type);
+        final String moduleName = module == null || module.isUnnamed()
+                ? "java.base"
+                : module.getQualifiedName().toString();
+        final String pkg = elements.getPackageOf(type).getQualifiedName().toString().replace('.', '/');
+        final String file = nestedFileName(type) + ".html";
+        final String base = "https://docs.oracle.com/en/java/javase/25/docs/api/"
+                + moduleName + "/" + pkg + "/" + file;
+        if (referenced instanceof ExecutableElement executable) {
+            return base + "#" + signatures.anchor(type, executable);
+        }
+        return base;
+    }
+
+    private record PathParts(List<String> dirs, String file) {
+        /**
+         * Splits a slash-separated path into directories and file name.
+         */
+        static PathParts of(final String path) {
+            final String normalized = path.replace('\\', '/');
+            final int slash = normalized.lastIndexOf('/');
+            if (slash < 0) {
+                return new PathParts(List.of(), normalized);
+            }
+            return new PathParts(List.of(normalized.substring(0, slash).split("/")), normalized.substring(slash + 1));
+        }
+    }
+}
