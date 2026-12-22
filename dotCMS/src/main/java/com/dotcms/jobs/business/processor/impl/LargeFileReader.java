@@ -143,7 +143,7 @@ public class LargeFileReader implements JobProcessor, Cancellable {
         try {
             maxLines = Integer.parseInt((String) maxLinesRaw);
         } catch (NumberFormatException e) {
-            Logger.error(this.getClass(), "Parameter 'maxLines' must be a valid integer.", e);
+            Logger.warnAndDebug(this.getClass(), "Parameter 'maxLines' must be a valid integer.", e);
             return Optional.empty();
         }
 
@@ -174,7 +174,7 @@ public class LargeFileReader implements JobProcessor, Cancellable {
         try {
             nLines = Integer.parseInt((String) nLinesRaw);
         } catch (NumberFormatException e) {
-            Logger.error(this.getClass(), "Parameter 'nLines' must be a valid integer.", e);
+            Logger.warnAndDebug(this.getClass(), "Parameter 'nLines' must be a valid integer.", e);
             return Optional.empty();
         }
 

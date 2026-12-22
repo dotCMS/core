@@ -119,6 +119,18 @@ describe('Utility Functions', () => {
             expect(result).toEqual({ title: 'Some Random Title', owner: 'jane' });
         });
 
+        // A stale or hand-edited address degrades to the values Content Drive knows (#38089,
+        // FR-008c), as status and search scope already do.
+        it('should drop base types Content Drive does not know', () => {
+            expect(decodeFilters('baseType:1,99')).toEqual({ baseType: ['1'] });
+            expect(decodeFilters('baseType:99')).toEqual({});
+        });
+
+        it('should drop a shared assets value that is not true or false', () => {
+            expect(decodeFilters('sharedAssets:maybe')).toEqual({});
+            expect(decodeFilters('sharedAssets:false')).toEqual({ sharedAssets: 'false' });
+        });
+
         it('should ignore empty filter parts - edge case', () => {
             const result = decodeFilters('contentType:Blog;;owner:jane;');
             expect(result).toEqual({ contentType: ['Blog'], owner: 'jane' });
@@ -257,18 +269,18 @@ describe('Utility Functions', () => {
 
     describe('decodeByFilterKey', () => {
         it('should decode baseType values as an array', () => {
-            const result = decodeByFilterKey.baseType('type1,type2,type3');
-            expect(result).toEqual(['type1', 'type2', 'type3']);
+            const result = decodeByFilterKey.baseType('1,2,3');
+            expect(result).toEqual(['1', '2', '3']);
         });
 
         it('should decode baseType values with spaces correctly', () => {
-            const result = decodeByFilterKey.baseType('type1, type2 , type3');
-            expect(result).toEqual(['type1', 'type2', 'type3']);
+            const result = decodeByFilterKey.baseType('1, 2 , 3');
+            expect(result).toEqual(['1', '2', '3']);
         });
 
         it('should filter out empty baseType values', () => {
-            const result = decodeByFilterKey.baseType('type1,,type3,');
-            expect(result).toEqual(['type1', 'type3']);
+            const result = decodeByFilterKey.baseType('1,,3,');
+            expect(result).toEqual(['1', '3']);
         });
 
         it('should decode contentType values as an array', () => {
@@ -292,10 +304,10 @@ describe('Utility Functions', () => {
         });
 
         it('should handle single values for baseType and contentType', () => {
-            const baseTypeResult = decodeByFilterKey.baseType('singleType');
+            const baseTypeResult = decodeByFilterKey.baseType('4');
             const contentTypeResult = decodeByFilterKey.contentType('Blog');
 
-            expect(baseTypeResult).toEqual(['singleType']);
+            expect(baseTypeResult).toEqual(['4']);
             expect(contentTypeResult).toEqual(['Blog']);
         });
 
@@ -382,7 +394,18 @@ describe('Utility Functions', () => {
             // The scope is written only when it differs from the default, so a decoded scope is
             // always a real filter — but a dropped one must not leave a trace either.
             expect(hasNonDefaultFilters(decodeFilters('searchScope:BANANA'))).toBe(false);
-            expect(hasNonDefaultFilters(decodeFilters('searchScope:TITLE'))).toBe(true);
+            expect(hasNonDefaultFilters(decodeFilters('searchScope:TITLE;title:pricing'))).toBe(
+                true
+            );
+        });
+
+        it('should not count a scope kept with no term as a filter', () => {
+            // The scope outlives a cleared box, but filters nothing until a term is typed, so it
+            // must not offer "Clear all" on its own.
+            expect(hasNonDefaultFilters({ searchScope: 'ALL_FIELDS' })).toBe(false);
+            expect(hasNonDefaultFilters({ searchScope: 'ALL_FIELDS', title: 'pricing' })).toBe(
+                true
+            );
         });
     });
 

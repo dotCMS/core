@@ -1,9 +1,13 @@
 import { Subject } from 'rxjs';
 
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { DynamicDialogConfig } from 'primeng/dynamicdialog';
 
+import { exhaustMap, map } from 'rxjs/operators';
+
+import { DotContentEditorChoice, DotContentletEditUrlService } from '@dotcms/data-access';
 import { DotCMSContentlet } from '@dotcms/dotcms-models';
 
 import {
@@ -46,6 +50,7 @@ import {
 @Injectable()
 export class OverlayEditContentHost implements EditContentHost, OnDestroy {
     readonly #relatedNav = inject(DotRelatedContentNavigationStore);
+    readonly #editUrl = inject(DotContentletEditUrlService);
     /** Carries the request the side panel shows (see {@link resolveIdentity}). */
     readonly #config = inject(DynamicDialogConfig, { optional: true });
     readonly #navigation$ = new Subject<InPlaceNavigationRequest>();
@@ -53,6 +58,8 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
     readonly #left$ = new Subject<void>();
     readonly #lockChanged$ = new Subject<DotCMSContentlet>();
     readonly #openContent$ = new Subject<DotOpenContentEvent>();
+    /** Relationship edits waiting for their content type's editor (see {@link openContent}). */
+    readonly #relatedEdits$ = new Subject<DotOpenContentEvent>();
 
     /** Set once the edited content is deleted; later save reports would point at content that is gone. */
     #contentDeleted = false;
@@ -83,6 +90,21 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
     readonly trail = computed<DotRelatedContentCrumb[]>(() =>
         toRelatedContentCrumbs(this.#trailInodes(), this.#relatedNav.titleCache())
     );
+
+    constructor() {
+        // One lookup at a time: a click while one is pending is ignored, so a double click never
+        // stacks two panels or navigates twice. A failed lookup resolves to 'legacy', which stacks.
+        this.#relatedEdits$
+            .pipe(
+                exhaustMap((event) =>
+                    this.#editUrl
+                        .resolveEditor(event.request.contentType as string)
+                        .pipe(map((choice) => ({ event, choice })))
+                ),
+                takeUntilDestroyed()
+            )
+            .subscribe(({ event, choice }) => this.#openRelated(event, choice));
+    }
 
     /**
      * The content to open, read from the request the side panel puts on the dialog config
@@ -219,10 +241,13 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
     }
 
     /**
-     * An edit from a Relationship field replaces this panel's content in place, with a breadcrumb,
-     * as related-content navigation always has: from the content the field names as `from`, or on
-     * a fresh trail when it names none. The field's row refreshes when the author navigates back,
-     * so `onSaved` is not called for it.
+     * An edit from a Relationship field whose content type uses the new editor replaces this
+     * panel's content in place, with a breadcrumb: from the content the field names as `from`, or
+     * on a fresh trail when it names none. The field's row refreshes when the author navigates
+     * back, so `onSaved` is not called for it. This panel only holds the new editor, so related
+     * content whose type uses the legacy editor, or whose type the field did not name, is stacked
+     * instead and the opener picks its editor (#38664). A legacy item stacked from a named origin
+     * carries the trail on its request, so its panel shows the same breadcrumb.
      *
      * Everything else (any create, a block editor's edit, an edit naming no source) stacks a panel
      * over this one: it goes out on {@link openContent$}, and the panel hands it to the opener with
@@ -231,19 +256,66 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
      * when this one is (#38303, FR-044).
      */
     openContent({ request, source, from, onSaved }: DotOpenContentEvent): void {
-        if (source === 'relationship' && request.mode === 'edit' && request.inode) {
-            const target = { inode: request.inode, title: request.title ?? '' };
-
-            if (from) {
-                this.goToRelatedContent(from, target);
-            } else {
-                this.goToCrumb(target.inode, [target.inode]);
-            }
+        if (
+            source === 'relationship' &&
+            request.mode === 'edit' &&
+            request.inode &&
+            request.contentType
+        ) {
+            this.#relatedEdits$.next({ request, from, onSaved });
 
             return;
         }
 
         this.#openContent$.next({ request, onSaved });
+    }
+
+    /**
+     * Opens related content once its editor is known: in place when it uses the new editor, the
+     * only one this panel holds; stacked otherwise, with the breadcrumb and the choice, so the
+     * opener does not look the type up again.
+     *
+     * @param event What the Relationship field asked for.
+     * @param choice The editor the content type uses.
+     */
+    #openRelated(
+        { request, from, onSaved }: DotOpenContentEvent,
+        choice: DotContentEditorChoice
+    ): void {
+        const target = { inode: request.inode as string, title: request.title ?? '' };
+
+        if (choice.editor !== 'new') {
+            this.#openContent$.next({
+                request: from ? { ...request, relatedTrail: this.#trailTo(from, target) } : request,
+                onSaved,
+                resolved: choice
+            });
+
+            return;
+        }
+
+        if (from) {
+            this.goToRelatedContent(from, target);
+        } else {
+            this.goToCrumb(target.inode, [target.inode]);
+        }
+    }
+
+    /**
+     * The breadcrumb a stacked panel shows for related content: this panel's trail, or `from` when
+     * it has none, followed by `target`. This panel's own trail is left as it is.
+     *
+     * @param from The content open in this panel.
+     * @param target The related content being stacked.
+     * @returns The trail as crumbs, oldest first.
+     */
+    #trailTo(
+        from: DotRelatedContentCrumb,
+        target: DotRelatedContentCrumb
+    ): DotRelatedContentCrumb[] {
+        const inodes = this.#relatedNav.appendToTrail(this.#trailInodes(), from, target);
+
+        return toRelatedContentCrumbs(inodes, this.#relatedNav.titleCache());
     }
 
     ngOnDestroy(): void {
@@ -252,6 +324,7 @@ export class OverlayEditContentHost implements EditContentHost, OnDestroy {
         this.#left$.complete();
         this.#lockChanged$.complete();
         this.#openContent$.complete();
+        this.#relatedEdits$.complete();
         this.#languageChanged$.complete();
         this.#urlLanguage$.complete();
     }

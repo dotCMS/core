@@ -90,6 +90,22 @@ describe('DotRolesService', () => {
         });
     });
 
+    describe('getForUser', () => {
+        it('should request every role the user holds by default', () => {
+            dotRolesService.getForUser('jane@example.com').subscribe();
+
+            httpMock.expectOne('/api/v1/roles/users/jane%40example.com').flush({ entity: [] });
+        });
+
+        it('should ask for direct grants only when includeImplicitRoles is false', () => {
+            dotRolesService.getForUser('u-1', false).subscribe();
+
+            httpMock
+                .expectOne('/api/v1/roles/users/u-1?includeImplicitRoles=false')
+                .flush({ entity: [] });
+        });
+    });
+
     afterEach(() => {
         httpMock.verify();
     });

@@ -3,4 +3,5 @@
     [selectedContentTypes]="$contentTypes()"
     [allowedBaseTypes]="$allowedBaseTypes()"
     [baseTypeLabels]="$baseTypeLabels()"
-    (selectionChange)="onSelectionChange($event)" />
+    (selectionChange)="onSelectionChange($event)"
+    (contentTypesMissing)="onContentTypesMissing($event)" />

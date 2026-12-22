@@ -3,6 +3,7 @@ import { Injectable, Provider, inject, signal } from '@angular/core';
 import { DotRouterService } from '@dotcms/data-access';
 import { DotCMSBaseTypesContentTypes, DotCMSContentlet } from '@dotcms/dotcms-models';
 import {
+    DOT_EDIT_CONTENT_MODE,
     DotEditContentRequest,
     EDIT_CONTENT_NAVIGATION_OVERRIDE,
     EditContentIdentity,
@@ -108,7 +109,7 @@ export class DotContentDriveNavigationService implements EditContentNavigationOv
         const { folderPath, folderInode } = this.#currentFolder();
 
         return withoutUnset({
-            mode: 'new',
+            mode: DOT_EDIT_CONTENT_MODE.NEW,
             contentType: contentTypeVariable,
             folderPath,
             folderInode,
@@ -131,7 +132,7 @@ export class DotContentDriveNavigationService implements EditContentNavigationOv
         contentType = contentlet.contentType
     ): DotEditContentRequest {
         return withoutUnset({
-            mode: 'edit',
+            mode: DOT_EDIT_CONTENT_MODE.EDIT,
             inode: contentlet.inode,
             identifier,
             contentType,
@@ -308,7 +309,7 @@ export class DotContentDriveNavigationService implements EditContentNavigationOv
     openEditByIdentifier(identifier: string, languageId?: number): void {
         this.#openPanel(
             withoutUnset({
-                mode: 'edit',
+                mode: DOT_EDIT_CONTENT_MODE.EDIT,
                 identifier,
                 languageId: this.#preferredLanguageId(languageId),
                 portletId: CONTENT_DRIVE_PORTLET_ID

@@ -8,11 +8,13 @@ import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotcms.business.WrapInTransaction;
 import com.dotcms.contenttype.business.ContentTypeAPI;
 import com.dotcms.contenttype.business.CopyContentTypeBean;
+import com.dotcms.contenttype.business.FieldAPI;
 import com.dotcms.contenttype.business.FieldDiffCommand;
 import com.dotcms.contenttype.business.FieldDiffItemsKey;
 import com.dotcms.contenttype.business.UniqueFieldValueDuplicatedException;
 import com.dotcms.contenttype.exception.NotFoundInDbException;
 import com.dotcms.contenttype.model.field.Field;
+import com.dotcms.contenttype.model.field.FieldBuilder;
 import com.dotcms.contenttype.model.field.FieldVariable;
 import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotcms.contenttype.model.type.ContentType;
@@ -24,6 +26,7 @@ import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.Pagination;
 import com.dotcms.rest.ResponseEntityPaginatedDataView;
+import com.dotcms.rest.ResponseEntityListStringView;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.ResponseEntityListMapView;
 import com.dotcms.rest.WebResource;
@@ -51,6 +54,7 @@ import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.common.util.SQLUtil;
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotDataValidationException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.contentlet.model.ContentletVersionInfo;
 import com.dotmarketing.portlets.htmlpageasset.business.render.ContainerRaw;
@@ -67,6 +71,7 @@ import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.json.JSONException;
 import com.dotmarketing.util.json.JSONObject;
 import com.google.common.collect.ImmutableMap;
+import com.liferay.portal.language.LanguageException;
 import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.User;
 import com.liferay.util.StringPool;
@@ -325,7 +330,7 @@ public class ContentTypeResource implements Serializable {
 		} catch (final IllegalArgumentException e) {
 			final String errorMsg = String.format("Missing required information when copying Content Type " +
 					"'%s': %s", baseVariableName, ExceptionUtil.getErrorMessage(e));
-			Logger.error(this, errorMsg, e);
+			Logger.debug(this, errorMsg, e);
 			response = ExceptionMapperUtil.createResponse(null, errorMsg);
 		} catch (final DotStateException | DotDataException e) {
 			final String errorMsg = String.format("Failed to copy Content Type '%s': %s",
@@ -333,7 +338,7 @@ public class ContentTypeResource implements Serializable {
 			Logger.error(this, errorMsg, e);
 			response = ExceptionMapperUtil.createResponse(null, errorMsg);
 		} catch (final DotSecurityException e) {
-			Logger.error(this, String.format("User '%s' does not have permission to copy Content Type " +
+			Logger.warnAndDebug(this.getClass(), String.format("User '%s' does not have permission to copy Content Type " +
 					"'%s'", user.getUserId(), baseVariableName), e);
 			throw new ForbiddenException(e);
 		} catch (final Exception e) {
@@ -632,14 +637,14 @@ public class ContentTypeResource implements Serializable {
 		} catch (final IllegalArgumentException e) {
 			final String errorMsg = String.format("Missing required information when creating Content Type(s): " +
 					"%s", ExceptionUtil.getErrorMessage(e));
-			Logger.error(this, errorMsg, e);
+			Logger.debug(this, errorMsg, e);
 			return ExceptionMapperUtil.createResponse(null, errorMsg);
 		}catch (final DotStateException | DotDataException e) {
 			final String errorMsg = String.format("Failed to create Content Type(s): %s", ExceptionUtil.getErrorMessage(e));
 			Logger.error(this, errorMsg, e);
 			return ExceptionMapperUtil.createResponse(null, errorMsg);
 		} catch (final DotSecurityException e) {
-			Logger.error(this, String.format("User '%s' does not have permission to create " +
+			Logger.warnAndDebug(this.getClass(), String.format("User '%s' does not have permission to create " +
 					"Content Type(s)", user.getUserId()), e);
 			throw new ForbiddenException(e);
 		} catch (final Exception e) {
@@ -832,7 +837,7 @@ public class ContentTypeResource implements Serializable {
 											mapping -> mapping)));
 			return Response.ok(new ResponseEntityContentTypeDetailView(builderMap.build())).build();
 		} catch (final NotFoundInDbException e) {
-			Logger.error(this, String.format("Content Type with ID or var name '%s' was not found", idOrVar), e);
+			Logger.debug(this, e, () -> String.format("Content Type with ID or var name '%s' was not found", idOrVar));
 			return ExceptionMapperUtil.createResponse(e, Response.Status.NOT_FOUND);
 		} catch (final IllegalArgumentException e) {
 			return ExceptionMapperUtil.createResponse(null, e.getMessage());
@@ -842,7 +847,7 @@ public class ContentTypeResource implements Serializable {
 			Logger.error(this, errorMsg, e);
 			return ExceptionMapperUtil.createResponse(null, errorMsg);
 		} catch (final DotSecurityException e) {
-			Logger.error(this, String.format("User '%s' does not have permission to update Content Type with ID or var name " +
+			Logger.warnAndDebug(this.getClass(), String.format("User '%s' does not have permission to update Content Type with ID or var name " +
 					"'%s'", user.getUserId(), idOrVar), e);
 			throw new ForbiddenException(e);
 		} catch (final Exception e) {
@@ -855,6 +860,9 @@ public class ContentTypeResource implements Serializable {
 	/**
 	 * Saves the specified Content Type and properly handles additional data associated to it, such
 	 * as Workflow information.
+	 * <p>
+	 * Multi-Select and Checkbox options sent with the Content Type are checked for commas in their
+	 * values before anything is saved (see {@link #validateOptionValuesHaveNoComma}).
 	 *
 	 * @param contentType          The {@link ContentType} to save.
 	 * @param user                 The {@link User} executing this action.
@@ -882,6 +890,7 @@ public class ContentTypeResource implements Serializable {
 																								   final ContentTypeAPI contentTypeAPI,
 																								   final boolean isNew) throws DotSecurityException, DotDataException, UniqueFieldValueDuplicatedException {
 
+		this.validateOptionValuesHaveNoComma(contentType, user, isNew);
 		ContentType contentTypeSaved = contentTypeAPI.save(contentType);
 		if (null != workflows) {
 			this.contentTypeHelper.saveSchemesByContentType(contentTypeSaved, workflows);
@@ -905,6 +914,36 @@ public class ContentTypeResource implements Serializable {
 				);
 
 		return Tuple.of(contentTypeSaved, systemActionWorkflowActionMappings);
+	}
+
+	/**
+	 * Rejects the request when a Multi-Select or Checkbox field sent with the Content Type has a
+	 * comma in an option value, before anything is saved. Their selected options are stored as one
+	 * comma-separated string, so such a value would be split apart on read.
+	 * <p>
+	 * When the Content Type is being created, every field is new and is checked. When it is being
+	 * updated, each field is looked up in the stored Content Type, by id or by variable, and is
+	 * only checked when it is new or its options changed, so a Content Type saved before this rule
+	 * can still be updated, or pushed again from the CLI, while its options stay as they are.
+	 *
+	 * @param contentType The {@link ContentType} from the request, with its fields.
+	 * @param user        The {@link User} executing this action.
+	 * @param isNew       {@code true} when the Content Type is being created.
+	 *
+	 * @throws DotDataValidationException An option value contains a comma; the message names every
+	 *                                    offending option.
+	 * @throws DotDataException           An error occurred when reading the stored fields.
+	 * @throws DotSecurityException       The user cannot edit the Content Type.
+	 */
+	private void validateOptionValuesHaveNoComma(final ContentType contentType, final User user,
+			final boolean isNew) throws DotDataException, DotSecurityException {
+
+		final FieldAPI fieldAPI = APILocator.getContentTypeFieldAPI();
+		for (final Field field : contentType.fields()) {
+			// A new type has nothing stored yet, even when the request brings its own id
+			fieldAPI.validateOptionValuesHaveNoComma(FieldBuilder.builder(field)
+					.contentTypeId(isNew ? null : contentType.id()).build(), user);
+		}
 	}
 
 	/**
@@ -1589,6 +1628,68 @@ public class ContentTypeResource implements Serializable {
 			Logger.error(this, e.getMessage(), e);
 		}
 		return response;
+	}
+
+	/**
+	 * Lists the base types that have at least one non-system content type the current user can
+	 * read. Content Drive's New menu offers only these, so it never leads to an empty list of
+	 * content types (#38089).
+	 *
+	 * @param request  the HTTP servlet request
+	 * @param response the HTTP servlet response
+	 * @return the base type names, in the order {@code GET /basetypes} lists them; possibly empty
+	 * @throws DotDataException     if the content types or their permissions can't be read
+	 * @throws DotSecurityException if the user can't list content types
+	 * @throws LanguageException    if the base type labels can't be read
+	 */
+	@GET
+	@Path("/basetypes/_available")
+	@JSONP
+	@NoCache
+	@Produces({MediaType.APPLICATION_JSON})
+	@Operation(
+			operationId = "getAvailableBaseTypes",
+			summary = "Lists the base types the user has content types of",
+			description = "Returns the names of the base types that have at least one non-system "
+					+ "content type the current user can read: the same content types the general "
+					+ "listing would show for that base type. Base types are in the order "
+					+ "`GET /basetypes` lists them, and only those offered on this license. Empty "
+					+ "when the user can read no content type.",
+			tags = {"Content Type"},
+			responses = {
+					@ApiResponse(
+							responseCode = "200",
+							description = "The base types the user has content types of (possibly empty).",
+							content = @Content(
+									mediaType = MediaType.APPLICATION_JSON,
+									schema = @Schema(implementation = ResponseEntityListStringView.class),
+									examples = @ExampleObject(value = "{\n"
+											+ "  \"entity\": [\"CONTENT\", \"FILEASSET\", \"HTMLPAGE\"],\n"
+											+ "  \"errors\": [],\n"
+											+ "  \"i18nMessagesMap\": {},\n"
+											+ "  \"messages\": [],\n"
+											+ "  \"permissions\": []\n"
+											+ "}")
+							)
+					),
+					@ApiResponse(responseCode = "401", description = "Unauthorized: Invalid or missing user authentication."),
+					@ApiResponse(responseCode = "500", description = "Internal Server Error: The content types could not be read.")
+			}
+	)
+	public ResponseEntityListStringView getAvailableBaseTypes(
+			@Context final HttpServletRequest request,
+			@Context final HttpServletResponse response)
+			throws DotDataException, DotSecurityException, LanguageException {
+
+		final InitDataObject initData = new WebResource.InitBuilder(this.webResource)
+				.requiredBackendUser(true)
+				.requiredFrontendUser(false)
+				.requestAndResponse(request, response)
+				.rejectWhenNoUser(true)
+				.init();
+
+		return new ResponseEntityListStringView(
+				this.contentTypeHelper.getAvailableBaseTypes(initData.getUser()));
 	}
 
 	@GET

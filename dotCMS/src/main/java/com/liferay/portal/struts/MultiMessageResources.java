@@ -188,7 +188,7 @@ public class MultiMessageResources extends PropertyMessageResources {
                 if (variables.isEmpty()) {
                     return;
                 }
-                Logger.debug(this, "Loading language variables for locale: " + localeKey);
+                Logger.debug(this, () -> "Loading language variables for locale: " + localeKey);
                 synchronized (messages) {
                     for (LanguageVariable variable : variables) {
                         putOrUpdate(messages, messageKey(localeKey, variable.key()), variable.value());

@@ -352,7 +352,7 @@ public class ImageFilterExporter implements BinaryContentExporter {
             Files.copy(localFinal.toPath(), tmp, StandardCopyOption.REPLACE_EXISTING);
             moveIntoPlace(tmp, shared.toPath());
             tmp = null; // moved; nothing to clean up
-            Logger.debug(ImageFilterExporter.class, "published rendition to shared store: " + shared);
+            Logger.debug(ImageFilterExporter.class, () -> "published rendition to shared store: " + shared);
         } catch (Exception e) {
             Logger.warnAndDebug(ImageFilterExporter.class,
                     "failed to publish rendition to shared store " + shared + ": " + e.getMessage(), e);

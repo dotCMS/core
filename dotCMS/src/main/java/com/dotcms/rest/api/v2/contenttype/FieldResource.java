@@ -85,6 +85,9 @@ public class FieldResource implements Serializable {
             final List<Field> fields = new JsonFieldTransformer(fieldsJson).asList();
 
             for (final Field field : fields) {
+                fieldAPI.validateOptionValuesHaveNoComma(field, user);
+            }
+            for (final Field field : fields) {
                 fieldAPI.save(field, user);
             }
             final ContentType contentType = APILocator.getContentTypeAPI(user).find(typeIdOrVarName);
@@ -97,6 +100,18 @@ public class FieldResource implements Serializable {
         return response;
     }
 
+    /**
+     * Creates a field in a content type. Multi-Select and Checkbox options with a comma in their
+     * stored value are rejected with 400, naming the offending options.
+     *
+     * @param typeIdOrVarName     the ID or variable name of the content type
+     * @param fieldJson           the new field as JSON; its {@code id} must not be set
+     * @param httpServletRequest  the current request
+     * @param httpServletResponse the current response
+     * @return the created field, or the error response
+     * @throws DotDataException     if the content type cannot be read
+     * @throws DotSecurityException if the user cannot be resolved
+     */
     @POST
     @JSONP
     @NoCache
@@ -118,8 +133,10 @@ public class FieldResource implements Serializable {
 
             } else {
 
-                field = fieldAPI.save(ContentTypeHelper.getInstance()
-                        .withContentTypeFromPath(field, typeIdOrVarName, user), user);
+                field = ContentTypeHelper.getInstance()
+                        .withContentTypeFromPath(field, typeIdOrVarName, user);
+                fieldAPI.validateOptionValuesHaveNoComma(field, user);
+                field = fieldAPI.save(field, user);
 
                 response = Response.ok(new ResponseEntityView(new JsonFieldTransformer(field).mapObject())).build();
             }
@@ -220,7 +237,18 @@ public class FieldResource implements Serializable {
         return response;
     }
 
-
+    /**
+     * Updates a field found by its ID. Multi-Select and Checkbox options with a comma in their
+     * stored value are rejected with 400 once they are edited; options left unchanged still save.
+     *
+     * @param fieldId             the ID of the field to update
+     * @param fieldJson           the field as JSON; its {@code id} must match {@code fieldId}
+     * @param httpServletRequest  the current request
+     * @param httpServletResponse the current response
+     * @return the updated field, or the error response
+     * @throws DotDataException     if the field cannot be read
+     * @throws DotSecurityException if the user cannot be resolved
+     */
     @PUT
     @Path("/id/{fieldId}")
     @JSONP
@@ -251,6 +279,7 @@ public class FieldResource implements Serializable {
 
                 } else {
 
+                    fieldAPI.validateOptionValuesHaveNoComma(field, user);
                     field = fieldAPI.save(field, user);
 
                     response = Response.ok(new ResponseEntityView(new JsonFieldTransformer(field).mapObject())).build();
@@ -264,6 +293,20 @@ public class FieldResource implements Serializable {
         return response;
     }
 
+    /**
+     * Updates a field found by its variable name. Multi-Select and Checkbox options with a comma
+     * in their stored value are rejected with 400 once they are edited; options left unchanged
+     * still save.
+     *
+     * @param typeIdOrVarName     the ID or variable name of the content type
+     * @param fieldVar            the variable name of the field to update
+     * @param fieldJson           the field as JSON; its {@code id} must match the stored field
+     * @param httpServletRequest  the current request
+     * @param httpServletResponse the current response
+     * @return the updated field, or the error response
+     * @throws DotDataException     if the content type or the field cannot be read
+     * @throws DotSecurityException if the user cannot be resolved
+     */
     @PUT
     @Path("/var/{fieldVar}")
     @JSONP
@@ -295,6 +338,7 @@ public class FieldResource implements Serializable {
 
                 } else {
 
+                    fieldAPI.validateOptionValuesHaveNoComma(field, user);
                     field = fieldAPI.save(field, user);
 
                     response = Response.ok(new ResponseEntityView(new JsonFieldTransformer(field).mapObject())).build();

@@ -69,8 +69,7 @@ public class RoleHelper {
      * Whether a user may see which users hold a role and which roles a user holds. Role
      * membership carries user details, so it takes an administrator, or a user with access to
      * both the Roles and the Users portlets. The rule lives in
-     * {@link RoleAPI#canReadRoleMembership(User)}, shared by the REST and the legacy DWR entry
-     * points.
+     * {@link RoleAPI#canReadRoleMembership(User)}, shared by the REST entry points.
      *
      * @param user the user making the request
      * @return {@code true} when the user may read role membership
@@ -325,8 +324,8 @@ public class RoleHelper {
     }
 
     /**
-     * Grants a role to a user. Legacy parity with the DWR {@code RoleAjax#addUserToRole} path
-     * ({@code RoleAPIImpl.addRoleToUser}), whose two behaviors this endpoint keeps (see #36937):
+     * Grants a role to a user, keeping the two behaviors of the removed legacy Roles screen's grant
+     * ({@code RoleAPIImpl.addRoleToUser}, see #36937):
      * <ul>
      *   <li>the grant is IDEMPOTENT — when the user already holds the role, directly or
      *       inherited through the role hierarchy, the API silently no-ops and this method still

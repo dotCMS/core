@@ -230,14 +230,13 @@ public class ContentDriveHelper {
                  /// "what sits at its root"; the system folder's path is already "/".
                 .skipFolder(skipsFolderConstraint(requestForm.browseScope(), atSiteRoot));
         } else {
-            builder.withHostOrFolderId(folder.getInode())
-                // When a specific folder is selected, enable ignoreSiteForFolders to allow
-                // folder selection without being limited by site filtering
-                .ignoreSiteForFolders(true);
+            // The site clause stays on: the query takes the site from the folder itself, and a
+            // folder is matched by its path, which every copy of a site shares. Dropping the
+            // clause listed the same folder's content from every such site (issue #38280).
+            builder.withHostOrFolderId(folder.getInode());
         }
-        //This ensures that despite the site passed systemHost will be included too
-        builder.systemHostMode(
-                systemHostModeFor(requestForm.browseScope(), requestForm.includeSystemHost()));
+        builder.systemHostMode(systemHostModeFor(
+                requestForm.browseScope(), requestForm.includeSystemHost(), atSiteRoot));
 
         // Enable Elasticsearch filtering for text search when filter is provided
         if (null != requestForm.filters() && UtilMethods.isSet(requestForm.filters().text())) {
@@ -361,12 +360,21 @@ public class ContentDriveHelper {
      * Host and the System Host scope returns nothing else, so in both the scope already answers
      * the question the chip asks, and a stale chip value carried on the request cannot override
      * it. That is also why the chip is offered in one scope and disabled in the rest.
+     * <p>
+     * Inside a folder System Host is always excluded: a folder belongs to one site, and its listing
+     * is that site's content only. The folder is matched by its path, so letting System Host in
+     * would list any System Host content that happens to sit at the same path (issue #38280).
      *
      * @param browseScope       the requested scope, or null for today's behavior
      * @param includeSystemHost what the "Show System Host" chip sent
+     * @param atSiteRoot        whether the request is at the site root rather than in a folder
+     * @return which host clause the listing emits
      */
     static SystemHostMode systemHostModeFor(final BrowseScope browseScope,
-            final boolean includeSystemHost) {
+            final boolean includeSystemHost, final boolean atSiteRoot) {
+        if (!atSiteRoot) {
+            return SystemHostMode.EXCLUDE;
+        }
         if (BrowseScope.SYSTEM_HOST == browseScope) {
             return SystemHostMode.ONLY;
         }

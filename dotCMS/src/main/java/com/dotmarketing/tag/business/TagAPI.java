@@ -86,6 +86,23 @@ public interface TagAPI {
 	public java.util.List<Tag> getFilteredTags(String tagName, String hostFilter, boolean globalTagsFilter, String sort, int start, int count);
 
 	/**
+	 * Gets the tags whose name contains the given text, one page at a time. This is
+	 * {@link #getFilteredTags(String, String, boolean, String, int, int)} with a choice about
+	 * persona tags, which that method always leaves out.
+	 *
+	 * @param tagName          text the tag name must contain; empty for any name
+	 * @param hostFilter       ID of the site whose tags are wanted; empty for every site
+	 * @param globalTagsFilter whether to add the global tags (those on the System Host)
+	 * @param includePersonas  whether to keep the tags that belong to a Persona
+	 * @param sort             tag field to sort by, with a leading {@code -} for descending order
+	 * @param start            index of the first tag to return
+	 * @param count            the most tags to return, or {@code -1} for all of them
+	 * @return the matching tags
+	 */
+	java.util.List<Tag> getFilteredTags(String tagName, String hostFilter, boolean globalTagsFilter,
+			boolean includePersonas, String sort, int start, int count);
+
+	/**
 	 * Gets the count of tags filtered by tag name and/or host name
 	 * @param tagName tag name filter
 	 * @param hostFilter host name or ID filter
@@ -94,6 +111,20 @@ public interface TagAPI {
 	 * @throws DotDataException
 	 */
 	public long getFilteredTagsCount(String tagName, String hostFilter, boolean globalTagsFilter) throws DotDataException;
+
+	/**
+	 * Counts the tags that {@link #getFilteredTags(String, String, boolean, boolean, String, int, int)}
+	 * would return across all pages.
+	 *
+	 * @param tagName          text the tag name must contain; empty for any name
+	 * @param hostFilter       ID of the site whose tags are wanted; empty for every site
+	 * @param globalTagsFilter whether to add the global tags (those on the System Host)
+	 * @param includePersonas  whether to count the tags that belong to a Persona
+	 * @return the number of matching tags
+	 * @throws DotDataException if the tags cannot be read
+	 */
+	long getFilteredTagsCount(String tagName, String hostFilter, boolean globalTagsFilter,
+			boolean includePersonas) throws DotDataException;
 
 	/**
 	 * Gets a Tag by name, validates the existance of the tag, if it doesn't exists then is created

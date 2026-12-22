@@ -165,7 +165,7 @@ public class Parser/*@bgen(jjtree)*/implements ParserTreeConstants, ParserConsta
         }
         catch (ParseException pe)
         {
-            Logger.error(this,"Parser Exception: " + templateName, pe);
+            Logger.warnAndDebug(this.getClass(), "Parser Exception: " + templateName, pe);
             throw new TemplateParseException (pe.currentToken,
                                 pe.expectedTokenSequences, pe.tokenImage, currentTemplateName);
                 }

@@ -39,6 +39,7 @@ import { createFakeContentlet, createFakeContentType } from '@dotcms/utils-testi
 import { DotEditContentOpenerService } from './dot-edit-content-opener.service';
 import { DotPanelUrlStateService } from './url/dot-panel-url-state.service';
 
+import { DotEditContentSkeletonComponent } from '../components/dot-edit-content-skeleton/dot-edit-content-skeleton.component';
 import { DotEditContentRequest } from '../models/dot-edit-content-request.model';
 import { DotOpenContentEvent } from '../models/dot-open-content-event.model';
 
@@ -685,6 +686,18 @@ describe('DotEditContentOpenerService', () => {
         });
     });
 
+    // The panel stands the editor's skeleton in while the editor is resolved and its chunk loads,
+    // the same one the editor shows while the content loads, so the drawer never jumps (#38965).
+    describe('loading', () => {
+        it('shows a form-shaped skeleton until the editor loads', async () => {
+            spectator.service.open(EDIT_REQUEST, { injector });
+
+            const { config } = await lastOpen();
+
+            expect(config.placeholder).toBe(DotEditContentSkeletonComponent);
+        });
+    });
+
     describe('heading', () => {
         it("uses the request's title when it has one", async () => {
             spectator.service.open(EDIT_REQUEST, { injector });
@@ -692,6 +705,26 @@ describe('DotEditContentOpenerService', () => {
             const { config } = await lastOpen();
 
             expect(heading(config)).toBe('My post');
+        });
+
+        // dotCMS titles content whose type has no title field with its identifier, which is no
+        // name for an author: the content type's name heads it instead (#38965).
+        it("uses the content type's name when the title is the content's identifier", async () => {
+            resolveEditor.mockReturnValue(
+                of({
+                    editor: 'new',
+                    contentType: createFakeContentType({ variable: 'Blog', name: 'Blog Post' })
+                })
+            );
+
+            spectator.service.open(
+                { ...EDIT_REQUEST, title: EDIT_REQUEST.identifier },
+                { injector }
+            );
+
+            const { config } = await lastOpen();
+
+            expect(heading(config)).toBe('Blog Post');
         });
 
         it("falls back to the content type's name for a create", async () => {
@@ -819,6 +852,35 @@ describe('DotEditContentOpenerService', () => {
             config.outputs?.['saved'](contentlet as never);
 
             expect(component === loaded.legacy).toBe(true);
+            expect(changes).toEqual([{ kind: DotContentChangeKind.CREATED, contentlet, depth: 0 }]);
+        });
+
+        // A surface tells the save that made new content from the saves after it, to say where it
+        // was saved or to open a new page in the page editor (#38089, FR-017, FR-020).
+        it('marks the first save of a create as the one that created the content', async () => {
+            const changes = announced();
+            spectator.service.open({ ...CREATE_REQUEST, contentType: 'Blog' }, { injector });
+            const { config } = await lastOpen();
+            const first = createFakeContentlet({ inode: 'new-1', identifier: 'new-id' });
+            const second = createFakeContentlet({ inode: 'new-2', identifier: 'new-id' });
+
+            config.outputs?.['saved'](first as never);
+            config.outputs?.['saved'](second as never);
+
+            expect(changes).toEqual([
+                { kind: DotContentChangeKind.CREATED, contentlet: first, depth: 0 },
+                { kind: DotContentChangeKind.SAVED, contentlet: second, depth: 0 }
+            ]);
+        });
+
+        it('never marks a save of an edit as creating the content', async () => {
+            const changes = announced();
+            spectator.service.open(EDIT_REQUEST, { injector });
+            const { config } = await lastOpen();
+            const contentlet = createFakeContentlet({ inode: 'abc2', identifier: 'id-1' });
+
+            config.outputs?.['saved'](contentlet as never);
+
             expect(changes).toEqual([{ kind: DotContentChangeKind.SAVED, contentlet, depth: 0 }]);
         });
 
@@ -905,6 +967,21 @@ describe('DotEditContentOpenerService', () => {
             // Compared through a token: a failing `toBe` on two injectors prints both graphs.
             expect(second.injector.get(ASKING_PANEL, null)).toBe('the asking panel');
             expect(input<DotEditContentRequest>(second, 'request')).toEqual(event.request);
+        });
+
+        it('opens the stacked panel with the editor choice the event names, without a lookup', async () => {
+            spectator.service.open(EDIT_REQUEST, { injector });
+            const { config: first } = await lastOpen();
+            resolveEditor.mockClear();
+
+            first.outputs?.['openContent']({
+                request: { mode: 'edit', inode: 'rel-1', contentType: 'Banner', title: 'Related' },
+                resolved: { editor: 'legacy', contentType: LEGACY_TYPE }
+            } as never);
+            const { component } = await lastOpen();
+
+            expect(resolveEditor).not.toHaveBeenCalled();
+            expect(component).toBe(LegacyEditorStub);
         });
 
         /**

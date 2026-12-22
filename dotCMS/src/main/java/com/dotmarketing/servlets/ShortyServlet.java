@@ -276,7 +276,7 @@ public class ShortyServlet extends HttpServlet {
     
     if (isDotsassParam) {
         // Forward to CSSPreProcessServlet for SASS compilation
-        Logger.debug(this, "ShortyServlet forwarding request with dotsass=true parameter to CSSPreProcessServlet: " + request.getRequestURI());
+        Logger.debug(this, () -> "ShortyServlet forwarding request with dotsass=true parameter to CSSPreProcessServlet: " + request.getRequestURI());
         
         // Create a new request attribute to pass the original URI to the CSSPreProcessServlet
         request.setAttribute("originalShortyURI", request.getRequestURI());
@@ -605,7 +605,7 @@ public class ShortyServlet extends HttpServlet {
             }
 
             if (contentletVersionInfo.isPresent()) {
-                Logger.debug(this, "Contentlet version found for identifier: " + relatedImageId);
+                Logger.debug(this, () -> "Contentlet version found for identifier: " + relatedImageId);
                 final String inode = live
                         ? contentletVersionInfo.get().getLiveInode()
                         : contentletVersionInfo.get().getWorkingInode();
@@ -618,7 +618,7 @@ public class ShortyServlet extends HttpServlet {
                     Logger.debug(this.getClass(), e.getMessage());
                 }
             }
-            Logger.debug(this, "No contentlet version found for identifier: " + relatedImageId + ", returning path based on original contentlet inode: " + contentlet.getInode());
+            Logger.debug(this, () -> "No contentlet version found for identifier: " + relatedImageId + ", returning path based on original contentlet inode: " + contentlet.getInode());
         }
         return buildFieldPath(contentlet, field.variable());
     }

@@ -149,3 +149,44 @@ describe('DotEditContentMultiselectFieldComponent', () => {
         expect(spectator.query(MultiSelect).options).toEqual(expectedList);
     });
 });
+
+describe('DotEditContentMultiselectFieldComponent — selected values that match no option', () => {
+    let spectator: SpectatorHost<DotEditContentMultiSelectFieldComponent, MockFormComponent>;
+
+    const createHost = createHostFactory({
+        component: DotEditContentMultiSelectFieldComponent,
+        host: MockFormComponent,
+        imports: [ReactiveFormsModule],
+        detectChanges: false
+    });
+
+    const setup = (values: string, selected: string[] | null) => {
+        const field = { ...MULTI_SELECT_FIELD_MOCK, values };
+
+        spectator = createHost(
+            `<form [formGroup]="formGroup">
+                <dot-edit-content-multi-select-field [field]="field" [contentlet]="contentlet" />
+            </form>`,
+            {
+                hostProps: {
+                    formGroup: new FormGroup({
+                        [field.variable]: new FormControl(selected)
+                    }),
+                    field,
+                    contentlet: createFakeContentlet({ [field.variable]: selected })
+                }
+            }
+        );
+        spectator.detectChanges();
+    };
+
+    it('should show a selected value that matches no option under its own text, not "null"', () => {
+        setup('One|one\r\nTwo|two', ['one', 'Biology']);
+
+        const multiSelect = spectator.query(MultiSelect);
+
+        expect(multiSelect?.options).toContainEqual({ label: 'Biology', value: 'Biology' });
+        expect(multiSelect?.label()).toBe('One, Biology');
+        expect(multiSelect?.label()).not.toContain('null');
+    });
+});

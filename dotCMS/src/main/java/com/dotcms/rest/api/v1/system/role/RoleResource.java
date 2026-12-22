@@ -616,8 +616,8 @@ public class RoleResource implements Serializable {
 	}
 
 	/**
-	 * Grants a role to a user. Idempotent, mirroring the legacy DWR
-	 * {@code RoleAjax#addUserToRole} path: granting a role the user already holds — directly
+	 * Grants a role to a user. Idempotent, like the removed legacy Roles screen's grant: granting
+	 * a role the user already holds — directly
 	 * or inherited through the role hierarchy — returns 200 and changes nothing. The only
 	 * grant gate is the role's {@code editUsers} flag (403). The caller must be a backend
 	 * user with access to the Roles portlet and the CMS Administrator role.
@@ -1380,18 +1380,26 @@ public class RoleResource implements Serializable {
 	}
 
 	/**
-	 * Given an id (user id or email), if the user exist will retrieve the user roles assigned
-	 * This endpoint is only available for Admin Clients or CLients with User|Roles Layout
+	 * Lists the roles a user holds, looked up by user id or email. By default the list includes
+	 * the roles the user inherits from a parent role; with {@code includeImplicitRoles=false} it
+	 * holds only the roles assigned to the user directly, which is what a screen that edits the
+	 * assignments needs, since the user update replaces the direct assignments with what it is sent.
+	 * Available to a caller who may read role membership.
 	 *
-	 * @param id String could be the user id or email
-	 * @return list of {@link RoleView}
-	 * @throws DotDataException
-	 * @throws DotSecurityException
+	 * @param request              The current request.
+	 * @param response             The current response.
+	 * @param userIdOrEmail        The id or email of the user whose roles are listed.
+	 * @param includeImplicitRoles {@code true} (the default) to include inherited roles,
+	 *                             {@code false} for direct assignments only.
+	 * @return The user's roles as {@link RoleView}s.
+	 * @throws DotDataException An error occurred when reading the roles.
 	 */
 	@Operation(
 			operationId = "loadUserRoles",
 			summary = "Load user roles",
-			description = "Loads the user roles"
+			description = "Loads the roles a user holds. By default the list includes the roles inherited "
+					+ "from a parent role; pass includeImplicitRoles=false to get only the roles assigned "
+					+ "to the user directly."
 	)
 	@ApiResponses(value = {
 			@ApiResponse(responseCode = "200",
@@ -1411,7 +1419,10 @@ public class RoleResource implements Serializable {
 	public ResponseEntityRoleViewListView loadUserRoles(@Context final HttpServletRequest request,
 								  @Context final HttpServletResponse response,
 								  @Parameter(description = "User id or email", required = true)
-								  @DefaultValue("true") @PathParam("userIdOrEmail") final String userIdOrEmail)
+								  @DefaultValue("true") @PathParam("userIdOrEmail") final String userIdOrEmail,
+								  @Parameter(description = "Whether to include the roles the user inherits from a "
+										  + "parent role. Pass false for only the roles assigned to the user directly.")
+								  @DefaultValue("true") @QueryParam("includeImplicitRoles") final boolean includeImplicitRoles)
 			throws DotDataException {
 
 		final User modUser = new WebResource.InitBuilder(this.webResource).requiredBackendUser(true)
@@ -1435,7 +1446,8 @@ public class RoleResource implements Serializable {
 				throw new com.dotmarketing.business.NoSuchUserException("No user found with id: " + userIdOrEmail);
 			}
 
-			final List<Role> userRoles = this.roleAPI.loadRolesForUser(userRecover.getUserId());
+			final List<Role> userRoles = this.roleAPI.loadRolesForUser(userRecover.getUserId(),
+					includeImplicitRoles);
 
 			return new ResponseEntityRoleViewListView(
 					this.roleHelper.toRoleViews(userRoles, false, this.roleAPI));
@@ -1492,8 +1504,7 @@ public class RoleResource implements Serializable {
 
 	/**
 	 * Whether a user may see which users hold a role and which roles a user holds; the rule
-	 * lives in {@link RoleHelper#canReadRoleMembership(User)} and is shared with the legacy
-	 * DWR listing.
+	 * lives in {@link RoleHelper#canReadRoleMembership(User)}.
 	 *
 	 * @param user the user making the request
 	 * @return {@code true} when the user may read role membership

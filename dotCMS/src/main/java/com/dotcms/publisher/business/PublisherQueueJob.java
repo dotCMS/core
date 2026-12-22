@@ -53,6 +53,7 @@ import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import java.io.IOException;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -100,6 +101,14 @@ public class PublisherQueueJob implements StatefulJob {
 	private static final String ENDPOINT_NAME = "EndpointName";
 
 	public static final Integer MAX_NUM_TRIES = Config.getIntProperty("PUBLISHER_QUEUE_MAX_TRIES", 3);
+	/**
+	 * Name of the property that sets how many minutes a bundle may stay in {@link Status#RECEIVED_BUNDLE},
+	 * {@link Status#PUBLISHING_BUNDLE} or {@link Status#WAITING_FOR_PUBLISHING} before it is finalized as
+	 * {@link Status#FAILED_TO_PUBLISH}. The default is 120; a value of 0 or less turns the safety net off.
+	 */
+	public static final String STALLED_TIMEOUT_MINUTES_PROPERTY = "PUBLISHER_QUEUE_STALLED_TIMEOUT_MINUTES";
+	private static final long DEFAULT_STALLED_TIMEOUT_MINUTES = 120;
+
 	public static final int MAX_SIZE_PP_AUDIT_PAYLOAD = Config.getIntProperty("MAX_SIZE_PP_AUDIT_PAYLOAD", 10000);
 
 	private final PublishAuditAPI pubAuditAPI = PublishAuditAPI.getInstance();
@@ -269,6 +278,12 @@ public class PublisherQueueJob implements StatefulJob {
 			ThreadContext.put(BUNDLE_ID, BUNDLE_ID + "=" + bundleAudit.getBundleId());
 			try {
 
+				// Checked before polling, so an unreachable receiver cannot keep a stalled bundle alive
+				if (isStalled(bundleAudit)) {
+					finalizeStalledBundle(bundleAudit);
+					continue;
+				}
+
 				// There is no need to keep checking after MAX_NUM_TRIES.
 				if (bundleAudit.getStatusPojo().getNumTries() <= (MAX_NUM_TRIES + 1)) {
 
@@ -333,6 +348,57 @@ public class PublisherQueueJob implements StatefulJob {
 				ThreadContext.remove(BUNDLE_ID);
 				ThreadContext.remove(ENDPOINT_NAME);
 			}
+		}
+	}
+
+	/**
+	 * Tells whether a bundle has been in a receiver-pending status ({@link Status#RECEIVED_BUNDLE},
+	 * {@link Status#PUBLISHING_BUNDLE} or {@link Status#WAITING_FOR_PUBLISHING}) for longer than
+	 * {@value #STALLED_TIMEOUT_MINUTES_PROPERTY} minutes, counted from when it entered a pending status (or was
+	 * pushed again); moving between pending statuses does not restart the count. These
+	 * statuses do not use up the bundle's attempts, so without this check a receiver that lost the bundle
+	 * (for example, it restarted while installing) keeps it pending forever (#38109).
+	 *
+	 * @param bundleAudit the audit status of the bundle
+	 * @return {@code true} if the safety net is on and the bundle has been pending for longer than the timeout
+	 */
+	private boolean isStalled(final PublishAuditStatus bundleAudit) {
+		final long timeoutMinutes = Config.getLongProperty(STALLED_TIMEOUT_MINUTES_PROPERTY,
+				DEFAULT_STALLED_TIMEOUT_MINUTES);
+		final Status status = bundleAudit.getStatus();
+		final Date lastUpdate = bundleAudit.getStatusUpdated();
+		return timeoutMinutes > 0 && null != lastUpdate
+				&& (status == Status.RECEIVED_BUNDLE || status == Status.PUBLISHING_BUNDLE
+					|| status == Status.WAITING_FOR_PUBLISHING)
+				&& System.currentTimeMillis() - lastUpdate.getTime() >= TimeUnit.MINUTES.toMillis(timeoutMinutes);
+	}
+
+	/**
+	 * Finalizes a bundle that {@link #isStalled} as {@link Status#FAILED_TO_PUBLISH}, removes it from the
+	 * publishing queue and clears its pushed assets so that a retry sends everything again. The reason is
+	 * written to the Push Publishing log with the bundle id and its last status, once the bundle is
+	 * finalized. If the pushed assets cannot be cleared, the bundle is left pending for the next pass.
+	 *
+	 * @param bundleAudit the audit status of the stalled bundle
+	 */
+	private void finalizeStalledBundle(final PublishAuditStatus bundleAudit) {
+		final String bundleId = bundleAudit.getBundleId();
+		try {
+			for (final Environment environment : APILocator.getEnvironmentAPI().findEnvironmentsByBundleId(bundleId)) {
+				APILocator.getPushedAssetsAPI().deletePushedAssets(bundleId, environment.getId());
+			}
+		} catch (final Exception e) {
+			// Finalizing now would leave stale pushed assets behind, and a retry would then skip assets the
+			// receiver never installed. The bundle stays pending, so the next pass tries again
+			Logger.error(this, "Unable to clear the pushed assets of stalled bundle '" + bundleId + "', it will be " +
+					"finalized on a later pass: " + ExceptionUtil.getErrorMessage(e), e);
+			return;
+		}
+		if (finalizeFailedBundle(bundleAudit)) {
+			PushPublishLogger.log(this.getClass(), String.format("Bundle '%s' finalized as FAILED_TO_PUBLISH: it " +
+					"stayed in %s for over %d minutes (%s)", bundleId, bundleAudit.getStatus(),
+					Config.getLongProperty(STALLED_TIMEOUT_MINUTES_PROPERTY, DEFAULT_STALLED_TIMEOUT_MINUTES),
+					STALLED_TIMEOUT_MINUTES_PROPERTY));
 		}
 	}
 
@@ -460,8 +526,10 @@ public class PublisherQueueJob implements StatefulJob {
 	 * rather than propagated, to keep the audit pass resilient.
 	 *
 	 * @param bundleAudit The audit status of the bundle to finalize.
+	 *
+	 * @return {@code true} if the bundle was finalized, {@code false} if it could not be and is still pending.
 	 */
-	private void finalizeFailedBundle(final PublishAuditStatus bundleAudit) {
+	private boolean finalizeFailedBundle(final PublishAuditStatus bundleAudit) {
 		try {
 			PushPublishLogger.log(this.getClass(), "Status Update: Failed to publish");
 			LocalTransaction.wrapReturn(() -> {
@@ -471,9 +539,11 @@ public class PublisherQueueJob implements StatefulJob {
 				APILocator.getPushedAssetsAPI().deletePushedAssetsByBundleId(bundleAudit.getBundleId());
 				return null;
 			});
+			return true;
 		} catch (final Exception e) {
 			Logger.error(this, "Unable to finalize bundle '" + bundleAudit.getBundleId() +
 					"' as FAILED_TO_PUBLISH: " + ExceptionUtil.getErrorMessage(e), e);
+			return false;
 		}
 	}
 
@@ -907,7 +977,10 @@ public class PublisherQueueJob implements StatefulJob {
 					if (status == Status.SUCCESS_WITH_WARNINGS.getCode()) {
 						groupPushStats.increaseCountGroupWithWarnings();
 					}
-				} else if (status == Status.PUBLISHING_BUNDLE.getCode()) {
+				} else if (status == Status.PUBLISHING_BUNDLE.getCode()
+						|| status == Status.RECEIVED_BUNDLE.getCode()) {
+					// A receiver that only reports RECEIVED_BUNDLE is still working on it as far as the sender
+					// knows; the stalled timeout ends the wait if it never moves on (#38109)
 					groupPushStats.increaseCountGroupPublishing();
 				} else if (status == Status.FAILED_TO_PUBLISH.getCode() || status == Status.FAILED_TO_SENT.getCode()
 						|| status == Status.INVALID_TOKEN.getCode() || status == Status.LICENSE_REQUIRED.getCode()) {

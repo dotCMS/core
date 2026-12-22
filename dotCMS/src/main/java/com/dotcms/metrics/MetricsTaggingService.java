@@ -201,13 +201,13 @@ public class MetricsTaggingService {
                         
                         // Add the new tag
                         tags.add(Tag.of(tagName, tagValue));
-                        Logger.debug(this, "Added dynamic tag: " + tagName + "=" + tagValue + " (from " + propertyKey + ")");
+                        Logger.debug(this, () -> "Added dynamic tag: " + tagName + "=" + tagValue + " (from " + propertyKey + ")");
                     } else {
                         Logger.warn(this, "Skipping invalid tag name from property: " + propertyKey + 
                                    " (tag names must be lowercase alphanumeric with underscores only)");
                     }
                 } else {
-                    Logger.debug(this, "Skipping empty property: " + propertyKey);
+                    Logger.debug(this, () -> "Skipping empty property: " + propertyKey);
                 }
             }
         }
@@ -217,7 +217,7 @@ public class MetricsTaggingService {
             String extractedReplica = extractReplicaFromHostname(hostname);
             if (UtilMethods.isSet(extractedReplica)) {
                 tags.add(Tag.of("replica", extractedReplica));
-                Logger.debug(this, "Added replica tag from hostname: " + extractedReplica);
+                Logger.debug(this, () -> "Added replica tag from hostname: " + extractedReplica);
             }
         }
         
@@ -226,7 +226,7 @@ public class MetricsTaggingService {
             String fallbackEnv = Config.getStringProperty("environment", "local");
             if (UtilMethods.isSet(fallbackEnv)) {
                 tags.add(Tag.of("env", fallbackEnv));
-                Logger.debug(this, "Added fallback env tag: " + fallbackEnv);
+                Logger.debug(this, () -> "Added fallback env tag: " + fallbackEnv);
             }
         }
     }
@@ -291,11 +291,11 @@ public class MetricsTaggingService {
         
         if (matcher.find()) {
             String replica = matcher.group(1);
-            Logger.debug(this, "Extracted replica '" + replica + "' from hostname: " + hostname);
+            Logger.debug(this, () -> "Extracted replica '" + replica + "' from hostname: " + hostname);
             return replica;
         }
         
-        Logger.debug(this, "No replica pattern found in hostname: " + hostname);
+        Logger.debug(this, () -> "No replica pattern found in hostname: " + hostname);
         return null;
     }
     

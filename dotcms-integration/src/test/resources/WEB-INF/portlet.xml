@@ -236,23 +236,16 @@
 
     <portlet>
         <portlet-name>users</portlet-name>
-        <display-name>User Admin</display-name>
-        <portlet-class>com.liferay.portlet.StrutsPortlet</portlet-class>
-        <init-param>
-            <name>view-action</name>
-            <value>/ext/useradmin/view_users</value>
-        </init-param>
-        <resource-bundle>com.liferay.portlet.StrutsResourceBundle</resource-bundle>
+        <display-name>Users</display-name>
+        <portlet-class>com.dotcms.spring.portlet.PortletController</portlet-class>
+        <portlet-url>/users</portlet-url>
     </portlet>
 
     <portlet>
         <portlet-name>roles</portlet-name>
-        <display-name>Roles Admin</display-name>
-        <portlet-class>com.liferay.portlet.JSPPortlet</portlet-class>
-        <init-param>
-            <name>view-jsp</name>
-            <value>/portlet/ext/roleadmin/view_roles.jsp</value>
-        </init-param>
+        <display-name>Roles</display-name>
+        <portlet-class>com.dotcms.spring.portlet.PortletController</portlet-class>
+        <portlet-url>/roles</portlet-url>
     </portlet>
 
 

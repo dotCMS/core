@@ -60,6 +60,12 @@ public class PersonaAPITest {
   /** Filter that matches the key tag of every persona built by {@link PersonaDataGen}. */
   private static final String KEY_TAG_FILTER = "keyTag";
 
+  /**
+   * Creates the site and the four personas the tests count, after clearing leftovers from other
+   * tests, and checks that the API sees them on top of the baseline taken beforehand.
+   *
+   * @throws Exception if the data cannot be created or the totals do not match
+   */
   @BeforeClass
   public static void initData() throws Exception {
       IntegrationTestInitService.getInstance().init();
@@ -81,10 +87,10 @@ public class PersonaAPITest {
     final Tuple2<List<Persona>, Integer> keyTagBaseline = personaAPI.getPersonasIncludingDefaultPersona(
             host, KEY_TAG_FILTER, false, 100, 0, null, APILocator.systemUser(), false);
 
-    persona1 = new PersonaDataGen().hostFolder(host.getIdentifier()).nextPersisted();
-    persona2 = new PersonaDataGen().hostFolder(host.getIdentifier()).nextPersisted();
-    persona3 = new PersonaDataGen().hostFolder(host.getIdentifier()).nextPersisted();
-    persona4 = new PersonaDataGen().hostFolder(host.getIdentifier()).nextPersisted();
+    persona1 = newPersonaOnHost(1);
+    persona2 = newPersonaOnHost(2);
+    persona3 = newPersonaOnHost(3);
+    persona4 = newPersonaOnHost(4);
 
     allPersonasOnHost  =  personaAPI.getPersonasIncludingDefaultPersona(host, "", false, 100, 0 , null, APILocator.systemUser(), false);
     assertEquals("total allPersonas should be the baseline plus the 4 created personas",
@@ -97,6 +103,25 @@ public class PersonaAPITest {
     assertEquals("total keyTag personas should be the baseline plus the 4 created personas",
             keyTagBaseline._2 + 4, keyTagPersonasOnHost._2.intValue());
     assertContainsCreatedPersonas(keyTagPersonasOnHost._1);
+  }
+
+  /**
+   * Creates one of the personas this class counts, on {@link #host}.
+   *
+   * <p>{@link PersonaDataGen} builds the name and key tag from a random hexadecimal string, which
+   * now and then contains "def". The "Def" filter in
+   * {@code test_filtering_personas_by_name_and_keytag_including_default_persona} then matches
+   * that persona as well as the default one and its total is 2. The name and key tag here use
+   * a fixed prefix, a digit, an "x" and digits (the key tag pattern rejects punctuation), so no
+   * filter this class uses can match them by accident.</p>
+   *
+   * @param position the position of the persona in the set, used to keep the names apart
+   * @return the persisted persona
+   */
+  private static Persona newPersonaOnHost(final int position) {
+    final String suffix = position + "x" + System.nanoTime();
+    return new PersonaDataGen().hostFolder(host.getIdentifier())
+            .name("name" + suffix).keyTag(KEY_TAG_FILTER + suffix).nextPersisted();
   }
 
   /**

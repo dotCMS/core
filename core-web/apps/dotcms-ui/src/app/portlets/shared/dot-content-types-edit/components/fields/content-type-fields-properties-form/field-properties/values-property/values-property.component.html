@@ -1,5 +1,5 @@
 <div [formGroup]="group" class="flex flex-col">
-    <div class="flex items-center flex-wrap">
+    <div class="flex flex-wrap items-center">
         <label [for]="property.name" [checkIsRequiredControl]="property.name" dotFieldRequired>
             {{ 'contenttypes.field.properties.value.label' | dm }}
         </label>
@@ -13,7 +13,27 @@
         [show]="['code']"
         #value
         height="15.7rem" />
-    <dot-field-validation-message
-        [field]="group.controls[property.name]"
-        message="{{ 'contenttypes.field.properties.value.message' | dm }}" />
+    @let invalidOptions = getOptionsWithComma();
+    @if (invalidOptions) {
+        <small class="p-field-error" data-testid="values-comma-error">
+            {{ 'contenttypes.field.properties.value.error.comma' | dm: [invalidOptions] }}
+        </small>
+    } @else {
+        @let savedOptionsWithComma = getSavedOptionsWithComma();
+        @if (savedOptionsWithComma) {
+            <p-message
+                severity="warn"
+                variant="simple"
+                size="small"
+                data-testid="values-comma-warning">
+                {{
+                    'contenttypes.field.properties.value.warning.comma'
+                        | dm: [savedOptionsWithComma]
+                }}
+            </p-message>
+        }
+        <dot-field-validation-message
+            [field]="group.controls[property.name]"
+            message="{{ 'contenttypes.field.properties.value.message' | dm }}" />
+    }
 </div>

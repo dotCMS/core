@@ -1,3 +1,6 @@
+<!-- The loading skeleton (dot-edit-content-skeleton) copies this sidebar's tab bar and sections.
+     If you change their layout, update the skeleton in the same change.
+     See libs/edit-content/CLAUDE.md. -->
 @let contentlet = $store.contentlet();
 @let contentType = $store.contentType();
 @let activeIndex = $store.activeSidebarTab();
@@ -215,10 +218,9 @@
                             data-testId="information" />
                     </dot-edit-content-sidebar-section>
 
-                    <!-- The Workflow section shows while it loads or once a scheme is current; without
-                         it, Locales is the last section and drops the bottom border instead. -->
-                    @let showWorkflowSection =
-                        $store.isLoadingWorkflow() || !!$store.currentSchemeId();
+                    <!-- The Workflow section shows once a scheme is current; without it, Locales is
+                         the last section and drops the bottom border instead. -->
+                    @let showWorkflowSection = !!$store.currentSchemeId();
                     <dot-edit-content-sidebar-section
                         key="actions.locales"
                         [title]="'edit.content.sidebar.locales' | dm"
@@ -250,7 +252,6 @@
                                 [resetWorkflowAction]="$store.getResetWorkflowAction()"
                                 (onResetWorkflow)="fireResetWorkflowAction($event)"
                                 [workflow]="$workflow()"
-                                [isLoading]="$store.isLoadingWorkflow()"
                                 data-testId="workflow" />
                         </dot-edit-content-sidebar-section>
                     }

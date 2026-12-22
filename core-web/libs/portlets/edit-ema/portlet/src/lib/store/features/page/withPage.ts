@@ -13,6 +13,7 @@ import { DEFAULT_VARIANT_ID, DotLanguage } from '@dotcms/dotcms-models';
 import { DotCMSPage, DotCMSPageAsset } from '@dotcms/types';
 
 import { PERSONA_KEY } from '../../../shared/consts';
+import { UVE_STATUS } from '../../../shared/enums';
 import { normalizeQueryParams } from '../../../utils';
 import { TranslateProps, UVEState } from '../../models';
 import { withHistory } from '../history/withHistory';
@@ -80,6 +81,12 @@ export interface PageComputed {
     pageURI: Signal<string>;
     pageVariantId: Signal<string>;
     pageTranslateProps: Signal<TranslateProps>;
+    /**
+     * The language the page finished loading in when the page has no version in it, or `null`.
+     * dotCMS renders such a page through language fallback; the editor warns about it and offers
+     * to create that version.
+     */
+    $pageMissingLanguage: Signal<DotLanguage | null>;
     pageFriendlyParams: Signal<Record<string, string>>;
 }
 
@@ -343,6 +350,19 @@ export function withPage() {
                 };
             });
 
+            // Only a page that finished loading counts: while one loads, the language may still be
+            // the previous page's. A language missing from `pageLanguages` counts as unknown, not
+            // as missing; every load refreshes that list with all the system's languages.
+            const $pageMissingLanguage = computed<DotLanguage | null>(() => {
+                if (store.uveStatus() !== UVE_STATUS.LOADED) {
+                    return null;
+                }
+
+                const { currentLanguage } = pageTranslateProps();
+
+                return currentLanguage && !currentLanguage.translated ? currentLanguage : null;
+            });
+
             const pageFriendlyParams = computed(() => {
                 const params = {
                     ...(store.pageParams() ?? {}),
@@ -361,6 +381,7 @@ export function withPage() {
                 pageURI,
                 pageVariantId,
                 pageTranslateProps,
+                $pageMissingLanguage,
                 pageFriendlyParams
             } satisfies PageComputed & {
                 $requestWithParams: Signal<{

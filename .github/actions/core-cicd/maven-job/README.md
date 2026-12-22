@@ -65,6 +65,19 @@ To use this action in your workflow, add the following step:
 7. Persist artifacts and update caches
 8. Generate build reports and test results
 
+## PR Docker bases
+
+[Prepare PR Docker bases](../../../workflows/cicd_prepare-pr-docker-bases.yml)
+runs on the default branch daily and when the image inputs change. To refill an
+evicted cache, run it manually on `main`. Only this workflow uses
+`DOCKER_USERNAME` and `DOCKER_READ_ONLY_TOKEN` to pull the public Java and
+Ubuntu bases. Compare its image IDs with **Load prepared Docker bases** in the
+PR build.
+
+Same-repository PRs restore the archive only for the matching runner architecture,
+SDKMAN configuration and Dockerfile. Forks, Java overrides, misses and archives
+older than two days use normal pulls. No login is added to PR builds.
+
 ## Example Workflow
 
 Here's an example of how to incorporate this action into your workflow:

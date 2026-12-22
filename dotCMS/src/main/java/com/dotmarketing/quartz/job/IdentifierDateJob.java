@@ -110,7 +110,7 @@ public class IdentifierDateJob implements Job {
 			Logger.error(this, e.getMessage(), e);
 			throw new DotRuntimeException(e.getMessage(), e);
 		} catch (DotSecurityException e) {
-			Logger.error(CascadePermissionsJob.class, e.getMessage(), e);
+			Logger.warnAndDebug(IdentifierDateJob.class, "Permission denied while updating the identifier dates", e);
 			throw new DotRuntimeException(e.getMessage(), e);
 		} finally {
 		    try {

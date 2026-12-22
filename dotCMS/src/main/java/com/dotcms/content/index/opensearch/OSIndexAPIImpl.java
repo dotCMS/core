@@ -380,9 +380,19 @@ public class OSIndexAPIImpl implements IndexAPI {
         }
     }
 
+    /**
+     * Lists this install's content indices ({@code working_*} and {@code live_*}), open, closed or
+     * both. Every index of the install shares the cluster prefix, Site Search ones included, so
+     * they are filtered out here, as {@code ESIndexAPI.getIndices} does: the content index
+     * Maintenance portlet and the operations that act on "all content indices" read this list
+     * (issue #38731).
+     *
+     * @param expandToOpenIndices   whether open indices are listed
+     * @param expandToClosedIndices whether closed indices are listed
+     * @return the content index names without the cluster prefix, each one once
+     */
     @Override
     public List<String> getIndices(boolean expandToOpenIndices, boolean expandToClosedIndices) {
-        // Basic implementation: list open indices always, closed if requested
         final List<String> result = new ArrayList<>();
         if (expandToOpenIndices) {
             result.addAll(listIndices());
@@ -390,7 +400,18 @@ public class OSIndexAPIImpl implements IndexAPI {
         if (expandToClosedIndices) {
             result.addAll(getClosedIndexes());
         }
-        return result.stream().distinct().collect(Collectors.toList());
+        return result.stream()
+                .filter(OSIndexAPIImpl::isContentIndex)
+                .distinct()
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Tells whether an index name, without the cluster prefix, is a content index: a working or a
+     * live one. Site Search and any other index sharing the prefix are not.
+     */
+    private static boolean isContentIndex(final String indexName) {
+        return IndexType.WORKING.is(indexName) || IndexType.LIVE.is(indexName);
     }
 
     @Override
@@ -418,6 +439,13 @@ public class OSIndexAPIImpl implements IndexAPI {
         return Try.of(() -> base.substring(base.lastIndexOf('_') + 1)).getOrNull();
     }
 
+    /**
+     * Lists this install's closed content indices ({@code working_*} and {@code live_*}), newest
+     * name first. Closed Site Search indices are left out, as {@code ESIndexAPI.getClosedIndexes}
+     * does (issue #38731). If OpenSearch cannot be reached, the list is empty.
+     *
+     * @return the closed content index names without the cluster prefix
+     */
     @Override
     public List<String> getClosedIndexes() {
         try {
@@ -430,6 +458,7 @@ public class OSIndexAPIImpl implements IndexAPI {
             return response.result().keySet().stream()
                     .filter(this::hasClusterPrefix)
                     .map(this::removeClusterIdFromName)
+                    .filter(OSIndexAPIImpl::isContentIndex)
                     .sorted(Comparator.reverseOrder())
                     .collect(Collectors.toList());
         } catch (Exception e) {

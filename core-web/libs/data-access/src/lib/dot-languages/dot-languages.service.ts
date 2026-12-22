@@ -56,6 +56,19 @@ export class DotLanguagesService {
     }
 
     /**
+     * Lists the system languages, without the per-language variable counts `get` asks the server
+     * to compute. For callers that only need the languages themselves, such as their ids.
+     *
+     * @returns {Observable<DotLanguage[]>} An observable emitting the system languages.
+     * @memberof DotLanguagesService
+     */
+    list(): Observable<DotLanguage[]> {
+        return this.httpClient
+            .get<DotCMSResponse<DotLanguage[]>>(LANGUAGE_API_URL)
+            .pipe(map((response) => response.entity));
+    }
+
+    /**
      * Retrieves the languages used on a specific page.
      *
      * @param {number} pageIdentifier - The identifier of the page.

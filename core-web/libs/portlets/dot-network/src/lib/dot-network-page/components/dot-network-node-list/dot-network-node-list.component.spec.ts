@@ -9,7 +9,7 @@ import { createDownNode, createNode } from '../../../testing/dot-network.mocks';
 
 const MESSAGES = {
     'network.nodes': 'Nodes',
-    'network.node.this-node': 'This node',
+    'network.node.current': 'Current node',
     'network.node.contacted': 'Contacted {0}',
     'network.time.seconds-ago': '{0} seconds ago',
     'network.time.minutes-ago': '{0} minutes ago',
@@ -67,11 +67,21 @@ describe('DotNetworkNodeListComponent', () => {
         expect(names.map((el) => el.getAttribute('title'))).toEqual(NODES.map((n) => n.name));
     });
 
-    it('should mark only the node serving the request as "This node"', () => {
+    it('should mark only the node serving the request as "Current node"', () => {
         const markers = spectator.queryAll(byTestId('network-node-current'));
 
         expect(markers).toHaveLength(1);
-        expect(spectator.queryAll(byTestId('network-node-card'))[0]).toContainText('This node');
+        expect(spectator.queryAll(byTestId('network-node-card'))[0]).toContainText('Current node');
+    });
+
+    it('should place the status before the "Current node" marker', () => {
+        const marker = spectator.query(byTestId('network-node-current'));
+        const card = marker?.closest('[data-testid="network-node-card"]');
+        const status = card?.querySelector('[data-testid="network-node-status"]');
+
+        expect(status && marker && status.compareDocumentPosition(marker)).toBe(
+            Node.DOCUMENT_POSITION_FOLLOWING
+        );
     });
 
     it('should show each node status', () => {
@@ -79,6 +89,20 @@ describe('DotNetworkNodeListComponent', () => {
 
         expect(statuses[0]).toHaveText('Up');
         expect(statuses[1]).toHaveText('Down');
+    });
+
+    it('should announce the list as a single-selection list named "Nodes" (FR-051)', () => {
+        const list = spectator.query('[role="listbox"]');
+
+        expect(list).toHaveAttribute('aria-label', 'Nodes');
+        expect(list?.getAttribute('aria-multiselectable')).not.toBe('true');
+    });
+
+    it('should outline only the selected card', () => {
+        const options = spectator.queryAll('[role="option"]');
+
+        expect(options[0]).not.toHaveClass('border-primary!');
+        expect(options[1]).toHaveClass('border-primary!');
     });
 
     it('should mark the selected option', () => {
@@ -109,6 +133,7 @@ describe('DotNetworkNodeListComponent', () => {
         // The listbox clears its own value on that click; the entry must still look and
         // announce as selected, since the detail pane keeps showing that node.
         expect(spectator.queryAll('[role="option"]')[1]).toHaveAttribute('aria-selected', 'true');
+        expect(spectator.queryAll('[role="option"]')[1]).toHaveClass('border-primary!');
     });
 
     it.each([

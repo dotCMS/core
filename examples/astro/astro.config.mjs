@@ -1,8 +1,20 @@
-import "dotenv/config";
+import { config } from "dotenv";
 import { defineConfig } from "astro/config";
 import react from "@astrojs/react";
 import vercel from "@astrojs/vercel";
 import tailwindcss from "@tailwindcss/vite";
+
+// Astro loads env files into `import.meta.env`, but Node.js reads this setting
+// from `process.env`. Only this one is copied, so Astro can still pick up edits
+// to the others while the dev server is running.
+const { parsed: env } = config({
+  path: [".env.local", ".env"],
+  processEnv: {},
+});
+
+if (env?.NODE_TLS_REJECT_UNAUTHORIZED) {
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED ??= env.NODE_TLS_REJECT_UNAUTHORIZED;
+}
 
 export default defineConfig({
   integrations: [react()],
@@ -10,12 +22,5 @@ export default defineConfig({
   adapter: vercel(),
   vite: {
     plugins: [tailwindcss()],
-    server: {
-      proxy: {
-        /* Proxy to dotCMS API for Assets (images, videos, etc.)
-        Learn more: https://dev.dotcms.com/docs/image-resizing-and-processing#simpleShortyResize */
-        "/dA": process.env.PUBLIC_DOTCMS_HOST || "http://localhost:8080",
-      },
-    },
   },
 });

@@ -13,7 +13,7 @@ import java.util.function.Function;
 public final class CompanyBrandingChanges {
 
     private static final List<Field> FIELDS = List.of(
-            new Field("portalURL", Company::getPortalURL),
+            new Field("portalURL", Company::getOldPortalURL),
             new Field("emailAddress", Company::getEmailAddress),
             new Field("mx", Company::getMx),
             new Field("backgroundColor", Company::getSize),

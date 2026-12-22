@@ -1,4 +1,5 @@
 import { SpectatorHost, createHostFactory, mockProvider } from '@openng/spectator/vitest';
+import { firstValueFrom } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Component } from '@angular/core';
@@ -180,6 +181,25 @@ describe('DotCalendarFieldComponent', () => {
     const queryInOverlay = (selector: string): HTMLElement | null =>
         document.querySelector(`.p-datepicker-panel ${selector}`);
 
+    /**
+     * Opens the picker and resolves once it has emitted `onShow`, which is when the field adds
+     * its scroll and Escape listeners. PrimeNG's motion waits a frame before the popup enters, so
+     * the test waits for the event itself rather than for a guessed delay.
+     */
+    const openAndShow = async (): Promise<DatePicker> => {
+        const picker = spectator.query(DatePicker);
+
+        if (!picker) {
+            throw new Error('The DatePicker was not rendered');
+        }
+
+        const shown = firstValueFrom(picker.onShow);
+        openPicker();
+        await shown;
+
+        return picker;
+    };
+
     afterEach(() => {
         // The body-appended overlay outlives the fixture; left behind it would leak into the
         // next test's document queries.
@@ -218,6 +238,160 @@ describe('DotCalendarFieldComponent', () => {
                 expect(wrapper).toHaveClass('min-w-0!');
             }
         );
+    });
+
+    /**
+     * The pickers close as PrimeNG's do by default (#38965): picking a day closes a Date and a
+     * Date and Time picker, and a Time picker, which has no days, stays open while its arrows
+     * are pressed, until a click outside. PrimeNG hides the popup 150 ms after the click, hence
+     * the fake-timer advance.
+     */
+    describe('Closing on a day pick (#38965)', () => {
+        beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
+        afterEach(() => vi.useRealTimers());
+
+        const pickADay = async (): Promise<void> => {
+            const day = queryInOverlay(
+                'td:not(.p-datepicker-other-month) span[data-date]:not(.p-disabled)'
+            );
+            spectator.click(day as HTMLElement);
+            await vi.advanceTimersByTimeAsync(200);
+            spectator.detectChanges();
+        };
+
+        it('should close the Date picker once a day is picked', async () => {
+            spectator = buildHost(DotCMSFieldTypes.DATE);
+            spectator.detectChanges();
+            openPicker();
+
+            await pickADay();
+
+            expect(spectator.query(DatePicker)?.overlayVisible).toBe(false);
+        });
+
+        it('should close the Date and Time picker once a day is picked', async () => {
+            spectator = buildHost(DotCMSFieldTypes.DATE_AND_TIME);
+            spectator.detectChanges();
+            openPicker();
+
+            await pickADay();
+
+            expect(spectator.query(DatePicker)?.overlayVisible).toBe(false);
+        });
+
+        it('should keep the Time picker open while its arrows are pressed', async () => {
+            spectator = buildHost(DotCMSFieldTypes.TIME);
+            spectator.detectChanges();
+            openPicker();
+
+            const hourUp = queryInOverlay(
+                '.p-datepicker-hour-picker .p-datepicker-increment-button'
+            ) as HTMLElement;
+            spectator.dispatchMouseEvent(hourUp, 'mousedown');
+            spectator.dispatchMouseEvent(hourUp, 'mouseup');
+            await vi.advanceTimersByTimeAsync(200);
+            spectator.detectChanges();
+
+            expect(spectator.query(DatePicker)?.overlayVisible).toBe(true);
+        });
+    });
+
+    /**
+     * The input stretches across the field, like every other input in the form (#37465 FR-001).
+     * PrimeNG stretches it in fluid mode, through these two classes; the pixel width is checked
+     * in the browser.
+     */
+    describe('Input width', () => {
+        it.each([...ALL_TYPES])('should stretch the %s input to the field width', (fieldType) => {
+            spectator = buildHost(fieldType);
+            spectator.detectChanges();
+
+            expect(spectator.query('p-datepicker')).toHaveClass('p-datepicker-fluid');
+            expect(spectator.query(`#${DATE_FIELD_MOCK.variable}`)).toHaveClass(
+                'p-inputtext-fluid'
+            );
+        });
+    });
+
+    /**
+     * The popup lives in `body`, so the form scrolling under it left it behind: PrimeNG hides it
+     * on scroll, but it faded out where the input used to be (#38965). The field re-aligns it on
+     * every scroll until it has closed. Scroll does not bubble; the field listens in the capture
+     * phase, which is why dispatching on any element reaches it.
+     */
+    describe('Popup follows its input on scroll (#38965)', () => {
+        it.each([...ALL_TYPES])(
+            'should re-align the %s popup to its input when the form scrolls',
+            async (fieldType) => {
+                spectator = buildHost(fieldType);
+                spectator.detectChanges();
+                const picker = await openAndShow();
+                const alignOverlay = vi.spyOn(picker, 'alignOverlay');
+
+                spectator.hostElement.dispatchEvent(new Event('scroll'));
+
+                expect(alignOverlay).toHaveBeenCalledTimes(1);
+            }
+        );
+
+        it('should stop following the scroll once the popup has closed', async () => {
+            spectator = buildHost(DotCMSFieldTypes.DATE);
+            spectator.detectChanges();
+            const picker = await openAndShow();
+            const alignOverlay = vi.spyOn(picker, 'alignOverlay');
+
+            spectator.triggerEventHandler(DatePicker, 'onClose', document.createElement('div'));
+            spectator.hostElement.dispatchEvent(new Event('scroll'));
+
+            expect(alignOverlay).not.toHaveBeenCalled();
+        });
+    });
+
+    /**
+     * PrimeNG closes the popup on Escape only when the key is pressed on its own input or
+     * controls. Clicking a day moves focus to the page, so the next Escape reached the side
+     * panel's handler instead and the calendar stayed open (#38965). Multi Select's overlay hears
+     * Escape on the window; the calendar now does the same.
+     */
+    describe('Escape from outside the picker (#38965)', () => {
+        const pressEscapeOnPage = (): void => {
+            document.body.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+            );
+            spectator.detectChanges();
+        };
+
+        it.each([...ALL_TYPES])(
+            'should close the %s popup and return focus to its input',
+            async (fieldType) => {
+                spectator = buildHost(fieldType);
+                spectator.detectChanges();
+                const picker = await openAndShow();
+                expect(picker?.overlayVisible).toBe(true);
+
+                pressEscapeOnPage();
+
+                expect(picker?.overlayVisible).toBe(false);
+                expect(document.activeElement).toBe(
+                    document.getElementById(DATE_FIELD_MOCK.variable)
+                );
+            }
+        );
+
+        it('should still close the popup when the side panel has already claimed the key', async () => {
+            // The side panel's handler marks Escape handled while an overlay sits above it, so
+            // the field must not skip an event whose default is prevented.
+            spectator = buildHost(DotCMSFieldTypes.DATE);
+            spectator.detectChanges();
+            await openAndShow();
+            const claim = (event: Event) => event.preventDefault();
+            document.addEventListener('keydown', claim);
+
+            pressEscapeOnPage();
+            document.removeEventListener('keydown', claim);
+
+            expect(spectator.query(DatePicker)?.overlayVisible).toBe(false);
+        });
     });
 
     describe('Error state (#38724)', () => {
@@ -717,9 +891,9 @@ describe('DotCalendarFieldComponent', () => {
         });
 
         // T037 — FR-014a.
-        // The footer action never closes the picker, matching a day click: hideOnDateTimeSelect
-        // is false for all three types, so selecting a value keeps the overlay open until the
-        // author clicks outside it.
+        // The footer action never closes the picker: it sets the value without going through
+        // PrimeNG's day click, so PrimeNG's close-on-pick (#38965) does not apply
+        // and the overlay stays open until the author clicks outside it.
         it.each([...ALL_TYPES])(
             'should leave the picker open after the footer action on a %s field',
             async (fieldType) => {

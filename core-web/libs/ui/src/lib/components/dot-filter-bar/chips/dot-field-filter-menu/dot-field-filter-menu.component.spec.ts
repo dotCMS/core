@@ -10,6 +10,8 @@ import { Mocked, vi } from 'vitest';
 
 import { signal, WritableSignal } from '@angular/core';
 
+import { Popover } from 'primeng/popover';
+
 import { DotContentTypeService, DotMessageService } from '@dotcms/data-access';
 import { DotCMSContentType, DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import { MockDotMessageService } from '@dotcms/utils-testing';
@@ -50,7 +52,11 @@ const CONTENT_TYPE: DotCMSContentType = {
 } as DotCMSContentType;
 
 /** The surface, as the menu sees it: one facade for filter values, one host for the chips. */
-type FilterFacadeMock = Mocked<Pick<DotFilterFacade, 'getFilterValue'>>;
+type FilterFacadeMock = Mocked<Pick<DotFilterFacade, 'getFilterValue'>> &
+    Pick<DotFilterFacade, '$closeOverlays'>;
+
+/** Bumped to ask the menu, like every filter overlay, to close. */
+const closeOverlays = signal(0);
 type FieldFilterHostMock = Omit<DotFieldFilterHost, '$activeFields' | '$fields'> & {
     $activeFields: WritableSignal<string[]>;
     $fields: WritableSignal<DotCMSContentTypeField[]>;
@@ -68,7 +74,8 @@ describe('DotFieldFilterMenuComponent', () => {
             {
                 provide: DOT_FILTER_FACADE,
                 useFactory: (): FilterFacadeMock => ({
-                    getFilterValue: vi.fn().mockReturnValue(undefined)
+                    getFilterValue: vi.fn().mockReturnValue(undefined),
+                    $closeOverlays: closeOverlays
                 })
             },
             {
@@ -191,6 +198,21 @@ describe('DotFieldFilterMenuComponent', () => {
         expect(host.clearFields).toHaveBeenCalled();
     });
 
+    // A surface that already holds the content type hands it over, so the menu asks nothing again.
+    it('should take the content type from the host when the host can supply it', () => {
+        const hostGetContentType = vi.fn().mockReturnValue(of(CONTENT_TYPE));
+        (host as FieldFilterHostMock).getContentType = hostGetContentType;
+        filters.getFilterValue.mockReturnValue(['blog']);
+
+        spectator.detectChanges();
+
+        expect(hostGetContentType).toHaveBeenCalledWith('blog');
+        expect(contentTypeService.getContentType).not.toHaveBeenCalled();
+        expect(host.setFields).toHaveBeenCalledWith(
+            expect.objectContaining({ all: CONTENT_TYPE.fields })
+        );
+    });
+
     describe('a failed field fetch (FR-015)', () => {
         beforeEach(() => {
             contentTypeService.getContentType.mockReturnValue(throwError(() => new Error('boom')));
@@ -266,5 +288,19 @@ describe('DotFieldFilterMenuComponent', () => {
             expect(contentTypeService.getContentType).toHaveBeenNthCalledWith(1, 'blog');
             expect(contentTypeService.getContentType).toHaveBeenNthCalledWith(2, 'news');
         });
+    });
+
+    // A Content Drive site switch asks for this: the panel was opened for the old site (#38089, FR-007).
+    it('closes its field list when the surface asks every filter overlay to close', () => {
+        filters.getFilterValue.mockReturnValue(['Blog']);
+        spectator.detectChanges();
+        spectator.click(moreButton() as HTMLButtonElement);
+        spectator.detectChanges();
+        expect(spectator.query(Popover)?.overlayVisible).toBe(true);
+
+        closeOverlays.update((count) => count + 1);
+        spectator.detectChanges();
+
+        expect(spectator.query(Popover)?.overlayVisible).toBe(false);
     });
 });

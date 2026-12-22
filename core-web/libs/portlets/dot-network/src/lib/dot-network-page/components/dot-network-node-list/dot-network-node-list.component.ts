@@ -31,9 +31,20 @@ export class DotNetworkNodeListComponent {
 
     // The list fills the pane, so the listbox drops its own frame: the pane's border already
     // separates it from the detail, and a second rounded border inside it would read as a nested box.
+    // Each node is its own card instead. The list's top padding matches the space above the "Nodes"
+    // heading, so the heading sits evenly between the pane edge and the first card. PrimeNG marks
+    // every listbox `aria-multiselectable`, even in single selection, so the list overrides it
+    // (FR-051).
     protected readonly listboxPt = {
         root: { class: 'flex! flex-col! flex-1! min-h-0! border-0! rounded-none!' },
-        listContainer: { class: 'flex-1! min-h-0!' }
+        listContainer: { class: 'flex-1! min-h-0!' },
+        list: { class: 'gap-2! px-3! pt-4! pb-3!', 'aria-multiselectable': 'false' },
+        option: ({ context }: { context: { selected: boolean } }) => ({
+            class: [
+                'rounded-md! border! border-solid! text-color!',
+                context.selected ? 'border-primary! bg-primary-50!' : 'border-surface-200!'
+            ]
+        })
     };
 
     /**

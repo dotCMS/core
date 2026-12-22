@@ -34,7 +34,7 @@ public class Task05050FileAssetContentTypeReadOnlyFileName implements StartupTas
 
     @Override
     public void executeUpgrade() throws DotDataException, DotRuntimeException {
-        Logger.debug(this, "Changing FileAsset CT FileName field for :" + DbConnectionFactory.getDBType());
+        Logger.debug(this, () -> "Changing FileAsset CT FileName field for :" + DbConnectionFactory.getDBType());
         try{
             final Connection conn = DbConnectionFactory.getDataSource().getConnection();
             conn.setAutoCommit(true);

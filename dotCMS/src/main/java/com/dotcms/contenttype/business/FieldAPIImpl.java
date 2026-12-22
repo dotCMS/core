@@ -92,11 +92,13 @@ import org.apache.commons.lang.StringUtils;
 import javax.servlet.http.HttpServletRequest;
 import java.net.ConnectException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import static com.dotcms.content.elasticsearch.business.ESContentletAPIImpl.UNIQUE_PER_SITE_FIELD_VARIABLE_NAME;
 import static com.dotcms.exception.ExceptionUtil.getErrorMessage;
@@ -105,6 +107,13 @@ import static com.liferay.util.StringPool.BLANK;
 
 
 public class FieldAPIImpl implements FieldAPI {
+
+    /**
+     * Language key of the message shown when a Multi-Select or Checkbox option has a comma in
+     * its stored value. Its only placeholder receives the offending options.
+     */
+    static final String OPTION_VALUE_WITH_COMMA_MESSAGE_KEY =
+            "contenttypes.field.properties.value.error.comma";
 
     private final List<Class<? extends Field>> baseFieldTypes = ImmutableList.of(BinaryField.class, StoryBlockField.class,
             CategoryField.class, ConstantField.class, CheckboxField.class, CustomField.class, DateField.class,
@@ -369,6 +378,136 @@ public class FieldAPIImpl implements FieldAPI {
     }
 
     /**
+     * Rejects a Multi-Select or Checkbox field whose options have a comma in their stored value,
+     * comparing it with the field as currently stored. Not run by {@link #save(Field, User)}: see
+     * {@link FieldAPI#validateOptionValuesHaveNoComma(Field, User)} for where it belongs and why.
+     *
+     * @param field the {@link Field} about to be saved, new or existing
+     * @param user  the {@link User} saving it; needs edit permission on its content type
+     * @throws DotDataValidationException if at least one option value contains a comma
+     * @throws DotDataException           if the content type or the stored field cannot be read
+     * @throws DotSecurityException       if the user cannot edit the field's content type
+     */
+    @CloseDBIfOpened
+    @Override
+    public void validateOptionValuesHaveNoComma(final Field field, final User user)
+            throws DotDataException, DotSecurityException {
+
+        if (!(field instanceof MultiSelectField || field instanceof CheckboxField)) {
+            return;
+        }
+
+        if (!UtilMethods.isSet(field.contentTypeId())) {
+            // The content type is being created with this field: nothing is stored yet, so there
+            // is no old field to compare with and no stored option to protect
+            validateOptionValuesHaveNoComma(field, null, user);
+            return;
+        }
+
+        // Same permission gate as save(), so a user who cannot edit the type learns nothing
+        // about its stored options from the answer
+        final ContentType type = APILocator.getContentTypeAPI(user).find(field.contentTypeId());
+        permissionAPI.checkPermission(type, PermissionLevel.EDIT_PERMISSIONS, user);
+
+        validateOptionValuesHaveNoComma(field,
+                fieldFactory.resolveExistingField(field).orElse(null), user);
+    }
+
+    /**
+     * Rejects Multi-Select and Checkbox options whose stored value contains a comma.
+     *
+     * <p>Both field types store the selected options of a contentlet as a single comma-separated
+     * string, so an option value that holds a comma is split in two when the content is read
+     * back, and the selection gets corrupted on the next save. A comma in the option label is
+     * fine, since only the value is stored.</p>
+     *
+     * <p>Only new fields, and existing fields whose options were edited, are checked. Fields
+     * created before this rule may already have such options; they keep saving as long as their
+     * options are left as they are, so editing another property of the field does not fail.</p>
+     *
+     * @param field    the field about to be saved
+     * @param oldField the field as currently stored, or {@code null} when the field is new
+     * @param user     the {@link User} saving the field, used to translate the error message
+     * @throws DotDataValidationException if at least one option value contains a comma; the
+     *                                    message names every offending option
+     */
+    private void validateOptionValuesHaveNoComma(final Field field, final Field oldField,
+                                                 final User user) throws DotDataValidationException {
+
+        if (!(field instanceof MultiSelectField || field instanceof CheckboxField)) {
+            return;
+        }
+
+        // Line endings are ignored: a CLI push can send back \n for options stored with \r\n
+        if (null != oldField && StringUtils.equals(normalizeLineEndings(oldField.values()),
+                normalizeLineEndings(field.values()))) {
+            return;
+        }
+
+        final List<String> invalidOptions = findOptionsWithCommaInValue(field.values());
+        if (invalidOptions.isEmpty()) {
+            return;
+        }
+
+        final String optionList = invalidOptions.stream()
+                .map(option -> "\"" + option + "\"")
+                .collect(Collectors.joining(", "));
+        final String errorMessage = Try.of(() -> LanguageUtil.get(user,
+                        OPTION_VALUE_WITH_COMMA_MESSAGE_KEY, optionList))
+                .filter(message -> !OPTION_VALUE_WITH_COMMA_MESSAGE_KEY.equals(message))
+                .getOrElse(() -> "Option values cannot contain commas: " + optionList
+                        + ". Commas separate the selected values of Multi-Select and Checkbox"
+                        + " fields. Keep the comma in the label only, using the label|value format.");
+        throw new DotDataValidationException(errorMessage);
+    }
+
+    /**
+     * Returns the options text with every {@code \r\n} and lone {@code \r} turned into
+     * {@code \n}, so two option lists that differ only in line endings compare as equal.
+     *
+     * @param values the raw options of a field, possibly {@code null}
+     * @return the options with {@code \n} line endings, or {@code null} when {@code values} is
+     *         {@code null}
+     */
+    private static String normalizeLineEndings(final String values) {
+        return null == values ? null : values.replaceAll("\\r\\n|\\r", "\n");
+    }
+
+    /**
+     * Returns the options whose stored value contains a comma.
+     *
+     * <p>Options are written one per line as {@code label|value}. Everything after the first
+     * {@code |} is the stored value; a line without {@code |} is a value on its own. When nothing
+     * but blanks follows the {@code |} ({@code Science, Math|}), every reader (Edit Content, the
+     * legacy editor and Velocity) stores the label, so the label is the value checked. A bare
+     * {@code |} has neither and passes.</p>
+     *
+     * @param values the raw options of the field, as returned by {@link Field#values()}
+     * @return the offending option lines, trimmed and in their original order; empty when there
+     *         are none
+     */
+    private static List<String> findOptionsWithCommaInValue(final String values) {
+
+        if (!UtilMethods.isSet(values)) {
+            return List.of();
+        }
+
+        return Arrays.stream(values.split("\\r\\n|\\n|\\r"))
+                .map(String::trim)
+                .filter(line -> !line.isEmpty())
+                .filter(line -> {
+                    final int separator = line.indexOf('|');
+                    if (separator < 0) {
+                        return line.indexOf(',') >= 0;
+                    }
+                    final String suffix = line.substring(separator + 1);
+                    final String storedValue = suffix.isBlank() ? line.substring(0, separator) : suffix;
+                    return storedValue.indexOf(',') >= 0;
+                })
+                .collect(Collectors.toList());
+    }
+
+    /**
      * Validates the variable name of a new field. The variable name must follow specific naming
      * conventions.
      *
@@ -528,7 +667,7 @@ public class FieldAPIImpl implements FieldAPI {
             }
 
         } catch (DotSecurityException e) {
-            Logger.error(this, "Error saving relationship for field: " + field.variable(), e);
+            Logger.warnAndDebug(this.getClass(), "Error saving relationship for field: " + field.variable(), e);
             throw e;
         } catch (Exception e) {
             //we need to capture any error found during relationship creation

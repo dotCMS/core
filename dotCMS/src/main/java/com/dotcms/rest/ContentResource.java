@@ -1197,8 +1197,13 @@ public class ContentResource {
 
             try{
                 relationship = relationshipAPI.getRelationshipFromField(field, user);
-            }catch(DotDataException | DotSecurityException e){
-                Logger.warn("Error getting relationship for field " + field, e.getMessage(), e);
+            } catch (final DotSecurityException e) {
+                Logger.debug(this, () -> "User may not read the relationship of field '" + field.variable()
+                        + "': " + e.getMessage());
+                continue;
+            } catch (final DotDataException e) {
+                Logger.warn(this, "Error getting the relationship of field '" + field.variable() + "': "
+                        + e.getMessage(), e);
                 continue;
             }
 
@@ -1598,7 +1603,8 @@ public class ContentResource {
                     }
                 } catch (JSONException e) {
 
-                    Logger.error(this.getClass(), "Error processing JSON for Stream", e);
+                    // the JSON part of the request does not parse, and the caller is answered with 400
+                    Logger.debug(this.getClass(), "Error processing JSON for Stream", e);
 
                     Response.ResponseBuilder responseBuilder = Response.status(HttpStatus.SC_BAD_REQUEST);
                     responseBuilder.entity(e.getMessage());
@@ -1882,14 +1888,15 @@ public class ContentResource {
             }
         } catch (JSONException e) {
 
-            Logger.error(this.getClass(), "Error processing JSON for Stream", e);
+            // the JSON body of the request does not parse, and the caller is answered with 400
+            Logger.debug(this.getClass(), "Error processing JSON for Stream", e);
 
             Response.ResponseBuilder responseBuilder = Response.status(HttpStatus.SC_BAD_REQUEST);
             responseBuilder.entity(e.getMessage());
             return responseBuilder.build();
         } catch (Exception e) {
-            Logger.error(this.getClass(), "Error processing Stream", e);
-            return ResponseUtil.mapExceptionResponse(e);
+            return ResponseUtil.mapExceptionResponse(this.getClass(),
+                    "Error processing Stream", e);
         }
 
         return saveContent(contentlet, init);

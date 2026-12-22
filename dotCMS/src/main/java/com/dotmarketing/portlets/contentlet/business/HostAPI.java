@@ -43,6 +43,23 @@ public interface HostAPI {
      */
     List<String> parseHostAliases(Host site);
 
+    /** Whether an unmatched hostname may resolve to the existing default site. */
+    enum SiteFallback { NONE, DEFAULT_SITE }
+
+    /**
+     * Finds a working site by name, then alias, checking read permission on the result.
+     * A lookup failure never selects the default site. No site is created on a miss.
+     *
+     * @param hostname the hostname to resolve
+     * @param user the user who must be able to read the site
+     * @param fallback how to handle an unregistered hostname
+     * @return the matching site, or empty if no eligible site exists
+     * @throws DotDataException if the lookup fails
+     * @throws DotSecurityException if the site is not readable
+     */
+    Optional<Host> resolveExistingSite(String hostname, User user, SiteFallback fallback)
+            throws DotDataException, DotSecurityException;
+
     /**
      * Returns the "default" Site in the current data repository.
      *

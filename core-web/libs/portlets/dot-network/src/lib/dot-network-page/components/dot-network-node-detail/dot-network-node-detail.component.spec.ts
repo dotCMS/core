@@ -12,7 +12,7 @@ const MESSAGES = {
     'network.refresh': 'Refresh',
     'network.status.up': 'Up',
     'network.status.down': 'Down',
-    'network.node.this-node': 'This node',
+    'network.node.current': 'Current node',
     'network.node.not-responding': 'This node did not answer',
     'network.search.unavailable': 'Search check failed',
     'network.value.not-applicable': 'N/A',
@@ -59,12 +59,12 @@ describe('DotNetworkNodeDetailComponent', () => {
             );
         });
 
-        it('should show "This node" only for the node serving the request', () => {
+        it('should show "Current node" only for the node serving the request', () => {
             expect(spectator.query(byTestId('network-detail-current'))).toBeNull();
 
             spectator.setInput('isCurrent', true);
 
-            expect(spectator.query(byTestId('network-detail-current'))).toHaveText('This node');
+            expect(spectator.query(byTestId('network-detail-current'))).toHaveText('Current node');
         });
 
         it('should keep a truncated host name readable in full (FR-050)', () => {

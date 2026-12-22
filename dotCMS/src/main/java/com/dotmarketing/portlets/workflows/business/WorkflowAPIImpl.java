@@ -2,6 +2,7 @@ package com.dotmarketing.portlets.workflows.business;
 
 import static com.dotmarketing.portlets.contentlet.util.ContentletUtil.isHost;
 
+import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.ai.workflow.DotEmbeddingsActionlet;
 import com.dotcms.ai.workflow.OpenAIAutoTagActionlet;
 import com.dotcms.ai.workflow.OpenAIContentPromptActionlet;
@@ -46,12 +47,14 @@ import com.dotcms.workflow.form.PushPublishBean;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.business.FactoryLocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Permissionable;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.business.RoleAPI;
+import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.common.model.ContentletSearch;
 import com.dotmarketing.common.reindex.ReindexQueueAPI;
 import com.dotmarketing.db.DbConnectionFactory;
@@ -2304,6 +2307,15 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 		return fireWorkflowPreCheckin(contentlet, user, null);
 	}
 
+	/**
+	 * Runs the pre-checkin step of each actionlet of the action being fired. While an actionlet runs,
+	 * its Velocity may change the content the action is processing.
+	 *
+	 * @param contentlet the content the action is fired on
+	 * @param user the user firing the action
+	 * @param context values shared with the actionlets, may be {@code null}
+	 * @return the processor carrying the action's state
+	 */
 	private WorkflowProcessor fireWorkflowPreCheckin(final Contentlet contentlet, final User user, final ConcurrentMap<String,Object> context) throws DotDataException,DotWorkflowException, DotContentletValidationException{
 		WorkflowProcessor processor = new WorkflowProcessor(contentlet, user, context);
 		if(!processor.inProcess()){
@@ -2331,7 +2343,9 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
                                     new Object[]{actionlet.getName(), params});
 
 
-					actionlet.executePreAction(processor, params);
+					try (TemplateEditableObject ignored = TemplateEditableObject.open(processor.getContentlet())) {
+						actionlet.executePreAction(processor, params);
+					}
 					//if we should stop processing further actionlets
 					if(actionlet.stopProcessing()){
 						break;
@@ -2372,7 +2386,9 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 						batchable.preBatchAction(processor, actionClass, params);
 						//gather data to run in batch later
 					} else {
-						actionlet.executeAction(processor, params);
+						try (TemplateEditableObject ignored = TemplateEditableObject.open(processor.getContentlet())) {
+							actionlet.executeAction(processor, params);
+						}
 					}
 
 					//if we should stop processing further actionlets
@@ -2593,7 +2609,7 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 
 		final List<WorkflowStep> steps = findStepsByContentlet(contentlet, false);
 
-		Logger.debug(this, "#findAvailableActions: for content: "   + contentlet.getIdentifier()
+		Logger.debug(this, () -> "#findAvailableActions: for content: "   + contentlet.getIdentifier()
 				+ ", isNew: "    + isNew
 				+ ", canLock: "        + canLock + ", isLocked: " + isLocked);
 
@@ -3457,6 +3473,15 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 		}
 	}
 
+	/**
+	 * {@inheritDoc}
+	 * <p>The content's step is read from the workflow cache. Only when the cached step does not offer the
+	 * action is the step read again from the database on the current connection, because another thread may
+	 * have cached the committed step while the current transaction has already moved the content to a new
+	 * one. The action is accepted only if the step this connection sees offers it, and the content's cached
+	 * task and step are then dropped, so that the {@link WorkflowProcessor} built for the action does not
+	 * start from the stale ones.</p>
+	 */
 	@CloseDBIfOpened
 	@Override
 	public void validateActionStepAndWorkflow(final Contentlet contentlet, final User user)
@@ -3503,33 +3528,82 @@ public class WorkflowAPIImpl implements WorkflowAPI, WorkflowAPIOsgiService {
 							.get(user.getLocale(), "Invalid-Scheme-Archive-Error", actionId));
 				}
 				// if we are on a step, validates that the action belongs to this step
-				final WorkflowTask   workflowTask   = this.findTaskByContentlet(contentlet);
+				final WorkflowTask workflowTask = this.findTaskByContentlet(contentlet);
+				final String cachedStepId = null != workflowTask ? workflowTask.getStatus() : null;
 
-				if (null != workflowTask && null != workflowTask.getStatus()) {
+				if (!this.isActionInStep(action, cachedStepId, scheme, user)) {
 
-					if (null == this.findAction(action.getId(), workflowTask.getStatus(), user)) {
-
-						throw new IllegalArgumentException(LanguageUtil
-								.get(user.getLocale(), "Invalid-Action-Step-Error", actionId));
-					}
-				} else {  // if the content is not in any step (may be is new), will check the first step.
-
-					// we are sure in this moment that the scheme id on the action is in the list.
-
-					final Optional<WorkflowStep> workflowStepOptional = this.findFirstStep(scheme);
-
-					if (workflowStepOptional.isEmpty() ||
-							null == this.findAction(action.getId(), workflowStepOptional.get().getId(), user)) {
+					// The task comes from the cache, which another thread may have refilled with the
+					// committed step while this transaction has already moved the content to a new one.
+					// Before rejecting, check the step this connection sees in the database.
+					final String databaseStepId = this.findTaskStepIdInDatabase(contentlet);
+					if (Objects.equals(cachedStepId, databaseStepId)
+							|| !this.isActionInStep(action, databaseStepId, scheme, user)) {
 
 						throw new IllegalArgumentException(LanguageUtil
 								.get(user.getLocale(), "Invalid-Action-Step-Error", actionId));
 					}
+
+					// The processor built next reads the task and the step through the same cache, so drop the
+					// stale entries now and let it read this connection's rows. A cache put made inside a
+					// transaction is flushed again if the transaction rolls back.
+					CacheLocator.getWorkFlowCache().remove(contentlet);
+
+					Logger.debug(this, () -> "The cached workflow step " + cachedStepId + " of content "
+							+ contentlet.getIdentifier() + " differs from the database step " + databaseStepId
+							+ "; validated action " + actionId
+							+ " against the database step (or the scheme's first step when it has none)");
 				}
 			} catch (DotSecurityException | LanguageException e) {
 				throw new DotDataException(e);
 			}
 		}
 	} // validateAction.
+
+	/**
+	 * Tells whether the action belongs to the given step. Content that is in no step (new content, for
+	 * instance) is checked against the first step of the scheme.
+	 *
+	 * @param action the action to be fired
+	 * @param stepId the step the content is in, or {@code null} if it is in none
+	 * @param scheme the scheme the action belongs to
+	 * @param user   the user firing the action
+	 * @return {@code true} if the step offers the action
+	 * @throws DotDataException     if the steps or actions cannot be read
+	 * @throws DotSecurityException if the user may not read the action
+	 */
+	private boolean isActionInStep(final WorkflowAction action, final String stepId,
+			final WorkflowScheme scheme, final User user) throws DotDataException, DotSecurityException {
+
+		if (null != stepId) {
+			return null != this.findAction(action.getId(), stepId, user);
+		}
+
+		final Optional<WorkflowStep> firstStep = this.findFirstStep(scheme);
+		return firstStep.isPresent() && null != this.findAction(action.getId(), firstStep.get().getId(), user);
+	}
+
+	/**
+	 * Reads the step of the content's workflow task from the database on the current connection, without
+	 * the workflow cache, so the result includes changes made earlier in the current transaction.
+	 *
+	 * @param contentlet the content whose task is read, by identifier and language
+	 * @return the step id of the task, or {@code null} if the content has no task or no step
+	 * @throws DotDataException if the task cannot be read
+	 */
+	private String findTaskStepIdInDatabase(final Contentlet contentlet) throws DotDataException {
+
+		if (!UtilMethods.isSet(contentlet.getIdentifier())) {
+			return null;
+		}
+
+		final List<Map<String, Object>> rows = new DotConnect()
+				.setSQL(WorkflowSQL.SELECT_TASK)
+				.addParam(contentlet.getIdentifier())
+				.addParam(contentlet.getLanguageId())
+				.loadObjectResults();
+		return rows.isEmpty() ? null : (String) rows.get(0).get("status");
+	}
 
 	/**
 	 * Finds the first step of the scheme, it is an optional so can be present or not depending if the scheme is not empty.

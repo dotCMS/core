@@ -58,9 +58,9 @@ public class LongPollingService implements Serializable {
 
         try {
 
-            Logger.debug(this, "Long Polling, sleeping for at: " + new Date() + " for " + this.milliSecondToWait + " milliseconds.");
+            Logger.debug(this, () -> "Long Polling, sleeping for at: " + new Date() + " for " + this.milliSecondToWait + " milliseconds.");
             Thread.sleep(this.milliSecondToWait);
-            Logger.debug(this, "Long Polling, calling the delegate at: " + new Date());
+            Logger.debug(this, () -> "Long Polling, calling the delegate at: " + new Date());
             this.delegate.execute(appContext);
         } catch (InterruptedException e) {
 

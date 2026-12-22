@@ -1,23 +1,13 @@
-import { signalMethod } from '@ngrx/signals';
 import { Events } from '@ngrx/signals/events';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { EMPTY, Observable, forkJoin, of, pipe } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
-import {
-    Component,
-    DestroyRef,
-    Injector,
-    computed,
-    inject,
-    signal,
-    viewChild
-} from '@angular/core';
-import { Router } from '@angular/router';
+import { Component, DestroyRef, Injector, inject, signal, viewChild } from '@angular/core';
 
-import { ConfirmationService, MessageService } from 'primeng/api';
+import { MessageService } from 'primeng/api';
 
-import { catchError, map, mergeMap, switchMap, take, tap } from 'rxjs/operators';
+import { catchError, filter, map, mergeMap, switchMap, take, tap } from 'rxjs/operators';
 
 import {
     DotContentEditor,
@@ -26,14 +16,12 @@ import {
     DotContentletService,
     DotCopyContentService,
     DotHttpErrorManagerService,
-    DotMessageService,
-    DotRouterService
+    DotMessageService
 } from '@dotcms/data-access';
 import {
     DotCMSBaseTypesContentTypes,
     DotCMSContentlet,
-    DotContentletCanLock,
-    DotLanguage
+    DotContentletCanLock
 } from '@dotcms/dotcms-models';
 import {
     DotEditContentOpenerService,
@@ -72,7 +60,6 @@ import { injectContainerInsert } from '../../../shared/container-insert';
 import { NG_CUSTOM_EVENTS, UVE_STATUS } from '../../../shared/enums';
 import { ActionPayload, ReorderMenuPayload, VTLFile } from '../../../shared/models';
 import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
-import { TranslateProps } from '../../../store/models';
 import {
     createAddContentletUrl,
     createReorderMenuURL,
@@ -99,8 +86,8 @@ interface OpenContentOptions {
  * sidebar. Any part of the editor asks for one by dispatching a {@link uveContentEditorEvents}
  * request; this component builds the request with the page's context, hands it to the opener and
  * reloads the page when it saves. When a request carries a container position, it also inserts
- * the new or picked contentlet there, through the store. It also offers to create the page's
- * version in a language the page loaded in without one.
+ * the new or picked contentlet there, through the store. It also opens a page's new language
+ * version when asked to translate it.
  */
 @Component({
     selector: 'dot-uve-content-editor',
@@ -124,9 +111,6 @@ export class DotUveContentEditorComponent {
     readonly #copyContentModalService = inject(DotCopyContentModalService);
     readonly #httpErrorManager = inject(DotHttpErrorManagerService);
     readonly #pageApiService = inject(DotPageApiService);
-    readonly #confirmationService = inject(ConfirmationService);
-    readonly #dotRouterService = inject(DotRouterService);
-    readonly #router = inject(Router);
     readonly #iframeMessenger = inject(UveIframeMessengerService);
     /** Inserts what the user creates or picks, and tells them why when the container refuses it. */
     readonly #insert = injectContainerInsert();
@@ -213,9 +197,24 @@ export class DotUveContentEditorComponent {
         pipe(tap((request: DotUveAddContentRequest) => this.#addContent(request)))
     );
 
-    /** Opens each new language version of the page a translate request asks for. */
+    /**
+     * Whether a translation is opening or open. The editor choice is read from the server on every
+     * open, so a second click on the banner's link can land before the panel and its mask are up.
+     * Cleared when the panel closes: the opener reports `closed` once for every open, refused ones
+     * included, and the choice falls back instead of failing, so it never stays set.
+     */
+    #translating = false;
+
+    /**
+     * Opens the new language version of the page a translate request asks for, one at a time: a
+     * request while a translation is opening or open is ignored.
+     */
     readonly #handleTranslatePageRequest = rxMethod<DotUveTranslatePageRequest>(
-        pipe(mergeMap((request) => this.#translatePage(request)))
+        pipe(
+            filter(() => !this.#translating),
+            tap(() => (this.#translating = true)),
+            mergeMap((request) => this.#translatePage(request))
+        )
     );
 
     /** Opens the contentlet each URL-mapped page request names, as the page's URL-map edit. */
@@ -231,29 +230,6 @@ export class DotUveContentEditorComponent {
     /** Opens the block editor sidebar on each Block Editor field a request names. */
     readonly #handleEditBlockEditorFieldRequest = rxMethod<DotCMSInlineEditingPayload>(
         pipe(tap((field: DotCMSInlineEditingPayload) => this.$blockSidebar()?.open(field)))
-    );
-
-    /**
-     * The page's language and load status, as a new object each time either changes, so the
-     * language check below runs on every change of either.
-     */
-    readonly #pageLanguage = computed(() => ({
-        ...this.uveStore.pageTranslateProps(),
-        status: this.uveStore.uveStatus()
-    }));
-
-    /**
-     * A page can load in a language it has no version in; the user is then offered to create it.
-     * Only a page that finished loading counts: while one loads, the language may still be the
-     * previous page's. The confirm dialog reads PrimeNG-internal signals, which `signalMethod`
-     * leaves untracked: tracking them would ask again every time it opens or closes.
-     */
-    readonly #handlePageLanguage = signalMethod<TranslateProps & { status: UVE_STATUS }>(
-        ({ page, currentLanguage, status }) => {
-            if (status === UVE_STATUS.LOADED && currentLanguage && !currentLanguage.translated) {
-                this.#askToTranslate(currentLanguage, page);
-            }
-        }
     );
 
     constructor() {
@@ -297,8 +273,6 @@ export class DotUveContentEditorComponent {
             outputs: { saved: () => this.uveStore.pageReload() },
             closed: () => this.$sourceEditorPanel.set(null)
         });
-
-        this.#handlePageLanguage(this.#pageLanguage);
 
         this.#handleEditContentRequest(
             this.#events
@@ -653,62 +627,6 @@ export class DotUveContentEditorComponent {
     }
 
     /**
-     * Asks, in the shell's confirm dialog, whether to create the page's version in a language it
-     * has none in. Accepting opens it in the editor the page's type uses. Declining keeps the user
-     * in the editor, on the same page in a language it has a version in, and takes them out of
-     * the editor only when the page has no such language.
-     *
-     * @param language the language the page has no version in
-     * @param page the page to translate
-     */
-    #askToTranslate(language: DotLanguage, page: DotCMSPage): void {
-        this.#confirmationService.confirm({
-            header: this.#dotMessageService.get(
-                'editpage.language-change-missing-lang-populate.confirm.header'
-            ),
-            message: this.#dotMessageService.get(
-                'editpage.language-change-missing-lang-populate.confirm.message',
-                language.language
-            ),
-            rejectIcon: 'hidden',
-            acceptIcon: 'hidden',
-            key: 'shell-confirm-dialog',
-            accept: () => {
-                this.#handleTranslatePageRequest({ page, newLanguage: language.id });
-            },
-            reject: () => {
-                // Reloading the same untranslated language would only ask again (#36661), so
-                // reload the page in a language it has a version in, which does not ask again.
-                const translatedLanguage = this.#translatedLanguageFor(page);
-
-                if (translatedLanguage) {
-                    this.uveStore.pageLoad({ language_id: translatedLanguage.id.toString() });
-
-                    return;
-                }
-
-                // No language to show the page in: take the user out of the dead end.
-                this.#redirectAfterTranslationRejected();
-            }
-        });
-    }
-
-    /**
-     * Picks the language to show a page in after the user declined creating its version in the
-     * language it loaded in. A page that loaded through language fallback rendered its version in
-     * another language, `page.languageId`, so that one comes first; otherwise the first language
-     * the page has a version in.
-     *
-     * @param page the page the user declined to translate
-     * @returns a language the page has a version in, or `undefined` when it has none
-     */
-    #translatedLanguageFor(page: DotCMSPage): DotLanguage | undefined {
-        const translated = this.uveStore.pageLanguages().filter((language) => language.translated);
-
-        return translated.find((language) => language.id === page.languageId) ?? translated[0];
-    }
-
-    /**
      * Opens the page's translation into another language, in the editor the page's type uses
      * (#38303, T178): {@link #translateInNewEditor} or {@link #translateInLegacyEditor}. The
      * choice is handed to the opener, so it does not look the type up again.
@@ -733,7 +651,7 @@ export class DotUveContentEditorComponent {
      * translation: copied from the page, or from scratch; its first save creates it.
      *
      * A save loads the translation and keeps the panel open. Closing reloads the page only once
-     * something was saved. Not written to the URL: the page editor keeps its panels out of it.
+     * something was saved (see {@link #onTranslationClosed}). Not written to the URL: the page editor keeps its panels out of it.
      *
      * @param page The page to translate.
      * @param newLanguage The language to translate it into.
@@ -761,11 +679,7 @@ export class DotUveContentEditorComponent {
                 saved = true;
                 this.#loadTranslation(contentlet);
             },
-            closed: () => {
-                if (saved) {
-                    this.uveStore.pageReload();
-                }
-            }
+            closed: () => this.#onTranslationClosed(saved)
         });
     }
 
@@ -778,7 +692,8 @@ export class DotUveContentEditorComponent {
      * any panel, at the right depth and with its saves notified.
      *
      * A save loads the translation and keeps the panel open; the editor's redirect after a first
-     * save closes it and loads that page. Closing reloads the page only once something was saved.
+     * save closes it and loads that page. Closing reloads the page only once something was saved
+     * (see {@link #onTranslationClosed}).
      *
      * @param page The page to translate.
      * @param newLanguage The language to translate it into.
@@ -818,12 +733,23 @@ export class DotUveContentEditorComponent {
             },
             // A delete is always followed by the panel closing, and only a saved translation can
             // be deleted, so this one reload covers it too.
-            closed: () => {
-                if (saved) {
-                    this.uveStore.pageReload();
-                }
-            }
+            closed: () => this.#onTranslationClosed(saved)
         });
+    }
+
+    /**
+     * A translation editor closed: the next translate request opens again, and the page reloads
+     * once something was saved. With nothing saved the page is still untranslated and stays as it
+     * is.
+     *
+     * @param saved Whether the editor saved the translation.
+     */
+    #onTranslationClosed(saved: boolean): void {
+        this.#translating = false;
+
+        if (saved) {
+            this.uveStore.pageReload();
+        }
     }
 
     /**
@@ -840,47 +766,6 @@ export class DotUveContentEditorComponent {
                 contentlet['URL_MAP_FOR_CONTENT'] ||
                 this.uveStore.pageParams()?.url
         });
-    }
-
-    /**
-     * Navigate the user away from an untranslated page after they decline creating a
-     * translation for it, when the page has no version in any language to show instead.
-     *
-     * Redirects to the last different dotCMS URL the user was on before entering this
-     * UVE session; if there is no usable previous URL, falls back to the Pages portlet.
-     *
-     * Why `DotRouterService.previousUrl` is the right source:
-     * - Intra-UVE navigation (page/language/persona changes) is done with `pageLoad()` +
-     *   a silent `Location.go()` in the shell, which does NOT emit a router `NavigationEnd`.
-     *   So `previousUrl` is not polluted by same-page language switches — it holds the URL
-     *   from before the editor opened (e.g. the Pages portlet, or another portlet).
-     * - It is always an internal Angular route, never an external referrer, so the
-     *   "only follow dotCMS URLs" requirement is satisfied by construction.
-     *
-     * We deliberately skip previous URLs that are:
-     * - empty (no history — user opened the editor directly),
-     * - public routes (e.g. the login page),
-     * - any `/edit-page` route, which could resolve to the same untranslated page and
-     *   re-open this dialog (the #36661 loop).
-     *
-     * In all skipped cases we fall back to the Pages portlet so the user always lands on
-     * a valid page and is never left stuck on the untranslated one.
-     */
-    #redirectAfterTranslationRejected(): void {
-        const previousUrl = this.#dotRouterService.previousUrl;
-
-        const canUsePreviousUrl =
-            !!previousUrl &&
-            !this.#dotRouterService.isPublicUrl(previousUrl) &&
-            !previousUrl.startsWith('/edit-page');
-
-        if (canUsePreviousUrl) {
-            this.#router.navigateByUrl(previousUrl);
-
-            return;
-        }
-
-        this.#dotRouterService.gotoPortlet('/pages');
     }
 
     /**

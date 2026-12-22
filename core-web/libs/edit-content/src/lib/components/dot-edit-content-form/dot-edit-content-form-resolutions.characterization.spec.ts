@@ -92,6 +92,31 @@ describe('contentlet → form value, composed', () => {
         }
     });
 
+    it('keeps a Multi-Select or Checkbox option whose value contains commas as one selection', () => {
+        const values = 'Science, Math, and Computer Science\r\nArts';
+
+        for (const field of [
+            createFakeCheckboxField({ variable: 'f', values }),
+            createFakeMultiSelectField({ variable: 'f', values })
+        ]) {
+            expect(
+                compose(
+                    field,
+                    createFakeContentlet({ f: 'Science, Math, and Computer Science,Arts' })
+                )
+            ).toEqual(['Science, Math, and Computer Science', 'Arts']);
+        }
+    });
+
+    it('still splits a Tag value on every comma', () => {
+        const field = createFakeTagField({ variable: 'f' });
+
+        expect(compose(field, createFakeContentlet({ f: 'Science, Math' }))).toEqual([
+            'Science',
+            'Math'
+        ]);
+    });
+
     it('stringifies a JSON field with two-space indentation', () => {
         // Deliberate: the Monaco editor would otherwise show a flattened single line. A
         // regression here is invisible to a type check and to the eye until someone opens one.

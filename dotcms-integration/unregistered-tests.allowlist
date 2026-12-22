@@ -45,8 +45,6 @@ com.dotmarketing.business.PermissionBitFactoryImplGetPermittedIdsTest
 com.dotmarketing.business.RoleRevocationPermissionCacheTest
 com.dotmarketing.business.web.HostWebAPIImplIntegrationTest
 com.dotmarketing.cache.MultiTreeCacheTest
-com.dotmarketing.common.reindex.ReindexQueueAPITest
-com.dotmarketing.common.reindex.ReindexQueueFactoryTest
 com.dotmarketing.db.DBPropertiesDataSourceStrategyTest
 com.dotmarketing.db.DockerSecretDataSourceStrategyTest
 com.dotmarketing.db.SystemEnvDataSourceStrategyTest
@@ -72,6 +70,4 @@ com.dotmarketing.startup.runonce.Task250910AddAnalyticsDashboardPortletToMenuTes
 com.dotmarketing.startup.runonce.Task251029RemoveContentTypesLegacyPortletFromLayoutsTest
 com.dotmarketing.util.HostUtilTest
 com.dotmarketing.util.UtilHTMLTest
-com.liferay.portal.ejb.CompanyUtilTest
 com.liferay.portal.ejb.UserPersistenceTest
-com.liferay.portal.model.UserTest

@@ -189,7 +189,7 @@ final class ContentDispositionFileNameParser { // todo: unit test
                     byteArrayOutputStream.write(Integer.parseInt(String.valueOf(array), 16));
                 } catch (NumberFormatException ex) {
 
-                    Logger.error(ContentDispositionFileNameParser.class,
+                    Logger.warnAndDebug(ContentDispositionFileNameParser.class,
                             INVALID_HEADER_FIELD_PARAMETER_FORMAT + ", filename: " + filename
                                     + ", msg:" + ex.getMessage(), ex);
                     throw new IllegalArgumentException(INVALID_HEADER_FIELD_PARAMETER_FORMAT, ex);
