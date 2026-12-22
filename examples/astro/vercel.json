@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "routes": [
+    {
+      "src": "/dA/(.*)",
+      "dest": "${PUBLIC_DOTCMS_HOST}/dA/$1",
+      "env": ["PUBLIC_DOTCMS_HOST"]
+    }
+  ]
+}
