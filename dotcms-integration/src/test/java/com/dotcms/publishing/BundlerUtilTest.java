@@ -3,6 +3,7 @@ package com.dotcms.publishing;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -13,6 +14,7 @@ import com.dotcms.util.CollectionsUtils;
 import com.dotcms.util.IntegrationTestInitService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.liferay.portal.model.User;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -56,8 +58,9 @@ public class BundlerUtilTest {
      * <b>Method to test:</b> {@link BundlerUtil#writeBundleXML(PublisherConfig, BundleOutput)}<br></br>
      * <b>Given Scenario:</b> a bundle configuration whose user has a password, a password-reset
      * token and a remember-me token<br></br>
-     * <b>ExpectedResult:</b> the written bundle.xml names the user but carries none of those
-     * values, and the configuration keeps its user as it was
+     * <b>ExpectedResult:</b> the written bundle.xml names the user but has none of those values
+     * or their elements, the configuration read back from it has the user with none of them,
+     * and the given configuration keeps its user as it was
      */
     @Test
     public void test_writeBundleXML_leavesUserCredentialsOut() throws IOException {
@@ -82,8 +85,21 @@ public class BundlerUtilTest {
         assertFalse("bundle.xml must carry no reset token", xml.contains("reset-token-value"));
         assertFalse("bundle.xml must carry no remember-me token",
                 xml.contains("remember-me-token-value"));
+        assertFalse("bundle.xml must have no password element", xml.contains("<__password>"));
+        assertFalse("bundle.xml must have no reset token element", xml.contains("<__icqId>"));
+        assertFalse("bundle.xml must have no remember-me token element",
+                xml.contains("<__skinId>"));
         assertTrue("the configuration must keep its user", user == config.getUser());
         assertEquals("stored-password-value", config.getUser().getPassword());
+
+        final PublisherConfig readBack = (PublisherConfig) BundlerUtil.xmlToObject(
+                new ByteArrayInputStream(written.toByteArray()));
+        assertEquals("the configuration read back must name the user",
+                "bundle-xml-user", readBack.getUser().getUserId());
+        assertNull("the user read back must have no password", readBack.getUser().getPassword());
+        assertNull("the user read back must have no reset token", readBack.getUser().getIcqId());
+        assertNull("the user read back must have no remember-me token",
+                readBack.getUser().getRememberMeToken());
     }
 
 }
