@@ -128,6 +128,9 @@ public class FieldResource implements Serializable {
 			final List<Field> fields = new JsonFieldTransformer(fieldsJson).asList();
 
 			for (final Field field : fields) {
+				fieldAPI.validateOptionValuesHaveNoComma(field, user);
+			}
+			for (final Field field : fields) {
 				fieldAPI.save(field, user);
 			}
 
@@ -217,8 +220,9 @@ public class FieldResource implements Serializable {
 
 			} else {
 
-				field = fapi.save(ContentTypeHelper.getInstance()
-						.withContentTypeFromPath(field, typeId, user), user);
+				field = ContentTypeHelper.getInstance().withContentTypeFromPath(field, typeId, user);
+				fapi.validateOptionValuesHaveNoComma(field, user);
+				field = fapi.save(field, user);
 
 				response = Response.ok(new ResponseEntityView<>(new JsonFieldTransformer(field).mapObject())).build();
 			}
@@ -474,6 +478,7 @@ public class FieldResource implements Serializable {
 
 				} else {
 
+					fapi.validateOptionValuesHaveNoComma(field, user);
 					field = fapi.save(field, user);
 
 					response = Response.ok(new ResponseEntityView<>(new JsonFieldTransformer(field).mapObject())).build();
@@ -564,6 +569,7 @@ public class FieldResource implements Serializable {
 
 				} else {
 
+					fapi.validateOptionValuesHaveNoComma(field, user);
 					field = fapi.save(field, user);
 
 					response = Response.ok(new ResponseEntityView<>(new JsonFieldTransformer(field).mapObject())).build();

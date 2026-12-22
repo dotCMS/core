@@ -8,6 +8,7 @@ import com.dotcms.contenttype.transform.contenttype.ContentTypeInternationalizat
 import com.dotcms.featureflag.FeatureFlagName;
 import com.dotmarketing.business.DotStateException;
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotDataValidationException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.liferay.portal.model.User;
 
@@ -151,6 +152,30 @@ public interface FieldAPI {
 	 *                              action.
 	 */
 	Field save(final Field field, final User user, final boolean reorderIfNeed)
+			throws DotDataException, DotSecurityException;
+
+	/**
+	 * Rejects a Multi-Select or Checkbox field whose options have a comma in their stored value.
+	 * These fields save their selection as one comma-separated string, so a comma inside a value
+	 * would be split apart on read and the selection corrupted on the next save. Options are one
+	 * per line as {@code label|value}; a comma in the label is fine.
+	 * <p>
+	 * {@link #save(Field, User)} does <b>not</b> run this check. Call it where a person defines
+	 * the options (the field endpoints and the field layout API used by the Content Type editor),
+	 * so that copying, push publishing and importing a content type saved before this rule keep
+	 * working. An existing field whose options are unchanged is always accepted, for the same
+	 * reason; it is only checked once its options are edited.
+	 *
+	 * @param field The {@link Field} about to be saved, new or existing.
+	 * @param user  The {@link User} saving it; needs edit permission on its content type, and
+	 *              their language is used for the error message.
+	 *
+	 * @throws DotDataValidationException One or more option values contain a comma. The message
+	 *                                    names every offending option.
+	 * @throws DotDataException           An error occurred when interacting with the database.
+	 * @throws DotSecurityException       The user cannot edit the field's content type.
+	 */
+	void validateOptionValuesHaveNoComma(final Field field, final User user)
 			throws DotDataException, DotSecurityException;
 
 	/**

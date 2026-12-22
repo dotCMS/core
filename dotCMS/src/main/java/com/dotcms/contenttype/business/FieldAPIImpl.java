@@ -193,9 +193,6 @@ public class FieldAPIImpl implements FieldAPI {
             }
         }
 
-        // Multi-Select and Checkbox options cannot use a comma in their stored value
-        validateOptionValuesHaveNoComma(field, existingFieldOptional.orElse(null), user);
-
         // Validating the field data and applying reordering if necessary
         validateAndReorder(type.id(), reorder, field, existingFieldOptional.orElse(null));
 
@@ -381,6 +378,36 @@ public class FieldAPIImpl implements FieldAPI {
     }
 
     /**
+     * Rejects a Multi-Select or Checkbox field whose options have a comma in their stored value,
+     * comparing it with the field as currently stored. Not run by {@link #save(Field, User)}: see
+     * {@link FieldAPI#validateOptionValuesHaveNoComma(Field, User)} for where it belongs and why.
+     *
+     * @param field the {@link Field} about to be saved, new or existing
+     * @param user  the {@link User} saving it; needs edit permission on its content type
+     * @throws DotDataValidationException if at least one option value contains a comma
+     * @throws DotDataException           if the content type or the stored field cannot be read
+     * @throws DotSecurityException       if the user cannot edit the field's content type
+     */
+    @CloseDBIfOpened
+    @Override
+    public void validateOptionValuesHaveNoComma(final Field field, final User user)
+            throws DotDataException, DotSecurityException {
+
+        if (!(field instanceof MultiSelectField || field instanceof CheckboxField)
+                || !UtilMethods.isSet(field.contentTypeId())) {
+            return;
+        }
+
+        // Same permission gate as save(), so a user who cannot edit the type learns nothing
+        // about its stored options from the answer
+        final ContentType type = APILocator.getContentTypeAPI(user).find(field.contentTypeId());
+        permissionAPI.checkPermission(type, PermissionLevel.EDIT_PERMISSIONS, user);
+
+        validateOptionValuesHaveNoComma(field,
+                fieldFactory.resolveExistingField(field).orElse(null), user);
+    }
+
+    /**
      * Rejects Multi-Select and Checkbox options whose stored value contains a comma.
      *
      * <p>Both field types store the selected options of a contentlet as a single comma-separated
@@ -390,8 +417,7 @@ public class FieldAPIImpl implements FieldAPI {
      *
      * <p>Only new fields, and existing fields whose options were edited, are checked. Fields
      * created before this rule may already have such options; they keep saving as long as their
-     * options are left as they are, so editing another property or re-importing the content
-     * type does not fail.</p>
+     * options are left as they are, so editing another property of the field does not fail.</p>
      *
      * @param field    the field about to be saved
      * @param oldField the field as currently stored, or {@code null} when the field is new

@@ -82,6 +82,7 @@ public class ContentTypeFieldLayoutAPIImpl implements ContentTypeFieldLayoutAPI 
                     .findFirst();
             if (fieldFromFixedLayout.isPresent()) {
                 final Field fieldToUpdateWithSortOrder = setRightSortOrder(fieldFromFixedLayout.get(), fieldToUpdate);
+                fieldAPI.validateOptionValuesHaveNoComma(fieldToUpdateWithSortOrder, user);
                 final Field savedField = fieldAPI.save(fieldToUpdateWithSortOrder, user);
                 fieldAPI.save(fieldToUpdate.fieldVariables(), savedField);
                 // Re-load the updated field from the database
@@ -122,6 +123,10 @@ public class ContentTypeFieldLayoutAPIImpl implements ContentTypeFieldLayoutAPI 
     public FieldLayout moveFields(final ContentType contentType, final FieldLayout newFieldLayout, final User user)
             throws DotSecurityException, DotDataException {
         newFieldLayout.validate();
+        // Checked before anything is deleted or saved, so a rejected option leaves the layout as it was
+        for (final Field field : newFieldLayout.getFields()) {
+            fieldAPI.validateOptionValuesHaveNoComma(field, user);
+        }
         final FieldLayout fieldLayout = new FieldLayout(contentType);
         this.deleteUnnecessaryLayoutFields(fieldLayout, user);
         final List<Field> fields = addSkipForRelationshipCreation(newFieldLayout.getFields());

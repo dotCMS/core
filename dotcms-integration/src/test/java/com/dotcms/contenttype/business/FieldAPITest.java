@@ -1835,23 +1835,23 @@ public class FieldAPITest extends IntegrationTestBase {
 
     /**
      * <ul>
-     *     <li><b>Method to test: </b>{@link FieldAPI#save(Field, User)}</li>
+     *     <li><b>Method to test: </b>{@link FieldAPI#validateOptionValuesHaveNoComma(Field, User)}</li>
      *     <li><b>Given Scenario: </b>A new Multi-Select or Checkbox field has an option whose
      *     stored value (after the {@code |}) contains a comma, and another written without a
      *     {@code |} that also contains a comma.</li>
-     *     <li><b>Expected Result: </b>The save is rejected with a
+     *     <li><b>Expected Result: </b>The field is rejected with a
      *     {@link DotDataValidationException} whose message names both offending options and not
      *     the valid one.</li>
      * </ul>
      */
     @Test
     @UseDataProvider("commaSeparatedOptionFieldTypes")
-    public void test_save_newCommaSeparatedOptionField_withCommaInValue_shouldBeRejected(
+    public void test_validateOptionValues_newCommaSeparatedOptionField_withCommaInValue_shouldBeRejected(
             final Class<? extends Field> fieldClass) throws DotSecurityException, DotDataException {
 
         final ContentType type = createAndSaveSimpleContentType("optionsType" + UUIDGenerator.shorty());
         try {
-            fieldAPI.save(optionsField(fieldClass, type,
+            fieldAPI.validateOptionValuesHaveNoComma(optionsField(fieldClass, type,
                     "Science|science, math\r\nArt|art\r\nHealth, Nutrition"), user);
             fail("An option value with a comma should have been rejected for " + fieldClass.getSimpleName());
         } catch (final DotDataValidationException e) {
@@ -1865,21 +1865,24 @@ public class FieldAPITest extends IntegrationTestBase {
 
     /**
      * <ul>
-     *     <li><b>Method to test: </b>{@link FieldAPI#save(Field, User)}</li>
+     *     <li><b>Method to test: </b>{@link FieldAPI#validateOptionValuesHaveNoComma(Field, User)}</li>
      *     <li><b>Given Scenario: </b>A new Multi-Select or Checkbox field has commas only in the
      *     labels of its options, with the stored values free of commas.</li>
-     *     <li><b>Expected Result: </b>The field is saved with its options untouched.</li>
+     *     <li><b>Expected Result: </b>The field passes the check and is saved with its options
+     *     untouched.</li>
      * </ul>
      */
     @Test
     @UseDataProvider("commaSeparatedOptionFieldTypes")
-    public void test_save_newCommaSeparatedOptionField_withCommaOnlyInLabel_shouldSave(
+    public void test_validateOptionValues_newCommaSeparatedOptionField_withCommaOnlyInLabel_shouldPass(
             final Class<? extends Field> fieldClass) throws DotSecurityException, DotDataException {
 
         final ContentType type = createAndSaveSimpleContentType("optionsType" + UUIDGenerator.shorty());
         try {
             final String values = "Science, Math, and Computer Science|stem\r\nHealth, Nutrition|health";
-            final Field saved = fieldAPI.save(optionsField(fieldClass, type, values), user);
+            final Field field = optionsField(fieldClass, type, values);
+            fieldAPI.validateOptionValuesHaveNoComma(field, user);
+            final Field saved = fieldAPI.save(field, user);
 
             assertEquals(values, fieldAPI.find(saved.id()).values());
         } finally {
@@ -1889,16 +1892,117 @@ public class FieldAPITest extends IntegrationTestBase {
 
     /**
      * <ul>
-     *     <li><b>Method to test: </b>{@link FieldAPI#save(Field, User)}</li>
+     *     <li><b>Method to test: </b>{@link FieldAPI#validateOptionValuesHaveNoComma(Field, User)}</li>
      *     <li><b>Given Scenario: </b>A Select or Radio field, which stores a single value, has an
      *     option whose value contains a comma.</li>
-     *     <li><b>Expected Result: </b>The field is saved: the rule only applies to Multi-Select
-     *     and Checkbox fields.</li>
+     *     <li><b>Expected Result: </b>The field passes the check and is saved: the rule only
+     *     applies to Multi-Select and Checkbox fields.</li>
      * </ul>
      */
     @Test
     @UseDataProvider("singleValueOptionFieldTypes")
-    public void test_save_singleValueOptionField_withCommaInValue_shouldSave(
+    public void test_validateOptionValues_singleValueOptionField_withCommaInValue_shouldPass(
+            final Class<? extends Field> fieldClass) throws DotSecurityException, DotDataException {
+
+        final ContentType type = createAndSaveSimpleContentType("optionsType" + UUIDGenerator.shorty());
+        try {
+            final String values = "Science|science, math\r\nArt|art";
+            final Field field = optionsField(fieldClass, type, values);
+            fieldAPI.validateOptionValuesHaveNoComma(field, user);
+            final Field saved = fieldAPI.save(field, user);
+
+            assertEquals(values, fieldAPI.find(saved.id()).values());
+        } finally {
+            contentTypeAPI.delete(type);
+        }
+    }
+
+    /**
+     * <ul>
+     *     <li><b>Method to test: </b>{@link FieldAPI#validateOptionValuesHaveNoComma(Field, User)}</li>
+     *     <li><b>Given Scenario: </b>A Multi-Select or Checkbox field already stored with a comma
+     *     in an option value (written straight through the factory, as a field created before
+     *     the rule existed would be) is checked with another property changed but the same
+     *     options, and then with its options edited while still holding the comma.</li>
+     *     <li><b>Expected Result: </b>The first passes and saves, so legacy fields keep working;
+     *     the second is rejected with a {@link DotDataValidationException}.</li>
+     * </ul>
+     */
+    @Test
+    @UseDataProvider("commaSeparatedOptionFieldTypes")
+    public void test_validateOptionValues_existingCommaSeparatedOptionField_withUnchangedValues_shouldPass(
+            final Class<? extends Field> fieldClass) throws DotSecurityException, DotDataException {
+
+        final ContentType type = createAndSaveSimpleContentType("optionsType" + UUIDGenerator.shorty());
+        try {
+            final String legacyValues = "Science|science, math\r\nArt|art";
+            final Field legacyField = FactoryLocator.getFieldFactory()
+                    .save(optionsField(fieldClass, type, legacyValues));
+
+            final Field withNewHint = FieldBuilder.builder(legacyField).hint("A new hint").build();
+            fieldAPI.validateOptionValuesHaveNoComma(withNewHint, user);
+            fieldAPI.save(withNewHint, user);
+
+            final Field reloaded = fieldAPI.find(legacyField.id());
+            assertEquals("A new hint", reloaded.hint());
+            assertEquals(legacyValues, reloaded.values());
+
+            try {
+                fieldAPI.validateOptionValuesHaveNoComma(FieldBuilder.builder(reloaded)
+                        .values(legacyValues + "\r\nHistory|history").build(), user);
+                fail("Edited options with a comma in a value should have been rejected");
+            } catch (final DotDataValidationException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("\"Science|science, math\""));
+            }
+        } finally {
+            contentTypeAPI.delete(type);
+        }
+    }
+
+    /**
+     * <ul>
+     *     <li><b>Method to test: </b>{@link FieldAPI#validateOptionValuesHaveNoComma(Field, User)}</li>
+     *     <li><b>Given Scenario: </b>A Multi-Select or Checkbox field already stored with a comma
+     *     in an option value (written straight through the factory, as a field created before
+     *     the rule existed would be) has its options fixed so that no value contains a comma.</li>
+     *     <li><b>Expected Result: </b>The check passes and the fixed options are stored, so a
+     *     legacy field can be brought out of its unsupported state.</li>
+     * </ul>
+     */
+    @Test
+    @UseDataProvider("commaSeparatedOptionFieldTypes")
+    public void test_validateOptionValues_existingCommaSeparatedOptionField_withCommaRemoved_shouldPass(
+            final Class<? extends Field> fieldClass) throws DotSecurityException, DotDataException {
+
+        final ContentType type = createAndSaveSimpleContentType("optionsType" + UUIDGenerator.shorty());
+        try {
+            final Field legacyField = FactoryLocator.getFieldFactory()
+                    .save(optionsField(fieldClass, type, "Science|science, math\r\nArt|art"));
+
+            final String fixedValues = "Science, Math|science-math\r\nArt|art";
+            final Field fixed = FieldBuilder.builder(legacyField).values(fixedValues).build();
+            fieldAPI.validateOptionValuesHaveNoComma(fixed, user);
+            fieldAPI.save(fixed, user);
+
+            assertEquals(fixedValues, fieldAPI.find(legacyField.id()).values());
+        } finally {
+            contentTypeAPI.delete(type);
+        }
+    }
+
+    /**
+     * <ul>
+     *     <li><b>Method to test: </b>{@link FieldAPI#save(Field, User)}</li>
+     *     <li><b>Given Scenario: </b>A new Multi-Select or Checkbox field with a comma in an
+     *     option value is saved straight through the API, as copy, push publishing and import do
+     *     with content types saved before the rule existed.</li>
+     *     <li><b>Expected Result: </b>The save succeeds: the comma check belongs to the places
+     *     where a person defines options, not to every save.</li>
+     * </ul>
+     */
+    @Test
+    @UseDataProvider("commaSeparatedOptionFieldTypes")
+    public void test_save_newCommaSeparatedOptionField_withCommaInValue_isNotCheckedBySave(
             final Class<? extends Field> fieldClass) throws DotSecurityException, DotDataException {
 
         final ContentType type = createAndSaveSimpleContentType("optionsType" + UUIDGenerator.shorty());
@@ -1914,71 +2018,70 @@ public class FieldAPITest extends IntegrationTestBase {
 
     /**
      * <ul>
-     *     <li><b>Method to test: </b>{@link FieldAPI#save(Field, User)}</li>
-     *     <li><b>Given Scenario: </b>A Multi-Select or Checkbox field already stored with a comma
-     *     in an option value (written straight through the factory, as a field created before
-     *     the rule existed would be) is saved again with another property changed but the same
-     *     options, and then with its options edited while still holding the comma.</li>
-     *     <li><b>Expected Result: </b>The first save succeeds, so legacy fields keep working; the
-     *     second is rejected with a {@link DotDataValidationException}.</li>
+     *     <li><b>Method to test: </b>{@link ContentTypeAPI#copyFromAndDependencies(CopyContentTypeBean)}</li>
+     *     <li><b>Given Scenario: </b>A content type saved before the rule existed has a
+     *     Multi-Select or Checkbox field with a comma in an option value, and it is copied.</li>
+     *     <li><b>Expected Result: </b>The copy is created and its field keeps the same options.</li>
      * </ul>
      */
     @Test
     @UseDataProvider("commaSeparatedOptionFieldTypes")
-    public void test_save_existingCommaSeparatedOptionField_withUnchangedValues_shouldSave(
+    public void test_copyContentType_withCommaInOptionValue_shouldCopy(
             final Class<? extends Field> fieldClass) throws DotSecurityException, DotDataException {
 
-        final ContentType type = createAndSaveSimpleContentType("optionsType" + UUIDGenerator.shorty());
+        final ContentType source = createAndSaveSimpleContentType("optionsType" + UUIDGenerator.shorty());
+        ContentType copy = null;
         try {
             final String legacyValues = "Science|science, math\r\nArt|art";
-            final Field legacyField = FactoryLocator.getFieldFactory()
-                    .save(optionsField(fieldClass, type, legacyValues));
+            FactoryLocator.getFieldFactory().save(optionsField(fieldClass, source, legacyValues));
 
-            final Field withNewHint = FieldBuilder.builder(legacyField).hint("A new hint").build();
-            fieldAPI.save(withNewHint, user);
+            final String copyVariable = "optionsTypeCopy" + UUIDGenerator.shorty();
+            copy = contentTypeAPI.copyFromAndDependencies(new CopyContentTypeBean.Builder()
+                    .sourceContentType(contentTypeAPI.find(source.id()))
+                    .name(copyVariable).newVariable(copyVariable).build());
 
-            final Field reloaded = fieldAPI.find(legacyField.id());
-            assertEquals("A new hint", reloaded.hint());
-            assertEquals(legacyValues, reloaded.values());
-
-            try {
-                fieldAPI.save(FieldBuilder.builder(reloaded)
-                        .values(legacyValues + "\r\nHistory|history").build(), user);
-                fail("Edited options with a comma in a value should have been rejected");
-            } catch (final DotDataValidationException e) {
-                assertTrue(e.getMessage(), e.getMessage().contains("\"Science|science, math\""));
-            }
+            final Field copiedField = fieldAPI.byContentTypeIdAndVar(copy.id(), "options");
+            assertEquals(legacyValues, copiedField.values());
         } finally {
-            contentTypeAPI.delete(type);
+            if (null != copy) {
+                contentTypeAPI.delete(copy);
+            }
+            contentTypeAPI.delete(source);
         }
     }
 
     /**
      * <ul>
-     *     <li><b>Method to test: </b>{@link FieldAPI#save(Field, User)}</li>
-     *     <li><b>Given Scenario: </b>A Multi-Select or Checkbox field already stored with a comma
-     *     in an option value (written straight through the factory, as a field created before
-     *     the rule existed would be) has its options fixed so that no value contains a comma.</li>
-     *     <li><b>Expected Result: </b>The save succeeds and the fixed options are stored, so a
-     *     legacy field can be brought out of its unsupported state.</li>
+     *     <li><b>Method to test: </b>{@link ContentTypeAPI#save(ContentType, List)}</li>
+     *     <li><b>Given Scenario: </b>A new content type is saved together with a Multi-Select or
+     *     Checkbox field that has a comma in an option value, the way push publishing, the CLI and
+     *     imports create a content type that does not exist yet on the target.</li>
+     *     <li><b>Expected Result: </b>The content type and its field are created with the same
+     *     options.</li>
      * </ul>
      */
     @Test
     @UseDataProvider("commaSeparatedOptionFieldTypes")
-    public void test_save_existingCommaSeparatedOptionField_withCommaRemoved_shouldSave(
+    public void test_saveNewContentTypeWithFields_withCommaInOptionValue_shouldSave(
             final Class<? extends Field> fieldClass) throws DotSecurityException, DotDataException {
 
-        final ContentType type = createAndSaveSimpleContentType("optionsType" + UUIDGenerator.shorty());
+        final String name = "optionsType" + UUIDGenerator.shorty();
+        final ContentType newType = ContentTypeBuilder.builder(SimpleContentType.class)
+                .folder(FolderAPI.SYSTEM_FOLDER).host(Host.SYSTEM_HOST).name(name).variable(name)
+                .owner(user.getUserId()).build();
+        final String legacyValues = "Science|science, math\r\nArt|art";
+        final Field field = FieldBuilder.builder(fieldClass).name("options").variable("options")
+                .values(legacyValues).build();
+
+        ContentType saved = null;
         try {
-            final Field legacyField = FactoryLocator.getFieldFactory()
-                    .save(optionsField(fieldClass, type, "Science|science, math\r\nArt|art"));
+            saved = contentTypeAPI.save(newType, List.of(field));
 
-            final String fixedValues = "Science, Math|science-math\r\nArt|art";
-            fieldAPI.save(FieldBuilder.builder(legacyField).values(fixedValues).build(), user);
-
-            assertEquals(fixedValues, fieldAPI.find(legacyField.id()).values());
+            assertEquals(legacyValues, fieldAPI.byContentTypeIdAndVar(saved.id(), "options").values());
         } finally {
-            contentTypeAPI.delete(type);
+            if (null != saved) {
+                contentTypeAPI.delete(saved);
+            }
         }
     }
 
