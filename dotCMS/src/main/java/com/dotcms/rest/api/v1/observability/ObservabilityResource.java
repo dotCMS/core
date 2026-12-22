@@ -6,6 +6,8 @@ import com.dotcms.observability.audit.AuditStreamStatus;
 import com.dotcms.observability.audit.ObservabilityAuditService;
 import com.dotcms.observability.health.ObservabilityHealth;
 import com.dotcms.observability.health.ObservabilityHealthService;
+import com.dotcms.observability.metrics.NodeMetrics;
+import com.dotcms.observability.metrics.ObservabilityMetricsService;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotmarketing.business.Role;
@@ -36,11 +38,11 @@ import javax.ws.rs.core.Context;
 import javax.ws.rs.core.MediaType;
 
 /**
- * Node health and audit stream counts for the Observability portlet. Every endpoint requires the CMS Administrator
- * role; an anonymous caller and any other user, including one whose layout holds the portlet, get 401 and no node
- * data (FR-001). Every answer names the node that built it and when (FR-004). Reads use only what the node already
- * holds and never run a check (FR-014). While {@link ObservabilityFeature} is off, which is the default, every
- * endpoint answers 404.
+ * Node health, metrics and audit stream counts for the Observability portlet. Every endpoint requires the CMS
+ * Administrator role; an anonymous caller and any other user, including one whose layout holds the portlet, get 401
+ * and no node data (FR-001). Every answer names the node that built it and when (FR-004). Reads use only what the
+ * node already holds and never run a check (FR-014). While {@link ObservabilityFeature} is off, which is the
+ * default, every endpoint answers 404.
  */
 @Path("/v1/observability")
 @Tag(name = "Observability")
@@ -51,37 +53,43 @@ public class ObservabilityResource {
 
     private final WebResource webResource;
     private final Supplier<ObservabilityHealthService> healthService;
+    private final Supplier<ObservabilityMetricsService> metricsService;
     private final Supplier<ObservabilityAuditService> auditService;
     private final Supplier<NodeIdentity> nodeIdentity;
 
     /**
-     * Creates the resource over the node's shared health state, audit stream counts and identity, which are looked
-     * up on first use so that a request answered 404 while the feature is off does none of that work.
+     * Creates the resource over the node's shared health state, metrics, audit stream counts and identity, which are
+     * looked up on first use so that a request answered 404 while the feature is off does none of that work.
      */
     public ObservabilityResource() {
         this(new WebResource(), Suppliers.memoize(ObservabilityHealthService::new),
+                Suppliers.memoize(ObservabilityMetricsService::new),
                 Suppliers.memoize(ObservabilityAuditService::new), Suppliers.memoize(NodeIdentity::getInstance));
     }
 
     /**
      * Creates the resource with the given collaborators.
      *
-     * @param webResource   the request initialiser
-     * @param healthService the health service
-     * @param auditService  the audit stream counts service
-     * @param nodeIdentity  the node identity
+     * @param webResource    the request initialiser
+     * @param healthService  the health service
+     * @param metricsService the metrics service
+     * @param auditService   the audit stream counts service
+     * @param nodeIdentity   the node identity
      */
     @VisibleForTesting
     public ObservabilityResource(final WebResource webResource, final ObservabilityHealthService healthService,
-            final ObservabilityAuditService auditService, final NodeIdentity nodeIdentity) {
-        this(webResource, () -> healthService, () -> auditService, () -> nodeIdentity);
+            final ObservabilityMetricsService metricsService, final ObservabilityAuditService auditService,
+            final NodeIdentity nodeIdentity) {
+        this(webResource, () -> healthService, () -> metricsService, () -> auditService, () -> nodeIdentity);
     }
 
     private ObservabilityResource(final WebResource webResource,
             final Supplier<ObservabilityHealthService> healthService,
+            final Supplier<ObservabilityMetricsService> metricsService,
             final Supplier<ObservabilityAuditService> auditService, final Supplier<NodeIdentity> nodeIdentity) {
         this.webResource = webResource;
         this.healthService = healthService;
+        this.metricsService = metricsService;
         this.auditService = auditService;
         this.nodeIdentity = nodeIdentity;
     }
@@ -176,6 +184,47 @@ public class ObservabilityResource {
         }
         return new ResponseEntityObservabilityHealthView(
                 view(healthService.get().health(), new RerunView(requestedAt, completed)));
+    }
+
+    /**
+     * Returns the node's key figures: database connections, requests, errors, response time, sessions, memory,
+     * garbage collection, search and cache. Each states its unit and the period it covers, and a figure the node
+     * cannot read is marked as not reported rather than sent as 0. Runs no health check.
+     *
+     * @param request  HTTP request
+     * @param response HTTP response
+     * @return the node's figures
+     */
+    @Operation(
+            operationId = "getObservabilityMetrics",
+            summary = "Get this node's key metrics",
+            description = "Returns the key figures of the node that answers, each with its unit, the period it "
+                    + "covers and a state. Figures over the last minute state their real interval; a figure that "
+                    + "cannot be read has a state other than OK and a null value, never 0. When metrics "
+                    + "collection is switched off, only the figures from health checks are listed. Runs no "
+                    + "health check. Requires the CMS Administrator role.",
+            tags = {"Observability"},
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "The node's figures",
+                            content = @Content(mediaType = "application/json",
+                                    schema = @Schema(implementation = ResponseEntityMetricsView.class))),
+                    @ApiResponse(responseCode = "401", description = "Not signed in, or not a CMS Administrator"),
+                    @ApiResponse(responseCode = "404", description = "The Observability feature is turned off "
+                            + "(FEATURE_FLAG_OBSERVABILITY_PORTLET, off by default)")
+            }
+    )
+    @GET
+    @Path("/metrics")
+    @NoCache
+    @Produces(MediaType.APPLICATION_JSON)
+    public ResponseEntityMetricsView getMetrics(@Context final HttpServletRequest request,
+            @Context final HttpServletResponse response) {
+        final User user = administrator(request, response);
+        Logger.debug(this, () -> "Node metrics read by user " + user.getUserId());
+        final NodeMetrics metrics = metricsService.get().read();
+        return new ResponseEntityMetricsView(new MetricsView(NodeView.of(nodeIdentity.get()), Instant.now(),
+                metrics.collection(), metrics.configurationManaged(),
+                metrics.metrics().stream().map(MetricView::of).collect(Collectors.toList())));
     }
 
     /**

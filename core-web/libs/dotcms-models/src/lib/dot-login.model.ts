@@ -11,6 +11,7 @@ export interface DotLoginUserSystemInformation {
     buildDateString: string;
     companyEmail: string;
     currentLanguage: DotLoginLanguage;
+    defaultPasswordPolicy?: boolean;
     languages: DotLoginLanguage[];
     levelName: string;
     logo: string;

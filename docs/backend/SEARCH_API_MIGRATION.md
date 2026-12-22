@@ -205,6 +205,11 @@ Things that surprise people:
   template formats it itself: `$date.format('MMMM yyyy', $date.toDate($bucket.keyAsNumber))`.
   The same holds for date buckets in Site Search aggregations. A template that read the
   milliseconds from `keyAsString` should read `keyAsNumber` instead.
+- **Terms on a date or number field.** On a `terms` bucket over a date field (`modDate`), `search`
+  and `raw` give the date as the search engine formatted it in both `$bucket.key` and
+  `$bucket.keyAsString`, and `$bucket.keyAsNumber` prints nothing. `esSearch` and `esRaw` give
+  `$bucket.key` and `keyAsNumber` in epoch milliseconds, as Elasticsearch's own bucket did, in every
+  phase. On a number field (`languageId`), every call gives the number.
 - **A missing name renders nothing.** A `#foreach` over a name that does not exist produces no
   output and no error. When a loop renders empty, check the spelling and the case first.
 
@@ -222,7 +227,9 @@ both calls:
 
 - the response, directly or through `$json.generate`, including `.aggregations.get("asMap").<name>`
   at any level, `totalHits`, `$hit.sourceAsMap` and every bucket's `key`, `keyAsString` and
-  `docCount`, date buckets included;
+  `docCount`, `date_histogram` buckets included. The exception is the `key` of a `terms` bucket over
+  a date field: `esSearch` gives epoch milliseconds and `search` the formatted date (see
+  [Terms on a date or number field](#estool-writing-a-new-template));
 - on each item, `$c.getStringProperty("x")` and the other typed getters (`getLongProperty`,
   `getBoolProperty`, `getDateProperty`, `getFloatProperty`), `$c.getIdentifier()`, `$c.getInode()`,
   `$c.getLanguageId()` and `$c.getModDate()`;
