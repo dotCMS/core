@@ -604,6 +604,35 @@ describe('DotFileFieldComponent', () => {
 
             expect(loadedLanguage()).toBe('2');
         });
+
+        it('should reload when switching to a saved translation with the same asset', () => {
+            spectator.setInput('contentlet', createFakeContentlet({ languageId: 1 }));
+            const getAssetData = vi.spyOn(spectator.component.store, 'getAssetData');
+            spectator.component.writeValue('asset-identifier');
+            spectator.detectChanges();
+
+            // The form is reused, so the field gets the same identifier again.
+            spectator.setInput('contentlet', createFakeContentlet({ languageId: 2 }));
+            spectator.component.writeValue('asset-identifier');
+            spectator.detectChanges();
+
+            expect(getAssetData).toHaveBeenLastCalledWith({
+                identifier: 'asset-identifier',
+                languageId: '2'
+            });
+        });
+
+        it('should not reload when the contentlet changes but its language does not', () => {
+            spectator.setInput('contentlet', createFakeContentlet({ languageId: 1 }));
+            const getAssetData = vi.spyOn(spectator.component.store, 'getAssetData');
+            spectator.component.writeValue('asset-identifier');
+            spectator.detectChanges();
+
+            spectator.setInput('contentlet', createFakeContentlet({ languageId: 1, locked: true }));
+            spectator.detectChanges();
+
+            expect(getAssetData).toHaveBeenCalledTimes(1);
+        });
     });
 
     describe('vertical layout', () => {

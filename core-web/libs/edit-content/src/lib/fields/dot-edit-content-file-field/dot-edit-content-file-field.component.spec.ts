@@ -189,7 +189,7 @@ describe('DotFileFieldComponent', () => {
             expect(spyGetAssetData).toHaveBeenCalledTimes(1);
             expect(spyGetAssetData).toHaveBeenCalledWith({
                 identifier: mockContentlet.identifier,
-                languageId: String(spectator.hostComponent.contentlet.languageId)
+                languageId: String(spectator.hostComponent['contentlet'].languageId)
             });
         });
 

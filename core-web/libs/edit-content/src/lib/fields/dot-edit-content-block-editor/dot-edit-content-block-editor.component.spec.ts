@@ -180,7 +180,7 @@ describe('DotEditContentBlockEditorComponent', () => {
             string,
             unknown
         >;
-        expect((blockEditorComponent.contentlet as DotCMSContentlet).languageId).toBe(2);
+        expect((blockEditorComponent['contentlet'] as DotCMSContentlet).languageId).toBe(2);
     });
 
     it('should pass hasFieldError to dot-block-editor', () => {

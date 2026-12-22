@@ -373,10 +373,23 @@ export class DotFileFieldComponent
         return languageId ? String(languageId) : undefined;
     });
 
+    readonly #contentletLanguageId = computed(() => this.$contentlet()?.languageId);
+
+    /**
+     * What decides which stored asset to load. The contentlet's language is part of it because the
+     * form is reused when switching between saved translations: if both reference the same asset,
+     * the value doesn't change. The editor's locale is left out, so changing it on new content
+     * doesn't bring a default value back over an asset the author just picked.
+     */
+    readonly #storedAsset = computed(() => ({
+        value: this.$value(),
+        contentletLanguageId: this.#contentletLanguageId()
+    }));
+
     constructor() {
         super();
         this.handleStoreValueChange(this.store.value);
-        this.handleValueChange(this.$value);
+        this.handleValueChange(this.#storedAsset);
         this.emitValueUpdated(this.store.value);
     }
 
@@ -1166,7 +1179,7 @@ export class DotFileFieldComponent
         this.onChange(value);
     });
 
-    readonly handleValueChange = signalMethod<string>((value) => {
+    readonly handleValueChange = signalMethod<{ value: string }>(({ value }) => {
         if (!value) {
             return;
         }
@@ -1180,8 +1193,7 @@ export class DotFileFieldComponent
 
         this.store.getAssetData({
             identifier: value,
-            // Not a dependency: reloading when only the language changes could bring back the stored
-            // asset over one the author just picked. A translation rebuilds the field anyway.
+            // Untracked: `#storedAsset` decides when to reload.
             languageId: untracked(this.$contentLanguageId)
         });
     });
