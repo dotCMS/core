@@ -125,6 +125,13 @@ stale write of an earlier batch when the bulk processor has more than one reques
   position, after `contentFactory.delete`. Within a batch the reindex thread keeps only the highest
   row id per identifier (`ReindexQueueFactory.findContentToReindex`), so a removal row written
   before the destroy's own `REINDEX` row would lose to it.
+- The check runs **before** the inline removal (`indexAPI.removeContentFromIndex`), as
+  `journalContentDeletes` does today in both methods. This ordering is load-bearing. The reindex
+  thread deletes a row only after the engine has answered for the write it mapped from it (see
+  Assumptions), so either the pending row is gone at the check, and its write already landed and
+  the inline removal that follows deletes it, or the row is still there and the check records the
+  removal. Moving the check after the inline removal opens a gap: the reindex thread writes the
+  document and deletes its row between the two, the check finds nothing, and the orphan survives.
 - One statement per batch of identifiers, no extra round trip: `INSERT … SELECT … FROM
   unnest(?) WHERE EXISTS (…)`, answered from `dist_reindex_index4 (ident_to_index, serverid)`.
 - Keep the `DEFER` behaviour exactly as today (it already journals unconditionally).
@@ -232,3 +239,10 @@ stale write of an earlier batch when the bulk processor has more than one reques
   finds no working or live version after the commit (observed in the rig, not traced in code).
 - The pending row that enables the race is committed before the destroy's check runs; a row committed
   later is a residual window.
+- `ReindexThread` deletes a batch's rows (`deleteReindexEntry`) only after the engine has answered
+  for that batch: `runReindexLoop` closes the bulk processor, which blocks until `afterBulk` returns,
+  before it deletes the acknowledged rows. The ordering in Fix Scope relies on this; a change that
+  deletes rows before the engine answers reopens the gap described there.
+- The final inline removal (`removeContentFromIndex(contentlet)`, `onlyLive=false`) deletes the
+  document from both the working and the live index, so it also covers a live document written back
+  after `forceUnpublishArchiveOnDestroy` removed it earlier in the destroy; confirmed in planning.
