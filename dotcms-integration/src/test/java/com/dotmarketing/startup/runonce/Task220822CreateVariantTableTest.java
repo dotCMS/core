@@ -1,11 +1,13 @@
 package com.dotmarketing.startup.runonce;
 
 import com.dotcms.util.IntegrationTestInitService;
+import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.common.db.DotDatabaseMetaData;
 import com.dotmarketing.db.DbConnectionFactory;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.UUIDGenerator;
+import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -41,6 +43,20 @@ public class Task220822CreateVariantTableTest {
                 DbConnectionFactory.getConnection(), "variant"));
 
         checkNotAllowDuplicatedName();
+    }
+
+    /**
+     * The tests drop the variant table and create it again empty. Adds back the DEFAULT variant,
+     * which another upgrade task creates, and clears the variant cache, so the tests that run
+     * after this one in the same suite find it.
+     */
+    @AfterClass
+    public static void restoreDefaultVariant() throws Exception {
+        final Task220824CreateDefaultVariant defaultVariant = new Task220824CreateDefaultVariant();
+        if (defaultVariant.forceRun()) {
+            defaultVariant.executeUpgrade();
+        }
+        CacheLocator.getVariantCache().clearCache();
     }
 
     /**

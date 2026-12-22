@@ -42,7 +42,7 @@
     background-color: rgba(255, 255, 255, 0.6);
 }
 
-// The first load, before there is any content: the spinner fills the whole editor.
+// The first load, before there is any content: the skeleton fills the whole editor.
 .edit-content-layout__loading {
     grid-column: 1 / -1;
     grid-row: 1 / -1;

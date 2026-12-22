@@ -107,8 +107,8 @@ export class DotUsersRolesTabComponent {
     };
 
     /**
-     * Role IDs the user currently holds — sourced from the parent
-     * dialog's `getUserRoles` fetch. `granted` is seeded from this
+     * Role IDs assigned to the user directly — sourced from the parent
+     * dialog's `getForUser(userId, false)` fetch. `granted` is seeded from this
      * value on the first non-empty change; subsequent parent
      * mutations don't clobber in-flight user edits.
      */
@@ -157,39 +157,64 @@ export class DotUsersRolesTabComponent {
         return map;
     });
 
-    /**
-     * IDs of every role that appears as another role's parent. Used
-     * to distinguish leaf nodes from container nodes in selection
-     * logic.
-     */
-    readonly #$rolesWithChildren = computed(() => {
-        const set = new Set<string>();
+    /** Children of every role, keyed by parent ID (`__root__` for roots). */
+    readonly #$childrenByParent = computed(() => {
+        const map = new Map<string, RoleOption[]>();
         for (const role of this.#$allRoles()) {
-            if (role.parent) {
-                set.add(role.parent);
-            }
+            const key = role.parent ?? '__root__';
+            const bucket = map.get(key) ?? [];
+            bucket.push(role);
+            map.set(key, bucket);
         }
 
-        return set;
+        return map;
     });
 
     /**
-     * A role is individually grantable when it's a leaf AND its
-     * backend `editUsers` flag isn't `false` AND its key is not in
-     * the caller's `excludedRoleKeys` set. Parents (nodes with
-     * children) are excluded because checking a parent is a shortcut
-     * for granting every grantable leaf beneath it, not for granting
-     * the parent's own role. `editUsers=false` roles are excluded
-     * because `addRoleToUser` throws on them and rolls the whole
-     * transactional PUT back. Shell-managed roles are excluded so
-     * the parent bulk-select checkboxes don't try to grant them
-     * either — the tree filter drops the leaves themselves; this
-     * keeps the count logic aligned.
+     * Every role below each role, at any depth — what a user holding
+     * that role inherits (inheritance only flows parent → child).
      */
-    private isGrantableLeaf(role: RoleOption): boolean {
-        if (this.#$rolesWithChildren().has(role.id)) {
-            return false;
+    readonly #$descendantsByRole = computed(() => {
+        const childrenByParent = this.#$childrenByParent();
+        const cache = new Map<string, string[]>();
+        const collect = (roleId: string): string[] => {
+            const cached = cache.get(roleId);
+            if (cached) {
+                return cached;
+            }
+
+            const collected: string[] = [];
+            for (const child of childrenByParent.get(roleId) ?? []) {
+                collected.push(child.id, ...collect(child.id));
+            }
+            cache.set(roleId, collected);
+
+            return collected;
+        };
+
+        for (const role of this.#$allRoles()) {
+            collect(role.id);
         }
+
+        return cache;
+    });
+
+    /**
+     * Whether the role itself can be granted: its backend `editUsers`
+     * flag isn't `false` and its key isn't in `excludedRoleKeys`.
+     * Parents count — a user holding a child role does not inherit the
+     * parent, so a parent has to be granted as itself. `editUsers=false`
+     * roles are refused because `addRoleToUser` throws on them and rolls
+     * the whole transactional PUT back.
+     *
+     * Only the excluded role itself is refused, not its ancestors:
+     * granting an ancestor of `CMS Administrator` or the back-end /
+     * front-end user roles would hand them over through inheritance and
+     * get around the Access toggles. That can't happen today only
+     * because they sit under `System`, which is created with
+     * `edit_users=false` (`Task00003CreateSystemRoles`).
+     */
+    private isGrantable(role: RoleOption): boolean {
         if (this.#$excludedRoleIds().has(role.id)) {
             return false;
         }
@@ -197,101 +222,42 @@ export class DotUsersRolesTabComponent {
         return role.editUsers !== false;
     }
 
+    /** Every role the given roles bring with them through inheritance. */
+    private inheritedFrom(roleIds: Iterable<string>): Set<string> {
+        const descendantsByRole = this.#$descendantsByRole();
+        const inherited = new Set<string>();
+        for (const id of roleIds) {
+            for (const descendant of descendantsByRole.get(id) ?? []) {
+                inherited.add(descendant);
+            }
+        }
+
+        return inherited;
+    }
+
     /**
-     * For every role in the tree, the list of grantable leaf IDs
-     * that live under it (including itself when the role is a
-     * grantable leaf). Precomputed once per `allRoles` change so
-     * checkbox state and toggle logic are O(1) per row.
-     *
-     * Non-user-assignable roles (`editUsers=false`) contribute
-     * nothing to the map — the entire Publisher/Legal subtree ends
-     * up with zero grantable leaves, so no checkbox anywhere.
+     * For every role in the tree, the IDs of the grantable roles in its
+     * subtree: itself when grantable, plus every grantable descendant.
+     * Used to prune the Available panel: a branch with no grantable role
+     * anywhere maps to an empty list.
      */
-    readonly #$grantableLeavesByRole = computed(() => {
-        const roles = this.#$allRoles();
-        const childrenByParent = new Map<string, RoleOption[]>();
-        for (const role of roles) {
-            const key = role.parent ?? '__root__';
-            const bucket = childrenByParent.get(key) ?? [];
-            bucket.push(role);
-            childrenByParent.set(key, bucket);
+    readonly #$grantableByRole = computed(() => {
+        const descendantsByRole = this.#$descendantsByRole();
+        const rolesById = this.#$rolesById();
+        const map = new Map<string, string[]>();
+        for (const role of this.#$allRoles()) {
+            map.set(
+                role.id,
+                [role.id, ...(descendantsByRole.get(role.id) ?? [])].filter((id) => {
+                    const candidate = rolesById.get(id);
+
+                    return !!candidate && this.isGrantable(candidate);
+                })
+            );
         }
 
-        const cache = new Map<string, string[]>();
-        const collect = (role: RoleOption): string[] => {
-            const cached = cache.get(role.id);
-            if (cached) {
-                return cached;
-            }
-
-            const kids = childrenByParent.get(role.id) ?? [];
-            if (kids.length === 0) {
-                const result = this.isGrantableLeaf(role) ? [role.id] : [];
-                cache.set(role.id, result);
-
-                return result;
-            }
-
-            const collected: string[] = [];
-            for (const child of kids) {
-                collected.push(...collect(child));
-            }
-            cache.set(role.id, collected);
-
-            return collected;
-        };
-
-        for (const role of roles) {
-            collect(role);
-        }
-
-        return cache;
+        return map;
     });
-
-    /**
-     * A row shows a checkbox iff its subtree contains at least one
-     * grantable leaf. Roots and intermediate parents surface the
-     * bulk-select affordance; workflow-only branches (Publisher /
-     * Legal, etc.) get no checkbox anywhere.
-     */
-    protected canSelectRole(role: RoleOption): boolean {
-        return (this.#$grantableLeavesByRole().get(role.id) ?? []).length > 0;
-    }
-
-    /**
-     * Checkbox is checked when every grantable leaf under this row
-     * is currently selected. For a leaf itself this reduces to the
-     * usual "am I selected".
-     */
-    protected isFullyChecked(role: RoleOption): boolean {
-        const leaves = this.#$grantableLeavesByRole().get(role.id) ?? [];
-        if (leaves.length === 0) {
-            return false;
-        }
-        const selected = new Set(this.$selectedAvailable());
-
-        return leaves.every((id) => selected.has(id));
-    }
-
-    /**
-     * Indeterminate = some but not all grantable descendants are
-     * currently selected. Only meaningful for parent rows.
-     */
-    protected isPartiallyChecked(role: RoleOption): boolean {
-        const leaves = this.#$grantableLeavesByRole().get(role.id) ?? [];
-        if (leaves.length <= 1) {
-            return false;
-        }
-        const selected = new Set(this.$selectedAvailable());
-        let count = 0;
-        for (const id of leaves) {
-            if (selected.has(id)) {
-                count++;
-            }
-        }
-
-        return count > 0 && count < leaves.length;
-    }
 
     protected readonly $granted = signal<string[]>([]);
     protected readonly $selectedAvailable = signal<string[]>([]);
@@ -302,6 +268,43 @@ export class DotUsersRolesTabComponent {
     protected readonly $isLoading = signal(false);
 
     /**
+     * Roles the user holds through a granted ancestor, listed under it in
+     * Granted. `$granted` holds the direct grants only (the shell loads
+     * them with `includeImplicitRoles=false`), so a role in both sets is
+     * also assigned on its own: it stays in the save, since the PUT
+     * removes every direct grant it isn't sent, and it keeps its own row
+     * once the ancestor is revoked.
+     */
+    readonly #$inheritedIds = computed(() => this.inheritedFrom(this.$granted()));
+
+    /**
+     * The roles shown as grants of their own: `$granted` minus the
+     * inherited ones. IDs the tree doesn't know (e.g. the user's
+     * personal role) are kept as they are.
+     */
+    protected readonly $directGranted = computed(() => {
+        const inherited = this.#$inheritedIds();
+
+        return this.$granted().filter((id) => !inherited.has(id));
+    });
+
+    /**
+     * Roles under a ticked row in the Available panel. Ticking a parent
+     * selects only the parent; its descendants render checked and
+     * disabled because granting the parent hands them over anyway.
+     */
+    readonly #$impliedBySelection = computed(() => this.inheritedFrom(this.$selectedAvailable()));
+
+    /**
+     * A row gets a checkbox when the role itself can be granted and no
+     * ticked ancestor already covers it. Checkboxes are independent:
+     * there is no "select every child" on a parent row.
+     */
+    protected canSelectRole(role: RoleOption): boolean {
+        return this.isGrantable(role) && !this.#$impliedBySelection().has(role.id);
+    }
+
+    /**
      * Flat forest of root role trees. There's no artificial "System"
      * vs "Custom" grouping — the backend's root roles already act as
      * the top-level buckets (e.g. `System`, `Categories`, `Intranet`,
@@ -310,46 +313,31 @@ export class DotUsersRolesTabComponent {
      */
     protected readonly $availableTree = computed<RoleTreeNode[]>(() => {
         const query = this.$availableFilter().toLowerCase().trim();
-        const grantedIds = new Set(this.$granted());
-        const grantableLeaves = this.#$grantableLeavesByRole();
+        // A granted role and everything it brings with it leave the
+        // panel together; revoking the role brings the branch back.
+        const covered = new Set([...this.$granted(), ...this.#$inheritedIds()]);
+        const grantableByRole = this.#$grantableByRole();
         const excludedIds = this.#$excludedRoleIds();
 
-        // A parent stays in the tree if either:
-        //   - it never had any grantable descendants (workflow-only
-        //     branches such as Publisher / Legal — nothing to move,
+        // A role that isn't covered stays in the tree if either:
+        //   - nothing in its subtree is grantable (workflow-only
+        //     branches, `editUsers=false` leaves — nothing to move,
         //     so nothing to drop), or
-        //   - at least one of its grantable descendants hasn't been
-        //     granted yet.
-        // Dropping "empty" parents keeps the panel honest — a root
-        // whose entire grantable subtree is already on the right
-        // shouldn't linger on the left as an empty container.
+        //   - it, or a grantable role under it, can still be granted.
         const hasRemainingGrantable = (roleId: string): boolean => {
-            const leaves = grantableLeaves.get(roleId) ?? [];
-            if (leaves.length === 0) {
+            const grantable = grantableByRole.get(roleId) ?? [];
+            if (grantable.length === 0) {
                 return true;
             }
 
-            return leaves.some((leafId) => !grantedIds.has(leafId));
+            return grantable.some((id) => !covered.has(id));
         };
 
-        const pool = this.#$allRoles().filter((role) => {
-            // Excluded (shell-managed) roles never appear in the
-            // shuttle. Leaves drop immediately; parents drop only when
-            // their exclusion doesn't hide a sibling branch — the
-            // outer `hasRemainingGrantable` check below handles that
-            // because leaves matching an excluded key are no longer
-            // in the grantable-leaves map.
-            if (excludedIds.has(role.id)) {
-                return false;
-            }
-            if (this.#$rolesWithChildren().has(role.id)) {
-                return hasRemainingGrantable(role.id);
-            }
-
-            // Leaves are moved between panels: keep only when not yet
-            // granted.
-            return !grantedIds.has(role.id);
-        });
+        // Excluded (shell-managed) roles never appear in the shuttle.
+        const pool = this.#$allRoles().filter(
+            (role) =>
+                !excludedIds.has(role.id) && !covered.has(role.id) && hasRemainingGrantable(role.id)
+        );
         const byParent = new Map<string, RoleOption[]>();
         for (const role of pool) {
             const key = role.parent ?? '__root__';
@@ -386,11 +374,9 @@ export class DotUsersRolesTabComponent {
 
     /**
      * PrimeNG-shaped mirror of `$availableTree`. Rebuilt whenever the
-     * pruned tree changes (filter typed, roles granted / revoked) so
-     * `<p-tree>` stays declarative. Non-grantable rows (workflow-only
-     * branches or `editUsers=false` leaves) get `selectable=false` so
-     * the checkbox column stays blank on them — same rule the
-     * hand-rolled tree enforced via `canSelectRole`.
+     * pruned tree or the selection changes so `<p-tree>` stays
+     * declarative. Rows `canSelectRole` refuses get `selectable=false`,
+     * which renders their checkbox disabled.
      *
      * The expanded flag is seeded from `$collapsed` so a filter that
      * hides + restores a branch preserves the user's open/closed
@@ -401,22 +387,39 @@ export class DotUsersRolesTabComponent {
     );
 
     /**
-     * PrimeNG selection is stored as a TreeNode array. We keep it as
-     * the UI source of truth for the `<p-tree>` binding and derive
-     * `$selectedAvailable` (the leaf-id source used by `grant()`) on
-     * every change. Tests still reach `$selectedAvailable` directly so
-     * the isFullyChecked / isPartiallyChecked assertions keep working
-     * without any tree wiring.
+     * Selection binding for the Available `<p-tree>`: the ticked rows
+     * plus the rows they imply, so a ticked parent shows its branch
+     * checked. PrimeNG matches selected nodes by key, so rebuilding the
+     * nodes between renders keeps the checkmarks in place.
      */
-    protected readonly $selectedTreeNodes = signal<TreeNode[]>([]);
+    protected readonly $availableSelection = computed<TreeNode[]>(() => {
+        const keys = new Set([...this.$selectedAvailable(), ...this.#$impliedBySelection()]);
 
+        return flattenTreeNodes(this.$availableTreeNodes()).filter((node) =>
+            keys.has(node.key ?? '')
+        );
+    });
+
+    /**
+     * Direct grants the tree knows, narrowed by the Granted filter. A grant
+     * stays when its own name or the name of any role nested under it
+     * matches, so searching for an inherited role finds its granted
+     * ancestor; the whole branch is shown, as in Available.
+     */
     protected readonly $grantedList = computed<RoleOption[]>(() => {
         const query = this.$grantedFilter().toLowerCase().trim();
         const map = this.#$rolesById();
+        const descendantsByRole = this.#$descendantsByRole();
+        const matches = (id: string): boolean => !!map.get(id)?.name.toLowerCase().includes(query);
         const list: RoleOption[] = [];
-        for (const id of this.$granted()) {
+        for (const id of this.$directGranted()) {
             const role = map.get(id);
-            if (role && (!query || role.name.toLowerCase().includes(query))) {
+            if (
+                role &&
+                (!query ||
+                    matches(id) ||
+                    (descendantsByRole.get(id) ?? []).some((descendant) => matches(descendant)))
+            ) {
                 list.push(role);
             }
         }
@@ -425,20 +428,31 @@ export class DotUsersRolesTabComponent {
     });
 
     /**
-     * Flat forest of granted roles for `<p-tree>`. Same shape as the
-     * available side (no children) so both panels render with identical
-     * PrimeNG chrome — matching checkboxes, row padding, hover and
-     * selection colours — instead of a hand-rolled row list that never
-     * quite catches up with the theme.
+     * Granted roles for `<p-tree>`: one row per direct grant, with the
+     * roles it brings through inheritance nested under it as disabled
+     * rows. Only the direct grants can be ticked and revoked.
      */
-    protected readonly $grantedTreeNodes = computed<TreeNode[]>(() =>
-        this.$grantedList().map((role) => ({
+    protected readonly $grantedTreeNodes = computed<TreeNode[]>(() => {
+        const childrenByParent = this.#$childrenByParent();
+        const inheritedNodes = (roleId: string): TreeNode[] =>
+            (childrenByParent.get(roleId) ?? []).map((child) => ({
+                key: child.id,
+                label: child.name,
+                data: child,
+                selectable: false,
+                expanded: true,
+                children: inheritedNodes(child.id)
+            }));
+
+        return this.$grantedList().map((role) => ({
             key: role.id,
             label: role.name,
             data: role,
-            selectable: true
-        }))
-    );
+            selectable: true,
+            expanded: true,
+            children: inheritedNodes(role.id)
+        }));
+    });
 
     /**
      * PrimeNG selection binding for the granted tree. Reconstructed
@@ -452,7 +466,15 @@ export class DotUsersRolesTabComponent {
         return this.$grantedTreeNodes().filter((node) => selected.has(node.key ?? ''));
     });
 
-    protected readonly $grantedCount = computed(() => this.$granted().length);
+    /**
+     * Direct grants the tree knows, regardless of the Granted filter, so
+     * the count neither moves while typing nor includes the personal role.
+     */
+    protected readonly $grantedCount = computed(() => {
+        const rolesById = this.#$rolesById();
+
+        return this.$directGranted().filter((id) => rolesById.has(id)).length;
+    });
     protected readonly $canGrant = computed(() => this.$selectedAvailable().length > 0);
     protected readonly $canRevoke = computed(() => this.$selectedGranted().length > 0);
 
@@ -505,51 +527,80 @@ export class DotUsersRolesTabComponent {
 
     /**
      * PrimeNG `(selectionChange)` handler for the granted-side tree.
-     * The granted forest is flat (no parents) so every emitted node is
-     * a leaf — dropping any node with a nullish key is defensive; in
-     * practice `$grantedTreeNodes` always sets one.
+     * Inherited rows are not selectable, so only direct grants reach
+     * `$selectedGranted`; the filter is defensive.
      */
     protected onGrantedTreeSelectionChange(selection: TreeNode | TreeNode[] | null): void {
         const nodes = Array.isArray(selection) ? selection : selection ? [selection] : [];
-        this.$selectedGranted.set(nodes.map((node) => node.key ?? '').filter((key) => !!key));
+        const direct = new Set(this.$directGranted());
+        this.$selectedGranted.set(
+            nodes.map((node) => node.key ?? '').filter((key) => !!key && direct.has(key))
+        );
     }
 
     /**
-     * PrimeNG `(selectionChange)` handler. Stores the raw TreeNode
-     * array for the `<p-tree>` binding and derives the leaf-id list
-     * for `grant()`. A parent whose children are only partially
-     * checked still appears in the array with `partialSelected=true`
-     * — filtering by `isGrantableLeaf` drops those non-leaf entries
-     * cleanly.
+     * PrimeNG `(selectionChange)` handler for the Available tree.
+     * Selection doesn't propagate either way (see the template), so the
+     * array is the bound selection plus or minus the clicked row. The
+     * bound selection includes the rows implied by a ticked parent; they
+     * are dropped here, so unticking the parent clears its branch too.
+     * Roles `isGrantable` refuses, and roles a ticked ancestor already
+     * covers, never reach `$selectedAvailable`.
+     *
+     * The emitted array only holds rows the Available filter shows, so
+     * ticked roles under a root the filter hides are carried over.
      */
     protected onTreeSelectionChange(selection: TreeNode | TreeNode[] | null): void {
         const nodes = Array.isArray(selection) ? selection : selection ? [selection] : [];
-        this.$selectedTreeNodes.set(nodes);
-        const leafIds = nodes
-            .filter((node) => !!node.data && this.isGrantableLeaf(node.data as RoleOption))
-            .map((node) => (node.data as RoleOption).id);
-        this.$selectedAvailable.set(leafIds);
+        const previouslyImplied = this.#$impliedBySelection();
+        const visible = new Set(
+            flattenTreeNodes(this.$availableTreeNodes()).map((node) => node.key ?? '')
+        );
+        const hidden = this.$selectedAvailable().filter((id) => !visible.has(id));
+        const roleIds = [
+            ...hidden,
+            ...nodes
+                .filter(
+                    (node) =>
+                        !!node.data &&
+                        this.isGrantable(node.data as RoleOption) &&
+                        !previouslyImplied.has((node.data as RoleOption).id)
+                )
+                .map((node) => (node.data as RoleOption).id)
+        ];
+        const implied = this.inheritedFrom(roleIds);
+        this.$selectedAvailable.set(roleIds.filter((id) => !implied.has(id)));
     }
 
+    /**
+     * Grants the ticked roles and emits `$granted` through
+     * `grantedChange`. A role the user already held that the newly
+     * granted ones cover is listed under them from now on, but stays in
+     * the save so a direct assignment isn't removed.
+     */
     protected grant(): void {
         const selectedIds = new Set(this.$selectedAvailable());
         if (selectedIds.size === 0) {
             return;
         }
-        const roles = this.#$allRoles();
-        // `selectedAvailable` only ever holds grantable-leaf ids
-        // (see onTreeSelectionChange); the isGrantableLeaf check
-        // is kept as defence-in-depth in case anything slipped in
-        // between renders (e.g. tree refetch demoted a role).
-        const idsToAdd = roles
-            .filter((role) => selectedIds.has(role.id) && this.isGrantableLeaf(role))
+        // `selectedAvailable` only ever holds grantable ids (see
+        // onTreeSelectionChange); the isGrantable check is kept as
+        // defence-in-depth in case anything slipped in between
+        // renders (e.g. tree refetch demoted a role).
+        const idsToAdd = this.#$allRoles()
+            .filter((role) => selectedIds.has(role.id) && this.isGrantable(role))
             .map((role) => role.id);
         this.$granted.update((current) => Array.from(new Set([...current, ...idsToAdd])));
         this.$selectedAvailable.set([]);
-        this.$selectedTreeNodes.set([]);
         this.grantedChange.emit(this.$granted());
     }
 
+    /**
+     * Revokes the ticked direct grants and emits the rest of `$granted`
+     * through `grantedChange`. The roles the user only held through them
+     * go back to Available; one that is also assigned on its own stays
+     * granted and gets its own row.
+     */
     protected revoke(): void {
         const toRemove = new Set(this.$selectedGranted());
         if (toRemove.size === 0) {
@@ -619,4 +670,8 @@ function toRoleOption(role: DotRole): RoleOption {
         // roles when the API shape shifts.
         editUsers: role.editUsers !== false
     };
+}
+
+function flattenTreeNodes(nodes: TreeNode[]): TreeNode[] {
+    return nodes.flatMap((node) => [node, ...flattenTreeNodes(node.children ?? [])]);
 }

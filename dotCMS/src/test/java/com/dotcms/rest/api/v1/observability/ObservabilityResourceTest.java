@@ -22,6 +22,7 @@ import com.dotcms.observability.NodeIdentity;
 import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.observability.audit.ObservabilityAuditService;
 import com.dotcms.observability.health.ObservabilityHealthService;
+import com.dotcms.observability.metrics.ObservabilityMetricsService;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.api.v1.DotObjectMapperProvider;
@@ -87,7 +88,7 @@ public class ObservabilityResourceTest {
                 .build());
         healthService = spy(new ObservabilityHealthService(manager));
 
-        resource = new ObservabilityResource(webResource, healthService,
+        resource = new ObservabilityResource(webResource, healthService, mock(ObservabilityMetricsService.class),
                 new ObservabilityAuditService(Optional::empty), nodeIdentity);
         request = mock(HttpServletRequest.class);
         response = mock(HttpServletResponse.class);
@@ -148,7 +149,7 @@ public class ObservabilityResourceTest {
         ObservabilityFeature.setEnabledForTesting(false);
         final AtomicBoolean sourceLookedUp = new AtomicBoolean(false);
         final ObservabilityResource offResource = new ObservabilityResource(webResource, healthService,
-                new ObservabilityAuditService(() -> {
+                mock(ObservabilityMetricsService.class), new ObservabilityAuditService(() -> {
                     sourceLookedUp.set(true);
                     return Optional.empty();
                 }), mock(NodeIdentity.class));

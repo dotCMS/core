@@ -9,6 +9,7 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { DotObservabilityCopyNameComponent } from '../../components/copy-name/copy-name.component';
+import { DotObservabilityMetricValueComponent } from '../../components/metric-value/metric-value.component';
 import { DotObservabilityNodeLineComponent } from '../../components/node-line/node-line.component';
 import { DotObservabilityStatusTagComponent } from '../../components/status-tag/status-tag.component';
 import { auditNeedsAttention, checkLabel, needsAttention } from '../../models/observability.models';
@@ -17,8 +18,9 @@ import { userNumberFormat } from '../../utils/user-number-format';
 
 /**
  * The Overview: one card per area. The health card states the node's overall status in words,
- * how many checks need attention, and lists only those checks with their message. The audit
- * card sums up the audit stream in one line and draws attention to dropped or failed events.
+ * how many checks need attention, and lists only those checks with their message. The key
+ * figures card shows the headline figures, each with its unit and period. The audit card sums up
+ * the audit stream in one line and draws attention to dropped or failed events.
  */
 @Component({
     selector: 'dot-observability-overview',
@@ -27,6 +29,7 @@ import { userNumberFormat } from '../../utils/user-number-format';
         SkeletonModule,
         DotMessagePipe,
         DotObservabilityCopyNameComponent,
+        DotObservabilityMetricValueComponent,
         DotObservabilityNodeLineComponent,
         DotObservabilityStatusTagComponent
     ],
@@ -87,6 +90,14 @@ export class DotObservabilityOverviewComponent {
                 return this.#messages.get('observability.audit.not-reported');
         }
     });
+
+    protected readonly isMetricsError = computed(
+        () => !this.store.metrics() && this.store.metricsStatus() === ComponentStatus.ERROR
+    );
+
+    protected readonly headlineMetrics = computed(() =>
+        (this.store.metrics()?.metrics ?? []).filter((metric) => metric.headline)
+    );
 
     protected readonly attention = computed(() =>
         (this.store.health()?.checks ?? []).filter(needsAttention).map((check) => ({

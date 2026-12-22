@@ -1,6 +1,7 @@
 package com.dotcms.enterprise.rules;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -724,6 +725,59 @@ public class RulesAPIImplParentChecksIntegrationTest {
     }
 
     // ---- fixtures ----
+
+    /**
+     * Method to test: {@link RulesAPI#doesUserHaveRulePermission(Rule, int, User, boolean)}
+     * When: the rule belongs to an experiment, and one user may edit the experiment's page while
+     * another may only view it
+     * Should: grant Rules PUBLISH to the page editor only
+     */
+    @Test
+    public void rulePermissionCheck_experimentRule_followsPageEdit() throws Exception {
+        final HTMLPageAsset page = newPage(newSite());
+        final Experiment experiment = newExperiment(page);
+        final Rule rule = persistRuleWithParent(experiment.id().orElseThrow());
+
+        final Role editorRole = newRole();
+        grant(editorRole, page, PermissionAPI.INDIVIDUAL_PERMISSION_TYPE,
+                PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT);
+        final User editor = newUser(editorRole);
+
+        final Role viewerRole = newRole();
+        grant(viewerRole, page, PermissionAPI.INDIVIDUAL_PERMISSION_TYPE,
+                PermissionAPI.PERMISSION_READ);
+        final User viewer = newUser(viewerRole);
+
+        assertTrue("The page editor should hold Rules PUBLISH on the experiment's rule",
+                rulesAPI.doesUserHaveRulePermission(rule, PermissionAPI.PERMISSION_PUBLISH, editor, false));
+        assertFalse("A page viewer should not hold Rules PUBLISH on the experiment's rule",
+                rulesAPI.doesUserHaveRulePermission(rule, PermissionAPI.PERMISSION_PUBLISH, viewer, false));
+    }
+
+    /**
+     * Method to test: {@link RulesAPI#doesUserHaveRulePermission(Rule, int, User, boolean)}
+     * When: the rule belongs to a site, and one user holds Rules READ on the site while another
+     * holds Rules READ, EDIT and PUBLISH
+     * Should: grant Rules PUBLISH to the second user only, and Rules READ to both
+     */
+    @Test
+    public void rulePermissionCheck_siteRule_followsRulesLevel() throws Exception {
+        final Host site = newSite();
+        final Rule rule = persistRule(new RuleDataGen().host(site));
+
+        final Role readerRole = newRole();
+        grantRules(readerRole, site, PermissionAPI.PERMISSION_READ);
+        final User reader = newUser(readerRole);
+
+        final Role publisherRole = newRole();
+        grantRules(publisherRole, site, RULES_READ_WRITE_PUBLISH);
+        final User publisher = newUser(publisherRole);
+
+        assertTrue(rulesAPI.doesUserHaveRulePermission(rule, PermissionAPI.PERMISSION_READ, reader, false));
+        assertFalse("Rules READ should not grant Rules PUBLISH",
+                rulesAPI.doesUserHaveRulePermission(rule, PermissionAPI.PERMISSION_PUBLISH, reader, false));
+        assertTrue(rulesAPI.doesUserHaveRulePermission(rule, PermissionAPI.PERMISSION_PUBLISH, publisher, false));
+    }
 
     /** Creates a site that is removed after the class. */
     private static Host newSite() {
