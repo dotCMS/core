@@ -47,6 +47,8 @@ CUSTOM_FIELD_CLAZZ = "com.dotcms.contenttype.model.field.ImmutableCustomField"
 MIGRATED_MARKER = "isNewEditModeEnabled"
 DOTPARSE_RE = re.compile(r"""#dotParse\(\s*["']([^"']+)["']\s*\)""")
 DA_RE = re.compile(r"^/dA/([A-Za-z0-9-]+)(?:/.*)?$")
+# //host/path.vtl or /path.vtl — the two path forms that can be resolved to a File Asset
+HOST_PATH_RE = re.compile(r"^//([^/]+)(/.+)$")
 # $velutil.mergeTemplate('/static/...') / #parse('static/...'): files shipped inside dotCMS itself
 CORE_FILE_RE = re.compile(r"""(?:mergeTemplate|#parse)\s*\(\s*["']([^"']+)["']""")
 LEGACY_RE = re.compile(r"dojo\.|dijit|dojoType|DotCustomFieldApi\.(?:get|set|onChangeField)\s*\(")
@@ -55,6 +57,20 @@ _PATH_SEPARATORS_RE = re.compile(r"[\\/]")
 
 class InputError(Exception):
     """Missing, corrupt or invalid input. Maps to exit code 2."""
+
+
+def _extend_unique(lst: list, items) -> None:
+    """Appends items to lst that are not already present."""
+    for item in items:
+        if item not in lst:
+            lst.append(item)
+
+
+def path_key_to_filename(path_key: str) -> str:
+    """Converts a path key (//host/path or /path) to a safe filename for paths/<key>.json.
+    The leading slashes become underscores so the two forms stay distinguishable:
+    //host/file.vtl → __host_file.vtl, /file.vtl → _file.vtl."""
+    return sanitize_path_component(path_key, fallback=f"path-{abs(hash(path_key)) % 1_000_000}")
 
 
 # ─── files ───────────────────────────────────────────────────────────────
@@ -141,6 +157,10 @@ class Scan:
         self.core_files: list[str] = []
         self.inline_clean: list[str] = []
         self.inline_migrated: list[str] = []
+        # path_refs: pathKey (//host/path or /path) -> {host, path, owners}
+        # Resolvable path forms; assets-plan resolves each to a File Asset identifier.
+        self.path_refs: dict[str, dict] = {}
+        # other_paths: forms that cannot be parsed (relative paths, unrecognised URLs)
         self.other_paths: list[str] = []
         self.other_path_owners: list[str] = []
         # Type.field -> {"typeId", "fieldId", "component"}: every custom field seen
@@ -160,7 +180,19 @@ class Scan:
         for path in paths:
             if match := DA_RE.match(path):
                 self.asset_refs.setdefault(match.group(1), []).append(owner)
+            elif HOST_PATH_RE.match(path):
+                # //host/path form — host extracted for site lookup
+                m = HOST_PATH_RE.match(path)
+                ref = self.path_refs.setdefault(path, {"host": m.group(1), "path": m.group(2), "owners": []})
+                if owner not in ref["owners"]:
+                    ref["owners"].append(owner)
+            elif path.startswith("/") and not path.startswith("//"):
+                # /path form — no host (resolved per documented dotCMS rules)
+                ref = self.path_refs.setdefault(path, {"host": None, "path": path, "owners": []})
+                if owner not in ref["owners"]:
+                    ref["owners"].append(owner)
             else:
+                # Relative path, protocol URL, or other unrecognised form — report only
                 self.other_paths.append(f"{owner} -> {path}")
                 if owner not in self.other_path_owners:
                     self.other_path_owners.append(owner)
@@ -194,6 +226,7 @@ class Scan:
             "coreFiles": self.core_files,
             "inlineClean": self.inline_clean,
             "inlineMigrated": self.inline_migrated,
+            "pathRefs": self.path_refs,
             "otherPaths": self.other_paths,
             "otherPathOwners": self.other_path_owners,
             "fieldRefs": self.field_refs,
@@ -207,6 +240,7 @@ class Scan:
         scan.core_files = data["coreFiles"]
         scan.inline_clean = data["inlineClean"]
         scan.inline_migrated = data["inlineMigrated"]
+        scan.path_refs = data.get("pathRefs") or {}
         scan.other_paths = data["otherPaths"]
         scan.other_path_owners = data["otherPathOwners"]
         scan.field_refs = data["fieldRefs"]
@@ -249,6 +283,7 @@ def cmd_classify(workdir: Path) -> dict:
         "counts": {
             "customFields": len(seen),
             "assetReferences": len(scan.asset_refs),
+            "pathReferences": len(scan.path_refs),
             "inlineLegacy": len(scan.inline_fields),
             "alreadyMigratedInline": len(scan.inline_migrated),
             "coreFiles": len(scan.core_files),
@@ -256,6 +291,10 @@ def cmd_classify(workdir: Path) -> dict:
             "otherPaths": len(scan.other_paths),
         },
         "assetsToResolve": sorted(scan.asset_refs),
+        "pathsToResolve": [
+            {"pathKey": k, "host": v["host"], "path": v["path"], "owners": v["owners"]}
+            for k, v in sorted(scan.path_refs.items())
+        ],
         "report": {
             "coreFiles": scan.core_files,
             "otherPaths": scan.other_paths,
@@ -281,15 +320,21 @@ def asset_file_name(meta: dict) -> str | None:
 
 
 def cmd_assets_plan(workdir: Path) -> dict:
-    """Reads scan-result.json and assets/<id>.json, one per /dA/ reference, each holding the
-    fields of `GET /api/v1/content/<id>` that matter: identifier, inode, languageId,
-    contentType, live, fileName (or name/title), binaryField (the variable of the binary
-    field), plus path/hostName if the download needs them. Decides what to download."""
+    """Reads scan-result.json and assets/<id>.json (one per /dA/ reference) and
+    paths/<key>.json (one per path reference written by the agent after resolution).
+    Decides what to download. Path-resolved assets are merged into to_download with the same
+    shape as /dA/ entries; two path keys that resolve to the same identifier produce one entry."""
     scan = Scan.from_json(read_json(workdir / "scan-result.json"))
     known = known_migrated_inodes(try_read_previous_manifest(workdir))
 
-    to_download, unresolved, pinned, already_migrated = [], [], [], []
+    to_download: list[dict] = []
+    unresolved: list[str] = []
+    pinned: list[str] = []
+    already_migrated: list[str] = []
     already_migrated_ids: dict[str, str] = {}
+    # Owners whose path refs could not be resolved; excluded from render-mode switching.
+    unresolved_path_owners: list[str] = []
+
     for da_id, owners in scan.asset_refs.items():
         used_by = ", ".join(owners)
         meta_path = workdir / "assets" / f"{da_id}.json"
@@ -330,6 +375,73 @@ def cmd_assets_plan(workdir: Path) -> dict:
             }
         )
 
+    # identifier -> index in to_download, for merging path refs that map to the same file
+    identifier_to_idx: dict[str, int] = {item["id"]: i for i, item in enumerate(to_download)}
+
+    for path_key, ref in scan.path_refs.items():
+        owners = ref["owners"]
+        used_by = ", ".join(owners)
+        filename = path_key_to_filename(path_key)
+        meta_path = workdir / "paths" / f"{filename}.json"
+        try:
+            meta = read_json(meta_path) if meta_path.exists() else None
+        except InputError as e:
+            unresolved.append(f"{path_key!r} ({e}, used by {used_by})")
+            _extend_unique(unresolved_path_owners, owners)
+            continue
+        if not meta:
+            unresolved.append(
+                f"{path_key!r} (no paths/{filename}.json; resolve the path first, used by {used_by})"
+            )
+            _extend_unique(unresolved_path_owners, owners)
+            continue
+        if "error" in meta:
+            error = meta["error"]
+            candidates = meta.get("candidates") or []
+            detail = (
+                f"ambiguous ({len(candidates)} candidates)" if error == "ambiguous" else error
+            )
+            unresolved.append(f"{path_key!r} ({detail}, used by {used_by})")
+            _extend_unique(unresolved_path_owners, owners)
+            continue
+        if not meta.get("binaryField") or not meta.get("identifier") or not meta.get("inode"):
+            unresolved.append(f"{path_key!r} (incomplete metadata, used by {used_by})")
+            _extend_unique(unresolved_path_owners, owners)
+            continue
+        identifier = meta["identifier"]
+        file_name = asset_file_name(meta)
+        if known.get(identifier) == meta["inode"]:
+            already_migrated.append(
+                f"{meta.get('contentType')} {file_name or path_key} ({identifier})"
+            )
+            already_migrated_ids[identifier] = meta["inode"]
+            continue
+        if not file_name:
+            unresolved.append(
+                f"{path_key!r} (no fileName/name/title on this content item, used by {used_by})"
+            )
+            _extend_unique(unresolved_path_owners, owners)
+            continue
+        if identifier in identifier_to_idx:
+            # Same file referenced via /dA/ and/or multiple path keys — merge usedBy lists
+            existing = to_download[identifier_to_idx[identifier]]
+            for o in owners:
+                if o not in existing["usedBy"]:
+                    existing["usedBy"].append(o)
+        else:
+            safe = sanitize_path_component(file_name, fallback=f"asset-{identifier}")
+            entry = {
+                "id": identifier,
+                "file": f"assets/{identifier}__{safe}",
+                "destination": str(workdir / "original" / f"assets/{identifier}__{safe}"),
+                "fileName": file_name,
+                "path": meta.get("path"),
+                "hostName": meta.get("hostName"),
+                "usedBy": list(owners),
+            }
+            identifier_to_idx[identifier] = len(to_download)
+            to_download.append(entry)
+
     plan = {
         "toDownload": to_download,
         "unresolved": unresolved,
@@ -337,6 +449,8 @@ def cmd_assets_plan(workdir: Path) -> dict:
         "alreadyMigrated": already_migrated,
         # id -> inode, established by this run's metadata; build-manifest trusts only these
         "alreadyMigratedIds": already_migrated_ids,
+        # owners whose path refs could not be resolved; excluded from render-mode switching
+        "unresolvedPathOwners": unresolved_path_owners,
     }
     write_json(workdir / "assets-plan.json", plan)
     return {"command": "assets-plan", **plan}
@@ -345,23 +459,40 @@ def cmd_assets_plan(workdir: Path) -> dict:
 # ─── build-manifest ──────────────────────────────────────────────────────
 
 
-def render_mode_entries(scan: Scan, queued_assets: set[str], migrated_assets: set[str]) -> list[dict]:
+def render_mode_entries(
+    scan: Scan,
+    queued_assets: set[str],
+    migrated_assets: set[str],
+    unresolved_path_owners: list[str] | None = None,
+    path_asset_owners: dict[str, list[str]] | None = None,
+) -> list[dict]:
     """One "renderMode" entry per custom field that still needs newRenderMode=component
     and whose code is (or, once published, will be) migrated:
-      - owners of a /dA/ asset, depending on every asset of theirs that still has to be
-        published (`requires`); skipped if any of their assets was unresolved or pinned;
+      - owners of a /dA/ or path-resolved asset, depending on every asset of theirs that
+        still has to be published (`requires`); skipped if any of their assets was
+        unresolved or pinned, or if any path ref could not be resolved;
       - fields whose inline code already carries the edit-mode switch.
     Inline legacy fields need no entry: the flag is set in the same update as their code.
-    Fields that also #dotParse a non-/dA/ path are left alone: part of their code is out of
-    scope, so flagging them could switch unmigrated code to the new editor."""
+    Fields with truly unrecognised paths (other_path_owners) or unresolved path refs
+    (unresolved_path_owners) are excluded: part of their code is out of scope."""
+    _unresolved_path_owners = set(unresolved_path_owners or [])
+
     owner_assets: dict[str, set[str]] = {}
     for da_id, owners in scan.asset_refs.items():
         for owner in owners:
             owner_assets.setdefault(owner, set()).add(da_id)
+    # Also include assets that came from path resolution
+    for identifier, owners in (path_asset_owners or {}).items():
+        for owner in owners:
+            owner_assets.setdefault(owner, set()).add(identifier)
 
     candidates: list[tuple[str, list[str]]] = []
     for owner, assets in owner_assets.items():
-        if owner in scan.other_path_owners or not assets <= (queued_assets | migrated_assets):
+        if (
+            owner in scan.other_path_owners
+            or owner in _unresolved_path_owners
+            or not assets <= (queued_assets | migrated_assets)
+        ):
             continue
         candidates.append((owner, sorted(assets & queued_assets)))
     candidates.extend((owner, []) for owner in scan.inline_migrated)
@@ -459,8 +590,19 @@ def cmd_build_manifest(workdir: Path, instance: str | None) -> dict:
             {**field, "label": field["key"], "usedBy": [field["key"]], "status": "pending", "statusReason": None}
         )
 
+    # Build path_asset_owners: identifiers that came from path resolution (not /dA/)
+    da_id_set = set(scan.asset_refs.keys())
+    path_asset_owners: dict[str, list[str]] = {}
+    for item in plan["toDownload"]:
+        if item["id"] not in da_id_set:
+            path_asset_owners[item["id"]] = item["usedBy"]
+
+    unresolved_path_owners: list[str] = plan.get("unresolvedPathOwners") or []
+
     queued_assets = {e["key"] for e in entries if e["kind"] == "asset"}
-    flags = render_mode_entries(scan, queued_assets, set(confirmed_migrated))
+    flags = render_mode_entries(
+        scan, queued_assets, set(confirmed_migrated), unresolved_path_owners, path_asset_owners
+    )
     migration_entries = list(entries)
     entries.extend(flags)  # after the assets they may depend on: check processes in order
 
@@ -481,6 +623,7 @@ def cmd_build_manifest(workdir: Path, instance: str | None) -> dict:
             "alreadyMigrated": len(already_migrated) + len(scan.inline_migrated),
             "coreFiles": len(scan.core_files),
             "inlineClean": len(scan.inline_clean),
+            "pathReferences": len(scan.path_refs),
             "otherPaths": len(scan.other_paths),
             "pinnedVersions": len(plan["pinned"]),
             "unresolved": len(unresolved),
@@ -490,6 +633,7 @@ def cmd_build_manifest(workdir: Path, instance: str | None) -> dict:
             "alreadyMigrated": already_migrated + scan.inline_migrated,
             "notLive": unpublished,
             "unresolved": unresolved,
+            "unresolvedPathOwners": unresolved_path_owners,
             "coreFiles": scan.core_files,
             "inlineClean": scan.inline_clean,
             "otherPaths": scan.other_paths,
