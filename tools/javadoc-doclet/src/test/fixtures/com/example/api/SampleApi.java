@@ -6,10 +6,22 @@ import com.example.other.ImportedType;
  * Sample API used by the doclet fixture tests.
  *
  * Links to {@link ImportedType} and {@link #find(String)}.
+ * The default limit is {@value #LIMIT} and the label is {@value #LABEL}.
  *
  * @since 1.0
  */
 public interface SampleApi extends Labeled {
+
+    /**
+     * Default item limit. {@value}
+     */
+    int LIMIT = 25;
+
+    /**
+     * Fixture label printed by {@code {@value}}.
+     */
+    String LABEL = "sample";
+
 
     /**
      * Finds an item by name.

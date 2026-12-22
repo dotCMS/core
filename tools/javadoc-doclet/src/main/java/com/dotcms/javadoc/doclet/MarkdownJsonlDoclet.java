@@ -271,6 +271,7 @@ public final class MarkdownJsonlDoclet implements Doclet {
 
     /**
      * Appends one Markdown section for fields, constructors, methods, or enum constants.
+     * Each section starts with the HTML anchor used by member links.
      */
     private void appendMemberGroup(
             final StringBuilder out,
@@ -287,6 +288,7 @@ public final class MarkdownJsonlDoclet implements Doclet {
         }
         out.append("## ").append(heading).append("\n\n");
         for (final Element member : members) {
+            out.append("<a id=\"").append(htmlId(signatures.anchor(type, member))).append("\"></a>\n");
             out.append("### ").append(signatures.display(type, member)).append("\n\n");
             if (member instanceof ExecutableElement executable) {
                 out.append("`").append(executableSignature(type, executable, signatures)).append("`\n\n");
@@ -369,7 +371,7 @@ public final class MarkdownJsonlDoclet implements Doclet {
     }
 
     /**
-     * Builds the first JSONL record for a type.
+     * Builds the first JSONL record for a type, including the full comment body.
      */
     private Map<String, Object> typeRecord(
             final TypeElement type,
@@ -387,6 +389,7 @@ public final class MarkdownJsonlDoclet implements Doclet {
         record.put("typeKind", typeKind(type));
         record.put("deprecated", isDeprecated(type));
         record.put("summary", comments.summary(type));
+        record.put("doc", comments.body(type));
         record.put("html", htmlUrl);
         record.put("markdown", markdownUrl);
         return record;
@@ -761,6 +764,20 @@ public final class MarkdownJsonlDoclet implements Doclet {
                     ((DeprecatedTree) tags.get(0)).getBody()));
         }
         return "";
+    }
+
+    /**
+     * Escapes a Javadoc anchor so it can be used as an HTML {@code id}.
+     * Constructor anchors contain {@code <} and {@code >}.
+     *
+     * @param anchor the HTML fragment, such as {@code find(java.lang.String)}
+     * @return the escaped id text
+     */
+    private static String htmlId(final String anchor) {
+        return anchor.replace("&", "&amp;")
+                .replace("\"", "&quot;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;");
     }
 
     /**

@@ -67,7 +67,10 @@ class MarkdownJsonlDocletTest {
         assertTrue(md.startsWith("---\n"));
         assertTrue(md.contains("canonical: https://example.test/javadocs/com/example/api/SampleApi.html"));
         assertTrue(md.contains("### find(String)"));
+        assertTrue(md.contains("<a id=\"find(java.lang.String)\"></a>"));
         assertTrue(md.contains("### find(String, boolean)"));
+        assertTrue(md.contains("The default limit is 25 and the label is \"sample\"."));
+        assertTrue(md.contains("Default item limit. 25"));
         assertTrue(md.contains("join(String[])"));
         assertTrue(md.contains("format(String...)"));
         assertFalse(md.contains("{@link"));
@@ -88,6 +91,7 @@ class MarkdownJsonlDocletTest {
         assertFalse(md.contains("<a href"));
 
         final String helperMd = Files.readString(output.resolve("markdown/com/example/api/SampleHelper.md"));
+        assertTrue(helperMd.contains("<a id=\"&lt;init&gt;()\"></a>"));
         final int constructor = helperMd.indexOf("### SampleHelper()");
         final int findHost = helperMd.indexOf("### findSystemHost()");
         assertTrue(constructor >= 0 && findHost > constructor);
@@ -119,6 +123,8 @@ class MarkdownJsonlDocletTest {
 
         final List<String> rows = Files.readAllLines(jsonl).stream().filter(line -> !line.isBlank()).toList();
         assertTrue(rows.get(0).contains("\"kind\":\"type\""));
+        assertTrue(rows.get(0).contains("\"doc\":"));
+        assertTrue(rows.get(0).contains("The default limit is 25"));
         assertTrue(rows.stream().anyMatch(row -> row.contains("\"signature\":\"find(String)\"")));
         assertTrue(rows.stream().anyMatch(row -> row.contains("\"signature\":\"find(String, boolean)\"")));
         assertTrue(rows.stream().anyMatch(row -> row.contains("find(java.lang.String)")));

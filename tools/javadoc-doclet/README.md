@@ -9,7 +9,7 @@ Written into the HTML output directory, then uploaded with it under `/docs/{vers
 | Path | Contents |
 |---|---|
 | `markdown/.../Type.md` | One readable page per type |
-| `jsonl/.../Type.jsonl` | First line is the type; each later line is one member |
+| `jsonl/.../Type.jsonl` | First line is the type, including `summary` and the full `doc`; each later line is one member |
 | `types.jsonl` | One line per type, with HTML, Markdown, and JSONL URLs |
 | `members.jsonl` | One line per member: `owner`, `name`, `signature`, `anchor`, `kind`, `deprecated`, `summary` |
 
@@ -21,7 +21,7 @@ Member identity follows the HTML anchors: erased parameter types, no spaces, and
 
 `members.jsonl` summaries are plain text on one line so the index can be searched without opening each type file.
 
-Comments are emitted from the source Javadoc. `{@link}`, `{@code}`, `{@literal}`, and `{@inheritDoc}` are resolved. A type in this corpus links to its sibling `.md`. A type in a named `java.*` or `jdk.*` module links to the same Oracle Java 25 URL the HTML uses. Other types, including servlet and JAX-RS, stay inline code.
+Comments are emitted from the source Javadoc. `{@link}`, `{@code}`, `{@literal}`, `{@value}`, and `{@inheritDoc}` are resolved. Markdown member sections carry the same HTML anchors as the Javadoc links. A type in this corpus links to its sibling `.md`. A type in a named `java.*` or `jdk.*` module links to the same Oracle Java 25 URL the HTML uses. Other types, including servlet and JAX-RS, stay inline code.
 
 ## Generate locally
 
@@ -40,7 +40,7 @@ HTML must already exist, and `dotcms-core` must be compiled so generated sources
 ./mvnw -pl :dotcms-javadoc-doclet -am test
 ```
 
-The fixture corpus covers overloads, nested types, deprecation, imported `{@link}` targets, same-class `#member` links, `{@code}` generics, `{@inheritDoc}`, package-private types, arrays, and varargs.
+The fixture corpus covers overloads, nested types, deprecation, imported `{@link}` targets, same-class `#member` links, `{@code}` generics, `{@value}` constants, member anchors, `{@inheritDoc}`, package-private types, arrays, and varargs.
 
 ## Release
 

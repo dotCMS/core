@@ -763,10 +763,35 @@ final class CommentRenderer {
             return null;
         }
 
+        /**
+         * Writes the constant named by {@code {@value}}, matching the HTML Javadocs.
+         * An unresolved reference stays as the source signature.
+         */
         @Override
         public Void visitValue(final ValueTree node, final Void unused) {
-            out.append(node.getReference() == null ? "" : node.getReference().getSignature());
+            final String signature = node.getReference() == null ? "" : node.getReference().getSignature();
+            final Element target = node.getReference() == null
+                    ? owner
+                    : CommentRenderer.this.resolveBySignature(owner, signature);
+            if (target instanceof VariableElement variable && variable.getConstantValue() != null) {
+                out.append(formatConstant(variable.getConstantValue()));
+                return null;
+            }
+            out.append(signature);
             return null;
+        }
+
+        /**
+         * Formats a compile-time constant the way the HTML Javadocs print {@code {@value}}.
+         */
+        private String formatConstant(final Object value) {
+            if (value instanceof String text) {
+                return '"' + text + '"';
+            }
+            if (value instanceof Character character) {
+                return "'" + character + "'";
+            }
+            return String.valueOf(value);
         }
 
         @Override
