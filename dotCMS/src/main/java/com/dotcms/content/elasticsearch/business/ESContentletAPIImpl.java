@@ -72,6 +72,7 @@ import com.dotcms.util.PathContainmentUtil;
 import com.dotcms.util.RelationshipUtil;
 import com.dotcms.util.ThreadContextUtil;
 import com.dotcms.util.xstream.XStreamHandler;
+import com.dotcms.uuid.shorty.ShortyIdCache;
 import com.dotcms.variant.VariantAPI;
 import com.dotcms.variant.model.Variant;
 import com.dotmarketing.beans.Host;
@@ -5908,6 +5909,9 @@ public class ESContentletAPIImpl implements ContentletAPI {
         return contentlet.isWorkflowInProgress();
     }
 
+    /**
+     * Validates and saves the working {@link Contentlet} and its dependencies.
+     */
     @RequestCost(Price.CONTENT_CHECKIN)
     private Contentlet internalCheckin(Contentlet contentlet,
             ContentletRelationships contentRelationships, List<Category> categories,
@@ -6000,10 +6004,16 @@ public class ESContentletAPIImpl implements ContentletAPI {
             }
 
             if (UtilMethods.isSet(contentlet.getIdentifier())) {
-                Identifier ident = APILocator.getIdentifierAPI().find(contentlet.getIdentifier());
+                final Identifier ident = APILocator.getIdentifierAPI().find(contentlet.getIdentifier());
 
                 if (UtilMethods.isSet(ident)) {
                     oldHostId = ident.getHostId();
+                }
+
+                // Validate and save the same logical name, never the file's full path.
+                if (contentType.baseType() == BaseContentType.FILEASSET
+                        && contentlet.getMap().get(FileAssetAPI.FILE_NAME_FIELD) instanceof File file) {
+                    contentlet.setStringProperty(FileAssetAPI.FILE_NAME_FIELD, file.getName());
                 }
             }
 
@@ -6453,9 +6463,9 @@ public class ESContentletAPIImpl implements ContentletAPI {
                         }
                     } else {
                         // A logical rename does not change the underlying file name.
-                        final String fileName = (String) contentletRaw.getMap()
-                                .get(FileAssetAPI.FILE_NAME_FIELD);
-                        assetName = UtilMethods.isSet(fileName) ? fileName : binary.getName();
+                        final Object fileName = contentletRaw.getMap().get(FileAssetAPI.FILE_NAME_FIELD);
+                        assetName = fileName instanceof String name && UtilMethods.isSet(name)
+                                ? name : binary.getName();
                     }
                 } catch (IOException e) {
                     Logger.error(this.getClass(), "Error handling Binary Field.", e);
@@ -6477,6 +6487,8 @@ public class ESContentletAPIImpl implements ContentletAPI {
             if (Objects.equals(hostId, identifier.getHostId())
                     && Objects.equals(parentPath, identifier.getParentPath())
                     && Objects.equals(assetName, identifier.getAssetName())) {
+                // Check-in must invalidate the short ID even when the address stays cached.
+                new ShortyIdCache().remove(identifier.getId());
                 return false;
             }
 
