@@ -171,7 +171,7 @@ export function ExperimentsPage({ pageContent }) {
 
 Wire each view to its own route in the App Router (for example `/blog` for experiments, catch-all for standard pages).
 
-> **Learn more about `DotCMSLayoutBody`**: See the [@dotcms/react SDK documentation](https://github.com/dotCMS/core/blob/main/core-web/libs/sdk/react/README.md#dotcmslayoutbody).
+> **Learn more about `DotCMSLayoutBody`**: See the [@dotcms/react SDK documentation](https://github.com/dotCMS/core/blob/main/core-web/libs/sdk/react/docs/page-rendering.md#dotcmslayoutbody).
 
 ### Next.js App Router
 
