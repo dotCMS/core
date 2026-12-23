@@ -12,6 +12,11 @@
     <dot-card-field-content>
         <input
             class="w-full"
+            [class]="
+                $isFixed()
+                    ? 'cursor-not-allowed bg-(--p-inputtext-disabled-background)! text-(--p-inputtext-disabled-color)!'
+                    : ''
+            "
             [id]="field.variable"
             [name]="field.variable"
             [formControlName]="field.variable"

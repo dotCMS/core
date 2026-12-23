@@ -67,8 +67,8 @@ export class DotEditContentTextFieldComponent extends BaseWrapperField {
         return shouldRemoveLeadingSlash ? value.substring(1) : value;
     });
     /**
-     * Whether the saved value cannot change, as the key of a saved site. The input is read-only
-     * rather than disabled, so the value is still sent on save.
+     * Whether the saved value cannot change, as the key of a saved site. The input looks
+     * disabled but is only read-only: a disabled control is left out of the value sent on save.
      */
     readonly $isFixed = computed(() =>
         isFixedOnceSaved(this.$contentlet(), this.$field().variable)
