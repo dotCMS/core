@@ -2,6 +2,7 @@ package com.dotcms.rendering.velocity.viewtools;
 
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -57,17 +58,21 @@ public class ScriptingFileForgeryIntegrationTest {
         final Contentlet javaBoundFile = new Contentlet();
         ScriptingFileAttribute.set(request, javaBoundFile);
 
-        // The production context: toolbox tools ($dotsecrets), $context with getRequest(),
+        // The production context: toolbox tools ($dotsecrets), the request as template code holds it,
         // and a Contentlet a template could obtain (e.g. $contents.getContentByInode).
         final Context context = VelocityUtil.getInstance().getContext(
                 request, new MockHttpResponse());
         final Contentlet templateFile = new Contentlet();
         context.put("file", templateFile);
 
-        final String forgeTemplate = "$dotsecrets.setScriptingFile($context.getRequest(), $file)"
-                + "$context.getRequest().setAttribute('" + ScriptingFileAttribute.ATTRIBUTE + "', $file)";
+        final String forgeTemplate = "$dotsecrets.setScriptingFile($request, $file)"
+                + "$request.setAttribute('" + ScriptingFileAttribute.ATTRIBUTE + "', $file)";
         VelocityUtil.getEngine().evaluate(context, new StringWriter(),
                 "scripting-file-forgery-integration", new StringReader(forgeTemplate));
+
+        // The template ran: its raw setAttribute reached the request.
+        assertSame("The forge template must run against the request template code holds",
+                templateFile, attributes.get(ScriptingFileAttribute.ATTRIBUTE));
 
         // The template can clobber the raw attribute through setAttribute, but the trusted
         // read filters to the wrapper type only Java code creates, so a template-supplied

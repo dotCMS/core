@@ -19,6 +19,7 @@
 
 package com.liferay.portal.util;
 
+import com.dotcms.rendering.velocity.viewtools.VelocityCredentials;
 import com.dotcms.auth.RequestUserResolver;
 import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotcms.auth.providers.jwt.factories.JsonWebTokenFactory;
@@ -425,12 +426,21 @@ public class PortalUtil {
     return RequestUserResolver.resolveRequestUser(req);
   }
 
-  public static User getUserFromAuthHeader(HttpServletRequest req) {
-    if (req == null || req.getHeader("Authorization") == null) {
+  /**
+   * Returns the user whose bearer token the request's {@code Authorization} header carries. A
+   * request that template code holds does not give that header out, so the header is taken from
+   * the request behind it.
+   *
+   * @param req the request, possibly the one template code holds
+   * @return the token's active user, or {@code null} when there is no valid token
+   */
+  public static User getUserFromAuthHeader(final HttpServletRequest req) {
+    final HttpServletRequest request = VelocityCredentials.javaSide(req);
+    if (request == null || request.getHeader("Authorization") == null) {
       return null;
     }
 
-    String tok = req.getHeader("Authorization").replace("Bearer ", "").trim();
+    final String tok = request.getHeader("Authorization").replace("Bearer ", "").trim();
 
     return Try.of(() -> JsonWebTokenFactory.getInstance().getJsonWebTokenService().parseToken(tok).getActiveUser()
             .orElse(null)).getOrNull();
