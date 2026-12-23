@@ -756,7 +756,8 @@ public class ContentMapTest extends IntegrationTestBase {
     /**
      * Reads the content's text field through a {@link ContentMap} rendered on the given request.
      */
-    private String readBody(final Contentlet contentlet, final HttpServletRequest request) {
+    private String readBody(final Contentlet contentlet, final HttpServletRequest request)
+            throws DotDataException {
         final Context velocityContext = new VelocityContext();
         velocityContext.put("request", request);
         velocityContext.put("probe", new ToolAccessProbe(request));
