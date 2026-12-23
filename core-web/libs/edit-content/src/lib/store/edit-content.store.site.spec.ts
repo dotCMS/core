@@ -320,6 +320,20 @@ describe('DotEditContentStore for sites (#39145)', () => {
             expect(store.canSeeRules()).toBe(true);
         });
 
+        it('should not offer rules when the access check fails', () => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            spectator
+                .inject(DotCurrentUserService)
+                .hasAccessToPortlet.mockReturnValue(
+                    throwError(() => new HttpErrorResponse({ status: 500 }))
+                );
+            openSite(siteType([]));
+
+            expect(store.canSeeRules()).toBe(false);
+            expect(warn).toHaveBeenCalled();
+            warn.mockRestore();
+        });
+
         it('should not offer rules without that access', () => {
             spectator.inject(DotCurrentUserService).hasAccessToPortlet.mockReturnValue(of(false));
             openSite(siteType([]));

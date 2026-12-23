@@ -8,6 +8,7 @@ import { DotMessagePipe } from '@dotcms/ui';
 
 import { INPUT_TEXT_OPTIONS } from './utils';
 
+import { isFixedOnceSaved } from '../../utils/content-type-overrides.util';
 import { DotCardFieldContentComponent } from '../dot-card-field/components/dot-card-field-content.component';
 import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-card-field-footer.component';
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
@@ -65,6 +66,13 @@ export class DotEditContentTextFieldComponent extends BaseWrapperField {
 
         return shouldRemoveLeadingSlash ? value.substring(1) : value;
     });
+    /**
+     * Whether the saved value cannot change, as the key of a saved site. The input is read-only
+     * rather than disabled, so the value is still sent on save.
+     */
+    readonly $isFixed = computed(() =>
+        isFixedOnceSaved(this.$contentlet(), this.$field().variable)
+    );
     /**
      * A readonly field that holds the input text options.
      */

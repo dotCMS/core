@@ -18,6 +18,7 @@
             [class.ng-invalid]="fieldHasError"
             [class.ng-dirty]="fieldHasError"
             [attr.data-testId]="field.variable"
+            [readOnly]="$isFixed()"
             [type]="inputTextOptions[dataType].type"
             [attr.inputmode]="inputTextOptions[dataType].inputMode"
             [attr.step]="inputTextOptions[dataType].step"

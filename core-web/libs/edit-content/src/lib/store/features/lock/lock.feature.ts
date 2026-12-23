@@ -318,7 +318,7 @@ export function withLock() {
                  * Checks if the current content can be locked by the user
                  *
                  * Makes an API call to determine if the user has permission to lock the content
-                 * Updates the store with whether the user may lock it
+                 * Updates the store with whether the user may lock it, and publish it
                  */
                 checkCanLock: rxMethod<void>(
                     pipe(
@@ -341,7 +341,10 @@ export function withLock() {
                                             return;
                                         }
 
-                                        patchState(store, { canLock: response.canLock });
+                                        patchState(store, {
+                                            canLock: response.canLock,
+                                            canPublish: response.canPublish ?? null
+                                        });
                                     },
                                     error: (error: HttpErrorResponse) => {
                                         dotHttpErrorManagerService.handle(error);

@@ -5,6 +5,8 @@
 @let contentType = $store.contentType();
 @let activeIndex = $store.activeSidebarTab();
 @let isNew = $store.isNew();
+@let hiddenSections = $store.hiddenSections();
+@let showComments = !hiddenSections.includes('comments');
 
 <!-- Information Component -->
 @let isLoadingInformation = $store.isLoadingInformation();
@@ -25,15 +27,19 @@
             <p-tab
                 [value]="1"
                 [pTooltip]="'edit.content.sidebar.tab.history' | dm"
-                tooltipPosition="bottom">
+                tooltipPosition="bottom"
+                data-testId="sidebar-tab-history">
                 <i class="pi pi-history"></i>
             </p-tab>
-            <p-tab
-                [value]="2"
-                [pTooltip]="'edit.content.sidebar.tab.comments' | dm"
-                tooltipPosition="bottom">
-                <i class="pi pi-comment"></i>
-            </p-tab>
+            @if (showComments) {
+                <p-tab
+                    [value]="2"
+                    [pTooltip]="'edit.content.sidebar.tab.comments' | dm"
+                    tooltipPosition="bottom"
+                    data-testId="sidebar-tab-comments">
+                    <i class="pi pi-comment"></i>
+                </p-tab>
+            }
         </p-tablist>
         <!-- Compare and historical-preview banners are mutually exclusive -->
         @if ($store.compareContentlet()) {
@@ -220,25 +226,29 @@
 
                     <!-- The Workflow section shows once a scheme is current; without it, Locales is
                          the last section and drops the bottom border instead. -->
-                    @let showWorkflowSection = !!$store.currentSchemeId();
-                    <dot-edit-content-sidebar-section
-                        key="actions.locales"
-                        [title]="'edit.content.sidebar.locales' | dm"
-                        [class]="showWorkflowSection ? '' : '[&_.dot-section]:border-b-0'">
-                        @let defaultLocale = $store.systemDefaultLocale();
-                        @let currentLocale = $store.currentLocale();
-                        @if ($store.isLoadingLocales() || (defaultLocale && currentLocale)) {
-                            <dot-edit-content-sidebar-locales-selector
-                                [locales]="$store.locales()"
-                                [defaultLocale]="defaultLocale"
-                                [currentLocale]="currentLocale"
-                                [isLoading]="$store.isLoadingLocales()"
-                                [activeTab]="$store.localeSelectorTab()"
-                                (switchLocale)="$store.switchLocale($event)"
-                                (tabChange)="$store.setLocaleSelectorTab($event)"
-                                data-testId="locales-selector" />
-                        }
-                    </dot-edit-content-sidebar-section>
+                    @let showWorkflowSection =
+                        !!$store.currentSchemeId() && !hiddenSections.includes('workflow');
+                    @if (!hiddenSections.includes('locales')) {
+                        <dot-edit-content-sidebar-section
+                            key="actions.locales"
+                            data-testId="sidebar-section-locales"
+                            [title]="'edit.content.sidebar.locales' | dm"
+                            [class]="showWorkflowSection ? '' : '[&_.dot-section]:border-b-0'">
+                            @let defaultLocale = $store.systemDefaultLocale();
+                            @let currentLocale = $store.currentLocale();
+                            @if ($store.isLoadingLocales() || (defaultLocale && currentLocale)) {
+                                <dot-edit-content-sidebar-locales-selector
+                                    [locales]="$store.locales()"
+                                    [defaultLocale]="defaultLocale"
+                                    [currentLocale]="currentLocale"
+                                    [isLoading]="$store.isLoadingLocales()"
+                                    [activeTab]="$store.localeSelectorTab()"
+                                    (switchLocale)="$store.switchLocale($event)"
+                                    (tabChange)="$store.setLocaleSelectorTab($event)"
+                                    data-testId="locales-selector" />
+                            }
+                        </dot-edit-content-sidebar-section>
+                    }
 
                     <!-- Workflow section — last, so it drops the shared bottom border to avoid a
                          divider dangling at the end of the tab. Hidden while no scheme is current:
@@ -275,16 +285,18 @@
                     (deletePushPublishHistory)="onDeletePushPublishHistory()"
                     data-testId="history" />
             </p-tabpanel>
-            <p-tabpanel [value]="2" class="flex h-full min-h-0 flex-col">
-                <!-- Activities section -->
-                <dot-edit-content-sidebar-activities
-                    [initialContentletState]="$initialContentletState()"
-                    [activities]="$activities()"
-                    [status]="$activitiesStatus()"
-                    [isActive]="activeIndex === 2"
-                    (commentSubmitted)="onCommentSubmitted($event)"
-                    data-testId="activities" />
-            </p-tabpanel>
+            @if (showComments) {
+                <p-tabpanel [value]="2" class="flex h-full min-h-0 flex-col">
+                    <!-- Activities section -->
+                    <dot-edit-content-sidebar-activities
+                        [initialContentletState]="$initialContentletState()"
+                        [activities]="$activities()"
+                        [status]="$activitiesStatus()"
+                        [isActive]="activeIndex === 2"
+                        (commentSubmitted)="onCommentSubmitted($event)"
+                        data-testId="activities" />
+                </p-tabpanel>
+            }
         </p-tabpanels>
     </p-tabs>
 </aside>
