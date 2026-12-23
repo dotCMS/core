@@ -152,6 +152,11 @@ export interface EditContentState {
      * `null` until it has answered, or when the backend does not say.
      */
     canPublish: boolean | null;
+    /**
+     * Whether the user may publish new content of the current type. `null` until known; asked
+     * only for a type with its own actions (see `getContentTypeOverrides`).
+     */
+    canPublishNew: boolean | null;
 
     // Form state
     /** Values, saved baseline and edited fields of the form; the source of truth for dirty. */
@@ -321,6 +326,7 @@ export const initialRootState: EditContentState = {
     lockStatus: ComponentStatus.IDLE,
     canLock: null,
     canPublish: null,
+    canPublishNew: null,
 
     // Form state
     form: { values: {}, baseline: {}, editedFields: {}, itemKey: null },

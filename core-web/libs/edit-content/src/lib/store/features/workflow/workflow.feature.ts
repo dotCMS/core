@@ -128,7 +128,8 @@ export function withWorkflow() {
              * The backend does not filter the editor's own actions, so they are offered here as
              * the legacy editor does: not on archived content or a historical version, and on
              * saved content only to a user who may lock and publish it. A backend that does not
-             * say whether the user may publish leaves it to the save.
+             * say whether the user may publish leaves it to the save. On new content the user must
+             * be able to publish the content type.
              *
              * @returns {DotCMSWorkflowAction[]} The actions, empty when there are none.
              */
@@ -145,8 +146,9 @@ export function withWorkflow() {
 
                 const contentlet = store.contentlet();
                 const isSaved = !!contentlet?.inode;
-                const isAllowed =
-                    !isSaved || (store.canLock() === true && store.canPublish() !== false);
+                const isAllowed = isSaved
+                    ? store.canLock() === true && store.canPublish() !== false
+                    : store.canPublishNew() === true;
 
                 if (contentlet?.archived || store.isViewingHistoricalVersion() || !isAllowed) {
                     return [];
