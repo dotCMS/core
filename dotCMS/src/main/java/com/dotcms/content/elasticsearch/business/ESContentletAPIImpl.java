@@ -177,7 +177,6 @@ import com.dotmarketing.util.RegExMatch;
 import com.dotmarketing.util.TrashUtils;
 import com.dotmarketing.util.UUIDGenerator;
 import com.dotmarketing.util.UtilMethods;
-import com.dotmarketing.util.WebKeys;
 import com.dotmarketing.util.WebKeys.Relationship.RELATIONSHIP_CARDINALITY;
 import com.dotmarketing.util.contentet.pagination.PaginatedContentletBuilder;
 import com.dotmarketing.util.contentet.pagination.PaginatedContentlets;
@@ -6872,7 +6871,9 @@ public class ESContentletAPIImpl implements ContentletAPI {
      * @param contentType       ContentType
      * @param workingContentlet Working version of our content. If different from the actual then it
      *                          has prior version's inode
-     * @param contentletRaw     incoming content loaded from the ui. This one has all the files
+     * @param contentletRaw     incoming content loaded from the ui. This one has all the files; the
+     *                          value of each binary field is the only source of the new version's
+     *                          file
      * @return bool that says whether or not there were files to process
      * @throws DotDataException
      * @throws DotContentletStateException If an inode does not name a folder inside the asset store,
@@ -6897,9 +6898,6 @@ public class ESContentletAPIImpl implements ContentletAPI {
         final String assetsRoot = APILocator.getFileAssetAPI().getRealAssetsRootPath();
         final File newDir = inodeFolder(assetsRoot, newInode);
         final File oldDir = UtilMethods.isSet(oldInode) ? inodeFolder(assetsRoot, oldInode) : null;
-        final File tmpDir = UtilMethods.isSet(oldInode)
-                ? inodeFolder(APILocator.getFileAssetAPI().getRealAssetPathTmpBinary(), oldInode)
-                : null;
         newDir.mkdirs();
 
         boolean binaryHandled = false;
@@ -6948,15 +6946,6 @@ public class ESContentletAPIImpl implements ContentletAPI {
                             oldFile = new File(
                                     oldDir.getAbsolutePath() + File.separator + velocityVarNm
                                             + File.separator + oldFileName);
-
-                            // do we have an inline edited file, if so use that
-                            File editedFile = new File(
-                                    tmpDir.getAbsolutePath() + File.separator + velocityVarNm
-                                            + File.separator + WebKeys.TEMP_FILE_PREFIX
-                                            + oldFileName);
-                            if (editedFile.exists()) {
-                                incomingFile = editedFile;
-                            }
                         }
 
                         //The file name must be preserved so it remains the same across versions.

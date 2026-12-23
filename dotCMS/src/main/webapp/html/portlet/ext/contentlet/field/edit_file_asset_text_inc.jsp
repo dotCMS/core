@@ -19,7 +19,6 @@
     }
 </style>
 
-<script type='text/javascript' src='/dwr/interface/FileAssetAjax.js'></script>
 <script language="JavaScript">
     var aceEditor;
     var changed=false;
@@ -73,20 +72,33 @@
      }
 
 
+	// The edited text is uploaded as a new file with the stored file's name, and the field takes
+	// the id the upload returns, as when a file is picked in the uploader above. The content save
+	// then stores it as the field's new file.
 	function saveText(){
 		if(!changed) {
 			return;
 		}
-		var text = aceEditor.getValue();
-		
-		
-		FileAssetAjax.saveFileText(contentletInode.value, text, '<%=field.getVelocityVarName()%>', {
-			async: false,
-			callback:function(data) {
-			console.log("savedText");
-			console.log(data);
-		   }
-		});
+		var uploader = dijit.byId('<%=field.getVelocityVarName()%>');
+		var fileName = '<%=StringEscapeUtils.escapeJavaScript(contentlet.getBinary(field.getVelocityVarName()).getName())%>';
+		var formData = new FormData();
+		formData.append("files", new File([aceEditor.getValue()], fileName, {type: "text/plain"}));
+
+		var xhr = new XMLHttpRequest();
+		xhr.open("POST", "/api/v1/temp?maxFileLength=" + uploader.maxFileLength, false);
+		xhr.send(formData);
+		if (xhr.status !== 200) {
+			var message = "Error! Upload failed";
+			try {
+				message = JSON.parse(xhr.responseText).message || message;
+			} catch (e) {
+				console.error("Unexpected upload response", xhr.status);
+			}
+			alert(message);
+			return;
+		}
+		uploader.fileNameField.value = JSON.parse(xhr.responseText).tempFiles[0].id;
+		changed = false;
 	}
 
 </script>
