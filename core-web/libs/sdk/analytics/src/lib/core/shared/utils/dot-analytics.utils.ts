@@ -481,9 +481,9 @@ export const defaultRedirectFn = (href: string) => (window.location.href = href)
 /**
  * Gets timezone offset in the format +HH:mm or -HH:mm
  */
-const getTimezoneOffset = (): string => {
+const getTimezoneOffset = (date: Date): string => {
     try {
-        const offset = new Date().getTimezoneOffset();
+        const offset = date.getTimezoneOffset();
         const sign = offset > 0 ? '-' : '+';
         const absOffset = Math.abs(offset);
         const hours = Math.floor(absOffset / 60);
@@ -496,25 +496,21 @@ const getTimezoneOffset = (): string => {
 };
 
 /**
- * Gets local time in ISO format without milliseconds.
- * Used by enricher plugins to add local_time to events.
- *
- * @returns Local time string in ISO 8601 format with timezone offset (e.g., "2024-01-01T12:00:00-05:00")
+ * Preserve milliseconds so otherwise identical events within a second remain distinct.
  */
 export const getLocalTime = (): string => {
     try {
         const now = new Date();
-        const timezoneOffset = getTimezoneOffset();
-
-        // Format: YYYY-MM-DDTHH:mm:ss+HH:mm (without milliseconds)
+        const timezoneOffset = getTimezoneOffset(now);
         const year = now.getFullYear();
         const month = (now.getMonth() + 1).toString().padStart(2, '0');
         const day = now.getDate().toString().padStart(2, '0');
         const hours = now.getHours().toString().padStart(2, '0');
         const minutes = now.getMinutes().toString().padStart(2, '0');
         const seconds = now.getSeconds().toString().padStart(2, '0');
+        const milliseconds = now.getMilliseconds().toString().padStart(3, '0');
 
-        return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}${timezoneOffset}`;
+        return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}.${milliseconds}${timezoneOffset}`;
     } catch {
         return new Date().toISOString();
     }
