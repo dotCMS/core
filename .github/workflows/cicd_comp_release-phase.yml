@@ -335,6 +335,24 @@ jobs:
             exit $rc
           fi
 
+          # Reuse mode skips the second reactor install, so the doclet is built here.
+          # shellcheck disable=SC2086
+          # Reason: JVM_TEST_MAVEN_OPTS must be word-split to pass multiple Maven arguments
+          ./mvnw -ntp \
+            ${JVM_TEST_MAVEN_OPTS} \
+            -pl :dotcms-javadoc-doclet -am \
+            test
+          # shellcheck disable=SC2086
+          # Reason: JVM_TEST_MAVEN_OPTS must be word-split to pass multiple Maven arguments
+          ./mvnw -ntp \
+            ${JVM_TEST_MAVEN_OPTS} \
+            -pl :dotcms-javadoc-doclet -am \
+            package -DskipTests
+
+          version="${{ inputs.release_version }}"
+          base_url="https://static.dotcms.com/docs/${version}/javadocs"
+          ./tools/javadoc-doclet/generate.sh "$version" "$base_url" ./dotCMS/target/site/apidocs
+
           site_dir=./dotCMS/target/site
           javadoc_dir=${site_dir}/javadocs
           s3_uri=s3://static.dotcms.com/docs/${{ inputs.release_version }}${{ steps.java-suffix.outputs.suffix }}/javadocs
@@ -342,6 +360,12 @@ jobs:
           mv ${site_dir}/apidocs ${javadoc_dir}
           echo "Running: aws s3 cp ${javadoc_dir} ${s3_uri} --recursive"
           aws s3 cp ${javadoc_dir} ${s3_uri} --recursive
+          aws s3 cp ${javadoc_dir} ${s3_uri} --recursive \
+            --exclude '*' --include '*.md' \
+            --content-type 'text/markdown; charset=utf-8'
+          aws s3 cp ${javadoc_dir} ${s3_uri} --recursive \
+            --exclude '*' --include '*.jsonl' \
+            --content-type 'application/x-ndjson; charset=utf-8'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
