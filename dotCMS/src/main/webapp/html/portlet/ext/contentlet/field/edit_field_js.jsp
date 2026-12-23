@@ -943,10 +943,6 @@ var cmsfile=null;
 	}
 
 
-	function editText(inode) {
-		editTextManager.editText(inode);
-	}
-
 	var textEditor = new Array();
 	var aceTextId = new Array();
 	function aceText(textarea,keyValue,isWidget, isFullscreen = "false") {
@@ -1020,4 +1016,3 @@ var cmsfile=null;
 		elementWysiwyg.value = result;
 	}
 </script>
-<jsp:include page="/html/portlet/ext/files/edit_text_inc.jsp"/>

@@ -418,6 +418,64 @@ public class ESContentletAPIImplTest extends IntegrationTestBase {
 
     /**
      * Method to test: {@link ESContentletAPIImpl#checkin(Contentlet, User, boolean)}
+     * When: A new version of an item with a binary is checked in without a new file, while the
+     * previous version's folder under the asset work path holds a file named after the stored
+     * binary with the {@link WebKeys#TEMP_FILE_PREFIX} prefix
+     * Should: Keep the binary content the item was saved with; only the value the caller sets on
+     * the field decides the new version's file.
+     */
+    @Test
+    public void checkinOfNewVersionKeepsTheStoredBinaryContent() throws Exception {
+        final Field binaryField = new FieldDataGen()
+                .name("binary")
+                .velocityVarName("binary")
+                .type(BinaryField.class)
+                .next();
+        final ContentType contentType = new ContentTypeDataGen()
+                .fields(list(binaryField))
+                .nextPersisted();
+        final User systemUser = APILocator.systemUser();
+        final File source = new File(Files.createTempDirectory("dotcms-test").toFile(),
+                "notes_" + UUIDGenerator.shorty() + ".txt");
+        org.apache.commons.io.FileUtils.writeStringToFile(source, "stored content",
+                java.nio.charset.StandardCharsets.UTF_8);
+        File siblingFolder = null;
+        try {
+            final Contentlet first = new ContentletDataGen(contentType.id())
+                    .setProperty(binaryField.variable(), source)
+                    .nextPersisted();
+            final String firstInode = first.getInode();
+            final String storedName = first.getBinary(binaryField.variable()).getName();
+
+            siblingFolder = new File(APILocator.getFileAssetAPI().getRealAssetPathTmpBinary()
+                    + File.separator + firstInode.charAt(0) + File.separator + firstInode.charAt(1)
+                    + File.separator + firstInode + File.separator + binaryField.variable());
+            siblingFolder.mkdirs();
+            org.apache.commons.io.FileUtils.writeStringToFile(
+                    new File(siblingFolder, WebKeys.TEMP_FILE_PREFIX + storedName),
+                    "other content", java.nio.charset.StandardCharsets.UTF_8);
+
+            final Contentlet draft = APILocator.getContentletAPI()
+                    .checkout(firstInode, systemUser, false);
+            draft.setIndexPolicy(IndexPolicy.FORCE);
+            final Contentlet second = APILocator.getContentletAPI()
+                    .checkin(draft, systemUser, false);
+
+            assertNotEquals(firstInode, second.getInode());
+            assertEquals("The new version must keep the binary content it was saved with",
+                    "stored content", org.apache.commons.io.FileUtils.readFileToString(
+                            second.getBinary(binaryField.variable()),
+                            java.nio.charset.StandardCharsets.UTF_8));
+        } finally {
+            if (siblingFolder != null) {
+                org.apache.commons.io.FileUtils.deleteQuietly(siblingFolder.getParentFile());
+            }
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Method to test: {@link ESContentletAPIImpl#checkin(Contentlet, User, boolean)}
      * When: A new item with a binary is checked in with a caller-chosen inode that is a relative
      * path ({@code ../<name>}) rather than a UUID
      * Should: Refuse the check-in, save nothing, and create no folder next to the asset store,
