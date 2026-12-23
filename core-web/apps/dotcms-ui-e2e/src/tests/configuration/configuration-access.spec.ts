@@ -32,6 +32,23 @@ interface ScopedUser {
 }
 
 /**
+ * Runs every cleanup step even when an earlier one fails, so a failed delete does not leave the
+ * rest behind on the shared instance. Returns the errors, in order.
+ */
+async function runEach(steps: (() => Promise<unknown>)[]): Promise<unknown[]> {
+    const errors: unknown[] = [];
+    for (const step of steps) {
+        try {
+            await step();
+        } catch (error) {
+            errors.push(error);
+        }
+    }
+
+    return errors;
+}
+
+/**
  * Creates a role whose only navigation section lists the given portlets, and a non-admin back-end
  * user in it. Names are namespaced `e2e_configuration_<timestamp>_`.
  */
@@ -61,20 +78,35 @@ async function createScopedUser(
 
         return { user, role, layoutId, layoutName };
     } catch (error) {
-        if (layoutId) {
-            await takeLayoutsFromRole(request, role.id, [layoutId]);
-            await deleteLayout(request, layoutId);
-        }
-        await deleteRole(request, role.id);
+        const createdLayout = layoutId;
+        // Clean up what was created; the creation error is the one worth reporting.
+        await runEach([
+            ...(createdLayout
+                ? [
+                      () => takeLayoutsFromRole(request, role.id, [createdLayout]),
+                      () => deleteLayout(request, createdLayout)
+                  ]
+                : []),
+            () => deleteRole(request, role.id)
+        ]);
         throw error;
     }
 }
 
+/** Deletes the user, layout and role, attempting every step and failing once at the end. */
 async function deleteScopedUser(request: APIRequestContext, scoped: ScopedUser): Promise<void> {
-    await deleteUser(request, scoped.user.userId);
-    await takeLayoutsFromRole(request, scoped.role.id, [scoped.layoutId]);
-    await deleteLayout(request, scoped.layoutId);
-    await deleteRole(request, scoped.role.id);
+    const errors = await runEach([
+        () => deleteUser(request, scoped.user.userId),
+        () => takeLayoutsFromRole(request, scoped.role.id, [scoped.layoutId]),
+        () => deleteLayout(request, scoped.layoutId),
+        () => deleteRole(request, scoped.role.id)
+    ]);
+    if (errors.length) {
+        throw new Error(
+            `Cleanup of ${scoped.layoutName} left ${errors.length} step(s) undone:\n` +
+                errors.map((error) => String(error)).join('\n')
+        );
+    }
 }
 
 /**
@@ -128,12 +160,13 @@ test.describe('Admin access', () => {
     });
 });
 
-test.describe('Back-end user without the portlet', () => {
+test.describe('Back-end user without Configuration (Beta)', () => {
     let scoped: ScopedUser | null = null;
 
     test.beforeEach(async ({ request }) => {
-        // A navigation section that lists neither configuration-beta nor the legacy configuration.
-        scoped = await createScopedUser(request, 'no_portlet', ['content']);
+        // The legacy Configuration portlet does not open the Beta one: only configuration-beta in
+        // the user's menu lets the route through.
+        scoped = await createScopedUser(request, 'legacy_only', ['content', 'configuration']);
     });
 
     test.afterEach(async ({ request }) => {
