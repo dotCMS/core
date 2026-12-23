@@ -129,8 +129,9 @@ export const DotAssetPickerStore = signalStore(
              * Configures the picker and kicks off the folder tree. Replaces Content Drive's
              * URL-reading init effect. The search follows on its own, driven by `$request`.
              *
-             * `config.languageId` and `config.baseTypes` seed the *visible* filters — the editor can
-             * clear them. `config.mimeTypes` does not: it lives outside the filter bag on purpose.
+             * `config.languageId` and `config.baseTypes` seed the filters. The editor can clear the
+             * base types, but not the language: the toolbar offers no Locale chip when it is set.
+             * `config.mimeTypes` lives outside the filter bag on purpose.
              */
             initPicker: (config: DotAssetPickerConfig): void => {
                 // Starting point only — the sidebar can move the picker to another site. The

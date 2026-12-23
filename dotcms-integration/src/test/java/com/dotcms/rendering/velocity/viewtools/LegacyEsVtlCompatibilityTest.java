@@ -780,14 +780,26 @@ public class LegacyEsVtlCompatibilityTest extends IntegrationTestBase {
         return indices;
     }
 
-    /**
-     * Masks what each engine computes on its own: scores, explanations, shard layout and physical
-     * index names. Everything else must still match byte for byte.
-     */
     /** A sort value that is a score: a decimal number, or NaN when the engine computed none. */
     private static final Pattern SCORE_SORT_LINE =
             Pattern.compile("sort: (-?\\d+\\.\\d+(E-?\\d+)?|NaN)");
 
+    /**
+     * A requested per-hit write counter: a document version, sequence number or primary term. Each
+     * cluster keeps its own, so in dual write the same document carries different values on each
+     * engine. The defaults printed when nobody asked for them (version {@code -1}, seqNo {@code -2},
+     * primaryTerm {@code 0}) do not match, so they are still compared.
+     */
+    private static final Pattern WRITE_COUNTER_LINE =
+            Pattern.compile("(version|seqNo): \\d+|primaryTerm: [1-9]\\d*");
+
+    /**
+     * Masks what each engine computes on its own: scores, explanations, shard layout, physical
+     * index names and per-hit write counters. Everything else must still match byte for byte.
+     *
+     * @param output a rendered template
+     * @return the output with the engine-computed values replaced by placeholders
+     */
     private static String maskEngineValues(final String output) {
         final StringBuilder out = new StringBuilder();
         for (final String line : output.split("\n", -1)) {
@@ -801,6 +813,9 @@ public class LegacyEsVtlCompatibilityTest extends IntegrationTestBase {
             } else if (SCORE_SORT_LINE.matcher(trimmed).matches()) {
                 // a _score sort value: each engine computes its own score
                 masked = line.substring(0, line.indexOf(':') + 1) + " <score>";
+            } else if (WRITE_COUNTER_LINE.matcher(trimmed).matches()) {
+                // a requested version, seqNo or primaryTerm: each cluster counts its own writes
+                masked = line.substring(0, line.indexOf(':') + 1) + " <engine>";
             } else if (trimmed.startsWith("explanation:")) {
                 masked = line.substring(0, line.indexOf(':') + 1) + " <engine>";
             } else if (trimmed.startsWith("detail:")) {

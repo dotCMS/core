@@ -1,0 +1,243 @@
+<div
+    class="flex size-full overflow-hidden bg-surface-0"
+    role="status"
+    aria-busy="true"
+    [attr.aria-label]="'Loading' | dm"
+    data-testid="edit-content-skeleton">
+    <!-- The form: its tab bar, then a sample of the fields a content type is made of. -->
+    <!-- `inert` keeps the PrimeNG tabs below out of the tab order and away from the pointer: they
+         only stand in for the real ones. -->
+    <section class="flex min-w-0 flex-1 flex-col" aria-hidden="true" inert>
+        <!-- The same PrimeNG tabs the form renders, with the same classes: the tab bar gets the
+             same height, padding and selected-tab underline, and the panel the same padding from
+             the theme (`p-tabpanels` keeps Lara's own padding; the form zeroes only the inner
+             `p-tabpanel`'s) plus the form's `p-4`, so the fields start where the real ones do. -->
+        <p-tabs [value]="0" class="relative flex min-h-0 flex-1 flex-col">
+            <p-tablist
+                class="min-h-[53px] shrink-0 border-b border-surface-200 px-8 [&_.p-tab]:h-full [&_.p-tablist-tab-list]:h-full"
+                data-testid="edit-content-skeleton__tabs">
+                <p-tab class="flex items-center" [value]="0">
+                    <p-skeleton width="56px" height="12px" />
+                </p-tab>
+                <p-tab class="flex items-center" [value]="1">
+                    <p-skeleton width="48px" height="12px" />
+                </p-tab>
+            </p-tablist>
+            <!-- The status tag, the language and the sidebar toggle, at the tab bar's end as the
+                 form appends them. -->
+            <div class="absolute top-0 right-6 flex h-[53px] items-center gap-3">
+                <p-skeleton width="72px" height="22px" borderRadius="999px" />
+                <p-skeleton shape="circle" size="34px" />
+                <p-skeleton size="22px" />
+            </div>
+
+            <!-- The real form's spacing: `p-4` around a centred column, `space-y-5` between
+                 fields (`.form .fields`) and `gap-1` between a label and its control
+                 (`.form .field`). -->
+            <p-tabpanels class="min-h-0 flex-1 overflow-hidden [&_.p-tabpanel]:p-0!">
+                <p-tabpanel [value]="0">
+                    <div class="p-4">
+                        <div class="mx-auto flex max-w-206 flex-col gap-5">
+                            <!-- A text field. -->
+                            <div
+                                class="flex flex-col gap-1"
+                                data-testid="edit-content-skeleton__field">
+                                <ng-container
+                                    *ngTemplateOutlet="label; context: { $implicit: '88px' }" />
+                                <ng-container
+                                    *ngTemplateOutlet="input; context: { $implicit: '34%' }" />
+                            </div>
+
+                            <!-- A rich text field: its toolbar, then its editing area. -->
+                            <div
+                                class="flex flex-col gap-1"
+                                data-testid="edit-content-skeleton__field">
+                                <ng-container
+                                    *ngTemplateOutlet="label; context: { $implicit: '56px' }" />
+                                <!-- `gap-2` between the controls and the editing area, as the
+                                     real WYSIWYG field spaces them. -->
+                                <div class="flex flex-col gap-2">
+                                    <div class="flex justify-between gap-3">
+                                        <div class="w-[140px]">
+                                            <ng-container
+                                                *ngTemplateOutlet="
+                                                    input;
+                                                    context: { $implicit: '55%' }
+                                                " />
+                                        </div>
+                                        <div class="w-[256px]">
+                                            <ng-container
+                                                *ngTemplateOutlet="
+                                                    input;
+                                                    context: { $implicit: '50%' }
+                                                " />
+                                        </div>
+                                    </div>
+                                    <div
+                                        class="flex h-[120px] flex-col gap-2 rounded-md border border-surface-300 px-3 py-2.5">
+                                        <p-skeleton width="72%" height="10px" />
+                                        <p-skeleton width="48%" height="10px" />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Two fields side by side, as a row with two columns lays them out (`gap-5`). -->
+                            <div class="grid grid-cols-2 gap-5">
+                                <div
+                                    class="flex flex-col gap-1"
+                                    data-testid="edit-content-skeleton__field">
+                                    <ng-container
+                                        *ngTemplateOutlet="label; context: { $implicit: '72px' }" />
+                                    <ng-container
+                                        *ngTemplateOutlet="input; context: { $implicit: '45%' }" />
+                                </div>
+                                <div
+                                    class="flex flex-col gap-1"
+                                    data-testid="edit-content-skeleton__field">
+                                    <ng-container
+                                        *ngTemplateOutlet="label; context: { $implicit: '88px' }" />
+                                    <ng-container
+                                        *ngTemplateOutlet="input; context: { $implicit: '30%' }" />
+                                </div>
+                            </div>
+
+                            <!-- A checkbox field: a box and a `text-sm` label per option (`.form-checkbox`). -->
+                            <div
+                                class="flex flex-col gap-1"
+                                data-testid="edit-content-skeleton__field">
+                                <ng-container
+                                    *ngTemplateOutlet="label; context: { $implicit: '64px' }" />
+                                <div class="flex gap-6 py-1">
+                                    @for (option of options; track $index) {
+                                        <div class="flex items-center gap-2">
+                                            <p-skeleton size="1.25rem" />
+                                            <ng-container
+                                                *ngTemplateOutlet="
+                                                    label;
+                                                    context: { $implicit: option }
+                                                " />
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+
+                            <!-- A text field with a `text-sm` hint under it. -->
+                            <div
+                                class="flex flex-col gap-1"
+                                data-testid="edit-content-skeleton__field">
+                                <ng-container
+                                    *ngTemplateOutlet="label; context: { $implicit: '48px' }" />
+                                <ng-container
+                                    *ngTemplateOutlet="input; context: { $implicit: '62%' }" />
+                                <ng-container
+                                    *ngTemplateOutlet="label; context: { $implicit: '180px' }" />
+                            </div>
+                        </div>
+                    </div>
+                </p-tabpanel>
+            </p-tabpanels>
+        </p-tabs>
+    </section>
+
+    <!-- The sidebar: its icon tabs, the workflow actions, the content's information and its
+         locales. -->
+    @if ($showSidebar()) {
+        <aside
+            class="flex w-[360px] shrink-0 flex-col border-l border-surface-200"
+            aria-hidden="true"
+            inert
+            data-testid="edit-content-skeleton__sidebar">
+            <!-- The same PrimeNG tab bar the sidebar renders, with the same classes, a placeholder
+                 where each tab's icon goes. -->
+            <p-tabs [value]="0">
+                <p-tablist
+                    class="min-h-[53px] border-b border-surface-200 [&_.p-tab]:flex [&_.p-tab]:h-full [&_.p-tab]:items-center [&_.p-tab]:justify-center [&_.p-tab]:px-6 [&_.p-tab]:py-0! [&_.p-tablist-tab-list]:h-full">
+                    @for (tab of sidebarTabs; track tab) {
+                        <p-tab [value]="tab">
+                            <p-skeleton size="18px" />
+                        </p-tab>
+                    }
+                </p-tablist>
+            </p-tabs>
+
+            <div class="flex flex-1 flex-col gap-3 overflow-hidden p-4">
+                <!-- The workflow actions: two primary buttons and an outlined one. -->
+                <p-skeleton width="100%" height="40px" />
+                <p-skeleton width="100%" height="40px" />
+                <div
+                    class="flex h-10 shrink-0 items-center justify-center rounded-md border border-surface-300">
+                    <p-skeleton width="48px" height="10px" />
+                </div>
+
+                <p-divider />
+
+                <!-- The information section: its heading, then a card of label-value rows. -->
+                <div class="flex items-center justify-between py-1">
+                    <p-skeleton width="56px" height="14px" />
+                    <p-skeleton size="14px" />
+                </div>
+                <div class="flex flex-col gap-4 rounded-lg bg-surface-50 p-4">
+                    <div class="grid grid-cols-[110px_minmax(0,1fr)] items-center">
+                        <p-skeleton width="72px" height="10px" />
+                        <p-skeleton width="120px" height="10px" />
+                    </div>
+                    <div class="grid grid-cols-[110px_minmax(0,1fr)] items-center">
+                        <p-skeleton width="80px" height="10px" />
+                        <div class="flex items-center gap-2">
+                            <p-skeleton shape="circle" size="20px" />
+                            <p-skeleton width="80px" height="10px" />
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-[110px_minmax(0,1fr)] items-center">
+                        <p-skeleton width="60px" height="10px" />
+                        <p-skeleton width="70px" height="10px" />
+                    </div>
+                    <div class="border-t border-surface-200"></div>
+                    <div class="flex justify-between">
+                        <p-skeleton width="84px" height="10px" />
+                        <p-skeleton width="84px" height="10px" />
+                    </div>
+                </div>
+
+                <!-- The locales section: its heading, then a list with the current one marked. -->
+                <div class="mt-2 flex items-center justify-between py-1">
+                    <p-skeleton width="60px" height="14px" />
+                    <p-skeleton size="14px" />
+                </div>
+                <div class="overflow-hidden rounded-lg border border-surface-200">
+                    <div class="flex items-center gap-2 px-4 py-3">
+                        <p-skeleton width="70px" height="10px" />
+                        <p-skeleton shape="circle" size="16px" />
+                    </div>
+                    <div class="flex items-center justify-between bg-surface-50 px-4 py-3">
+                        <p-skeleton width="96px" height="10px" />
+                        <p-skeleton width="60px" height="18px" borderRadius="999px" />
+                    </div>
+                    <div class="flex items-center gap-2 border-t border-surface-200 px-4 py-3">
+                        <p-skeleton width="56px" height="10px" />
+                        <p-skeleton shape="circle" size="16px" />
+                    </div>
+                </div>
+            </div>
+        </aside>
+    }
+</div>
+
+<!-- A line of `text-sm` text (a label, an option, a hint): a placeholder as wide as the text would
+     be, in a box as tall as its line. -->
+<ng-template #label let-width>
+    <div class="flex h-lh items-center text-sm">
+        <p-skeleton [width]="width" height="10px" />
+    </div>
+</ng-template>
+
+<!-- A text input, sized as PrimeNG's Lara theme sizes `pInputText`: `0.625rem 0.75rem` padding,
+     1rem text at the normal line height and a 1px `surface-300` border, so it is exactly as tall
+     as the input that replaces it. The placeholder stands in for the value. -->
+<ng-template #input let-width>
+    <div class="rounded-md border border-surface-300 px-3 py-2.5 text-base leading-[normal]">
+        <div class="flex h-lh items-center">
+            <p-skeleton [width]="width" height="10px" />
+        </div>
+    </div>
+</ng-template>

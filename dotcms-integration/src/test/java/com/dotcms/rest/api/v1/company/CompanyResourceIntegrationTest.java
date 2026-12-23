@@ -97,7 +97,7 @@ public class CompanyResourceIntegrationTest extends IntegrationTestBase {
         // Verify the view maps correctly from the Company model
         assertEquals(company.getCompanyId(), config.companyId());
         assertEquals(company.getName(), config.companyName());
-        assertEquals(company.getPortalURL(), config.portalURL());
+        assertEquals(company.getOldPortalURL(), config.portalURL());
         assertEquals(company.getEmailAddress(), config.emailAddress());
         assertEquals(company.getMx(), config.mx());
         assertEquals(AuthType.fromString(company.getAuthType()), config.authType());
@@ -118,8 +118,8 @@ public class CompanyResourceIntegrationTest extends IntegrationTestBase {
         final HttpServletRequest request = createAdminRequest();
         final Company original = companyAPI.getDefaultCompany();
 
-        // Snapshot ALL fields we'll modify for restore
-        final String origPortalURL = original.getPortalURL();
+        // Restore the stored portal URL, not the configured admin URL.
+        final String origPortalURL = original.getOldPortalURL();
         final String origEmail = original.getEmailAddress();
         final String origMx = original.getMx();
         final String origType = original.getType();
@@ -151,7 +151,7 @@ public class CompanyResourceIntegrationTest extends IntegrationTestBase {
 
             // Verify persistence — re-read from database
             final Company persisted = companyAPI.getDefaultCompany();
-            assertEquals("http://localhost:9090", persisted.getPortalURL());
+            assertEquals(form.getPortalURL(), persisted.getOldPortalURL());
             assertEquals("test@dotcms.com", persisted.getEmailAddress());
             assertEquals("dotcms.com", persisted.getMx());
             assertEquals("#FF0000", persisted.getType());
@@ -161,6 +161,8 @@ public class CompanyResourceIntegrationTest extends IntegrationTestBase {
             restoreCompany(origPortalURL, origEmail, origMx, origType,
                     origStreet, origSize, origHomeURL, origCity, origState);
         }
+
+        assertEquals(origPortalURL, companyAPI.getDefaultCompany().getOldPortalURL());
     }
 
     @Test
@@ -168,7 +170,7 @@ public class CompanyResourceIntegrationTest extends IntegrationTestBase {
         final HttpServletRequest request = createAdminRequest();
         final Company original = companyAPI.getDefaultCompany();
         final String origMx = original.getMx();
-        final String origPortalURL = original.getPortalURL();
+        final String origPortalURL = original.getOldPortalURL();
         final String origEmail = original.getEmailAddress();
         final String origType = original.getType();
         final String origStreet = original.getStreet();
@@ -773,7 +775,7 @@ public class CompanyResourceIntegrationTest extends IntegrationTestBase {
         private final String portalURL, email, mx, type, street, size, homeURL, city, state;
 
         private CompanySnapshot(final Company company) {
-            portalURL = company.getPortalURL();
+            portalURL = company.getOldPortalURL();
             email = company.getEmailAddress();
             mx = company.getMx();
             type = company.getType();

@@ -11,7 +11,12 @@ import {
 } from '@dotcms/data-access';
 
 import { DotObservabilityService } from '../../services/dot-observability.service';
-import { createDegradedHealth, createHealth } from '../../testing/observability.mocks';
+import {
+    createAudit,
+    createDegradedHealth,
+    createHealth,
+    createMetrics
+} from '../../testing/observability.mocks';
 import { ObservabilityStore } from '../observability.store';
 
 /**
@@ -51,7 +56,9 @@ describe('withRefresh', () => {
                 }),
                 mockProvider(DotObservabilityService, {
                     getHealth,
-                    rerunHealth: vi.fn().mockReturnValue(of(createHealth()))
+                    rerunHealth: vi.fn().mockReturnValue(of(createHealth())),
+                    getAudit: vi.fn().mockReturnValue(of(createAudit())),
+                    getMetrics: vi.fn().mockReturnValue(of(createMetrics()))
                 })
             ]
         });
@@ -137,11 +144,82 @@ describe('withRefresh', () => {
             // for it in this PR (the logging notice's area arrives with PR 2).
             store.setActiveSection('logs');
             (service.getHealth as Mock).mockClear();
+            (service.getMetrics as Mock).mockClear();
 
             vi.advanceTimersByTime(REFRESH_MS);
             store.refresh();
 
             expect(service.getHealth).not.toHaveBeenCalled();
+            expect(service.getMetrics).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('switching section', () => {
+        it('should read the audit counts at once when the user opens the Audit stream section', () => {
+            setUp();
+            store.setActiveSection('health');
+            (service.getAudit as Mock).mockClear();
+
+            store.setActiveSection('audit');
+
+            expect(service.getAudit).toHaveBeenCalledTimes(1);
+        });
+
+        it('should read the metrics at once when the user opens the Metrics section', () => {
+            setUp();
+            store.setActiveSection('health');
+            (service.getMetrics as Mock).mockClear();
+
+            store.setActiveSection('metrics');
+
+            expect(service.getMetrics).toHaveBeenCalledTimes(1);
+        });
+
+        it('should read health, the audit counts and the metrics at once when the user returns to the Overview', () => {
+            setUp();
+            store.setActiveSection('health');
+            (service.getHealth as Mock).mockClear();
+            (service.getAudit as Mock).mockClear();
+            (service.getMetrics as Mock).mockClear();
+
+            store.setActiveSection('overview');
+
+            expect(service.getHealth).toHaveBeenCalledTimes(1);
+            expect(service.getAudit).toHaveBeenCalledTimes(1);
+            expect(service.getMetrics).toHaveBeenCalledTimes(1);
+        });
+
+        it('should read nothing when the section stays the same', () => {
+            setUp();
+            (service.getHealth as Mock).mockClear();
+            (service.getAudit as Mock).mockClear();
+            (service.getMetrics as Mock).mockClear();
+
+            store.setActiveSection('overview');
+
+            expect(service.getHealth).not.toHaveBeenCalled();
+            expect(service.getAudit).not.toHaveBeenCalled();
+            expect(service.getMetrics).not.toHaveBeenCalled();
+        });
+
+        it('should read nothing on a section change before access is granted', () => {
+            setUp({ admin: false });
+
+            store.setActiveSection('audit');
+
+            expect(service.getAudit).not.toHaveBeenCalled();
+
+            store.setActiveSection('metrics');
+
+            expect(service.getMetrics).not.toHaveBeenCalled();
+        });
+
+        it('should never re-run the checks', () => {
+            setUp();
+
+            store.setActiveSection('health');
+
+            expect(service.rerunHealth).not.toHaveBeenCalled();
         });
     });
 

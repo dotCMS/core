@@ -1,5 +1,5 @@
 import { SpyObject, mockProvider } from '@openng/spectator/vitest';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 
 import { TestBed } from '@angular/core/testing';
 
@@ -82,6 +82,39 @@ describe('FormImportUrlStore', () => {
                 'dot.file.field.import.from.url.error.file.not.supported.message'
             );
             expect(store.status()).toBe(ComponentStatus.ERROR);
+        });
+
+        it('should clear the previous error when a new upload starts', () => {
+            const abortController = new AbortController();
+            uploadService.uploadFile.mockReturnValue(throwError(() => new Error('Boom')));
+            store.uploadFileByUrl({
+                fileUrl: 'http://a.com/x.png',
+                abortSignal: abortController.signal
+            });
+            expect(store.error()).toBe('Boom');
+
+            uploadService.uploadFile.mockReturnValue(new Subject());
+            store.uploadFileByUrl({
+                fileUrl: 'http://a.com/y.png',
+                abortSignal: abortController.signal
+            });
+
+            expect(store.error()).toBeNull();
+            expect(store.status()).toBe(ComponentStatus.LOADING);
+        });
+    });
+
+    describe('Method: clearError', () => {
+        it('should remove the error message', () => {
+            uploadService.uploadFile.mockReturnValue(throwError(() => new Error('Boom')));
+            store.uploadFileByUrl({
+                fileUrl: 'http://a.com/x.png',
+                abortSignal: new AbortController().signal
+            });
+
+            store.clearError();
+
+            expect(store.error()).toBeNull();
         });
     });
 });

@@ -355,7 +355,7 @@ export const AddRelationshipsStore = signalStore(
 
                         return (
                             // Languages travel with the rows, not separately: `LanguagePipe` needs a whole
-                            // `DotLanguage` (`.language`, `.languageCode`) and `/drive/search` rows carry
+                            // `DotLanguage` (`.language`, `.isoCode`) and `/drive/search` rows carry
                             // only `languageId`, so a row handed back unenriched renders a blank Locale
                             // cell in the related-content table. The dialog this replaced resolved them the
                             // same way, for the same reason.
@@ -515,7 +515,7 @@ export const AddRelationshipsStore = signalStore(
                 initialize(input: AddRelationshipsInput): void {
                     const hostname =
                         input.contentletContext?.hostName ?? siteService.currentSite?.hostname;
-                    // Seeded from the contentlet being edited: a starting point, never a restriction.
+                    // The dialog offers no Locale chip when this is set, so the editor cannot change it.
                     const seeded: DotAddRelationshipsFilters = input.contentletContext?.languageId
                         ? { languageId: [String(input.contentletContext.languageId)] }
                         : {};

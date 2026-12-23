@@ -97,8 +97,9 @@ scheduled checks are unaffected (FR-009). The portlet's timed and chosen refresh
   cache transport). When `state` is not OK, `value` and `text` are null, never 0 (FR-013).
 - `period`: `CURRENT`, `LAST_INTERVAL` (with the real `intervalSeconds`, normally 60 to 65), `SINCE_START`, or
   `AS_OF_CHECK` (with `asOf`, the check's last run) (FR-012).
-- `collection` is `SWITCHED_OFF` when metrics collection is off on the node; then only the two figures that come from
-  health checks (`search.reachable`, `search.clusterState`) and the invalidation counts are listed.
+- `collection` is `SWITCHED_OFF` when metrics collection is off on the node; then only the four figures that come from
+  health checks are listed: `search.reachable`, `search.clusterState`, `cache.invalidations.dropped` and
+  `cache.invalidations.failed`.
   `configurationManaged` is the value of `OBSERVABILITY_CONFIGURATION_MANAGED` and tells the UI to say "contact dotCMS
   support" instead of how to switch collection on (US3 scenario 3).
 
@@ -112,8 +113,26 @@ Before the audit events stream is part of the release:
 ```
 
 Once it is: `"availability": "AVAILABLE", "written": 18342, "dropped": 0, "failed": 3, "since":
-"2026-12-09T08:00:00Z"`. `NOT_REPORTED` means the counts source failed. The counts come from an
-`AuditStreamCountsSource` CDI bean, so they do not depend on metrics collection being on.
+"2026-12-09T08:00:00Z"`. The counts come from an `AuditStreamCountsSource` CDI bean, so they do not depend on metrics
+collection being on.
+
+| `availability` | When | Counts and `since` |
+|---|---|---|
+| `AVAILABLE` | A counts source is present and reports the stream switched on (`enabled` true) | As the source reports them |
+| `SWITCHED_OFF` | A counts source is present and reports the stream switched off (`enabled` false) | As the source reports them (zeros when the stream was off since start) |
+| `NOT_IN_THIS_VERSION` | No bean implements `AuditStreamCountsSource` | null |
+| `NOT_REPORTED` | Looking the source up failed, the source threw, or it answered with no counts | null |
+
+`SWITCHED_OFF` exists so that a stream turned off is not shown as zero events with nothing wrong. The UI says the
+stream is switched off; it draws attention to a non-zero `dropped` or `failed` count whatever the availability.
+
+What the implementing bean must guarantee: it is `@ApplicationScoped` (the portlet looks it up on every read, and a
+`@Dependent` bean would be created each time and never destroyed); `counts()` returns at once from counters held in
+memory, without blocking or I/O, because it runs on request threads about every 30 seconds for each open portlet
+tab; `since` is never null; and no count is negative. The UI ends a read that has not answered within 10 seconds as
+a failure, shows a null count as "not reported" rather than 0, and treats an `availability` value it does not know
+like `NOT_REPORTED`. A failure to find or call the source, including a class that cannot be loaded, is
+`NOT_REPORTED`.
 
 ### 5. GET /nodes (P3)
 
@@ -158,8 +177,8 @@ are unchanged.
 ## Additive changes outside REST
 
 - The search health check's `data` gains `clusterStatus`, `engine` and `timedOut`.
-- The metric binders report NaN instead of 0 for a value that cannot be read, and two gauges are added
-  (`dotcms.http.requests.duration.total_ms_tracked`, `dotcms.cache.loads.total`). `/dotmgt/metrics` shows these
+- The metric binders report NaN instead of 0 for a value that cannot be read, and three gauges are added
+  (`dotcms.http.requests.duration.total_ms_tracked`, `dotcms.cache.lookups.hits`, `dotcms.cache.lookups.misses`). `/dotmgt/metrics` shows these
   changes; the release notes say so, because an alert written as "equals 0" on those gauges behaves differently.
 
 ## Rollback

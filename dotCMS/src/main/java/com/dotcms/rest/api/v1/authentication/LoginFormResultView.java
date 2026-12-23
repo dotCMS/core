@@ -24,7 +24,10 @@ public class LoginFormResultView implements Serializable {
     private final String authorizationType;
     private final LanguageView currentLanguage;
     private final String companyEmail;
+    @JsonProperty
+    private final boolean defaultPasswordPolicy;
 
+    /** Captures the login settings for this request. */
     private LoginFormResultView(LoginFormResultView.Builder builder) {
         serverId           = builder.serverId;
         levelName          = builder.levelName;
@@ -37,6 +40,7 @@ public class LoginFormResultView implements Serializable {
         authorizationType  = builder.authorizationType;
         currentLanguage    = builder.currentLanguage;
         companyEmail       = builder.companyEmail;
+        defaultPasswordPolicy = builder.defaultPasswordPolicy;
     }
 
     public String getServerId() {
@@ -96,6 +100,13 @@ public class LoginFormResultView implements Serializable {
         private String authorizationType;
         private LanguageView currentLanguage;
         private String companyEmail;
+        private boolean defaultPasswordPolicy;
+
+        /** Enables the reset checklist only for sites using the bundled password policy. */
+        public Builder defaultPasswordPolicy(final boolean defaultPasswordPolicy) {
+            this.defaultPasswordPolicy = defaultPasswordPolicy;
+            return this;
+        }
 
         public Builder currentLanguage(LanguageView currentLanguage) {
             this.currentLanguage = currentLanguage;

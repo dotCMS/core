@@ -231,9 +231,20 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
          * a testid-only assertion passes against a misspelled selector and the failure only shows
          * up as an NG8001 at build time. That is exactly what happened here once.
          */
-        it('offers the site/folder and Locale chips', () => {
+        it('offers the site/folder and Locale chips when no content language is given', () => {
             expect(spectator.query(AddRelationshipsSiteChipComponent)).toBeTruthy();
             expect(spectator.query(DotLanguageFilterChipComponent)).toBeTruthy();
+        });
+
+        it('lists only the language of the content being edited, with no Locale chip', () => {
+            input = { ...input, contentletContext: { languageId: 2 } };
+            mountWith(withResults);
+
+            expect(spectator.query(AddRelationshipsSiteChipComponent)).toBeTruthy();
+            expect(spectator.query(DotLanguageFilterChipComponent)).toBeNull();
+            expect(searchMock).toHaveBeenLastCalledWith(
+                expect.objectContaining({ language: ['2'] })
+            );
         });
 
         /**
@@ -364,6 +375,14 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
             const list = spectator.query(DotFolderListViewComponent);
 
             expect(list?.$selection()).toEqual([related]);
+        });
+
+        it('labels each locale with its name and ISO code, the format the field table uses', () => {
+            mountWith(withResults);
+
+            expect(spectator.query(DotFolderListViewComponent)?.$localeFormat()).toBe(
+                'nameAndCode'
+            );
         });
 
         it('passes an empty selection when the field relates nothing', () => {

@@ -133,6 +133,23 @@ public interface RulesAPI extends ConditionletOSGIService, RuleActionletOSGIServ
     Rule getRuleById(String id, User user, boolean respectFrontendRoles) throws DotDataException, DotSecurityException;
 
     /**
+     * Tells whether the user holds the given Rules permission on a rule, checked on the rule's
+     * parent the way every other method of this API checks it: a site or page parent needs the
+     * Rules permission on it (and Publish on a page for a Publish check), and an experiment parent
+     * needs Edit on the experiment's page.
+     *
+     * @param rule                 the rule to check
+     * @param permissionLevel      the Rules permission level, one of the {@code PermissionAPI}
+     *                             {@code PERMISSION_*} values
+     * @param user                 the user to check
+     * @param respectFrontendRoles whether front-end roles are respected
+     * @return {@code true} when the user holds the permission on the rule
+     * @throws DotDataException if the rule's parent cannot be looked up
+     */
+    boolean doesUserHaveRulePermission(Rule rule, int permissionLevel, User user,
+            boolean respectFrontendRoles) throws DotDataException;
+
+    /**
      * Removes all the rules under the parent passed as parameter.
      *
      * @param parent

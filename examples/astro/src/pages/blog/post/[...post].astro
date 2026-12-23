@@ -12,6 +12,11 @@ const pageResponse = await getDotCMSPage<DotCMSCustomDetailPageResponse>(
   "/blog/post/" + params?.post,
 );
 
+// Answer with a real 404, so browsers and search engines know the page is missing.
+if (!pageResponse.ok && pageResponse.error.status === 404) {
+  Astro.response.status = 404;
+}
+
 // Set on a failed fetch, and also on a page that loaded but whose content query
 // came back with GraphQL errors.
 const error = pageResponse.error;

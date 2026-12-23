@@ -176,10 +176,6 @@ export class AddRelationshipsDialog {
         return this.dialog.getByTestId('add-relationships-site-chip');
     }
 
-    localeChip(): Locator {
-        return this.dialog.getByTestId('add-relationships-locale-chip');
-    }
-
     // ─── Row counts ──────────────────────────────────────────────────
 
     /**

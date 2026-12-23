@@ -17,7 +17,11 @@ export type CalendarTypes =
 
 export type CalendarConfig = Record<CalendarTypes, DateOptions>;
 
-// Object to hold the options of the calendar component per field type
+/**
+ * The options of the calendar component per field type. Closing on a pick is left to PrimeNG's
+ * default (#38965): picking a day closes a Date and a Date and Time picker; a Time picker has no
+ * days, so it stays open while its arrows are pressed, until a click outside.
+ */
 export const CALENDAR_OPTIONS_PER_TYPE: CalendarConfig = {
     [DotCMSFieldTypes.DATE_AND_TIME]: {
         showTime: true,

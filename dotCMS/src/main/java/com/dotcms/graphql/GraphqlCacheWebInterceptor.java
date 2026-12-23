@@ -1,5 +1,6 @@
 package com.dotcms.graphql;
 
+import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotcms.enterprise.license.LicenseManager;
 import com.dotcms.filters.interceptor.Result;
 import com.dotcms.filters.interceptor.WebInterceptor;
@@ -273,9 +274,8 @@ public class GraphqlCacheWebInterceptor implements WebInterceptor {
      */
     private DotCMSMockRequest getRequestCopy(final HttpRequestReaderWrapper wrapper) {
         final HttpSession session = wrapper.getSession(false);
-        final DotCMSMockRequest requestCopy = session == null
-                ? new DotCMSMockRequest()
-                : new DotCMSMockRequestWithSession(new MockSession(session), wrapper.isSecure());
+        final DotCMSMockRequest requestCopy = new DotCMSMockRequestWithSession(
+                session == null ? null : new MockSession(session), wrapper.isSecure());
         requestCopy.setContent(wrapper.getRawRequest().get());
         requestCopy.setParameterMap(wrapper.getParameterMap());
         requestCopy.setMethod(wrapper.getMethod());
@@ -432,7 +432,17 @@ public class GraphqlCacheWebInterceptor implements WebInterceptor {
         }
         final MockHttpWriterCaptureResponse mockHttpResponse = new MockHttpWriterCaptureResponse(
                 new MockHttpStatusResponse(new DotCMSMockResponse()));
-        graphQLHttpServlet.doPost(request, mockHttpResponse);
+
+        // Direct replay skips the request listener that binds the caller for backend role checks.
+        final HttpServletRequestThreadLocal local = HttpServletRequestThreadLocal.INSTANCE;
+        final HttpServletRequest previous = local.getRequest();
+        local.setRequest(request);
+        try {
+            graphQLHttpServlet.doPost(request, mockHttpResponse);
+        } finally {
+            local.setRequest(previous);
+        }
+
         final String graphqlResponse = mockHttpResponse.writer.toString();
         if (mockHttpResponse.getStatus() != HttpServletResponse.SC_OK || !hasData(graphqlResponse)
                 || (credentialed && !resolvedToUser(request))) {

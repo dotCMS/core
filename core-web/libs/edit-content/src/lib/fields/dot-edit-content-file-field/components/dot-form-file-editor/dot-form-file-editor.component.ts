@@ -11,7 +11,7 @@ import {
     signal,
     untracked
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { ButtonModule } from 'primeng/button';
@@ -20,7 +20,7 @@ import { DynamicDialogRef, DynamicDialogConfig } from 'primeng/dynamicdialog';
 import { InputTextModule } from 'primeng/inputtext';
 import { TooltipModule } from 'primeng/tooltip';
 
-import { debounceTime, distinctUntilChanged, filter } from 'rxjs/operators';
+import { debounceTime, distinctUntilChanged, filter, startWith } from 'rxjs/operators';
 
 import {
     DotMessagePipe,
@@ -141,6 +141,19 @@ export class DotFormFileEditorComponent implements OnInit {
         content: ['']
     });
 
+    readonly #$nameStatus = toSignal(
+        this.form.controls.name.statusChanges.pipe(startWith(this.form.controls.name.status))
+    );
+
+    /**
+     * Whether Save can run: the file name is valid, the content has no syntax error and no
+     * upload is running. The body may be empty: `/api/v1/temp` accepts an empty file.
+     */
+    readonly $canSave = computed(
+        () =>
+            this.#$nameStatus() === 'VALID' && !this.$hasSyntaxError() && !this.store.isUploading()
+    );
+
     /**
      * Reference to the MonacoEditorComponent instance within the view.
      * This is used to interact with the Monaco Editor component in the template.
@@ -185,6 +198,12 @@ export class DotFormFileEditorComponent implements OnInit {
             .subscribe((value) => {
                 this.store.setFileName(value);
             });
+
+        // A server error shows under the name: drop it once the user edits the name.
+        // `distinctUntilChanged` skips the same-value emissions of disable()/enable().
+        this.nameField.valueChanges
+            .pipe(distinctUntilChanged(), takeUntilDestroyed())
+            .subscribe(() => this.store.clearError());
 
         // ngx-monaco-editor recomputes `content`'s validity (and re-emits statusChanges)
         // every time the Monaco model's markers change, so this is the reliable trigger to

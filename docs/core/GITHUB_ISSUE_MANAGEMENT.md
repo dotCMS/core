@@ -21,9 +21,9 @@ This document provides guidance for developers managing GitHub Issues, PRs, Epic
 
 ### Issue Operations (Traditional - Use dotCMS utilities when available)
 ```bash
-# PREFER: git issue-create --title "Task description" --team Platform --type Task --dry-run
+# PREFER: git issue-create --title "Task description" --type Task --dry-run
 # FALLBACK: Manual gh issue create
-gh issue create --title "Task description" --label "Team : Platform" --label "Type : Task"
+gh issue create --title "Task description" --label "Type : Task"
 
 # PREFER: git smart-switch issue-{issue_number}-{descriptive-name}
 # FALLBACK: Manual branch creation
@@ -76,17 +76,16 @@ Create issues with automatic project integration and proper labeling.
 git issue-create
 
 # Create with specific options
-git issue-create "Issue title" --team Platform --type Task
+git issue-create "Issue title" --type Task
 
 # Create and switch to branch automatically
-git issue-create "Issue title" --team Platform --type Task --branch
+git issue-create "Issue title" --type Task --branch
 
 # Create epic
-git issue-create "Epic title" --team Platform --epic
+git issue-create "Epic title" --epic
 ```
 
 **Key Options:**
-- **--team**: Platform, CloudEng, QA, Frontend, Backend
 - **--type**: Enhancement, Defect, Task
 - **--priority**: "1 Critical", "2 High", "3 Medium", "4 Low"
 - **--branch**: Create and switch to branch after issue creation
@@ -162,9 +161,11 @@ git issue-pr --type feat --scope uve --draft
 - **Enhancement**: Improvements to existing features
 
 ### Required Labels
-- **Team**: `Team : Platform`, `Team : CloudEng`, etc.
 - **Type**: `Type : Task`, `Type : Defect`, `Type : Epic`
 - **Priority**: `Priority : High`, `Priority : Medium`, `Priority : Low` (when applicable)
+
+### Routing
+An issue is routed by its **assignee** and its **parent epic**: assign it to whoever owns the work, and add it as a sub-issue of its epic when it belongs to one (most do, some don't). dotCMS no longer has teams, so there are no `Team : *` labels to add or filter by.
 
 ## 🔄 Workflow Patterns
 
@@ -253,9 +254,9 @@ gh issue create --title "Epic: Description" --label "Epic" --body "$(cat epic_te
 
 # 2. Create subtasks in phases
 gh issue create --title "Task 1.1: Foundation task" --body "Details..." \
-  --label "Team : Platform" --label "Type : Task"
+  --label "Type : Task"
 gh issue create --title "Task 1.2: Foundation task" --body "Details..." \
-  --label "Team : Platform" --label "Type : Task"
+  --label "Type : Task"
 
 # 3. Link all subtasks using internal IDs (see API section below)
 ```
@@ -265,7 +266,7 @@ gh issue create --title "Task 1.2: Foundation task" --body "Details..." \
 ### For Issue Creation
 - ✅ Check for existing duplicates
 - ✅ Include clear acceptance criteria
-- ✅ Add proper team and type labels
+- ✅ Add a type label, an assignee and the parent epic
 - ✅ Reference related issues/epics
 
 ### For PR Creation
@@ -310,7 +311,7 @@ gh api -X POST /repos/dotCMS/core/issues/32675/sub_issues --field sub_issue_id=$
 # 1. Create all subtasks first (collect issue numbers)
 for i in {1..18}; do
     gh issue create --title "Task $i: Description" --body "Details..." \
-      --label "Team : Platform" --label "Type : Task"
+      --label "Type : Task"
 done
 
 # 2. Collect internal IDs systematically
@@ -425,7 +426,6 @@ Co-Authored-By: Claude <noreply@anthropic.com>
 
 ### Project Fields
 - **Status**: Current workflow state
-- **Team**: Owning team (Platform, CloudEng, etc.)
 - **Priority**: 1-4 scale
 - **Story Points**: Estimation
 - **Sprint**: Current sprint assignment
@@ -465,7 +465,7 @@ Based on implementing **Epic #32675: Remove Repackaged Dependencies** with **18 
 #### What Worked Well
 1. **Systematic Phase-Based Approach**: Breaking epic into logical phases (Foundation, Low-Risk, Medium-Risk, High-Risk, Validation)
 2. **Detailed Subtask Templates**: Each subtask included clear acceptance criteria, risk assessment, and dependencies
-3. **Proper Label Management**: Consistent use of "Team : Platform" and "Type : Task" labels
+3. **Proper Label Management**: Consistent use of the "Type : Task" label
 4. **GitHub Sub-issues API**: Successfully linked all 18 subtasks to the parent epic
 5. **Epic Progress Tracking**: Real-time progress visibility through sub_issues_summary API
 
@@ -488,11 +488,11 @@ gh issue create --title "Epic: Description" --label "Epic" --body "$(cat epic_te
 
 # 2. Create all subtasks in phases
 # Phase 1
-gh issue create --title "Task 1.1: Foundation task" --body "Details..." --label "Team : Platform" --label "Type : Task"
-gh issue create --title "Task 1.2: Foundation task" --body "Details..." --label "Team : Platform" --label "Type : Task"
+gh issue create --title "Task 1.1: Foundation task" --body "Details..." --label "Type : Task"
+gh issue create --title "Task 1.2: Foundation task" --body "Details..." --label "Type : Task"
 
 # Phase 2
-gh issue create --title "Task 2.1: Low-risk task" --body "Details..." --label "Team : Platform" --label "Type : Task"
+gh issue create --title "Task 2.1: Low-risk task" --body "Details..." --label "Type : Task"
 # ... continue for all phases
 
 # 3. Collect internal IDs
@@ -523,7 +523,7 @@ gh api /repos/dotCMS/core/issues/32675 --jq '.sub_issues_summary'
 ```bash
 # 1. Create all subtasks first
 for i in {1..5}; do
-    gh issue create --title "Task 2.$i: Description" --body "Task details" --label "Team : Platform" --label "Type : Task"
+    gh issue create --title "Task 2.$i: Description" --body "Task details" --label "Type : Task"
 done
 
 # 2. Collect internal IDs systematically

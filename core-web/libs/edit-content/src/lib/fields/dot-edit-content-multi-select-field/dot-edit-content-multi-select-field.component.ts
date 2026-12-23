@@ -46,7 +46,23 @@ export class DotEditContentMultiSelectFieldComponent extends BaseWrapperField {
      */
     $options = computed(() => {
         const field = this.$field();
+        const options = getSingleSelectableFieldOptions(field.values || '', field.dataType);
 
-        return getSingleSelectableFieldOptions(field.values || '', field.dataType);
+        // A selected value that matches no option (removed from the Content Type, or left over
+        // from an option with a comma in its value) would otherwise render as a "null" chip.
+        // It is listed under its own text so the user can see it and remove it.
+        this.$controlRevision();
+        const selected: unknown = this.formControl?.value;
+
+        if (!Array.isArray(selected)) {
+            return options;
+        }
+
+        const known = new Set(options.map((option) => String(option.value)));
+        const unmatched = selected
+            .filter((value) => !known.has(String(value)))
+            .map((value) => ({ label: String(value), value }));
+
+        return [...options, ...unmatched];
     });
 }

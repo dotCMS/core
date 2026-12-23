@@ -7,6 +7,7 @@ import {
     effect,
     ElementRef,
     inject,
+    linkedSignal,
     OnInit,
     Renderer2,
     signal,
@@ -256,6 +257,17 @@ export class DotAssetPickerComponent implements OnInit {
     // --- selection -------------------------------------------------------------------------
 
     /**
+     * Whether to tell the user that Confirm needs a selection. Confirm stays enabled so it can say
+     * why it did nothing; a disabled button gave no reason. Raised by {@link confirm} and reset
+     * whenever the selection changes — picking an asset clears it at once, and a selection that a
+     * reload later clears again is not a second failed Confirm.
+     */
+    protected readonly $selectionRequired = linkedSignal({
+        source: () => this.store.selectedAsset(),
+        computation: () => false
+    });
+
+    /**
      * The list always emits an array, even in single-selection mode. Double-click routes here too:
      * it marks the row and nothing else — confirming stays an explicit action.
      */
@@ -280,8 +292,9 @@ export class DotAssetPickerComponent implements OnInit {
     protected confirm(): void {
         const asset = this.store.selectedAsset();
 
-        // The button is disabled without a selection, but a programmatic call must not throw.
         if (!asset) {
+            this.$selectionRequired.set(true);
+
             return;
         }
 
@@ -615,11 +628,15 @@ export class DotAssetPickerComponent implements OnInit {
     }
 
     #uploadByBaseType(file: File, baseType: string, targetFolder?: TreeNodeData): void {
+        const languageId = this.store.config()?.languageId;
+
         this.#uploadFileService
             .uploadFileByBaseType(file, baseType, {
                 // A folder id carries its site; at the root fall back to the site being browsed.
                 hostFolder: targetFolder?.id ?? this.store.browsingSite()?.identifier ?? '',
-                indexPolicy: 'WAIT_FOR'
+                indexPolicy: 'WAIT_FOR',
+                // In any other language the new asset would be missing from the list.
+                ...(languageId ? { languageId } : {})
             })
             .pipe(takeUntilDestroyed(this.#destroyRef))
             .subscribe({

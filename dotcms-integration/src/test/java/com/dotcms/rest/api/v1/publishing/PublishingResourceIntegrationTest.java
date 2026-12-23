@@ -29,6 +29,7 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Layout;
 import com.dotmarketing.util.PortletID;
 import com.dotmarketing.common.db.DotConnect;
+import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.exception.DotDataException;
@@ -1377,56 +1378,9 @@ public class PublishingResourceIntegrationTest {
             environment = PublisherTestUtil.createEnvironment(adminUser);
             endpoint = PublisherTestUtil.createEndpoint(environment);
 
-            // Create bundle linked to environment
-            bundle = PublisherTestUtil.createBundle(bundleName, adminUser, environment);
+            bundle = PublisherTestUtil.publishedFolderBundle(bundleName, adminUser, environment);
             final String bundleId = bundle.getId();
             createdBundleIds.add(bundleId);
-
-            // Create folder asset (folders are simpler to bundle than contentlets)
-            final var site = new SiteDataGen().nextPersisted();
-            final var folder = new FolderDataGen().site(site).nextPersisted();
-
-            // Setup audit history (required before publish)
-            final PublishAuditHistory historyPojo = new PublishAuditHistory();
-            final Map<String, String> assetsAsMap = new HashMap<>();
-            assetsAsMap.put(folder.getInode(), PusheableAsset.FOLDER.getType());
-            historyPojo.setAssets(assetsAsMap);
-            final PublishAuditStatus auditStatus = new PublishAuditStatus(bundleId);
-            auditStatus.setStatusPojo(historyPojo);
-            publishAuditAPI.insertPublishAuditStatus(auditStatus);
-
-            // Setup queue element and publisher config
-            final PublishQueueElement queueElement = new PublishQueueElement();
-            queueElement.setId(1);
-            queueElement.setOperation(1);
-            queueElement.setAsset(folder.getInode());
-            queueElement.setEnteredDate(new Date());
-            queueElement.setPublishDate(new Date());
-            queueElement.setBundleId(bundleId);
-            queueElement.setType(PusheableAsset.FOLDER.getType());
-
-            final PushPublisherConfig publisherConfig = new PushPublisherConfig();
-            publisherConfig.setId(bundleId);
-            publisherConfig.setOperation(Operation.PUBLISH);
-            publisherConfig.setLanguage(APILocator.getLanguageAPI().getDefaultLanguage().getId());
-            publisherConfig.setAssets(Lists.newArrayList(queueElement));
-            publisherConfig.setLuceneQueries(Lists.newArrayList());
-            publisherConfig.setUser(APILocator.getUserAPI().getSystemUser());
-            publisherConfig.setStartDate(new Date());
-            publisherConfig.setPublishers(Lists.newArrayList(PushPublisher.class));
-
-            // Ensure a default filter descriptor exists (required by DependencyBundler)
-            final String filterKey = bundleName + "-filter.yml";
-            APILocator.getPublisherAPI().addFilterDescriptor(
-                    new FilterDescriptor(filterKey, bundleName + " Filter",
-                            ImmutableMap.of("dependencies", true, "relationships", true),
-                            true, "DOTCMS_BACK_END_USER"));
-
-            // Publish - creates tar.gz with manifest on disk
-            APILocator.getPublisherAPI().publish(publisherConfig);
-
-            // Clear queue so retry doesn't reject as "already in queue"
-            PublisherAPI.getInstance().deleteElementsFromPublishQueueTable(bundleId);
 
             // Set audit status to target status
             publishAuditAPI.updatePublishAuditStatus(
@@ -1447,6 +1401,55 @@ public class PublishingResourceIntegrationTest {
 
             return result.getEntity().get(0);
 
+        } finally {
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Given: a published bundle holding a folder, and a back-end user with the publishing tool and
+     *        Use permission on the bundle's environment, but no permission on the folder
+     * When:  the user retries the bundle
+     * Then:  the retry fails, nothing is added to the queue, and the bundle's force flag and its
+     *        number of tries are left as they were
+     */
+    @Test
+    public void test_retryBundles_assetTheUserMayNotAdd_failsAndChangesNothing() throws Exception {
+        final User user = createBackendUserWithPortlets("publishing-queue");
+        final Environment environment = PublisherTestUtil.createEnvironment(adminUser);
+        createdEnvironmentIds.add(environment.getId());
+        APILocator.getPermissionAPI().save(new Permission(environment.getId(),
+                APILocator.getRoleAPI().getUserRole(user).getId(), PermissionAPI.PERMISSION_USE, true),
+                environment, APILocator.systemUser(), false);
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        Bundle bundle = null;
+        try {
+            bundle = PublisherTestUtil.publishedFolderBundle(
+                    "retry-refused-asset_" + System.currentTimeMillis(), adminUser, environment);
+            final String bundleId = bundle.getId();
+            createdBundleIds.add(bundleId);
+            final PublishAuditHistory history = new PublishAuditHistory();
+            history.setNumTries(2);
+            publishAuditAPI.updatePublishAuditStatus(bundleId, Status.SUCCESS, history);
+
+            final RetryBundlesForm form = RetryBundlesForm.builder()
+                    .bundleIds(List.of(bundleId))
+                    .forcePush(false)
+                    .deliveryStrategy(DeliveryStrategy.ALL_ENDPOINTS)
+                    .build();
+            final ResponseEntityRetryBundlesView result = publishingResource.retryBundles(
+                    mockAuthenticatedRequest(user), response, form);
+
+            assertEquals(1, result.getEntity().size());
+            assertFalse("The retry should fail", result.getEntity().get(0).success());
+            assertTrue("Nothing should be added to the queue", PublisherAPI.getInstance()
+                    .getQueueElementsByBundleId(bundleId).isEmpty());
+            assertFalse("The bundle's force flag should be left as it was",
+                    APILocator.getBundleAPI().getBundleById(bundleId).isForcePush());
+            assertEquals("The bundle's number of tries should be left as it was", 2,
+                    PublishAuditHistory.getObjectFromString(publishAuditAPI
+                            .getPublishAuditStatus(bundleId).getStatusPojo().getSerialized())
+                            .getNumTries());
         } finally {
             PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
         }
@@ -2106,6 +2109,43 @@ public class PublishingResourceIntegrationTest {
         assertNull("expireDate should be null", entity.expireDate());
         assertEquals("filterKey should match", filter.getKey(), entity.filterKey());
         assertTrue("environments should contain our env", entity.environments().contains(env.getId()));
+    }
+
+    /**
+     * Given: an administrator's bundle holding a user record, and a back-end user with the
+     *        publishing tool and Use on an environment, but without the Users tool
+     * When:  that user sends the bundle with the "publishexpire" operation
+     * Then:  the request fails and the bundle is left as it was: no environment, and its dates
+     *        unchanged
+     */
+    @Test
+    public void test_pushBundle_publishExpireWithAnAssetTheUserMayNotAdd_failsAndChangesNothing()
+            throws Exception {
+        final User user = createBackendUserWithPortlets("publishing-queue");
+        final Environment env = createEnvironmentWithPermission("push-refused-env");
+        APILocator.getPermissionAPI().save(new Permission(env.getId(),
+                APILocator.getRoleAPI().getUserRole(user).getId(), PermissionAPI.PERMISSION_USE, true),
+                env, APILocator.systemUser(), false);
+        final FilterDescriptor filter = createFilter("push-refused-filter");
+        final String bundleId = createBundleForPush("push-refused-bundle");
+        PublisherAPI.getInstance().addContentsToPublish(List.of("user_" + user.getUserId()),
+                bundleId, new Date(), adminUser);
+        final Bundle before = APILocator.getBundleAPI().getBundleById(bundleId);
+        final PushBundleForm form = new PushBundleForm("publishexpire",
+                formatISO8601(Instant.now().plusSeconds(3600)),
+                formatISO8601(Instant.now().plusSeconds(7200)),
+                List.of(env.getId()), filter.getKey());
+
+        assertThrows(Exception.class, () -> publishingResource.pushBundle(
+                mockAuthenticatedRequest(user), response, bundleId, form));
+
+        assertTrue("The bundle should target no environment", APILocator.getEnvironmentAPI()
+                .findEnvironmentsByBundleId(bundleId).isEmpty());
+        final Bundle bundle = APILocator.getBundleAPI().getBundleById(bundleId);
+        assertEquals("The bundle's publish date should be left as it was",
+                before.getPublishDate(), bundle.getPublishDate());
+        assertEquals("The bundle's expire date should be left as it was",
+                before.getExpireDate(), bundle.getExpireDate());
     }
 
     /**
