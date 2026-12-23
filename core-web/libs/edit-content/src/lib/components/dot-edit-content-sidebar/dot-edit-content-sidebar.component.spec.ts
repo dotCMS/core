@@ -280,9 +280,11 @@ describe('DotEditContentSidebarComponent', () => {
             spectator.component.workflowActionFired.subscribe((action) => emitted.push(action));
 
             expect(spectator.query(byTestId('action-button-EDIT'))).toBeTruthy();
-            spectator.click(
-                spectator.query(byTestId('action-button-PUBLISH')).querySelector('button')
-            );
+            const publishButton = spectator
+                .query(byTestId('action-button-PUBLISH'))
+                ?.querySelector('button');
+            expect(publishButton).toBeTruthy();
+            spectator.click(publishButton as HTMLButtonElement);
 
             expect(emitted.map(({ id }) => id)).toEqual(['PUBLISH']);
         });

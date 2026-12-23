@@ -363,7 +363,7 @@ describe('DotEditContentTextFieldComponent — hint and required error', () => {
                             hostName: new FormControl(contentlet?.['hostName'] ?? '')
                         }),
                         field: SITE_KEY,
-                        contentlet: contentlet && createFakeContentlet(contentlet)
+                        contentlet: contentlet ? createFakeContentlet(contentlet) : undefined
                     }
                 }
             );
@@ -375,20 +375,20 @@ describe('DotEditContentTextFieldComponent — hint and required error', () => {
         it('should be read-only on a saved site, and still be part of the form value', () => {
             const input = renderSiteKey({ contentType: 'Host', hostName: 'demo.dotcms.com' });
 
-            expect(input.readOnly).toBe(true);
+            expect(input?.readOnly).toBe(true);
             expect(spectator.hostComponent.formGroup.value).toEqual({
                 hostName: 'demo.dotcms.com'
             });
         });
 
         it('should be editable on a new site', () => {
-            expect(renderSiteKey(null).readOnly).toBe(false);
+            expect(renderSiteKey(null)?.readOnly).toBe(false);
         });
 
         it('should be editable on a field with the same name in another content type', () => {
             const input = renderSiteKey({ contentType: 'Blog', hostName: 'demo.dotcms.com' });
 
-            expect(input.readOnly).toBe(false);
+            expect(input?.readOnly).toBe(false);
         });
     });
 });
