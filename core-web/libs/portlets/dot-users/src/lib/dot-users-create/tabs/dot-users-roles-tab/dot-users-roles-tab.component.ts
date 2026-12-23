@@ -428,18 +428,44 @@ export class DotUsersRolesTabComponent {
     });
 
     /**
+     * For each top-level row in Granted, the names of its ancestors from
+     * the root down, joined for display. A child granted without its
+     * parent shows where it sits in the tree, and two roles with the same
+     * name in different branches can be told apart. Root roles map to an
+     * empty string.
+     */
+    protected readonly $grantedPaths = computed(() => {
+        const rolesById = this.#$rolesById();
+        const paths = new Map<string, string>();
+        for (const role of this.$grantedList()) {
+            const ancestors: string[] = [];
+            let parent = role.parent ? rolesById.get(role.parent) : undefined;
+            while (parent) {
+                ancestors.unshift(parent.name);
+                parent = parent.parent ? rolesById.get(parent.parent) : undefined;
+            }
+            paths.set(role.id, ancestors.join(' › '));
+        }
+
+        return paths;
+    });
+
+    /**
      * Granted roles for `<p-tree>`: one row per direct grant, with the
-     * roles it brings through inheritance nested under it as disabled
-     * rows. Only the direct grants can be ticked and revoked.
+     * roles it brings through inheritance nested under it. A nested role
+     * that is also assigned on its own keeps an enabled checkbox, so it
+     * reads as a grant and can be revoked without touching its ancestor;
+     * the rest are disabled rows.
      */
     protected readonly $grantedTreeNodes = computed<TreeNode[]>(() => {
         const childrenByParent = this.#$childrenByParent();
+        const granted = new Set(this.$granted());
         const inheritedNodes = (roleId: string): TreeNode[] =>
             (childrenByParent.get(roleId) ?? []).map((child) => ({
                 key: child.id,
                 label: child.name,
                 data: child,
-                selectable: false,
+                selectable: granted.has(child.id),
                 expanded: true,
                 children: inheritedNodes(child.id)
             }));
@@ -458,22 +484,27 @@ export class DotUsersRolesTabComponent {
      * PrimeNG selection binding for the granted tree. Reconstructed
      * from `$selectedGranted` (id source of truth) whenever either the
      * selection or the visible node set changes — this lets `revoke()`
-     * clear the visible checkboxes just by clearing the id set.
+     * clear the visible checkboxes just by clearing the id set. Walks the
+     * nested rows too, where a direct grant under a granted ancestor sits.
      */
     protected readonly $selectedGrantedTreeNodes = computed<TreeNode[]>(() => {
         const selected = new Set(this.$selectedGranted());
 
-        return this.$grantedTreeNodes().filter((node) => selected.has(node.key ?? ''));
+        return flattenTreeNodes(this.$grantedTreeNodes()).filter((node) =>
+            selected.has(node.key ?? '')
+        );
     });
 
     /**
-     * Direct grants the tree knows, regardless of the Granted filter, so
-     * the count neither moves while typing nor includes the personal role.
+     * Every direct grant the tree knows, including one nested under a
+     * granted ancestor, regardless of the Granted filter, so the count
+     * matches what is saved, doesn't move while typing and leaves out the
+     * personal role.
      */
     protected readonly $grantedCount = computed(() => {
         const rolesById = this.#$rolesById();
 
-        return this.$directGranted().filter((id) => rolesById.has(id)).length;
+        return this.$granted().filter((id) => rolesById.has(id)).length;
     });
     protected readonly $canGrant = computed(() => this.$selectedAvailable().length > 0);
     protected readonly $canRevoke = computed(() => this.$selectedGranted().length > 0);
@@ -527,12 +558,12 @@ export class DotUsersRolesTabComponent {
 
     /**
      * PrimeNG `(selectionChange)` handler for the granted-side tree.
-     * Inherited rows are not selectable, so only direct grants reach
-     * `$selectedGranted`; the filter is defensive.
+     * Only direct grants are selectable, top-level or nested, so only they
+     * reach `$selectedGranted`; the filter is defensive.
      */
     protected onGrantedTreeSelectionChange(selection: TreeNode | TreeNode[] | null): void {
         const nodes = Array.isArray(selection) ? selection : selection ? [selection] : [];
-        const direct = new Set(this.$directGranted());
+        const direct = new Set(this.$granted());
         this.$selectedGranted.set(
             nodes.map((node) => node.key ?? '').filter((key) => !!key && direct.has(key))
         );
@@ -599,7 +630,8 @@ export class DotUsersRolesTabComponent {
      * Revokes the ticked direct grants and emits the rest of `$granted`
      * through `grantedChange`. The roles the user only held through them
      * go back to Available; one that is also assigned on its own stays
-     * granted and gets its own row.
+     * granted and gets its own row. Revoking a nested direct grant leaves
+     * it under its ancestor as an inherited row.
      */
     protected revoke(): void {
         const toRemove = new Set(this.$selectedGranted());
