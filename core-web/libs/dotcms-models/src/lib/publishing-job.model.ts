@@ -11,6 +11,13 @@ export interface AssetPreviewView {
 }
 
 /**
+ * Whether this server sent a bundle or received it from another server (or a manual upload).
+ * Mirrors `com.dotcms.rest.api.v1.publishing.PublishingDirection`.
+ */
+export const PublishingDirection = { SENT: 'SENT', RECEIVED: 'RECEIVED' } as const;
+export type PublishingDirection = (typeof PublishingDirection)[keyof typeof PublishingDirection];
+
+/**
  * Publishing job combining audit status and bundle metadata.
  * Mirrors `com.dotcms.rest.api.v1.publishing.AbstractPublishingJobView`.
  *
@@ -34,13 +41,32 @@ export interface PublishingJobView {
     createDate: string;
     statusUpdated: string | null;
     numTries: number;
+    /** Full name of who last pushed or retried the bundle; `null` when not recorded or unknown. */
+    pushedBy: string | null;
+    /** Full name of who created the bundle, or uploaded it by hand; `null` when unknown. */
+    createdBy: string | null;
+    /** Whether this server sent or received the bundle; `null` when its history cannot be read. */
+    direction: PublishingDirection | null;
+    /** Host a received bundle came from; `null` for sent and uploaded bundles. */
+    originHost: string | null;
+}
+
+/** One bundle of the legacy `getunsendbundles` response. */
+export interface UnsentBundleItem {
+    id: string;
+    name: string;
+    /** The number of assets queued in the bundle. Missing when the server couldn't count them
+     * (and on servers older than #38037). */
+    assetCount?: number;
+    /** The full name of who created the bundle, when the server knows. */
+    createdBy?: string | null;
 }
 
 /** Raw legacy `getunsendbundles` response payload. */
 export interface UnsentBundlesResponse {
     identifier: string;
     label: string;
-    items: { id: string; name: string }[];
+    items: UnsentBundleItem[];
     numRows: number;
 }
 
@@ -59,7 +85,12 @@ export interface PublishingJobsResponse {
 
 /** Operation values accepted by the push-bundle endpoint. Same vocabulary as
  * the legacy push-publish form's `pushActionSelected`. */
-export type PushBundleOperation = 'publish' | 'expire' | 'publishexpire';
+export const PushBundleOperation = {
+    PUBLISH: 'publish',
+    EXPIRE: 'expire',
+    PUBLISH_EXPIRE: 'publishexpire'
+} as const;
+export type PushBundleOperation = (typeof PushBundleOperation)[keyof typeof PushBundleOperation];
 
 /**
  * Request body for `POST /api/v1/publishing/push/{bundleId}`.

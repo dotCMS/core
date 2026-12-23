@@ -6,7 +6,8 @@ import { CUSTOM_ELEMENTS_SCHEMA, NO_ERRORS_SCHEMA } from '@angular/core';
 import { ActivatedRoute, Params } from '@angular/router';
 
 import { ConfirmationService, MessageService } from 'primeng/api';
-import { DialogService, DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { Tabs } from 'primeng/tabs';
 import { Toast } from 'primeng/toast';
 
 /* eslint-disable @nx/enforce-module-boundaries */
@@ -34,9 +35,17 @@ import { DotDownloadBundleDialogService } from '@services/dot-download-bundle-di
 
 import { DotPublishingQueueShellComponent } from './dot-publishing-queue-shell.component';
 
+import { DotPublishingQueueToolbarComponent } from '../components/dot-publishing-queue-toolbar/dot-publishing-queue-toolbar.component';
+import { DotPublishingEnvironmentsDialogComponent } from '../dialogs/dot-publishing-environments-dialog/dot-publishing-environments-dialog.component';
+import { DotPublishingQueueSetupBundleDialogComponent } from '../dialogs/dot-publishing-queue-setup-bundle-dialog/dot-publishing-queue-setup-bundle-dialog.component';
+import { DotPublishingQueueTableComponent } from '../dot-publishing-queue-table/dot-publishing-queue-table.component';
 import { DotPublishingQueueStore } from '../store/dot-publishing-queue.store';
 
 /** What the shell, its store and the table it renders need, mocked. */
+
+/** The options each `open` of the side panel was given, in order. */
+const openedWith: DotEditContentOpenOptions[] = [];
+
 const shellProviders = () => [
     mockProvider(DotPublishingQueueService, {
         listPublishingJobs: vi.fn().mockReturnValue(
@@ -49,12 +58,18 @@ const shellProviders = () => [
         getPublishingJobDetails: vi.fn().mockReturnValue(of({})),
         probeBundleDownload: vi.fn().mockReturnValue(of(true)),
         probeBundleManifest: vi.fn().mockReturnValue(of(true)),
-        getUnsendBundles: vi
-            .fn()
-            .mockReturnValue(of({ identifier: 'id', label: 'name', items: [], numRows: 0 }))
+        getUnsendBundles: vi.fn().mockReturnValue(
+            of({
+                identifier: 'id',
+                label: 'name',
+                items: [{ id: 'N-1', name: 'Draft 1' }],
+                numRows: 1
+            })
+        )
     }),
     mockProvider(DotCurrentUserService, {
-        getCurrentUser: vi.fn().mockReturnValue(of({ userId: 'user-1' }))
+        getCurrentUser: vi.fn().mockReturnValue(of({ userId: 'user-1' })),
+        hasAccessToPortlet: vi.fn().mockReturnValue(of(true))
     }),
     mockProvider(DotHttpErrorManagerService),
     mockProvider(DotFormatDateService),
@@ -62,9 +77,20 @@ const shellProviders = () => [
     mockProvider(DotMessageDisplayService, { push: vi.fn() }),
     mockProvider(DotPushPublishDialogService, { open: vi.fn() }),
     mockProvider(DotDownloadBundleDialogService, { open: vi.fn() }),
-    { provide: DotMessageService, useValue: new MockDotMessageService({}) },
+    {
+        provide: DotMessageService,
+        useValue: new MockDotMessageService({
+            'publishing-environments.saved.summary': 'Publishing Environments',
+            'publishing-environments.saved.detail': '{0} changes saved',
+            'publishing-environments.saved.warning': '{0} was saved with a warning'
+        })
+    },
     mockProvider(DotEditContentOpenerService, {
-        open: vi.fn(() => new DotSidePanelRef(() => undefined))
+        open: vi.fn((_request: unknown, options: DotEditContentOpenOptions) => {
+            openedWith.push(options);
+
+            return new DotSidePanelRef(() => undefined);
+        })
     }),
     mockProvider(DotPanelUrlStateService, { clear: vi.fn(), refuse: vi.fn(), register: vi.fn() })
 ];
@@ -114,12 +140,12 @@ describe('DotPublishingQueueShellComponent', () => {
     });
 
     it('renders the toolbar', () => {
-        expect(spectator.query('dot-publishing-queue-toolbar')).toBeTruthy();
+        expect(spectator.query(DotPublishingQueueToolbarComponent)).toBeTruthy();
     });
 
     it('renders the single bundles table (no tabs)', () => {
-        expect(spectator.query('dot-publishing-queue-table')).toBeTruthy();
-        expect(spectator.query('p-tabs')).toBeFalsy();
+        expect(spectator.query(DotPublishingQueueTableComponent)).toBeTruthy();
+        expect(spectator.query(Tabs)).toBeFalsy();
     });
 
     describe('asset list dialog sync', () => {
@@ -149,7 +175,11 @@ describe('DotPublishingQueueShellComponent', () => {
                     environmentCount: 1,
                     createDate: '2026-01-01T00:00:00Z',
                     statusUpdated: null,
-                    numTries: 0
+                    numTries: 0,
+                    pushedBy: null,
+                    createdBy: null,
+                    direction: null,
+                    originHost: null
                 };
                 const service = spectator.inject(DotPublishingQueueService);
                 vi.mocked(service.listPublishingJobs).mockReturnValue(
@@ -163,12 +193,12 @@ describe('DotPublishingQueueShellComponent', () => {
                 spectator.detectChanges();
             }
 
-            function allowRemoveOfLastOpen(): boolean | undefined {
-                const config = dialogService.open.mock.calls.at(-1)?.[1] as
-                    | DynamicDialogConfig<{ allowRemove: boolean }>
-                    | undefined;
-
-                return config?.data?.allowRemove;
+            /** Checks the last dialog opened lets the user remove assets, or not. */
+            function expectLastOpenAllowsRemove(allowRemove: boolean): void {
+                expect(dialogService.open).toHaveBeenLastCalledWith(
+                    expect.anything(),
+                    expect.objectContaining({ data: expect.objectContaining({ allowRemove }) })
+                );
             }
 
             it.each([
@@ -177,7 +207,7 @@ describe('DotPublishingQueueShellComponent', () => {
                 PublishAuditStatus.SENDING_TO_ENDPOINTS
             ])('opens the asset list read-only for a %s bundle', (status) => {
                 openAssetListFor(status);
-                expect(allowRemoveOfLastOpen()).toBe(false);
+                expectLastOpenAllowsRemove(false);
             });
 
             it.each([
@@ -187,7 +217,7 @@ describe('DotPublishingQueueShellComponent', () => {
                 null
             ])('allows removing assets for a %s bundle', (status) => {
                 openAssetListFor(status);
-                expect(allowRemoveOfLastOpen()).toBe(true);
+                expectLastOpenAllowsRemove(true);
             });
         });
     });
@@ -198,21 +228,25 @@ describe('DotPublishingQueueShellComponent', () => {
      * keystrokes, so the two dialogs that open content turn the trap off.
      */
     describe('dialogs that open content in the side panel', () => {
-        /** The config of the last dialog the shell opened. */
-        const lastConfig = (): DynamicDialogConfig | undefined =>
-            dialogService.open.mock.calls.at(-1)?.[1] as DynamicDialogConfig | undefined;
+        /** Checks the last dialog the shell opened has no focus trap. */
+        const expectNoFocusTrap = (): void =>
+            expect(dialogService.open).toHaveBeenLastCalledWith(
+                expect.anything(),
+                expect.objectContaining({ focusTrap: false })
+            );
 
         it('opens the asset list without a focus trap', () => {
             store.openAssetList('B-1');
             spectator.detectChanges();
 
-            expect(lastConfig()?.focusTrap).toBe(false);
+            expectNoFocusTrap();
         });
 
-        it('opens the select bundle dialog without a focus trap', () => {
-            spectator.component.openSelectBundle();
+        it('opens the Set Up dialog without a focus trap', () => {
+            store.openSetup('N-1');
+            spectator.detectChanges();
 
-            expect(lastConfig()?.focusTrap).toBe(false);
+            expectNoFocusTrap();
         });
     });
 
@@ -224,10 +258,134 @@ describe('DotPublishingQueueShellComponent', () => {
         });
     });
 
+    describe('setup dialog sync', () => {
+        it('opens the Set Up dialog with the bundle id and name when setupBundleId becomes set', () => {
+            store.openSetup('N-1');
+            spectator.detectChanges();
+
+            expect(dialogService.open).toHaveBeenCalledWith(
+                DotPublishingQueueSetupBundleDialogComponent,
+                expect.objectContaining({
+                    closable: true,
+                    closeOnEscape: true,
+                    data: { bundleId: 'N-1', bundleName: 'Draft 1' }
+                })
+            );
+        });
+
+        it('clears setupBundleId and refreshes the table when the dialog closes', () => {
+            store.openSetup('N-1');
+            spectator.detectChanges();
+            const service = spectator.inject(DotPublishingQueueService);
+            vi.mocked(service.listPublishingJobs).mockClear();
+            vi.mocked(service.getUnsendBundles).mockClear();
+
+            onCloseSubject.next(undefined);
+
+            expect(store.setupBundleId()).toBeNull();
+            expect(service.listPublishingJobs).toHaveBeenCalled();
+            expect(service.getUnsendBundles).toHaveBeenCalled();
+        });
+    });
+
     describe('upload', () => {
         it('opens dialog when openUpload is called', () => {
             spectator.component.openUpload();
             expect(dialogService.open).toHaveBeenCalled();
+        });
+    });
+
+    describe('Publishing Environments', () => {
+        it('opens the Publishing Environments dialog when the toolbar asks for it', () => {
+            spectator.triggerEventHandler(
+                'dot-publishing-queue-toolbar',
+                'environmentsClick',
+                undefined
+            );
+
+            expect(dialogService.open).toHaveBeenCalledTimes(1);
+            // The dialog handles Escape itself, to ask before discarding unsaved changes (FR-026).
+            expect(dialogService.open).toHaveBeenCalledWith(
+                DotPublishingEnvironmentsDialogComponent,
+                expect.objectContaining({ closable: true, closeOnEscape: false })
+            );
+        });
+
+        it('opens it only once while it is open', () => {
+            spectator.component.openEnvironments();
+            spectator.component.openEnvironments();
+
+            expect(dialogService.open).toHaveBeenCalledTimes(1);
+        });
+
+        it('can open it again after it closes', () => {
+            spectator.component.openEnvironments();
+            onCloseSubject.next(undefined);
+            spectator.component.openEnvironments();
+
+            expect(dialogService.open).toHaveBeenCalledTimes(2);
+        });
+
+        // FR-027: a Save in which every change succeeded closes the dialog and is confirmed.
+        it('confirms the save when the dialog closes after saving', () => {
+            const messages = spectator.inject(MessageService, true);
+            vi.spyOn(messages, 'add');
+            spectator.component.openEnvironments();
+
+            onCloseSubject.next({ saved: 3 });
+
+            expect(messages.add).toHaveBeenCalledWith(
+                expect.objectContaining({ severity: 'success', detail: '3 changes saved' })
+            );
+        });
+
+        it('warns about each endpoint the dialog saved with a warning, besides confirming the save', () => {
+            const messages = spectator.inject(MessageService, true);
+            vi.spyOn(messages, 'add');
+            spectator.component.openEnvironments();
+
+            onCloseSubject.next({
+                saved: 1,
+                warnings: [{ endpointName: 'S3', message: 'AWS denied access (AccessDenied).' }]
+            });
+
+            expect(messages.add).toHaveBeenCalledWith(
+                expect.objectContaining({ severity: 'success' })
+            );
+            expect(messages.add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    severity: 'warn',
+                    summary: 'S3 was saved with a warning',
+                    detail: 'AWS denied access (AccessDenied).'
+                })
+            );
+        });
+
+        it('confirms nothing when the dialog closes without saving', () => {
+            const messages = spectator.inject(MessageService, true);
+            vi.spyOn(messages, 'add');
+            spectator.component.openEnvironments();
+
+            onCloseSubject.next(undefined);
+
+            expect(messages.add).not.toHaveBeenCalled();
+        });
+
+        // FR-014: closing the dialog leaves the queue as it was.
+        it('leaves search, filter, selection and page as they were when it closes', () => {
+            store.setSearch('news');
+            store.setStatusFilter([PublishAuditStatus.SUCCESS], true);
+            store.setBundlesSelection(['b1']);
+            store.setBundlesPage(2);
+            spectator.component.openEnvironments();
+
+            onCloseSubject.next(undefined);
+
+            expect(store.search()).toBe('news');
+            expect(store.statusFilter()).toEqual([PublishAuditStatus.SUCCESS]);
+            expect(store.newFilter()).toBe(true);
+            expect(store.bundlesSelectedIds()).toEqual(['b1']);
+            expect(store.bundlesPage()).toBe(2);
         });
     });
 
@@ -254,6 +412,18 @@ describe('DotPublishingQueueShellComponent', () => {
             });
             spectator.component.confirmDeleteBundles();
             expect(spy).toHaveBeenCalledWith(['b1', 'b2']);
+        });
+
+        // Unlike Retry, bulk Delete keeps New rows: deleting an unsent bundle is useful (FR-009).
+        it('includes selected New rows when deleting', () => {
+            store.setBundlesSelection(['N-1', 'b1']);
+            const spy = vi.spyOn(store, 'deleteBundlesBulk').mockReturnValue(undefined);
+            confirmationService.confirm.mockImplementation((cfg) => {
+                cfg.accept?.();
+                return confirmationService;
+            });
+            spectator.component.confirmDeleteBundles();
+            expect(spy).toHaveBeenCalledWith(['N-1', 'b1']);
         });
 
         it('does NOT delete on reject', () => {
@@ -304,23 +474,29 @@ describe('DotPublishingQueueShellComponent — the panel named in the URL', () =
 
     /** The options the shell handed the opener, on its only `open`. */
     const openOptions = (): DotEditContentOpenOptions => {
-        expect(opened().mock.calls.length, 'the shell opens one panel').toBe(1);
+        expect(opened(), 'the shell opens one panel').toHaveBeenCalledTimes(1);
 
-        return opened().mock.calls[0][1] as DotEditContentOpenOptions;
+        return openedWith[openedWith.length - 1];
     };
 
-    beforeEach(() => vi.clearAllMocks());
+    beforeEach(() => {
+        vi.clearAllMocks();
+        openedWith.length = 0;
+    });
 
     it('reopens the version the URL names over the list, by identifier and language', () => {
         mount({ editContent: IDENTIFIER, editContentLang: '2' });
 
-        expect(opened().mock.calls.length, 'the shell opens one panel').toBe(1);
-        expect(opened().mock.calls[0][0]).toEqual({
-            mode: 'edit',
-            identifier: IDENTIFIER,
-            languageId: 2,
-            portletId: 'publishing-queue'
-        });
+        expect(opened(), 'the shell opens one panel').toHaveBeenCalledTimes(1);
+        expect(opened()).toHaveBeenCalledWith(
+            {
+                mode: 'edit',
+                identifier: IDENTIFIER,
+                languageId: 2,
+                portletId: 'publishing-queue'
+            },
+            expect.anything()
+        );
         expect(openOptions().url).toEqual({});
         // Over the list: the dialog the row was in is not reopened.
         expect(dialogOpen).not.toHaveBeenCalled();
@@ -340,11 +516,14 @@ describe('DotPublishingQueueShellComponent — the panel named in the URL', () =
     it('opens a create of the content type the URL names', () => {
         mount({ createContent: 'Blog' });
 
-        expect(opened().mock.calls[0][0]).toEqual({
-            mode: 'new',
-            contentType: 'Blog',
-            portletId: 'publishing-queue'
-        });
+        expect(opened()).toHaveBeenCalledWith(
+            {
+                mode: 'new',
+                contentType: 'Blog',
+                portletId: 'publishing-queue'
+            },
+            expect.anything()
+        );
     });
 
     /**
@@ -388,7 +567,11 @@ describe('DotPublishingQueueShellComponent — the panel named in the URL', () =
                 store: { openAssetList: (id: string) => void }
             ) => store.openAssetList('B-1')
         ],
-        ['the bundle wizard', (shell: DotPublishingQueueShellComponent) => shell.openSelectBundle()]
+        [
+            'the Set Up dialog',
+            (shell: DotPublishingQueueShellComponent, store: { openSetup: (id: string) => void }) =>
+                store.openSetup('N-1')
+        ]
     ])(
         'leaves the bundle list alone on a content change while %s is open',
         (_label, openDialog) => {

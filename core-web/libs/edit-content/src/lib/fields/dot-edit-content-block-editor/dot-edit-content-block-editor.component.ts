@@ -106,6 +106,20 @@ export class DotEditContentBlockEditorComponent extends BaseWrapperField {
      */
     readonly $languageId = computed(() => this.$store.currentLocale()?.id ?? 1);
 
+    /**
+     * The contentlet for the new block editor, which takes its language from it. A translation copied
+     * from another language keeps the source contentlet's language until the first save, so the
+     * language open in the editor replaces it.
+     */
+    protected readonly $contentletInOpenLanguage = computed(() => {
+        const contentlet = this.$contentlet();
+        const languageId = this.$store.currentLocale()?.id;
+
+        return contentlet && languageId && this.$store.isCopyingLocale()
+            ? { ...contentlet, languageId }
+            : contentlet;
+    });
+
     /** Opens the contentlets an author edits from inside the editor (see {@link onContentletEdit}). */
     readonly #host = inject(EDIT_CONTENT_HOST);
 

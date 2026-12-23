@@ -1,9 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { Component, computed, input } from '@angular/core';
 
 import { TagModule } from 'primeng/tag';
 
 import { PublishAuditStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
+
+import { NEW_BUNDLE_STATUS } from '../../dot-publishing-queue.constants';
+import { PublishingRowStatus } from '../../dot-publishing-queue.models';
 
 /** `warn` (not `warning`) is PrimeNG's spelling — any other value produces no
  * `p-tag-*` class and the tag falls back to the solid primary fill. */
@@ -56,19 +59,26 @@ export function publishingStatusBucket(status: PublishAuditStatus): StatusBucket
 @Component({
     selector: 'dot-publishing-status-chip',
     imports: [TagModule, DotMessagePipe],
-    templateUrl: './dot-publishing-status-chip.component.html',
-    changeDetection: ChangeDetectionStrategy.OnPush
+    templateUrl: './dot-publishing-status-chip.component.html'
 })
 export class DotPublishingStatusChipComponent {
-    readonly $status = input<PublishAuditStatus | null>(null, { alias: 'status' });
+    readonly $status = input<PublishingRowStatus | null>(null, { alias: 'status' });
+
+    /** Whether the row is an unsent bundle. */
+    readonly $isNew = computed(() => this.$status() === NEW_BUNDLE_STATUS);
 
     readonly $bucket = computed<StatusBucket | null>(() => {
         const s = this.$status();
-        return s ? publishingStatusBucket(s) : null;
+        return s && s !== NEW_BUNDLE_STATUS ? publishingStatusBucket(s) : null;
     });
 
     /** Uses portlet-scoped keys (`publishing-queue.status.*`) so the chip labels
      * stay short for the new design without affecting the legacy JSPs that
      * still read `publisher_status_*`. */
     readonly $labelKey = computed<string>(() => `publishing-queue.status.${this.$status()}`);
+
+    /** The tag's severity: "New" is informational, any other status takes its bucket's. */
+    readonly $severity = computed<StatusBucket | null>(() =>
+        this.$isNew() ? 'info' : this.$bucket()
+    );
 }

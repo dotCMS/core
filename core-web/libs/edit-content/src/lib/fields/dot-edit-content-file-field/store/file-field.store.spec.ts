@@ -237,15 +237,15 @@ describe('FileFieldStore', () => {
             const mockContentlet = NEW_FILE_MOCK.entity;
             service.getContentById.mockReturnValue(of(mockContentlet));
 
-            store.getAssetData(mockContentlet.identifier);
-            expect(service.getContentById).toHaveBeenCalledWith(mockContentlet.identifier);
+            store.getAssetData({ identifier: mockContentlet.identifier, languageId: '2' });
+            expect(service.getContentById).toHaveBeenCalledWith(mockContentlet.identifier, '2');
         });
 
         it('should set state properly', () => {
             const mockContentlet = NEW_FILE_MOCK.entity;
             service.getContentById.mockReturnValue(of(mockContentlet));
 
-            store.getAssetData(mockContentlet.identifier);
+            store.getAssetData({ identifier: mockContentlet.identifier, languageId: '2' });
             expect(store.value()).toBe(mockContentlet.identifier);
             expect(store.fileStatus()).toBe('preview');
             expect(store.uploadedFile()).toEqual({
@@ -257,7 +257,7 @@ describe('FileFieldStore', () => {
         it('should be loading, not uploading, while the stored asset is fetched (#38884)', () => {
             service.getContentById.mockReturnValue(new Subject());
 
-            store.getAssetData('id');
+            store.getAssetData({ identifier: 'id' });
 
             expect(store.fileStatus()).toBe('loading');
             expect(store.isLoading()).toBe(true);
@@ -267,9 +267,9 @@ describe('FileFieldStore', () => {
         it('should set state properly with an error calling getAssetData', () => {
             service.getContentById.mockReturnValue(throwError(() => 'error'));
 
-            store.getAssetData('id');
+            store.getAssetData({ identifier: 'id' });
 
-            expect(service.getContentById).toHaveBeenCalledWith('id');
+            expect(service.getContentById).toHaveBeenCalledWith('id', undefined);
             expect(store.fileStatus()).toBe('init');
             expect(store.isLoading()).toBe(false);
             expect(store.uiMessage()).toEqual(getUiMessage('SERVER_ERROR'));
@@ -291,7 +291,7 @@ describe('FileFieldStore', () => {
             ) as SpyObject<DotWorkflowActionsFireService>;
             // Hydrate the preview with a referenced dotAsset.
             service.getContentById.mockReturnValue(of(ASSET));
-            store.getAssetData('ref-id');
+            store.getAssetData({ identifier: 'ref-id' });
         });
 
         it('publishes a new version of the referenced dotAsset in its own language', () => {
@@ -307,7 +307,7 @@ describe('FileFieldStore', () => {
 
         it('targets the fileAsset field for a legacy FileAsset reference', () => {
             service.getContentById.mockReturnValue(of({ ...ASSET, titleImage: 'fileAsset' }));
-            store.getAssetData('ref-id');
+            store.getAssetData({ identifier: 'ref-id' });
             fire.publishContentletByIdentifier.mockReturnValue(of(ASSET));
 
             store.publishEditedAsset(TEMP);
@@ -325,7 +325,8 @@ describe('FileFieldStore', () => {
 
             store.publishEditedAsset(TEMP);
 
-            expect(service.getContentById).toHaveBeenCalledWith('ref-id');
+            // In the language just published, whatever the language of the session is.
+            expect(service.getContentById).toHaveBeenLastCalledWith('ref-id', '1');
             expect(store.uploadedFile()).toEqual({ source: 'contentlet', file: newVersion });
             expect(store.value()).toBe('ref-id');
             expect(store.fileStatus()).toBe('preview');
@@ -378,7 +379,7 @@ describe('FileFieldStore', () => {
 
         it('routes Image/File edits to the referenced-asset publish', () => {
             store.initLoad({ fieldVariable: 'img', inputType: 'Image' });
-            store.getAssetData('ref-id'); // hydrate the referenced contentlet
+            store.getAssetData({ identifier: 'ref-id' }); // hydrate the referenced contentlet
 
             store.applyEditedImage(of(TEMP));
 

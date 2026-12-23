@@ -2,6 +2,7 @@ package com.dotcms.inference.rest;
 
 import com.dotcms.ai.client.langchain4j.InferenceAIClient;
 import com.dotcms.ai.client.langchain4j.LangChain4jAIClient;
+import com.dotcms.ai.ratelimit.AiRequestLimits;
 import com.dotcms.ai.rest.AiHostResolver;
 import com.dotcms.ai.rest.ResolvedAiContext;
 import com.dotcms.cost.RequestCost;
@@ -142,6 +143,11 @@ public class EmbeddingsResource {
                     description = "The requested model is not configured for the resolved site",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON,
                             schema = @Schema(implementation = InferenceErrorView.class))),
+            @ApiResponse(responseCode = "429",
+                    description = "The caller's per-user AI request rate or running-request cap "
+                            + "was reached; the Retry-After header gives the seconds to wait",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON,
+                            schema = @Schema(implementation = InferenceErrorView.class))),
             @ApiResponse(responseCode = "502",
                     description = "The model provider failed to complete the request",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON,
@@ -212,18 +218,30 @@ public class EmbeddingsResource {
         // on refusals as well as on the happy path.
         request.setAttribute(InferenceRequestAttributes.RESOLVED_SITE_ID, context.servingSiteId());
 
-        final Response modelRefusal = refuseUnconfiguredModel(context, requestView);
-        if (modelRefusal != null) {
-            return modelRefusal;
+        // The per-user limits, once the caller and the serving site are known and before anything
+        // that could reach the provider.
+        final AiRequestLimits.Admission admission =
+                AiRequestLimits.get().checkInference(request, user, 1, false);
+        if (admission.refused()) {
+            return admission.refusal();
         }
 
-        final JsonNode input = requestView.input();
-        final Optional<InferenceError> inputProblem = inputProblem(input);
-        if (inputProblem.isPresent()) {
-            return errorResponse(inputProblem.get());
-        }
+        try {
+            final Response modelRefusal = refuseUnconfiguredModel(context, requestView);
+            if (modelRefusal != null) {
+                return modelRefusal;
+            }
 
-        return embed(context, requestView.model(), toInputs(input));
+            final JsonNode input = requestView.input();
+            final Optional<InferenceError> inputProblem = inputProblem(input);
+            if (inputProblem.isPresent()) {
+                return errorResponse(inputProblem.get());
+            }
+
+            return embed(context, requestView.model(), toInputs(input));
+        } finally {
+            admission.permit().close();
+        }
     }
 
     /**

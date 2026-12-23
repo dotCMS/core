@@ -88,6 +88,8 @@ import javax.servlet.http.HttpSession;
 import javax.ws.rs.core.Response;
 import com.dotcms.contenttype.model.field.CustomField;
 import com.dotcms.contenttype.model.field.Field;
+import com.dotcms.contenttype.model.field.FieldBuilder;
+import com.dotcms.contenttype.model.field.MultiSelectField;
 import com.dotcms.datagen.FieldDataGen;
 import com.dotcms.datagen.FieldVariableDataGen;
 import com.dotcms.datagen.UserDataGen;
@@ -1554,6 +1556,85 @@ public class ContentTypeResourceTest {
 					"yes", contentTypeAPI.find(type.id()).metadata().get("savedByPut"));
 		} finally {
 			otherThread.shutdownNow();
+			ContentTypeDataGen.remove(type);
+		}
+	}
+
+	/**
+	 * Method to test: {@link ContentTypeResource#createType}
+	 * Given Scenario: POST /api/v1/contenttype creates a type with a Multi-Select field whose
+	 * option value contains a comma ({@code Science|science, math}).
+	 * ExpectedResult: 400 and nothing is created, since Multi-Select stores its selection as one
+	 * comma-separated string.
+	 */
+	@Test
+	public void test_createType_withCommaInMultiSelectOptionValue_Return400() throws Exception {
+		final String variable = "CommaOptionCreate" + System.currentTimeMillis();
+		final String json = "{"
+				+ "\"clazz\": \"com.dotcms.contenttype.model.type.ImmutableSimpleContentType\","
+				+ "\"name\": \"" + variable + "\", \"variable\": \"" + variable + "\","
+				+ "\"host\": \"SYSTEM_HOST\","
+				+ "\"fields\": [{"
+				+ "\"clazz\": \"com.dotcms.contenttype.model.field.ImmutableMultiSelectField\","
+				+ "\"name\": \"topics\", \"variable\": \"topics\", \"dataType\": \"LONG_TEXT\","
+				+ "\"values\": \"Science|science, math\\r\\nArt|art\"}]}";
+
+		final Response response = new ContentTypeResource().createType(getHttpRequest(),
+				new EmptyHttpResponse(), new ContentTypeForm.ContentTypeFormDeserialize().buildForm(json));
+
+		assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+		final boolean created = Try.of(() -> APILocator.getContentTypeAPI(APILocator.systemUser())
+				.find(variable)).isSuccess();
+		if (created) {
+			APILocator.getContentTypeAPI(APILocator.systemUser()).delete(
+					APILocator.getContentTypeAPI(APILocator.systemUser()).find(variable));
+		}
+		assertFalse("a rejected option must not leave its content type behind", created);
+	}
+
+	/**
+	 * Method to test: {@link ContentTypeResource#updateType}
+	 * Given Scenario: a type has a Multi-Select field saved before the comma rule, with a comma in
+	 * an option value. PUT /api/v1/contenttype/id/{id} first sends the type back as it is read,
+	 * with only the field's hint changed and its options sent with {@code \n} line endings (as a
+	 * CLI push may), then adds a new Multi-Select field with a comma in an option value.
+	 * ExpectedResult: the first PUT answers 200 and keeps the old options; the second answers 400
+	 * and the new field is not created.
+	 */
+	@Test
+	@SuppressWarnings("unchecked")
+	public void test_updateType_withCommaInMultiSelectOptionValue_rejectsOnlyNewOptions() throws Exception {
+		final ContentType type = new ContentTypeDataGen().nextPersisted();
+		try {
+			final String legacyValues = "Science|science, math\r\nArt|art";
+			FactoryLocator.getFieldFactory().save(FieldBuilder.builder(MultiSelectField.class)
+					.name("topics").variable("topics").contentTypeId(type.id())
+					.values(legacyValues).build());
+
+			final Map<String, Object> unchanged = getTypeAsJson(type.id());
+			for (final Map<String, Object> field : (List<Map<String, Object>>) unchanged.get("fields")) {
+				if ("topics".equals(field.get("variable"))) {
+					field.put("hint", "A new hint");
+					field.put("values", legacyValues.replace("\r\n", "\n"));
+				}
+			}
+			assertEquals(Response.Status.OK.getStatusCode(), putType(type.id(), unchanged).getStatus());
+			final Field topics = APILocator.getContentTypeFieldAPI()
+					.byContentTypeIdAndVar(type.id(), "topics");
+			assertEquals("A new hint", topics.hint());
+			assertTrue(topics.values().contains("science, math"));
+
+			final Map<String, Object> withNewField = getTypeAsJson(type.id());
+			((List<Map<String, Object>>) withNewField.get("fields")).add(new HashMap<>(Map.of(
+					"clazz", "com.dotcms.contenttype.model.field.ImmutableMultiSelectField",
+					"name", "colors", "variable", "colors", "dataType", "LONG_TEXT",
+					"values", "Red|red, crimson\r\nBlue|blue")));
+			assertEquals(Response.Status.BAD_REQUEST.getStatusCode(),
+					putType(type.id(), withNewField).getStatus());
+			assertFalse("the rejected field must not be created",
+					APILocator.getContentTypeAPI(APILocator.systemUser()).find(type.id())
+							.fieldMap().containsKey("colors"));
+		} finally {
 			ContentTypeDataGen.remove(type);
 		}
 	}

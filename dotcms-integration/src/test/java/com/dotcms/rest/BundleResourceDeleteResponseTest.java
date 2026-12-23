@@ -16,6 +16,8 @@ import com.dotcms.mock.request.MockHeaderRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.publisher.bundle.bean.Bundle;
+import com.dotcms.publisher.business.PublishAuditStatus;
+import com.dotcms.publisher.business.PublishAuditHistory;
 import com.dotcms.test.util.ApiTokenTestUtils;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.business.APILocator;
@@ -106,6 +108,43 @@ public class BundleResourceDeleteResponseTest {
                 + "the result of the operation will be notified: " + String.join(", ", existingIds)));
         assertTrue(message, message.endsWith(
                 "The following bundles were not deleted because they don't exist: " + unknownId));
+    }
+
+    /**
+     * Method to Test: {@link BundleResource#deleteBundlesByIdentifiers(HttpServletRequest, HttpServletResponse, DeleteBundlesByIdentifierForm)},
+     *                 the Publishing Queue's bulk Delete
+     * Given: a selection that mixes a New bundle, never sent and with no audit row, and a bundle
+     *        that failed to publish
+     * When:  both are deleted in one request
+     * Should: remove both, and the failed bundle's audit row with it.
+     */
+    @Test
+    public void test_deleteBundlesByIdentifiers_mixedSelection_removesNewAndSentBundles() throws Exception {
+        final String newBundleId = insertBundle(APILocator.systemUser(), null);
+        final String failedBundleId = insertBundle(APILocator.systemUser(), new Date());
+        final PublishAuditStatus audit = new PublishAuditStatus(failedBundleId);
+        audit.setStatusPojo(new PublishAuditHistory());
+        APILocator.getPublishAuditAPI().insertPublishAuditStatus(audit);
+        APILocator.getPublishAuditAPI().updatePublishAuditStatus(failedBundleId,
+                PublishAuditStatus.Status.FAILED_TO_PUBLISH, new PublishAuditHistory());
+
+        final CountDownLatch release = new CountDownLatch(1);
+        final Response response;
+        try {
+            occupyBundlePool(release);
+            response = new BundleResource().deleteBundlesByIdentifiers(
+                    getAdminRequest(), mock(HttpServletResponse.class),
+                    new DeleteBundlesByIdentifierForm.Builder()
+                            .identifiers(List.of(newBundleId, failedBundleId)).build());
+        } finally {
+            release.countDown();
+        }
+
+        assertEquals(200, response.getStatus());
+        assertNull("the New bundle", APILocator.getBundleAPI().getBundleById(newBundleId));
+        assertNull("the failed bundle", APILocator.getBundleAPI().getBundleById(failedBundleId));
+        assertNull("the failed bundle's audit row",
+                APILocator.getPublishAuditAPI().getPublishAuditStatus(failedBundleId));
     }
 
     /**
@@ -265,15 +304,25 @@ public class BundleResourceDeleteResponseTest {
     }
 
     /**
-     * Saves a bundle owned by the given {@link User} and adds it to the cleanup list.
+     * Saves a sent bundle owned by the given {@link User} and adds it to the cleanup list.
      */
     private static String insertBundle(final User owner) throws DotDataException {
+        return insertBundle(owner, new Date());
+    }
+
+    /**
+     * Saves a bundle owned by the given {@link User} and adds it to the cleanup list.
+     *
+     * @param publishDate when it was sent, or {@code null} for a New bundle that never was
+     * @return its id
+     */
+    private static String insertBundle(final User owner, final Date publishDate) throws DotDataException {
         final Bundle bundle = new Bundle();
         bundle.setId(UUIDGenerator.generateUuid());
         bundle.setName("deleteResponseTestBundle" + System.currentTimeMillis());
         bundle.setForcePush(false);
         bundle.setOwner(owner.getUserId());
-        bundle.setPublishDate(new Date());
+        bundle.setPublishDate(publishDate);
         APILocator.getBundleAPI().saveBundle(bundle);
         createdBundleIds.add(bundle.getId());
         return bundle.getId();

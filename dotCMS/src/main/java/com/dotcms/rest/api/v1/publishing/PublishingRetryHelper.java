@@ -165,7 +165,7 @@ public class PublishingRetryHelper {
 
         if (bundleStaticFile.exists()) {
             // Handle static publishing (AWS S3 or static file system)
-            return retryStaticBundle(trimmedBundleId, auditHistory, status, deliveryStrategy);
+            return retryStaticBundle(trimmedBundleId, auditHistory, status, deliveryStrategy, user);
         } else {
             // Handle push publishing
             return retryPushBundle(trimmedBundleId, forcePush, deliveryStrategy,
@@ -236,13 +236,25 @@ public class PublishingRetryHelper {
     }
 
     /**
-     * Retry a static publishing bundle (AWS S3 or static file system).
+     * Retries a static publishing bundle (AWS S3 or static file system) and records the retrying
+     * user as who pushed it, once its configuration has been read and before it is sent again.
+     *
+     * @param bundleId         the bundle
+     * @param auditHistory     its publishing history, whose tries are reset
+     * @param status           its current status
+     * @param deliveryStrategy how to deliver it
+     * @param user             the user retrying it
+     * @return what was retried
+     * @throws DotPublisherException  if it has no sending endpoints or cannot be published
+     * @throws DotDataException       if the bundle or its environments cannot be read
+     * @throws DotPublishingException if the static publisher fails
      */
     private RetryResultDTO retryStaticBundle(
             final String bundleId,
             final PublishAuditHistory auditHistory,
             final PublishAuditStatus status,
-            final DeliveryStrategy deliveryStrategy)
+            final DeliveryStrategy deliveryStrategy,
+            final User user)
             throws DotPublisherException, DotDataException, DotPublishingException {
 
         final PublisherConfig basicConfig = new PublisherConfig();
@@ -257,6 +269,8 @@ public class PublishingRetryHelper {
         final PublisherConfig configStatic = new PublisherConfig();
         configStatic.setId(bundleId);
         configStatic.setOperation(readConfig.getOperation());
+
+        recordPusher(bundleId, user);
 
         // Reset number of tries
         auditHistory.setNumTries(0);
@@ -308,8 +322,41 @@ public class PublishingRetryHelper {
     }
 
     /**
-     * Retry a push publishing bundle. Every asset the user included in the bundle is queued again,
-     * or none of them: the retry fails when the user may not add any one of them.
+     * Records the user retrying a bundle as who pushed it. Recording it must not stop the retry, so
+     * a failure is only logged, as the legacy retry path does ({@code RemotePublishAjaxAction}).
+     *
+     * @param bundleId the bundle
+     * @param user     the user retrying it
+     */
+    @VisibleForTesting
+    void recordPusher(final String bundleId, final User user) {
+        try {
+            final Bundle bundle = bundleAPI.getBundleById(bundleId);
+            if (bundle != null) {
+                bundle.setPushedBy(user.getUserId());
+                bundleAPI.updateBundle(bundle);
+            }
+        } catch (final DotDataException e) {
+            Logger.warnAndDebug(PublishingRetryHelper.class, "Could not record who retried bundle " + bundleId, e);
+        }
+    }
+
+    /**
+     * Retries a push publishing bundle and records the retrying user as who pushed it. Every
+     * asset the user included in the bundle is queued again, or none of them: the retry fails when
+     * the user may not add any one of them, and then the bundle is left as it was.
+     *
+     * @param bundleId         the bundle
+     * @param forcePush        whether to force the push (always forced for a successful bundle)
+     * @param deliveryStrategy how to deliver it
+     * @param auditHistory     its publishing history, whose tries are reset
+     * @param status           its current status
+     * @param user             the user retrying it
+     * @param request          the HTTP request, used to tell a sent bundle from a received one
+     * @param basicConfig      the bundle's base configuration
+     * @return what was retried
+     * @throws DotPublisherException if the bundle cannot be retried
+     * @throws DotDataException      if the bundle cannot be read or saved
      */
     private RetryResultDTO retryPushBundle(
             final String bundleId,
@@ -399,7 +446,8 @@ public class PublishingRetryHelper {
 
     /**
      * Adds every asset of the bundle again, or none of them, and only when all of them were added
-     * sets the bundle's force flag and resets its number of tries, all in one transaction.
+     * sets the bundle's force flag, records the retrying user as who pushed it and resets its number
+     * of tries, all in one transaction.
      *
      * @param bundle            the bundle being retried
      * @param forcePush         the force flag the bundle is sent with
@@ -428,7 +476,9 @@ public class PublishingRetryHelper {
                                 : publisherAPI.addContentsToUnpublish(identifiers, bundle.getId(),
                                         new Date(), user, deliveryStrategy, true);
                 if (!hasErrors(queueResult)) {
+                    // Whoever retries the bundle is now who pushed it
                     bundle.setForcePush(forcePush);
+                    bundle.setPushedBy(user.getUserId());
                     bundleAPI.updateBundle(bundle);
                     auditHistory.setNumTries(0);
                     publishAuditAPI.updatePublishAuditStatus(bundle.getId(), status.getStatus(),

@@ -20,6 +20,7 @@ import {
 } from '../../utils/functions.util';
 import { orderedKeyValueText } from '../../utils/key-value-order.util';
 import { getRelationshipFromContentlet } from '../../utils/relationshipFromContentlet';
+import { splitSelectedOptionValues } from '../../utils/selectable-values.util';
 
 /**
  * The contentlet a resolver is handed.
@@ -97,10 +98,9 @@ const defaultResolutionFn: FnResolutionValue<string> = (
  * The default still seeds the form when there is no contentlet yet — new content — which is the
  * only point a Content Type default is meant to apply.
  *
- * Returns `null`, not `''`, for the cleared case. `castResolvedValue` flattens these two field
- * types with `split(',')`, which turns `''` into `['']` — an array of length one that Angular's
- * `Validators.required` accepts, so a required field would pass validation with nothing selected.
- * `null` survives that path untouched and stays empty.
+ * Returns `null`, not `''`, for the cleared case. `castResolvedValue` splits these two field
+ * types into an array of selected values, and `null` survives that path untouched and stays
+ * empty, so `Validators.required` still sees nothing selected.
  *
  * Scoped to these two types only, matching what already shipped on the backend. The same
  * re-application of a default to saved content is still live for every other field type on
@@ -417,6 +417,20 @@ export const resolutionValue: {
 const castResolvedValue = (value: unknown, field: DotCMSContentTypeField): unknown => {
     if (CALENDAR_FIELD_TYPES.includes(field.fieldType)) {
         return value;
+    }
+
+    // Multi-Select and Checkbox values are matched against the field's options, so an option
+    // whose value contains a comma (saved before the Content Type editor rejected them) is not
+    // split into pieces that match nothing. Tags have no options and keep the plain split.
+    if (
+        field.fieldType === DotCMSFieldTypes.MULTI_SELECT ||
+        field.fieldType === DotCMSFieldTypes.CHECKBOX
+    ) {
+        if (value == null || Array.isArray(value)) {
+            return value;
+        }
+
+        return splitSelectedOptionValues(String(value), field);
     }
 
     if (FLATTENED_FIELD_TYPES.includes(field.fieldType)) {

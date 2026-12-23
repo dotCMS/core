@@ -1,10 +1,16 @@
 package com.dotcms.rest;
 
+import com.dotcms.enterprise.LicenseUtil;
+import com.dotcms.enterprise.license.LicenseLevel;
+import com.dotcms.enterprise.publishing.staticpublishing.AWSS3Publisher;
+import com.dotcms.enterprise.publishing.staticpublishing.StaticPublisher;
 import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
 import com.dotcms.publisher.endpoint.bean.impl.PushPublishingEndPoint;
 import com.dotcms.publisher.endpoint.business.PublishingEndPointAPI;
 import com.dotcms.publisher.environment.bean.Environment;
 import com.dotcms.rest.annotation.NoCache;
+import com.dotcms.rest.api.v1.environment.EndpointSecretProperties;
+import com.dotcms.rest.api.v1.environment.EndpointStatusService;
 import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.google.common.annotations.VisibleForTesting;
@@ -212,13 +218,20 @@ public class EndpointResource {
 	}
 
 	/**
-	 * Creates an endpoint and its permissions
-	 * If the permission can not be resolved will be just skipped and logged.
-	 * An endpoint whose validation leaves a warning (an AWS S3 connection check that failed) is
-	 * still saved, and the warning is returned in the response's {@code messages}.
+	 * Creates an endpoint and its permissions; a permission that cannot be resolved is skipped and
+	 * logged. AWS S3 and static endpoints need a Platform license. An endpoint whose validation
+	 * leaves a warning (an AWS S3 connection check that failed) is still saved, and the warning is
+	 * returned in the response's {@code messages}.
 	 *
-	 * @param httpServletRequest
-	 * @throws Exception
+	 * @param httpServletRequest  the HTTP request
+	 * @param httpServletResponse the HTTP response
+	 * @param endpointForm        the endpoint's values
+	 * @return the created endpoint
+	 * @throws DotDataException                      if the endpoint cannot be saved
+	 * @throws DotSecurityException                  if the user cannot be resolved
+	 * @throws PublishingEndPointValidationException if the endpoint is not valid
+	 * @throws ForbiddenException                    if the user may not manage endpoints, or the
+	 *                                               type needs a Platform license
 	 */
 	@Operation(summary = "Creates an endpoint",
 			responses = {
@@ -234,7 +247,7 @@ public class EndpointResource {
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											ForbiddenException.class)),
-							description = "If the user is not an admin or access to the configuration layout or does have permission, it will return a 403."),
+							description = "If the user is not an admin and has no access to the Configuration portlet, or the endpoint type (AWS S3 or static) needs a Platform license the server does not have."),
 					@ApiResponse(
 							responseCode = "400",
 							content = @Content(mediaType = "application/json",
@@ -277,8 +290,10 @@ public class EndpointResource {
 			Logger.debug(this, ()-> "Creating endpoint: " + endpointName);
 
 			final String protocol = endpointForm.getProtocol();
+			checkLicenseAllows(protocol);
 			final PublishingEndPoint endpoint = publisherEndPointAPI.createEndPoint(protocol);
-			checkReceiverSettings(endpoint, endpointForm);
+			checkReceiverSettings(endpoint, endpointForm,
+					UtilMethods.isSet(StringUtils.trim(endpointForm.getAuthorizationToken())));
 			endpoint.setServerName(new StringBuilder(endpointName));
 			endpoint.setAddress(endpointForm.getAddress());
 			endpoint.setPort(endpointForm.getPort());
@@ -303,13 +318,26 @@ public class EndpointResource {
 	} // create.
 
 	/**
-	 * Updates an endpoint and its permissions
-	 * If the permission can not be resolved will be just skipped and logged
+	 * Updates an endpoint. The stored key is never returned, so a {@code null} or blank
+	 * {@code authorizationToken} keeps it while the endpoint keeps its kind, and any other value
+	 * replaces it. Changing a static endpoint into a dotCMS receiver, or the reverse, needs a token.
+	 * Turning an endpoint into an AWS S3 or static one needs a Platform license; one that keeps its
+	 * type can still be edited after a license downgrade.
 	 *
-	 * @param httpServletRequest
-	 * @throws Exception
+	 * @param httpServletRequest  the HTTP request
+	 * @param httpServletResponse the HTTP response
+	 * @param id                  the endpoint id
+	 * @param endpointForm        the endpoint's new values
+	 * @return the updated endpoint
+	 * @throws DotDataException                     if the endpoint cannot be read or saved
+	 * @throws DotSecurityException                 if the user cannot be resolved
+	 * @throws PublishingEndPointValidationException if the endpoint is not valid
+	 * @throws ForbiddenException                    if the user may not manage endpoints, or the
+	 *                                               new type needs a Platform license
 	 */
 	@Operation(summary = "Updates an endpoint",
+			description = "A null or blank authorizationToken keeps the stored key while the endpoint keeps its kind "
+					+ "(a dotCMS receiver, AWS S3 or static); changing the kind requires a token. Any other value replaces it.",
 			responses = {
 					@ApiResponse(
 							responseCode = "200",
@@ -323,14 +351,15 @@ public class EndpointResource {
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											ForbiddenException.class)),
-							description = "If the user is not an admin or access to the configuration layout or does have permission, it will return a 403."),
+							description = "If the user is not an admin and has no access to the Configuration portlet, or the endpoint type (AWS S3 or static) needs a Platform license the server does not have."),
 					@ApiResponse(
 							responseCode = "400",
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											IllegalArgumentException.class)),
-							description = "If another endpoint has that name, the address is empty, a dotCMS receiver has no "
-									+ "authorization token or an unknown environment, or the endpoint's own validation refuses it"),
+							description = "If another endpoint has that name, no token is sent while the endpoint type changes, "
+									+ "the address is empty, a dotCMS receiver is left with no authorization token or has an "
+									+ "unknown environment, or the endpoint's own validation refuses it"),
 			})
 	@PUT
 	@Path("/{id}")
@@ -363,15 +392,19 @@ public class EndpointResource {
 	} // update.
 
 	/**
-	 * Validates and updates an endpoint. A warning left by validation is returned in the
+	 * Saves an endpoint's new values. A blank token keeps the stored key, and masked AWS S3
+	 * credentials are restored from the stored ones. The endpoint's kept status is dropped, since
+	 * its address or key may have changed. A warning left by validation is returned in the
 	 * response's {@code messages}; the endpoint is updated either way.
 	 *
-	 * @param httpServletRequest the current request
+	 * @param httpServletRequest the HTTP request
 	 * @param id                 the endpoint id
-	 * @param endpointForm       the new endpoint values
-	 * @param modUser            the {@link User} making the change
-	 * @return the updated endpoint
-	 * @throws BadRequestException if the endpoint's settings are refused
+	 * @param endpointForm       the new values
+	 * @param modUser            the user saving it
+	 * @return the saved endpoint
+	 * @throws DotDataException                      if the endpoint cannot be read or saved
+	 * @throws DotSecurityException                  if the user may not save it
+	 * @throws BadRequestException                   if the endpoint's settings are refused
 	 */
 	private ResponseEntityEndpointView updateEndpoint(final HttpServletRequest httpServletRequest,
 														 final String id,
@@ -392,26 +425,87 @@ public class EndpointResource {
 		Logger.debug(this, ()-> "Updating endpoint: " + endpointName);
 
 		final String protocol = endpointForm.getProtocol();
+		final PublishingEndPoint current = publishingEndPointAPI.findEndPointById(id);
+		// An endpoint that keeps its type can still be edited or disabled after a license downgrade.
+		if (Objects.isNull(current) || !keyKind(current.getProtocol()).equals(keyKind(protocol))) {
+			checkLicenseAllows(protocol);
+		}
 		final PublishingEndPoint endpoint = publishingEndPointAPI.createEndPoint(protocol);
-		checkReceiverSettings(endpoint, endpointForm);
 		endpoint.setId(id);
 		endpoint.setServerName(new StringBuilder(endpointName));
 		endpoint.setAddress(endpointForm.getAddress());
 		endpoint.setPort(endpointForm.getPort());
 		endpoint.setProtocol(protocol);
-		endpoint.setAuthKey(new StringBuilder(
-				PublicEncryptionFactory.encryptString(
-						endpointForm.getAuthorizationToken())));
+		endpoint.setAuthKey(authKeyForUpdate(id, protocol, endpointForm.getAuthorizationToken()));
 		endpoint.setEnabled(endpointForm.isEnabled());
 		endpoint.setSending(endpointForm.isSending());
 		endpoint.setGroupId(endpointForm.getEnvironmentId());
+		// A blank token keeps the stored key, so only a receiver left with no key is refused
+		checkReceiverSettings(endpoint, endpointForm, UtilMethods.isSet(endpoint.getAuthKey()));
 
 		validate(endpoint, modUser);
 
 		//Update the endpoint.
 		publishingEndPointAPI.updateEndPoint(endpoint);
+		// The address or key may have changed, so a kept status no longer says anything.
+		EndpointStatusService.getInstance().invalidate(endpoint.getId());
 
 		return ResponseEntityEndpointView.withValidationWarning(endpoint);
+	}
+
+	/**
+	 * The encrypted key an update stores. The key is never returned to clients, so they cannot send
+	 * it back: a {@code null} or blank token means "keep the stored key", and any other value
+	 * replaces it. An endpoint with no stored key keeps none.
+	 *
+	 * A stored key is kept only while the endpoint stays of the same kind: a dotCMS receiver (HTTP
+	 * or HTTPS) keeps its token, but the key of an AWS S3 or static endpoint is its configuration,
+	 * which no other kind can use, so changing the kind requires a new token.
+	 *
+	 * For an AWS S3 endpoint the token field carries its configuration, and the listing masks the
+	 * credentials in it, so a credential still masked is put back from the stored configuration.
+	 *
+	 * @param id       the endpoint being updated
+	 * @param protocol the endpoint's protocol
+	 * @param token    the token the client sent, possibly {@code null} or blank
+	 * @return the encrypted key to store
+	 * @throws DotDataException         if the stored endpoint cannot be read
+	 * @throws IllegalArgumentException if no token is sent while the endpoint changes kind
+	 */
+	private StringBuilder authKeyForUpdate(final String id, final String protocol, final String token)
+			throws DotDataException {
+		final PublishingEndPoint stored = this.publisherEndPointAPI.findEndPointById(id);
+		if (UtilMethods.isSet(token) && UtilMethods.isSet(token.trim())) {
+			final String toStore = AWSS3Publisher.PROTOCOL_AWS_S3.equalsIgnoreCase(protocol)
+					&& Objects.nonNull(stored) && UtilMethods.isSet(stored.getAuthKey())
+					? EndpointSecretProperties.restore(token,
+							PublicEncryptionFactory.decryptString(stored.getAuthKey().toString()))
+					: token;
+			return new StringBuilder(PublicEncryptionFactory.encryptString(toStore));
+		}
+
+		if (Objects.isNull(stored) || Objects.isNull(stored.getAuthKey())) {
+			return new StringBuilder();
+		}
+		if (!keyKind(stored.getProtocol()).equals(keyKind(protocol))) {
+			throw new IllegalArgumentException("An authorization token is required when the endpoint type changes");
+		}
+		return new StringBuilder(stored.getAuthKey());
+	}
+
+	/**
+	 * Refuses AWS S3 and static endpoints below the Platform license, which is what their
+	 * publishers need: the dialog does not offer them there either.
+	 *
+	 * @param protocol the endpoint's protocol, possibly {@code null}
+	 * @throws ForbiddenException if the protocol needs a Platform license the server does not have
+	 */
+	private static void checkLicenseAllows(final String protocol) {
+		final String kind = keyKind(protocol);
+		if ((AWSS3Publisher.PROTOCOL_AWS_S3.equals(kind) || StaticPublisher.PROTOCOL_STATIC.equals(kind))
+				&& LicenseUtil.getLevel() < LicenseLevel.PLATFORM.level) {
+			throw new ForbiddenException("A Platform license is required for " + kind + " endpoints");
+		}
 	}
 
 	/**
@@ -422,16 +516,18 @@ public class EndpointResource {
 	 *
 	 * @param endpoint     the endpoint created for the requested protocol
 	 * @param endpointForm the values sent by the caller
-	 * @throws IllegalArgumentException (400) if the token is empty or the environment does not exist
+	 * @param hasToken     whether the endpoint will have an authorization token: the one sent, or
+	 *                     on an update the stored one a blank token keeps
+	 * @throws IllegalArgumentException (400) if there is no token or the environment does not exist
 	 */
 	private static void checkReceiverSettings(final PublishingEndPoint endpoint,
-											  final EndpointForm endpointForm) throws DotDataException {
+											  final EndpointForm endpointForm,
+											  final boolean hasToken) throws DotDataException {
 
 		if (endpointForm.isSending()) {
 			return;
 		}
-		if (endpoint instanceof PushPublishingEndPoint
-				&& !UtilMethods.isSet(StringUtils.trim(endpointForm.getAuthorizationToken()))) {
+		if (endpoint instanceof PushPublishingEndPoint && !hasToken) {
 			throw new IllegalArgumentException("An authorization token is required for a dotCMS receiver");
 		}
 		if (null == APILocator.getEnvironmentAPI().findEnvironmentById(endpointForm.getEnvironmentId())) {
@@ -456,6 +552,18 @@ public class EndpointResource {
 		} catch (final PublishingEndPointValidationException e) {
 			throw new BadRequestException(e, e.getMessage(user));
 		}
+	}
+
+	/**
+	 * What kind of key an endpoint of a protocol stores: both dotCMS receivers take the same token,
+	 * and each static type stores its own configuration.
+	 *
+	 * @param protocol the endpoint's protocol, possibly {@code null}
+	 * @return {@code dotcms} for HTTP and HTTPS, otherwise the protocol itself in lower case
+	 */
+	private static String keyKind(final String protocol) {
+		final String normalized = Objects.toString(protocol, "").trim().toLowerCase();
+		return "http".equals(normalized) || "https".equals(normalized) ? "dotcms" : normalized;
 	}
 
 	private static void updateSelectEnv(HttpServletRequest httpServletRequest, User modUser, Environment environment) {
@@ -537,6 +645,14 @@ public class EndpointResource {
 				" does not have permissions to delete an endpoint");
 	} // delete	.
 
+	/**
+	 * Deletes an endpoint and drops its kept status, then removes its environment from the session
+	 * when it has no endpoints left.
+	 *
+	 * @param request the HTTP request
+	 * @param id      the endpoint id
+	 * @throws DotDataException if the endpoint does not exist or cannot be deleted
+	 */
 	private void deleteEndpoint(final HttpServletRequest request, final String id) throws DotDataException {
 
 		final PublishingEndPointAPI publisherEndPointAPI = APILocator.getPublisherEndPointAPI();
@@ -554,6 +670,7 @@ public class EndpointResource {
 
 		//Delete the end point
 		publisherEndPointAPI.deleteEndPointById(id);
+		EndpointStatusService.getInstance().invalidate(id);
 
 		// if the environment is now empty, lets remove it from session
 		if(publisherEndPointAPI.findSendingEndPointsByEnvironment(environmentId).isEmpty()) {

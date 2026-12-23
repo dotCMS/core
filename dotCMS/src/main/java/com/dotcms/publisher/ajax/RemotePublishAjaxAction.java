@@ -274,6 +274,7 @@ public class RemotePublishAjaxAction extends AjaxAction {
 
             if ( _iWantTo.equals( RemotePublishAjaxAction.DIALOG_ACTION_PUBLISH ) || _iWantTo.equals( RemotePublishAjaxAction.DIALOG_ACTION_PUBLISH_AND_EXPIRE ) ) {
             	Bundle bundle = new Bundle(null, publishDate, null, getUser().getUserId(), forcePush,filterKey);
+            	bundle.setPushedBy(getUser().getUserId());
             	APILocator.getBundleAPI().saveBundle(bundle, envsToSendTo);
 
                 responseMap = publisherAPI.addContentsToPublish( ids, bundle.getId(), publishDate, getUser() );
@@ -285,6 +286,7 @@ public class RemotePublishAjaxAction extends AjaxAction {
                                     currentTimeZone, STANDARD_DATE_FORMAT);
 
                     Bundle bundle = new Bundle(null, publishDate, expireDate, getUser().getUserId(), forcePush,filterKey);
+                    bundle.setPushedBy(getUser().getUserId());
                 	APILocator.getBundleAPI().saveBundle(bundle, envsToSendTo);
 
                     responseMap = publisherAPI.addContentsToUnpublish( ids, bundle.getId(), expireDate, getUser() );
@@ -391,6 +393,17 @@ public class RemotePublishAjaxAction extends AjaxAction {
                 PublisherConfig configStatic = new PublisherConfig();
                 configStatic.setId(bundleId);
                 configStatic.setOperation(readConfig.getOperation());
+
+                //Whoever retries the bundle is now who pushed it
+                final String retryingUserId = getUser().getUserId();
+                Try.run(() -> {
+                    final Bundle staticBundle = APILocator.getBundleAPI().getBundleById(bundleId);
+                    if (staticBundle != null) {
+                        staticBundle.setPushedBy(retryingUserId);
+                        APILocator.getBundleAPI().updateBundle(staticBundle);
+                    }
+                }).onFailure(e -> Logger.warnAndDebug(this.getClass(),
+                        "Could not record who retried bundle " + bundleId, e));
 
                 //Clean the number of tries, we want to try it again
                 auditHistory.setNumTries( 0 );
@@ -768,7 +781,9 @@ public class RemotePublishAjaxAction extends AjaxAction {
                                     new Date(), user, deliveryStrategy, true);
             final Object errors = queueResult != null ? queueResult.get("errors") : null;
             if (!(errors instanceof Integer && (Integer) errors > 0)) {
+                // Whoever retries the bundle is now who pushed it
                 bundle.setForcePush(forcePush);
+                bundle.setPushedBy(user.getUserId());
                 APILocator.getBundleAPI().updateBundle(bundle);
                 auditHistory.setNumTries(0);
                 PublishAuditAPI.getInstance().updatePublishAuditStatus(bundle.getId(),
@@ -1006,6 +1021,7 @@ public class RemotePublishAjaxAction extends AjaxAction {
             LocalTransaction.wrapReturn(() -> {
                 bundle.setForcePush(forcePush);
                 bundle.setFilterKey(filterKey);
+                bundle.setPushedBy(getUser().getUserId());
                 bundleAPI.saveBundleEnvironments(bundle, envsToSendTo);
 
                 if ( iWantTo.equals( RemotePublishAjaxAction.DIALOG_ACTION_PUBLISH )) {

@@ -3,6 +3,7 @@ package com.dotcms.ai.rest;
 import com.dotcms.ai.AiKeys;
 import com.dotcms.ai.app.AppConfig;
 import com.dotcms.ai.app.ConfigService;
+import com.dotcms.ai.ratelimit.AiRequestLimits;
 import com.dotcms.ai.rest.forms.CompletionsForm;
 import com.dotcms.rest.WebResource;
 import com.dotmarketing.business.APILocator;
@@ -57,10 +58,14 @@ public class TextResource {
     /**
      * Handles POST requests to generate text based on a given prompt.
      *
+     * <p>Subject to the per-user dotAI request limits: a request over them is refused with
+     * {@code 429} before the provider is called. The GET form hands off here, so it is checked
+     * and counted once.</p>
+     *
      * @param request the HTTP request
      * @param response the HTTP response
      * @param form the form data containing the prompt
-     * @return a Response object containing the generated text
+     * @return a Response object containing the generated text, or a {@code 429} refusal
      * @throws IOException if an I/O error occurs
      */
     @Path("/generate")
@@ -75,6 +80,30 @@ public class TextResource {
                 .requiredFrontendUser(true)
                 .init()
                 .getUser();
+
+        final AiRequestLimits.Admission admission =
+                AiRequestLimits.get().checkV1(request, user, false, TextResource.class, "doPost");
+        if (admission.refused()) {
+            return admission.refusal();
+        }
+
+        try {
+            return generate(request, user, form);
+        } finally {
+            admission.permit().close();
+        }
+    }
+
+    /**
+     * Generates the text once the request has passed the limits.
+     *
+     * @param request the HTTP request
+     * @param user    the signed-in user
+     * @param form    the form data containing the prompt
+     * @return the generated text, or a {@code 400} when the prompt is missing
+     */
+    private Response generate(final HttpServletRequest request, final User user,
+                              final CompletionsForm form) {
         final CompletionsForm formIn = CompletionsForm.copy(form).user(user).build();
 
         if (UtilMethods.isEmpty(formIn.prompt)) {

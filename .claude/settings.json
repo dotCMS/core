@@ -23,9 +23,6 @@
     "Bash(ls .claude/skills/dot-cicd-diagnose/*)",
     "Bash(python3 .claude/skills/dot-cicd-diagnose/*)",
     "Bash(jq*)",
-    "Bash(cat ~/.config/dotcms/create-issue/*)",
-    "Bash(mkdir -p ~/.config/dotcms/create-issue*)",
-    "Bash(rm ~/.config/dotcms/create-issue/default-team*)",
     "Bash(echo*)"
   ]
 }

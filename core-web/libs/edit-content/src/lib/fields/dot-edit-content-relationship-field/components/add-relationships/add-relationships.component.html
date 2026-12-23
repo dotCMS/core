@@ -53,7 +53,9 @@
                  filters are absent because the design does not show them. -->
             <dot-filter-bar clearAllLabel="dot.relationship.add.dialog.reset.filters">
                 <dot-add-relationships-site-chip />
-                <dot-language-filter-chip data-testid="add-relationships-locale-chip" />
+                @if ($showLanguageFilter()) {
+                    <dot-language-filter-chip data-testid="add-relationships-locale-chip" />
+                }
             </dot-filter-bar>
 
             @if (errorMessage) {
