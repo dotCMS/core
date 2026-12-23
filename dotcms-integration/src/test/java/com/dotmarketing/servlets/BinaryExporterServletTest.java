@@ -30,6 +30,7 @@ import com.dotcms.mock.response.MockHttpCaptureResponse;
 import com.dotcms.mock.response.MockHttpContentTypeResponse;
 import com.dotcms.mock.response.MockHttpResponse;
 import com.dotcms.mock.response.MockHttpStatusResponse;
+import com.dotcms.security.ContentSecurityPolicyUtil;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.beans.Identifier;
@@ -93,7 +94,10 @@ import org.junit.BeforeClass;
 import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.matches;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -649,6 +653,151 @@ public class BinaryExporterServletTest {
 
     private static String normalizeLineEnds(String s) {
         return s.replace("\r\n", "\n").replace('\r', '\n');
+    }
+
+    private static final String CONTENT_SECURITY_POLICY = "Content-Security-Policy";
+
+    /**
+     * Creates and publishes a file asset in the shared folder from the given text, with the given
+     * file extension, and makes the mocked servlet context answer the given content type for it.
+     */
+    private static Contentlet publishedTextFileAsset(final String extension, final String content,
+            final String contentType) throws Exception {
+        when(Config.CONTEXT.getMimeType(matches(".*\\." + extension))).thenReturn(contentType);
+        final Path source = Files.createTempFile("document-", "." + extension);
+        try {
+            Files.write(source, content.getBytes(StandardCharsets.UTF_8));
+            final Contentlet fileAsset = new FileAssetDataGen(sharedFolder, source.toFile())
+                    .nextPersisted();
+            ContentletDataGen.publish(fileAsset);
+            assertTrue(APILocator.getContentletAPI().isInodeIndexed(fileAsset.getInode(), true, 1000));
+            return fileAsset;
+        } finally {
+            Files.deleteIfExists(source);
+        }
+    }
+
+    /**
+     * Requests the raw data of a file asset by identifier as an anonymous visitor, with the given
+     * request header when its name is not null, checks the answer's status, and returns the mock
+     * behind the response wrappers so the headers the servlet wrote can be verified.
+     */
+    private HttpServletResponse requestRawData(final Contentlet fileAsset, final String headerName,
+            final String headerValue, final int expectedStatus) throws Exception {
+        try (TmpBinaryFile tmpTargetFile = new TmpBinaryFile(false)) {
+            final MockHeaderRequest request = new MockHeaderRequest(mockServletRequest(
+                    "/contentAsset/raw-data/" + fileAsset.getIdentifier() + "/fileAsset/"));
+            if (headerName != null) {
+                request.setHeader(headerName, headerValue);
+            }
+            final HttpServletResponse headers = mock(HttpServletResponse.class);
+            final HttpServletResponse response = new MockHttpStatusResponse(
+                    new MockHttpCaptureResponse(headers,
+                            new FileOutputStream(tmpTargetFile.getFile())));
+            sendRequest(request, response);
+            assertEquals(expectedStatus, response.getStatus());
+            return headers;
+        }
+    }
+
+    /** Requests the raw data of a file asset with no extra header and expects a full answer. */
+    private HttpServletResponse requestRawData(final Contentlet fileAsset) throws Exception {
+        return requestRawData(fileAsset, null, null, HttpServletResponse.SC_OK);
+    }
+
+    /**
+     * Method to test: {@link BinaryExporterServlet#doGet(HttpServletRequest, HttpServletResponse)}
+     * Given scenario: published HTML and SVG file assets are requested through the raw-data path
+     * Expected result: each response carries the file asset content policy
+     */
+    @Test
+    public void requestBinaryFile_htmlAndSvgFiles_carryFileAssetContentPolicy() throws Exception {
+        final Contentlet html = publishedTextFileAsset("html",
+                "<!DOCTYPE html><html><body><p>document</p></body></html>", "text/html");
+        final Contentlet svg = publishedTextFileAsset("svg",
+                "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>image</text></svg>",
+                "image/svg+xml");
+        try {
+            verify(requestRawData(html)).addHeader(CONTENT_SECURITY_POLICY,
+                    ContentSecurityPolicyUtil.DEFAULT_FILE_ASSET_POLICY);
+            verify(requestRawData(svg)).addHeader(CONTENT_SECURITY_POLICY,
+                    ContentSecurityPolicyUtil.DEFAULT_FILE_ASSET_POLICY);
+        } finally {
+            FileAssetDataGen.remove(html);
+            FileAssetDataGen.remove(svg);
+        }
+    }
+
+    /**
+     * Method to test: {@link BinaryExporterServlet#doGet(HttpServletRequest, HttpServletResponse)}
+     * Given scenario: a published PNG file asset is requested through the raw-data path
+     * Expected result: the response carries no content policy, as before
+     */
+    @Test
+    public void requestBinaryFile_pngFile_carriesNoContentPolicy() throws Exception {
+        when(Config.CONTEXT.getMimeType(matches(".*\\.png"))).thenReturn("image/png");
+        final HttpServletResponse headers = requestRawData(sharedFileAsset);
+        verify(headers, never()).addHeader(eq(CONTENT_SECURITY_POLICY), any());
+        verify(headers, never()).setHeader(eq(CONTENT_SECURITY_POLICY), any());
+    }
+
+    /**
+     * Method to test: {@link BinaryExporterServlet#doGet(HttpServletRequest, HttpServletResponse)}
+     * Given scenario: a published HTML file asset is requested with a Range header
+     * Expected result: the partial response carries the file asset content policy too
+     */
+    @Test
+    public void requestBinaryFile_htmlFileWithRange_carriesFileAssetContentPolicy() throws Exception {
+        final Contentlet html = publishedTextFileAsset("htm",
+                "<!DOCTYPE html><html><body><p>partial document</p></body></html>", "text/html");
+        try {
+            verify(requestRawData(html, "range", "bytes=0-9",
+                    HttpServletResponse.SC_PARTIAL_CONTENT)).addHeader(CONTENT_SECURITY_POLICY,
+                    ContentSecurityPolicyUtil.DEFAULT_FILE_ASSET_POLICY);
+        } finally {
+            FileAssetDataGen.remove(html);
+        }
+    }
+
+    /**
+     * Method to test: {@link BinaryExporterServlet#doGet(HttpServletRequest, HttpServletResponse)}
+     * Given scenario: a published HTML file asset is requested with a Range header naming two ranges
+     * Expected result: the multipart partial response carries the file asset content policy too
+     */
+    @Test
+    public void requestBinaryFile_htmlFileWithTwoRanges_carriesFileAssetContentPolicy()
+            throws Exception {
+        final Contentlet html = publishedTextFileAsset("htm",
+                "<!DOCTYPE html><html><body><p>multipart document</p></body></html>", "text/html");
+        try {
+            final HttpServletResponse headers = requestRawData(html, "range", "bytes=0-4,10-14",
+                    HttpServletResponse.SC_PARTIAL_CONTENT);
+            verify(headers).setContentType(startsWith("multipart/byteranges"));
+            verify(headers).addHeader(CONTENT_SECURITY_POLICY,
+                    ContentSecurityPolicyUtil.DEFAULT_FILE_ASSET_POLICY);
+        } finally {
+            FileAssetDataGen.remove(html);
+        }
+    }
+
+    /**
+     * Method to test: {@link BinaryExporterServlet#doGet(HttpServletRequest, HttpServletResponse)}
+     * Given scenario: a published HTML file asset is requested again with an If-None-Match header
+     * that matches the current version
+     * Expected result: the 304 answer carries the file asset content policy too
+     */
+    @Test
+    public void requestBinaryFile_htmlFileNotModified_carriesFileAssetContentPolicy()
+            throws Exception {
+        final Contentlet html = publishedTextFileAsset("htm",
+                "<!DOCTYPE html><html><body><p>unchanged document</p></body></html>", "text/html");
+        try {
+            verify(requestRawData(html, "If-None-Match", "*",
+                    HttpServletResponse.SC_NOT_MODIFIED)).addHeader(CONTENT_SECURITY_POLICY,
+                    ContentSecurityPolicyUtil.DEFAULT_FILE_ASSET_POLICY);
+        } finally {
+            FileAssetDataGen.remove(html);
+        }
     }
 
     private HttpServletRequest mockServletRequest(final String fileURI) {
