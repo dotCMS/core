@@ -117,9 +117,14 @@
             checkbox mode, so the PrimeNG theme paints identical row
             padding, hover and selection colours on both panels. One
             row per direct grant, with the roles it brings through
-            inheritance nested under it as disabled rows. Selection
-            funnels back to `$selectedGranted` (id source of truth) for
-            `revoke()`.
+            inheritance nested under it as disabled rows. A nested role
+            also assigned on its own keeps an enabled checkbox. Selection
+            doesn't propagate, so ticking a grant never ticks a nested
+            direct grant with it. Selection funnels back to
+            `$selectedGranted` (id source of truth) for `revoke()`.
+
+            A top-level row whose role sits under other roles shows their
+            names before its own, muted, as the legacy screen did.
 
             The truly-empty case swaps the tree for the app-wide
             `<dot-empty-container>` instead of the tree's plain
@@ -140,9 +145,21 @@
                 [value]="$grantedTreeNodes()"
                 selectionMode="checkbox"
                 [selection]="$selectedGrantedTreeNodes()"
+                [propagateSelectionUp]="false"
+                [propagateSelectionDown]="false"
                 (selectionChange)="onGrantedTreeSelectionChange($event)"
                 styleClass="border-0 p-2 min-h-0 flex-1 overflow-auto"
-                data-testid="users-roles-granted-body" />
+                data-testid="users-roles-granted-body">
+                <ng-template let-node pTemplate="default">
+                    @let path = $grantedPaths().get(node.key);
+                    @if (path) {
+                        <span class="text-slate-500" data-testid="users-roles-granted-path">
+                            {{ path }} ›&nbsp;
+                        </span>
+                    }
+                    <span>{{ node.label }}</span>
+                </ng-template>
+            </p-tree>
         }
     </section>
 </div>
