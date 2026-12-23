@@ -15,6 +15,7 @@ import com.dotcms.mock.request.MockHeaderRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.mock.response.MockHttpResponse;
+import com.dotcms.publisher.ajax.RemotePublishAjaxAction;
 import com.dotcms.publisher.bundle.bean.Bundle;
 import com.dotcms.publisher.business.DotPublisherException;
 import com.dotcms.publisher.business.PublishAuditAPI;
@@ -1536,6 +1537,43 @@ public class PublishingResourceIntegrationTest {
         } finally {
             PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
             UserDataGen.remove(pushedUser);
+        }
+    }
+
+    /**
+     * Given: a published bundle that pushed all categories, whose manifest lists that entry with
+     *        no id
+     * When:  an admin retries the bundle
+     * Then:  the retry succeeds and all categories are queued again under their {@code CAT} id
+     */
+    @Test
+    public void test_retryBundles_bundleWithAllCategories_queuesThemAgain() throws Exception {
+        final String allCategoriesId = RemotePublishAjaxAction.ADD_ALL_CATEGORIES_TO_BUNDLE_KEY;
+        final Environment environment = PublisherTestUtil.createEnvironment(adminUser);
+        createdEnvironmentIds.add(environment.getId());
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        Bundle bundle = null;
+        try {
+            bundle = PublisherTestUtil.publishedBundle("retry-categories_" + System.currentTimeMillis(),
+                    adminUser, environment, allCategoriesId, PusheableAsset.CATEGORY);
+            final String bundleId = bundle.getId();
+            createdBundleIds.add(bundleId);
+            publishAuditAPI.updatePublishAuditStatus(bundleId, Status.SUCCESS, new PublishAuditHistory());
+
+            final ResponseEntityRetryBundlesView result = publishingResource.retryBundles(
+                    mockAuthenticatedRequest(), response, RetryBundlesForm.builder()
+                            .bundleIds(List.of(bundleId))
+                            .forcePush(false)
+                            .deliveryStrategy(DeliveryStrategy.ALL_ENDPOINTS)
+                            .build());
+
+            assertTrue("The retry should succeed: " + result.getEntity().get(0).message(),
+                    result.getEntity().get(0).success());
+            assertEquals(List.of(allCategoriesId), PublisherAPI.getInstance()
+                    .getQueueElementsByBundleId(bundleId).stream()
+                    .map(PublishQueueElement::getAsset).collect(Collectors.toList()));
+        } finally {
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
         }
     }
 

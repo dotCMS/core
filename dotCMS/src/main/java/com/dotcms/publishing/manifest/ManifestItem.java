@@ -1,5 +1,6 @@
 package com.dotcms.publishing.manifest;
 
+import com.dotcms.publisher.ajax.RemotePublishAjaxAction;
 import com.dotcms.publisher.util.PusheableAsset;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
@@ -134,14 +135,21 @@ public interface ManifestItem {
 
         /**
          * The id this asset is queued under, which adding it to a bundle again needs. A user is
-         * queued as {@code user_<userId>}, while the manifest lists it by its bare user id; any
-         * other asset is queued under its own id.
+         * queued as {@code user_<userId>}, while the manifest lists it by its bare user id. All
+         * categories are queued as {@code CAT}, while the manifest lists that entry with no id.
+         * Any other asset is queued under its own id.
          *
          * @return the asset's id in the Publishing Queue
          */
         @JsonIgnore
         public String queueAssetId(){
-            return PusheableAsset.USER.getType().equals(this.objectType) ? "user_" + this.id : this.id;
+            if (PusheableAsset.USER.getType().equals(this.objectType)) {
+                return "user_" + this.id;
+            }
+            if (PusheableAsset.CATEGORY.getType().equals(this.objectType) && !UtilMethods.isSet(this.id)) {
+                return RemotePublishAjaxAction.ADD_ALL_CATEGORIES_TO_BUNDLE_KEY;
+            }
+            return this.id;
         }
 
         public String title(){

@@ -420,10 +420,7 @@ public class PublishingResource {
         // not been pushed yet (New) and gets a detail with no status, so GET finds every bundle
         // DELETE finds. 404 only when there is no bundle at all.
         if (auditStatus == null) {
-            PublishingJobDetailView detail = publishingJobsHelper.toScheduledJobDetailView(bundleId);
-            if (detail == null) {
-                detail = publishingJobsHelper.toUnsentJobDetailView(bundleId);
-            }
+            final PublishingJobDetailView detail = publishingJobsHelper.toQueuedJobDetailView(bundleId);
             if (detail == null) {
                 throw new NotFoundException(String.format("Bundle not found: %s", bundleId));
             }
