@@ -205,7 +205,11 @@ import org.junit.runners.Suite.SuiteClasses;
         GoogleTranslationServiceIntegrationTest.class,
         Task240131UpdateLanguageVariableContentTypeTest.class,
         PushedAssetUtilTest.class,
-        OpenAIAutoTagActionletTest.class
+        OpenAIAutoTagActionletTest.class,
+        com.dotmarketing.webdav.DotWebdavHelperAuthorizePrincipalTest.class,
+        com.dotcms.rest.api.v1.authentication.AuthenticationResourceStoredPasswordTest.class,
+        com.dotmarketing.cms.login.factories.LoginFactoryTest.class,
+        com.dotmarketing.portal.struts.DotCustomLoginPostActionTest.class
 })
 
 public class MainSuite2a {
