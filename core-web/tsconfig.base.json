@@ -118,6 +118,7 @@
             "@dotcms/ai/adapter": ["libs/sdk/ai/src/adapter/index.ts"],
             "@dotcms/ai/spec": ["libs/sdk/ai/src/spec/index.ts"],
             "@dotcms/ai/tools": ["libs/sdk/ai/src/tools/index.ts"],
+            "@dotcms/ai/browser": ["libs/sdk/ai/src/browser.ts"],
             "@dotcms/vue": ["./libs/sdk/vue/src/index.ts"],
             "@dotcms/portlets/dot-roles/portlet": ["libs/portlets/dot-roles/src/index.ts"],
             "@dotcms/portlets/dot-network/portlet": ["libs/portlets/dot-network/src/index.ts"],

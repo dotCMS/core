@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
-import { formatSandboxResult } from '../../runtime';
+import { formatSandboxResult } from '../../sandbox/format-result';
 import { createTool, defineTool } from '../toolkit/create-tool';
 
-import type { DotCMSConnection } from '../toolkit/connection';
+import type { DotCMSConnection } from '../toolkit/connection-core';
 import type { CodeToolResult } from '../toolkit/results';
 import type { DotCMSTool, ExecuteToolOptions } from '../toolkit/types';
 
@@ -43,7 +43,9 @@ Use api.request(options) where options is:
   - body: Request body (auto-serialized to JSON)
   - formData: Multipart form data object for file uploads (mutually exclusive with body).
               String values become text fields. Object values { name, type, data|url } become file fields.
-  - headers: Additional headers
+  - headers: Additional headers. On a session (browser) connection only Accept, Content-Type,
+             Accept-Language, If-Match and If-None-Match are sent; any other is dropped and the
+             logs say which.
 
 Auth is handled automatically — tokens are never exposed to your code.
 
@@ -154,7 +156,8 @@ Helper utilities available: pick(arr, fields), table(arr), count(arr, field), su
         // dotCMS instance context automatically. Auth tokens never enter the sandbox.
         const dotcms = ctx.runtime({ timeout: ctx.options.timeout ?? DEFAULT_EXECUTE_TIMEOUT_MS });
 
-        const result = await dotcms.run(code); // code === the model's output
+        // code === the model's output; the agent loop's abort stops it.
+        const result = await dotcms.run(code, { signal: ctx.signal });
 
         return {
             result: formatSandboxResult(result, {

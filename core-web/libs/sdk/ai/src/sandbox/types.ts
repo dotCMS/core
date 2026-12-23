@@ -1,3 +1,5 @@
+import type { TimeoutHold } from './deadline';
+
 /**
  * Configuration for an adapter method parameter
  */
@@ -63,6 +65,13 @@ export interface SandboxConfig {
      * this to the same signal it gave the adapter, so a sandbox timeout stops an in-flight fetch.
      */
     onTeardown?: () => void;
+    /**
+     * Pauses the wall-clock timeout while the host holds it: time spent waiting on host work
+     * that is not the code's own (a person approving a request) does not count.
+     */
+    timeoutHold?: TimeoutHold;
+    /** Ends the execution early, with an `ABORT` result, when it aborts. */
+    signal?: AbortSignal;
 }
 
 /** The serializable error shape carried back from an execution. Mirrors SerializedDotCMSError. */

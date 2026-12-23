@@ -58,7 +58,7 @@ import static org.mockito.Mockito.when;
  *     <li>Every configured section is listed, chat first, and each entry reports the
  *     {@code type} of the section it came from, so a caller can pick a model for the operation
  *     it is about to call.</li>
- *     <li>Bearer-only authentication and site attribution behave exactly as on the sibling
+ *     <li>Authentication and site attribution behave exactly as on the sibling
  *     completions endpoint.</li>
  * </ul>
  *

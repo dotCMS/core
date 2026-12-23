@@ -8,6 +8,7 @@ export * from './lib/dot-ai/dot-ai-content.service';
 export * from './lib/dot-ai/dot-ai-embeddings.service';
 export * from './lib/dot-ai/dot-ai-search.service';
 export * from './lib/dot-ai/dot-ai-completions-stream.service';
+export * from './lib/dot-ai/dot-ai-inference.service';
 export * from './lib/dot-alert-confirm/dot-alert-confirm.service';
 export * from './lib/dot-auth/dot-auth.service';
 export * from './lib/dot-analytics-search/dot-analytics-search.service';

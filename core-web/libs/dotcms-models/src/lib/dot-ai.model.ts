@@ -286,6 +286,13 @@ export interface DotAiResolvedConfig {
     redactionFailed: boolean;
 }
 
+/** One entry of `GET /api/inference/v1/models`. */
+export interface DotAiInferenceModel {
+    id: string;
+    /** What the model does, e.g. `chat`, `embedding` or `image`. */
+    type?: string;
+}
+
 export const DOT_AI_ANSWER_STATE = {
     STREAMING: 'streaming',
     COMPLETE: 'complete',

@@ -80,7 +80,7 @@ export class ValidationError extends DotCMSError {
         this.issues = issues;
     }
 
-    detail(): Record<string, unknown> | undefined {
+    override detail(): Record<string, unknown> | undefined {
         return this.issues ? { issues: this.issues } : undefined;
     }
 }
@@ -98,7 +98,7 @@ export class PolicyError extends DotCMSError {
         this.path = path;
     }
 
-    detail(): Record<string, unknown> {
+    override detail(): Record<string, unknown> {
         return { method: this.method, path: this.path };
     }
 }
@@ -118,7 +118,7 @@ export class HttpError extends DotCMSError {
         this.body = body;
     }
 
-    detail(): Record<string, unknown> {
+    override detail(): Record<string, unknown> {
         return { status: this.status, statusText: this.statusText, body: this.body };
     }
 }
@@ -181,7 +181,7 @@ export class TimeoutError extends DotCMSError {
         this.timeoutMs = timeoutMs;
     }
 
-    detail(): Record<string, unknown> | undefined {
+    override detail(): Record<string, unknown> | undefined {
         return this.timeoutMs === undefined ? undefined : { timeoutMs: this.timeoutMs };
     }
 }
@@ -205,7 +205,7 @@ export class SandboxError extends DotCMSError {
         if (stack) this.stack = stack;
     }
 
-    detail(): Record<string, unknown> | undefined {
+    override detail(): Record<string, unknown> | undefined {
         return this.originalName ? { originalName: this.originalName } : undefined;
     }
 }

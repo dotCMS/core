@@ -1,12 +1,13 @@
 import { z } from 'zod';
 
-import { formatSandboxResult } from '../../runtime';
+import { resolveSpec } from '../../runtime-core';
+import { formatSandboxResult } from '../../sandbox/format-result';
 import { createTool, defineTool } from '../toolkit/create-tool';
 import { CONTEXT_ENDPOINTS } from '../toolkit/endpoints';
 
-import type { DotCMSConnection } from '../toolkit/connection';
+import type { DotCMSConnection } from '../toolkit/connection-core';
 import type { CodeToolResult } from '../toolkit/results';
-import type { DotCMSTool } from '../toolkit/types';
+import type { DotCMSTool, SearchToolOptions } from '../toolkit/types';
 
 /**
  * Search only reads the bundled spec plus the instance context, so it gets a short leash —
@@ -24,14 +25,18 @@ const input = z.object({
 });
 
 /**
- * The `search` tool: the model writes JavaScript that explores the bundled OpenAPI spec.
- * Read-only. Resolves to `{ result }`, the capped text of the code's result (or its error).
+ * The `search` tool: the model writes JavaScript that explores the OpenAPI spec — the one in
+ * `options.spec`, or the bundled one. Read-only. Resolves to `{ result }`, the capped text of
+ * the code's result (or its error).
  */
-export function searchTool(connection: DotCMSConnection): DotCMSTool<typeof input, CodeToolResult> {
-    return createTool(definition, connection, {});
+export function searchTool(
+    connection: DotCMSConnection,
+    options: SearchToolOptions = {}
+): DotCMSTool<typeof input, CodeToolResult> {
+    return createTool(definition, connection, options);
 }
 
-const definition = defineTool<typeof input, CodeToolResult>({
+const definition = defineTool<typeof input, CodeToolResult, SearchToolOptions>({
     name: 'search',
     title: 'Search dotCMS API Spec',
     inputSchema: input,
@@ -94,10 +99,13 @@ Common recipes:
         'search is read-only: its code explores the bundled `spec` and the pre-loaded context. ' +
         'Use the `execute` tool to call the dotCMS API.',
     async handler({ code }, ctx) {
-        // Dynamic, like the runtime's own `includeSpec` load: the ~400KB spec is only pulled
-        // in by a host that actually calls search, not by every importer of the tools.
-        const { getSpec } = await import('../../spec/spec');
-        const spec = getSpec();
+        // The host's spec when it gave one (read now, so it decides what to cache), otherwise
+        // the platform's bundled spec: Node loads it lazily, so only a host that actually
+        // calls search pulls the ~400KB in. A browser platform has none.
+        const spec =
+            ctx.options.spec !== undefined
+                ? await resolveSpec(ctx.options.spec)
+                : await ctx.platform.defaultSpec?.();
 
         if (!spec || typeof spec !== 'object' || Object.keys(spec).length === 0) {
             return {
@@ -105,10 +113,10 @@ Common recipes:
             };
         }
 
-        // The front door injects the instance context AND the `spec` global (includeSpec).
-        const dotcms = ctx.runtime({ timeout: SEARCH_TIMEOUT_MS, includeSpec: true });
+        // The front door injects the instance context; the spec goes in as the `spec` global.
+        const dotcms = ctx.runtime({ timeout: SEARCH_TIMEOUT_MS, spec });
 
-        const result = await dotcms.run(code);
+        const result = await dotcms.run(code, { signal: ctx.signal });
 
         return {
             result: formatSandboxResult(result, {

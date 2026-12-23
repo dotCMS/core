@@ -46,6 +46,12 @@
             "types": "./tools.d.ts",
             "import": "./tools.cjs.mjs",
             "default": "./tools.cjs.js"
+        },
+        "./browser": {
+            "module": "./browser.esm.js",
+            "types": "./browser.d.ts",
+            "import": "./browser.cjs.mjs",
+            "default": "./browser.cjs.js"
         }
     },
     "typesVersions": {
@@ -54,7 +60,8 @@
             "sandbox": ["./sandbox.d.ts"],
             "adapter": ["./adapter.d.ts"],
             "spec": ["./spec.d.ts"],
-            "tools": ["./tools.d.ts"]
+            "tools": ["./tools.d.ts"],
+            "browser": ["./browser.d.ts"]
         }
     },
     "keywords": [
