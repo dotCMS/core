@@ -6,7 +6,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.notNull;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -23,6 +25,7 @@ import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.RestUtilTest;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.exception.ForbiddenException;
+import com.dotcms.rest.exception.NotFoundException;
 import com.dotcms.util.PaginationUtil;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.DotStateException;
@@ -590,5 +593,65 @@ public class SiteResourceTest extends UnitTestBase {
         PaginatedArrayList<Host> hosts = new PaginatedArrayList<>();
         hosts.setTotalResults(0);
         return hosts;
+    }
+
+    /**
+     * Builds a {@link SiteResource} whose site lookups go to the given {@link HostAPI}, for a
+     * request that is resolved to the default page mode.
+     */
+    private SiteResource siteResourceFor(final HostAPI hostAPI, final User user) {
+        final WebResource webResource = mock(WebResource.class);
+        final InitDataObject initDataObject = mock(InitDataObject.class);
+        when(initDataObject.getUser()).thenReturn(user);
+        when(webResource.init((WebResource.InitBuilder) any())).thenReturn(initDataObject);
+        return new SiteResource(webResource,
+                new SiteHelper(hostAPI, mock(HostVariableAPI.class)), mock(PaginationUtil.class));
+    }
+
+    /**
+     * A request that {@link com.dotmarketing.util.PageMode#get(HttpServletRequest)} resolves to
+     * the default page mode without a logged-in session.
+     */
+    private HttpServletRequest siteByIdRequest() {
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getHeader("X-Requested-With")).thenReturn("XMLHttpRequest");
+        return request;
+    }
+
+    /**
+     * Given a user the site lookup refuses,
+     * when the site is requested by its identifier,
+     * then the site is looked up as that user (not as another user) and the refusal reaches the
+     * caller, so no site is answered. The READ check itself belongs to {@link HostAPI}.
+     */
+    @Test
+    public void findHostByIdentifier_looksSiteUpAsRequestUser() throws DotDataException, DotSecurityException {
+        final User user = new User();
+        final String siteId = "48190c8c-42c4-46af-8d1a-0cd5db894798";
+        final HostAPI hostAPI = mock(HostAPI.class);
+        when(hostAPI.find(eq(siteId), eq(user), anyBoolean()))
+                .thenThrow(new DotSecurityException("no READ"));
+
+        final SiteResource siteResource = siteResourceFor(hostAPI, user);
+
+        assertThrows(DotSecurityException.class, () -> siteResource.findHostByIdentifier(
+                siteByIdRequest(), mock(HttpServletResponse.class), siteId));
+    }
+
+    /**
+     * Given an identifier no site has,
+     * when the site is requested by it,
+     * then the answer is not found.
+     */
+    @Test
+    public void findHostByIdentifier_unknownSiteIsNotFound() throws DotDataException, DotSecurityException {
+        final User user = new User();
+        final HostAPI hostAPI = mock(HostAPI.class);
+        when(hostAPI.find(anyString(), eq(user), anyBoolean())).thenReturn(null);
+
+        final SiteResource siteResource = siteResourceFor(hostAPI, user);
+
+        assertThrows(NotFoundException.class, () -> siteResource.findHostByIdentifier(
+                siteByIdRequest(), mock(HttpServletResponse.class), "unknown-site"));
     }
 }
