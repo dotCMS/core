@@ -94,9 +94,11 @@ describe('DotPublishingEnvironmentsStore — a Save that partly fails (US6)', ()
         service.createEndpoint
             .mockReset()
             .mockImplementation((_env: string, values: DotEndpointValues) =>
-                of({ id: `srv-${values.name}` })
+                of({ id: `srv-${values.name}`, warnings: [] })
             );
-        service.updateEndpoint.mockReset().mockImplementation((id: string) => of({ id }));
+        service.updateEndpoint
+            .mockReset()
+            .mockImplementation((id: string) => of({ id, warnings: [] }));
         service.deleteEndpoint.mockReset().mockReturnValue(of(true));
 
         spectator = createService();
@@ -123,7 +125,7 @@ describe('DotPublishingEnvironmentsStore — a Save that partly fails (US6)', ()
 
         store.save();
 
-        expect(store.saveResult()).toEqual({ saved: 2, failed: 1 });
+        expect(store.saveResult()).toEqual({ saved: 2, failed: 1, warnings: [] });
         expect(store.failures()['env-prod']).toEqual({
             reason: 'error',
             message: 'An Environment with the given name already exists.'
@@ -168,7 +170,7 @@ describe('DotPublishingEnvironmentsStore — a Save that partly fails (US6)', ()
         expect(service.createEndpoint).not.toHaveBeenCalled();
         expect(store.failures()[qa]).toEqual({ reason: 'error', message: 'Name taken' });
         expect(store.failures()[endpoint]).toEqual({ reason: 'waiting', on: qa });
-        expect(store.saveResult()).toEqual({ saved: 0, failed: 2 });
+        expect(store.saveResult()).toEqual({ saved: 0, failed: 2, warnings: [] });
     });
 
     it('shows nothing as saved when every change fails', () => {
@@ -179,7 +181,7 @@ describe('DotPublishingEnvironmentsStore — a Save that partly fails (US6)', ()
 
         store.save();
 
-        expect(store.saveResult()).toEqual({ saved: 0, failed: 3 });
+        expect(store.saveResult()).toEqual({ saved: 0, failed: 3, warnings: [] });
         expect(store.pendingChanges().length).toBe(3);
     });
 

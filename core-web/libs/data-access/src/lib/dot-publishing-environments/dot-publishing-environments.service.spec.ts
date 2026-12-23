@@ -163,6 +163,45 @@ describe('DotPublishingEnvironmentsService', () => {
             req.flush({ entity: { id: 'ep-9' } });
         });
 
+        it('answers no warning when the server saved an endpoint without one', () => {
+            let warnings: string[] | undefined;
+            spectator.service
+                .createEndpoint('env-9', endpoint)
+                .subscribe((r) => (warnings = r.warnings));
+
+            httpMock.expectOne('/api/v1/environments/endpoints').flush({
+                entity: { id: 'ep-9' },
+                messages: []
+            });
+            expect(warnings).toEqual([]);
+        });
+
+        it('answers the warning the server saved a new endpoint with', () => {
+            let warnings: string[] | undefined;
+            spectator.service
+                .createEndpoint('env-9', endpoint)
+                .subscribe((r) => (warnings = r.warnings));
+
+            httpMock.expectOne('/api/v1/environments/endpoints').flush({
+                entity: { id: 'ep-9' },
+                messages: [{ message: 'AWS denied access (AccessDenied).' }]
+            });
+            expect(warnings).toEqual(['AWS denied access (AccessDenied).']);
+        });
+
+        it('answers the warning the server saved an updated endpoint with', () => {
+            let result: { id: string; warnings: string[] } | undefined;
+            spectator.service
+                .updateEndpoint('ep-9', 'env-9', endpoint)
+                .subscribe((r) => (result = r));
+
+            httpMock.expectOne('/api/v1/environments/endpoints/ep-9').flush({
+                entity: { id: 'ep-9' },
+                messages: [{ message: 'The bucket ID is not set.' }]
+            });
+            expect(result).toEqual({ id: 'ep-9', warnings: ['The bucket ID is not set.'] });
+        });
+
         it('deletes an endpoint', () => {
             spectator.service.deleteEndpoint('ep-9').subscribe();
 

@@ -22,6 +22,8 @@ import { DotToastComponent } from '@dotcms/ui';
 
 import { DotPublishingQueueToolbarComponent } from '../components/dot-publishing-queue-toolbar/dot-publishing-queue-toolbar.component';
 import { DotPublishingEnvironmentsDialogComponent } from '../dialogs/dot-publishing-environments-dialog/dot-publishing-environments-dialog.component';
+import { DotSaveWarning } from '../dialogs/dot-publishing-environments-dialog/dot-publishing-environments.models';
+import { savedWithWarningToast } from '../dialogs/dot-publishing-environments-dialog/dot-saved-with-warning-toast';
 import { DotPublishingQueueAssetListDialogHeaderComponent } from '../dialogs/dot-publishing-queue-asset-list-dialog/dot-publishing-queue-asset-list-dialog-header.component';
 import { DotPublishingQueueAssetListDialogComponent } from '../dialogs/dot-publishing-queue-asset-list-dialog/dot-publishing-queue-asset-list-dialog.component';
 import { DotPublishingQueueBundleDetailsDialogComponent } from '../dialogs/dot-publishing-queue-bundle-details-dialog/dot-publishing-queue-bundle-details-dialog.component';
@@ -43,6 +45,11 @@ const EDITABLE_ASSET_STATUSES = new Set<PublishAuditStatus | null>([
     PublishAuditStatus.SCHEDULED
 ]);
 
+/** What the Publishing Environments dialog closes with after a Save in which every change succeeded. */
+interface DotEnvironmentsDialogResult {
+    saved?: number;
+    warnings?: DotSaveWarning[];
+}
 @Component({
     selector: 'dot-publishing-queue-shell',
     imports: [
@@ -169,7 +176,7 @@ export class DotPublishingQueueShellComponent {
             return;
         }
         this.#environmentsRef = ref;
-        ref.onClose.pipe(take(1)).subscribe((result?: { saved?: number }) => {
+        ref.onClose.pipe(take(1)).subscribe((result?: DotEnvironmentsDialogResult) => {
             this.#environmentsRef = null;
             // A Save in which every change succeeded closes the dialog; confirm it (FR-027).
             const saved = result?.saved ?? 0;
@@ -188,6 +195,10 @@ export class DotPublishingQueueShellComponent {
                               )
                 });
             }
+            // An endpoint saved with a warning, such as an AWS S3 check that failed, says why.
+            result?.warnings?.forEach((warning) =>
+                this.#toast.add(savedWithWarningToast(warning, this.#dotMessageService))
+            );
         });
     }
 
@@ -261,7 +272,7 @@ export class DotPublishingQueueShellComponent {
                     data: { allowRemove, bundleName }
                 }
             );
-            this.#assetListRef.onClose.pipe(take(1)).subscribe(() => {
+            this.#assetListRef?.onClose.pipe(take(1)).subscribe(() => {
                 this.#assetListRef = null;
                 this.#store.closeAssetList();
             });

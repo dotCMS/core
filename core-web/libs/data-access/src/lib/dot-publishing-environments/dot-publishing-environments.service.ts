@@ -18,6 +18,7 @@ import {
     DotPublishingEnvironmentsListing,
     DotRemoteTokenRequest,
     DotRole,
+    DotSavedEndpoint,
     DotSavedEntityId,
     DotWhoCanSend,
     DotWhoCanSendType
@@ -33,6 +34,20 @@ import { DOT_KEEP_SESSION_ON_UNAUTHORIZED } from '../dot-http-context/dot-http-c
 
 const ENVIRONMENTS_URL = '/api/environment';
 const ENDPOINTS_URL = '/api/v1/environments/endpoints';
+
+/**
+ * The warnings an endpoint was saved with: the text of each entry in the response's `messages`.
+ * The server sends each one as `{ message }`.
+ */
+function warningsOf(response: DotCMSResponse<unknown>): string[] {
+    const messages = (response.messages ?? []) as unknown[];
+
+    return messages
+        .map((entry) =>
+            typeof entry === 'string' ? entry : (entry as { message?: string })?.message
+        )
+        .filter((message): message is string => !!message);
+}
 const SECONDS_PER_DAY = 24 * 60 * 60;
 const INTEGRITY_URL = '/api/integrity';
 
@@ -127,14 +142,14 @@ export class DotPublishingEnvironmentsService {
      *
      * @param environmentId the environment it belongs to
      * @param values        the endpoint's values
-     * @returns the new endpoint's id
+     * @returns the new endpoint's id and the warnings it was saved with
      */
-    createEndpoint(environmentId: string, values: DotEndpointValues): Observable<DotSavedEntityId> {
+    createEndpoint(environmentId: string, values: DotEndpointValues): Observable<DotSavedEndpoint> {
         return this.#http
             .post<
                 DotCMSResponse<DotSavedEntityId>
             >(ENDPOINTS_URL, toEndpointBody(environmentId, values))
-            .pipe(map((response) => ({ id: response.entity.id })));
+            .pipe(map((response) => ({ id: response.entity.id, warnings: warningsOf(response) })));
     }
 
     /**
@@ -143,18 +158,18 @@ export class DotPublishingEnvironmentsService {
      * @param id            the endpoint id
      * @param environmentId the environment it belongs to
      * @param values        the endpoint's values
-     * @returns the endpoint's id
+     * @returns the endpoint's id and the warnings it was saved with
      */
     updateEndpoint(
         id: string,
         environmentId: string,
         values: DotEndpointValues
-    ): Observable<DotSavedEntityId> {
+    ): Observable<DotSavedEndpoint> {
         return this.#http
             .put<
                 DotCMSResponse<DotSavedEntityId>
             >(`${ENDPOINTS_URL}/${encodeURIComponent(id)}`, toEndpointBody(environmentId, values))
-            .pipe(map(() => ({ id })));
+            .pipe(map((response) => ({ id, warnings: warningsOf(response) })));
     }
 
     /**

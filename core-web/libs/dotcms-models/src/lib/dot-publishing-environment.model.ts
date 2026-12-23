@@ -164,3 +164,12 @@ export interface DotIntegrityActionResult {
 export interface DotSavedEntityId {
     id: string;
 }
+
+/**
+ * What the server answers to an endpoint create or update: its id, and the warnings the endpoint
+ * was saved with. An AWS S3 endpoint whose connection check failed is still saved, with a warning
+ * saying why.
+ */
+export interface DotSavedEndpoint extends DotSavedEntityId {
+    warnings: string[];
+}

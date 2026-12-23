@@ -49,6 +49,7 @@ const MESSAGES = {
     'publishing-environments.confirm.delete-environment': 'Delete environment {0}?',
     'publishing-environments.discard.title': 'Discard unsaved changes?',
     'publishing-environments.save-result': '{0} saved, {1} failed',
+    'publishing-environments.saved.warning': '{0} was saved with a warning',
     'publishing-environments.failure.waiting': 'Waiting for its environment to be saved',
     'publishing-environments.failure.unknown':
         'Not known whether this was saved. Review it and save again.'
@@ -342,21 +343,48 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
         });
 
         it('closes the dialog once every change is saved', () => {
-            saveResult.set({ saved: 2, failed: 0 });
+            saveResult.set({ saved: 2, failed: 0, warnings: [] });
             spectator.detectChanges();
 
-            expect(dialogRef.close).toHaveBeenCalled();
+            expect(dialogRef.close).toHaveBeenCalledWith({ saved: 2, warnings: [] });
+        });
+
+        it('hands the warnings a saved endpoint came back with to the queue as it closes', () => {
+            const warnings = [{ endpointName: 'S3', message: 'AWS denied access (AccessDenied).' }];
+            saveResult.set({ saved: 1, failed: 0, warnings });
+            spectator.detectChanges();
+
+            expect(dialogRef.close).toHaveBeenCalledWith({ saved: 1, warnings });
         });
     });
 
     describe('a Save that partly fails (US6)', () => {
         it('reports how many changes were saved and failed, and stays open', () => {
-            saveResult.set({ saved: 2, failed: 1 });
+            saveResult.set({ saved: 2, failed: 1, warnings: [] });
             hasPendingChanges.set(true);
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('pe-save-banner'))).toContainText('2 saved, 1 failed');
             expect(dialogRef.close).not.toHaveBeenCalled();
+        });
+
+        it('warns, in its own toast, about an endpoint saved with a warning while it stays open', () => {
+            const messages = spectator.inject(MessageService, true);
+            vi.spyOn(messages, 'add');
+            saveResult.set({
+                saved: 1,
+                failed: 1,
+                warnings: [{ endpointName: 'S3', message: 'The bucket ID is not set.' }]
+            });
+            spectator.detectChanges();
+
+            expect(messages.add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    severity: 'warn',
+                    summary: 'S3 was saved with a warning',
+                    detail: 'The bucket ID is not set.'
+                })
+            );
         });
 
         it("shows the server's message on the change it refused", () => {
@@ -770,7 +798,7 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
         });
 
         it('reports a failed Save in an error message', () => {
-            saveResult.set({ saved: 0, failed: 1 });
+            saveResult.set({ saved: 0, failed: 1, warnings: [] });
             hasPendingChanges.set(true);
             spectator.detectChanges();
 

@@ -116,11 +116,11 @@ describe('DotPublishingEnvironmentsStore — pending changes and Save', () => {
             .mockReset()
             .mockImplementation((environmentId: string, values: DotEndpointValues) => {
                 calls.push(`create endpoint ${values.name} in ${environmentId}`);
-                return of({ id: `srv-${values.name}` });
+                return of({ id: `srv-${values.name}`, warnings: [] });
             });
         service.updateEndpoint.mockReset().mockImplementation((id: string) => {
             calls.push(`update endpoint ${id}`);
-            return of({ id });
+            return of({ id, warnings: [] });
         });
         service.deleteEndpoint.mockReset().mockImplementation((id: string) => {
             calls.push(`delete endpoint ${id}`);
@@ -364,9 +364,32 @@ describe('DotPublishingEnvironmentsStore — pending changes and Save', () => {
 
             store.save();
 
-            expect(store.saveResult()).toEqual({ saved: 2, failed: 0 });
+            expect(store.saveResult()).toEqual({ saved: 2, failed: 0, warnings: [] });
             expect(store.hasPendingChanges()).toBe(false);
             expect(store.saving()).toBe(false);
+        });
+
+        it('reports the warning a saved endpoint came back with, named after the endpoint', () => {
+            service.updateEndpoint.mockReturnValue(
+                of({ id: 'ep-a', warnings: ['AWS denied access (AccessDenied).'] })
+            );
+            const created = store.addEndpoint('env-prod', NEW_ENDPOINT);
+            service.createEndpoint.mockReturnValue(
+                of({ id: 'srv-c', warnings: ['The bucket ID is not set.'] })
+            );
+            store.setEndpointEnabled('env-prod', 'ep-a', false);
+
+            store.save();
+
+            expect(created).toBeTruthy();
+            expect(store.saveResult()).toEqual({
+                saved: 2,
+                failed: 0,
+                warnings: [
+                    { endpointName: 'A', message: 'AWS denied access (AccessDenied).' },
+                    { endpointName: NEW_ENDPOINT.name, message: 'The bucket ID is not set.' }
+                ]
+            });
         });
     });
 
@@ -395,7 +418,7 @@ describe('DotPublishingEnvironmentsStore — pending changes and Save', () => {
         });
 
         it('keeps a token typed during the Save as pending', () => {
-            const answer = new Subject<{ id: string }>();
+            const answer = new Subject<{ id: string; warnings: string[] }>();
             service.updateEndpoint.mockReturnValue(answer);
             store.updateEndpoint('env-prod', 'ep-a', { ...endpointValues('ep-a'), port: '8080' });
             store.save();
@@ -404,7 +427,7 @@ describe('DotPublishingEnvironmentsStore — pending changes and Save', () => {
                 ...endpointValues('ep-a'),
                 token: 'typed-later'
             });
-            answer.next({ id: 'ep-a' });
+            answer.next({ id: 'ep-a', warnings: [] });
             answer.complete();
 
             expect(endpoint('env-prod', 'ep-a')?.token).toBe('typed-later');

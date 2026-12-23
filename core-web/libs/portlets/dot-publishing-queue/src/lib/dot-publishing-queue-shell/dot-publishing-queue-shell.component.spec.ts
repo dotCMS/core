@@ -81,7 +81,8 @@ const shellProviders = () => [
         provide: DotMessageService,
         useValue: new MockDotMessageService({
             'publishing-environments.saved.summary': 'Publishing Environments',
-            'publishing-environments.saved.detail': '{0} changes saved'
+            'publishing-environments.saved.detail': '{0} changes saved',
+            'publishing-environments.saved.warning': '{0} was saved with a warning'
         })
     },
     mockProvider(DotEditContentOpenerService, {
@@ -335,6 +336,28 @@ describe('DotPublishingQueueShellComponent', () => {
 
             expect(messages.add).toHaveBeenCalledWith(
                 expect.objectContaining({ severity: 'success', detail: '3 changes saved' })
+            );
+        });
+
+        it('warns about each endpoint the dialog saved with a warning, besides confirming the save', () => {
+            const messages = spectator.inject(MessageService, true);
+            vi.spyOn(messages, 'add');
+            spectator.component.openEnvironments();
+
+            onCloseSubject.next({
+                saved: 1,
+                warnings: [{ endpointName: 'S3', message: 'AWS denied access (AccessDenied).' }]
+            });
+
+            expect(messages.add).toHaveBeenCalledWith(
+                expect.objectContaining({ severity: 'success' })
+            );
+            expect(messages.add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    severity: 'warn',
+                    summary: 'S3 was saved with a warning',
+                    detail: 'AWS denied access (AccessDenied).'
+                })
             );
         });
 

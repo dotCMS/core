@@ -46,6 +46,7 @@ import {
     DotWorkingEndpoint,
     DotWorkingEnvironment
 } from './dot-publishing-environments.models';
+import { savedWithWarningToast } from './dot-saved-with-warning-toast';
 import { DotPublishingEnvironmentsStore } from './store/dot-publishing-environments.store';
 
 import { MENU_ITEM_DANGER_CLASS } from '../../dot-publishing-queue.constants';
@@ -283,9 +284,18 @@ export class DotPublishingEnvironmentsDialogComponent implements OnInit {
 
     /** A Save in which every change succeeded closes the dialog (FR-027). */
     readonly #onSaveResult = signalMethod<DotSaveResult | null>((result) => {
-        if (result && result.failed === 0 && result.saved > 0) {
-            this.#dialogRef?.close({ saved: result.saved });
+        if (!result) {
+            return;
         }
+        // The queue confirms a Save that closes the dialog, and warns about it too.
+        if (result.failed === 0 && result.saved > 0) {
+            this.#dialogRef?.close({ saved: result.saved, warnings: result.warnings });
+
+            return;
+        }
+        result.warnings.forEach((warning) =>
+            this.#toasts.add(savedWithWarningToast(warning, this.#messages))
+        );
     });
 
     constructor() {

@@ -532,7 +532,11 @@ export const DotPublishingEnvironmentsStore = signalStore(
         function send(
             change: DotPendingChange,
             ids: Map<string, string>
-        ): Observable<{ id: string; sent?: DotEnvironmentValues | DotEndpointValues }> {
+        ): Observable<{
+            id: string;
+            sent?: DotEnvironmentValues | DotEndpointValues;
+            warnings?: string[];
+        }> {
             const environmentId = change.environmentId
                 ? (ids.get(change.environmentId) ?? change.environmentId)
                 : '';
@@ -562,11 +566,11 @@ export const DotPublishingEnvironmentsStore = signalStore(
                 ?.endpoints.find((ep) => ep.id === change.id) as DotWorkingEndpoint;
             const sent = endpointValues(endpoint);
 
-            return change.action === DotChangeAction.UPDATE
-                ? service
-                      .updateEndpoint(change.id, environmentId, sent)
-                      .pipe(map(() => ({ id: change.id, sent })))
-                : service.createEndpoint(environmentId, sent).pipe(map(({ id }) => ({ id, sent })));
+            return (
+                change.action === DotChangeAction.UPDATE
+                    ? service.updateEndpoint(change.id, environmentId, sent)
+                    : service.createEndpoint(environmentId, sent)
+            ).pipe(map(({ id, warnings }) => ({ id, sent, warnings })));
         }
 
         /**
@@ -1317,10 +1321,10 @@ export const DotPublishingEnvironmentsStore = signalStore(
                             }
 
                             return send(change, ids).pipe(
-                                map(({ id, sent }): DotChangeOutcome => {
+                                map(({ id, sent, warnings }): DotChangeOutcome => {
                                     ids.set(change.id, id);
 
-                                    return { change, failure: null, sent };
+                                    return { change, failure: null, sent, warnings };
                                 }),
                                 catchError((error: unknown) => {
                                     if (change.action === DotChangeAction.CREATE) {
@@ -1354,7 +1358,13 @@ export const DotPublishingEnvironmentsStore = signalStore(
                             saving: false,
                             saveResult: {
                                 saved: outcomes.length - failed.length,
-                                failed: failed.length
+                                failed: failed.length,
+                                warnings: outcomes.flatMap(({ sent, warnings }) =>
+                                    (warnings ?? []).map((message) => ({
+                                        endpointName: sent?.name ?? '',
+                                        message
+                                    }))
+                                )
                             },
                             environments: working,
                             saved,

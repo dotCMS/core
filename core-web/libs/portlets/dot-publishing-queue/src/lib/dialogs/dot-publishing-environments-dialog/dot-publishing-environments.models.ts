@@ -72,6 +72,14 @@ export type DotChangeFailure =
 export interface DotSaveResult {
     saved: number;
     failed: number;
+    /** The endpoints that were saved with a warning, such as an AWS S3 check that failed. */
+    warnings: DotSaveWarning[];
+}
+
+/** A warning an endpoint was saved with, and the endpoint's name to say which one. */
+export interface DotSaveWarning {
+    endpointName: string;
+    message: string;
 }
 
 /** Prefix of the ids the dialog gives environments and endpoints it creates, until Save. */
@@ -159,6 +167,8 @@ export interface DotChangeOutcome {
     change: DotPendingChange;
     failure: DotChangeFailure | null;
     sent?: DotEnvironmentValues | DotEndpointValues;
+    /** The warnings the server saved an endpoint with. */
+    warnings?: string[];
 }
 
 /** The environment form, when open: adding one, or editing the one with this id. */
