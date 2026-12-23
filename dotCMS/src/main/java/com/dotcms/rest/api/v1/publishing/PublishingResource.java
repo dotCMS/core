@@ -339,7 +339,9 @@ public class PublishingResource {
      * success/failure status, error messages, and stack traces for failed endpoints. A bundle
      * that has not been pushed yet (New) is returned with a null status.</p>
      *
-     * <p>The caller needs the {@code publishing-queue} or {@code publishing-queue-beta} portlet.</p>
+     * <p>The caller needs the {@code publishing-queue} or {@code publishing-queue-beta} portlet. A
+     * New bundle is shown only to its owner and to CMS Administrators; anyone else gets 404, as
+     * the list of unsent bundles does not show it to them either.</p>
      *
      * @param request   The HTTP request
      * @param response  The HTTP response
@@ -351,7 +353,8 @@ public class PublishingResource {
             description = "Returns detailed status, environments, endpoints, and timestamps " +
                     "for a specific publishing bundle. Includes per-endpoint success/failure " +
                     "status with error messages and stack traces for failed endpoints. A bundle that " +
-                    "has not been pushed yet is returned with a null status."
+                    "has not been pushed yet is returned with a null status, and only to its owner " +
+                    "or a CMS Administrator."
     )
     @ApiResponses(value = {
             @ApiResponse(
@@ -379,7 +382,8 @@ public class PublishingResource {
             ),
             @ApiResponse(
                     responseCode = "404",
-                    description = "Bundle not found in either the publishing audit history or the bundle table",
+                    description = "Bundle not found in either the publishing audit history or the bundle table, " +
+                            "or a bundle not pushed yet that the user neither owns nor administers",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON)
             )
     })
@@ -396,16 +400,17 @@ public class PublishingResource {
                     required = true,
                     example = "01KJWNJM2C67DM56GHBJ4S7B89"
             )
-            @PathParam("bundleId") final String bundleId) throws DotPublisherException {
+            @PathParam("bundleId") final String bundleId) throws DotPublisherException, DotDataException {
 
         // Initialize request context and authenticate user
-        new WebResource.InitBuilder(webResource)
+        final User user = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
                 .requiredPortlet(PUBLISHING_QUEUE_PORTLETS.toArray(String[]::new))
                 .requiredFrontendUser(false)
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)
-                .init();
+                .init()
+                .getUser();
 
         // Validate bundleId
         validateBundleId(bundleId);
@@ -417,10 +422,11 @@ public class PublishingResource {
         // No audit row may mean the bundle is queued but not yet picked up by the cron: SCHEDULED if
         // its publish date is still ahead, BUNDLE_REQUESTED if it is already due (#37449). Build a
         // synthetic detail from the queue/bundle tables. A bundle that is not scheduled either has
-        // not been pushed yet (New) and gets a detail with no status, so GET finds every bundle
-        // DELETE finds. 404 only when there is no bundle at all.
+        // not been pushed yet (New) and gets a detail with no status, shown only to its owner or a
+        // CMS Administrator, the users DELETE lets remove it. 404 when there is no bundle, or for
+        // anyone else's New bundle.
         if (auditStatus == null) {
-            final PublishingJobDetailView detail = publishingJobsHelper.toQueuedJobDetailView(bundleId);
+            final PublishingJobDetailView detail = publishingJobsHelper.toQueuedJobDetailView(bundleId, user);
             if (detail == null) {
                 throw new NotFoundException(String.format("Bundle not found: %s", bundleId));
             }

@@ -19,6 +19,7 @@ import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.PermissionAPI;
+import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.DateUtil;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.NumberUtil;
@@ -430,7 +431,9 @@ public class PublishingJobsHelper {
 
     /**
      * Builds a detail view for a bundle that has no audit row yet. Returns {@code null} when the
-     * bundle does not exist, so the caller can answer 404.
+     * bundle does not exist, or when it is New and the user is neither its owner nor a CMS
+     * Administrator, as the list of unsent bundles does not show them another user's bundle
+     * either, so the caller can answer 404.
      *
      * <p>The queue is read once and both cases come from that one read, so a push landing in
      * between cannot show a scheduled bundle as New:</p>
@@ -446,13 +449,15 @@ public class PublishingJobsHelper {
      * </ul>
      *
      * @param bundleId the bundle identifier
-     * @return the detail view, or null if there is no such bundle
+     * @param user     the user asking for the detail
+     * @return the detail view, or null if there is no such bundle or the user may not see it
      * @throws DotPublisherException if the bundle's queued assets cannot be read. It is not
      *                               swallowed, since an empty list would show a Scheduled bundle
      *                               as an empty New one
+     * @throws DotDataException      if the user's roles cannot be read
      */
-    public PublishingJobDetailView toQueuedJobDetailView(final String bundleId)
-            throws DotPublisherException {
+    public PublishingJobDetailView toQueuedJobDetailView(final String bundleId, final User user)
+            throws DotPublisherException, DotDataException {
         final Bundle bundle = getBundleSafely(bundleId);
         if (bundle == null) {
             return null;
@@ -463,9 +468,18 @@ public class PublishingJobsHelper {
         final List<PublishQueueElement> scheduledElements = elements.stream()
                 .filter(element -> element.getPublishDate() != null)
                 .collect(Collectors.toList());
-        return scheduledElements.isEmpty()
-                ? toUnsentJobDetailView(bundle, elements)
-                : toScheduledJobDetailView(bundle, scheduledElements);
+        if (!scheduledElements.isEmpty()) {
+            return toScheduledJobDetailView(bundle, scheduledElements);
+        }
+        return isOwnerOrAdmin(bundle, user) ? toUnsentJobDetailView(bundle, elements) : null;
+    }
+
+    /**
+     * Whether the user owns the bundle or is a CMS Administrator, the rule the list of unsent
+     * bundles and the bundle changes apply.
+     */
+    private static boolean isOwnerOrAdmin(final Bundle bundle, final User user) throws DotDataException {
+        return user.getUserId().equals(bundle.getOwner()) || APILocator.getUserAPI().isCMSAdmin(user);
     }
 
     /**

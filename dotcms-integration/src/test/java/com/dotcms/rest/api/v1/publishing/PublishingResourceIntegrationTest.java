@@ -965,6 +965,41 @@ public class PublishingResourceIntegrationTest {
     }
 
     /**
+     * Given: an admin's New bundle, and a user with the Publishing Queue portlet who is neither
+     *        its owner nor a CMS Administrator
+     * When:  that user calls GET /v1/publishing/{bundleId}
+     * Then:  404, as the list of unsent bundles does not show them another user's bundle either
+     */
+    @Test(expected = NotFoundException.class)
+    public void test_getPublishingJob_unsentBundleOfAnotherUser_isNotFound() throws Exception {
+        final User user = createBackendUserWithPortlets("publishing-queue");
+        final String bundleId = createBundleForPush("new-detail-other-owner");
+
+        publishingResource.getPublishingJobDetails(mockAuthenticatedRequest(user), response, bundleId);
+    }
+
+    /**
+     * Given: a New bundle owned by a user with the Publishing Queue portlet who is not a CMS
+     *        Administrator
+     * When:  its owner calls GET /v1/publishing/{bundleId}
+     * Then:  the draft detail is returned
+     */
+    @Test
+    public void test_getPublishingJob_unsentBundle_ownerSeesIt() throws Exception {
+        final User user = createBackendUserWithPortlets("publishing-queue");
+        final Bundle bundle = new Bundle("new-detail-own_" + System.currentTimeMillis(),
+                null, null, user.getUserId());
+        APILocator.getBundleAPI().saveBundle(bundle);
+        createdBundleIds.add(bundle.getId());
+
+        final PublishingJobDetailView detail = publishingResource.getPublishingJobDetails(
+                mockAuthenticatedRequest(user), response, bundle.getId()).getEntity();
+
+        assertEquals(bundle.getId(), detail.bundleId());
+        assertNull("A New bundle has no status", detail.status());
+    }
+
+    /**
      * Given: a scheduled bundle
      * When: DELETE /v1/publishing/{bundleId} is called
      * Then: the bundle is canceled (its publishing_queue rows are removed) and it disappears
