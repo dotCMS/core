@@ -69,10 +69,6 @@ export class ConfigurationPage {
         return this.page.getByTestId('configuration-action-bar-save-btn').getByRole('button');
     }
 
-    get restoreButton(): Locator {
-        return this.page.getByTestId('configuration-action-bar-restore-btn').getByRole('button');
-    }
-
     get status(): Locator {
         return this.page.getByTestId('configuration-action-bar-status');
     }
@@ -181,18 +177,5 @@ export class ConfigurationPage {
         await this.saveButton.click();
         expect((await saved).status()).toBe(200);
         await expect(this.status).toHaveText('All changes saved');
-    }
-
-    /** The Restore Defaults confirmation, a PrimeNG confirm dialog without a test id. */
-    get restoreDialog(): Locator {
-        return this.page.getByRole('alertdialog', { name: 'Restore defaults?' });
-    }
-
-    /** Clicks Restore Defaults and confirms it. */
-    async restoreDefaults(): Promise<void> {
-        await this.restoreButton.click();
-        await expect(this.restoreDialog).toBeVisible();
-        await this.restoreDialog.getByRole('button', { name: 'Restore Defaults' }).click();
-        await expect(this.restoreDialog).toBeHidden();
     }
 }

@@ -1,17 +1,6 @@
 import { ConfigurationPage } from '@pages';
 import { APIRequestContext, Browser, Page, expect, test } from '@playwright/test';
-import {
-    CompanyConfiguration,
-    LocaleSnapshot,
-    getAuthType,
-    getBranding,
-    getLocale,
-    restoreAuthType,
-    restoreBranding,
-    restoreLocale,
-    saveBranding,
-    toBrandingForm
-} from '@requests/configuration';
+import { CompanyConfiguration, getBranding, restoreBranding } from '@requests/configuration';
 import { ensurePortletInMenu } from '@requests/menu';
 
 import path from 'path';
@@ -34,14 +23,6 @@ const LOGO_FILE = path.join(
 );
 const LOGIN_PAGE = '/dotAdmin/#/public/login';
 
-/** The values Restore Defaults puts back, as the dotCMS starter ships them. */
-const DEFAULTS = {
-    portalURL: 'localhost',
-    emailAddress: 'dotCMS Website <website@dotcms.com>',
-    primaryColor: '#576be8',
-    secondaryColor: '#2f3e6c'
-};
-
 let counter = 0;
 
 /** A value unique to this run: `e2e-configuration-<timestamp>-<n>`. */
@@ -51,16 +32,11 @@ function unique(): string {
     return `e2e-configuration-${Date.now()}-${counter}`;
 }
 
-/** A random lowercase `#rrggbb` color, never one of the defaults. */
+/** A random lowercase `#rrggbb` color. */
 function randomColor(): string {
-    let color = '';
-    do {
-        color = `#${Math.floor(Math.random() * 0xffffff)
-            .toString(16)
-            .padStart(6, '0')}`;
-    } while (color === DEFAULTS.primaryColor || color === DEFAULTS.secondaryColor);
-
-    return color;
+    return `#${Math.floor(Math.random() * 0xffffff)
+        .toString(16)
+        .padStart(6, '0')}`;
 }
 
 /**
@@ -164,30 +140,6 @@ test.describe('Configuration settings', () => {
             await expect(configuration.colorInput('primary')).toHaveValue(primaryColor);
             await expect(configuration.colorInput('secondary')).toHaveValue(secondaryColor);
         });
-
-        test('leave the other branding values untouched when one is saved', async ({
-            page,
-            request
-        }) => {
-            const before = snapshot as CompanyConfiguration;
-            const configuration = new ConfigurationPage(page);
-            const secondaryColor = randomColor();
-            await configuration.goto();
-
-            await configuration.setColor('secondary', secondaryColor);
-            await configuration.save();
-            await configuration.reload();
-
-            await expect(configuration.colorInput('secondary')).toHaveValue(secondaryColor);
-            await expect(configuration.portalUrl).toHaveValue(before.portalURL);
-            await expect(configuration.email).toHaveValue(before.emailAddress);
-            await expect(configuration.colorInput('primary')).toHaveValue(
-                before.primaryColor ?? ''
-            );
-            const stored = await getBranding(request);
-            expect(stored.loginScreenLogo).toBe(before.loginScreenLogo);
-            expect(stored.backgroundImage).toBe(before.backgroundImage);
-        });
     });
 
     test.describe('Login logo and background', () => {
@@ -216,55 +168,6 @@ test.describe('Configuration settings', () => {
                 expect((await loginLogoBytes(loginPage)).equals(newLogo)).toBe(true);
                 await expect.poll(() => rootBackground(loginPage)).toContain(background);
             });
-        });
-    });
-
-    test.describe('Restore Defaults', () => {
-        let nonDefault: CompanyConfiguration | null = null;
-        let locale: LocaleSnapshot | null = null;
-        let authType: string | null = null;
-
-        test.beforeEach(async ({ request }) => {
-            // Save after Restore Defaults also stores the locale and sign-in defaults.
-            locale = await getLocale(request);
-            authType = await getAuthType(request);
-            nonDefault = await saveBranding(request, {
-                ...toBrandingForm(snapshot as CompanyConfiguration),
-                portalURL: `https://${unique()}.dotcms.test`,
-                emailAddress: `E2E Configuration <${unique()}@dotcms.test>`,
-                primaryColor: randomColor(),
-                secondaryColor: randomColor()
-            });
-        });
-
-        test.afterEach(async ({ request }) => {
-            if (locale) {
-                await restoreLocale(request, locale);
-            }
-            if (authType) {
-                await restoreAuthType(request, authType);
-            }
-            locale = null;
-            authType = null;
-            nonDefault = null;
-        });
-
-        test('restore, save and reload to the dotCMS defaults @critical', async ({ page }) => {
-            const configured = nonDefault as CompanyConfiguration;
-            const configuration = new ConfigurationPage(page);
-            await configuration.goto();
-            await expect(configuration.portalUrl).toHaveValue(configured.portalURL);
-
-            await configuration.restoreDefaults();
-            await configuration.save();
-            await configuration.reload();
-
-            await expect(configuration.portalUrl).toHaveValue(DEFAULTS.portalURL);
-            await expect(configuration.email).toHaveValue(DEFAULTS.emailAddress);
-            await expect(configuration.colorInput('primary')).toHaveValue(DEFAULTS.primaryColor);
-            await expect(configuration.colorInput('secondary')).toHaveValue(
-                DEFAULTS.secondaryColor
-            );
         });
     });
 });

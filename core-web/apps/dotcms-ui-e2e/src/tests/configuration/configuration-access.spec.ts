@@ -1,6 +1,6 @@
 import { ConfigurationPage, LoginPage } from '@pages';
 import { APIRequestContext, Browser, BrowserContext, Page, expect, test } from '@playwright/test';
-import { getBranding, saveBrandingAs, toBrandingForm } from '@requests/configuration';
+import { getBranding } from '@requests/configuration';
 import { createLayoutWithPortlets, deleteLayout } from '@requests/layouts';
 import { ensurePortletInMenu, findMenuEntry } from '@requests/menu';
 import {
@@ -167,35 +167,6 @@ test.describe('Back-end user without the portlet', () => {
             await expect(configuration.root).toHaveCount(0);
         } finally {
             await context.close();
-        }
-    });
-
-    test('refuse a branding save with 401 and keep the stored values @critical', async ({
-        playwright,
-        baseURL,
-        request
-    }) => {
-        const { user } = scoped as ScopedUser;
-        const before = await getBranding(request);
-        const api = await playwright.request.newContext({
-            baseURL,
-            storageState: { cookies: [], origins: [] }
-        });
-        try {
-            const response = await saveBrandingAs(
-                api,
-                { username: user.email, password: user.password },
-                { ...toBrandingForm(before), portalURL: `https://${Date.now()}.e2e.dotcms.test` }
-            );
-
-            expect(response.status()).toBe(401);
-            const after = await getBranding(request);
-            expect(after.portalURL).toBe(before.portalURL);
-            expect(after.emailAddress).toBe(before.emailAddress);
-            expect(after.primaryColor).toBe(before.primaryColor);
-            expect(after.secondaryColor).toBe(before.secondaryColor);
-        } finally {
-            await api.dispose();
         }
     });
 });

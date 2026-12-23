@@ -1,4 +1,4 @@
-import { APIRequestContext, APIResponse, expect } from '@playwright/test';
+import { APIRequestContext, expect } from '@playwright/test';
 import { admin1 } from '@utils/credentials';
 import { generateBase64Credentials } from '@utils/generateBase64Credential';
 
@@ -118,80 +118,4 @@ export async function restoreBranding(
     for (const field of BRANDING_FIELDS) {
         expect(restored[field] ?? '', `${field} was not restored`).toBe(snapshot[field] ?? '');
     }
-}
-
-/** The default user's language and time zone, as `PUT /api/v1/configuration/locale` takes them. */
-export interface LocaleSnapshot {
-    languageId: string;
-    timeZoneId: string;
-}
-
-/**
- * Reads the default user's language and time zone. There is no GET for the locale; the branding
- * read carries it.
- *
- *   GET /api/v1/configuration/branding -> entity.languageId, entity.timeZoneId
- */
-export async function getLocale(request: APIRequestContext): Promise<LocaleSnapshot> {
-    const { languageId, timeZoneId } = await getBranding(request);
-
-    return { languageId: languageId ?? '', timeZoneId: timeZoneId ?? '' };
-}
-
-/**
- * Writes the language and time zone back.
- *
- *   PUT /api/v1/configuration/locale   { languageId, timeZoneId } -> 200
- */
-export async function restoreLocale(
-    request: APIRequestContext,
-    snapshot: LocaleSnapshot
-): Promise<void> {
-    const response = await request.put(`${CONFIGURATION_URL}/locale`, {
-        headers: headers(),
-        data: snapshot
-    });
-    expect(response.status(), await response.text()).toBe(200);
-}
-
-/**
- * Reads how users identify themselves on the login form. There is no GET for it; the branding
- * read carries it.
- *
- *   GET /api/v1/configuration/branding -> entity.authType
- */
-export async function getAuthType(request: APIRequestContext): Promise<string> {
-    return (await getBranding(request)).authType;
-}
-
-/**
- * Writes the sign-in method back.
- *
- *   PUT /api/v1/configuration/authentication   { authType } -> 200
- */
-export async function restoreAuthType(request: APIRequestContext, authType: string): Promise<void> {
-    const response = await request.put(`${CONFIGURATION_URL}/authentication`, {
-        headers: headers(),
-        data: { authType }
-    });
-    expect(response.status(), await response.text()).toBe(200);
-}
-
-/**
- * Tries to save the branding with the given credentials. The context passed in must not carry the
- * admin's cookies.
- *
- *   PUT /api/v1/configuration/branding
- */
-export async function saveBrandingAs(
-    request: APIRequestContext,
-    credentials: { username: string; password: string },
-    form: BrandingForm
-): Promise<APIResponse> {
-    return request.put(`${CONFIGURATION_URL}/branding`, {
-        headers: {
-            Authorization: generateBase64Credentials(credentials.username, credentials.password)
-        },
-        data: form
-    });
 }
