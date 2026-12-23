@@ -237,7 +237,7 @@
 	</tool>
 	<tool>
 		<key>mailer</key>
-		<scope>application</scope>
+		<scope>request</scope>
 		<class>com.dotcms.rendering.velocity.viewtools.MailerTool</class>
 	</tool>
 	<tool>

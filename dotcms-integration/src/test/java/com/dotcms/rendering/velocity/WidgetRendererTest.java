@@ -362,6 +362,62 @@ public class WidgetRendererTest {
         }
     }
 
+    /**
+     * Widget type code that asks the email template tool for its object and, only when it gets
+     * none, tries to send, so no mail transport is ever reached. Each outcome prints a marker.
+     */
+    private static final String EMAIL_TOOL_WIDGET_CODE =
+            "[#if($mailer.getMailer())email-object#{else}no-email-object#end]"
+                    + "[#if($mailer.getMailer())#{else}$mailer.sendEmail('to@example.com', "
+                    + "'from@example.com', 'Subject', 'Body', false)#end]";
+
+    /**
+     * Method to test: {@link WidgetRenderer#render(HttpServletRequest, HttpServletResponse, Contentlet)}
+     * Given scenario: the widget type's own code calls the email template tool, widget last
+     * modified by a user without the Scripting Developer role
+     * Expected result: the tool hands out no object and sending returns its refusal text, so the
+     * author the widget render announces reaches the tool
+     */
+    @Test
+    public void emailToolInWidgetCodeIsRefusedForAuthorWithoutScriptingRole() {
+        assertEquals("[no-email-object][Sending email is not allowed for the author of this code]",
+                renderEmailToolLastModifiedBy(plainUser));
+    }
+
+    /**
+     * Method to test: {@link WidgetRenderer#render(HttpServletRequest, HttpServletResponse, Contentlet)}
+     * Given scenario: the same widget type code, widget last modified by a Scripting Developer
+     * Expected result: the tool hands out its object
+     */
+    @Test
+    public void emailToolInWidgetCodeHandsOutTheObjectForScriptingDeveloper() {
+        assertEquals("[email-object][]", renderEmailToolLastModifiedBy(scriptingDeveloper));
+    }
+
+    /**
+     * Renders a widget whose type's own code calls the email template tool. As for
+     * {@code $crypt}, the call sits in the type's code, which every author's widget evaluates.
+     *
+     * @param user the user the widget records as its last modifier
+     *
+     * @return the rendered widget
+     */
+    private static String renderEmailToolLastModifiedBy(final User user) {
+        final ContentType emailType = TestDataUtils.getWidgetLikeContentType(
+                "WidgetRendererEmailType" + System.currentTimeMillis(), null,
+                () -> EMAIL_TOOL_WIDGET_CODE);
+        try {
+            final Contentlet widget = new ContentletDataGen(emailType.id())
+                    .setProperty("widgetTitle", "WidgetRendererTest")
+                    .setProperty("code", "plain text")
+                    .nextPersisted();
+            widget.setModUser(user.getUserId());
+            return render(widget);
+        } finally {
+            ContentTypeDataGen.remove(emailType);
+        }
+    }
+
     private static WidgetRenderer.Rendering renderWithDetailsAndFlag(final Contentlet widget, final boolean flag) {
         final boolean previous = Config.getBooleanProperty(FeatureFlagName.FEATURE_FLAG_WIDGET_FIELD_VELOCITY_RENDER, true);
         try {
