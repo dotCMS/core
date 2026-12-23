@@ -96,6 +96,7 @@ Per-user entries are keyed by the person actually signed in (`LoginService.auth.
 - **Before the user is known**, per-user entries read their default. A `set` changes the value on screen but isn't saved.
 - **During Login As**, per-user entries read the admin's own saved values. A `set` or `remove` changes the value on screen only. Nothing is saved or deleted, so the admin's choices are exactly as they were when Login As ends. Shared entries are saved as usual.
 - **When the user or the Login As state changes**, values kept only in memory are dropped, and every reader re-reads.
+- **After that change, until the page reloads**, per-user `set` and `remove` change the value on screen only, as during Login As. Sign In As and Sign Out As change the context before they reload the page, and a screen still open from before would otherwise save what it shows as the new person's: Sign Out As from inside a portlet would save the impersonated session's choices as the admin's. A page load starts from no user, so a real Log In saves as usual. `provideDotStorage()` also hands the address the page showed at the switch to the next page load (`DOT_STORAGE.auth.switchAddress`), so a screen that saves what it opens on can take it and skip saving the address that belongs to the session that ended (Content Drive does).
 
 **Web components embedded in JSP pages** (the block editor, the binary field) don't run `provideDotStorage()`. Their per-user entries read defaults until their bootstrap calls `setDotStorageContext({ userId, loginAs })` itself.
 

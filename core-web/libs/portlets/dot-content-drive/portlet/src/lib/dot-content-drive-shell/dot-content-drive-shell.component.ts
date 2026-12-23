@@ -122,6 +122,7 @@ import {
     CONTENT_STATUS,
     CONTENT_TYPE_SELECTOR_DIALOG_CLASS,
     IMPORT_DIALOG_CLASS,
+    CONTENT_DRIVE_BROWSING_PARAM,
     CONTENT_DRIVE_EDIT_CODE_PARAM,
     CONTENT_DRIVE_URL_PARAM,
     CONTENT_DRIVE_VIEW_PARAM,
@@ -170,7 +171,6 @@ import { describeFolderDuplicateOutcome } from '../utils/folder-duplicate-outcom
 import { folderPermissionsDialogConfig } from '../utils/folder-permissions-dialog';
 import {
     canAddChildrenTo,
-    encodeFilters,
     isFolder,
     browsedFolderRef,
     normalizeFolderRef,
@@ -180,6 +180,7 @@ import {
     folderDialogParamOf,
     toActionableFolder
 } from '../utils/functions';
+import { browsingParamsOf } from '../utils/saved-state';
 import { refuseOverCeiling } from '../utils/upload-ceilings';
 import { describeUploadFailures, DotUploadFailureGroup } from '../utils/upload-failures';
 
@@ -862,6 +863,22 @@ export class DotContentDriveShellComponent implements OnDestroy {
      */
     protected onRetrySearch(): void {
         this.#store.loadItems();
+    }
+
+    /**
+     * The content type the editor handed over, offered above the list until it is shown or
+     * dismissed (#38092, FR-027).
+     */
+    protected readonly $contentTypeOffer = this.#store.$contentTypeOffer;
+
+    /** Shows the offered content type alone, as picking it in the Content Type filter does (FR-029). */
+    protected onShowContentTypeOffer(): void {
+        this.#store.acceptContentTypeOffer();
+    }
+
+    /** Removes the offer and changes nothing else (FR-030). */
+    protected onCloseContentTypeOffer(): void {
+        this.#store.dismissContentTypeOffer();
     }
 
     /**
@@ -1810,7 +1827,7 @@ export class DotContentDriveShellComponent implements OnDestroy {
     );
 
     /**
-     * Writes Content Drive's own params to the URL: the browsing ones (`path`, `filters`,
+     * Writes Content Drive's own params to the URL: the browsing ones (`path`, `filters`, `sort`,
      * `isTreeExpanded`, `viewType`) and the open folder dialog's. Every other param is left as it
      * is: the open side panel's, which the opener writes through `DotPanelUrlStateService`, and the
      * menu's `mId`. So the URL is built from the address bar, not from the router, which never saw
@@ -1835,16 +1852,20 @@ export class DotContentDriveShellComponent implements OnDestroy {
         const isMissingFolder = missingFolderCount !== this.#lastWrittenMissingFolder;
         this.#lastWrittenMissingFolder = missingFolderCount;
 
-        // A `null` value takes the param out.
-        const owned: Record<string, string | null> = {};
+        // The browsing params, built the way the saved state copies them (#38092, FR-007). The
+        // tree toggle is split out so the address keeps its params in the order it always had.
+        const { [CONTENT_DRIVE_BROWSING_PARAM.IS_TREE_EXPANDED]: treeParam, ...placeParams } =
+            browsingParamsOf({ path, filters, sort: this.#store.sort(), isTreeExpanded });
 
-        owned['isTreeExpanded'] = isTreeExpanded.toString();
-        // Always written, so a copied link opens in the view it was copied from, whatever the
-        // person opening it remembered (#37930, US4 #2). A view switch replaces the entry; only
-        // folder dialog opens and folder moves push one, below.
-        owned[CONTENT_DRIVE_VIEW_PARAM.VIEW_TYPE] = this.#store.viewType();
-        owned['path'] = path && path.length ? path : null;
-        owned['filters'] = filters && Object.keys(filters).length ? encodeFilters(filters) : null;
+        // A `null` value takes the param out.
+        const owned: Record<string, string | null> = {
+            [CONTENT_DRIVE_BROWSING_PARAM.IS_TREE_EXPANDED]: treeParam,
+            // Always written, so a copied link opens in the view it was copied from, whatever the
+            // person opening it remembered (#37930, US4 #2). A view switch replaces the entry; only
+            // folder dialog opens and folder moves push one, below.
+            [CONTENT_DRIVE_VIEW_PARAM.VIEW_TYPE]: this.#store.viewType(),
+            ...placeParams
+        };
 
         // The open folder dialog (#37759, FR-030).
         const folderParam = folderDialogParamOf(this.#store.dialog());
@@ -1891,7 +1912,7 @@ export class DotContentDriveShellComponent implements OnDestroy {
             // A folder the URL already names is not navigation: Back put it there. The write that
             // follows only corrects `viewType`, which Back leaves as the user last picked it
             // (#37930); pushing it would cut off Forward.
-            const urlPath = current.queryParams['path'] ?? null;
+            const urlPath = current.queryParams[CONTENT_DRIVE_BROWSING_PARAM.PATH] ?? null;
             //
             // A site switch is not folder navigation either: it replaces the entry, so Back leaves
             // the portlet instead of returning to the old site's address with the new site

@@ -99,6 +99,41 @@
         </p-message>
     }
 
+    <!-- The content type the editor handed over (#38092, FR-028): the search error row's layout,
+         as information, with a close icon. -->
+    @if ($contentTypeOffer(); as offer) {
+        <p-message
+            [dt]="{ root: { borderRadius: '0' }, content: { sm: { padding: '0.5rem 1rem' } } }"
+            [pt]="{ text: { class: 'w-full' } }"
+            severity="info"
+            size="small"
+            data-testid="content-type-offer"
+            class="block">
+            <div class="flex w-full items-center justify-between gap-4">
+                <span data-testid="content-type-offer-message">
+                    {{ 'content-drive.content-type-offer.message' | dm: [offer.name] }}
+                </span>
+                <div class="flex shrink-0 items-center gap-2">
+                    <p-button
+                        [label]="'content-drive.content-type-offer.show' | dm"
+                        [link]="true"
+                        size="small"
+                        [pt]="{ root: { 'data-testid': 'content-type-offer-show' } }"
+                        (onClick)="onShowContentTypeOffer()" />
+                    <p-button
+                        [ariaLabel]="'content-drive.content-type-offer.close' | dm"
+                        [text]="true"
+                        [rounded]="true"
+                        icon="pi pi-times"
+                        size="small"
+                        severity="secondary"
+                        [pt]="{ root: { 'data-testid': 'content-type-offer-close' } }"
+                        (onClick)="onCloseContentTypeOffer()" />
+                </div>
+            </div>
+        </p-message>
+    }
+
     <!-- `dataKey="inode"`: the language filter is multi-select, so one identifier can occupy
          several rows here. On the component's `identifier` default, ticking one language version
          ticked them all. The search service already backfills folder inodes for exactly this.

@@ -73,6 +73,12 @@ export const DEFAULT_SEARCH_SCOPE: DotContentDriveSearchScope =
 /** The key the search scope travels under, in the filter state and in the address. */
 export const SEARCH_SCOPE_FILTER_KEY = 'searchScope';
 
+/**
+ * Content Drive's own portlet id: the screen the editor's content type handoff is for (#38092), and
+ * the portlet the legacy editor is told hosts it (`angularCurrentPortlet`).
+ */
+export const CONTENT_DRIVE_PORTLET_ID = 'content-drive';
+
 export const DEFAULT_SORT = {
     field: 'modDate',
     order: DotContentDriveSortOrder.DESC
@@ -402,6 +408,18 @@ export const CONTENT_DRIVE_VIEW_PARAM = {
      * this screen, which is why it is not sent as `viewType`.
      */
     DEFAULT_VIEW_TYPE: 'defaultViewType'
+} as const;
+
+/**
+ * The address params that say what the Drive shows: the folder, the filters (search term and
+ * scope included), the sort and the user's tree toggle. The saved state is a copy of them
+ * (#38092, FR-007).
+ */
+export const CONTENT_DRIVE_BROWSING_PARAM = {
+    PATH: 'path',
+    FILTERS: 'filters',
+    SORT: 'sort',
+    IS_TREE_EXPANDED: 'isTreeExpanded'
 } as const;
 
 /**

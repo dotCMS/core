@@ -242,6 +242,57 @@ describe('dot-storage registry', () => {
         });
     });
 
+    describe('DOT_STORAGE.contentDrive.savedStates', () => {
+        const { savedStates } = DOT_STORAGE.contentDrive;
+
+        it('declares the saved states as a per-user preference in local storage that defaults to none', () => {
+            expect(savedStates.path).toBe('contentDrive.savedStates');
+            expect(savedStates.kind).toBe('preference');
+            expect(savedStates.scope).toBe('user');
+            expect(savedStates.area).toBe('local');
+            expect(savedStates.defaultValue).toEqual({});
+        });
+
+        it('hands every screen to the Drive as it was stored, bad fields included', () => {
+            const value = {
+                'content-drive': { filters: { title: 42 }, sort: 'nope' },
+                c_blogs: 'not a state'
+            };
+
+            expect(savedStates.check(value)).toEqual(value);
+        });
+
+        it('rejects a value that is not an object of states', () => {
+            expect(savedStates.check('card')).toBeUndefined();
+            expect(savedStates.check(['card'])).toBeUndefined();
+            expect(savedStates.check(null)).toBeUndefined();
+        });
+    });
+
+    describe('DOT_STORAGE.contentDrive.editorContentType', () => {
+        const { editorContentType } = DOT_STORAGE.contentDrive;
+
+        afterEach(() => sessionStorage.clear());
+
+        it('declares the content type as a handoff in session storage', () => {
+            expect(editorContentType.path).toBe('contentDrive.editorContentType');
+            expect(editorContentType.kind).toBe('handoff');
+            expect(editorContentType.area).toBe('session');
+            expect(editorContentType.defaultValue).toBeNull();
+        });
+
+        it('hands the content type over once', () => {
+            dotStorage.set(editorContentType, 'blog');
+
+            expect(dotStorage.take(editorContentType)).toBe('blog');
+            expect(dotStorage.take(editorContentType)).toBeNull();
+        });
+
+        it('rejects a value that is not text', () => {
+            expect(editorContentType.check(3)).toBeUndefined();
+        });
+    });
+
     describe('DOT_STORAGE.legacy.lastSelectedBundle', () => {
         const { lastSelectedBundle } = DOT_STORAGE.legacy;
 

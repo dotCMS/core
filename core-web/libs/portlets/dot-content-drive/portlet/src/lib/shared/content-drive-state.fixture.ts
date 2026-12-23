@@ -58,6 +58,7 @@ export function buildContentDriveState(
         currentUserIsAdmin: false,
         siteSwitchCount: 0,
         missingFolder: null,
+        contentTypeOffer: null,
         contentTypeChecks: {},
         contentTypesChecked: true,
         workflowSchemes: [],
