@@ -865,12 +865,21 @@ describe('Analytics Utils', () => {
     });
 
     describe('getLocalTime', () => {
-        it('should return local time in ISO 8601 format with timezone offset', () => {
-            const result = getLocalTime();
+        it('should preserve distinct milliseconds within the same second', () => {
+            const originalTime = Date.now();
 
-            // Should match ISO 8601 format with timezone offset without milliseconds
-            // Examples: "2024-01-01T12:30:45Z", "2024-01-01T07:30:45-05:00", "2024-01-01T13:30:45+01:00"
-            expect(result).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+            try {
+                for (const ms of ['000', '007', '987']) {
+                    vi.setSystemTime(new Date(`2026-12-23T11:23:00.${ms}`));
+
+                    const result = getLocalTime();
+
+                    expect(result).toMatch(/\.\d{3}[+-]\d{2}:\d{2}$/);
+                    expect(Date.parse(result)).toBe(Date.now());
+                }
+            } finally {
+                vi.setSystemTime(originalTime);
+            }
         });
 
         it('should handle formatter fallback for older browsers', () => {
@@ -879,8 +888,7 @@ describe('Analytics Utils', () => {
 
             const result = getLocalTime();
 
-            // When Intl is not available, it still should include timezone offset without milliseconds
-            expect(result).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+            expect(result).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2}$/);
 
             global.Intl = originalIntl;
         });
@@ -891,7 +899,7 @@ describe('Analytics Utils', () => {
 
             const result = getLocalTime();
 
-            expect(result).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/);
+            expect(result).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}\+00:00$/);
 
             // Restore original method
             Date.prototype.getTimezoneOffset = originalGetTimezoneOffset;
@@ -903,7 +911,7 @@ describe('Analytics Utils', () => {
 
             const result = getLocalTime();
 
-            expect(result).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}-05:00$/);
+            expect(result).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}-05:00$/);
 
             // Restore original method
             Date.prototype.getTimezoneOffset = originalGetTimezoneOffset;
@@ -915,7 +923,7 @@ describe('Analytics Utils', () => {
 
             const result = getLocalTime();
 
-            expect(result).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+02:00$/);
+            expect(result).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}\+02:00$/);
 
             // Restore original method
             Date.prototype.getTimezoneOffset = originalGetTimezoneOffset;
@@ -1159,7 +1167,7 @@ describe('Analytics Utils', () => {
                     locale_id: 'es-es'
                 },
                 local_time: expect.stringMatching(
-                    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/
+                    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2}$/
                 ),
                 utm: {
                     source: 'google'
