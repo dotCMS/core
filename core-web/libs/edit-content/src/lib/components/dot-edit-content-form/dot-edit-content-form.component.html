@@ -161,7 +161,8 @@
                     [contentlet]="$store.contentlet()"
                     [identifier]="$store.currentIdentifier() ?? ''"
                     [languageId]="$store.contentlet()?.languageId ?? 0"
-                    [isPage]="$store.isPage()"
+                    [showRules]="$store.canSeeRules()"
+                    [showReferences]="!$store.hiddenSections().includes('references')"
                     [hasReferences]="$hasReferences()"
                     [title]="$store.contentlet()?.title ?? ''"
                     data-testId="command-bar-actions" />

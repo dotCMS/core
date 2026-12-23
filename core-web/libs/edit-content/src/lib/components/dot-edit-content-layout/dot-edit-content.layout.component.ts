@@ -307,7 +307,7 @@ export class DotEditContentLayoutComponent {
      *
      * Decided once, when the content's locales first load: a later locale switch, or the locales
      * loading again, does not offer it again. Nothing happens when the request names no language,
-     * the content's own, or one the content has.
+     * the content's own, or one the content has, nor for a type that is not multilingual.
      */
     #offerRequestedTranslation(): void {
         let decided = false;
@@ -335,7 +335,9 @@ export class DotEditContentLayoutComponent {
                         ? locales?.find(({ id }) => id === languageId)
                         : undefined;
 
-                if (locale && !locale.translated) {
+                const isMultilingual = !this.$store.hiddenSections().includes('locales');
+
+                if (isMultilingual && locale && !locale.translated) {
                     this.$store.switchLocale(locale);
                 }
             });

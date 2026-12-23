@@ -15,6 +15,7 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { ContentletIdentifier } from '../../../models/dot-edit-content-field.type';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
+import { isSectionHidden } from '../../../utils/content-type-overrides.util';
 import { resolveSidebarOpen } from '../../../utils/functions.util';
 import { EditContentState } from '../../edit-content.store';
 
@@ -154,7 +155,9 @@ export function withActivities() {
                     );
 
                     untracked(() => {
-                        if (identifier && isSidebarOpen) {
+                        const isHidden = isSectionHidden(store.contentType(), 'comments');
+
+                        if (identifier && isSidebarOpen && !isHidden) {
                             store.loadActivities(identifier);
                         }
                     });

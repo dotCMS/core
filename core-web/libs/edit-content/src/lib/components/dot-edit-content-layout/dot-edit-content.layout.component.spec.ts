@@ -41,6 +41,7 @@ import {
 import {
     ComponentStatus,
     DotCMSContentlet,
+    DotCMSContentType,
     DotCMSWorkflowAction,
     DotContentletCanLock,
     DotContentletDepths,
@@ -67,7 +68,11 @@ import {
     DotRelatedContentNavigationStore
 } from '../../store/dot-related-content-navigation.store';
 import { DotEditContentStore } from '../../store/edit-content.store';
-import { MOCK_CONTENTLET_1_TAB, MOCK_WORKFLOW_STATUS } from '../../utils/edit-content.mock';
+import {
+    MOCK_CONTENTLET_1_TAB,
+    MOCK_CONTENTTYPE_1_TAB,
+    MOCK_WORKFLOW_STATUS
+} from '../../utils/edit-content.mock';
 import * as utils from '../../utils/functions.util';
 import { CONTENT_TYPE_MOCK } from '../../utils/mocks';
 import { stubOffsetParentForFocus } from '../../utils/unsaved-changes-confirmation.testing';
@@ -331,7 +336,7 @@ describe('EditContentLayoutComponent', () => {
          * Opens the editor on English content with the request naming a language, and lets the
          * store load the content's locales.
          */
-        const openAsking = (languageId?: number) => {
+        const openAsking = (languageId?: number, contentType: DotCMSContentType | null = null) => {
             mockEditContentHost.resolveIdentity.mockReturnValue(languageId ? { languageId } : {});
             const fresh = createComponent({ detectChanges: false });
             const freshStore = fresh.inject(DotEditContentStore, true);
@@ -352,6 +357,7 @@ describe('EditContentLayoutComponent', () => {
             const contentlet = { ...MOCK_CONTENTLET_1_TAB, languageId: ENGLISH.id };
             patchState(unprotected(freshStore), {
                 contentlet,
+                contentType,
                 locales: [ENGLISH, FRENCH, SPANISH],
                 currentLocale: ENGLISH,
                 currentIdentifier: contentlet.identifier,
@@ -394,6 +400,15 @@ describe('EditContentLayoutComponent', () => {
 
         it('should not offer it when the request names a language the content has', () => {
             const { switchLocale } = openAsking(FRENCH.id);
+
+            expect(switchLocale).not.toHaveBeenCalled();
+        });
+
+        it('should not offer it for a site, which is not multilingual (#39145)', () => {
+            const { switchLocale } = openAsking(SPANISH.id, {
+                ...MOCK_CONTENTTYPE_1_TAB,
+                variable: 'Host'
+            });
 
             expect(switchLocale).not.toHaveBeenCalled();
         });

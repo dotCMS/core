@@ -12,12 +12,18 @@
     <dot-card-field-content>
         <input
             class="w-full"
+            [class]="
+                $isFixed()
+                    ? 'cursor-not-allowed bg-(--p-inputtext-disabled-background)! text-(--p-inputtext-disabled-color)!'
+                    : ''
+            "
             [id]="field.variable"
             [name]="field.variable"
             [formControlName]="field.variable"
             [class.ng-invalid]="fieldHasError"
             [class.ng-dirty]="fieldHasError"
             [attr.data-testId]="field.variable"
+            [readOnly]="$isFixed()"
             [type]="inputTextOptions[dataType].type"
             [attr.inputmode]="inputTextOptions[dataType].inputMode"
             [attr.step]="inputTextOptions[dataType].step"

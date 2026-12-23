@@ -26,11 +26,17 @@ import {
     DotWorkflowsActionsService,
     DotWorkflowService
 } from '@dotcms/data-access';
-import { ComponentStatus, DotCMSWorkflow, DotContentletDepths } from '@dotcms/dotcms-models';
+import {
+    ComponentStatus,
+    DotCMSWorkflow,
+    DotCMSWorkflowAction,
+    DotContentletDepths
+} from '@dotcms/dotcms-models';
 
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
 import { contentHeading } from '../../../utils/content-heading.util';
+import { getContentTypeOverrides } from '../../../utils/content-type-overrides.util';
 import { saveStoreUIState, transformFormDataFn } from '../../../utils/functions.util';
 import {
     getContentletStateFromStatus,
@@ -114,6 +120,50 @@ function showRefreshFailure({
 export function withWorkflow() {
     return signalStoreFeature(
         { state: type<EditContentState>() },
+        withComputed((store, dotMessageService = inject(DotMessageService)) => ({
+            /**
+             * The actions the current content can take: the ones of the current workflow scheme, or
+             * the editor's own for a content type outside workflows, such as sites (#39145).
+             *
+             * The backend does not filter the editor's own actions, so they are offered here as
+             * the legacy editor does: not on archived content or a historical version, and on
+             * saved content only to a user who may lock and publish it. A backend that does not
+             * say whether the user may publish leaves it to the save. On new content the user must
+             * be able to publish the content type.
+             *
+             * @returns {DotCMSWorkflowAction[]} The actions, empty when there are none.
+             */
+            getActions: computed<DotCMSWorkflowAction[]>(() => {
+                const staticActions = getContentTypeOverrides(store.contentType())?.actions;
+
+                if (!staticActions) {
+                    const currentSchemeId = store.currentSchemeId();
+
+                    return currentSchemeId
+                        ? (store.currentContentActions()[currentSchemeId] ?? [])
+                        : [];
+                }
+
+                const contentlet = store.contentlet();
+                const isSaved = !!contentlet?.inode;
+                const isAllowed = isSaved
+                    ? store.canLock() === true && store.canPublish() !== false
+                    : store.canPublishNew() === true;
+
+                if (contentlet?.archived || store.isViewingHistoricalVersion() || !isAllowed) {
+                    return [];
+                }
+
+                return staticActions.map(
+                    ({ id, nameKey }) =>
+                        ({
+                            id,
+                            name: dotMessageService.get(nameKey),
+                            actionInputs: []
+                        }) as unknown as DotCMSWorkflowAction
+                );
+            })
+        })),
         withComputed((store) => ({
             /**
              * Computed property that determines if the allowed workflow actions are being
@@ -140,12 +190,7 @@ export function withWorkflow() {
             /**
              * Computed property that determines if workflow action buttons should be shown.
              */
-            showWorkflowActions: computed(() => {
-                const currentSchemeId = store.currentSchemeId();
-                const currentActions = store.currentContentActions()[currentSchemeId] || [];
-
-                return currentActions.length > 0;
-            }),
+            showWorkflowActions: computed(() => store.getActions().length > 0),
 
             /**
              * Computed property that determines if the reset action should be shown.
@@ -169,18 +214,6 @@ export function withWorkflow() {
                             action.showOn?.includes(DotRenderMode.EDITING)
                     ) || undefined
                 );
-            }),
-
-            /**
-             * Computed property that retrieves the actions for the current workflow scheme.
-             *
-             * @returns {DotCMSWorkflowAction[]} The actions for the current workflow scheme.
-             */
-            getActions: computed(() => {
-                const currentSchemeId = store.currentSchemeId();
-                const currentContentActions = store.currentContentActions();
-
-                return currentSchemeId ? currentContentActions[currentSchemeId] : [];
             }),
 
             /**
@@ -278,7 +311,8 @@ export function withWorkflow() {
                  * In case of an error, it sets the state back to LOADED with an error message
                  * (which makes the form editable again) and clears the "processing" toast.
                  * Every action fires in the experiment variant the editor was opened on, when
-                 * there is one (#38303).
+                 * there is one (#38303). The editor's own actions (see `getActions`) fire as system
+                 * actions, which save or publish with no workflow (#39145).
                  *
                  * @param options The options required to fire the workflow action.
                  */
@@ -364,7 +398,14 @@ export function withWorkflow() {
                             // error after that point is the refetch's, not the action's.
                             let actionApplied = false;
 
-                            return workflowActionsFireService.fireTo(options).pipe(
+                            const isStaticAction = getContentTypeOverrides(
+                                store.contentType()
+                            )?.actions.some(({ id }) => id === options.actionId);
+                            const fired$ = isStaticAction
+                                ? workflowActionsFireService.fireSystemAction(options)
+                                : workflowActionsFireService.fireTo(options);
+
+                            return fired$.pipe(
                                 switchMap((updatedContentlet) => {
                                     actionApplied = true;
 

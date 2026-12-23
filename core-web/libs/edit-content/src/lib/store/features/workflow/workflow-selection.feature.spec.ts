@@ -114,14 +114,18 @@ describe('WorkflowSelectionFeature', () => {
 
     /**
      * The root state plus what the features under test need from others: `isLoaded` and
-     * `openSidebarTemporarily` for withLock, `getResetWorkflowAction` for withWorkflowSelection.
+     * `openSidebarTemporarily` for withLock, `getResetWorkflowAction` and `getActions` for
+     * withWorkflowSelection.
      */
     const withLockInputs = () =>
         signalStoreFeature(
             withState<EditContentState>(initialRootState),
             withComputed((store) => ({
                 isLoaded: computed(() => store.state() === ComponentStatus.LOADED),
-                getResetWorkflowAction: computed(() => resetAction())
+                getResetWorkflowAction: computed(() => resetAction()),
+                getActions: computed(
+                    () => store.currentContentActions()[store.currentSchemeId() ?? ''] ?? []
+                )
             })),
             withMethods(() => ({ openSidebarTemporarily: vi.fn<() => void>() }))
         );

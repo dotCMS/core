@@ -19,6 +19,7 @@ import { DotHttpErrorManagerService } from '@dotcms/data-access';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
+import { isSectionHidden } from '../../../utils/content-type-overrides.util';
 import { resolveSidebarOpen } from '../../../utils/functions.util';
 import { EditContentState } from '../../edit-content.store';
 
@@ -108,7 +109,9 @@ export function withInformation() {
                     );
 
                     untracked(() => {
-                        if (identifier && isSidebarOpen) {
+                        const isHidden = isSectionHidden(store.contentType(), 'references');
+
+                        if (identifier && isSidebarOpen && !isHidden) {
                             store.getReferencePages(identifier);
                         }
                     });

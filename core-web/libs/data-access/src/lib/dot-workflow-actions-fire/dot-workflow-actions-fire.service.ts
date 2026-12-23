@@ -66,7 +66,29 @@ export class DotWorkflowActionsFireService {
     fireTo<T = Record<string, string>>(
         options: DotFireActionOptions<T>
     ): Observable<DotCMSContentlet> {
-        const { actionId, inode, data, identifier, variantName } = options;
+        return this.fire(`${this.BASE_URL}/actions/${options.actionId}/fire`, options);
+    }
+
+    /**
+     * Fires a system action (`EDIT` or `PUBLISH`, in `actionId`) over one contentlet, with the
+     * same params and body as {@link fireTo}. The backend maps it to a workflow action, or saves
+     * or publishes directly when the content has none, as sites do.
+     *
+     * @template T
+     * @param {DotFireActionOptions<T>} options
+     * @return {*}  {Observable<DotCMSContentlet>}
+     * @memberof DotWorkflowActionsFireService
+     */
+    fireSystemAction<T = Record<string, string>>(
+        options: DotFireActionOptions<T>
+    ): Observable<DotCMSContentlet> {
+        return this.fire(`${this.BASE_URL}/actions/default/fire/${options.actionId}`, options);
+    }
+
+    private fire<T>(
+        url: string,
+        { inode, data, identifier, variantName }: DotFireActionOptions<T>
+    ): Observable<DotCMSContentlet> {
         let urlParams = new HttpParams().set('indexPolicy', 'WAIT_FOR');
 
         if (inode) {
@@ -80,8 +102,6 @@ export class DotWorkflowActionsFireService {
         if (variantName) {
             urlParams = urlParams.set('variantName', variantName);
         }
-
-        const url = `${this.BASE_URL}/actions/${actionId}/fire`;
 
         return this.httpClient
             .put<{ entity: DotCMSContentlet }>(url, data, {
