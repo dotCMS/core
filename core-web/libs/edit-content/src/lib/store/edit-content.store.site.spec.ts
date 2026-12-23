@@ -1,5 +1,5 @@
 import { createServiceFactory, mockProvider, SpectatorService } from '@openng/spectator/vitest';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
@@ -127,6 +127,13 @@ describe('DotEditContentStore for sites (#39145)', () => {
         spectator.flushEffects();
     };
 
+    const answerTypePermissions = (permissions: string[]) =>
+        spectator
+            .inject(DotContentTypeService)
+            .getContentTypeWithPermissions.mockReturnValue(
+                of({ contentType: siteType([]), permissions })
+            );
+
     const actionIds = () => store.getActions().map(({ id }) => id);
 
     beforeEach(() => {
@@ -173,6 +180,7 @@ describe('DotEditContentStore for sites (#39145)', () => {
         currentUserService.getUserPermissions.mockReturnValue(of({}));
 
         answerCanLock({ canLock: true, canPublish: true });
+        answerTypePermissions(['READ', 'WRITE', 'PUBLISH']);
     });
 
     describe.each([
@@ -246,6 +254,61 @@ describe('DotEditContentStore for sites (#39145)', () => {
 
             expect(actionIds()).toEqual([]);
             expect(store.isReadOnly()).toBe(true);
+        });
+    });
+
+    // A new site has no permissions of its own yet, so the ones on the content type decide.
+    describe('publish permission on a new site', () => {
+        it('should offer none to a user who may not publish sites', () => {
+            answerTypePermissions(['READ', 'WRITE']);
+            openNewSite(siteType([]));
+
+            expect(
+                spectator.inject(DotContentTypeService).getContentTypeWithPermissions
+            ).toHaveBeenCalledWith('Host');
+            expect(actionIds()).toEqual([]);
+            expect(store.workflowSelectionState()).toBe('none');
+        });
+
+        it('should offer none until the permission is known', () => {
+            spectator
+                .inject(DotContentTypeService)
+                .getContentTypeWithPermissions.mockReturnValue(NEVER);
+            openNewSite(siteType([]));
+
+            expect(actionIds()).toEqual([]);
+        });
+
+        it('should leave it to the save when the check fails', () => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            spectator
+                .inject(DotContentTypeService)
+                .getContentTypeWithPermissions.mockReturnValue(
+                    throwError(() => new HttpErrorResponse({ status: 500 }))
+                );
+            openNewSite(siteType([]));
+
+            expect(actionIds()).toEqual(['EDIT', 'PUBLISH']);
+            expect(warn).toHaveBeenCalled();
+            warn.mockRestore();
+        });
+
+        it('should not ask for it on a saved site, which has its own', () => {
+            answerTypePermissions(['READ']);
+            openSite(siteType([]));
+
+            expect(
+                spectator.inject(DotContentTypeService).getContentTypeWithPermissions
+            ).not.toHaveBeenCalled();
+            expect(actionIds()).toEqual(['EDIT', 'PUBLISH']);
+        });
+
+        it('should not ask for it on new content of another type', () => {
+            openNewSite({ ...CONTENT_TYPE_MOCK, workflows: [SCHEME] });
+
+            expect(
+                spectator.inject(DotContentTypeService).getContentTypeWithPermissions
+            ).not.toHaveBeenCalled();
         });
     });
 
