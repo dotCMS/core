@@ -210,10 +210,22 @@
                         }
                     }
 
+                    <!-- The last section shown drops its bottom border: Workflow once a scheme is
+                         current, otherwise Locales, or Details when the content type hides both. -->
+                    @let showLocalesSection = !hiddenSections.includes('locales');
+                    @let showWorkflowSection =
+                        !!$store.currentSchemeId() && !hiddenSections.includes('workflow');
+
                     <!-- Content details section -->
                     <dot-edit-content-sidebar-section
                         key="actions.details"
-                        [title]="'details' | dm">
+                        data-testId="sidebar-section-details"
+                        [title]="'details' | dm"
+                        [class]="
+                            showLocalesSection || showWorkflowSection
+                                ? ''
+                                : '[&_.dot-section]:border-b-0'
+                        ">
                         <dot-edit-content-sidebar-information
                             [data]="{
                                 contentlet: contentlet,
@@ -224,11 +236,7 @@
                             data-testId="information" />
                     </dot-edit-content-sidebar-section>
 
-                    <!-- The Workflow section shows once a scheme is current; without it, Locales is
-                         the last section and drops the bottom border instead. -->
-                    @let showWorkflowSection =
-                        !!$store.currentSchemeId() && !hiddenSections.includes('workflow');
-                    @if (!hiddenSections.includes('locales')) {
+                    @if (showLocalesSection) {
                         <dot-edit-content-sidebar-section
                             key="actions.locales"
                             data-testId="sidebar-section-locales"
