@@ -413,14 +413,6 @@
         if(isContentAutoSaving){ // To avoid concurrent auto and normal saving.
             return;
         }
-
-        // Text edited inline in a binary field is uploaded now, so the save sends it as the field's file.
-        var binaryTextUploads = window.binaryTextEditorUploads || [];
-        for (var u = 0; u < binaryTextUploads.length; u++) {
-            if (!binaryTextUploads[u]()) {
-                return false;
-            }
-        }
         window.scrollTo(0,0);	// To show lightbox effect(IE) and save content errors.
         dijit.byId('savingContentDialog').show();
 
@@ -431,6 +423,15 @@
 
         if(isAutoSave && isContentSaving){
             return;
+        }
+
+        // Text edited inline in a binary field is uploaded now, so the save sends it as the field's file.
+        var binaryTextUploads = window.binaryTextEditorUploads || [];
+        for (var u = 0; u < binaryTextUploads.length; u++) {
+            if (!binaryTextUploads[u](isAutoSave)) {
+                dijit.byId('savingContentDialog').hide();
+                return false;
+            }
         }
         var textAreaData = "";
         var fmData = new Array();

@@ -25,7 +25,7 @@
 	// editable binary fields on the same content never share an editor, an upload or a file name.
 	var aceEditor<%=textEditorVar%>;
 	var changed<%=textEditorVar%> = false;
-	// The field's value when the text was first edited: a file picked or removed in the uploader
+	// The field's value when the text was last edited: a file picked or removed in the uploader
 	// afterwards changes it, and then that choice is kept over the edited text.
 	var editedValue<%=textEditorVar%> = null;
 
@@ -35,9 +35,7 @@
 		aceEditor<%=textEditorVar%>.getSession().setMode("ace/mode/"+parser);
 		aceEditor<%=textEditorVar%>.clearSelection();
 		aceEditor<%=textEditorVar%>.on("change", function(){
-			if (!changed<%=textEditorVar%>) {
-				editedValue<%=textEditorVar%> = dijit.byId('<%=textEditorVar%>').fileNameField.value;
-			}
+			editedValue<%=textEditorVar%> = dijit.byId('<%=textEditorVar%>').fileNameField.value;
 			changed<%=textEditorVar%> = true;
 		});
 	}
@@ -80,9 +78,9 @@
 	// Runs when the content is saved: an edited text is uploaded as a new file with the stored
 	// file's name, and the field takes the id the upload returns, as when a file is picked in the
 	// uploader above. Uploading at save time keeps the id fresh however long the editor stayed
-	// open. Returns false, after telling the user why, when the upload did not give a file, so the
-	// save stops instead of storing the content without the edit.
-	function saveText<%=textEditorVar%>(){
+	// open. Returns false when the upload did not give a file, so the save stops instead of storing
+	// the content without the edit; the user is told why, except on an autosave.
+	function saveText<%=textEditorVar%>(isAutoSave){
 		if(!changed<%=textEditorVar%>) {
 			return true;
 		}
@@ -111,7 +109,9 @@
 			} else if (answer && answer.message) {
 				message = answer.message;
 			}
-			alert(message);
+			if (!isAutoSave) {
+				alert(message);
+			}
 			return false;
 		}
 		uploader.fileNameField.value = uploaded.id;
@@ -145,5 +145,5 @@
 <input type="hidden" id="<%=field.getVelocityVarName()%>_hidden_field" value="<%=contents %>">
 
 <script>
-loadAce<%=textEditorVar%>("<%=UtilMethods.getFileExtension(contentlet.getBinary(textEditorVar).getName())%>")
+loadAce<%=textEditorVar%>("<%=StringEscapeUtils.escapeJavaScript(UtilMethods.getFileExtension(contentlet.getBinary(textEditorVar).getName()))%>")
 </script>
