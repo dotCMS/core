@@ -1,6 +1,8 @@
 import { SpyObject, mockProvider } from '@openng/spectator/vitest';
 import { of, Subject, throwError } from 'rxjs';
 
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 
 import { DotWorkflowActionsFireService } from '@dotcms/data-access';
@@ -9,7 +11,7 @@ import { DotCMSContentlet, DotCMSTempFile } from '@dotcms/dotcms-models';
 import { FileFieldStore } from './file-field.store';
 
 import { UIMessage } from '../../../models/dot-edit-content-file.model';
-import { NEW_FILE_MOCK } from '../../../utils/mocks';
+import { NEW_FILE_MOCK, TEMP_FILE_MOCK } from '../../../utils/mocks';
 import { DotFileFieldUploadService } from '../services/upload-file/upload-file.service';
 import { getUiMessage } from '../utils/messages';
 
@@ -21,6 +23,8 @@ describe('FileFieldStore', () => {
         TestBed.configureTestingModule({
             providers: [
                 FileFieldStore,
+                provideHttpClient(),
+                provideHttpClientTesting(),
                 mockProvider(DotFileFieldUploadService),
                 mockProvider(DotWorkflowActionsFireService)
             ]
@@ -403,6 +407,239 @@ describe('FileFieldStore', () => {
             store.applyEditedImage(throwError(() => 'error'));
 
             expect(store.uiMessage()).toEqual(getUiMessage('SERVER_ERROR'));
+        });
+    });
+
+    describe('Text preview of editableAsText files', () => {
+        const LIMIT = 1024 * 1024;
+        let http: HttpTestingController;
+
+        const textTempFile = (size: number | undefined): DotCMSTempFile => ({
+            ...TEMP_FILE_MOCK,
+            id: 'temp_text',
+            fileName: 'export.csv',
+            mimeType: 'text/csv',
+            referenceUrl: '/dA/temp_text/tmp/export.csv',
+            length: size,
+            metadata: {
+                ...TEMP_FILE_MOCK.metadata,
+                contentType: 'text/csv',
+                editableAsText: true,
+                fileSize: size,
+                length: size
+            }
+        });
+
+        const textContentlet = (size: number): DotCMSContentlet =>
+            ({
+                identifier: 'file-id',
+                inode: 'file-inode',
+                fileAssetVersion: '/dA/file-inode/fileAsset/export.csv',
+                metaData: {
+                    contentType: 'text/csv',
+                    editableAsText: true,
+                    fileSize: size,
+                    length: size
+                }
+            }) as unknown as DotCMSContentlet;
+
+        const upload = (file: DotCMSTempFile) => {
+            store.initLoad({ inputType: 'Binary', fieldVariable: 'fileAsset' });
+            service.uploadFile.mockReturnValue(of({ source: 'temp', file }));
+            store.handleUploadFile(new File(['a,b'], 'export.csv', { type: 'text/csv' }));
+        };
+
+        beforeEach(() => {
+            http = TestBed.inject(HttpTestingController);
+        });
+
+        afterEach(() => {
+            http.verify();
+        });
+
+        describe('after an upload', () => {
+            it('C1: downloads the text of a small file and shows it', () => {
+                const file = textTempFile(2048);
+                upload(file);
+
+                http.expectOne(file.referenceUrl).flush('a,b');
+
+                expect(store.fileStatus()).toBe('preview');
+                expect(store.value()).toBe(file.id);
+                expect(store.uploadedFile()?.file.content).toBe('a,b');
+            });
+
+            it('C2: still downloads a file of exactly the limit', () => {
+                const file = textTempFile(LIMIT);
+                upload(file);
+
+                http.expectOne(file.referenceUrl).flush('a,b');
+
+                expect(store.uploadedFile()?.file.content).toBe('a,b');
+            });
+
+            it('C3: does not download a file one byte over the limit', () => {
+                const file = textTempFile(LIMIT + 1);
+                upload(file);
+
+                http.expectNone(file.referenceUrl);
+                expect(store.fileStatus()).toBe('preview');
+                expect(store.value()).toBe(file.id);
+                expect(store.uploadedFile()?.file.content).toBeUndefined();
+            });
+
+            it('C4: does not download a 332MB csv', () => {
+                const file = textTempFile(332 * 1024 * 1024);
+                upload(file);
+
+                http.expectNone(file.referenceUrl);
+                expect(store.fileStatus()).toBe('preview');
+                expect(store.value()).toBe(file.id);
+            });
+
+            it('C5: downloads as before when the size is unknown', () => {
+                const file = textTempFile(undefined);
+                upload(file);
+
+                http.expectOne(file.referenceUrl).flush('a,b');
+
+                expect(store.uploadedFile()?.file.content).toBe('a,b');
+            });
+
+            it('C6: keeps the upload when the text download fails', () => {
+                const file = textTempFile(2048);
+                upload(file);
+
+                http.expectOne(file.referenceUrl).error(new ProgressEvent('error'));
+
+                expect(store.fileStatus()).toBe('preview');
+                expect(store.value()).toBe(file.id);
+                expect(store.uploadedFile()?.file.content).toBeUndefined();
+                expect(store.uiMessage()).toEqual(getUiMessage('DEFAULT'));
+            });
+
+            it('C3b: uses the temp file length when the metadata has no fileSize', () => {
+                const file = textTempFile(LIMIT + 1);
+                upload({ ...file, metadata: { ...file.metadata, fileSize: undefined } });
+
+                http.expectNone(file.referenceUrl);
+                expect(store.fileStatus()).toBe('preview');
+                expect(store.value()).toBe(file.id);
+            });
+
+            it('C8: does not download a file that is not editable as text', () => {
+                store.initLoad({ inputType: 'Binary', fieldVariable: 'fileAsset' });
+                service.uploadFile.mockReturnValue(of({ source: 'temp', file: TEMP_FILE_MOCK }));
+                store.handleUploadFile(new File(['%PDF'], 'doc.pdf'));
+
+                http.expectNone(TEMP_FILE_MOCK.referenceUrl);
+                expect(store.fileStatus()).toBe('preview');
+                expect(store.value()).toBe(TEMP_FILE_MOCK.id);
+            });
+        });
+
+        describe('applyTempFile', () => {
+            it('C9: does not download a file over the limit', () => {
+                const file = textTempFile(2 * LIMIT);
+
+                store.applyTempFile(file);
+
+                http.expectNone(file.referenceUrl);
+                expect(store.fileStatus()).toBe('preview');
+                expect(store.value()).toBe(file.id);
+            });
+
+            it('C10: keeps the file when the text download fails', () => {
+                const file = textTempFile(2048);
+
+                store.applyTempFile(file);
+                http.expectOne(file.referenceUrl).error(new ProgressEvent('error'));
+
+                expect(store.fileStatus()).toBe('preview');
+                expect(store.value()).toBe(file.id);
+                expect(store.uploadedFile()?.file.content).toBeUndefined();
+                expect(store.uiMessage()).toEqual(getUiMessage('DEFAULT'));
+            });
+        });
+
+        describe('setFileFromContentlet', () => {
+            it('C11: does not download a saved file over the limit', () => {
+                const contentlet = textContentlet(2 * LIMIT);
+
+                store.setFileFromContentlet({
+                    contentlet,
+                    fieldVariable: 'fileAsset',
+                    value: 'file-id'
+                });
+
+                http.expectNone(contentlet.fileAssetVersion);
+                expect(store.fileStatus()).toBe('preview');
+                expect(store.value()).toBe('file-id');
+                expect(store.uploadedFile()?.file.content).toBeUndefined();
+            });
+
+            it('C11b: does not show a field of the contentlet called content as the text', () => {
+                const contentlet = {
+                    ...textContentlet(2 * LIMIT),
+                    content: 'text of another field'
+                } as DotCMSContentlet;
+
+                store.setFileFromContentlet({
+                    contentlet,
+                    fieldVariable: 'fileAsset',
+                    value: 'file-id'
+                });
+
+                http.expectNone(contentlet.fileAssetVersion);
+                expect(store.uploadedFile()?.file.content).toBeUndefined();
+            });
+
+            it('C21: gives no text to an editable file without a version URL', () => {
+                const contentlet = {
+                    ...textContentlet(2048),
+                    fileAssetVersion: undefined
+                } as DotCMSContentlet;
+
+                store.setFileFromContentlet({
+                    contentlet,
+                    fieldVariable: 'fileAsset',
+                    value: 'file-id'
+                });
+
+                expect(store.fileStatus()).toBe('preview');
+                expect(store.value()).toBe('file-id');
+                expect(store.uploadedFile()?.file.content).toBeUndefined();
+            });
+
+            it('C12: downloads the text of a small saved file', () => {
+                const contentlet = textContentlet(2048);
+
+                store.setFileFromContentlet({
+                    contentlet,
+                    fieldVariable: 'fileAsset',
+                    value: 'file-id'
+                });
+                http.expectOne(contentlet.fileAssetVersion).flush('a,b');
+
+                expect(store.fileStatus()).toBe('preview');
+                expect(store.uploadedFile()?.file.content).toBe('a,b');
+            });
+
+            it('C13: keeps the saved file without an error when the text download fails', () => {
+                const contentlet = textContentlet(2048);
+
+                store.setFileFromContentlet({
+                    contentlet,
+                    fieldVariable: 'fileAsset',
+                    value: 'file-id'
+                });
+                http.expectOne(contentlet.fileAssetVersion).error(new ProgressEvent('error'));
+
+                expect(store.fileStatus()).toBe('preview');
+                expect(store.value()).toBe('file-id');
+                expect(store.uploadedFile()?.file.content).toBeUndefined();
+                expect(store.uiMessage()).toEqual(getUiMessage('DEFAULT'));
+            });
         });
     });
 });
