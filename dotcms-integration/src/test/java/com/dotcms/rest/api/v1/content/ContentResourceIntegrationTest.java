@@ -1163,6 +1163,60 @@ public class ContentResourceIntegrationTest {
     }
 
     /**
+     * Method to test: {@link ContentResource#canLockContent}
+     * <p>
+     * Given scenario: a site, a back-end user with View, Edit and Publish on it, and another
+     * with View and Edit only.
+     * <p>
+     * Expected result: both may lock it, but only the first gets {@code canPublish} true. The
+     * editor needs it because a site has no workflow actions to carry the permission (#39145).
+     */
+    @Test
+    public void test_canLockContent_reportsWhetherTheUserCanPublish() throws Exception {
+        final String password = "TestPass" + System.currentTimeMillis() + "!";
+        User publisher = null;
+        User editor = null;
+        Host site = null;
+        try {
+            publisher = new UserDataGen().password(password)
+                    .roles(TestUserUtils.getBackendRole()).nextPersisted();
+            editor = new UserDataGen().password(password)
+                    .roles(TestUserUtils.getBackendRole()).nextPersisted();
+            site = new SiteDataGen().nextPersisted();
+            final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+            final int viewAndEdit = PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT;
+            permissionAPI.save(new Permission(site.getPermissionId(),
+                    APILocator.getRoleAPI().getUserRole(publisher).getId(),
+                    viewAndEdit | PermissionAPI.PERMISSION_PUBLISH, true), site, systemUser, false);
+            permissionAPI.save(new Permission(site.getPermissionId(),
+                    APILocator.getRoleAPI().getUserRole(editor).getId(),
+                    viewAndEdit, true), site, systemUser, false);
+
+            final Map<String, Object> publisherView = new ContentResource().canLockContent(
+                    createRequestForUser(publisher.getEmailAddress(), password),
+                    mock(HttpServletResponse.class), site.getInode(), "-1").getEntity();
+            assertEquals(Boolean.TRUE, publisherView.get("canLock"));
+            assertEquals(Boolean.TRUE, publisherView.get("canPublish"));
+
+            final Map<String, Object> editorView = new ContentResource().canLockContent(
+                    createRequestForUser(editor.getEmailAddress(), password),
+                    mock(HttpServletResponse.class), site.getInode(), "-1").getEntity();
+            assertEquals(Boolean.TRUE, editorView.get("canLock"));
+            assertEquals(Boolean.FALSE, editorView.get("canPublish"));
+        } finally {
+            if (site != null) {
+                APILocator.getHostAPI().archive(site, systemUser, false);
+                APILocator.getHostAPI().delete(site, systemUser, false);
+            }
+            for (final User user : new User[]{publisher, editor}) {
+                if (user != null) {
+                    UserDataGen.remove(user, true);
+                }
+            }
+        }
+    }
+
+    /**
      * Method to test: {@link ContentResource#getContent}
      * <p>
      * Given scenario: a parent related to a child is loaded through the Content API, then read

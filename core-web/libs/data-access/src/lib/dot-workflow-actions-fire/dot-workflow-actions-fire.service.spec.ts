@@ -1,4 +1,5 @@
 import { createHttpFactory, HttpMethod, SpectatorHttp } from '@openng/spectator/vitest';
+import { vi } from 'vitest';
 
 import { HttpHeaders } from '@angular/common/http';
 
@@ -41,6 +42,24 @@ describe('DotWorkflowActionsFireService', () => {
         .set('Content-Type', 'application/json');
 
     beforeEach(() => (spectator = createHttp()));
+
+    it('should fire a system action over one contentlet', () => {
+        const data = { contentlet: { contentType: 'Host', hostName: 'demo.dotcms.com' } };
+        const next = vi.fn();
+
+        spectator.service
+            .fireSystemAction({ actionId: 'PUBLISH', inode: 'inode-1', data })
+            .subscribe(next);
+
+        const req = spectator.expectOne(
+            '/api/v1/workflow/actions/default/fire/PUBLISH?indexPolicy=WAIT_FOR&inode=inode-1',
+            HttpMethod.PUT
+        );
+        expect(req.request.body).toEqual(data);
+
+        req.flush({ entity: dotcmsContentletMock });
+        expect(next).toHaveBeenCalledWith(dotcmsContentletMock);
+    });
 
     it('should SAVE and return a new contentlet', () =>
         new Promise<void>((done) => {
