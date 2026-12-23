@@ -162,7 +162,32 @@ public class DotWebdavHelper {
 		}
 	}
 
+	/**
+	 * Checks the credentials a WebDAV client sent and returns the matching user. A thrown
+	 * pre-authenticator exception denies access; the password is then checked against the one
+	 * stored in dotCMS, or accepted as an API token.
+	 */
 	public User authorizePrincipal(final String username, final String passwd) throws DotSecurityException, NoSuchUserException, DotDataException {
+
+		return authorizePrincipal(username, passwd, PRE_AUTHENTICATOR);
+	}
+
+	/**
+	 * Same as {@link #authorizePrincipal(String, String)}, with the pre-authenticator class given
+	 * explicitly instead of read from {@code auth.pipeline.pre}.
+	 *
+	 * @param username         the login sent by the client
+	 * @param passwd           the password or API token sent by the client
+	 * @param preAuthenticator fully qualified class name of the pre-authenticator, or
+	 *                         {@code null}/empty when none is configured
+	 * @return the authenticated {@link User}
+	 * @throws DotSecurityException if credentials are disabled or not accepted
+	 * @throws NoSuchUserException if the named user does not exist
+	 * @throws DotDataException if the user lookup fails
+	 */
+	@VisibleForTesting
+	User authorizePrincipal(final String username, final String passwd, final String preAuthenticator)
+			throws DotSecurityException, NoSuchUserException, DotDataException {
 
 
 		final Company company         = com.dotmarketing.cms.factories.PublicCompanyFactory.getDefaultCompany();
@@ -170,16 +195,18 @@ public class DotWebdavHelper {
 
 		try {
 
-			if (PRE_AUTHENTICATOR != null && !PRE_AUTHENTICATOR.equals("")) {
+			if (preAuthenticator != null && !preAuthenticator.equals("")) {
 
 				final Authenticator authenticator = (Authenticator) new com.dotcms.repackage.bsh.
-						Interpreter().eval("new " + PRE_AUTHENTICATOR + "()");
+						Interpreter().eval("new " + preAuthenticator + "()");
+				// The return value is intentionally not used to deny access here: a pre-authenticator
+				// can answer FAILURE/DNE to mean "cannot validate this login", not "this user is
+				// denied", and the password/token check below is the actual decision. Only a thrown
+				// exception, caught below, is treated as an explicit denial.
 				if (useEmailAsLogin) {
-
 					authenticator.authenticateByEmailAddress(company.getCompanyId(), username, passwd);
 				} else {
-
-					authenticator.authenticateByUserId      (company.getCompanyId(), username, passwd);
+					authenticator.authenticateByUserId(company.getCompanyId(), username, passwd);
 				}
 			}
 		} catch (AuthException ae) {
