@@ -705,10 +705,10 @@ public class ContentMapTest extends IntegrationTestBase {
             final Object surrounding = RestrictedViewToolAccess.announceRenderingAuthor(request,
                     developer.getUserId());
             try {
-                assertEquals("[allowed:false]",
-                        readBody(contentType, limited, request));
                 assertEquals("[allowed:true]",
                         readBody(contentType, developer, request));
+                assertEquals("[allowed:false]",
+                        readBody(contentType, limited, request));
                 Assert.assertTrue("The code around the field must be judged as before once the "
                                 + "field is read",
                         RestrictedViewToolAccess.renderingAuthorHasAccess(request));
