@@ -14,7 +14,10 @@ import static org.mockito.Mockito.when;
 import com.dotcms.api.web.HttpServletRequestThreadLocal;
 import com.dotmarketing.util.Mailer;
 import com.dotmarketing.util.UtilMethods;
+import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.Map;
+import java.util.Set;
 import javax.servlet.http.HttpServletRequest;
 import org.apache.velocity.tools.view.context.ViewContext;
 import org.junit.jupiter.api.AfterEach;
@@ -26,7 +29,7 @@ import org.mockito.MockedStatic;
 /**
  * Unit tests for the template tool bound as {@code $mailer}.
  *
- * <p>Sending email and handing out a {@link Mailer} are only available when the author of the
+ * <p>Sending email and handing out a {@link MailerTool.TemplateMail} are only available when the author of the
  * code being rendered may use the restricted view tools, as decided by
  * {@link RestrictedViewToolAccess#renderingAuthorHasAccess(HttpServletRequest)} for the request
  * the tool was initialised with, or the current request when it was initialised without one.
@@ -155,6 +158,69 @@ class SendEmailToolAccessTest {
 
             assertNotNull(tool.getMailer());
             assertEquals(1, built.constructed().size());
+        }
+    }
+
+    /**
+     * Method to test: {@link MailerTool#getMailer()}
+     * Given: the type of the object it hands out
+     * When: listing that type's public methods
+     * Should: offer none of the {@link Mailer} methods that {@code sendEmail} does not cover
+     * (attachments, Cc, Bcc, custom headers), and none that returns the wrapped {@link Mailer}
+     */
+    @Test
+    void getMailer_returnedType_exposesNoAttachmentCcBccOrHeaderMethods() {
+        final Set<String> forbidden = Set.of("addAttachment", "setBcc", "setCc", "addHeader");
+        final Method[] methods = MailerTool.TemplateMail.class.getMethods();
+
+        assertTrue(Arrays.stream(methods).noneMatch(m -> forbidden.contains(m.getName())),
+                "the template's mail object must not offer " + forbidden);
+        assertTrue(Arrays.stream(methods).noneMatch(m -> Mailer.class.isAssignableFrom(m.getReturnType())),
+                "the template's mail object must not hand out the Mailer it wraps");
+        assertEquals(MailerTool.TemplateMail.class, getMailerReturnType());
+    }
+
+    /**
+     * Method to test: {@link MailerTool.TemplateMail}
+     * Given: a mail object handed out to an author with access
+     * When: filling in its fields and sending it
+     * Should: set exactly those fields on the wrapped message and send it
+     */
+    @Test
+    void templateMail_authorWithAccess_fillsAndSendsTheWrappedMessage() {
+        try (MockedStatic<RestrictedViewToolAccess> gate = mockStatic(RestrictedViewToolAccess.class);
+                MockedConstruction<Mailer> built = mockConstruction(Mailer.class,
+                        (mailer, context) -> when(mailer.sendMessage()).thenReturn(true))) {
+            gate.when(() -> RestrictedViewToolAccess.renderingAuthorHasAccess(request)).thenReturn(true);
+
+            final MailerTool.TemplateMail mail = tool.getMailer();
+            mail.setToEmail(TO);
+            mail.setFromName(FROM_NAME);
+            mail.setFromEmail(FROM_EMAIL);
+            mail.setSubject(SUBJECT);
+            mail.setHTMLBody(BODY);
+
+            assertTrue(mail.sendMessage());
+            final Mailer mailer = built.constructed().get(0);
+            verify(mailer).setToEmail(TO);
+            verify(mailer).setFromName(FROM_NAME);
+            verify(mailer).setFromEmail(FROM_EMAIL);
+            verify(mailer).setSubject(SUBJECT);
+            verify(mailer).setHTMLBody(BODY);
+            verify(mailer).sendMessage();
+        }
+    }
+
+    /**
+     * Gives the declared return type of {@link MailerTool#getMailer()}.
+     *
+     * @return the type a template receives from {@code $mailer.getMailer()}
+     */
+    private static Class<?> getMailerReturnType() {
+        try {
+            return MailerTool.class.getMethod("getMailer").getReturnType();
+        } catch (final NoSuchMethodException e) {
+            throw new AssertionError("MailerTool#getMailer must exist", e);
         }
     }
 
