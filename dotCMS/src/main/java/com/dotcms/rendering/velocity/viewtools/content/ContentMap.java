@@ -1,7 +1,6 @@
 package com.dotcms.rendering.velocity.viewtools.content;
 
 import com.dotcms.api.web.HttpServletRequestThreadLocal;
-import com.dotcms.business.CloseDBIfOpened;
 import com.dotcms.contenttype.business.DotAssetAPI;
 import com.dotcms.contenttype.model.field.FieldVariable;
 import com.dotcms.contenttype.model.type.BaseContentType;
@@ -19,7 +18,6 @@ import com.dotmarketing.beans.Identifier;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.cache.FieldsCache;
-import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.categories.model.Category;
@@ -435,10 +433,9 @@ public class ContentMap implements Serializable {
 				// reading it, so it may not change the content that action is processing. Nor was it written by
 				// whoever wrote the container or template reading it: while it merges, the request names the
 				// content's last editor as its author, and the restricted view tools are those that editor may use
-				final String editorId = storedEditorOf(content);
-				final Map<String, Object> removedTools = RenderFieldStrategy.restrictViewToolsFor(context, editorId);
+				final Map<String, Object> removedTools = RenderFieldStrategy.restrictViewTools(context, content);
 				try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
-					RestrictedViewToolAccess.withRenderingAuthor(renderRequest(), editorId,
+					RestrictedViewToolAccess.withRenderingAuthor(renderRequest(), content.getModUser(),
 							() -> template.merge(context, sw));
 				} finally {
 					RenderFieldStrategy.restoreViewTools(context, removedTools);
@@ -454,37 +451,6 @@ public class ContentMap implements Serializable {
 			return null;
 		}
 	}
-
-    /**
-     * Reads who last edited this version of the content from the database. The object this map
-     * wraps may be the instance the content cache shares with the rest of the system, and it is
-     * reachable from the field values being rendered, so the value stored with the version is the
-     * one that says who wrote the field text.
-     *
-     * @param contentlet the content whose field text is about to be rendered
-     *
-     * @return the ID of the user stored as the last editor of that version, or {@code null} when
-     * the version is not stored or cannot be read, in which case no restricted view tool is
-     * allowed
-     */
-    @CloseDBIfOpened
-    private static String storedEditorOf(final Contentlet contentlet) {
-        if (null == contentlet || !UtilMethods.isSet(contentlet.getInode())) {
-            return null;
-        }
-        try {
-            final List<Map<String, Object>> rows = new DotConnect()
-                    .setSQL("SELECT mod_user FROM contentlet WHERE inode = ?")
-                    .addParam(contentlet.getInode())
-                    .loadObjectResults();
-            return rows.isEmpty() ? null : (String) rows.get(0).get("mod_user");
-        } catch (final DotDataException e) {
-            Logger.debug(ContentMap.class, () -> String.format(
-                    "Unable to read the last editor of content version '%s': %s",
-                    contentlet.getInode(), e.getMessage()));
-            return null;
-        }
-    }
 
     /**
      * Finds the request this render's view tools were initialised with, which is where the

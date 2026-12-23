@@ -289,28 +289,10 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
      */
     public static Map<String, Object> restrictViewTools(final org.apache.velocity.context.Context context,
             final Contentlet contentlet) {
-        return restrictViewToolsFor(context, null != contentlet ? contentlet.getModUser() : null);
-    }
-
-    /**
-     * Removes the view tools listed in
-     * {@link RestrictedViewToolAccess#RESTRICTED_TOOLS_PROPERTY} from the context unless the given
-     * user, the one who wrote the code about to be rendered, is allowed to use them. For a caller
-     * that resolved that user itself rather than reading it from a {@link Contentlet}.
-     *
-     * @param context  the Velocity context about to render the code
-     * @param editorId the ID of the user who wrote that code; {@code null} when unknown, in which
-     *                 case the tools are removed
-     *
-     * @return the tools that were removed, by key, so that {@link #restoreViewTools} can put
-     * them back once the code is rendered; empty when nothing was removed
-     */
-    public static Map<String, Object> restrictViewToolsFor(
-            final org.apache.velocity.context.Context context, final String editorId) {
         if (!(context instanceof ChainedContext)) {
             return Map.of();
         }
-        if (RestrictedViewToolAccess.userIdHasAccess(editorId)) {
+        if (null != contentlet && RestrictedViewToolAccess.userIdHasAccess(contentlet.getModUser())) {
             return Map.of();
         }
         final ChainedContext chainedContext = (ChainedContext) context;

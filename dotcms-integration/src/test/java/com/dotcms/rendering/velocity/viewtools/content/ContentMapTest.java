@@ -27,7 +27,6 @@ import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.RelationshipAPI;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.business.UserAPI;
-import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.categories.model.Category;
@@ -685,14 +684,11 @@ public class ContentMapTest extends IntegrationTestBase {
     /**
      * Method to test: {@link ContentMap#get(String)} on a text field that holds Velocity
      * Given Scenario: the surrounding render names a Scripting Developer as the one who wrote the
-     * code around the field, as a container does; the field's value is the same Velocity, stored
-     * as last edited once by a user without that role and once by a Scripting Developer; and once
-     * more as last edited by the user without the role while the object in memory names the
-     * Scripting Developer
-     * ExpectedResult: the field's own Velocity is judged by the last editor stored with the
-     * content's version, so the restricted view tools are refused for the first and the third
-     * content and allowed for the second; once the field is read the surrounding render is
-     * judged as before
+     * code around the field, as a container does; the field's value is the same Velocity, last
+     * edited once by a user without that role and once by a Scripting Developer
+     * ExpectedResult: the field's own Velocity is judged by the content's last editor, so the
+     * restricted view tools are refused for the first content and allowed for the second; once
+     * the field is read the surrounding render is judged as before
      */
     @Test
     public void testGet_textFieldVelocity_usesTheViewToolsOfTheContentEditor() throws Exception {
@@ -710,15 +706,9 @@ public class ContentMapTest extends IntegrationTestBase {
                     developer.getUserId());
             try {
                 assertEquals("[allowed:false]",
-                        readBody(publishBody(contentType, limited), request));
+                        readBody(contentType, limited, request));
                 assertEquals("[allowed:true]",
-                        readBody(publishBody(contentType, developer), request));
-
-                final Contentlet renamedInMemory = publishBody(contentType, limited);
-                renamedInMemory.setModUser(developer.getUserId());
-                assertEquals("Only the editor stored with the version may decide",
-                        "[allowed:false]", readBody(renamedInMemory, request));
-
+                        readBody(contentType, developer, request));
                 Assert.assertTrue("The code around the field must be judged as before once the "
                                 + "field is read",
                         RestrictedViewToolAccess.renderingAuthorHasAccess(request));
@@ -735,29 +725,18 @@ public class ContentMapTest extends IntegrationTestBase {
     }
 
     /**
-     * Publishes a content whose text field asks whether a restricted view tool may run, stored as
-     * last edited by the given user.
+     * Publishes a content whose text field asks whether a restricted view tool may run, records
+     * the given user as its last editor and reads the field through a {@link ContentMap}.
      */
-    private Contentlet publishBody(final ContentType contentType, final User editor)
-            throws Exception {
+    private String readBody(final ContentType contentType, final User editor,
+            final HttpServletRequest request) throws Exception {
         final Contentlet contentlet = new ContentletDataGen(contentType.id())
                 .host(defaultHost)
                 .setProperty("body", "[allowed:$probe.allowed]")
                 .nextPersisted();
         ContentletDataGen.publish(contentlet);
-        new DotConnect().setSQL("UPDATE contentlet SET mod_user = ? WHERE inode = ?")
-                .addParam(editor.getUserId())
-                .addParam(contentlet.getInode())
-                .loadResult();
         contentlet.setModUser(editor.getUserId());
-        return contentlet;
-    }
 
-    /**
-     * Reads the content's text field through a {@link ContentMap} rendered on the given request.
-     */
-    private String readBody(final Contentlet contentlet, final HttpServletRequest request)
-            throws DotDataException {
         final Context velocityContext = new VelocityContext();
         velocityContext.put("request", request);
         velocityContext.put("probe", new ToolAccessProbe(request));
