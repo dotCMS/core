@@ -3,6 +3,8 @@ package com.dotmarketing.portlets.contentlet.business;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import com.dotcms.contenttype.model.field.CheckboxField;
 import com.dotcms.contenttype.model.field.DataTypes;
@@ -26,6 +28,7 @@ import com.dotmarketing.business.Role;
 import com.dotmarketing.db.DbConnectionFactory;
 import com.dotmarketing.db.DotConnectionWrapper;
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.ContentletBaseTest;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
@@ -87,6 +90,29 @@ public class ContentletCheckInTest extends ContentletBaseTest{
      
       assertTrue("contentlet is not live", newCon.isWorking() && !newCon.hasLiveVersion());
 
+  }
+
+  /**
+   * Rejecting a past expiration must leave the cached draft unscheduled.
+   */
+  @Test
+  public void rejectPastExpiryKeepsCache() throws Exception {
+      final Contentlet draft = new ContentletDataGen(blogContentType).nextPersisted();
+      try {
+          final Contentlet edit = ContentletDataGen.checkout(draft);
+          final var identifiers = APILocator.getIdentifierAPI();
+          assertNull(identifiers.find(draft).getSysExpireDate());
+
+          edit.setDateProperty(blogContentType.expireDateVar(),
+                  Date.from(Instant.now().minus(1, ChronoUnit.DAYS)));
+          final var error = assertThrows(DotRuntimeException.class,
+                  () -> contentletAPI.checkin(edit, user, false));
+
+          assertEquals("message.contentlet.expired", error.getMessage());
+          assertNull(identifiers.find(draft).getSysExpireDate());
+      } finally {
+          ContentletDataGen.remove(draft);
+      }
   }
 
   /**

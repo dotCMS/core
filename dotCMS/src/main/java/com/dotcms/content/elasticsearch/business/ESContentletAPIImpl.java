@@ -6738,87 +6738,69 @@ public class ESContentletAPIImpl implements ContentletAPI {
     }
 
     /**
-     * Update System Publish and Expire Dates
+     * Validate the draft schedule before saving it and reindexing affected versions.
      *
-     * @param contentlet
-     * @param systemUser
-     * @param contentletRaw
-     * @throws DotDataException
-     * @throws DotSecurityException
+     * @param contentlet the saved {@link Contentlet}
+     * @param systemUser the {@link User} used to reload versions for indexing
+     * @param contentletRaw the submitted {@link Contentlet} with the requested dates
+     * @throws DotDataException if the schedule or versions cannot be read or saved
+     * @throws DotSecurityException if access to a version is denied
      */
     private void updatePublishAndExpireDates(final Contentlet contentlet, final User systemUser,
             final Contentlet contentletRaw)
             throws DotDataException, DotSecurityException {
-        // lets update identifier's sysPubDate & sysExpireDate
-        if ((contentlet != null) && InodeUtils.isSet(contentlet.getIdentifier())) {
-            final Structure st = contentlet.getStructure();
-            if (UtilMethods.isSet(st.getPublishDateVar()) || UtilMethods.isSet(
-                    st.getExpireDateVar())) {
-                Identifier ident = APILocator.getIdentifierAPI().find(contentlet);
-                boolean save = false;
-                if (UtilMethods.isSet(st.getPublishDateVar())) {
-                    Date pdate = contentletRaw.getDateProperty(st.getPublishDateVar());
-                    contentlet.setDateProperty(st.getPublishDateVar(), pdate);
-                    if ((ident.getSysPublishDate() == null && pdate != null) ||
-                            // was null and now we have a value
-                            (ident.getSysPublishDate() != null &&
-                                    //wasn't null and now is null or different
-                                    (pdate == null || !pdate.equals(ident.getSysPublishDate())))) {
-                        ident.setSysPublishDate(pdate);
-                        save = true;
-                    }
-                }
-                if (UtilMethods.isSet(st.getExpireDateVar())) {
-                    Date edate = contentletRaw.getDateProperty(st.getExpireDateVar());
-                    contentlet.setDateProperty(st.getExpireDateVar(), edate);
-                    if ((ident.getSysExpireDate() == null && edate != null) ||
-                            // was null and now we have a value
-                            (ident.getSysExpireDate() != null &&
-                                    //wasn't null and now is null or different
-                                    (edate == null || !edate.equals(ident.getSysExpireDate())))) {
-                        ident.setSysExpireDate(edate);
-                        save = true;
-                    }
-                }
-                if (!contentlet.isLive() && UtilMethods.isSet(
-                        st.getExpireDateVar())) {//Verify if the structure have a Expire Date Field set
-                    if (contentlet
-                            .getMap().get(Contentlet.DONT_VALIDATE_ME) == null
-                            || !(Boolean) contentlet
-                            .getMap().get(Contentlet.DONT_VALIDATE_ME)) {
-                        if (UtilMethods.isSet(ident.getSysExpireDate()) && ident.getSysExpireDate()
-                                .before(new Date())) {
-                            throw new DotContentletValidationException(
-                                    "message.contentlet.expired");
-                        }
-                    }
-                }
-                if (save) {
+        if (contentlet == null || !InodeUtils.isSet(contentlet.getIdentifier())) {
+            return;
+        }
 
-                    // publish/expire dates changed
-                    APILocator.getIdentifierAPI().save(ident);
+        final Structure st = contentlet.getStructure();
+        final String publishVar = st.getPublishDateVar();
+        final String expireVar = st.getExpireDateVar();
+        if (!UtilMethods.isSet(publishVar) && !UtilMethods.isSet(expireVar)) {
+            return;
+        }
 
-                    // we take all inodes associated with that identifier
-                    // remove them from cache and then reindex them
-                    final List<ContentletVersionInfo> list = APILocator.getVersionableAPI()
-                            .findContentletVersionInfos(ident.getId());
-
-                    final List<String> inodes = new ArrayList<>();
-                    for (final ContentletVersionInfo cvi : list) {
-                        inodes.add(cvi.getWorkingInode());
-                        if (UtilMethods.isSet(cvi.getLiveInode()) && !cvi.getWorkingInode()
-                                .equals(cvi.getLiveInode())) {
-                            inodes.add(cvi.getLiveInode());
-                        }
-                    }
-                    for (final String inode : inodes) {
-                        CacheLocator.getContentletCache().remove(inode);
-                        final Contentlet ct = APILocator.getContentletAPI()
-                                .find(inode, systemUser, false);
-                        APILocator.getContentletIndexAPI().addContentToIndex(ct, false);
-                    }
-                }
+        final IdentifierAPI identifierAPI = APILocator.getIdentifierAPI();
+        final Identifier ident = identifierAPI.find(contentlet);
+        Date publishDate = ident.getSysPublishDate();
+        Date expireDate = ident.getSysExpireDate();
+        if (UtilMethods.isSet(publishVar)) {
+            publishDate = contentletRaw.getDateProperty(publishVar);
+            contentlet.setDateProperty(publishVar, publishDate);
+        }
+        if (UtilMethods.isSet(expireVar)) {
+            expireDate = contentletRaw.getDateProperty(expireVar);
+            contentlet.setDateProperty(expireVar, expireDate);
+            if (UtilMethods.isSet(expireDate) && expireDate.before(new Date())
+                    && !Boolean.TRUE.equals(contentlet.getMap().get(Contentlet.DONT_VALIDATE_ME))
+                    && !contentlet.isLive()) {
+                throw new DotContentletValidationException("message.contentlet.expired");
             }
+        }
+
+        if (Objects.equals(publishDate, ident.getSysPublishDate())
+                && Objects.equals(expireDate, ident.getSysExpireDate())) {
+            return;
+        }
+
+        identifierAPI.save(ident.withSchedule(publishDate, expireDate));
+
+        final List<ContentletVersionInfo> list = APILocator.getVersionableAPI()
+                .findContentletVersionInfos(ident.getId());
+
+        final List<String> inodes = new ArrayList<>();
+        for (final ContentletVersionInfo cvi : list) {
+            inodes.add(cvi.getWorkingInode());
+            if (UtilMethods.isSet(cvi.getLiveInode()) && !cvi.getWorkingInode()
+                    .equals(cvi.getLiveInode())) {
+                inodes.add(cvi.getLiveInode());
+            }
+        }
+        for (final String inode : inodes) {
+            CacheLocator.getContentletCache().remove(inode);
+            final Contentlet ct = APILocator.getContentletAPI()
+                    .find(inode, systemUser, false);
+            APILocator.getContentletIndexAPI().addContentToIndex(ct, false);
         }
     }
 
