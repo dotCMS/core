@@ -553,6 +553,19 @@ action wrote, is never replaced: the file asset policy is added as a second head
 enforce both. It is not added again when the response already carries the same value. To relax
 the file asset policy, change the two properties above; a rule's header cannot loosen it.
 
+The two properties apply to the whole instance, not to one site or folder.
+
+Because the file gets a unique origin, resources that browsers only load from the same origin or with
+CORS no longer load in it, even when they are on the same site: web fonts used by an HTML or SVG file,
+and an XSL stylesheet referenced from an XML file such as a sitemap or a feed. Images and style sheets
+still load. Where that matters, set the policy to `sandbox allow-same-origin`, which keeps scripts,
+forms and plugins off. Do not combine `allow-same-origin` with `allow-scripts`: the file would then run
+its scripts as part of the dotCMS origin.
+
+These files keep the cache lifetime of any other file asset, so a copy a browser or CDN stored before an
+upgrade, or before a change to these properties, keeps the header it was stored with. Purge the CDN
+after either one.
+
 Site pages use a separate path. Their policy comes from the `ContentSecurityPolicy.header` property
 and is applied by `ContentSecurityPolicyUtil.init` and `addHeader` while a page renders, with the
 `{script-src nonce}` and `{style-src nonce}` placeholders. The back-end properties do not affect site
