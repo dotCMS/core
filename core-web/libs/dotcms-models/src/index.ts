@@ -36,6 +36,7 @@ export * from './lib/dot-dynamic-field-component.model';
 export * from './lib/dot-edit-content.model';
 export * from './lib/dot-edit-page-view-as.model';
 export * from './lib/dot-environment.model';
+export * from './lib/dot-publishing-environment.model';
 export * from './lib/dot-es-content.model';
 export * from './lib/dot-es-search.model';
 export * from './lib/dot-event';

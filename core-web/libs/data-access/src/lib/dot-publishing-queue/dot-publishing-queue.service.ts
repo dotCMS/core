@@ -19,7 +19,9 @@ import {
 } from '@dotcms/dotcms-models';
 
 export type PublishingSortField = 'bundle_name' | 'status' | 'created' | 'modified';
-export type PublishingSortDirection = 'asc' | 'desc';
+export const PublishingSortDirection = { ASC: 'asc', DESC: 'desc' } as const;
+export type PublishingSortDirection =
+    (typeof PublishingSortDirection)[keyof typeof PublishingSortDirection];
 
 export interface ListPublishingJobsParams {
     /** Empty/omitted = all statuses (BE returns every row in publish_audit). */

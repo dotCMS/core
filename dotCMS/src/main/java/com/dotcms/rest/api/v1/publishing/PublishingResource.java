@@ -289,11 +289,13 @@ public class PublishingResource {
         // Contiguous-tier paging: the future block occupies [0, futureTotal), the due block
         // [futureTotal, scheduledTotal), the audit block follows. Exact offset math, no interleaving.
         final List<PublishingJobView> jobs = new ArrayList<>();
+        // Each user is named once per page, however many of its rows they pushed or created.
+        final PublishingJobsHelper.UserNames names = new PublishingJobsHelper.UserNames();
 
         if (wantsFuture && offset < futureTotal) {
             final int futureLimit = Math.min(perPage, futureTotal - offset);
             queueAPI.getScheduledBundleIds(futureLimit, offset, filter, QueuedTier.FUTURE).stream()
-                    .map(publishingJobsHelper::toScheduledJobView)
+                    .map(row -> publishingJobsHelper.toScheduledJobView(row, names))
                     .forEach(jobs::add);
         }
 
@@ -302,7 +304,7 @@ public class PublishingResource {
             final int dueLimit = Math.min(perPage - jobs.size(), dueTotal - dueOffset);
             if (dueLimit > 0) {
                 queueAPI.getScheduledBundleIds(dueLimit, dueOffset, filter, QueuedTier.DUE).stream()
-                        .map(publishingJobsHelper::toScheduledJobView)
+                        .map(row -> publishingJobsHelper.toScheduledJobView(row, names))
                         .forEach(jobs::add);
             }
         }
@@ -313,7 +315,7 @@ public class PublishingResource {
             publishAuditAPI.get().getPublishAuditStatus(
                             remaining, auditOffset, PublishingJobsHelper.ASSET_PREVIEW_LIMIT,
                             filter, auditStatusList).stream()
-                    .map(publishingJobsHelper::toPublishingJobView)
+                    .map(auditStatus -> publishingJobsHelper.toPublishingJobView(auditStatus, names))
                     .forEach(jobs::add);
         }
 
@@ -859,6 +861,7 @@ public class PublishingResource {
                 // 8. Update bundle with settings
                 bundle.setForcePush(forcePush);
                 bundle.setFilterKey(form.getFilterKey());
+                bundle.setPushedBy(user.getUserId());
                 bundleAPI.get().saveBundleEnvironments(bundle, validEnvs);
 
                 // 9. Execute operation based on type (dates already parsed in step 4)

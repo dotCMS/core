@@ -77,6 +77,12 @@ const enterprisePorlets: DotUnlicensedPortletData[] = [
  * @export
  * @class DotLicenseService
  */
+/** License level of a Professional license (see the server's `LicenseLevel`). */
+const PROFESSIONAL_LEVEL = 300;
+
+/** License level of a Platform license. */
+const PLATFORM_LEVEL = 500;
+
 @Injectable()
 export class DotLicenseService {
     private readonly http = inject(HttpClient);
@@ -97,6 +103,33 @@ export class DotLicenseService {
      */
     isEnterprise(): Observable<boolean> {
         return this.getLicense().pipe(map((license) => license['level'] >= 200));
+    }
+
+    /**
+     * The license level (100 Community … 500 Platform).
+     *
+     * @returns the level
+     */
+    getLevel(): Observable<number> {
+        return this.getLicense().pipe(map((license) => license['level']));
+    }
+
+    /**
+     * Whether the license is Professional (level 300) or above.
+     *
+     * @returns `true` from Professional up
+     */
+    isProfessional(): Observable<boolean> {
+        return this.getLevel().pipe(map((level) => level >= PROFESSIONAL_LEVEL));
+    }
+
+    /**
+     * Whether the license is Platform (level 500).
+     *
+     * @returns `true` for Platform
+     */
+    isPlatform(): Observable<boolean> {
+        return this.getLevel().pipe(map((level) => level >= PLATFORM_LEVEL));
     }
 
     /**
