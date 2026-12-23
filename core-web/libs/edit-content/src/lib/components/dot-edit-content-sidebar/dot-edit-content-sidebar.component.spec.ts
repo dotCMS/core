@@ -295,6 +295,12 @@ describe('DotEditContentSidebarComponent', () => {
             expect(spectator.query(byTestId('activities'))).toBeNull();
         });
 
+        it('should show no divider under Details, the last section', () => {
+            expect(spectator.query(byTestId('sidebar-section-details'))).toHaveClass(
+                '[&_.dot-section]:border-b-0'
+            );
+        });
+
         it('should keep the lock button and the History tab', () => {
             expect(spectator.query(byTestId('sidebar-lock-button'))).toBeTruthy();
             expect(spectator.query(byTestId('sidebar-tab-history'))).toBeTruthy();
@@ -302,6 +308,13 @@ describe('DotEditContentSidebarComponent', () => {
     });
 
     describe('Initial Render', () => {
+        it('should keep the divider between Details and the section below it', () => {
+            const details = spectator.query(byTestId('sidebar-section-details'));
+
+            expect(details).toBeTruthy();
+            expect(details).not.toHaveClass('[&_.dot-section]:border-b-0');
+        });
+
         it('should show the locales section and the Comments tab', () => {
             expect(spectator.query(byTestId('sidebar-section-locales'))).toBeTruthy();
             expect(spectator.query(byTestId('sidebar-tab-comments'))).toBeTruthy();
