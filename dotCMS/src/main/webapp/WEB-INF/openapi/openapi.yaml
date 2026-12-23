@@ -6865,9 +6865,10 @@ paths:
   /v1/content/_canlock/{inodeOrIdentifier}:
     get:
       description: "Checks if the contentlet specified by its inode or identifier\
-        \ can be locked by the current user, and whether it is locked. When locked,\
-        \ the response includes lockedOn; lockedBy (user id) and lockedByName (full\
-        \ name) are included for back-end users only."
+        \ can be locked by the current user, whether it is locked, and whether the\
+        \ current user can publish it (canPublish). When locked, the response includes\
+        \ lockedOn; lockedBy (user id) and lockedByName (full name) are included for\
+        \ back-end users only."
       operationId: canLockContent
       parameters:
       - description: Contentlet inode or identifier
