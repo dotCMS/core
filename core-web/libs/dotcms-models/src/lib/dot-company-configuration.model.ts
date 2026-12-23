@@ -21,6 +21,8 @@ export interface DotCompanyConfiguration {
     companyId: string;
     companyName: string;
     portalURL: string;
+    /** Deployment-managed URL. When set, the stored portal URL is read-only. */
+    adminSiteURL?: string | null;
     /** Sender in `Name <address>` form, e.g. `dotCMS Website <website@dotcms.com>`. */
     emailAddress: string;
     /** Mail domain; derived from `emailAddress` by the backend when saved blank. */

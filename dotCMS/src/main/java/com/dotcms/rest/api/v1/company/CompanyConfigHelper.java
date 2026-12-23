@@ -226,8 +226,11 @@ public class CompanyConfigHelper {
             validateBackgroundImage(form.getBackgroundImage(), company.getHomeURL());
             final Company previousCompany = (Company) company.clone();
 
-            // Map semantic names → Liferay Company model fields
-            company.setPortalURL(form.getPortalURL());
+            // A form loaded before ADMIN_SITE_URL was set may still submit a different URL.
+            if (!APILocator.getAdminSiteAPI().isAdminSiteConfigured()) {
+                company.setPortalURL(form.getPortalURL());
+            }
+
             company.setEmailAddress(form.getEmailAddress());
             company.setMx(UtilMethods.isSet(form.getMx())
                     ? form.getMx()
@@ -387,7 +390,7 @@ public class CompanyConfigHelper {
     }
 
     /**
-     * Returns the stored portal URL for branding edits, not the deployment's admin URL.
+     * Keeps the stored portal URL separate from the deployment's read-only admin URL.
      * Only dotAsset logo paths accepted by {@link CompanyLogoPath#forwardPath(String)} are shown.
      *
      * @param company the default company
@@ -416,6 +419,8 @@ public class CompanyConfigHelper {
                 .companyId(company.getCompanyId())
                 .companyName(company.getName())
                 .portalURL(company.getOldPortalURL())
+                .adminSiteURL(APILocator.getAdminSiteAPI().isAdminSiteConfigured()
+                        ? company.getPortalURL() : null)
                 .emailAddress(company.getEmailAddress())
                 .mx(company.getMx())
                 .primaryColor(company.getType())
