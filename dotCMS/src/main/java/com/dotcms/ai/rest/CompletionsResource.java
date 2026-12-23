@@ -5,6 +5,8 @@ import com.dotcms.ai.app.AppConfig;
 import com.dotcms.ai.app.AppKeys;
 import com.dotcms.ai.app.ConfigService;
 import com.dotcms.ai.app.ProviderConfigMerger;
+import com.dotcms.ai.ratelimit.AiRequestLimits;
+import com.dotcms.ai.ratelimit.Permit;
 import com.dotcms.security.apps.Secret;
 import com.dotcms.security.apps.Type;
 import com.dotcms.ai.rest.forms.CompletionsForm;
@@ -85,6 +87,7 @@ public class CompletionsResource {
                     schema = @Schema(implementation = Object.class))),
             @ApiResponse(responseCode = "400", description = "Bad request - Missing or invalid prompt"),
             @ApiResponse(responseCode = "401", description = "Unauthorized - User not authenticated"),
+            @ApiResponse(responseCode = "429", description = "Too many requests - the per-user AI request rate or running-request cap was reached, or, for a streamed answer, this node's ceiling of concurrent streams; the Retry-After header gives the seconds to wait"),
             @ApiResponse(responseCode = "500", description = "Internal server error")
         }
     )
@@ -96,7 +99,8 @@ public class CompletionsResource {
         final CompletionsForm resolvedForm = resolveForm(request, response, formIn);
         return getResponse(
                 request,
-                response,
+                resolvedForm.user,
+                "summarizeFromContent",
                 formIn,
                 () -> APILocator.getDotAIAPI().getCompletionsAPI().summarize(resolvedForm),
                 output -> APILocator.getDotAIAPI()
@@ -127,6 +131,7 @@ public class CompletionsResource {
                     schema = @Schema(implementation = Object.class))),
             @ApiResponse(responseCode = "400", description = "Bad request - Missing or invalid prompt"),
             @ApiResponse(responseCode = "401", description = "Unauthorized - User not authenticated"),
+            @ApiResponse(responseCode = "429", description = "Too many requests - the per-user AI request rate or running-request cap was reached, or, for a streamed answer, this node's ceiling of concurrent streams; the Retry-After header gives the seconds to wait"),
             @ApiResponse(responseCode = "500", description = "Internal server error")
         }
     )
@@ -138,7 +143,8 @@ public class CompletionsResource {
         final CompletionsForm resolvedForm = resolveForm(request, response, formIn);
         return getResponse(
                 request,
-                response,
+                resolvedForm.user,
+                "rawPrompt",
                 formIn,
                 () -> APILocator.getDotAIAPI().getCompletionsAPI().raw(resolvedForm),
                 output -> APILocator.getDotAIAPI()
@@ -405,30 +411,68 @@ public class CompletionsResource {
         return CompletionsForm.copy(completionsForm).user(user).build();
     }
 
+    /**
+     * Checks the per-user dotAI request limits, then runs the completion, streamed or whole.
+     *
+     * <p>A request over the limits is refused with {@code 429} before the provider is called; a
+     * streamed one also counts toward the node's stream ceiling, shared with the inference
+     * endpoints. A whole answer gives its slot back when this method returns. A streamed answer
+     * gives it back when the stream ends, however it ends; if the stream is never written,
+     * {@link com.dotcms.ai.ratelimit.AiPermitRequestListener} gives it back when the request
+     * ends.</p>
+     *
+     * @param request      the HTTP request
+     * @param user         the signed-in user
+     * @param method       the resource method name, for the request-cost report
+     * @param formIn       the form as sent, which says whether to stream
+     * @param noStream     produces the whole answer
+     * @param outputStream writes the streamed answer
+     * @return the answer, a {@code 400} when the prompt is missing, or a {@code 429} refusal
+     */
     private static Response getResponse(final HttpServletRequest request,
-                                        final HttpServletResponse response,
+                                        final User user,
+                                        final String method,
                                         final CompletionsForm formIn,
                                         final Supplier<JSONObject> noStream,
                                         final Consumer<OutputStream> outputStream) {
-        if (StringUtils.isBlank(formIn.prompt)) {
-            return badRequestResponse();
+        final AiRequestLimits.Admission admission = AiRequestLimits.get()
+                .checkV1(request, user, formIn.stream, CompletionsResource.class, method);
+        if (admission.refused()) {
+            return admission.refusal();
         }
 
-        final long startTime = System.currentTimeMillis();
+        boolean streamOwnsPermit = false;
+        try {
+            if (StringUtils.isBlank(formIn.prompt)) {
+                return badRequestResponse();
+            }
 
-        if (formIn.stream) {
-            final StreamingOutput streaming = output -> {
-                outputStream.accept(output);
-                output.flush();
-                output.close();
-            };
-            return Response.ok(streaming).build();
+            final long startTime = System.currentTimeMillis();
+
+            if (formIn.stream) {
+                final Permit permit = admission.permit();
+                final StreamingOutput streaming = output -> {
+                    try {
+                        outputStream.accept(output);
+                        output.flush();
+                        output.close();
+                    } finally {
+                        permit.close();
+                    }
+                };
+                streamOwnsPermit = true;
+                return Response.ok(streaming).build();
+            }
+
+            final JSONObject jsonResponse = noStream.get();
+            jsonResponse.put(AiKeys.TOTAL_TIME, System.currentTimeMillis() - startTime + "ms");
+
+            return Response.ok(jsonResponse.toString(), MediaType.APPLICATION_JSON).build();
+        } finally {
+            if (!streamOwnsPermit) {
+                admission.permit().close();
+            }
         }
-
-        final JSONObject jsonResponse = noStream.get();
-        jsonResponse.put(AiKeys.TOTAL_TIME, System.currentTimeMillis() - startTime + "ms");
-
-        return Response.ok(jsonResponse.toString(), MediaType.APPLICATION_JSON).build();
     }
 
 }

@@ -309,6 +309,9 @@
     <listener>
         <listener-class>com.dotcms.cost.RequestCostRequestListener</listener-class>
     </listener>
+    <listener>
+        <listener-class>com.dotcms.ai.ratelimit.AiPermitRequestListener</listener-class>
+    </listener>
 
 
     <listener>
