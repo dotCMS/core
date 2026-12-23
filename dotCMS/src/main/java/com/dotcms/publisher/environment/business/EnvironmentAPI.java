@@ -8,6 +8,7 @@ import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.NoSuchUserException;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
+import com.liferay.portal.model.User;
 
 public interface EnvironmentAPI {
 
@@ -69,6 +70,16 @@ public interface EnvironmentAPI {
 	 */
 
 	public List<Environment> findEnvironmentsWithServers() throws DotDataException;
+
+	/**
+	 * Tells whether the given user can push to at least one environment that has servers: any of them for a
+	 * CMS Administrator, otherwise one permissioned to any of the user's roles (implicit roles included).
+	 *
+	 * @param	user	the user to check
+	 * @return	true when the user has at least one environment to push to
+	 * @throws	DotDataException	thrown when an error in the underlying data layer occurs
+	 */
+	public boolean canPushToAnyEnvironment(User user) throws DotDataException;
 
 	/**
 	 * deletes the Environment object with the given id and its permissions from the underlying data layer
