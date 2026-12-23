@@ -381,6 +381,19 @@ describe('DotEditContentTextFieldComponent — hint and required error', () => {
             });
         });
 
+        it('should look disabled on a saved site', () => {
+            const input = renderSiteKey({ contentType: 'Host', hostName: 'demo.dotcms.com' });
+
+            expect(input).toHaveClass('bg-(--p-inputtext-disabled-background)!');
+        });
+
+        it('should not look disabled on a new site', () => {
+            const input = renderSiteKey(null);
+
+            expect(input).toBeTruthy();
+            expect(input).not.toHaveClass('bg-(--p-inputtext-disabled-background)!');
+        });
+
         it('should be editable on a new site', () => {
             expect(renderSiteKey(null)?.readOnly).toBe(false);
         });
