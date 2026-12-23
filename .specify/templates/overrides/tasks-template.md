@@ -29,7 +29,7 @@ the gate tasks and do not reorder implementation ahead of them.
 - **Backend**: `dotCMS/src/main/java/com/dotcms/...` (prefer modern) or `com/dotmarketing/...` (legacy)
 - **Integration tests**: `dotcms-integration/src/test/java/...`
 - **Postman**: `dotcms-postman/src/main/resources/postman/...`
-- **Frontend + e2e**: `core-web/libs/...`, `core-web/apps/...` (Jest/Spectator, Playwright)
+- **Frontend + e2e**: `core-web/libs/...`, `core-web/apps/...` (Vitest/Spectator, Playwright)
 
 ## Test types by layer (choose the applicable ones per story)
 
@@ -38,8 +38,12 @@ the gate tasks and do not reorder implementation ahead of them.
 | Java service/util logic | Unit (JUnit) | module test goal |
 | Java + DB/ES, API behavior | Integration | `./mvnw verify -pl :dotcms-integration -Dcoreit.test.skip=false -Dit.test=Class#method` |
 | REST endpoint contracts | Postman | `./mvnw verify -pl :dotcms-postman -Dpostman.test.skip=false -Dpostman.collections=<name>` |
-| Angular component/service | Jest/Spectator | `yarn nx test <project>` |
-| User-facing flow | e2e | Playwright suite |
+| Angular component/service | Vitest/Spectator | `pnpm nx test <project>` |
+| A user journey that meets a condition in the e2e criteria (`core-web/apps/dotcms-ui-e2e/README.md`, "When to write Unit vs Integration vs E2E") | e2e | `cd core-web && pnpm nx e2e dotcms-ui-e2e` |
+
+Test each behavior at the **lowest layer that can prove it**. A user-facing change is not by itself a
+reason for e2e: most are proven by Vitest/Spectator plus Postman or integration tests. Leaving e2e out
+because a lower layer already proves the behavior is not an omission that needs justifying.
 
 <!--
   ============================================================================
@@ -77,8 +81,9 @@ the gate tasks and do not reorder implementation ahead of them.
 
 ### Tests for User Story 1 (MANDATORY — write FIRST)
 
-> Write these tests before any implementation. Pick the layer-appropriate type(s) from the
-> table above (unit / integration / postman / e2e).
+> Write these tests before any implementation. Pick the lowest layer from the table above
+> that proves each behavior (unit / integration / postman / e2e); e2e only for a journey that
+> meets the e2e criteria.
 
 - [ ] T010 [P] [US1] [Test type] test for [behavior] in [exact test path]
 - [ ] T011 [P] [US1] [Test type] test for [edge/sad path] in [exact test path]
@@ -142,7 +147,8 @@ Implementation pattern. Never omit the gates.]
 ### Within Each User Story (TDD — enforced)
 
 1. **Tests written** (layer-appropriate) — before any implementation
-2. **[GATE] Developer approval** — explicit; omissions justified in writing
+2. **[GATE] Developer approval** — explicit; omissions justified in writing (a layer left out
+   because a lower one already proves the behavior is not an omission)
 3. **[GATE] Red** — tests confirmed failing for the right reason
 4. Implementation (Green): models → services → endpoints → integration
 5. Confirm tests pass; refactor

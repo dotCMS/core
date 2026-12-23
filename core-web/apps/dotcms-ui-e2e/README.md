@@ -207,17 +207,57 @@ In dev mode, the HTML report opens automatically when tests finish.
 
 **Governing rule:** put each assertion at the **lowest level that can prove it**. E2E is the level of last resort.
 
+**Default: no new E2E.** Every spec drives a real browser against the full stack, and adds to a phase that already needs [three parallel CI jobs](#ci-sharding) to stay near its time target, and to the suite's flake surface. Most changes are fully proven by the cheaper levels below, and leaving E2E out in that case needs no justification.
+
+This section holds the criteria for deciding whether a feature or fix needs an E2E. Apply it **when choosing test types** — including a Spec-Kit plan's Test Strategy — not after a Playwright spec has already been written.
+
 | Level | What is real | What is mocked | Use for |
 |-------|--------------|----------------|---------|
-| **Unit** | One component or class | All collaborators (services, store, HTTP, child components) | Pipes, guards, form validation, mapping logic, component output with stubbed deps (Jest + Spectator) |
+| **Unit** | One component or class | All collaborators (services, store, HTTP, child components) | Pipes, guards, form validation, mapping logic, component output with stubbed deps (Vitest + Spectator) |
 | **Integration (FE)** | Angular app: real services, store, router, child components, PrimeNG | **Only HTTP** (`HttpTestingController`) | Request/response wiring, navigation, your bindings into PrimeNG — assert *your* contract, not PrimeNG internals |
 | **E2E (browser)** | Full deployed stack (UI → backend → DB/ES) | Only third-party SaaS at the network edge | Cross-subsystem propagation a mock cannot fake: publish → index → delivery, real workflow transitions, server-side auth enforcement, E2E-class production incidents |
 
+### 1. Use a cheaper test when one fits
+
+| What you need to prove | Write |
+|------------------------|-------|
+| Logic in one component, pipe, store or service — form validation, error messages, show/hide rules, copy | **Unit** (Vitest + Spectator) |
+| Services, store, router and PrimeNG working together, with only HTTP mocked | **Integration (FE)** (`HttpTestingController`) |
+| Java business logic — APIs, factories, database, cache, permission checks, workflow actionlets, jobs, reindex | **Java integration test** (`dotcms-integration`) |
+| What an endpoint accepts and returns — status codes, fields added, renamed or removed, error responses | **Postman** (`dotcms-postman`), asserting the fields, not only the status |
+| One field type or one widget on its own | **Unit or Integration (FE)** |
+| Layout or styling | **Unit**, or manual QA |
+
+### 2. An E2E is a candidate only when at least one of these holds
+
+- **Only the full stack shows it.** The behavior exists only when browser, backend and database or index run together: publish → index → render, a real workflow transition, a permission the server enforces for a limited user.
+- **It crosses a UI boundary no single test covers.** Angular ↔ legacy Dojo/JSP screens, the Block Editor inside Dojo, UVE ↔ Edit Content.
+- **A shared component changed.** A component or service used by several screens (for example, workflow action buttons used by both Edit Content and UVE): cover the journey of each consumer that depends on the change. Find consumers with `pnpm nx graph` or by searching for the import.
+- **A contract the UI calls changed and no spec covers the flow.** A `*Resource.java` endpoint or a Struts/Dojo action changed, and no spec under `src/tests/` exercises the screen that calls it. Postman proves the response; the E2E proves the screen still works.
+- **It reproduces a regression a customer reported, or one that returned after a fix.** Name the issue in the PR.
+
+If none holds, do not add an E2E. That is the expected outcome for most changes.
+
+### 3. Before writing it, all of these hold
+
+- It tests a **user journey** — a role, the steps, and the result the user sees (for example, *create a contentlet with categories as a user who lacks permission on some of them*) — not a single assertion.
+- No spec under `src/tests/` already covers the journey. If one does, extend it.
+- It follows the [data strategy](#data-strategy-e2e) and [API setup](#api-setup-srcrequests) rules below.
+- The PR description names, in one line, the journey and the step 2 condition it meets.
+
+### Backend-only changes
+
+Most backend PRs need no E2E. Business logic, factories, jobs, schedulers and threads that do not change an endpoint or action are covered by Java integration tests. If an E2E was the first test to catch a database or business-logic bug, the missing test is an integration test: add it there.
+
 ### Do not write E2E for
 
+Send these back in review:
+
 - Field validation, form error messages, copy, or visual layout → **Unit or Integration**
-- A single endpoint's request/response shape → **Integration or contract test**
+- One spec per field type, or per combination of options → **Unit or Integration**, plus at most one journey
+- A single endpoint's request/response shape → **Integration or Postman**
 - Deterministic logic in one service → **Unit**
+- Setup done by clicking through the UI → **REST helpers in `src/requests/`**
 - Coverage or "being thorough" with no user journey → **Delete / refuse in review**
 
 ### Data strategy (E2E)
@@ -260,7 +300,7 @@ Never inline `request.post(...)` in a spec when the same call belongs in `src/re
 
 ## Creating new E2E tests
 
-1. **Check the level first** — if Unit or Integration can prove it, do not add E2E.
+1. **Check the level first** — walk [When to write Unit vs Integration vs E2E](#when-to-write-unit-vs-integration-vs-e2e); if a cheaper test can prove it, do not add E2E.
 2. **Copy an existing spec** under `src/tests/` that matches your feature area (e.g. `edit-content/fields/relationship-field/`).
 3. **Follow the project layout** — see [AGENTS.md](AGENTS.md) for file naming, locators, and gotchas.
 4. **Use Page Object Model** — shared UI in `src/pages/`, field-specific helpers in `tests/.../helpers/`, API setup in `src/requests/` and `src/fixtures/`.
@@ -271,10 +311,12 @@ Never inline `request.post(...)` in a spec when the same call belongs in `src/re
 
 Recommended pipeline when adding E2E coverage for a feature or issue:
 
-1. **Write Unit and Integration tests first** — cover component logic, form validation, and HTTP wiring in Jest/Spectator before adding any E2E. Most behavior should already be proven at this level.
-2. **`/test-plan`** — generate a QA-oriented test plan and user journeys from the GitHub issue.
-3. **`/e2e-flow`** — turn the plan into Playwright BDD specs and implementation in this project.
-4. **Re-evaluate with AI** — before merging, ask which proposed E2Es are redundant because Unit or Integration tests already cover the same behavior. Drop or push those assertions down per the cheat sheet above.
+1. **Write the cheaper tests first** — component logic, form validation and HTTP wiring in Vitest + Spectator; business logic in Java integration tests; endpoint shapes in Postman. Most behavior should already be proven at this level.
+2. **Decide whether an E2E is needed** — walk [When to write Unit vs Integration vs E2E](#when-to-write-unit-vs-integration-vs-e2e). If none of its "candidate" conditions holds, stop here.
+3. **`/e2e-flow`** — clarifies the journeys with you, writes a BDD spec, then implements and runs the Playwright tests in this project. It does **not** decide whether an E2E is needed; the previous step does. It ships in the `dotcms-workflows` plugin of the private [dotCMS/dotcms-claude-plugins](https://github.com/dotCMS/dotcms-claude-plugins) repository: `/plugin marketplace add dotCMS/dotcms-claude-plugins`, then `/plugin install dotcms-workflows@dotcms-claude-plugins`.
+4. **Re-evaluate with AI** — before merging, ask which proposed E2Es are redundant because Unit, Integration or Postman tests already cover the same behavior. Drop or push those assertions down per the criteria above.
+
+The repo's `dot-test-plan` skill is not part of this pipeline: it writes the manual QA plan for a pull request after it merges.
 
 The skills own the detailed process; this README is the entry point and the redundancy gate.
 

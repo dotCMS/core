@@ -2,7 +2,9 @@
 
 > **Source of truth for code conventions.** `CLAUDE.md` in this directory points here.
 
-**How to run tests, CI parity, unit vs E2E cheat sheet, and AI workflow:** see [README.md](README.md).
+**Before adding a spec:** apply [When to write Unit vs Integration vs E2E](README.md#when-to-write-unit-vs-integration-vs-e2e). If a cheaper test can prove the behavior, or no E2E condition there holds, write no spec.
+
+**How to run tests, CI parity, and AI workflow:** see [README.md](README.md).
 
 ## Layout
 
