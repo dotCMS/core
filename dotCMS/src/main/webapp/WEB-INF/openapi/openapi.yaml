@@ -1146,7 +1146,8 @@ paths:
             application/json:
               schema:
                 type: string
-          description: If the environment already exits
+          description: "If the name is empty or blank, or another environment already\
+            \ has it"
         "403":
           content:
             application/json:
@@ -1231,7 +1232,8 @@ paths:
             application/json:
               schema:
                 type: string
-          description: If the environment already exits
+          description: "If the name is empty or blank, or another environment already\
+            \ has it"
         "403":
           content:
             application/json:
@@ -3947,6 +3949,9 @@ paths:
           description: Invalid user
         "403":
           description: Forbidden
+        "404":
+          description: "The receiving server could not be reached (unknown host, connection\
+            \ refused or no route to it)"
         "415":
           description: Unsupported Media Type
         "500":
@@ -11007,7 +11012,9 @@ paths:
             application/json:
               schema:
                 type: string
-          description: If the endpoint already exits
+          description: "If the endpoint already exists, the address is empty, a dotCMS\
+            \ receiver has no authorization token or an unknown environment, or the\
+            \ endpoint's own validation refuses it"
         "403":
           content:
             application/json:
@@ -11132,8 +11139,10 @@ paths:
             application/json:
               schema:
                 type: string
-          description: "If an endpoint with the name already exists, or no token is\
-            \ sent while the endpoint type changes"
+          description: "If another endpoint has that name, no token is sent while\
+            \ the endpoint type changes, the address is empty, a dotCMS receiver is\
+            \ left with no authorization token or has an unknown environment, or the\
+            \ endpoint's own validation refuses it"
         "403":
           content:
             application/json:
@@ -16710,8 +16719,9 @@ paths:
   /v1/publishing/push/{bundleId}:
     post:
       description: "Queues an existing bundle for publishing to specified environments.\
-        \ The bundle must exist and have assets already added. Supports publish, expire,\
-        \ and publishexpire operations with ISO 8601 date/time format."
+        \ The bundle must exist, have assets already added and not have been pushed\
+        \ yet (409 otherwise). Supports publish, expire, and publishexpire operations\
+        \ with ISO 8601 date/time format."
       operationId: pushBundle
       parameters:
       - description: Bundle identifier
@@ -16740,7 +16750,7 @@ paths:
           content:
             application/json: {}
           description: "Invalid request (missing required fields, invalid operation,\
-            \ invalid date format)"
+            \ invalid date format, unknown filterKey)"
         "401":
           content:
             application/json: {}
@@ -16754,6 +16764,11 @@ paths:
           content:
             application/json: {}
           description: Bundle or environment not found
+        "409":
+          content:
+            application/json: {}
+          description: Bundle has already been pushed (it is Scheduled or has a publishing
+            status)
       summary: Push bundle to environments
       tags:
       - Publishing
@@ -16841,7 +16856,9 @@ paths:
     get:
       description: "Returns detailed status, environments, endpoints, and timestamps\
         \ for a specific publishing bundle. Includes per-endpoint success/failure\
-        \ status with error messages and stack traces for failed endpoints."
+        \ status with error messages and stack traces for failed endpoints. A bundle\
+        \ that has not been pushed yet is returned with a null status, and only to\
+        \ its owner or a CMS Administrator."
       operationId: getPublishingJobDetails
       parameters:
       - description: Bundle identifier
@@ -16874,7 +16891,9 @@ paths:
         "404":
           content:
             application/json: {}
-          description: Bundle not found
+          description: "Bundle not found in either the publishing audit history or\
+            \ the bundle table, or a bundle not pushed yet that the user neither owns\
+            \ nor administers"
       summary: Get publishing job details
       tags:
       - Publishing
@@ -35793,7 +35812,8 @@ components:
           example: 2026-03-15T14:30:00Z
         status:
           type: string
-          description: Current publishing status
+          description: Current publishing status; null for a bundle that has not been
+            pushed yet
           enum:
           - BUNDLE_REQUESTED
           - BUNDLING
@@ -35815,6 +35835,7 @@ components:
           - FAILED_INTEGRITY_CHECK
           - SCHEDULED
           example: SUCCESS
+          nullable: true
         timestamps:
           $ref: "#/components/schemas/TimestampsView"
       required:
@@ -35822,7 +35843,6 @@ components:
       - bundleId
       - environments
       - numTries
-      - status
       - timestamps
     PublishingJobView:
       type: object
@@ -43726,8 +43746,11 @@ components:
         createDate:
           type: string
           format: date-time
-          description: When the audit record was created (ISO 8601 format)
+          description: "When the audit record was created (ISO 8601 format). For a\
+            \ bundle that has not been pushed yet, when its first asset was added;\
+            \ null when it has no assets"
           example: 2026-01-15T10:29:55Z
+          nullable: true
         publishEnd:
           type: string
           format: date-time
@@ -43743,8 +43766,6 @@ components:
           format: date-time
           description: When the status was last updated (ISO 8601 format)
           example: 2026-01-15T10:31:22Z
-      required:
-      - createDate
     ToolCallView:
       type: object
       properties:

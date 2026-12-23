@@ -316,7 +316,12 @@
 									"pm.test(\"Status code should be 404\", function () {",
 									"    pm.response.to.have.status(404);",
 									"});",
-									""
+									"",
+									"",
+									"pm.test(\"Says the host could not be reached\", function () {",
+									"    pm.expect(pm.response.json().errors[0].message).to.eql(",
+									"        \"The receiving server could not be reached. Check the address, port and protocol.\");",
+									"});"
 								],
 								"type": "text/javascript"
 							}

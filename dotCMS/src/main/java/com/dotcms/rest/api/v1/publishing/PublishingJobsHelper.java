@@ -2,6 +2,7 @@ package com.dotcms.rest.api.v1.publishing;
 
 import com.dotcms.publisher.bundle.bean.Bundle;
 import com.dotcms.publisher.bundle.business.BundleAPI;
+import com.dotcms.publisher.business.DotPublisherException;
 import com.dotcms.publisher.business.EndpointDetail;
 import com.dotcms.publisher.business.PublishAuditHistory;
 import com.dotcms.publisher.business.PublishAuditStatus;
@@ -20,6 +21,7 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.NoSuchUserException;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.UserAPI;
+import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.DateUtil;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.NumberUtil;
@@ -590,32 +592,63 @@ public class PublishingJobsHelper {
     }
 
     /**
-     * Builds a detail view for a SCHEDULED bundle — one that has been pushed with a future
-     * publish date but has no audit row yet. Returns {@code null} when {@code bundleId} is not a
-     * scheduled job (no bundle, or no pending queue rows with a publish date — e.g. a draft),
-     * so the caller can fall through to a 404.
+     * Builds a detail view for a bundle that has no audit row yet. Returns {@code null} when the
+     * bundle does not exist, or when it is New and the user is neither its owner nor a CMS
+     * Administrator, as the list of unsent bundles does not show them another user's bundle
+     * either, so the caller can answer 404.
      *
-     * <p>Since nothing has been attempted yet, the configured target environments/endpoints are
-     * listed with a null per-endpoint status, and timestamps carry only the queue-entry time plus
-     * {@link AbstractPublishingJobDetailView#scheduledPublishDate()}.</p>
+     * <p>The queue is read once and both cases come from that one read, so a push landing in
+     * between cannot show a scheduled bundle as New:</p>
+     * <ul>
+     *   <li>Scheduled: it was pushed with a publish date and the cron has not picked it up. Only
+     *   queue rows with a publish date count, as in the list query. Its status is SCHEDULED while
+     *   the date is ahead and BUNDLE_REQUESTED once it is due. The configured target environments
+     *   and endpoints are listed with a null per-endpoint status, since nothing has been
+     *   attempted yet.</li>
+     *   <li>New: it has not been pushed, so none of its queued assets has a publish date. It has
+     *   no status, and its create date is the moment its first asset was queued, or null when it
+     *   has no assets, since the bundle table keeps no creation date.</li>
+     * </ul>
      *
      * @param bundleId the bundle identifier
-     * @return a SCHEDULED detail view, or null if the bundle is not a scheduled job
+     * @param user     the user asking for the detail
+     * @return the detail view, or null if there is no such bundle or the user may not see it
+     * @throws DotPublisherException if the bundle's queued assets cannot be read. It is not
+     *                               swallowed, since an empty list would show a Scheduled bundle
+     *                               as an empty New one
+     * @throws DotDataException      if the user's roles cannot be read
      */
-    public PublishingJobDetailView toScheduledJobDetailView(final String bundleId) {
+    public PublishingJobDetailView toQueuedJobDetailView(final String bundleId, final User user)
+            throws DotPublisherException, DotDataException {
         final Bundle bundle = getBundleSafely(bundleId);
         if (bundle == null) {
             return null;
         }
-        // Mirror the list query's criterion: only queue rows with a publish_date count as scheduled
-        // (this excludes unpushed drafts, whose queue rows have a null publish_date).
-        final List<PublishQueueElement> scheduledElements = getQueueElementsSafely(bundleId).stream()
+        // The queue/audit API, distinct from the filter-lookup publisherAPI field
+        final List<PublishQueueElement> elements = com.dotcms.publisher.business.PublisherAPI
+                .getInstance().getQueueElementsByBundleId(bundleId);
+        final List<PublishQueueElement> scheduledElements = elements.stream()
                 .filter(element -> element.getPublishDate() != null)
                 .collect(Collectors.toList());
-        if (scheduledElements.isEmpty()) {
-            return null;
+        if (!scheduledElements.isEmpty()) {
+            return toScheduledJobDetailView(bundle, scheduledElements);
         }
+        return isOwnerOrAdmin(bundle, user) ? toUnsentJobDetailView(bundle, elements) : null;
+    }
 
+    /**
+     * Whether the user owns the bundle or is a CMS Administrator, the rule the list of unsent
+     * bundles and the bundle changes apply.
+     */
+    private static boolean isOwnerOrAdmin(final Bundle bundle, final User user) throws DotDataException {
+        return user.getUserId().equals(bundle.getOwner()) || APILocator.getUserAPI().isCMSAdmin(user);
+    }
+
+    /**
+     * Builds the detail of a scheduled bundle from its queue rows that have a publish date.
+     */
+    private PublishingJobDetailView toScheduledJobDetailView(final Bundle bundle,
+            final List<PublishQueueElement> scheduledElements) {
         final Instant publishDate = toInstant(scheduledElements.get(0).getPublishDate());
         final Instant enteredDate = scheduledElements.stream()
                 .map(PublishQueueElement::getEnteredDate)
@@ -627,13 +660,13 @@ public class PublishingJobsHelper {
         final UserNames names = new UserNames();
 
         return PublishingJobDetailView.builder()
-                .bundleId(bundleId)
+                .bundleId(bundle.getId())
                 .bundleName(bundle.getName())
                 .status(due ? Status.BUNDLE_REQUESTED : Status.SCHEDULED)
                 .filterName(resolveFilterName(bundle))
                 .filterKey(bundle.getFilterKey())
                 .assetCount(scheduledElements.size())
-                .environments(buildConfiguredEnvironmentDetails(bundleId))
+                .environments(buildConfiguredEnvironmentDetails(bundle.getId()))
                 .timestamps(TimestampsView.builder()
                         .createDate(due ? publishDate : enteredDate)
                         .build())
@@ -642,6 +675,32 @@ public class PublishingJobsHelper {
                 .pushedBy(names.nameOf(bundle.getPushedBy()))
                 .createdBy(names.nameOf(bundle.getOwner()))
                 .direction(PublishingDirection.SENT)
+                .build();
+    }
+
+    /**
+     * Builds the detail of a bundle that has not been pushed yet (New) from its queue rows.
+     */
+    private PublishingJobDetailView toUnsentJobDetailView(final Bundle bundle,
+            final List<PublishQueueElement> elements) {
+        final Instant firstQueued = elements.stream()
+                .map(PublishQueueElement::getEnteredDate)
+                .filter(java.util.Objects::nonNull)
+                .min(Date::compareTo)
+                .map(Date::toInstant)
+                .orElse(null);
+
+        return PublishingJobDetailView.builder()
+                .bundleId(bundle.getId())
+                .bundleName(bundle.getName())
+                .filterName(resolveFilterName(bundle))
+                .filterKey(bundle.getFilterKey())
+                .assetCount(elements.size())
+                .environments(buildConfiguredEnvironmentDetails(bundle.getId()))
+                .timestamps(TimestampsView.builder()
+                        .createDate(firstQueued)
+                        .build())
+                .numTries(0)
                 .build();
     }
 
@@ -684,21 +743,6 @@ public class PublishingJobsHelper {
                 .statusMessage(null)
                 .stackTrace(null)
                 .build();
-    }
-
-    /**
-     * Safely retrieves the queue elements for a bundle, returning an empty list on error.
-     */
-    private List<PublishQueueElement> getQueueElementsSafely(final String bundleId) {
-        try {
-            // The queue/audit API (com.dotcms.publisher.business.PublisherAPI), distinct from the
-            // filter-lookup publisherAPI field (com.dotcms.publishing.PublisherAPI) used above.
-            return com.dotcms.publisher.business.PublisherAPI.getInstance()
-                    .getQueueElementsByBundleId(bundleId);
-        } catch (Exception e) {
-            Logger.debug(this, e, () -> "Unable to get queue elements for bundle: " + bundleId);
-            return List.of();
-        }
     }
 
     /**

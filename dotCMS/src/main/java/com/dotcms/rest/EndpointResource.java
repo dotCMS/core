@@ -5,12 +5,15 @@ import com.dotcms.enterprise.license.LicenseLevel;
 import com.dotcms.enterprise.publishing.staticpublishing.AWSS3Publisher;
 import com.dotcms.enterprise.publishing.staticpublishing.StaticPublisher;
 import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
+import com.dotcms.publisher.endpoint.bean.impl.PushPublishingEndPoint;
 import com.dotcms.publisher.endpoint.business.PublishingEndPointAPI;
 import com.dotcms.publisher.environment.bean.Environment;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.api.v1.environment.EndpointSecretProperties;
 import com.dotcms.rest.api.v1.environment.EndpointStatusService;
+import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ForbiddenException;
+import com.google.common.annotations.VisibleForTesting;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
@@ -32,6 +35,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.apache.commons.lang.StringEscapeUtils;
+import org.apache.commons.lang.StringUtils;
 import org.glassfish.jersey.server.JSONP;
 
 import javax.servlet.http.HttpServletRequest;
@@ -249,7 +253,8 @@ public class EndpointResource {
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											IllegalArgumentException.class)),
-							description = "If the endpoint already exits"),
+							description = "If the endpoint already exists, the address is empty, a dotCMS receiver has no "
+									+ "authorization token or an unknown environment, or the endpoint's own validation refuses it"),
 			})
 	@POST
 	@JSONP
@@ -257,7 +262,7 @@ public class EndpointResource {
 	@Produces({MediaType.APPLICATION_JSON, "application/javascript"})
 	public final ResponseEntityEndpointView create(@Context final HttpServletRequest httpServletRequest,
 								 @Context final HttpServletResponse httpServletResponse,
-								 final EndpointForm endpointForm) throws DotDataException, DotSecurityException, PublishingEndPointValidationException {
+								 final EndpointForm endpointForm) throws DotDataException, DotSecurityException {
 
 		final User modUser = new WebResource.InitBuilder(webResource)
 				.requiredBackendUser(true)
@@ -287,6 +292,8 @@ public class EndpointResource {
 			final String protocol = endpointForm.getProtocol();
 			checkLicenseAllows(protocol);
 			final PublishingEndPoint endpoint = publisherEndPointAPI.createEndPoint(protocol);
+			checkReceiverSettings(endpoint, endpointForm,
+					UtilMethods.isSet(StringUtils.trim(endpointForm.getAuthorizationToken())));
 			endpoint.setServerName(new StringBuilder(endpointName));
 			endpoint.setAddress(endpointForm.getAddress());
 			endpoint.setPort(endpointForm.getPort());
@@ -298,7 +305,7 @@ public class EndpointResource {
 			endpoint.setSending(endpointForm.isSending());
 			endpoint.setGroupId(endpointForm.getEnvironmentId());
 
-			endpoint.validatePublishingEndPoint();
+			validate(endpoint, modUser);
 
 			//Save the endpoint.
 			publisherEndPointAPI.saveEndPoint(endpoint);
@@ -350,7 +357,9 @@ public class EndpointResource {
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											IllegalArgumentException.class)),
-							description = "If an endpoint with the name already exists, or no token is sent while the endpoint type changes"),
+							description = "If another endpoint has that name, no token is sent while the endpoint type changes, "
+									+ "the address is empty, a dotCMS receiver is left with no authorization token or has an "
+									+ "unknown environment, or the endpoint's own validation refuses it"),
 			})
 	@PUT
 	@Path("/{id}")
@@ -360,7 +369,7 @@ public class EndpointResource {
 	public final ResponseEntityEndpointView update(@Context final HttpServletRequest httpServletRequest,
 													  @Context final HttpServletResponse httpServletResponse,
 													  @PathParam("id") final String id,
-													  final EndpointForm endpointForm) throws DotDataException, DotSecurityException, PublishingEndPointValidationException {
+													  final EndpointForm endpointForm) throws DotDataException, DotSecurityException {
 
 		final User modUser = new WebResource.InitBuilder(webResource)
 				.requiredBackendUser(true)
@@ -395,12 +404,12 @@ public class EndpointResource {
 	 * @return the saved endpoint
 	 * @throws DotDataException                      if the endpoint cannot be read or saved
 	 * @throws DotSecurityException                  if the user may not save it
-	 * @throws PublishingEndPointValidationException if the endpoint's settings are refused
+	 * @throws BadRequestException                   if the endpoint's settings are refused
 	 */
 	private ResponseEntityEndpointView updateEndpoint(final HttpServletRequest httpServletRequest,
 														 final String id,
 														 final EndpointForm endpointForm,
-														 final User modUser) throws DotDataException, DotSecurityException, PublishingEndPointValidationException {
+														 final User modUser) throws DotDataException, DotSecurityException {
 
 		final PublishingEndPointAPI publishingEndPointAPI = APILocator.getPublisherEndPointAPI();
 		final String endpointName = endpointForm.getName();
@@ -431,8 +440,10 @@ public class EndpointResource {
 		endpoint.setEnabled(endpointForm.isEnabled());
 		endpoint.setSending(endpointForm.isSending());
 		endpoint.setGroupId(endpointForm.getEnvironmentId());
+		// A blank token keeps the stored key, so only a receiver left with no key is refused
+		checkReceiverSettings(endpoint, endpointForm, UtilMethods.isSet(endpoint.getAuthKey()));
 
-		endpoint.validatePublishingEndPoint();
+		validate(endpoint, modUser);
 
 		//Update the endpoint.
 		publishingEndPointAPI.updateEndPoint(endpoint);
@@ -494,6 +505,52 @@ public class EndpointResource {
 		if ((AWSS3Publisher.PROTOCOL_AWS_S3.equals(kind) || StaticPublisher.PROTOCOL_STATIC.equals(kind))
 				&& LicenseUtil.getLevel() < LicenseLevel.PLATFORM.level) {
 			throw new ForbiddenException("A Platform license is required for " + kind + " endpoints");
+		}
+	}
+
+	/**
+	 * Checks the settings a dotCMS receiver needs before anything is saved. A receiver is an
+	 * endpoint we push to (not an allowed sender) over http or https: AWS S3 and static endpoints
+	 * keep their settings in the token field and are checked by their own validation. A receiver
+	 * needs an authorization token and must belong to an existing environment.
+	 *
+	 * @param endpoint     the endpoint created for the requested protocol
+	 * @param endpointForm the values sent by the caller
+	 * @param hasToken     whether the endpoint will have an authorization token: the one sent, or
+	 *                     on an update the stored one a blank token keeps
+	 * @throws IllegalArgumentException (400) if there is no token or the environment does not exist
+	 */
+	private static void checkReceiverSettings(final PublishingEndPoint endpoint,
+											  final EndpointForm endpointForm,
+											  final boolean hasToken) throws DotDataException {
+
+		if (endpointForm.isSending()) {
+			return;
+		}
+		if (endpoint instanceof PushPublishingEndPoint && !hasToken) {
+			throw new IllegalArgumentException("An authorization token is required for a dotCMS receiver");
+		}
+		if (null == APILocator.getEnvironmentAPI().findEnvironmentById(endpointForm.getEnvironmentId())) {
+			throw new IllegalArgumentException(
+					"Environment " + endpointForm.getEnvironmentId() + " does not exist");
+		}
+	}
+
+	/**
+	 * Runs the endpoint's own validation and turns a refusal into a 400 whose message is
+	 * translated for the given {@link User}. The validation exception carries only message keys,
+	 * which the generic exception mapper cannot turn into a response.
+	 *
+	 * @param endpoint the endpoint about to be saved
+	 * @param user     the {@link User} making the change, for the message language
+	 * @throws BadRequestException if the endpoint's settings are refused
+	 */
+	@VisibleForTesting
+	static void validate(final PublishingEndPoint endpoint, final User user) {
+		try {
+			endpoint.validatePublishingEndPoint();
+		} catch (final PublishingEndPointValidationException e) {
+			throw new BadRequestException(e, e.getMessage(user));
 		}
 	}
 

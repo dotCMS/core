@@ -496,7 +496,7 @@ public class RemotePublishAjaxAction extends AjaxAction {
 
                 if ( assets != null && !assets.isEmpty() ) {
                     for ( ManifestInfo asset : assets ) {
-                        identifiers.add( asset.id() );
+                        identifiers.add( asset.queueAssetId() );
                     }
                 }
 

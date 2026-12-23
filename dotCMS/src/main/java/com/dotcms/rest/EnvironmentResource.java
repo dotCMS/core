@@ -217,7 +217,7 @@ public class EnvironmentResource {
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											IllegalArgumentException.class)),
-							description = "If the environment already exits"),
+							description = "If the name is empty or blank, or another environment already has it"),
 			})
 	@POST
 	@JSONP
@@ -301,7 +301,7 @@ public class EnvironmentResource {
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											IllegalArgumentException.class)),
-							description = "If the environment already exits"),
+							description = "If the name is empty or blank, or another environment already has it"),
 			})
 	@PUT
 	@Path("/{id}")
