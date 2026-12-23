@@ -406,9 +406,10 @@ jobs:
           DEV_AMD64: ${{ needs.native.outputs.dev_amd64 }}
           DEV_ARM64: ${{ needs.native.outputs.dev_arm64 }}
         run: |
-          publish() {
-            local repo=$1 tags=$2 amd64=$3 arm64=$4 tag
-            local -a aliases flags=() sources=("$repo@$amd64" "$repo@$arm64")
+          prepare_manifest() {
+            local -n args=$1
+            local repo=$2 tags=$3 amd64=$4 arm64=$5 tag
+            local -a aliases sources=("$repo@$amd64" "$repo@$arm64")
             if [[ ! $amd64 =~ ^sha256:[0-9a-f]{64}$ || ! $arm64 =~ ^sha256:[0-9a-f]{64}$ || -z $tags ]]; then
               echo "::error::Missing tags or invalid platform digest for $repo"
               exit 1
@@ -417,7 +418,7 @@ jobs:
             read -ra aliases <<< "$tags"
             for tag in "${aliases[@]}"; do
               [[ "$tag" == "$repo:"* ]] || exit 1
-              flags+=(--tag "$tag")
+              args+=(--tag "$tag")
             done
 
             # Preview the exact digest pair. Buildx preserves source order and
@@ -429,12 +430,20 @@ jobs:
               exit 1
             fi
 
-            docker buildx imagetools create "${flags[@]}" "${sources[@]}"
+            args+=("${sources[@]}")
           }
 
-          publish dotcms/dotcms "$MAIN_TAGS" "$MAIN_AMD64" "$MAIN_ARM64"
+          # Validate every requested image before moving any tag.
+          main_args=()
+          dev_args=()
+          prepare_manifest main_args dotcms/dotcms "$MAIN_TAGS" "$MAIN_AMD64" "$MAIN_ARM64"
           if [[ "$DEPLOY_DEV" == true ]]; then
-            publish dotcms/dotcms-dev "$DEV_TAGS" "$DEV_AMD64" "$DEV_ARM64"
+            prepare_manifest dev_args dotcms/dotcms-dev "$DEV_TAGS" "$DEV_AMD64" "$DEV_ARM64"
+          fi
+
+          docker buildx imagetools create "${main_args[@]}"
+          if [[ "$DEPLOY_DEV" == true ]]; then
+            docker buildx imagetools create "${dev_args[@]}"
           fi
 
       - name: Format Tags
