@@ -373,7 +373,7 @@ public class PublishingRetryHelper {
 
         if (assets != null && !assets.isEmpty()) {
             for (final ManifestInfo asset : assets) {
-                identifiers.add(asset.id());
+                identifiers.add(asset.queueAssetId());
             }
         }
 

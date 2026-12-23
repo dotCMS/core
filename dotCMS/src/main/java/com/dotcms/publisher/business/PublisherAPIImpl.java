@@ -212,7 +212,8 @@ public class PublisherAPIImpl extends PublisherAPI{
 	 * is resolved and checked before any is added. With {@code allOrNothing}, none is added when
 	 * any one of them is reported as an error, so an existing bundle is never re-sent in part, and
 	 * an identifier that no longer matches any asset is skipped instead of being reported. One
-	 * whose lookup fails, for instance because the user may not use it, is still reported.
+	 * whose lookup fails, for instance because the user may not use it, is still reported, and so
+	 * is a call where every identifier was skipped, since nothing would be left to send.
 	 *
 	 * @param identifiers      identifiers to add to the Push Publish Queue
 	 * @param bundleId         the id of the bundle the assets will be part of
@@ -384,6 +385,12 @@ public class PublisherAPIImpl extends PublisherAPI{
                       }
 
                       assetsToAdd.add( Map.entry( identifier, type ) );
+                  }
+
+                  if ( allOrNothing && errorsList.isEmpty() && assetsToAdd.isEmpty() && !identifiers.isEmpty() ) {
+                      // every asset was skipped because none exists anymore: refuse rather than
+                      // report success for a bundle that would be sent with nothing in it
+                      errorsList.add( String.format( "None of the assets of bundle %s exist anymore", bundleId ) );
                   }
 
                   if ( allOrNothing && !errorsList.isEmpty() ) {

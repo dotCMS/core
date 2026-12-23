@@ -2,6 +2,7 @@ package com.dotcms.rest.api.v1.publishing;
 
 import com.dotcms.publisher.bundle.bean.Bundle;
 import com.dotcms.publisher.bundle.business.BundleAPI;
+import com.dotcms.publisher.business.DotPublisherException;
 import com.dotcms.publisher.business.EndpointDetail;
 import com.dotcms.publisher.business.PublishAuditHistory;
 import com.dotcms.publisher.business.PublishAuditStatus;
@@ -489,13 +490,19 @@ public class PublishingJobsHelper {
      *
      * @param bundleId the bundle identifier
      * @return a detail view with a null status, or null if there is no such bundle
+     * @throws DotPublisherException if the bundle's queued assets cannot be read. It is not
+     *                               swallowed, since an empty list would show a Scheduled bundle
+     *                               as an empty New one
      */
-    public PublishingJobDetailView toUnsentJobDetailView(final String bundleId) {
+    public PublishingJobDetailView toUnsentJobDetailView(final String bundleId)
+            throws DotPublisherException {
         final Bundle bundle = getBundleSafely(bundleId);
         if (bundle == null) {
             return null;
         }
-        final List<PublishQueueElement> elements = getQueueElementsSafely(bundleId);
+        // The queue/audit API, distinct from the filter-lookup publisherAPI field
+        final List<PublishQueueElement> elements = com.dotcms.publisher.business.PublisherAPI
+                .getInstance().getQueueElementsByBundleId(bundleId);
         final Instant firstQueued = elements.stream()
                 .map(PublishQueueElement::getEnteredDate)
                 .filter(java.util.Objects::nonNull)

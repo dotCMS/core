@@ -1,5 +1,6 @@
 package com.dotcms.publishing.manifest;
 
+import com.dotcms.publisher.util.PusheableAsset;
 import com.dotmarketing.beans.Host;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DotDataException;
@@ -129,6 +130,18 @@ public interface ManifestItem {
 
         public String id(){
             return this.id;
+        }
+
+        /**
+         * The id this asset is queued under, which adding it to a bundle again needs. A user is
+         * queued as {@code user_<userId>}, while the manifest lists it by its bare user id; any
+         * other asset is queued under its own id.
+         *
+         * @return the asset's id in the Publishing Queue
+         */
+        @JsonIgnore
+        public String queueAssetId(){
+            return PusheableAsset.USER.getType().equals(this.objectType) ? "user_" + this.id : this.id;
         }
 
         public String title(){

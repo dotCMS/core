@@ -30,6 +30,7 @@ import com.dotmarketing.business.Layout;
 import com.dotmarketing.util.PortletID;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.db.DbConnectionFactory;
+import com.dotmarketing.portlets.folders.model.Folder;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Role;
@@ -76,6 +77,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 import static org.awaitility.Awaitility.await;
 import static org.junit.Assert.*;
@@ -1485,6 +1487,88 @@ public class PublishingResourceIntegrationTest {
                     mockAuthenticatedRequest(user), response, form);
 
             assertEquals(1, result.getEntity().size());
+            assertFalse("The retry should fail", result.getEntity().get(0).success());
+            assertTrue("Nothing should be added to the queue", PublisherAPI.getInstance()
+                    .getQueueElementsByBundleId(bundleId).isEmpty());
+            assertFalse("The bundle's force flag should be left as it was",
+                    APILocator.getBundleAPI().getBundleById(bundleId).isForcePush());
+            assertEquals("The bundle's number of tries should be left as it was", 2,
+                    PublishAuditHistory.getObjectFromString(publishAuditAPI
+                            .getPublishAuditStatus(bundleId).getStatusPojo().getSerialized())
+                            .getNumTries());
+        } finally {
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Given: a published bundle that pushed a user, whose manifest lists the user by its bare id
+     * When:  an admin retries the bundle
+     * Then:  the retry succeeds and the user is queued again under its {@code user_} id
+     */
+    @Test
+    public void test_retryBundles_bundleWithAUser_queuesTheUserAgain() throws Exception {
+        final User pushedUser = new UserDataGen().nextPersisted();
+        final String userAssetId = "user_" + pushedUser.getUserId();
+        final Environment environment = PublisherTestUtil.createEnvironment(adminUser);
+        createdEnvironmentIds.add(environment.getId());
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        Bundle bundle = null;
+        try {
+            bundle = PublisherTestUtil.publishedBundle("retry-user_" + System.currentTimeMillis(),
+                    adminUser, environment, userAssetId, PusheableAsset.USER);
+            final String bundleId = bundle.getId();
+            createdBundleIds.add(bundleId);
+            publishAuditAPI.updatePublishAuditStatus(bundleId, Status.SUCCESS, new PublishAuditHistory());
+
+            final ResponseEntityRetryBundlesView result = publishingResource.retryBundles(
+                    mockAuthenticatedRequest(), response, RetryBundlesForm.builder()
+                            .bundleIds(List.of(bundleId))
+                            .forcePush(false)
+                            .deliveryStrategy(DeliveryStrategy.ALL_ENDPOINTS)
+                            .build());
+
+            assertTrue("The retry should succeed: " + result.getEntity().get(0).message(),
+                    result.getEntity().get(0).success());
+            assertEquals(List.of(userAssetId), PublisherAPI.getInstance()
+                    .getQueueElementsByBundleId(bundleId).stream()
+                    .map(PublishQueueElement::getAsset).collect(Collectors.toList()));
+        } finally {
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+            UserDataGen.remove(pushedUser);
+        }
+    }
+
+    /**
+     * Given: a published bundle whose only asset, a folder, has been deleted since
+     * When:  an admin retries the bundle
+     * Then:  the retry fails, nothing is added to the queue, and the bundle's force flag and its
+     *        number of tries are left as they were
+     */
+    @Test
+    public void test_retryBundles_everyAssetDeleted_failsAndChangesNothing() throws Exception {
+        final Folder folder = new FolderDataGen().site(new SiteDataGen().nextPersisted()).nextPersisted();
+        final Environment environment = PublisherTestUtil.createEnvironment(adminUser);
+        createdEnvironmentIds.add(environment.getId());
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        Bundle bundle = null;
+        try {
+            bundle = PublisherTestUtil.publishedBundle("retry-all-deleted_" + System.currentTimeMillis(),
+                    adminUser, environment, folder.getInode(), PusheableAsset.FOLDER);
+            final String bundleId = bundle.getId();
+            createdBundleIds.add(bundleId);
+            final PublishAuditHistory history = new PublishAuditHistory();
+            history.setNumTries(2);
+            publishAuditAPI.updatePublishAuditStatus(bundleId, Status.SUCCESS, history);
+            APILocator.getFolderAPI().delete(folder, APILocator.systemUser(), false);
+
+            final ResponseEntityRetryBundlesView result = publishingResource.retryBundles(
+                    mockAuthenticatedRequest(), response, RetryBundlesForm.builder()
+                            .bundleIds(List.of(bundleId))
+                            .forcePush(false)
+                            .deliveryStrategy(DeliveryStrategy.ALL_ENDPOINTS)
+                            .build());
+
             assertFalse("The retry should fail", result.getEntity().get(0).success());
             assertTrue("Nothing should be added to the queue", PublisherAPI.getInstance()
                     .getQueueElementsByBundleId(bundleId).isEmpty());
