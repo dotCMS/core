@@ -6357,35 +6357,23 @@ public class ESContentletAPIImpl implements ContentletAPI {
 
 
     /**
-     * if we're not provided with an identifier this will attempt generating one. In case an
-     * identifier already exists, it will be updated if needed. For example: when a folder path or
-     * host is changed The inode is also generated here. For it is used internally to avoid
-     * collisions on the identifier table generating a unique asset name. We're taking advantage of
-     * the exising logic on {@link ESContentFactoryImpl}'s save method. That always explore the
-     * given contentlet trying to find a provided inode. Like this:
-     * <pre>
-     * {@code
-     *     final String inode = getInode(existingInode, contentlet);
-     * }
-     * </pre>
+     * Creates an identifier or saves an existing one only when its site, parent path or name
+     * changes. New content needs an inode here to generate a unique asset name; the content
+     * factory reuses that inode when it saves the content.
      *
-     * @param contentlet         the modified copy contentlet we want to save. After this method
-     *                           execution, this contentlet will contain the new identifier and
-     *                           inode (if applies)
-     * @param contentletRaw      the incoming copy that holds every value passed from the front-end
-     * @param existingIdentifier if internalCheckin decides we need to use an existing identifier we
-     *                           will use it
-     * @param existingInode      if internalCheckin decides we need to use an existing inode we will
-     *                           use it
-     * @param htmlPageURL        for pages we use the url to generate a unique asset name wen saving
-     *                           into the the contentlet table
-     * @return A boolean indicating if the contentlet's URI changed
-     * @throws DotSecurityException
-     * @throws DotDataException
+     * @param contentlet the {@link Contentlet} being saved
+     * @param contentletRaw the original {@link Contentlet} with the submitted location and file
+     * @param existingIdentifier identifier to reuse when creating the asset, if supplied
+     * @param existingInode inode to reuse instead of generating one, if supplied
+     * @param htmlPageURL the submitted URL for an HTML page
+     * @return whether an existing URI changed; a site-only move keeps the same URI
+     * @throws DotSecurityException if access to the destination is denied
+     * @throws DotDataException if the identifier cannot be resolved or saved
      */
     private boolean addOrUpdateContentletIdentifier(final Contentlet contentlet,
             final Contentlet contentletRaw,
-            final String existingIdentifier, final String existingInode, final String htmlPageURL)
+            @Nullable final String existingIdentifier, @Nullable final String existingInode,
+            @Nullable final String htmlPageURL)
             throws DotSecurityException, DotDataException {
 
         final FolderAPI folderAPI = APILocator.getFolderAPI();
@@ -6439,21 +6427,13 @@ public class ESContentletAPIImpl implements ContentletAPI {
                                 contentlet.getIdentifier()));
             }
 
-            final String oldURI = identifier.getURI();
-
-            // make sure the identifier is removed from cache
-            // because changes here may affect URI then IdentifierCache
-            // can't remove it
-            CacheLocator.getIdentifierCache().removeFromCacheByVersionable(contentlet);
-            // Once the contentlet is saved, it gets refresh from the db. for which the incoming data gets lost.
-            // Therefore here we need to make sure we use the original contentlet that comes with the info passed from the ui.
-            final String hostId =
-                    UtilMethods.isSet(contentletRaw.getHost()) ? contentletRaw.getHost()
-                            : contentlet.getHost();
-            identifier.setHostId(hostId);
+            final String hostId = UtilMethods.isSet(contentletRaw.getHost())
+                    ? contentletRaw.getHost() : contentlet.getHost();
+            String assetName = identifier.getAssetName();
             if (contentlet.isFileAsset()) {
                 try {
-                    if (contentletRaw.getBinary(FileAssetAPI.BINARY_FIELD) == null) {
+                    final File binary = contentletRaw.getBinary(FileAssetAPI.BINARY_FIELD);
+                    if (binary == null) {
                         final String binaryIdentifier = contentletRaw.getIdentifier() != null
                                 ? contentletRaw.getIdentifier() : BLANK;
                         final String binaryNode =
@@ -6472,34 +6452,40 @@ public class ESContentletAPIImpl implements ContentletAPI {
                                             + " inode: " + binaryNode);
                         }
                     } else {
-                        //We no longer use the old BinaryField to recover the file name.
-                        //From now on we'll recover such value from the field "fileName" presented on the screen.
-                        //The physical file asset is just an internal piece that is mapped to the system asset-name.
-                        //The file per-se no longer can be renamed. We can only modify the asset-name that refers to it.
-                        final String assetName = (String) contentletRaw.getMap()
+                        // A logical rename does not change the underlying file name.
+                        final String fileName = (String) contentletRaw.getMap()
                                 .get(FileAssetAPI.FILE_NAME_FIELD);
-                        identifier.setAssetName(UtilMethods.isSet(assetName) ?
-                                assetName :
-                                contentletRaw.getBinary(FileAssetAPI.BINARY_FIELD).getName()
-                        );
+                        assetName = UtilMethods.isSet(fileName) ? fileName : binary.getName();
                     }
                 } catch (IOException e) {
                     Logger.error(this.getClass(), "Error handling Binary Field.", e);
                 }
             } else if (contentlet.isHTMLPage()) {
-                //For HTML Pages - The asset name maps to the page URL
-                identifier.setAssetName(htmlPageURL);
+                assetName = htmlPageURL;
             }
-            if (UtilMethods.isSet(contentletRaw.getFolder()) && !contentletRaw.getFolder()
-                    .equals(FolderAPI.SYSTEM_FOLDER)) {
-                final Folder folder = folderAPI.find(contentletRaw.getFolder(), systemUser, false);
-                if (null != folder) {
-                    Identifier folderIdent = identifierAPI.find(folder.getIdentifier());
-                    identifier.setParentPath(folderIdent.getPath());
-                }
+
+            final String folderId = contentletRaw.getFolder();
+            final String parentPath;
+            if (UtilMethods.isSet(folderId) && !FolderAPI.SYSTEM_FOLDER.equals(folderId)) {
+                final Folder folder = folderAPI.find(folderId, systemUser, false);
+                parentPath = folder == null ? identifier.getParentPath()
+                        : identifierAPI.find(folder.getIdentifier()).getPath();
             } else {
-                identifier.setParentPath(StringPool.FORWARD_SLASH);
+                parentPath = StringPool.FORWARD_SLASH;
             }
+
+            if (Objects.equals(hostId, identifier.getHostId())
+                    && Objects.equals(parentPath, identifier.getParentPath())
+                    && Objects.equals(assetName, identifier.getAssetName())) {
+                return false;
+            }
+
+            // Evict the old address before changing the cached identifier.
+            final String oldURI = identifier.getURI();
+            CacheLocator.getIdentifierCache().removeFromCacheByVersionable(contentlet);
+            identifier.setHostId(hostId);
+            identifier.setParentPath(parentPath);
+            identifier.setAssetName(assetName);
             identifier = identifierAPI.save(identifier);
 
             return UtilMethods.isSet(oldURI) && !oldURI.equals(identifier.getURI());

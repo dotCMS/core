@@ -23,6 +23,8 @@ import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Role;
+import com.dotmarketing.db.DbConnectionFactory;
+import com.dotmarketing.db.DotConnectionWrapper;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.ContentletBaseTest;
@@ -40,7 +42,14 @@ import com.dotmarketing.util.WebKeys.Relationship.RELATIONSHIP_CARDINALITY;
 import com.liferay.portal.model.User;
 import java.io.File;
 import java.io.FileWriter;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import org.junit.Test;
 
 /**
@@ -78,6 +87,66 @@ public class ContentletCheckInTest extends ContentletBaseTest{
      
       assertTrue("contentlet is not live", newCon.isWorking() && !newCon.hasLiveVersion());
 
+  }
+
+  /**
+   * Two body edits must advance the working version without saving its identifier.
+   * A subsequent publish-date edit must still write the identifier exactly once.
+   */
+  @Test
+  public void skipUnchangedIdentifier() throws Exception {
+      final Contentlet original = new ContentletDataGen(blogContentType)
+              .setProperty("body", "original").nextPersisted();
+
+      try (final Connection connection = DbConnectionFactory.getConnection()) {
+          final var counter = new DotConnectionWrapper(connection) {
+              private int checks;
+              private int updates;
+
+              @Override
+              public PreparedStatement prepareStatement(final String sql) throws SQLException {
+                  final String query = sql.toLowerCase(Locale.ROOT);
+                  if (query.startsWith("select count(id) as test from identifier ")) {
+                      checks++;
+                  } else if (query.startsWith("update identifier ")) {
+                      updates++;
+                  }
+                  return super.prepareStatement(sql);
+              }
+          };
+
+          DbConnectionFactory.setConnection(counter);
+          try {
+              Contentlet working = original;
+              for (final String body : List.of("first edit", "second edit")) {
+                  final Contentlet edit = ContentletDataGen.checkout(working);
+                  edit.setStringProperty("body", body);
+                  final Contentlet saved = contentletAPI.checkin(edit, user, false);
+                  working = contentletAPI.findContentletByIdentifier(original.getIdentifier(),
+                          false, original.getLanguageId(), user, false);
+                  assertEquals(saved.getInode(), working.getInode());
+                  assertEquals(body, working.getStringProperty("body"));
+              }
+              final int bodyChecks = counter.checks;
+              final int bodyUpdates = counter.updates;
+
+              // A real schedule change also proves the counter sees identifier writes.
+              final Contentlet scheduled = ContentletDataGen.checkout(working);
+              final Date tomorrow = Date.from(Instant.now().plus(1, ChronoUnit.DAYS)
+                      .truncatedTo(ChronoUnit.SECONDS));
+              scheduled.setDateProperty(blogContentType.publishDateVar(), tomorrow);
+              contentletAPI.checkin(scheduled, user, false);
+
+              assertEquals(tomorrow, APILocator.getIdentifierAPI()
+                      .find(original.getIdentifier()).getSysPublishDate());
+              assertEquals("Body edits: checks, updates; date edit: updates",
+                      List.of(0, 0, 1), List.of(bodyChecks, bodyUpdates, counter.updates - bodyUpdates));
+          } finally {
+              DbConnectionFactory.setConnection(connection);
+          }
+      } finally {
+          ContentletDataGen.remove(original);
+      }
   }
 
   /**
