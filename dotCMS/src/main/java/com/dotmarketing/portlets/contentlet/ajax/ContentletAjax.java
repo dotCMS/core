@@ -2710,50 +2710,6 @@ public class ContentletAjax {
 			req.getSession().removeAttribute(fieldContentlet+"-sibling");
 		}
 	}
-	@CloseDB
-	public String unrelateContent(String contentletIdentifier,  String identifierToUnrelate, String relationshipInode){
-
-		// User info
-		HttpServletRequest req = WebContextFactory.get().getHttpServletRequest();
-		User currentUser = null;
-		try {
-			currentUser = com.liferay.portal.util.PortalUtil.getUser(req);
-		} catch (Exception e) {
-			Logger.error(this, "Error trying to obtain the current liferay user from the request.", e);
-		}
-
-		Contentlet currentContentlet;
-		Contentlet contentletToUnrelate;
-		Relationship relationship;
-		List<Contentlet> conList = new ArrayList<>();
-		String resultStr = "Content Unrelated";
-		try {
-			currentContentlet = conAPI.find(contentletIdentifier, currentUser, false);
-			contentletToUnrelate = conAPI.find(identifierToUnrelate, currentUser, false);
-
-			relationship =  APILocator.getRelationshipAPI().byInode(relationshipInode);
-
-			conList.add(contentletToUnrelate);
-			APILocator.getRelationshipAPI().deleteByContent(currentContentlet, relationship, conList);
-
-			//if contentletToUnrelate is related as new content, there exists the below relation which also needs to be deleted.
-			conList.clear();
-			conList.add(currentContentlet);
-			APILocator.getRelationshipAPI().deleteByContent(contentletToUnrelate, relationship, conList);
-
-			conAPI.refresh(currentContentlet);
-			conAPI.refresh(contentletToUnrelate);
-
-			resultStr = LanguageUtil.get(currentUser,"Content-Unrelated");
-		} catch (DotDataException e) {
-			Logger.error(this, e.getMessage());
-		} catch (DotSecurityException e) {
-			Logger.error(this, e.getMessage());
-		} catch (LanguageException e) {
-			Logger.error(this, e.getMessage());
-		}
-		return resultStr;
-	}
 
 
 	public Map<String, String> lockContent(String contentletInode) throws DotContentletStateException, DotDataException, DotSecurityException, LanguageException{
