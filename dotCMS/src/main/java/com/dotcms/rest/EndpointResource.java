@@ -209,7 +209,9 @@ public class EndpointResource {
 
 	/**
 	 * Creates an endpoint and its permissions
-	 * If the permission can not be resolved will be just skipped and logged
+	 * If the permission can not be resolved will be just skipped and logged.
+	 * An endpoint whose validation leaves a warning (an AWS S3 connection check that failed) is
+	 * still saved, and the warning is returned in the response's {@code messages}.
 	 *
 	 * @param httpServletRequest
 	 * @throws Exception
@@ -221,7 +223,8 @@ public class EndpointResource {
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											ResponseEntityEndpointView.class)),
-							description = "If creation is successfully."),
+							description = "If creation is successfully. When an AWS S3 endpoint is saved but its "
+									+ "connection check fails, messages carries a short warning."),
 					@ApiResponse(
 							responseCode = "403",
 							content = @Content(mediaType = "application/json",
@@ -286,7 +289,7 @@ public class EndpointResource {
 			//Save the endpoint.
 			publisherEndPointAPI.saveEndPoint(endpoint);
 
-			return new ResponseEntityEndpointView(endpoint);
+			return ResponseEntityEndpointView.withValidationWarning(endpoint);
 		}
 
 		throw new ForbiddenException(THE_USER_KEY + modUser.getUserId() +
@@ -307,7 +310,8 @@ public class EndpointResource {
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											ResponseEntityEndpointView.class)),
-							description = "If update is success."),
+							description = "If update is success. When an AWS S3 endpoint is saved but its "
+									+ "connection check fails, messages carries a short warning."),
 					@ApiResponse(
 							responseCode = "403",
 							content = @Content(mediaType = "application/json",
@@ -351,6 +355,17 @@ public class EndpointResource {
 				" does not have permissions to update an endpoint");
 	} // update.
 
+	/**
+	 * Validates and updates an endpoint. A warning left by validation is returned in the
+	 * response's {@code messages}; the endpoint is updated either way.
+	 *
+	 * @param httpServletRequest the current request
+	 * @param id                 the endpoint id
+	 * @param endpointForm       the new endpoint values
+	 * @param modUser            the {@link User} making the change
+	 * @return the updated endpoint
+	 * @throws PublishingEndPointValidationException if the endpoint's settings are refused
+	 */
 	private ResponseEntityEndpointView updateEndpoint(final HttpServletRequest httpServletRequest,
 														 final String id,
 														 final EndpointForm endpointForm,
@@ -388,7 +403,7 @@ public class EndpointResource {
 		//Update the endpoint.
 		publishingEndPointAPI.updateEndPoint(endpoint);
 
-		return new ResponseEntityEndpointView(endpoint);
+		return ResponseEntityEndpointView.withValidationWarning(endpoint);
 	}
 
 	private static void updateSelectEnv(HttpServletRequest httpServletRequest, User modUser, Environment environment) {

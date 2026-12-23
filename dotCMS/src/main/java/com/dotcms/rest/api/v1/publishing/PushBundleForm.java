@@ -95,6 +95,13 @@ public class PushBundleForm extends Validated {
         this.filterKey = filterKey;
     }
 
+    /**
+     * Checks the form before any bundle or environment lookup: the operation is known, each date
+     * the operation needs is present and ISO 8601 with an offset, a Publish &amp; Expire expires
+     * after it publishes, and at least one environment and a filter key are given.
+     *
+     * @throws BadRequestException if any of these checks fails
+     */
     @Override
     public void checkValid() {
         super.checkValid();
@@ -128,6 +135,12 @@ public class PushBundleForm extends Validated {
         }
         if (UtilMethods.isSet(expireDate)) {
             validateDateFormat(expireDate, "expireDate");
+        }
+
+        // An expire that runs before (or with) its publish removes nothing, so the content would
+        // stay published. Only publishexpire carries both dates.
+        if ("publishexpire".equals(normalizedOperation)) {
+            validateExpireAfterPublish(publishDate, expireDate);
         }
 
         // Validate environments
@@ -197,6 +210,26 @@ public class PushBundleForm extends Validated {
             throw new BadRequestException(String.format(
                     "Invalid %s format: '%s'. Expected ISO 8601 with timezone offset (e.g., 2025-03-15T14:30:00-05:00)",
                     fieldName, dateStr));
+        }
+    }
+
+    /**
+     * Rejects a Publish &amp; Expire whose expire date is not after its publish date. The expire
+     * would run first and remove nothing, leaving the content published. Both dates are compared
+     * as instants, so offsets are taken into account.
+     *
+     * @param publishDateStr the publish date, already checked to be ISO 8601 with an offset
+     * @param expireDateStr  the expire date, already checked to be ISO 8601 with an offset
+     * @throws BadRequestException if the expire date is equal to or earlier than the publish date
+     */
+    private static void validateExpireAfterPublish(final String publishDateStr, final String expireDateStr) {
+        final OffsetDateTime publish = OffsetDateTime.parse(publishDateStr, DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+        final OffsetDateTime expire = OffsetDateTime.parse(expireDateStr, DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+        if (!expire.isAfter(publish)) {
+            throw new BadRequestException(String.format(
+                    "expireDate (%s) must be after publishDate (%s). An expire that runs before or "
+                            + "with the publish removes nothing, so the content would stay published.",
+                    expireDateStr, publishDateStr));
         }
     }
 

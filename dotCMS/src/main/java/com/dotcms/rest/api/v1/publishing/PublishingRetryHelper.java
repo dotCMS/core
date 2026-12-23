@@ -44,6 +44,7 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Helper class for retrying failed or successful publishing bundles.
@@ -107,7 +108,7 @@ public class PublishingRetryHelper {
      * @param request          The HTTP request (used for sendingBundle check)
      * @return RetryResultDTO with success details
      * @throws IllegalArgumentException if bundleId is empty
-     * @throws DotPublisherException if bundle not found, not retryable, or already in queue
+     * @throws DotPublisherException if bundle not found, not sent yet, not retryable, or already in queue
      * @throws DotDataException if database error occurs
      * @throws DotPublishingException if publishing error occurs
      */
@@ -129,7 +130,7 @@ public class PublishingRetryHelper {
         // Get audit status
         final PublishAuditStatus status = publishAuditAPI.getPublishAuditStatus(trimmedBundleId);
         if (status == null) {
-            throw new DotPublisherException("Bundle not found in audit history: " + trimmedBundleId);
+            throw new DotPublisherException(notSentMessage(trimmedBundleId));
         }
 
         // Validate bundle is retryable
@@ -170,6 +171,42 @@ public class PublishingRetryHelper {
             return retryPushBundle(trimmedBundleId, forcePush, deliveryStrategy,
                     auditHistory, status, user, request, basicConfig);
         }
+    }
+
+    /**
+     * Explains why a bundle with no audit row can't be retried. A bundle gets its audit row the first
+     * time it is sent, so having none means it either doesn't exist or hasn't been sent yet: it is
+     * scheduled for later, due and waiting for the publishing job, or was never pushed. The message
+     * names the bundle so a bulk retry result can be read without looking up ids.
+     *
+     * @param bundleId the trimmed bundle id
+     * @return the message to report for this bundle
+     * @throws DotDataException      if the bundle can't be read
+     * @throws DotPublisherException if the bundle's queue rows can't be read
+     */
+    private String notSentMessage(final String bundleId) throws DotDataException, DotPublisherException {
+        final Bundle bundle = bundleAPI.getBundleById(bundleId);
+        if (bundle == null) {
+            return "Bundle not found";
+        }
+        final String name = UtilMethods.isSet(bundle.getName()) ? bundle.getName() : bundleId;
+
+        // Same criterion as the SCHEDULED tier of the jobs list: only queue rows with a publish
+        // date count, which leaves out bundles whose assets were added but never pushed.
+        final List<PublishQueueElement> queued = publisherAPI.getQueueElementsByBundleId(bundleId);
+        final Date publishDate = queued == null ? null : queued.stream()
+                .map(PublishQueueElement::getPublishDate)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
+
+        if (publishDate == null) {
+            return String.format("'%s' hasn't been sent yet, so there is nothing to retry.", name);
+        }
+        if (publishDate.after(new Date())) {
+            return String.format("'%s' is scheduled and hasn't been sent yet, so there is nothing to retry.", name);
+        }
+        return String.format("'%s' is waiting to be sent, so there is nothing to retry.", name);
     }
 
     /**
