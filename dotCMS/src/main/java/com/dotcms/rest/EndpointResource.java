@@ -214,7 +214,10 @@ public class EndpointResource {
 	}
 
 	/**
-	 * Creates an endpoint. AWS S3 and static endpoints need a Platform license.
+	 * Creates an endpoint and its permissions; a permission that cannot be resolved is skipped and
+	 * logged. AWS S3 and static endpoints need a Platform license. An endpoint whose validation
+	 * leaves a warning (an AWS S3 connection check that failed) is still saved, and the warning is
+	 * returned in the response's {@code messages}.
 	 *
 	 * @param httpServletRequest  the HTTP request
 	 * @param httpServletResponse the HTTP response
@@ -233,7 +236,8 @@ public class EndpointResource {
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											ResponseEntityEndpointView.class)),
-							description = "If creation is successfully."),
+							description = "If creation is successfully. When an AWS S3 endpoint is saved but its "
+									+ "connection check fails, messages carries a short warning."),
 					@ApiResponse(
 							responseCode = "403",
 							content = @Content(mediaType = "application/json",
@@ -299,7 +303,7 @@ public class EndpointResource {
 			//Save the endpoint.
 			publisherEndPointAPI.saveEndPoint(endpoint);
 
-			return new ResponseEntityEndpointView(endpoint);
+			return ResponseEntityEndpointView.withValidationWarning(endpoint);
 		}
 
 		throw new ForbiddenException(THE_USER_KEY + modUser.getUserId() +
@@ -333,7 +337,8 @@ public class EndpointResource {
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											ResponseEntityEndpointView.class)),
-							description = "If update is success."),
+							description = "If update is success. When an AWS S3 endpoint is saved but its "
+									+ "connection check fails, messages carries a short warning."),
 					@ApiResponse(
 							responseCode = "403",
 							content = @Content(mediaType = "application/json",
@@ -380,7 +385,8 @@ public class EndpointResource {
 	/**
 	 * Saves an endpoint's new values. A blank token keeps the stored key, and masked AWS S3
 	 * credentials are restored from the stored ones. The endpoint's kept status is dropped, since
-	 * its address or key may have changed.
+	 * its address or key may have changed. A warning left by validation is returned in the
+	 * response's {@code messages}; the endpoint is updated either way.
 	 *
 	 * @param httpServletRequest the HTTP request
 	 * @param id                 the endpoint id
@@ -389,7 +395,7 @@ public class EndpointResource {
 	 * @return the saved endpoint
 	 * @throws DotDataException                      if the endpoint cannot be read or saved
 	 * @throws DotSecurityException                  if the user may not save it
-	 * @throws PublishingEndPointValidationException if the values are not valid
+	 * @throws PublishingEndPointValidationException if the endpoint's settings are refused
 	 */
 	private ResponseEntityEndpointView updateEndpoint(final HttpServletRequest httpServletRequest,
 														 final String id,
@@ -433,7 +439,7 @@ public class EndpointResource {
 		// The address or key may have changed, so a kept status no longer says anything.
 		EndpointStatusService.getInstance().invalidate(endpoint.getId());
 
-		return new ResponseEntityEndpointView(endpoint);
+		return ResponseEntityEndpointView.withValidationWarning(endpoint);
 	}
 
 	/**
