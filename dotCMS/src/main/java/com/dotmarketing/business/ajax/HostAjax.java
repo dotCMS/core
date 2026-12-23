@@ -382,11 +382,6 @@ public class HostAjax {
 		return QuartzUtils.getTaskProgress("setup-host-" + hostId, "setup-host-group");
 	}
 
-	public Map<String, Object> fetchByIdentity(String id) throws DotDataException, DotSecurityException {
-		Host host = hostAPI.find(id, userWebAPI.getSystemUser(), false);
-		return host.getMap();
-	}
-
     /**
      * Returns the {@link User} that is currently logged into the dotCMS back-end.
      *
