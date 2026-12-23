@@ -41,10 +41,8 @@
 #     nightly_java-25, nightly_java-25_{sha}, nightly_{date}_java-25
 #     manual_java-25,  manual_java-25_{sha},  manual_{ref}_java-25
 #
-#   All tags (base, sha, identifier alias, custom) are applied in a single docker build.
-#   The deploy-docker action accepts semantic inputs (identifier-tag, custom-tag); the
-#   identifier_tag value is computed by the Compute Docker Tags step in this workflow.
-#   extra-tags on deploy-docker is an escape hatch for any future advanced cases.
+#   Native jobs push by digest only. The publisher applies the complete tag set
+#   from docker/metadata-action after both platforms succeed.
 
 name: Deployment Phase
 
@@ -104,16 +102,15 @@ on:
         default: ''
       docker-cache-scope-prefix:
         description: |
-          When set, give each image built here a stable BuildKit cache scope
-          instead of relying on BuildKit's implicit ref-keyed one. Release refs
-          are new every time, so a ref-keyed cache is always cold. The generated
-          scope includes the Java variant and the image identity, and deliberately
-          excludes the release version, commit and run id so the cache stays warm
-          across releases. Empty (default) preserves existing behaviour.
+          Cache namespace for the native builds. Defaults to the deployment
+          environment. Each image, Java variant and platform has its own scope.
         required: false
         type: string
         default: ''
     outputs:
+      docker_published:
+        description: 'True only when all requested manifests were published'
+        value: ${{ jobs.deployment.outputs.docker_published }}
       docker_tags:
         description: 'Docker image tags that were built'
         value: ${{ jobs.deployment.outputs.docker_tags }}
@@ -144,23 +141,26 @@ on:
         description: 'Token to request a dev license from license.dotcms.com'
 
 jobs:
-  deployment:
-    runs-on: ubuntu-${{ vars.UBUNTU_RUNNER_VERSION || '24.04' }}
-    # Use of Docker environments to enable per-deployment environment secrets
-    # This allows for different secrets to be used based on the deployment environment
+  native:
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-${{ vars.UBUNTU_RUNNER_VERSION || '24.04' }}
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     environment: ${{ inputs.environment }}
     outputs:
+      main_amd64: ${{ steps.digests.outputs.main_amd64 }}
+      main_arm64: ${{ steps.digests.outputs.main_arm64 }}
+      dev_amd64: ${{ steps.digests.outputs.dev_amd64 }}
+      dev_arm64: ${{ steps.digests.outputs.dev_arm64 }}
       docker_tags: ${{ steps.docker_build.outputs.tags }}
-      formatted_tags: ${{ steps.format-tags.outputs.formatted_tags }}
+      dev_tags: ${{ steps.docker_build_dev.outputs.tags }}
+      java_suffix: ${{ steps.get-sdkman-version.outputs.java_suffix }}
     steps:
-      # Checkout the repository
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Shallow checkout: nothing in this job reads git history (no git
-          # commands after checkout; Docker/NPM publishing works from the
-          # working tree). fetch-depth: 0 pulled every branch ref (~2k+
-          # branches, ~1.1 GB pack) at ~19-20 min per job.
-          fetch-depth: 1
 
       - name: Get SDKMan Version
         id: get-sdkman-version
@@ -254,14 +254,16 @@ jobs:
       - name: Compute Docker Tags
         id: docker-tags
         shell: bash
+        env:
+          PRIMARY: ${{ (inputs.omit-environment-prefix && inputs.tag-identifier) || inputs.environment }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          ALIAS: ${{ !inputs.omit-environment-prefix && inputs.tag-identifier || '' }}
+          SUFFIX: ${{ steps.get-sdkman-version.outputs.docker_suffix }}
         run: |
-          BASE_TAG="${{ (inputs.omit-environment-prefix && inputs.tag-identifier) || inputs.environment }}${{ steps.get-sdkman-version.outputs.docker_suffix }}"
-          echo "base_tag=${BASE_TAG}" >> "$GITHUB_OUTPUT"
-
-          if [[ -n "${{ inputs.tag-identifier }}" && "${{ inputs.omit-environment-prefix }}" != "true" ]]; then
-            IDENTIFIER_TAG="${{ inputs.environment }}_${{ inputs.tag-identifier }}${{ steps.get-sdkman-version.outputs.docker_suffix }}"
-          else
-            IDENTIFIER_TAG=""
+          echo "base_tag=${PRIMARY}${SUFFIX}" >> "$GITHUB_OUTPUT"
+          IDENTIFIER_TAG=""
+          if [[ -n "$ALIAS" ]]; then
+            IDENTIFIER_TAG="${ENVIRONMENT}_${ALIAS}${SUFFIX}"
           fi
           echo "identifier_tag=${IDENTIFIER_TAG}" >> "$GITHUB_OUTPUT"
 
@@ -270,12 +272,11 @@ jobs:
         id: docker-cache-scopes
         shell: bash
         env:
-          PREFIX: ${{ inputs.docker-cache-scope-prefix }}
+          PREFIX: ${{ inputs.docker-cache-scope-prefix || inputs.environment }}
           VARIANT: ${{ steps.get-sdkman-version.outputs.raw_suffix }}
           SDKMAN_JAVA: ${{ steps.get-sdkman-version.outputs.SDKMAN_JAVA_VERSION }}
         run: |
-          # No prefix -> leave the scope alone and let BuildKit key on the ref,
-          # which is what every caller had before this input existed.
+          # Keep the BuildKit fallback for an empty namespace.
           if [[ -z "$PREFIX" ]]; then
             {
               echo "main=buildkit"
@@ -297,14 +298,16 @@ jobs:
             echo "dev=${PREFIX}-dev-${variant}-${java}"
           } >> "$GITHUB_OUTPUT"
 
-      # Build and push the main Docker image.
-      # All tags (base, sha, identifier alias, custom) are applied in a single build.
+      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+        with:
+          version: v0.23.0
+
       - name: Build/Push Docker Image
         id: docker_build
         uses: ./.github/actions/core-cicd/deployment/deploy-docker
         with:
           image_name: dotcms/dotcms
-          docker_platforms: linux/amd64,linux/arm64
+          docker_platforms: linux/${{ matrix.arch }}
           build_run_id: ${{ inputs.artifact-run-id }}
           commit_id: ${{ github.sha }}
           ref: ${{ inputs.environment }}
@@ -316,7 +319,7 @@ jobs:
           docker_io_token: ${{ secrets.DOCKER_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
           pull: true
-          cache-scope: ${{ steps.docker-cache-scopes.outputs.main }}
+          cache-scope: ${{ steps.docker-cache-scopes.outputs.main }}-${{ matrix.arch }}
           artifact_suffix: ${{ steps.get-sdkman-version.outputs.maven_suffix }}
           build_args: |
             DOTCMS_DOCKER_TAG=${{ steps.docker-tags.outputs.base_tag }}
@@ -325,31 +328,15 @@ jobs:
           custom-tag: ${{ inputs.custom-tag }}
           extra-tags: ${{ steps.get-sdkman-version.outputs.raw_suffix != '' && format('type=raw,value={0},enable=true', steps.get-sdkman-version.outputs.raw_suffix) || '' }}
 
-      # Format tags for Slack notifications
-      - name: Format Tags
-        id: format-tags
-        run: |
-          tags=''
-          # shellcheck disable=SC2206
-          # Reason: Intentional word splitting to create array from space-separated Docker tags
-          tags_arr=( ${{ steps.docker_build.outputs.tags }} )
-
-          for tag in "${tags_arr[@]}"
-          do
-            [[ -n "${tags}" ]] && tags="${tags}, "
-            tags="${tags}\`${tag}\`"
-          done
-
-          echo "formatted_tags=${tags}" >> "$GITHUB_OUTPUT"
-
-      # Build and push the dev Docker image (if required)
+      # Override the dev Dockerfile's FROM with this leg's main image. A mutable
+      # tag could identify a different run or not exist yet.
       - name: Build/Push Docker Dev Image
         id: docker_build_dev
         if: inputs.deploy-dev-image
         uses: ./.github/actions/core-cicd/deployment/deploy-docker
         with:
           image_name: dotcms/dotcms-dev
-          docker_platforms: linux/amd64,linux/arm64
+          docker_platforms: linux/${{ matrix.arch }}
           docker_context: dev-env
           commit_id: ${{ github.sha }}
           ref: ${{ inputs.environment }}
@@ -361,13 +348,101 @@ jobs:
           docker_io_token: ${{ secrets.DOCKER_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
           pull: true
-          cache-scope: ${{ steps.docker-cache-scopes.outputs.dev }}
-          build_args: |
-            DOTCMS_DOCKER_TAG=${{ steps.docker-tags.outputs.base_tag }}
-            DEV_REQUEST_TOKEN=${{ secrets.DEV_REQUEST_TOKEN }}
+          cache-scope: ${{ steps.docker-cache-scopes.outputs.dev }}-${{ matrix.arch }}
+          build_args: DOTCMS_DOCKER_TAG=ci-base
+          build-contexts: >-
+            dotcms/dotcms:ci-base=${{ (vars.DOCKER_DEPLOY || 'true') == 'true'
+              && 'docker-image://dotcms/dotcms' || 'oci-layout:///tmp/dotcms-oci' }}@${{ steps.docker_build.outputs.digest }}
           artifact_suffix: ${{ steps.get-sdkman-version.outputs.maven_suffix }}
           identifier-tag: ${{ steps.docker-tags.outputs.identifier_tag }}
           extra-tags: ${{ steps.get-sdkman-version.outputs.raw_suffix != '' && format('type=raw,value={0},enable=true', steps.get-sdkman-version.outputs.raw_suffix) || '' }}
+
+      # Matrix outputs are merged by key. Each leg writes only its own digests.
+      - name: Record platform digests
+        id: digests
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+          MAIN: ${{ steps.docker_build.outputs.digest }}
+          DEV: ${{ steps.docker_build_dev.outputs.digest }}
+        run: |
+          {
+            echo "main_${ARCH}=$MAIN"
+            echo "dev_${ARCH}=$DEV"
+          } >> "$GITHUB_OUTPUT"
+
+  deployment:
+    needs: native
+    runs-on: ubuntu-${{ vars.UBUNTU_RUNNER_VERSION || '24.04' }}
+    environment: ${{ inputs.environment }}
+    outputs:
+      docker_published: ${{ steps.publish-manifests.outcome == 'success' }}
+      docker_tags: ${{ needs.native.outputs.docker_tags }}
+      formatted_tags: ${{ steps.format-tags.outputs.formatted_tags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+        if: (vars.DOCKER_DEPLOY || 'true') == 'true'
+        with:
+          version: v0.23.0
+
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        if: (vars.DOCKER_DEPLOY || 'true') == 'true'
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_TOKEN }}
+
+      - name: Publish multi-platform manifests
+        id: publish-manifests
+        if: (vars.DOCKER_DEPLOY || 'true') == 'true'
+        shell: bash
+        env:
+          MAIN_TAGS: ${{ needs.native.outputs.docker_tags }}
+          MAIN_AMD64: ${{ needs.native.outputs.main_amd64 }}
+          MAIN_ARM64: ${{ needs.native.outputs.main_arm64 }}
+          DEPLOY_DEV: ${{ inputs.deploy-dev-image }}
+          DEV_TAGS: ${{ needs.native.outputs.dev_tags }}
+          DEV_AMD64: ${{ needs.native.outputs.dev_amd64 }}
+          DEV_ARM64: ${{ needs.native.outputs.dev_arm64 }}
+        run: |
+          publish() {
+            local repo=$1 tags=$2 amd64=$3 arm64=$4 tag
+            local -a aliases flags=() sources=("$repo@$amd64" "$repo@$arm64")
+            if [[ ! $amd64 =~ ^sha256:[0-9a-f]{64}$ || ! $arm64 =~ ^sha256:[0-9a-f]{64}$ || -z $tags ]]; then
+              echo "::error::Missing tags or invalid platform digest for $repo"
+              exit 1
+            fi
+
+            read -ra aliases <<< "$tags"
+            for tag in "${aliases[@]}"; do
+              [[ "$tag" == "$repo:"* ]] || exit 1
+              flags+=(--tag "$tag")
+            done
+
+            # Preview the exact digest pair. Buildx preserves source order and
+            # may include a provenance attestation alongside each runnable image.
+            if ! docker buildx imagetools create --dry-run "${sources[@]}" |
+              jq -e '[.manifests[] | select(.annotations["vnd.docker.reference.type"] != "attestation-manifest")
+                | .platform | "\(.os)/\(.architecture)"] == ["linux/amd64", "linux/arm64"]' >/dev/null; then
+              echo "::error::Expected linux/amd64 and linux/arm64 for $repo"
+              exit 1
+            fi
+
+            docker buildx imagetools create "${flags[@]}" "${sources[@]}"
+          }
+
+          publish dotcms/dotcms "$MAIN_TAGS" "$MAIN_AMD64" "$MAIN_ARM64"
+          if [[ "$DEPLOY_DEV" == true ]]; then
+            publish dotcms/dotcms-dev "$DEV_TAGS" "$DEV_AMD64" "$DEV_ARM64"
+          fi
+
+      - name: Format Tags
+        id: format-tags
+        env:
+          TAGS: ${{ needs.native.outputs.docker_tags }}
+        run: |
+          echo "formatted_tags=\`${TAGS// /\`, \`}\`" >> "$GITHUB_OUTPUT"
 
       # Deploy CLI Maven artifacts to the S3-compatible repository
       # Skipped when java-version is overridden (CLI not built due to GraalVM/Quarkus compatibility)
@@ -377,7 +452,7 @@ jobs:
       # so this only fails when a real (release) publish is misconfigured.
       - name: CLI Deploy
         id: cli_deploy
-        if: inputs.deploy-cli && steps.get-sdkman-version.outputs.java_suffix == ''
+        if: inputs.deploy-cli && needs.native.outputs.java_suffix == ''
         uses: ./.github/actions/core-cicd/deployment/deploy-bunny-maven-s3
         with:
           # Release builds carry the real version from the release build; other
@@ -400,7 +475,7 @@ jobs:
       # Skipped when java-version is overridden (CLI not built due to GraalVM/Quarkus compatibility)
       - name: CLI Publish
         id: cli_publish
-        if: inputs.publish-npm-cli && steps.get-sdkman-version.outputs.java_suffix == ''
+        if: inputs.publish-npm-cli && needs.native.outputs.java_suffix == ''
         uses: ./.github/actions/core-cicd/deployment/deploy-cli-npm
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -416,7 +491,7 @@ jobs:
           payload: |
             > :large_purple_circle: *Attention dotters:* Docker image built!
             >
-            > This automated script is happy to announce that a new *docker* image has been built for *${{ inputs.environment }}* with *tags:* [`${{ steps.docker_build.outputs.tags }}`] :docker:
+            > This automated script is happy to announce that a new *docker* image has been built for *${{ inputs.environment }}* with *tags:* [`${{ needs.native.outputs.docker_tags }}`] :docker:
           slack-bot-token: ${{ secrets.SLACK_BOT_TOKEN }}
 
       # Send Slack notification for CLI publication (if required)
