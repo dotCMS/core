@@ -13,19 +13,20 @@ import {
 import { ButtonModule } from 'primeng/button';
 import { TooltipModule } from 'primeng/tooltip';
 
+import { DotMessageService } from '@dotcms/data-access';
 import { DotPageAssetLayoutRow } from '@dotcms/types';
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 import { LayoutBox, LayoutRowBounds } from '../../../utils/layout-bounds';
+import { CanvasColumn, CanvasRow, placeRows, rowEdge } from '../../../utils/layout-canvas';
 import {
-    addColumn,
+    addColumnAt,
     addRow,
-    canAddColumn,
     canMoveColumn,
     containersIn,
     deleteColumn,
-    deleteRow,
+    detailsOf,
     GRID_COLUMNS,
     LayoutColumnPosition,
     LayoutTarget,
@@ -41,6 +42,12 @@ const DRAG_THRESHOLD = 4;
 /** Where Escape has a use of its own: a field being typed in, a menu or a dialog. */
 const OWN_ESCAPE = 'input, [role="dialog"], [role="alertdialog"], [role="menu"]';
 
+/** Height of the strip with the column headers, over the top edge of its row. */
+const HEADER_HEIGHT = 28;
+
+/** The least room, in pixels, for what a header or the row bar shows. */
+const ROOM = { ROW_GRIP: 58, COLUMN_GRIP: 58, COLUMN_DELETE: 92, COLUMN_NAME: 170, INSERT: 44 };
+
 /** A place in the layer the controls are drawn in. */
 interface Point {
     x: number;
@@ -54,9 +61,12 @@ interface Drag {
 }
 
 /**
- * The layout controls over the page: a handle beside each row, a button to add a row between them,
- * and on the selected row its columns with their handles and edges. The controls are drawn by the
- * editor over the page and only where the page says its rows and columns are.
+ * The layout controls over the page: a bar beside it with a block for each row, buttons to add a row
+ * between them, and on the row the user works on a strip with the headers of its columns. Gray lines
+ * only separate. Blue only marks what is selected: a row's block, strip and outline are one shape.
+ *
+ * The controls are drawn by the editor over the page, at the same size at any zoom, and only where
+ * the page says its rows and columns are.
  */
 @Component({
     selector: 'dot-uve-layout-tools',
@@ -72,6 +82,8 @@ interface Drag {
 })
 export class DotUveLayoutToolsComponent {
     protected readonly store = inject(UVEStore) as UVEStoreInstance;
+    readonly #dotMessageService = inject(DotMessageService);
+    protected readonly HEADER_HEIGHT = HEADER_HEIGHT;
     protected readonly GRID = Array.from({ length: GRID_COLUMNS }, (_, index) => index);
 
     /** Where each row and its columns are on the page; `null` for one the page does not report. */
@@ -97,42 +109,79 @@ export class DotUveLayoutToolsComponent {
     /** Where a row or column being dragged would land. */
     protected readonly $dropLine = signal<LayoutBox | null>(null);
 
+    /** Where the page says the rows are, at the zoom it is shown at. */
+    readonly #zoom = this.store.$viewZoomFactor;
+
     /** The rows whose place is known, with their columns. */
     protected readonly $placedRows = computed(() =>
-        this.$rows().flatMap((row, index) => {
-            const bounds = this.$bounds()[index];
-
-            if (!bounds) {
-                return [];
-            }
-
-            const columns = row.columns.map((column, i) => ({
-                index: i,
-                box: bounds.columns[i] ?? null,
-                width: column.width,
-                isEmpty: !column.containers?.length
-            }));
-
-            return [
-                {
-                    index,
-                    box: bounds.bounds,
-                    columns: columns.filter(({ box }) => box),
-                    unplacedColumns: columns.filter(({ box }) => !box)
-                }
-            ];
-        })
+        placeRows(
+            this.$rows(),
+            this.$bounds(),
+            this.store.$viewFrameSize().width / this.#zoom(),
+            this.#zoom()
+        )
     );
 
-    /** The places between rows, and before and after them all, where a row can be added. */
-    protected readonly $rowGaps = computed(() => {
-        const count = this.$rows().length;
+    /** The row the user works on: the selected one, or the one the selected column is in. */
+    protected readonly $openRow = computed(
+        () => this.$placedRows().find(({ index }) => index === this.$selected()?.row) ?? null
+    );
 
-        return Array.from({ length: count + 1 }, (_, index) => ({
-            index,
-            y: this.#gapAt(index)
-        })).filter((gap): gap is { index: number; y: number } => gap.y !== null);
+    /** The blocks of the bar. The one of the open row also covers the height of its strip. */
+    protected readonly $rowBlocks = computed(() => {
+        const open = this.$openRow();
+        const selected = this.$selected();
+        const hovered = this.$hoveredRow();
+        // The page may scroll in its frame, and then the bar shows only what the frame shows
+        const frame = this.store.$viewFrameSize().height;
+        const inFrame = (y: number) => Math.min(Math.max(y, -HEADER_HEIGHT), frame);
+
+        return this.$placedRows().map(({ index, y, height }) => {
+            const isOpen = open?.index === index;
+            const top = inFrame(isOpen ? y - HEADER_HEIGHT : y);
+            const bottom = inFrame(y + height - (open?.index === index + 1 ? HEADER_HEIGHT : 0));
+
+            return {
+                index,
+                top,
+                height: Math.max(bottom - top, 0),
+                /** Where its line to the page starts: below the strip. */
+                rule: Math.max(y - top, 0),
+                state: !isOpen ? 'idle' : selected?.column === undefined ? 'selected' : 'parent',
+                isHovered: hovered === index,
+                hasGrip: bottom - top >= ROOM.ROW_GRIP
+            };
+        });
     });
+
+    /** The row the pointer is over, from the content the page says it is on. */
+    protected readonly $hoveredRow = computed(() => {
+        const area = this.store.editorContentArea();
+        const middle = area && (area.y + area.height / 2) * this.#zoom();
+
+        return middle === null || middle === undefined
+            ? null
+            : (this.$placedRows().find(({ y, height }) => middle >= y && middle < y + height)
+                  ?.index ?? null);
+    });
+
+    /** The places between rows, and before and after them all, where a row can be added. */
+    protected readonly $rowGaps = computed(() =>
+        Array.from({ length: this.$rows().length + 1 }, (_, index) => {
+            const y = this.#gapAt(index);
+
+            return {
+                index,
+                // On top of the shape of the open row, which starts at its strip
+                y: y !== null && this.$openRow()?.index === index ? y - HEADER_HEIGHT : y
+            };
+        }).filter(
+            (gap): gap is { index: number; y: number } =>
+                gap.y !== null &&
+                gap.y >= -HEADER_HEIGHT &&
+                gap.y <= this.store.$viewFrameSize().height
+        )
+    );
 
     /** Rows without any container that the page does not report, with where they come in it. */
     protected readonly $emptyRows = computed(() =>
@@ -157,26 +206,36 @@ export class DotUveLayoutToolsComponent {
         inject(DestroyRef).onDestroy(() => (this.#drag = null));
     }
 
-    protected isRowSelected(row: number): boolean {
-        return this.$selected()?.row === row;
+    protected isColumnSelected(column: number): boolean {
+        return this.$selected()?.column === column;
     }
 
-    protected isColumnSelected(row: number, column: number): boolean {
-        return this.isRowSelected(row) && this.$selected()?.column === column;
+    /** What the header of a column says: as much of its name and width as fits. */
+    protected headerLabel(row: number, { index, width, header }: CanvasColumn): string {
+        const share = `${width}/${GRID_COLUMNS}`;
+
+        if (header.width < ROOM.COLUMN_NAME) {
+            return header.width < HEADER_HEIGHT ? `${width}` : share;
+        }
+
+        const name =
+            detailsOf(this.$rows(), { row, column: index }).name ||
+            this.#dotMessageService.get('uve.layout.column', (index + 1).toString());
+
+        return `${name}  ${share}`;
     }
 
-    protected canAddColumn(row: number): boolean {
-        return canAddColumn(this.$rows(), row);
+    protected hasRoomFor(part: 'COLUMN_GRIP' | 'COLUMN_DELETE', { header }: CanvasColumn): boolean {
+        return header.width >= ROOM[part];
     }
 
-    /**
-     * Where the toolbar of a row goes: on its bottom edge, or at the bottom of the page's view while
-     * that edge is further down. It leaves the view with the row.
-     */
-    protected toolbarTop({ y, height }: LayoutBox): string {
-        const HALF = 20;
-
-        return `min(${y + height}px, max(100% - ${HALF}px, ${y + HALF}px))`;
+    /** Places to add a column, left out where the headers beside them are too narrow to hit. */
+    protected insertsOf({ inserts, columns }: CanvasRow): CanvasRow['inserts'] {
+        return inserts.filter(({ index }) =>
+            [columns[index - 1], columns[index]].every(
+                (column) => !column || column.header.width >= ROOM.INSERT
+            )
+        );
     }
 
     protected select(target: LayoutTarget): void {
@@ -193,16 +252,9 @@ export class DotUveLayoutToolsComponent {
         this.store.layoutChange(addRow(this.$rows(), index), { row: index });
     }
 
-    protected addColumn(row: number): void {
-        this.store.layoutChange(addColumn(this.$rows(), row), { row });
-    }
-
-    protected deleteRow(row: number): void {
-        this.store.layoutRemove(
-            deleteRow(this.$rows(), row),
-            containersIn(this.$rows(), { row }),
-            null
-        );
+    /** Adds a column before the one at `index`, or after the last one, and selects it. */
+    protected addColumn(row: number, index: number): void {
+        this.store.layoutChange(addColumnAt(this.$rows(), row, index), { row, column: index });
     }
 
     protected deleteColumn(row: number, column: number): void {
@@ -215,17 +267,25 @@ export class DotUveLayoutToolsComponent {
 
     /** Drags the right edge of a column along the grid. Saves once, when it is released. */
     protected startResize(event: Event, row: number, column: number): void {
-        const bounds = this.$bounds()[row];
-        const box = bounds?.columns[column];
+        const placed = this.$placedRows().find(({ index }) => index === row);
 
-        if (!bounds || !box) {
+        if (!placed?.isSideBySide) {
             return;
         }
 
+        const { box } = placed.columns[column];
         const rows = this.$rows();
         const { width: current } = rows[row].columns[column];
         const gridColumn = box.width / current;
         const limit = maxColumnWidth(rows, row, column);
+        const [first] = placed.columns;
+        const { leftOffset } = rows[row].columns[0];
+        const grid = {
+            x: first.box.x - (leftOffset - 1) * gridColumn,
+            y: placed.y,
+            width: GRID_COLUMNS * gridColumn,
+            height: placed.height
+        };
         let width = current;
 
         this.#start(event, {
@@ -238,8 +298,8 @@ export class DotUveLayoutToolsComponent {
                 }
                 width = next;
                 this.$resize.set({
-                    row: bounds.bounds,
-                    line: { ...bounds.bounds, x: box.x + next * gridColumn, width: 0 },
+                    row: grid,
+                    line: { ...grid, x: box.x + next * gridColumn, width: 0 },
                     width
                 });
             },
@@ -259,7 +319,7 @@ export class DotUveLayoutToolsComponent {
         this.#start(event, {
             move: ({ y }) => {
                 const placed = this.$placedRows();
-                const next = placed.find(({ box }) => y < box.y + box.height / 2);
+                const next = placed.find((other) => y < other.y + other.height / 2);
                 const gap = next?.index ?? rows.length;
                 const lineY = this.#gapAt(gap);
 
@@ -268,7 +328,12 @@ export class DotUveLayoutToolsComponent {
                 this.$dropLine.set(
                     target === row || lineY === null
                         ? null
-                        : { ...placed[0].box, y: lineY, height: 0 }
+                        : {
+                              x: 0,
+                              y: lineY,
+                              width: this.store.$viewFrameSize().width,
+                              height: 0
+                          }
                 );
             },
             drop: () => {
@@ -287,7 +352,7 @@ export class DotUveLayoutToolsComponent {
         this.#start(event, {
             move: ({ x, y }) => {
                 const over = this.$placedRows().find(
-                    ({ box }) => y >= box.y && y <= box.y + box.height
+                    (row) => y >= row.y && y <= row.y + row.height
                 );
 
                 target = null;
@@ -297,7 +362,7 @@ export class DotUveLayoutToolsComponent {
                     return;
                 }
 
-                const next = over.columns.find(({ box }) => box && x < box.x + box.width / 2);
+                const next = over.columns.find(({ header }) => x < header.x + header.width / 2);
                 const last = over.columns.at(-1);
                 const gap = next?.index ?? rows[over.index].columns.length;
                 const isSameRow = over.index === from.row;
@@ -309,10 +374,10 @@ export class DotUveLayoutToolsComponent {
 
                 target = { row: over.index, column };
                 this.$dropLine.set({
-                    x: next?.box?.x ?? (last?.box ? last.box.x + last.box.width : over.box.x),
-                    y: over.box.y,
+                    x: next?.header.x ?? (last ? last.header.x + last.header.width : 0),
+                    y: over.y,
                     width: 0,
-                    height: over.box.height
+                    height: over.height
                 });
             },
             drop: () => {
@@ -388,24 +453,17 @@ export class DotUveLayoutToolsComponent {
         this.$dropLine.set(null);
     }
 
-    /** Turns a place in the window into one in the layer, which the zoom may scale. */
+    /** Turns a place in the window into one in the layer. */
     #toLayer({ clientX, clientY }: PointerEvent): Point {
-        const layer = this.$layer()?.nativeElement;
-        const rect = layer?.getBoundingClientRect();
-        const scale = (rect && layer && rect.width / layer.offsetWidth) || 1;
+        const { x = 0, y = 0 } = this.$layer()?.nativeElement.getBoundingClientRect() ?? {};
 
-        return { x: (clientX - (rect?.x ?? 0)) / scale, y: (clientY - (rect?.y ?? 0)) / scale };
+        return { x: clientX - x, y: clientY - y };
     }
 
-    /** Where the row at `index` starts, from the rows around it; `null` when neither is known. */
+    /** Where the row at `index` starts on screen; `null` when the page reports nothing around it. */
     #gapAt(index: number): number | null {
-        const next = this.$bounds()[index]?.bounds;
-        const previous = this.$bounds()[index - 1]?.bounds;
+        const edge = rowEdge(this.$bounds(), index);
 
-        if (next && previous) {
-            return (previous.y + previous.height + next.y) / 2;
-        }
-
-        return next?.y ?? (previous ? previous.y + previous.height : null);
+        return edge === null ? null : Math.round(edge * this.#zoom());
     }
 }

@@ -2,8 +2,10 @@ import { DotPageAssetLayoutColumn, DotPageAssetLayoutRow } from '@dotcms/types';
 
 import {
     addColumn,
+    addColumnAt,
     addContainer,
     addRow,
+    canAddColumnAt,
     canMoveColumn,
     containersIn,
     deleteColumn,
@@ -120,6 +122,54 @@ describe('layout operations', () => {
             const full = [row(...Array.from({ length: 12 }, (_, i) => column(i + 1, 1)))];
 
             expect(addColumn(full, 0)).toEqual(full);
+        });
+    });
+
+    describe('adding a column at a place', () => {
+        const added = (columns: DotPageAssetLayoutColumn[], index: number) =>
+            shape(addColumnAt([row(...columns)], 0, index))[0];
+
+        it.each([
+            { place: 'before the first column', index: 0, start: 1, width: 2 },
+            { place: 'between two columns', index: 1, start: 5, width: 3 },
+            { place: 'after the last column', index: 2, start: 10, width: 3 }
+        ])('should fill the empty space $place, and only that', ({ index, start, width }) => {
+            const columns = [column(3, 2, 'a'), column(8, 2, 'b')];
+            const result = added(columns, index);
+
+            expect(result[index]).toEqual([start, width, '']);
+            expect(result.filter((_, i) => i !== index)).toEqual(shape([row(...columns)])[0]);
+        });
+
+        it('should take half of the column before it when there is no space', () => {
+            expect(added(body.columns, 1)).toEqual([
+                [1, 4, 'main'],
+                [5, 4, ''],
+                [9, 4, 'side']
+            ]);
+        });
+
+        it('should take half of the first column to come before it', () => {
+            expect(added(body.columns, 0)).toEqual([
+                [1, 4, ''],
+                [5, 4, 'main'],
+                [9, 4, 'side']
+            ]);
+        });
+
+        it('should take from the column after it when the one before is too narrow', () => {
+            expect(added([column(1, 1, 'a'), column(2, 11, 'b')], 1)).toEqual([
+                [1, 1, 'a'],
+                [2, 5, ''],
+                [7, 6, 'b']
+            ]);
+        });
+
+        it('should refuse where neither side has room to give', () => {
+            const full = [row(...Array.from({ length: 12 }, (_, i) => column(i + 1, 1)))];
+
+            expect(canAddColumnAt(full, 0, 5)).toBe(false);
+            expect(addColumnAt(full, 0, 5)).toEqual(full);
         });
     });
 

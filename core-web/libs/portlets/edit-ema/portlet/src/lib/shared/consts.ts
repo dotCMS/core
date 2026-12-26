@@ -80,6 +80,18 @@ export const MIN_IFRAME_HEIGHT = 400;
 
 export const DEFAULT_VIEW_ZOOM_LEVEL = 100;
 
+/** The least width a page gets on the canvas, so that it shows its layout for wide screens. */
+export const DEFAULT_CANVAS_PAGE_WIDTH = 1280;
+
+/**
+ * Room around the page on the canvas, in pixels. The row bar takes 36 of those on the left, and the
+ * column headers of the first row 28 of those at the top.
+ */
+export const CANVAS_MARGIN = { TOP: 40, RIGHT: 24, BOTTOM: 24, LEFT: 56 } as const;
+
+/** The zoom limits of the canvas. A long page needs a lower one than a device to fit whole. */
+export const CANVAS_ZOOM = { MIN: 5, MAX: 300 } as const;
+
 export const COMMON_ERRORS: CommonErrorsInfo = {
     [CommonErrors.NOT_FOUND]: {
         icon: 'compass',

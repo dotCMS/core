@@ -11,7 +11,8 @@ import {
     ViewChild,
     computed,
     effect,
-    inject
+    inject,
+    untracked
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
@@ -70,12 +71,15 @@ import {
     resolveClickedAnchor,
     scrollIframeToFragment
 } from '../../../utils';
+import { scrollCanvasTo } from '../../../utils/canvas-scroll';
 import {
     boundsFromContainers,
     boundsFromDocument,
     containerNames
 } from '../../../utils/layout-bounds';
+import { RemotePageHeight } from '../../../utils/page-height';
 import { DotUveCanvasSizingDirective } from '../../directives/dot-uve-canvas-sizing/dot-uve-canvas-sizing.directive';
+import { DotUveCanvasZoomDirective } from '../../directives/dot-uve-canvas-zoom/dot-uve-canvas-zoom.directive';
 import { uveContentEditorEvents } from '../dot-uve-content-editor/dot-uve-content-editor.events';
 import { DotUveContentletToolsComponent } from '../dot-uve-contentlet-tools/dot-uve-contentlet-tools.component';
 import { DotUveIframeComponent } from '../dot-uve-iframe/dot-uve-iframe.component';
@@ -86,7 +90,7 @@ import { DotUveLockOverlayComponent } from '../dot-uve-lock-overlay/dot-uve-lock
 import { DotUveMissingLanguageBannerComponent } from '../dot-uve-missing-language-banner/dot-uve-missing-language-banner.component';
 import { DotUvePageVersionNotFoundComponent } from '../dot-uve-page-version-not-found/dot-uve-page-version-not-found.component';
 import { EmaPageDropzoneComponent } from '../ema-page-dropzone/ema-page-dropzone.component';
-import { EmaDragItem, EmaDropTarget } from '../ema-page-dropzone/types';
+import { Container, EmaDragItem, EmaDropTarget } from '../ema-page-dropzone/types';
 
 /**
  * The canvas: the page in its iframe and everything drawn over it (contentlet tools, dropzone,
@@ -95,12 +99,16 @@ import { EmaDragItem, EmaDropTarget } from '../ema-page-dropzone/types';
  * it handles drops, deletes, link clicks and inline-editing clicks. It reads and writes the store
  * and asks the content editor for editors; it takes no inputs and sends no outputs.
  */
+/** How long a page stands still before how far it scrolled is used to tell its height. */
+const SCROLL_SETTLE_MS = 150;
+
 @Component({
     selector: 'dot-uve-canvas',
     templateUrl: './dot-uve-canvas.component.html',
     imports: [
         ProgressBarModule,
         DotUveCanvasSizingDirective,
+        DotUveCanvasZoomDirective,
         DotUveIframeComponent,
         DotUveIframeResizeHandlesComponent,
         DotUvePageVersionNotFoundComponent,
@@ -375,6 +383,75 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
                 takeUntilDestroyed()
             )
             .subscribe(() => this.#iframeMessenger.flushBounds());
+
+        const $pageId = computed(() => this.uveStore.pageAsset()?.page?.identifier);
+        const $pageWidth = computed(() => this.uveStore.$viewPageSize().width);
+
+        // Another page, or the same one at another width, has a height of its own
+        effect(() => {
+            $pageId();
+            $pageWidth();
+            this.#remoteHeight = new RemotePageHeight();
+            untracked(() => this.uveStore.viewSetPageHeight(0));
+        });
+
+        effect(() => {
+            const bounds = this.uveStore.editorBounds();
+
+            if (bounds.length && this.#isRemotePage()) {
+                untracked(() => this.#readRemoteHeight(bounds));
+            }
+        });
+
+        effect((onCleanup) => {
+            const scrollY = this.uveStore.editorScrollY();
+
+            if (scrollY <= 0 || !this.#isRemotePage()) {
+                return;
+            }
+
+            // Once it stands still, because a taller frame changes how far the page can scroll
+            const timeout = setTimeout(() => this.#readRemoteScroll(scrollY), SCROLL_SETTLE_MS);
+
+            onCleanup(() => clearTimeout(timeout));
+        });
+    }
+
+    /** How tall a page is that the editor cannot read. */
+    #remoteHeight = new RemotePageHeight();
+
+    /** Whether the page on the canvas is rendered by another application. */
+    #isRemotePage(): boolean {
+        return this.uveStore.$viewIsCanvas() && this.uveStore.pageType() === PageType.HEADLESS;
+    }
+
+    #readRemoteHeight(bounds: Container[]): void {
+        const bottom =
+            Math.max(...bounds.map(({ y, height }) => y + height)) + this.uveStore.editorScrollY();
+
+        this.uveStore.viewSetPageHeight(
+            this.#remoteHeight.read(bottom, this.uveStore.$viewPageSize().height)
+        );
+    }
+
+    /** A page that shows whole and still scrolls is taller than its containers say. */
+    #readRemoteScroll(scrollY: number): void {
+        if (this.uveStore.viewPageHeight()) {
+            this.uveStore.viewSetPageHeight(
+                this.#remoteHeight.scrolled(scrollY, this.uveStore.$viewPageSize().height)
+            );
+        }
+    }
+
+    /** Zooms with the wheel over the page, whose own window has its own coordinates. */
+    protected zoomFromPage(event: WheelEvent, canvas: DotUveCanvasZoomDirective): void {
+        const { left = 0, top = 0 } = this.iframe?.nativeElement.getBoundingClientRect() ?? {};
+        const zoom = this.uveStore.$viewZoomFactor();
+
+        canvas.onWheel(event, {
+            clientX: left + event.clientX * zoom,
+            clientY: top + event.clientY * zoom
+        });
     }
 
     ngAfterViewInit(): void {
@@ -444,7 +521,10 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
             inlineEditingService: this.#inlineEditingService,
             contentWindow: this.contentWindow,
             host: this.host,
-            onCopyContent: (currentTreeNode) => this.#handleCopyContent(currentTreeNode)
+            onCopyContent: (currentTreeNode) => this.#handleCopyContent(currentTreeNode),
+            scrollCanvasTo: (top) =>
+                this.uveStore.viewPageHeight() > 0 &&
+                scrollCanvasTo(this.iframe?.nativeElement, top, 'smooth')
         });
     }
 
@@ -855,11 +935,6 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
         });
     }
 
-    /**
-     * Notify the user to reload the iframe
-     *
-     * @memberof DotUveCanvasComponent
-     */
     /**
      * Shows a layout that is not saved on a site that renders the page with its own query. Other
      * pages cannot show it without a new render, and only show the guide over them.

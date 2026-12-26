@@ -285,6 +285,7 @@ const pageSnapshot = (source: PageAssetSource): PageSnapshot => ({
 function createUVEStoreMock() {
     const editorState = signal(EDITOR_STATE.IDLE);
     const pageReloadPending = signal(false);
+    const viewPageHeight = signal(0);
 
     return {
         // What the canvas shows
@@ -304,6 +305,17 @@ function createUVEStoreMock() {
         editorBounds: signal<Container[]>([]),
         editorDragItem: signal<EmaDragItem | null>(null),
         $viewZoomFactor: signal(1),
+        // The canvas itself: off here, as in a preview, and on in the tests about it
+        $viewIsCanvas: signal(false),
+        $viewZoomPercent: signal(100),
+        $viewPageSize: signal({ width: 1280, height: 900 }),
+        $viewFrameSize: signal({ width: 1280, height: 900 }),
+        $viewScreenHeight: signal(900),
+        viewPageHeight,
+        viewSetPageHeight: vi.fn((height: number) => viewPageHeight.set(height)),
+        viewZoomSetLevel: vi.fn(),
+        layoutSelect: vi.fn(),
+        editorScrollY: signal(0),
         $showContentletControls: signal(false),
         editorContentArea: signal<ContentletArea | null>(null),
         $allowContentDelete: signal(true),
@@ -934,7 +946,8 @@ describe('DotUveCanvasComponent', () => {
                 inlineEditingService: inlineEditService,
                 contentWindow: pageFrame().contentWindow,
                 host: '*',
-                onCopyContent: expect.any(Function)
+                onCopyContent: expect.any(Function),
+                scrollCanvasTo: expect.any(Function)
             });
         });
 
@@ -2538,6 +2551,81 @@ describe('DotUveCanvasComponent', () => {
             clickInPage(buildInlineTarget(undefined));
 
             expect(inlineEditService.handleInlineEdit).toHaveBeenCalled();
+        });
+    });
+
+    describe('the canvas', () => {
+        const viewport = () => spectator.query(byTestId('canvas-viewport')) as HTMLElement;
+        const container = (y: number, height: number) =>
+            ({
+                x: 0,
+                y,
+                width: 1280,
+                height,
+                contentlets: [],
+                payload: {}
+            }) as unknown as Container;
+
+        beforeEach(() => store.$viewIsCanvas.set(true));
+        afterEach(() => vi.useRealTimers());
+
+        it('should scroll the page itself, without handles to resize its frame', () => {
+            spectator.detectChanges();
+            expect(viewport()).toHaveAttribute('data-uve-canvas', 'true');
+            expect(spectator.query(DotUveIframeResizeHandlesStubComponent)).toBeNull();
+
+            store.$viewIsCanvas.set(false);
+            spectator.detectChanges();
+            expect(viewport()).toHaveAttribute('data-uve-canvas', 'false');
+            expect(spectator.query(DotUveIframeResizeHandlesStubComponent)).not.toBeNull();
+        });
+
+        it('should make the frame as tall as the containers another application reports', () => {
+            spectator.detectChanges();
+            store.editorBounds.set([container(100, 400), container(500, 1500)]);
+            spectator.detectChanges();
+
+            expect(store.viewPageHeight()).toBe(2000);
+        });
+
+        it('should add what comes after the containers once the user scrolled to it', () => {
+            vi.useFakeTimers();
+            spectator.detectChanges();
+            store.editorBounds.set([container(0, 2000)]);
+            store.$viewPageSize.set({ width: 1280, height: 2000 });
+            spectator.detectChanges();
+
+            store.editorScrollY.set(400);
+            spectator.detectChanges();
+            vi.advanceTimersByTime(1000);
+            expect(store.viewPageHeight()).toBe(2400);
+
+            // The taller frame alone, before the page scrolls back, must not make it grow again
+            store.$viewPageSize.set({ width: 1280, height: 2400 });
+            spectator.detectChanges();
+            vi.advanceTimersByTime(1000);
+            expect(store.viewPageHeight()).toBe(2400);
+        });
+
+        it('should leave the height of a traditional page to its frame', () => {
+            store.pageType.set(PageType.TRADITIONAL);
+            spectator.detectChanges();
+            store.editorBounds.set([container(0, 2000)]);
+            spectator.detectChanges();
+
+            expect(store.viewPageHeight()).toBe(0);
+        });
+
+        it('should forget the height when another page shows', () => {
+            spectator.detectChanges();
+            store.editorBounds.set([container(0, 2000)]);
+            spectator.detectChanges();
+
+            const page = pageSnapshot('rest');
+            store.pageAsset.set({ ...page, page: { ...page.page, identifier: 'another' } });
+            spectator.detectChanges();
+
+            expect(store.viewSetPageHeight).toHaveBeenLastCalledWith(0);
         });
     });
 

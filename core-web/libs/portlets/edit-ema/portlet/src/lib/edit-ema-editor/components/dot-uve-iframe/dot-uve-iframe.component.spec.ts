@@ -50,6 +50,8 @@ describe('DotUveIframeComponent', () => {
         'og:image': 'https://example.com/image.jpg'
     };
 
+    let $viewIsCanvas: WritableSignal<boolean>;
+
     const createComponent = createComponentFactory({
         component: DotUveIframeComponent,
         providers: [
@@ -70,7 +72,11 @@ describe('DotUveIframeComponent', () => {
                     editorEnableInlineEdit: editorEnableInlineEditSignal,
                     pageType: pageTypeSignal,
                     pageAsset: pageAssetSignal,
-                    setSeoData: vi.fn()
+                    setSeoData: vi.fn(),
+                    $viewIsCanvas,
+                    $viewPageSize: signal({ width: 1280, height: 900 }),
+                    $viewScreenHeight: signal(900),
+                    viewSetPageHeight: vi.fn()
                 })
             }
         ]
@@ -78,6 +84,7 @@ describe('DotUveIframeComponent', () => {
 
     beforeEach(() => {
         pageTypeSignal = signal(PageType.HEADLESS);
+        $viewIsCanvas = signal(false);
         pageRenderSignal = signal(mockPageRender);
         editorEnableInlineEditSignal = signal(false);
         pageAssetSignal = signal({ page: { identifier: 'page-a' } });
@@ -1119,6 +1126,27 @@ describe('DotUveIframeComponent', () => {
             const insertSpy = vi.spyOn(component as any, 'insertPageContent');
             spectator.detectChanges();
             expect(insertSpy).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('height of the page on the canvas', () => {
+        it('should follow it on a page the editor can read, and only there', () => {
+            const page = document.implementation.createHTMLDocument();
+            const frame = component['iframe']?.nativeElement as HTMLIFrameElement;
+            Object.defineProperty(frame, 'contentDocument', { value: page });
+            const observe = vi.spyOn(ResizeObserver.prototype, 'observe');
+            $viewIsCanvas.set(true);
+            component.onIframeLoad();
+            expect(observe).not.toHaveBeenCalled();
+
+            pageTypeSignal.set(PageType.TRADITIONAL);
+            component.onIframeLoad();
+            expect(observe).toHaveBeenCalledWith(page.body);
+
+            observe.mockClear();
+            $viewIsCanvas.set(false);
+            component.onIframeLoad();
+            expect(observe).not.toHaveBeenCalled();
         });
     });
 

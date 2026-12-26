@@ -44,6 +44,7 @@ describe('DotUveDragDropService', () => {
     let store: ReturnType<typeof createUVEStoreMock>;
     let handlers: Record<keyof DragDropHandlers, Mock>;
     let page: { postMessage: Mock };
+    let iframe: HTMLIFrameElement;
 
     const createService = createServiceFactory({
         service: DotUveDragDropService,
@@ -85,7 +86,7 @@ describe('DotUveDragDropService', () => {
         service: DotUveDragDropService,
         to: Record<keyof DragDropHandlers, Mock> = handlers
     ) => {
-        const iframe = document.createElement('iframe');
+        iframe = document.createElement('iframe');
         vi.spyOn(iframe, 'getBoundingClientRect').mockReturnValue(IFRAME_RECT as DOMRect);
 
         service.setupDragEvents(
@@ -586,6 +587,52 @@ describe('DotUveDragDropService', () => {
 
             expect(store.editorBounds()).toEqual(bounds);
             expect(store.setEditorState).not.toHaveBeenCalledWith(EDITOR_STATE.SCROLL_DRAG);
+        });
+    });
+
+    describe('on the canvas', () => {
+        let canvas: HTMLElement;
+
+        beforeEach(() => {
+            canvas = document.createElement('div');
+            canvas.setAttribute('data-uve-canvas', 'true');
+            canvas.scrollBy = vi.fn() as never;
+            canvas.scrollTop = 500;
+            vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(IFRAME_RECT as DOMRect);
+            vi.spyOn(canvas, 'clientHeight', 'get').mockReturnValue(800);
+            vi.spyOn(canvas, 'scrollHeight', 'get').mockReturnValue(3000);
+            canvas.append(iframe);
+            page.postMessage.mockClear();
+        });
+
+        it('should scroll the canvas, not the page, near its edges and keep the drop targets', () => {
+            dragOver(795);
+            vi.advanceTimersByTime(100);
+
+            const [{ top }] = vi.mocked(canvas.scrollBy).mock.lastCall as unknown as [
+                ScrollToOptions
+            ];
+            expect(top).toBeGreaterThan(0);
+            expect(velocities()).toEqual([]);
+            expect(store.setEditorState).toHaveBeenCalledWith(EDITOR_STATE.DRAGGING);
+        });
+
+        it('should stop when the pointer leaves the edge', () => {
+            dragOver(795);
+            vi.advanceTimersByTime(100);
+            dragOver(400);
+            vi.mocked(canvas.scrollBy).mockClear();
+            vi.advanceTimersByTime(100);
+
+            expect(canvas.scrollBy).not.toHaveBeenCalled();
+        });
+
+        it('should let the page scroll itself at the end of the canvas', () => {
+            canvas.scrollTop = 2200;
+            dragOver(795);
+
+            expect(canvas.scrollBy).not.toHaveBeenCalled();
+            expect(lastVelocity()).toBeGreaterThan(0);
         });
     });
 });

@@ -263,7 +263,11 @@ describe('DotUveActionsHandlerService – SECTION_OFFSET', () => {
     });
 
     /** Answers a scroll-to-section request the way the SDK does, with the section's offset. */
-    const handleSectionOffset = (offsetTop: number, contentWindow: Window | null) =>
+    const handleSectionOffset = (
+        offsetTop: number,
+        contentWindow: Window | null,
+        scrollCanvasTo?: (top: number) => boolean
+    ) =>
         service.handleAction(
             {
                 action: DotCMSUVEAction.SECTION_OFFSET,
@@ -274,9 +278,23 @@ describe('DotUveActionsHandlerService – SECTION_OFFSET', () => {
                 inlineEditingService: null,
                 contentWindow,
                 host: 'http://localhost',
-                onCopyContent: vi.fn()
+                onCopyContent: vi.fn(),
+                scrollCanvasTo
             }
         );
+
+    it.each([
+        { shows: 'whole, so the canvas scrolls', isOnCanvas: true, times: 0 },
+        { shows: 'by scrolling, so the page does', isOnCanvas: false, times: 1 }
+    ])('should scroll to the section of a page that shows $shows', ({ isOnCanvas, times }) => {
+        const contentWindow = { scrollTo: vi.fn() } as unknown as Window;
+        const scrollCanvasTo = vi.fn(() => isOnCanvas);
+
+        handleSectionOffset(450, contentWindow, scrollCanvasTo);
+
+        expect(scrollCanvasTo).toHaveBeenCalledWith(450);
+        expect(contentWindow.scrollTo).toHaveBeenCalledTimes(times);
+    });
 
     it('should scroll the page in the iframe smoothly to the section the SDK reports', () => {
         const contentWindow = { scrollTo: vi.fn() } as unknown as Window;

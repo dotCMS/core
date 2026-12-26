@@ -15,6 +15,7 @@ import {
 import { EDITOR_STATE } from '../../shared/enums';
 import { UVEStore } from '../../store/dot-uve.store';
 import { TEMPORAL_DRAG_ITEM, getDragItemData } from '../../utils';
+import { canScroll, canvasOf } from '../../utils/canvas-scroll';
 import { UveIframeMessengerService } from '../iframe-messenger/uve-iframe-messenger.service';
 
 export interface DragDropHandlers {
@@ -34,7 +35,7 @@ export interface DragDropHandlers {
  * on a short iframe.
  *
  * @param clientY the pointer's vertical position in the admin window
- * @param iframeRect where the iframe is in the admin window
+ * @param iframeRect where the iframe, or the canvas that scrolls it, is in the admin window
  * @returns the velocity, 0 outside both edge zones
  */
 function getEdgeScrollVelocity(clientY: number, iframeRect: DOMRect): number {
@@ -80,7 +81,34 @@ export class DotUveDragDropService {
             this.iframeMessenger.scrollAtVelocity(velocity);
         };
 
-        const stopScrolling = () => scrollAtVelocity(0);
+        // What the canvas scrolls by on each frame, while the page lies on it; 0 when it does not.
+        let canvasVelocity = 0;
+        let canvasFrame = 0;
+
+        /** Scroll the canvas at `velocity` until told otherwise, or until it reaches its end. */
+        const scrollCanvasAtVelocity = (canvas: HTMLElement, velocity: number) => {
+            canvasVelocity = velocity;
+
+            if (canvasFrame || !velocity) {
+                return;
+            }
+
+            const step = () => {
+                canvasFrame = 0;
+
+                if (canvasVelocity && canScroll(canvas, canvasVelocity)) {
+                    canvas.scrollBy({ top: canvasVelocity, left: 0, behavior: 'instant' });
+                    canvasFrame = this.window.requestAnimationFrame(step);
+                }
+            };
+
+            canvasFrame = this.window.requestAnimationFrame(step);
+        };
+
+        const stopScrolling = () => {
+            canvasVelocity = 0;
+            scrollAtVelocity(0);
+        };
 
         // The page scrolls on its own until told to stop: leaving the editor mid-scroll must stop
         // it, or it runs to the page's limit.
@@ -199,6 +227,24 @@ export class DotUveDragDropService {
                     return;
                 }
 
+                const canvas = canvasOf(iframe.nativeElement);
+
+                if (canvas) {
+                    const velocity = this.#canvasVelocity(event, canvas, canvasVelocity);
+
+                    // At the end of the canvas a page that is sized by the screen scrolls itself
+                    if (velocity && canScroll(canvas, velocity)) {
+                        scrollAtVelocity(0);
+                        scrollCanvasAtVelocity(canvas, velocity);
+                        uveStore.setEditorState(EDITOR_STATE.DRAGGING);
+                        handlers.onDragOver(event);
+
+                        return;
+                    }
+
+                    canvasVelocity = 0;
+                }
+
                 const iframeRect = iframe.nativeElement.getBoundingClientRect();
                 const isOverIframe =
                     event.clientX > iframeRect.left &&
@@ -256,5 +302,17 @@ export class DotUveDragDropService {
                 stopScrolling();
                 handlers.onDrop(event);
             });
+    }
+
+    /** How fast the canvas scrolls for the pointer. Like the page, it only starts from inside. */
+    #canvasVelocity({ clientX, clientY }: DragEvent, canvas: HTMLElement, current: number): number {
+        const rect = canvas.getBoundingClientRect();
+        const isOver =
+            clientX > rect.left &&
+            clientX < rect.right &&
+            clientY >= rect.top &&
+            clientY < rect.bottom;
+
+        return isOver || current ? getEdgeScrollVelocity(clientY, rect) : 0;
     }
 }

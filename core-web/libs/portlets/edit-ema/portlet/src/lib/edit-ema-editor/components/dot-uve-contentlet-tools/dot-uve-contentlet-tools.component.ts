@@ -35,6 +35,9 @@ import { ContentletArea } from '../ema-page-dropzone/types';
  */
 type DotHoverActionMenuItem = MenuItem & { symbol?: string };
 
+/** A place on the page or on screen. */
+type ContentletBox = Pick<ContentletArea, 'x' | 'y' | 'width' | 'height'>;
+
 /**
  * @class DotUveContentletToolsComponent
  * @description Show actions for a single contentlet in the UVE editor.
@@ -351,11 +354,17 @@ export class DotUveContentletToolsComponent {
     });
 
     /**
+     * Where the hovered contentlet is on screen. The page reports its own pixels, and the tools are
+     * drawn outside of what the zoom scales, so that they are the same size at any zoom.
+     */
+    protected readonly $hoverBox = computed(() => this.#toScreen(this.contentletArea()));
+
+    /**
      * Inline styles that bound the floating toolbar to the visual rectangle of the hovered contentlet.
      * The toolbar is absolutely positioned based on the coordinates in `contentletArea`.
      */
     protected readonly hoverBoundsStyles = computed(() => {
-        const contentletArea = this.contentletArea();
+        const contentletArea = this.$hoverBox();
         return {
             left: `${contentletArea?.x ?? 0}px`,
             top: `${contentletArea?.y ?? 0}px`,
@@ -372,7 +381,7 @@ export class DotUveContentletToolsComponent {
      * which would otherwise push the toolbar off-screen along with it.
      */
     protected readonly hoverTopClipOffset = computed<number | null>(() => {
-        const area = this.contentletArea();
+        const area = this.$hoverBox();
         if (!area || area.y >= 0) {
             return null;
         }
@@ -386,12 +395,12 @@ export class DotUveContentletToolsComponent {
      * `null` (no override) when the bottom edge is already visible.
      */
     protected readonly hoverBottomClipOffset = computed<number | null>(() => {
-        const area = this.contentletArea();
+        const area = this.$hoverBox();
         if (!area) {
             return null;
         }
 
-        const overflow = area.y + area.height - this.#uveStore.viewIframeHeight();
+        const overflow = area.y + area.height - this.#uveStore.$viewFrameSize().height;
 
         return overflow > 0 ? Math.min(overflow, area.height) : null;
     });
@@ -406,12 +415,12 @@ export class DotUveContentletToolsComponent {
      * `null` (no override) when the natural center is already visible.
      */
     protected readonly hoverDragButtonTopOffset = computed<number | null>(() => {
-        const area = this.contentletArea();
+        const area = this.$hoverBox();
         if (!area) {
             return null;
         }
 
-        const iframeHeight = this.#uveStore.viewIframeHeight();
+        const iframeHeight = this.#uveStore.$viewFrameSize().height;
         const center = area.y + area.height / 2;
         const clampedCenter = Math.min(Math.max(center, 0), iframeHeight);
 
@@ -427,7 +436,7 @@ export class DotUveContentletToolsComponent {
      * The toolbar is absolutely positioned based on `editorSelected.bounds`.
      */
     protected readonly selectedBoundsStyles = computed(() => {
-        const bounds = this.selected()?.bounds;
+        const bounds = this.#toScreen(this.selected()?.bounds);
         return {
             left: `${bounds?.x ?? 0}px`,
             top: `${bounds?.y ?? 0}px`,
@@ -573,5 +582,18 @@ export class DotUveContentletToolsComponent {
         this.menuHover()?.hide();
         this.menuHoverVTL()?.hide();
         this.menuHoverActions()?.hide();
+    }
+
+    #toScreen(box: ContentletBox | null | undefined): ContentletBox | null {
+        const zoom = this.#uveStore.$viewZoomFactor();
+
+        return box
+            ? {
+                  x: (box.x ?? 0) * zoom,
+                  y: (box.y ?? 0) * zoom,
+                  width: (box.width ?? 0) * zoom,
+                  height: (box.height ?? 0) * zoom
+              }
+            : null;
     }
 }

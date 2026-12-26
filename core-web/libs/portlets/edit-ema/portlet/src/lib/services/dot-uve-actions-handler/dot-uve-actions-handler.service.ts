@@ -48,6 +48,8 @@ export interface ActionsHandlerDependencies {
     contentWindow: Window | null;
     host: string;
     onCopyContent: (currentTreeNode: DotTreeNode) => Observable<DotCMSContentlet>;
+    /** Scrolls the canvas to a place on the page; returns false when the page scrolls itself. */
+    scrollCanvasTo?: (top: number) => boolean;
 }
 
 /**
@@ -417,9 +419,14 @@ export class DotUveActionsHandlerService {
                 sectionIndex: number;
                 offsetTop: number;
             }) => {
-                // The SDK's answer to the palette's scroll-to-section request. The iframe scrolls
-                // internally (the canvas viewport is overflow:hidden), and offsetTop is already in
-                // the iframe's CSS coordinate space, so no zoom math is needed.
+                // The SDK's answer to the palette's scroll-to-section request. On the canvas the
+                // page shows whole, so the canvas scrolls and not the iframe.
+                if (deps.scrollCanvasTo?.(payload.offsetTop)) {
+                    return;
+                }
+
+                // Otherwise the iframe scrolls internally, and offsetTop is already in its CSS
+                // coordinate space, so no zoom math is needed.
                 contentWindow?.scrollTo({
                     top: Math.max(0, payload.offsetTop),
                     left: 0,

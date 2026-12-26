@@ -98,6 +98,7 @@ describe('DotUveContentletToolsComponent', () => {
     /** Writable mock for the store's permission check on the selected contentlet. */
     let editorCanEditSelectedContentlet: WritableSignal<boolean>;
     let setEditPanelOpen: Mock;
+    let zoom: WritableSignal<number>;
     let editorSetEditPanelTab: Mock;
 
     const createComponent = createComponentFactory({
@@ -123,7 +124,8 @@ describe('DotUveContentletToolsComponent', () => {
                     $iframeLayoutLocked: () => false,
                     // Tall enough that none of the fixture areas trigger the
                     // bottom clip offset unless a test overrides it.
-                    viewIframeHeight: () => 800,
+                    $viewFrameSize: () => ({ width: 1200, height: 800 }),
+                    $viewZoomFactor: zoom,
                     // promoteHoverToSelected calls setSelected on the store
                     // before the quick-edit and style buttons open the panel.
                     // Stub it so the (click) handler doesn't throw.
@@ -144,6 +146,7 @@ describe('DotUveContentletToolsComponent', () => {
         editorSelected = signal<SelectedContentlet | null>(toSelected(MOCK_CONTENTLET_AREA));
         editorCanEditSelectedContentlet = signal(true);
         setEditPanelOpen = vi.fn();
+        zoom = signal(1);
         editorSetEditPanelTab = vi.fn();
 
         spectator = createComponent({
@@ -172,6 +175,19 @@ describe('DotUveContentletToolsComponent', () => {
             expect(styles.top).toBe('200px');
             expect(styles.width).toBe('300px');
             expect(styles.height).toBe('400px');
+        });
+
+        it('should follow the zoom of the page, whose own pixels it is given', () => {
+            zoom.set(0.5);
+            spectator.detectChanges();
+
+            const { style } = spectator.query(byTestId('bounds-selected')) as HTMLElement;
+            expect([style.left, style.top, style.width, style.height]).toEqual([
+                '50px',
+                '100px',
+                '150px',
+                '200px'
+            ]);
         });
 
         it('should render add buttons', () => {

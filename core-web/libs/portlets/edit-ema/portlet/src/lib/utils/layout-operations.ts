@@ -130,6 +130,52 @@ export function addColumn(rows: Rows, row: number): Rows {
     });
 }
 
+/** The empty grid columns before the column at `index`, or after the last one. */
+const spaceAt = (columns: Columns, index: number) =>
+    (columns[index]?.leftOffset ?? GRID_COLUMNS + 1) - (index ? endOf(columns[index - 1]) : 1);
+
+/** The column that gives half of its width to one added at `index`: the one before it, if it can. */
+const giverAt = (columns: Columns, index: number) =>
+    [index - 1, index].find((i) => (columns[i]?.width ?? 0) > 1);
+
+/** Whether a column can be added right before the one at `index`, or after the last one. */
+export function canAddColumnAt(rows: Rows, row: number, index: number): boolean {
+    const columns = rows[row]?.columns ?? [];
+
+    return spaceAt(columns, index) > 0 || giverAt(columns, index) !== undefined;
+}
+
+/**
+ * Adds an empty column right before the one at `index`, or after the last one. It fills the empty
+ * space there. Where there is none it takes half of the column beside it, so no other column moves.
+ */
+export function addColumnAt(rows: Rows, row: number, index: number): Rows {
+    return changeColumns(rows, row, (columns) => {
+        const space = spaceAt(columns, index);
+        const start = index ? endOf(columns[index - 1]) : 1;
+
+        if (space > 0) {
+            return insertAt(columns, index, newColumn(start, space));
+        }
+
+        const giver = giverAt(columns, index);
+
+        if (giver === undefined) {
+            return columns;
+        }
+
+        const added = Math.floor(columns[giver].width / 2);
+        const isBefore = giver < index;
+        const shared = replaceAt(columns, giver, (column) => ({
+            ...column,
+            leftOffset: column.leftOffset + (isBefore ? 0 : added),
+            width: column.width - added
+        }));
+
+        return insertAt(shared, index, newColumn(isBefore ? start - added : start, added));
+    });
+}
+
 /**
  * Deletes a column and leaves the others where they are. A row left without columns is deleted too,
  * except the last row, which gets an empty column.
