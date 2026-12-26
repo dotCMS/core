@@ -77,7 +77,7 @@ An editor changes a layout shared by many pages, knowing how many pages that aff
 
 **Acceptance Scenarios**:
 
-1. **Given** a page on a shared template, **When** the editor makes the first layout change since opening it, **Then** they are asked to choose "Just this page" or "Every page using *template name* (*N* pages)" before anything is saved.
+1. **Given** a page on a shared template, **When** the editor makes the first layout change since opening it, **Then** they are asked to choose "Just this page" or "Every page using *template name* (*N* pages)" before anything is saved, and told that "Every page" goes live on save.
 2. **Given** "Every page" was chosen, **When** the change is saved, **Then** the template changes, this page keeps following it, and live pages show layout and content that match.
 3. **Given** "Every page" is active, **When** the editor deletes a column whose container holds content on any affected page, **Then** the confirmation gives the number of pages and content items affected.
 4. **Given** the editor may edit the page but not edit and publish the template, **When** they are asked to choose, **Then** "Every page" is disabled with the reason.
@@ -144,7 +144,7 @@ The Layout button no longer appears in the visual editor, and its code is remove
 **Saving**
 
 - **FR-016**: Each completed operation MUST be saved without a separate save step. No further layout change may start until it finishes.
-- **FR-017**: An "Every page" save MUST make the template change live in the same step, so live pages never show the old layout with content placed for the new one. *(Open decision D1.)*
+- **FR-017**: An "Every page" save MUST make the template change live in the same step, so live pages never show the old layout with content placed for the new one. *(Decision D1.)*
 - **FR-018**: An "Every page" save MUST keep content in its container on all affected pages, in every language, persona and experiment variant, including pages the user cannot see.
 - **FR-019**: A layout change made in an experiment variant MUST NOT alter the original page or other variants.
 - **FR-020**: Deleting anything that holds content MUST ask for confirmation, stating how much content is affected and, for "Every page", on how many pages.
@@ -190,14 +190,14 @@ The Layout button no longer appears in the visual editor, and its code is remove
   - The editor locks the canvas during a layout save to prevent content loss (#36197). FR-016 keeps this.
   - Open issues written for the Layout screen need revisiting: a save-state indicator (#37523, covered by FR-021), an optional manual save (#36165, not covered), themes from other sites missing in the selector (#32945) and changing the template from the Layout screen (#34280).
 
-## Open Decision
+## Decision
 
-**D1 - When does an "Every page" change go live?** This spec assumes option A.
+**D1 - An "Every page" change goes live on save** (decided 2026-12-26). Layout and content placement change together on all live pages. It needs publish permission, and visitors see each step of a larger redesign.
 
-- **A. On save (assumed)**: layout and content placement change together on all live pages. It needs publish permission. The cost is that each step of a larger redesign is visible to visitors.
-- **B. On publish**: "Every page" changes stay a draft. This is what editors expect, but it first requires content placement to have a draft, and publishing a page to stop publishing its template. That is a separate, larger server change touching how live pages are rendered.
+Two alternatives were rejected:
 
-Leaving the draft behavior as it is today is not offered, because live pages could show content in the wrong container until someone publishes.
+- **A real draft, live on publish.** It first requires content placement to have a draft, and publishing a page to stop publishing its template: a larger server change touching how live pages are rendered.
+- **The draft behavior as it is today.** Live pages could show content in the wrong container until someone publishes.
 
 ## Out of Scope
 
