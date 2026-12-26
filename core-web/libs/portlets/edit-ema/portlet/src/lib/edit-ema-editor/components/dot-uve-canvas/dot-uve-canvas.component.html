@@ -14,13 +14,16 @@
      viewport the rest. `min-h-0` and `overflow-hidden` keep the iframe's size from growing the
      cell, as they did on the viewport alone. -->
 <div class="flex min-h-0 flex-col overflow-hidden" data-testid="canvas-column">
+    @if ($showLayoutTools()) {
+        <dot-uve-layout-scope data-testid="layout-scope" />
+    }
     @let missingLanguage = uveStore.$pageMissingLanguage();
     @if (missingLanguage) {
         <!-- Outside the viewport, which the iframe is sized from, so it never takes the page's
              room. The same gutters as the viewport and a slot the page's width, so it lines up
              with the page; `-mr-2` reaches over the right resize handle (`w-2` at `-right-2`),
              which reads as part of the page. -->
-        <div class="flex justify-center pt-4 pr-6 pl-4">
+        <div class="flex justify-center pt-4 pr-6" [class]="$showLayoutTools() ? 'pl-12' : 'pl-4'">
             <div
                 [style.width]="uveStore.$viewCanvasOuterStyles().width"
                 data-testid="uve-missing-language-banner-slot">
@@ -36,9 +39,12 @@
     <!-- 0.5rem more padding on the right and bottom, so the resize handles, which reach past the
          iframe's edges, are not clipped. The iframe scrolls its own content and the canvas never
          overflows the viewport (responsive mode clamps to it, device mode zooms to fit), so
-         centering is safe. No top padding under the banner, so it sits on the page. -->
+         centering is safe. No top padding under the banner, so it sits on the page. The layout
+         controls of the rows take more room on the left. -->
     <div
-        class="relative flex min-h-0 w-full flex-1 items-start justify-center overflow-hidden pr-6 pb-6 pl-4"
+        class="relative flex min-h-0 w-full flex-1 items-start justify-center overflow-hidden pr-6 pb-6"
+        [class.pl-4]="!$showLayoutTools()"
+        [class.pl-12]="$showLayoutTools()"
         [class.pt-4]="!missingLanguage"
         dotUveCanvasSizing
         data-testid="canvas-viewport">
@@ -72,6 +78,12 @@
                             [allowContentDelete]="uveStore.$allowContentDelete()"
                             [showStyleEditorOption]="uveStore.editorCanEditStyles()"
                             data-testId="contentlet-tools" />
+                    }
+                    @if ($showLayoutTools()) {
+                        <dot-uve-layout-tools
+                            (layoutPreview)="previewLayout($event)"
+                            [bounds]="$layoutBounds()"
+                            data-testid="layout-tools-host" />
                     }
                     @if (!$showLockOverlay() && dropzone) {
                         <dot-ema-page-dropzone

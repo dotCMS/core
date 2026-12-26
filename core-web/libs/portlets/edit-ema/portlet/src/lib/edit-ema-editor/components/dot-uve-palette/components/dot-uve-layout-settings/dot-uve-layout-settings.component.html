@@ -1,0 +1,105 @@
+@let settings = $settings();
+
+<section class="form border-t border-gray-300 p-4" [attr.aria-label]="'uve.layout.page' | dm">
+    <h3 class="m-0 text-sm font-semibold">{{ 'uve.layout.page' | dm }}</h3>
+
+    <div class="field">
+        <span id="layout-theme-label" class="text-sm font-medium">
+            {{ 'uve.layout.theme' | dm }}
+        </span>
+        <dot-theme
+            (onChange)="changeTheme($event)"
+            [ngModel]="settings.themeId ?? null"
+            [disabled]="$isSaving()"
+            role="group"
+            aria-labelledby="layout-theme-label"
+            data-testid="layout-theme" />
+    </div>
+
+    <div class="flex items-center justify-between">
+        <label for="layout-header-input">{{ 'uve.layout.header' | dm }}</label>
+        <p-toggleswitch
+            (ngModelChange)="changeHeader($event)"
+            [ngModel]="settings.header"
+            [disabled]="$isSaving()"
+            inputId="layout-header-input"
+            data-testid="layout-header" />
+    </div>
+
+    <div class="flex items-center justify-between">
+        <label for="layout-footer-input">{{ 'uve.layout.footer' | dm }}</label>
+        <p-toggleswitch
+            (ngModelChange)="changeFooter($event)"
+            [ngModel]="settings.footer"
+            [disabled]="$isSaving()"
+            inputId="layout-footer-input"
+            data-testid="layout-footer" />
+    </div>
+
+    <div class="field">
+        <label for="layout-sidebar-input">{{ 'uve.layout.sidebar' | dm }}</label>
+        <p-select
+            (onChange)="changeLocation($event)"
+            [ngModel]="settings.sidebar?.location ?? ''"
+            [options]="locations"
+            [disabled]="$isSaving()"
+            optionLabel="label"
+            optionValue="value"
+            inputId="layout-sidebar-input"
+            appendTo="body"
+            data-testid="layout-sidebar" />
+        @if ($isHeadless()) {
+            <small class="p-field-hint" data-testid="layout-sidebar-headless">
+                {{ 'uve.layout.sidebar.headless' | dm }}
+            </small>
+        }
+    </div>
+
+    @if (settings.sidebar?.location) {
+        <div class="field">
+            <label for="layout-sidebar-width-input">{{ 'uve.layout.sidebar.width' | dm }}</label>
+            <p-select
+                (onChange)="changeWidth($event)"
+                [ngModel]="settings.sidebar?.width || 'medium'"
+                [options]="widths"
+                [disabled]="$isSaving()"
+                optionLabel="label"
+                optionValue="value"
+                inputId="layout-sidebar-width-input"
+                appendTo="body"
+                data-testid="layout-sidebar-width" />
+        </div>
+
+        <ul
+            class="m-0 flex list-none flex-col gap-1 p-0"
+            [attr.aria-label]="'uve.layout.sidebar.containers' | dm">
+            @for (container of $containerTitles(); track $index) {
+                <li
+                    class="flex items-center justify-between gap-2"
+                    data-testid="layout-sidebar-container">
+                    <span class="truncate text-sm">{{ container }}</span>
+                    <p-button
+                        (onClick)="removeContainer($index)"
+                        [disabled]="$isSaving()"
+                        [ariaLabel]="'uve.layout.container.remove' | dm: [container]"
+                        [text]="true"
+                        [rounded]="true"
+                        severity="danger"
+                        size="small"
+                        data-testid="layout-sidebar-remove">
+                        <ng-template #icon>
+                            <span
+                                class="material-symbols-outlined text-lg! leading-none"
+                                aria-hidden="true">
+                                delete
+                            </span>
+                        </ng-template>
+                    </p-button>
+                </li>
+            }
+        </ul>
+        <dot-uve-container-select
+            (containerChosen)="addContainer($event)"
+            data-testid="layout-sidebar-add" />
+    }
+</section>

@@ -312,7 +312,7 @@ No special path — composes the cross-cutting rules and the seam.
 
 - Store: `portlet/src/lib/store/`
 - Editor screen and its regions: `portlet/src/lib/edit-ema-editor/` (see below)
-- Layout-tab screen: `portlet/src/lib/edit-ema-layout/`
+- Layout editing on the page: `portlet/src/lib/store/features/layout/` (scope, questions and saves), `dot-uve-layout-*` components and `utils/layout-*.ts`
 - Cross-screen components: `portlet/src/lib/components/`
 - Services (drag/drop, inline edit, page API, messenger, actions handler): `portlet/src/lib/services/`
 - SDK that runs inside the iframe: `libs/sdk/uve/`

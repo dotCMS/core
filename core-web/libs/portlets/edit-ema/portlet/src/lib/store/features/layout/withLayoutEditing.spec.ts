@@ -45,11 +45,12 @@ describe('withLayoutEditing', () => {
         pageAsset.update((asset) => ({ ...asset, layout }))
     );
     const reloadPage = vi.fn(() => of(undefined));
+    const loadSavedPage = vi.fn(() => of(pageWith()));
 
     const TestStore = signalStore(
         { protectedState: false },
         withState({}),
-        withLayoutEditing({ pageAsset, updateLayout, reloadPage })
+        withLayoutEditing({ pageAsset, updateLayout, reloadPage, loadSavedPage })
     );
 
     let spectator: SpectatorService<InstanceType<typeof TestStore>>;
@@ -324,6 +325,92 @@ describe('withLayoutEditing', () => {
 
             expect(service.save).not.toHaveBeenCalled();
             expect(store.layoutSaveStatus()).toBe('failed');
+        });
+    });
+
+    describe('theme, header, footer and sidebar', () => {
+        it('should ask for the scope, then save them with the rows as they are', () => {
+            store.layoutChangeSettings({ header: false, themeId: 'other-theme' });
+            store.layoutChooseScope('TEMPLATE');
+
+            const [, change] = service.save.mock.lastCall ?? [];
+            expect(change).toEqual(
+                expect.objectContaining({ themeId: 'other-theme', scope: 'TEMPLATE' })
+            );
+            expect(change.layout).toEqual(
+                expect.objectContaining({ header: false, body: { rows: rowsNamed('saved') } })
+            );
+            expect(change.layout.themeId).toBeUndefined();
+        });
+
+        it('should ask before it takes out a sidebar with content', () => {
+            patchState(store, { layoutScope: 'PAGE' });
+            const removed = [{ identifier: 'container', uuid: '9' }];
+
+            store.layoutChangeSettings({ sidebar: undefined }, removed);
+
+            expect(store.layoutDeleteQuestion()).toEqual({ scope: 'PAGE', pages: 3, contents: 7 });
+            expect(service.save).not.toHaveBeenCalled();
+        });
+    });
+
+    /**
+     * The query of a site's SDK leaves out the sidebar, the template's version and the history of
+     * each container. The server needs all three to keep content where it is.
+     */
+    describe('a page that comes from the query of its own site', () => {
+        const container = (more = {}) => ({ identifier: 'container', uuid: '1', ...more });
+        const rowsWith = (...containers: unknown[]) =>
+            [{ columns: [{ leftOffset: 1, width: 12, containers }] }] as DotPageAssetLayoutRow[];
+        const asset = (rows: DotPageAssetLayoutRow[], more = {}) =>
+            ({ ...pageWith(), layout: { body: { rows } }, ...more }) as unknown as DotCMSPageAsset;
+
+        beforeEach(() => {
+            patchState(store, { layoutScope: 'TEMPLATE' });
+            pageAsset.set(
+                asset(rowsWith(container()), {
+                    source: 'graphql',
+                    template: { theme: 'theme', anonymous: false }
+                })
+            );
+            const saved = asset(rowsWith(container({ historyUUIDs: ['1', '4'] })));
+            loadSavedPage.mockReturnValue(
+                of({
+                    ...saved,
+                    layout: { ...saved.layout, width: '100%', sidebar: { location: 'left' } }
+                } as unknown as DotCMSPageAsset)
+            );
+        });
+
+        it('should complete the change with what the query leaves out', () => {
+            store.layoutChange(rowsWith(container(), { identifier: 'new', uuid: '-1' }));
+
+            const [, change] = service.save.mock.lastCall ?? [];
+            expect(change.templateInode).toBe('loaded-inode');
+            expect(change.layout).toEqual(
+                expect.objectContaining({ width: '100%', sidebar: { location: 'left' } })
+            );
+            expect(change.layout.body.rows[0].columns[0].containers).toEqual([
+                { identifier: 'container', uuid: '1', historyUUIDs: ['1', '4'] },
+                { identifier: 'new', uuid: '-1' }
+            ]);
+        });
+
+        it('should refuse the change when the saved layout is not the one on screen', () => {
+            loadSavedPage.mockReturnValue(of(asset(rowsWith(container({ uuid: '2' })))));
+
+            store.layoutChange(rowsWith());
+
+            expect(service.save).not.toHaveBeenCalled();
+            expect(store.layoutSaveStatus()).toBe('stale');
+        });
+
+        it('should give the settings the query leaves out', () => {
+            store.layoutLoadSettings();
+
+            expect(store.$layoutSettings()).toEqual(
+                expect.objectContaining({ themeId: 'theme', sidebar: { location: 'left' } })
+            );
         });
     });
 });

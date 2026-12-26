@@ -43,6 +43,23 @@
                         (touchstart)="$event.stopPropagation()">
                         {{ getRowLabel(row, i) }}
                     </div>
+                    <p-button
+                        (onClick)="openRowMenu($event, i)"
+                        [disabled]="$isSaving()"
+                        [ariaLabel]="'uve.layout.menu' | dm: [getRowLabel(row, i)]"
+                        [text]="true"
+                        [rounded]="true"
+                        size="small"
+                        aria-haspopup="menu"
+                        data-testid="row-menu">
+                        <ng-template #icon>
+                            <span
+                                class="material-symbols-outlined text-lg! leading-none"
+                                aria-hidden="true">
+                                more_vert
+                            </span>
+                        </ng-template>
+                    </p-button>
                 </div>
 
                 @if (isRowExpanded(i) && row.columns?.length) {
@@ -110,13 +127,33 @@
                                             (touchstart)="$event.stopPropagation()">
                                             {{ getColumnLabel(column, j) }}
                                         </div>
+                                        <span class="text-sm text-gray-600">
+                                            {{ column.width }}/12
+                                        </span>
+                                        <p-button
+                                            (onClick)="openColumnMenu($event, i, j)"
+                                            [disabled]="$isSaving()"
+                                            [ariaLabel]="
+                                                'uve.layout.menu' | dm: [getColumnLabel(column, j)]
+                                            "
+                                            [text]="true"
+                                            [rounded]="true"
+                                            size="small"
+                                            aria-haspopup="menu"
+                                            data-testid="column-menu">
+                                            <ng-template #icon>
+                                                <span
+                                                    class="material-symbols-outlined text-lg! leading-none"
+                                                    aria-hidden="true">
+                                                    more_vert
+                                                </span>
+                                            </ng-template>
+                                        </p-button>
                                     </div>
 
-                                    @if (
-                                        isColumnExpanded(i, j) && getColumnContainers(column).length
-                                    ) {
+                                    @if (isColumnExpanded(i, j)) {
                                         <div
-                                            class="ml-4 flex flex-col gap-2 border-l border-(--gray-300) pl-16">
+                                            class="ml-4 flex flex-col gap-2 border-l border-(--gray-300) pb-2 pl-6">
                                             @for (
                                                 container of getColumnContainers(column);
                                                 track $index
@@ -134,8 +171,32 @@
                                                         tooltipPosition="bottom">
                                                         {{ container.title }}
                                                     </span>
+                                                    <p-button
+                                                        (onClick)="removeContainer(i, j, $index)"
+                                                        [disabled]="$isSaving()"
+                                                        [ariaLabel]="
+                                                            'uve.layout.container.remove'
+                                                                | dm: [container.title]
+                                                        "
+                                                        [text]="true"
+                                                        [rounded]="true"
+                                                        class="ml-auto"
+                                                        severity="danger"
+                                                        size="small"
+                                                        data-testid="container-remove">
+                                                        <ng-template #icon>
+                                                            <span
+                                                                class="material-symbols-outlined text-lg! leading-none"
+                                                                aria-hidden="true">
+                                                                delete
+                                                            </span>
+                                                        </ng-template>
+                                                    </p-button>
                                                 </div>
                                             }
+                                            <dot-uve-container-select
+                                                (containerChosen)="addContainer(i, j, $event)"
+                                                data-testid="container-add" />
                                         </div>
                                     }
                                 </div>
@@ -146,6 +207,14 @@
             </div>
         }
     </div>
+    <p-button
+        (onClick)="addRow(rows().length)"
+        [disabled]="$isSaving()"
+        [label]="'uve.layout.row.add' | dm"
+        [text]="true"
+        class="m-2 block"
+        size="small"
+        data-testid="add-row" />
 } @else {
     <div
         class="flex items-center justify-center p-8 text-(--text-color-secondary)"
@@ -177,3 +246,6 @@
         </div>
     </form>
 </p-dialog>
+
+<p-menu #menu [model]="$menuItems()" [popup]="true" appendTo="body" />
+<dot-uve-layout-item-dialog [(target)]="$settings" />

@@ -23,7 +23,7 @@ import {
     DotWorkflowActionsFireService
 } from '@dotcms/data-access';
 import { DotCMSContentlet, DotLanguage, DotTreeNode } from '@dotcms/dotcms-models';
-import { DotCMSUVEAction, UVE_MODE } from '@dotcms/types';
+import { DotCMSUVEAction, DotPageAssetLayoutRow, UVE_MODE } from '@dotcms/types';
 import { __DOTCMS_UVE_EVENT__ } from '@dotcms/types/internal';
 import { WINDOW } from '@dotcms/utils';
 import {
@@ -62,11 +62,14 @@ import { PageAssetSource, PageSnapshot } from '../../../store/features/page/with
 import { WorkflowLockOptions } from '../../../store/features/workflow/withWorkflow';
 import { IframeAccessMode, PageType } from '../../../store/models';
 import { TEMPORAL_DRAG_ITEM } from '../../../utils';
+import { addContainer, addRow } from '../../../utils/layout-operations';
 import { DotUveCanvasSizingDirective } from '../../directives/dot-uve-canvas-sizing/dot-uve-canvas-sizing.directive';
 import { uveContentEditorEvents } from '../dot-uve-content-editor/dot-uve-content-editor.events';
 import { DotUveContentletToolsComponent } from '../dot-uve-contentlet-tools/dot-uve-contentlet-tools.component';
 import { DotUveIframeComponent } from '../dot-uve-iframe/dot-uve-iframe.component';
 import { DotUveIframeResizeHandlesComponent } from '../dot-uve-iframe-resize-handles/dot-uve-iframe-resize-handles.component';
+import { DotUveLayoutScopeComponent } from '../dot-uve-layout-scope/dot-uve-layout-scope.component';
+import { DotUveLayoutToolsComponent } from '../dot-uve-layout-tools/dot-uve-layout-tools.component';
 import { DotUveLockOverlayComponent } from '../dot-uve-lock-overlay/dot-uve-lock-overlay.component';
 import { DotUveMissingLanguageBannerComponent } from '../dot-uve-missing-language-banner/dot-uve-missing-language-banner.component';
 import { DotUvePageVersionNotFoundComponent } from '../dot-uve-page-version-not-found/dot-uve-page-version-not-found.component';
@@ -105,6 +108,17 @@ class DotUvePageVersionNotFoundStubComponent {}
 /** The resize handles have their own spec; here they only need to be placed. */
 @Component({ selector: 'dot-uve-iframe-resize-handles', template: '' })
 class DotUveIframeResizeHandlesStubComponent {}
+
+/** The layout controls have their own spec; here they only need their places and to preview. */
+@Component({ selector: 'dot-uve-layout-tools', template: '' })
+class DotUveLayoutToolsStubComponent {
+    readonly bounds = input<unknown[]>([]);
+    readonly layoutPreview = output<DotPageAssetLayoutRow[] | null>();
+}
+
+/** The scope choice has its own spec; here it only needs to show. */
+@Component({ selector: 'dot-uve-layout-scope', template: '' })
+class DotUveLayoutScopeStubComponent {}
 
 /** The missing-language banner has its own spec; here it only needs to show and to ask. */
 @Component({ selector: 'dot-uve-missing-language-banner', template: '' })
@@ -282,6 +296,9 @@ function createUVEStoreMock() {
         $lockFeatureEnabled: signal(false),
         $lockOptions: signal<WorkflowLockOptions | null>(UNLOCKED),
         editorCanEditContent: signal(true),
+        editorCanEditLayout: signal(false),
+        layoutSaveStatus: signal('idle'),
+        $iframeLayoutLocked: signal(false),
         editorState,
         $editorIsInDraggingState: computed(() => editorState() === EDITOR_STATE.DRAGGING),
         editorBounds: signal<Container[]>([]),
@@ -407,6 +424,8 @@ describe('DotUveCanvasComponent', () => {
                         imports: [
                             DotUveContentletToolsComponent,
                             EmaPageDropzoneComponent,
+                            DotUveLayoutScopeComponent,
+                            DotUveLayoutToolsComponent,
                             DotUveLockOverlayComponent,
                             DotUvePageVersionNotFoundComponent,
                             DotUveIframeResizeHandlesComponent,
@@ -417,6 +436,8 @@ describe('DotUveCanvasComponent', () => {
                         imports: [
                             DotUveContentletToolsStubComponent,
                             EmaPageDropzoneStubComponent,
+                            DotUveLayoutScopeStubComponent,
+                            DotUveLayoutToolsStubComponent,
                             DotUveLockOverlayStubComponent,
                             DotUvePageVersionNotFoundStubComponent,
                             DotUveIframeResizeHandlesStubComponent,
@@ -2505,6 +2526,86 @@ describe('DotUveCanvasComponent', () => {
             clickInPage(buildInlineTarget(undefined));
 
             expect(inlineEditService.handleInlineEdit).toHaveBeenCalled();
+        });
+    });
+
+    describe('layout controls', () => {
+        const tools = () => spectator.query(DotUveLayoutToolsStubComponent);
+
+        beforeEach(() => {
+            store.editorCanEditLayout.set(true);
+        });
+
+        it('should show them, and what changes apply to, when the user can edit the layout', () => {
+            spectator.detectChanges();
+            expect(tools()).not.toBeNull();
+            expect(spectator.query(DotUveLayoutScopeStubComponent)).not.toBeNull();
+
+            store.editorCanEditLayout.set(false);
+            spectator.detectChanges();
+            expect(tools()).toBeNull();
+            expect(spectator.query(DotUveLayoutScopeStubComponent)).toBeNull();
+        });
+
+        it('should not show them on a page locked by someone else', () => {
+            store.$lockOptions.set(LOCKED_BY_ANOTHER_USER);
+            spectator.detectChanges();
+
+            expect(tools()).toBeNull();
+        });
+
+        it('should place the rows where the page says its containers are, but not mid-scroll', () => {
+            const { identifier, uuid } = CONTAINER_1;
+            const rows = addContainer(addRow([], 0), 0, 0, identifier);
+            rows[0].columns[0].containers[0].uuid = uuid;
+            const page = pageSnapshot('rest');
+            store.pageAsset.set({ ...page, layout: { ...page.layout, body: { rows } } });
+
+            store.editorBounds.set([
+                {
+                    x: 10,
+                    y: 20,
+                    width: 300,
+                    height: 40,
+                    contentlets: [],
+                    payload: { container: CONTAINER_1 }
+                }
+            ]);
+            spectator.detectChanges();
+            expect(tools()?.bounds()).toHaveLength(rows.length);
+            expect(tools()?.bounds()[0]).toMatchObject({
+                bounds: { x: 10, y: 20, width: 300, height: 40 }
+            });
+
+            store.$iframeLayoutLocked.set(true);
+            spectator.detectChanges();
+            expect(tools()?.bounds()).toEqual([]);
+        });
+
+        it('should show a layout that is not saved on a site with its own query, and go back', () => {
+            store.pageAsset.set(pageSnapshot('graphql'));
+            spectator.detectChanges();
+            const post = vi.spyOn(pageFrame().contentWindow as Window, 'postMessage');
+            const shownRows = () => {
+                const [message] = post.mock.lastCall as unknown as [
+                    { payload: { pageAsset: typeof MOCK_RESPONSE_HEADLESS } }
+                ];
+
+                return message.payload.pageAsset.layout.body.rows;
+            };
+
+            tools()?.layoutPreview.emit([]);
+            expect(shownRows()).toEqual([]);
+
+            tools()?.layoutPreview.emit(null);
+            expect(shownRows()).toEqual(MOCK_RESPONSE_HEADLESS.layout.body.rows);
+        });
+
+        it('should not let the user reach the page while a layout change is saved', () => {
+            store.layoutSaveStatus.set('saving');
+            spectator.detectChanges();
+
+            expect(pageFrame().style.pointerEvents).toBe('none');
         });
     });
 });

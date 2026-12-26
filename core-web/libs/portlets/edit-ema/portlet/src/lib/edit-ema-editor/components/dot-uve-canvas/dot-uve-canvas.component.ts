@@ -27,8 +27,8 @@ import {
     DotWorkflowActionsFireService
 } from '@dotcms/data-access';
 import { DotCMSContentlet, DotCMSTempFile, DotLanguage, DotTreeNode } from '@dotcms/dotcms-models';
-import { DotCMSUVEAction, UVE_MODE } from '@dotcms/types';
-import { __DOTCMS_UVE_EVENT__ } from '@dotcms/types/internal';
+import { DotCMSUVEAction, DotPageAssetLayoutRow, UVE_MODE } from '@dotcms/types';
+import { __DOTCMS_UVE_EVENT__, DotCMSContainerBound } from '@dotcms/types/internal';
 import { DotCopyContentModalService } from '@dotcms/ui';
 import { WINDOW, isEqual } from '@dotcms/utils';
 
@@ -70,11 +70,18 @@ import {
     resolveClickedAnchor,
     scrollIframeToFragment
 } from '../../../utils';
+import {
+    boundsFromContainers,
+    boundsFromDocument,
+    containerNames
+} from '../../../utils/layout-bounds';
 import { DotUveCanvasSizingDirective } from '../../directives/dot-uve-canvas-sizing/dot-uve-canvas-sizing.directive';
 import { uveContentEditorEvents } from '../dot-uve-content-editor/dot-uve-content-editor.events';
 import { DotUveContentletToolsComponent } from '../dot-uve-contentlet-tools/dot-uve-contentlet-tools.component';
 import { DotUveIframeComponent } from '../dot-uve-iframe/dot-uve-iframe.component';
 import { DotUveIframeResizeHandlesComponent } from '../dot-uve-iframe-resize-handles/dot-uve-iframe-resize-handles.component';
+import { DotUveLayoutScopeComponent } from '../dot-uve-layout-scope/dot-uve-layout-scope.component';
+import { DotUveLayoutToolsComponent } from '../dot-uve-layout-tools/dot-uve-layout-tools.component';
 import { DotUveLockOverlayComponent } from '../dot-uve-lock-overlay/dot-uve-lock-overlay.component';
 import { DotUveMissingLanguageBannerComponent } from '../dot-uve-missing-language-banner/dot-uve-missing-language-banner.component';
 import { DotUvePageVersionNotFoundComponent } from '../dot-uve-page-version-not-found/dot-uve-page-version-not-found.component';
@@ -99,6 +106,8 @@ import { EmaDragItem, EmaDropTarget } from '../ema-page-dropzone/types';
         DotUvePageVersionNotFoundComponent,
         DotUveContentletToolsComponent,
         EmaPageDropzoneComponent,
+        DotUveLayoutScopeComponent,
+        DotUveLayoutToolsComponent,
         DotUveLockOverlayComponent,
         DotUveMissingLanguageBannerComponent
     ],
@@ -146,7 +155,10 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
         const bounds = this.uveStore.editorBounds();
         const dragItem = this.uveStore.editorDragItem();
 
-        const showDropzone = canEditPage && state === EDITOR_STATE.DRAGGING;
+        const showDropzone =
+            canEditPage &&
+            state === EDITOR_STATE.DRAGGING &&
+            this.uveStore.layoutSaveStatus() !== 'saving';
 
         return showDropzone
             ? {
@@ -186,6 +198,44 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
         return false;
     });
 
+    /** Whether the user can change the layout on the page. */
+    protected readonly $showLayoutTools = computed(
+        () =>
+            this.uveStore.viewMode() === UVE_MODE.EDIT &&
+            this.uveStore.editorCanEditContent() &&
+            this.uveStore.editorCanEditLayout() &&
+            this.uveStore.uveStatus() !== UVE_STATUS.ERROR &&
+            !this.$showLockOverlay()
+    );
+
+    /** Where the rows and columns are; empty while the page moves, as their places are then old. */
+    protected readonly $layoutBounds = computed(() => {
+        const containers = this.uveStore.editorBounds();
+        const { layout, containers: known } = this.uveStore.pageAsset() ?? {};
+        const rows = layout?.body?.rows;
+
+        if (
+            !rows ||
+            this.uveStore.$iframeLayoutLocked() ||
+            this.uveStore.editorState() !== EDITOR_STATE.IDLE
+        ) {
+            return [];
+        }
+
+        // The editor can read the page it renders itself, so it also finds the empty rows and columns
+        const page =
+            this.uveStore.pageType() === PageType.TRADITIONAL &&
+            this.iframe?.nativeElement.contentDocument;
+
+        return page
+            ? boundsFromDocument(page, rows)
+            : boundsFromContainers(
+                  rows,
+                  containers as unknown as DotCMSContainerBound[],
+                  containerNames(known)
+              );
+    });
+
     protected readonly $iframeSrc = computed((): string => {
         const url = this.uveStore.$iframeURL();
         return (typeof url === 'string' ? url : '') || '';
@@ -196,7 +246,10 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
         // of the page underneath.
         const state = this.uveStore.editorState();
         const dragIsActive = state === EDITOR_STATE.DRAGGING || state === EDITOR_STATE.SCROLL_DRAG;
-        return dragIsActive ? 'none' : 'auto';
+        // A layout save ends in a new render of the page, which would drop what the user starts on it
+        const isSavingLayout = this.uveStore.layoutSaveStatus() === 'saving';
+
+        return dragIsActive || isSavingLayout ? 'none' : 'auto';
     });
     protected readonly $iframeOpacity = computed((): number => {
         return this.uveStore.$editorIsIframeLoading() ? 0.5 : 1;
@@ -791,11 +844,34 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
      *
      * @memberof DotUveCanvasComponent
      */
-    #reloadIframeContent(): void {
+    /**
+     * Shows a layout that is not saved on a site that renders the page with its own query. Other
+     * pages cannot show it without a new render, and only show the guide over them.
+     *
+     * @param rows the rows to show, or `null` to go back to the page as it is
+     */
+    protected previewLayout(rows: DotPageAssetLayoutRow[] | null): void {
+        const { source, clientResponse } = this.uveStore.pageAsset() ?? {};
+        const pageAsset = clientResponse?.pageAsset;
+
+        if (source !== 'graphql' || !pageAsset?.layout) {
+            return;
+        }
+
+        const layout = { ...pageAsset.layout, body: { ...pageAsset.layout.body, rows } };
+
+        this.#reloadIframeContent(
+            rows
+                ? { ...clientResponse, pageAsset: { ...pageAsset, layout } }
+                : this.#clientPayload()
+        );
+    }
+
+    #reloadIframeContent(payload: unknown = this.#clientPayload()): void {
         this.#sendMessageToIframe(
             {
                 name: __DOTCMS_UVE_EVENT__.UVE_SET_PAGE_DATA,
-                payload: this.#clientPayload()
+                payload
             },
             this.host
         );

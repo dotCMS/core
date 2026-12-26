@@ -57,6 +57,7 @@
                     @if ($isStandardTemplate()) {
                         <div class="size-full overflow-y-auto">
                             <dot-row-reorder (onRowSelect)="handleRowSelect($event)" />
+                            <dot-uve-layout-settings data-testid="layout-settings" />
                         </div>
                     } @else {
                         <div

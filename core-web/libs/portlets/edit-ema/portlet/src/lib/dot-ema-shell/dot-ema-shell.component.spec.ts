@@ -2042,7 +2042,7 @@ describe('DotEmaShellComponent', () => {
             it('should build menu items with correct structure', () => {
                 const menuItems = spectator.component['$menuItems']();
 
-                expect(menuItems).toHaveLength(6);
+                expect(menuItems).toHaveLength(5);
                 expect(menuItems[0]).toEqual({
                     materialIcon: 'description',
                     label: 'editema.editor.navbar.content',

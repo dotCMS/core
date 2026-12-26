@@ -1,0 +1,300 @@
+@if (store.editorCanEditLayout()) {
+    <!-- Clipped only at the top and bottom, where rows scroll out of the page's view. The row
+         controls sit outside its left edge. -->
+    <div
+        #layer
+        class="pointer-events-none absolute inset-0 overflow-x-visible overflow-y-clip"
+        data-testid="layout-tools">
+        @for (row of $placedRows(); track row.index) {
+            @let isSelected = isRowSelected(row.index);
+            <div
+                class="absolute"
+                [class]="isSelected ? 'z-3 outline-2 outline-green-600' : 'z-2'"
+                [style.left.px]="row.box.x"
+                [style.top.px]="row.box.y"
+                [style.width.px]="row.box.width"
+                [style.height.px]="row.box.height"
+                data-testid="layout-row">
+                <div
+                    class="pointer-events-auto absolute top-1 cursor-grab touch-none"
+                    [style.left.px]="-row.box.x - 36">
+                    <p-button
+                        (click)="select({ row: row.index })"
+                        (pointerdown)="startRowMove($event, row.index)"
+                        [disabled]="$isSaving()"
+                        [outlined]="!isSelected"
+                        [ariaLabel]="'uve.layout.row.select' | dm: [(row.index + 1).toString()]"
+                        [pTooltip]="'uve.layout.row.select' | dm: [(row.index + 1).toString()]"
+                        tooltipPosition="right"
+                        severity="success"
+                        size="small"
+                        data-testid="layout-row-handle">
+                        <ng-template #icon>
+                            <span
+                                class="material-symbols-outlined text-lg! leading-none"
+                                aria-hidden="true">
+                                drag_indicator
+                            </span>
+                        </ng-template>
+                    </p-button>
+                </div>
+
+                @if (isSelected) {
+                    <div
+                        class="pointer-events-auto absolute right-2 bottom-0 z-4 flex translate-y-1/2 items-center rounded-md border border-solid border-green-600 bg-white"
+                        role="toolbar"
+                        [attr.aria-label]="'uve.layout.row' | dm: [(row.index + 1).toString()]">
+                        @for (column of row.unplacedColumns; track column.index) {
+                            <p-button
+                                (onClick)="$settings.set({ row: row.index, column: column.index })"
+                                [label]="
+                                    'uve.layout.column.unplaced'
+                                        | dm: [(column.index + 1).toString()]
+                                "
+                                [text]="true"
+                                severity="success"
+                                size="small"
+                                data-testid="layout-unplaced-column" />
+                        }
+                        <p-button
+                            (onClick)="addColumn(row.index)"
+                            [disabled]="$isSaving() || !canAddColumn(row.index)"
+                            [ariaLabel]="'uve.layout.column.add' | dm"
+                            [pTooltip]="'uve.layout.column.add' | dm"
+                            [text]="true"
+                            tooltipPosition="bottom"
+                            severity="success"
+                            size="small"
+                            data-testid="layout-add-column">
+                            <ng-template #icon>
+                                <span
+                                    class="material-symbols-outlined text-lg! leading-none"
+                                    aria-hidden="true">
+                                    add_column_right
+                                </span>
+                            </ng-template>
+                        </p-button>
+                        <p-button
+                            (onClick)="$settings.set({ row: row.index })"
+                            [disabled]="$isSaving()"
+                            [ariaLabel]="'uve.layout.row.settings' | dm"
+                            [pTooltip]="'uve.layout.row.settings' | dm"
+                            [text]="true"
+                            tooltipPosition="bottom"
+                            severity="success"
+                            size="small"
+                            data-testid="layout-row-settings">
+                            <ng-template #icon>
+                                <span
+                                    class="material-symbols-outlined text-lg! leading-none"
+                                    aria-hidden="true">
+                                    tune
+                                </span>
+                            </ng-template>
+                        </p-button>
+                        <p-button
+                            (onClick)="deleteRow(row.index)"
+                            [disabled]="$isSaving() || $rows().length === 1"
+                            [ariaLabel]="'uve.layout.row.delete' | dm"
+                            [pTooltip]="'uve.layout.row.delete' | dm"
+                            [text]="true"
+                            tooltipPosition="bottom"
+                            severity="danger"
+                            size="small"
+                            data-testid="layout-delete-row">
+                            <ng-template #icon>
+                                <span
+                                    class="material-symbols-outlined text-lg! leading-none"
+                                    aria-hidden="true">
+                                    delete
+                                </span>
+                            </ng-template>
+                        </p-button>
+                    </div>
+                }
+            </div>
+
+            @for (column of row.columns; track column.index) {
+                @let isColumn = isColumnSelected(row.index, column.index);
+                <!-- `invisible` also keeps the controls of the other rows out of the tab order -->
+                <div
+                    class="absolute z-3 outline-green-600/50 outline-dashed"
+                    [class]="
+                        (isColumn ? 'outline-2 outline-green-600 outline-solid' : 'outline-1') +
+                        (isSelected ? '' : ' invisible')
+                    "
+                    [style.left.px]="column.box!.x"
+                    [style.top.px]="column.box!.y"
+                    [style.width.px]="column.box!.width"
+                    [style.height.px]="column.box!.height"
+                    data-testid="layout-column">
+                    <div
+                        class="pointer-events-auto absolute top-0 left-1 z-4 flex -translate-y-1/2 items-center rounded-md border border-solid border-green-600 bg-white">
+                        <p-button
+                            (click)="select({ row: row.index, column: column.index })"
+                            (pointerdown)="
+                                startColumnMove($event, { row: row.index, column: column.index })
+                            "
+                            [disabled]="$isSaving()"
+                            [ariaLabel]="
+                                'uve.layout.column.select' | dm: [(column.index + 1).toString()]
+                            "
+                            [label]="column.width + '/12'"
+                            [text]="!isColumn"
+                            class="cursor-grab touch-none"
+                            severity="success"
+                            size="small"
+                            data-testid="layout-column-handle">
+                            <ng-template #icon>
+                                <span
+                                    class="material-symbols-outlined text-lg! leading-none"
+                                    aria-hidden="true">
+                                    drag_indicator
+                                </span>
+                            </ng-template>
+                        </p-button>
+                        @if (isColumn) {
+                            <p-button
+                                (onClick)="$settings.set({ row: row.index, column: column.index })"
+                                [disabled]="$isSaving()"
+                                [ariaLabel]="'uve.layout.column.settings' | dm"
+                                [pTooltip]="'uve.layout.column.settings' | dm"
+                                [text]="true"
+                                tooltipPosition="bottom"
+                                severity="success"
+                                size="small"
+                                data-testid="layout-column-settings">
+                                <ng-template #icon>
+                                    <span
+                                        class="material-symbols-outlined text-lg! leading-none"
+                                        aria-hidden="true">
+                                        tune
+                                    </span>
+                                </ng-template>
+                            </p-button>
+                            <p-button
+                                (onClick)="deleteColumn(row.index, column.index)"
+                                [disabled]="$isSaving()"
+                                [ariaLabel]="'uve.layout.column.delete' | dm"
+                                [pTooltip]="'uve.layout.column.delete' | dm"
+                                [text]="true"
+                                tooltipPosition="bottom"
+                                severity="danger"
+                                size="small"
+                                data-testid="layout-delete-column">
+                                <ng-template #icon>
+                                    <span
+                                        class="material-symbols-outlined text-lg! leading-none"
+                                        aria-hidden="true">
+                                        delete
+                                    </span>
+                                </ng-template>
+                            </p-button>
+                        }
+                    </div>
+
+                    @if (column.isEmpty) {
+                        <div class="flex size-full items-center justify-center">
+                            <p-button
+                                (onClick)="$settings.set({ row: row.index, column: column.index })"
+                                [disabled]="$isSaving()"
+                                [label]="'uve.layout.container.add' | dm"
+                                [outlined]="true"
+                                class="pointer-events-auto rounded-md bg-white"
+                                severity="success"
+                                size="small"
+                                data-testid="layout-add-container" />
+                        </div>
+                    }
+
+                    <!-- Pointer only: the width is also a field in the settings of the column -->
+                    <div
+                        (pointerdown)="startResize($event, row.index, column.index)"
+                        class="pointer-events-auto absolute top-0 -right-1.5 z-4 flex h-full w-3 cursor-col-resize touch-none items-center justify-center"
+                        aria-hidden="true"
+                        data-testid="layout-resize">
+                        <span class="h-10 max-h-full w-1.5 rounded-full bg-green-600"></span>
+                    </div>
+                </div>
+            }
+        }
+
+        @for (row of $emptyRows(); track row.index) {
+            <div
+                class="absolute inset-x-0 z-4 flex -translate-y-1/2 justify-center border-t border-dashed border-green-600"
+                [style.top.px]="row.y"
+                data-testid="layout-empty-row">
+                <p-button
+                    (onClick)="$settings.set({ row: row.index, column: 0 })"
+                    [disabled]="$isSaving()"
+                    [label]="'uve.layout.row.empty' | dm: [(row.index + 1).toString()]"
+                    class="pointer-events-auto -translate-y-1/2 rounded-md bg-white"
+                    [outlined]="true"
+                    severity="success"
+                    size="small" />
+            </div>
+        }
+
+        @for (gap of $rowGaps(); track gap.index) {
+            <div
+                class="pointer-events-auto absolute -left-9 z-5 -translate-y-1/2"
+                [style.top.px]="gap.y"
+                data-testid="layout-add-row">
+                <p-button
+                    (onClick)="addRow(gap.index)"
+                    [disabled]="$isSaving()"
+                    [ariaLabel]="'uve.layout.row.add' | dm"
+                    [pTooltip]="'uve.layout.row.add' | dm"
+                    [rounded]="true"
+                    tooltipPosition="right"
+                    severity="success"
+                    size="small">
+                    <ng-template #icon>
+                        <span
+                            class="material-symbols-outlined text-lg! leading-none"
+                            aria-hidden="true">
+                            add
+                        </span>
+                    </ng-template>
+                </p-button>
+            </div>
+        }
+
+        @if ($resize(); as resize) {
+            <div
+                class="absolute z-5 grid grid-cols-12"
+                [style.left.px]="resize.row.x"
+                [style.top.px]="resize.row.y"
+                [style.width.px]="resize.row.width"
+                [style.height.px]="resize.row.height"
+                aria-hidden="true">
+                @for (column of GRID; track column) {
+                    <span class="border-x border-solid border-green-600/20 bg-green-600/5"></span>
+                }
+            </div>
+            <div
+                class="absolute z-6 w-0.5 bg-green-600"
+                [style.left.px]="resize.line.x"
+                [style.top.px]="resize.line.y"
+                [style.height.px]="resize.line.height"
+                data-testid="layout-resize-guide">
+                <span
+                    class="absolute top-2 left-2 rounded-md bg-green-600 px-2 py-0.5 text-sm font-semibold text-white">
+                    {{ resize.width }}/12
+                </span>
+            </div>
+        }
+
+        @if ($dropLine(); as line) {
+            <div
+                class="absolute z-6 min-h-1 min-w-1 rounded-full bg-green-600"
+                [style.left.px]="line.x"
+                [style.top.px]="line.y"
+                [style.width.px]="line.width"
+                [style.height.px]="line.height"
+                data-testid="layout-drop-line"></div>
+        }
+    </div>
+
+    <dot-uve-layout-item-dialog [(target)]="$settings" />
+}

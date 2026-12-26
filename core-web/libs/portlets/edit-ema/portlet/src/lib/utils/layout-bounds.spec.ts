@@ -1,7 +1,7 @@
 import { DotPageAssetLayoutColumn, DotPageAssetLayoutRow } from '@dotcms/types';
 import { DotCMSContainerBound } from '@dotcms/types/internal';
 
-import { boundsFromContainers, boundsFromDocument } from './layout-bounds';
+import { boundsFromContainers, boundsFromDocument, containerNames } from './layout-bounds';
 
 const column = (...containers: string[]) =>
     ({
@@ -129,5 +129,20 @@ describe('boundsFromDocument (traditional pages)', () => {
         boundsFromDocument(doc, [row(column('a'))]);
 
         expect(doc.documentElement.outerHTML).toBe(before);
+    });
+});
+
+describe('containerNames', () => {
+    it('should give one name to a container called by its identifier or its path', () => {
+        const nameOf = containerNames({
+            '//site.com/application/containers/default/': {
+                container: { identifier: 'abc', path: '//site.com/application/containers/default/' }
+            }
+        } as unknown as Parameters<typeof containerNames>[0]);
+
+        expect(nameOf('abc')).toBe('abc');
+        expect(nameOf('//site.com/application/containers/default/')).toBe('abc');
+        expect(nameOf('/application/containers/default/')).toBe('abc');
+        expect(nameOf('other')).toBe('other');
     });
 });

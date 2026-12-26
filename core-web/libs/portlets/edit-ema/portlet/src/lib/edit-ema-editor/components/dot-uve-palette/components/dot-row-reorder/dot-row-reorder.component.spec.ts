@@ -4,17 +4,23 @@ import {
     Spectator,
     byTestId
 } from '@openng/spectator/vitest';
+import { MockComponent } from 'ng-mocks';
 import { Mock, vi } from 'vitest';
 
 import { CdkDrag, CdkDragDrop } from '@angular/cdk/drag-drop';
 import { computed, signal } from '@angular/core';
 import { By } from '@angular/platform-browser';
 
+import { MenuItem } from 'primeng/api';
+
+import { DotMessageService } from '@dotcms/data-access';
 import { DotPageAssetLayoutRow, DotPageAssetLayoutColumn, DotCMSLayout } from '@dotcms/types';
 
 import { DotRowReorderComponent } from './dot-row-reorder.component';
 
 import { UVEStore } from '../../../../../store/dot-uve.store';
+import { DotUveContainerSelectComponent } from '../../../dot-uve-container-select/dot-uve-container-select.component';
+import { DotUveLayoutItemDialogComponent } from '../../../dot-uve-layout-item-dialog/dot-uve-layout-item-dialog.component';
 
 const MOCK_COLUMNS: DotPageAssetLayoutColumn[] = [
     {
@@ -85,7 +91,24 @@ describe('DotRowReorderComponent', () => {
 
     const createComponent = createComponentFactory({
         component: DotRowReorderComponent,
+        overrideComponents: [
+            [
+                DotRowReorderComponent,
+                {
+                    remove: {
+                        imports: [DotUveContainerSelectComponent, DotUveLayoutItemDialogComponent]
+                    },
+                    add: {
+                        imports: [
+                            MockComponent(DotUveContainerSelectComponent),
+                            MockComponent(DotUveLayoutItemDialogComponent)
+                        ]
+                    }
+                }
+            ]
+        ],
         providers: [
+            mockProvider(DotMessageService, { get: vi.fn((key: string) => key) }),
             mockProvider(UVEStore, {
                 pageAsset: signal(null),
                 layoutChange: vi.fn()
@@ -104,7 +127,9 @@ describe('DotRowReorderComponent', () => {
                             const layout = mockLayoutSignal();
                             return layout ? { layout } : null;
                         }),
-                        layoutChange: vi.fn()
+                        layoutChange: vi.fn(),
+                        layoutRemove: vi.fn(),
+                        layoutSaveStatus: signal('idle')
                     }
                 }
             ]
@@ -480,6 +505,59 @@ describe('DotRowReorderComponent', () => {
             spectator.detectChanges();
 
             expect(component.rows().length).toBe(0);
+        });
+    });
+
+    describe('Menus', () => {
+        const openMenu = (testId: string, index = 0) =>
+            spectator.click(
+                spectator.queryAll(`[data-testid="${testId}"] button`)[index] as HTMLElement
+            );
+        const item = (key: string) => {
+            const found = component['$menuItems']().find(({ label }) => label === key);
+
+            return found as MenuItem;
+        };
+        const choose = (key: string) => item(key).command?.({});
+
+        it('should add a row at the end', () => {
+            spectator.click(spectator.query('[data-testid="add-row"] button') as HTMLElement);
+
+            const [rows] = mockUVEStore.layoutChange.mock.calls[0];
+            expect(rows).toHaveLength(3);
+            expect(rows.slice(0, 2)).toEqual(MOCK_ROWS);
+        });
+
+        it('should move a row down, and not past the end', () => {
+            openMenu('row-menu');
+            expect(item('uve.layout.move.up').disabled).toBe(true);
+
+            choose('uve.layout.move.down');
+            expect(mockUVEStore.layoutChange).toHaveBeenCalledExactlyOnceWith([
+                MOCK_ROWS[1],
+                MOCK_ROWS[0]
+            ]);
+        });
+
+        it('should delete a row with the containers in it', () => {
+            openMenu('row-menu', 1);
+            choose('uve.layout.row.delete');
+
+            expect(mockUVEStore.layoutRemove).toHaveBeenCalledExactlyOnceWith(
+                [MOCK_ROWS[0]],
+                MOCK_ROWS[1].columns[0].containers
+            );
+        });
+
+        it('should not move a column to a row without room for it', () => {
+            component.toggleRow(0);
+            spectator.detectChanges();
+            openMenu('column-menu');
+
+            expect(item('uve.layout.move.left').disabled).toBe(true);
+            expect(item('uve.layout.move.right').disabled).toBe(false);
+            expect(item('uve.layout.column.move.row.above').disabled).toBe(true);
+            expect(item('uve.layout.column.move.row.below').disabled).toBe(true);
         });
     });
 });
