@@ -52,6 +52,7 @@ An editor working on a page adds a row, drops a container in it, and makes a col
 1. **Given** a page in edit mode, **When** the editor hovers the boundary between two rows and adds a row, **Then** an empty row with one column appears there and can receive a container.
 2. **Given** a row with two columns, **When** the editor drags the edge between them, **Then** a guide line follows the 12-column grid, and the result is saved when they release. A traditional page shows the new widths after the save. A headless page can show them during the drag.
 3. **Given** a column holding content, **When** the editor moves it to another row with enough room, **Then** its containers and their content move with it.
+3a. **Given** a selected row or column, **When** the editor uses its arrow buttons on the page, **Then** it moves one place, stays selected, and the arrows stay in place to be used again. Rows and columns are dragged only in Layers.
 4. **Given** a column holding content, **When** the editor deletes it, **Then** a confirmation says how many content items will leave the page, and nothing changes if they cancel.
 5. **Given** "Just this page" was chosen, **When** the change is saved, **Then** no other page changes, and the editor shows that this page now has its own layout.
 
@@ -84,7 +85,7 @@ An editor changes a layout shared by many pages, knowing how many pages that aff
 
 **Acceptance Scenarios**:
 
-1. **Given** a page on a shared template, **When** the editor makes the first layout change since opening it, **Then** they are asked to choose "Just this page" or "Every page using *template name* (*N* pages)" before anything is saved, and told that "Every page" goes live on save.
+1. **Given** a page on a shared template, **When** the editor makes the first layout change since opening it, **Then** they are asked to choose "Just this page" or "Every page using *template name* (*N* pages)" before anything is saved, and told that "Every page" goes live on save. The question opens in a dialog and looks like the one asked for content shared by several pages. One click answers it.
 2. **Given** "Every page" was chosen, **When** the change is saved, **Then** the template changes, this page keeps following it, and live pages show layout and content that match.
 3. **Given** "Every page" is active, **When** the editor deletes a column whose container holds content on any affected page, **Then** the confirmation gives the number of pages and content items affected.
 4. **Given** the editor may edit the page but not edit and publish the template, **When** they are asked to choose, **Then** "Every page" is disabled with the reason.
@@ -117,7 +118,7 @@ An editor zooms out to see the full page, as in a design tool, and the row and c
 **Acceptance Scenarios**:
 
 1. **Given** a page in edit mode, **When** the editor zooms out, **Then** the page keeps its own width and is scaled as a whole, instead of reflowing or leaving empty space.
-2. **Given** any zoom, **When** a row is selected, **Then** its bar beside the page and its column headers stay aligned with it.
+2. **Given** any zoom, **When** a row is selected, **Then** its cell in the bar beside the page and its column headers stay aligned with it. The bar is separate from the page and the headers reach both edges of it.
 3. **Given** a row or column is selected, **When** the edit panel is open, **Then** it shows that row's or column's properties, and changes there save as they are made.
 4. **Given** preview, a device size or a social preview, **When** it is opened, **Then** it looks as it did before this feature.
 
@@ -176,7 +177,8 @@ An editor points at content, clicks it and finds its actions there, as in other 
 
 - **FR-026**: While a page is edited it MUST keep its own width and be scaled as a whole, with commands to fit the whole page and to fit its width. Row and column controls MUST stay attached to it at every zoom.
 - **FR-027**: The edit panel MUST show the properties of the selected element: content, row or column. Actions on it MUST stay beside it on the canvas, except deleting a column, which is only in the edit panel and Layers.
-- **FR-028**: Containers in a column MUST be reorderable, by dragging or with the keyboard, and keep their content.
+- **FR-028**: Containers in a column MUST be reorderable with buttons that also work from the keyboard, and keep their content.
+- **FR-028a**: On the canvas, rows and columns MUST move with arrow buttons and not by dragging. A control MUST NOT show a drag cursor where nothing can be dragged.
 - **FR-029**: Color MUST have one meaning: thin gray separates, the primary color marks what is selected or can be added.
 
 **Content tools**
@@ -195,7 +197,7 @@ An editor points at content, clicks it and finds its actions there, as in other 
 
 **Choosing the scope**
 
-- **FR-010**: Before the first layout change on a page with a shared template is saved, the editor MUST ask whether it applies to this page or to every page using the template. Cancelling MUST save nothing. This covers changes made in Layers, which today detach the page silently.
+- **FR-010**: Before the first layout change on a page with a shared template is saved, the editor MUST ask whether it applies to this page or to every page using the template. Cancelling MUST save nothing. The question MUST be a dialog that reuses the choice shown for shared content, and MUST appear at the first change, not when a row or column is selected. This covers changes made in Layers, which today detach the page silently.
 - **FR-011**: The choice MUST show the template name and the number of pages using it, counting pages the user cannot see.
 - **FR-012**: The choice MUST last until the editor leaves the page and stay visible. It MUST NOT carry over to another page. An editor MUST be able to switch from "Every page" to "Just this page". Once a "Just this page" change is saved the page no longer follows the template, so the reverse switch is not offered.
 - **FR-013**: "Every page" MUST require permission to edit and to publish the template, enforced by the server and not only by the interface.
