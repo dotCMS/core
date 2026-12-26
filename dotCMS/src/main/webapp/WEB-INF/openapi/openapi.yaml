@@ -15480,6 +15480,8 @@ paths:
 
         Otherwise a new template will be created without making any changes to previous templates.
 
+        Send 'scope' TEMPLATE to change the page's template instead, for every page that uses it. The template is published in the same step.
+
         Returns the rendered page.
 
       operationId: postPageLayoutHTMLLink
@@ -15511,10 +15513,94 @@ paths:
                 $ref: "#/components/schemas/ResponseEntityPageView"
           description: Page template linked to HTML and saved successfully
         "400":
-          description: Bad request or data exception
+          description: "Bad request or data exception, or the layout cannot be changed\
+            \ for every page"
+        "403":
+          description: "The user may not edit the page, or may not edit and publish\
+            \ its template when 'scope' is TEMPLATE"
         "404":
           description: Page not found
+        "409":
+          description: The template changed since it was loaded
       summary: Links template and page
+      tags:
+      - Page
+  /v1/page/{pageId}/layout/impact:
+    post:
+      description: Returns how many content items leave how many pages if the given
+        Containers are removed from the layout. Nothing is changed. The numbers include
+        pages the user cannot see.
+      operationId: postPageLayoutImpact
+      parameters:
+      - description: Identifier of the page
+        in: path
+        name: pageId
+        required: true
+        schema:
+          type: string
+      - description: Variant being edited. Defaults to DEFAULT.
+        in: query
+        name: variantName
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LayoutImpactForm"
+        description: "The Containers about to be removed, and what the change applies\
+          \ to"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityLayoutImpactView"
+          description: Content counted
+        "400":
+          description: The request has no body
+        "401":
+          description: The user is not signed in to the back end
+        "403":
+          description: The user cannot edit the page
+        "404":
+          description: Page not found
+      summary: Counts the content a layout change removes
+      tags:
+      - Page
+  /v1/page/{pageId}/layout/scope:
+    get:
+      description: "Returns the template behind a page, how many pages use it, and\
+        \ whether a layout change can apply to this page only or to every page. The\
+        \ number includes pages the user cannot see."
+      operationId: getPageLayoutScope
+      parameters:
+      - description: Identifier of the page
+        in: path
+        name: pageId
+        required: true
+        schema:
+          type: string
+      - description: Variant being edited. Defaults to DEFAULT.
+        in: query
+        name: variantName
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityLayoutScopeView"
+          description: Scopes returned
+        "401":
+          description: The user is not signed in to the back end
+        "403":
+          description: The user cannot edit the page
+        "404":
+          description: Page not found
+      summary: Tells what a layout change can apply to
       tags:
       - Page
   /v1/page/{pageId}/personas:
@@ -34358,6 +34444,57 @@ components:
         tabOrder:
           type: integer
           format: int32
+    LayoutContainerInstance:
+      type: object
+      description: One use of a Container in a layout
+      properties:
+        identifier:
+          type: string
+          description: "Container identifier or path, as it appears in the layout"
+        uuid:
+          type: string
+          description: The instance of the Container in the layout
+          example: "1"
+      required:
+      - identifier
+      - uuid
+    LayoutImpactForm:
+      type: object
+      description: "The Containers about to be removed from a layout, and what the\
+        \ change applies to"
+      properties:
+        containers:
+          type: array
+          description: The Container instances about to be removed
+          items:
+            $ref: "#/components/schemas/LayoutContainerInstance"
+        scope:
+          type: string
+          description: "What a layout change applies to: PAGE for this page only,\
+            \ TEMPLATE for every page that uses the page's template."
+          enum:
+          - PAGE
+          - TEMPLATE
+      required:
+      - containers
+    LayoutImpactView:
+      type: object
+      description: How much content leaves the pages when some Containers are removed
+        from the layout. Includes pages the user cannot see.
+      properties:
+        contents:
+          type: integer
+          format: int32
+          description: How many different content items leave them
+          example: 7
+        pages:
+          type: integer
+          format: int32
+          description: How many pages lose content
+          example: 3
+      required:
+      - contents
+      - pages
     LayoutMapResponseEntityView:
       type: object
       properties:
@@ -34385,6 +34522,61 @@ components:
           type: array
           items:
             type: string
+    LayoutScopeAvailability:
+      type: object
+      description: "Whether a scope can be chosen, and why not"
+      properties:
+        available:
+          type: boolean
+          description: Whether the scope can be chosen
+        reason:
+          type: string
+          description: Why the scope cannot be chosen. Absent when it can.
+          enum:
+          - NO_TEMPLATE_PERMISSION
+          - OWN_LAYOUT
+          - SYSTEM_TEMPLATE
+          - ADVANCED_TEMPLATE
+          - VARIANT
+      required:
+      - available
+    LayoutScopeView:
+      type: object
+      description: "The template behind a page, how many pages use it, and what a\
+        \ layout change can apply to"
+      properties:
+        everyPage:
+          $ref: "#/components/schemas/LayoutScopeAvailability"
+        page:
+          $ref: "#/components/schemas/LayoutScopeAvailability"
+        pageCount:
+          type: integer
+          format: int32
+          description: "How many pages use the template, including pages the user\
+            \ cannot see"
+          example: 12
+        templateHasDraft:
+          type: boolean
+          description: Whether the template has changes that are not live. Saving
+            for every page publishes them too.
+        templateId:
+          type: string
+          description: Identifier of the page's template
+        templateInode:
+          type: string
+          description: Inode of the template's working version. Send it back as 'templateInode'
+            when saving for every page.
+        templateTitle:
+          type: string
+          description: Title of the page's template
+      required:
+      - everyPage
+      - page
+      - pageCount
+      - templateHasDraft
+      - templateId
+      - templateInode
+      - templateTitle
     LicenseInfoView:
       type: object
       properties:
@@ -35100,11 +35292,22 @@ components:
           type: boolean
         layout:
           $ref: "#/components/schemas/TemplateLayout"
+        scope:
+          type: string
+          description: "What a layout change applies to: PAGE for this page only,\
+            \ TEMPLATE for every page that uses the page's template."
+          enum:
+          - PAGE
+          - TEMPLATE
         siteId:
           type: string
           description: Identifier of the site (host) the template belongs to. Sent
             as the JSON property 'hostId'. Defaults to the site resolved from the
             current HTTP request context when omitted.
+        templateInode:
+          type: string
+          description: "Inode of the template version that was loaded. Required when\
+            \ 'scope' is TEMPLATE: the save is refused if the template changed since."
         themeId:
           type: string
           description: "Theme folder identifier (not a path) supplying the template's\
@@ -38131,6 +38334,29 @@ components:
           type: array
           items:
             type: string
+    ResponseEntityLayoutImpactView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/LayoutImpactView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
     ResponseEntityLayoutList:
       type: object
       properties:
@@ -38138,6 +38364,29 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Layout"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityLayoutScopeView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/LayoutScopeView"
         errors:
           type: array
           items:

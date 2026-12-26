@@ -186,14 +186,6 @@ const NAV_ITEMS = [
         id: 'content'
     },
     {
-        materialIcon: 'space_dashboard',
-        label: 'editema.editor.navbar.layout',
-        href: 'layout',
-        isDisabled: false,
-        tooltip: null,
-        id: 'layout'
-    },
-    {
         materialIcon: 'fork_left',
         label: 'editema.editor.navbar.rules',
         href: `rules/123`,
@@ -2050,7 +2042,7 @@ describe('DotEmaShellComponent', () => {
             it('should build menu items with correct structure', () => {
                 const menuItems = spectator.component['$menuItems']();
 
-                expect(menuItems).toHaveLength(6);
+                expect(menuItems).toHaveLength(5);
                 expect(menuItems[0]).toEqual({
                     materialIcon: 'description',
                     label: 'editema.editor.navbar.content',
@@ -2059,46 +2051,12 @@ describe('DotEmaShellComponent', () => {
                 });
             });
 
-            it('should disable layout when page cannot be edited', () => {
-                vi.spyOn(dotPageApiService, 'get').mockReturnValue(
-                    of({
-                        ...MOCK_RESPONSE_HEADLESS,
-                        page: {
-                            ...MOCK_RESPONSE_HEADLESS.page,
-                            canEdit: false
-                        },
-                        template: {
-                            ...MOCK_RESPONSE_HEADLESS.template,
-                            drawed: false
-                        }
-                    })
-                );
+            it('should not offer the old Layout screen', () => {
                 spectator.detectChanges();
 
                 const menuItems = spectator.component['$menuItems']();
-                const layoutItem = menuItems.find((item) => item.id === 'layout');
 
-                expect(layoutItem.isDisabled).toBe(true);
-            });
-
-            it('should show tooltip for advanced templates', () => {
-                vi.spyOn(dotPageApiService, 'get').mockReturnValue(
-                    of({
-                        ...MOCK_RESPONSE_HEADLESS,
-                        template: {
-                            ...MOCK_RESPONSE_HEADLESS.template,
-                            drawed: false
-                        }
-                    })
-                );
-                spectator.detectChanges();
-
-                const menuItems = spectator.component['$menuItems']();
-                const layoutItem = menuItems.find((item) => item.id === 'layout');
-
-                expect(layoutItem.tooltip).toBe(
-                    'editema.editor.navbar.layout.tooltip.cannot.edit.advanced.template'
-                );
+                expect(menuItems.some((item) => item.id === 'layout')).toBe(false);
             });
         });
 

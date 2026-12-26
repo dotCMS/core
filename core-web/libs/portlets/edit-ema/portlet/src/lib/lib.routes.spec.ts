@@ -1,4 +1,6 @@
-import { Route, Routes } from '@angular/router';
+import { Component } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter, Route, Router, Routes } from '@angular/router';
 
 import { dotEmaRoutes } from './lib.routes';
 
@@ -41,12 +43,42 @@ describe('dotEmaRoutes', () => {
         // so each of these has to exist under this route array or the item leads nowhere. They are
         // listed because #37005 makes that prefix conditional, and a mistake there would show up
         // as one of these no longer resolving.
-        it.each(['content', 'layout'])('should keep the `%s` route', (path) => {
-            expect(allRoutes.some((route) => route.path === path)).toBe(true);
+        it('should keep the `content` route', () => {
+            expect(allRoutes.some((route) => route.path === 'content')).toBe(true);
         });
 
         it('should keep the parameterised rules route', () => {
             expect(allRoutes.some((route) => route.path === 'rules/:pageId')).toBe(true);
+        });
+    });
+
+    describe('the old Layout screen', () => {
+        @Component({ template: '' })
+        class EmptyComponent {}
+
+        it('should no longer exist', () => {
+            expect(allRoutes.some((route) => route.path === 'layout')).toBe(false);
+        });
+
+        it('should open the same page for editing from an old link, with its parameters', async () => {
+            // Only the redirects are under test: the real screens need the whole editor.
+            const children = dotEmaRoutes[0].children?.map(({ path, redirectTo, pathMatch }) =>
+                redirectTo === undefined
+                    ? { path, component: EmptyComponent }
+                    : { path, redirectTo, pathMatch }
+            ) as Routes;
+            TestBed.configureTestingModule({
+                providers: [provideRouter([{ path: 'edit-page', children }])]
+            });
+            const router = TestBed.inject(Router);
+
+            await router.navigateByUrl(
+                '/edit-page/layout?url=/about&language_id=2&host_id=site&variantName=blue'
+            );
+
+            expect(router.url).toBe(
+                '/edit-page/content?url=%2Fabout&language_id=2&host_id=site&variantName=blue'
+            );
         });
     });
 });

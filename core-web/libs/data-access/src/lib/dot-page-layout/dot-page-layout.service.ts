@@ -7,6 +7,9 @@ import { map } from 'rxjs/operators';
 
 import {
     DotCMSResponse,
+    DotLayoutImpact,
+    DotLayoutImpactRequest,
+    DotLayoutScopeInfo,
     DotPageRender,
     DotPageRenderParameters,
     DotTemplateDesigner
@@ -35,12 +38,7 @@ export class DotPageLayoutService {
      */
     save(pageIdentifier: string, dotLayout: DotTemplateDesigner): Observable<DotPageRender> {
         const url = `/api/v1/page/${pageIdentifier}/layout`;
-        const currentVariantName = this.dotSessionStorageService.getVariationId();
-
-        let params = new HttpParams();
-        if (currentVariantName) {
-            params = params.set('variantName', currentVariantName);
-        }
+        const params = this.#variantParams();
 
         return this.http
             .post<DotCMSResponse<DotPageRenderParameters>>(url, dotLayout, { params })
@@ -51,5 +49,41 @@ export class DotPageLayoutService {
                         new DotPageRender(dotPageRenderResponse)
                 )
             );
+    }
+
+    /**
+     * Get what a layout change on a page can apply to, and how many pages its template has
+     *
+     * @param pageIdentifier the page being edited
+     */
+    getScope(pageIdentifier: string): Observable<DotLayoutScopeInfo> {
+        return this.http
+            .get<
+                DotCMSResponse<DotLayoutScopeInfo>
+            >(`/api/v1/page/${pageIdentifier}/layout/scope`, { params: this.#variantParams() })
+            .pipe(map((response) => response.entity));
+    }
+
+    /**
+     * Count the content that leaves the pages if some containers are removed. It changes nothing.
+     *
+     * @param pageIdentifier the page being edited
+     * @param request the containers, and what the change applies to
+     */
+    getImpact(
+        pageIdentifier: string,
+        request: DotLayoutImpactRequest
+    ): Observable<DotLayoutImpact> {
+        return this.http
+            .post<
+                DotCMSResponse<DotLayoutImpact>
+            >(`/api/v1/page/${pageIdentifier}/layout/impact`, request, { params: this.#variantParams() })
+            .pipe(map((response) => response.entity));
+    }
+
+    #variantParams(): HttpParams {
+        const variantName = this.dotSessionStorageService.getVariationId();
+
+        return variantName ? new HttpParams().set('variantName', variantName) : new HttpParams();
     }
 }

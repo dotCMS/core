@@ -39,8 +39,8 @@ const GESTURE_RETRY_MS = 30_000;
  * page and the side-panel flows (#38303) need it.
  *
  * Deliberately small: this covers the navigation bar, the toolbar's running-experiment badge, the
- * Experiments panel, the containers and contentlets on the canvas, the contentlet toolbar's Full
- * Editor button and a drag from the palette, which is what those suites assert against. It is not
+ * Experiments panel, the containers and contentlets on the canvas, the menu of a contentlet's
+ * bar and a drag from the palette, which is what those suites assert against. It is not
  * an attempt to model the editor.
  */
 export class UveEditorPage {
@@ -107,6 +107,11 @@ export class UveEditorPage {
         return this.page.locator('iframe[data-testid="iframe"]');
     }
 
+    /** The part of the editor the page shows in. The page itself can be taller, and scrolls in it. */
+    get canvasViewport(): Locator {
+        return this.page.getByTestId('canvas-viewport');
+    }
+
     /** The rendered page itself, to find content in it. */
     get canvasFrame(): FrameLocator {
         return this.page.frameLocator('iframe[data-testid="iframe"]');
@@ -121,27 +126,19 @@ export class UveEditorPage {
     }
 
     /**
-     * Opens a contentlet in its editor through the contentlet toolbar's Full Editor button (the
-     * pencil): hovers the contentlet in the page so the editor draws its toolbar, then clicks it.
+     * Opens a contentlet in its full editor: clicks the contentlet in the page, which selects it and
+     * shows its bar, then picks "Open full editor" in the bar's menu.
      *
-     * The toolbar shows its buttons in a row only when the contentlet is at least 600px wide, and
-     * folds them into a menu below that, so specs using this run with a desktop-sized viewport.
-     * Moving the pointer out of the page and onto the toolbar keeps it: the page script reports
-     * no "left" on `pointerleave`, on purpose, so the toolbar stays reachable.
-     *
-     * The hover and the click are retried together (#38717). The editor rebuilds `hover-actions`
-     * whenever the contentlet under the pointer changes, so the button Playwright resolved can be
-     * detached before the click lands. Playwright's own retry re-resolves the same chain without
-     * hovering again, which re-races the redraw until the test's budget is gone; restarting the
-     * whole gesture gives the next attempt a toolbar that is being drawn for this contentlet.
+     * The steps are retried together (#38717). The bar hides while the page scrolls or reloads, so
+     * one of its buttons can be gone before the click lands, and only a new start shows it again.
      */
     async openFullEditor(contentletTitle: string) {
-        const fullEditor = this.page
-            .getByTestId('hover-actions')
-            .getByRole('button', { name: 'Full Editor' });
+        const more = this.page.getByTestId('content-more').getByRole('button');
+        const fullEditor = this.page.getByRole('menuitem', { name: 'Open full editor' });
 
         await expect(async () => {
-            await this.contentletHeading(contentletTitle).hover({ timeout: ONE_GESTURE_MS });
+            await this.contentletHeading(contentletTitle).click({ timeout: ONE_GESTURE_MS });
+            await more.click({ timeout: ONE_GESTURE_MS });
             await fullEditor.click({ timeout: ONE_GESTURE_MS });
         }).toPass({ timeout: GESTURE_RETRY_MS });
     }
@@ -173,7 +170,7 @@ export class UveEditorPage {
         const item = palette.getByTestId('content-type-name').filter({ hasText: contentTypeName });
         await expect(item).toBeVisible({ timeout: 15000 });
 
-        const canvas = await centerOf(this.canvas);
+        const canvas = await centerOf(this.canvasViewport);
 
         // The zones are absolutely positioned boxes with no role or test id of their own; their
         // `data-type` is the only thing that tells a container's zone from a contentlet's.
@@ -196,9 +193,46 @@ export class UveEditorPage {
             }
         }).toPass({ timeout: GESTURE_RETRY_MS });
 
-        const target = await dropPointIn(zone, this.canvas);
+        const target = await dropPointIn(zone, this.canvasViewport);
         await this.page.mouse.move(target.x, target.y, { steps: 5 });
         await this.page.mouse.up();
+    }
+
+    /** The buttons over the page that add a row before, between and after its rows. */
+    get addRowButtons(): Locator {
+        return this.page.getByTestId('layout-add-row').getByRole('button');
+    }
+
+    /** The question of what layout changes apply to, asked before the first one. */
+    get layoutScopeQuestion(): Locator {
+        return this.page.getByTestId('layout-scope-question');
+    }
+
+    /** Says that a layout change is being saved, and then that it is saved. */
+    get layoutSaveStatus(): Locator {
+        return this.page.getByTestId('layout-save-status');
+    }
+
+    /** The rows, columns and containers of the page in the Layers tab. */
+    get layers(): Locator {
+        return this.page.getByTestId('palette').locator('dot-row-reorder');
+    }
+
+    /** Opens the Layers tab of the palette. */
+    async openLayers() {
+        await this.page.getByTestId('palette').getByRole('tab').last().click();
+        await expect(this.layers).toBeVisible();
+    }
+
+    /**
+     * Answers what layout changes apply to.
+     *
+     * @param scope - `page` for just this page, `template` for every page on its template
+     */
+    async chooseLayoutScope(scope: 'page' | 'template') {
+        const option = this.page.getByTestId(`layout-scope-${scope}`);
+        await option.getByRole('radio').check();
+        await this.layoutScopeQuestion.getByRole('button', { name: 'Continue' }).click();
     }
 
     /** A container on the rendered page, by its position among the page's containers. */

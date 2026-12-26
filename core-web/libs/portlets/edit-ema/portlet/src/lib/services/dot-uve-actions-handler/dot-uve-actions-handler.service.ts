@@ -11,6 +11,7 @@ import { switchMap, take, tap } from 'rxjs/operators';
 import { DotMessageService, DotWorkflowActionsFireService } from '@dotcms/data-access';
 import { DotCMSContentlet, DotTreeNode } from '@dotcms/dotcms-models';
 import {
+    DotCMSContentletGesture,
     DotCMSIframeScrollPayload,
     DotCMSInlineEditingPayload,
     DotCMSInlineEditingType,
@@ -48,6 +49,10 @@ export interface ActionsHandlerDependencies {
     contentWindow: Window | null;
     host: string;
     onCopyContent: (currentTreeNode: DotTreeNode) => Observable<DotCMSContentlet>;
+    /** Does what the user asked of the selected contentlet with a gesture on the page. */
+    onContentGesture?: (gesture: DotCMSContentletGesture) => void;
+    /** Scrolls the canvas to a place on the page; returns false when the page scrolls itself. */
+    scrollCanvasTo?: (top: number) => boolean;
 }
 
 /**
@@ -141,6 +146,22 @@ export class DotUveActionsHandlerService {
                     payload: actionPayload
                 });
             },
+            [DotCMSUVEAction.CONTENTLET_GESTURE]: (payload: unknown) => {
+                const gesture = payload as DotCMSContentletGesture;
+
+                // A gesture with the pointer is also a click: it selects what it is on
+                if (gesture.contentlet) {
+                    this.handleAction(
+                        {
+                            action: DotCMSUVEAction.SET_SELECTED_CONTENTLET,
+                            payload: gesture.contentlet
+                        },
+                        deps
+                    );
+                }
+
+                deps.onContentGesture?.(gesture);
+            },
             [DotCMSUVEAction.IFRAME_SCROLL]: (payload: unknown) => {
                 // A newer SDK says where the page is, so a drag can keep its drop targets.
                 uveStore.updateEditorScrollState(scrollYOf(payload));
@@ -156,8 +177,13 @@ export class DotUveActionsHandlerService {
             [DotCMSUVEAction.COPY_CONTENTLET_INLINE_EDITING]: (payload: {
                 dataset: InlineEditingContentletDataset;
             }) => {
-                const contentArea = uveStore.editorContentArea();
-                const { contentlet, container } = contentArea.payload;
+                const target = uveStore.editorContentArea() ?? uveStore.editorSelected();
+
+                if (!target) {
+                    return;
+                }
+
+                const { contentlet, container } = target.payload;
 
                 // Move focus to an inline field that has already cleared (or does
                 // not need) the copy/edit decision: headless via postMessage,
@@ -417,9 +443,14 @@ export class DotUveActionsHandlerService {
                 sectionIndex: number;
                 offsetTop: number;
             }) => {
-                // The SDK's answer to the palette's scroll-to-section request. The iframe scrolls
-                // internally (the canvas viewport is overflow:hidden), and offsetTop is already in
-                // the iframe's CSS coordinate space, so no zoom math is needed.
+                // The SDK's answer to the palette's scroll-to-section request. On the canvas the
+                // page shows whole, so the canvas scrolls and not the iframe.
+                if (deps.scrollCanvasTo?.(payload.offsetTop)) {
+                    return;
+                }
+
+                // Otherwise the iframe scrolls internally, and offsetTop is already in its CSS
+                // coordinate space, so no zoom math is needed.
                 contentWindow?.scrollTo({
                     top: Math.max(0, payload.offsetTop),
                     left: 0,

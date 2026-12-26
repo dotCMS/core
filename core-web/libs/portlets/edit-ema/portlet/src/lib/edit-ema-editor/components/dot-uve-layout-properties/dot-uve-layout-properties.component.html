@@ -1,0 +1,203 @@
+@let title = $title();
+
+<header
+    class="flex items-center justify-between gap-2 border-0 border-b border-solid border-gray-200 bg-gray-100 py-2 pr-2 pl-6">
+    <h2 class="m-0 truncate text-base font-semibold" data-testid="layout-properties-title">
+        {{ title.key | dm: title.numbers }}
+    </h2>
+    <p-button
+        (onClick)="close()"
+        [ariaLabel]="'uve.layout.settings.close' | dm"
+        [text]="true"
+        [rounded]="true"
+        size="small"
+        data-testid="layout-properties-close">
+        <ng-template #icon>
+            <span class="material-symbols-outlined text-lg! leading-none" aria-hidden="true">
+                close
+            </span>
+        </ng-template>
+    </p-button>
+</header>
+
+<form
+    (submit)="$event.preventDefault(); saveWaiting()"
+    class="form min-h-0 flex-1 overflow-auto px-6 py-4"
+    data-testid="layout-properties-form">
+    <div class="field">
+        <label for="layout-properties-name">{{ 'uve.layout.settings.name' | dm }}</label>
+        <input
+            #name
+            (input)="typeName(name.value)"
+            (blur)="saveWaiting()"
+            [formField]="propertiesForm.name"
+            id="layout-properties-name"
+            type="text"
+            pInputText
+            autocomplete="off"
+            class="w-full"
+            data-testid="layout-properties-name" />
+    </div>
+
+    @if ($column()) {
+        <div class="field">
+            <span class="text-sm font-medium">
+                {{ 'uve.layout.settings.containers' | dm }}
+            </span>
+            @if ($containers().length) {
+                <p-table
+                    (onRowReorder)="reorder($event.dragIndex, $event.dropIndex)"
+                    [value]="$containers()"
+                    [rowTrackBy]="trackByPlace"
+                    size="small"
+                    class="overflow-hidden rounded-md border border-solid border-(--p-inputtext-border-color) [&_table]:table-fixed [&_tbody_tr:last-child_td]:border-b-0!"
+                    data-testid="layout-properties-containers">
+                    <ng-template #body let-container let-index="rowIndex">
+                        <tr
+                            (dragstart)="markDrag($event)"
+                            [pReorderableRow]="index"
+                            data-testid="layout-properties-container">
+                            @if ($containers().length > 1) {
+                                <td class="w-9 pr-0!">
+                                    <!-- The pointer drags the row with it, the arrow keys move it -->
+                                    <span
+                                        #handle
+                                        (keydown.arrowup)="step($event, index, -1)"
+                                        (keydown.arrowdown)="step($event, index, 1)"
+                                        [attr.aria-label]="
+                                            'uve.layout.container.move'
+                                                | dm: [container.title, (index + 1).toString()]
+                                        "
+                                        pReorderableRowHandle
+                                        class="flex cursor-grab rounded-sm text-gray-600 focus-visible:outline-2 focus-visible:outline-primary"
+                                        role="button"
+                                        tabindex="0"
+                                        data-testid="layout-properties-container-handle">
+                                        <span
+                                            class="material-symbols-outlined text-lg! leading-none"
+                                            aria-hidden="true">
+                                            drag_indicator
+                                        </span>
+                                    </span>
+                                </td>
+                            }
+                            <td>
+                                <span class="block truncate" [title]="container.title">
+                                    {{ container.title }}
+                                </span>
+                                @if (container.content) {
+                                    <!-- Tells two copies of the same container apart -->
+                                    <span
+                                        class="block truncate text-sm text-gray-600"
+                                        [title]="container.content"
+                                        data-testid="layout-properties-container-content">
+                                        {{ container.content }}
+                                    </span>
+                                }
+                            </td>
+                            <td class="w-12 text-right">
+                                <p-button
+                                    (onClick)="remove(index)"
+                                    [disabled]="$isSaving()"
+                                    [ariaLabel]="
+                                        'uve.layout.container.remove' | dm: [container.title]
+                                    "
+                                    [text]="true"
+                                    [rounded]="true"
+                                    severity="danger"
+                                    size="small"
+                                    data-testid="layout-properties-remove-container">
+                                    <ng-template #icon>
+                                        <span
+                                            class="material-symbols-outlined text-lg! leading-none"
+                                            aria-hidden="true">
+                                            delete
+                                        </span>
+                                    </ng-template>
+                                </p-button>
+                            </td>
+                        </tr>
+                    </ng-template>
+                </p-table>
+            } @else {
+                <p class="m-0 text-sm text-gray-500">
+                    {{ 'uve.layout.settings.containers.empty' | dm }}
+                </p>
+            }
+            <dot-uve-container-select
+                (containerChosen)="add($event)"
+                data-testid="layout-properties-add-container" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+            <div class="field">
+                <label for="layout-properties-width">
+                    {{ 'uve.layout.settings.width' | dm }}
+                </label>
+                <p-inputnumber
+                    (onInput)="changeNumber('width', $event.value)"
+                    (onBlur)="leaveNumber('width')"
+                    [formField]="propertiesForm.width"
+                    [min]="1"
+                    [max]="$limits().width"
+                    [showButtons]="true"
+                    inputId="layout-properties-width"
+                    styleClass="w-full"
+                    inputStyleClass="w-full"
+                    data-testid="layout-properties-width" />
+                <small class="p-field-hint">
+                    {{ 'uve.layout.settings.width.hint' | dm }}
+                </small>
+            </div>
+            <div class="field">
+                <label for="layout-properties-space">
+                    {{ 'uve.layout.settings.space' | dm }}
+                </label>
+                <p-inputnumber
+                    (onInput)="changeNumber('space', $event.value)"
+                    (onBlur)="leaveNumber('space')"
+                    [formField]="propertiesForm.space"
+                    [min]="0"
+                    [max]="$limits().space"
+                    [showButtons]="true"
+                    inputId="layout-properties-space"
+                    styleClass="w-full"
+                    inputStyleClass="w-full"
+                    data-testid="layout-properties-space" />
+                <small class="p-field-hint">
+                    {{ 'uve.layout.settings.space.hint' | dm }}
+                </small>
+            </div>
+        </div>
+    }
+
+    <div class="field">
+        <label for="layout-properties-classes">{{ 'uve.layout.settings.classes' | dm }}</label>
+        <p-autocomplete
+            (completeMethod)="suggest($event)"
+            (onSelect)="saveClasses()"
+            (onUnselect)="saveClasses()"
+            [formField]="propertiesForm.classes"
+            [suggestions]="$suggestions()"
+            [multiple]="true"
+            [unique]="true"
+            [autoOptionFocus]="true"
+            inputId="layout-properties-classes"
+            class="w-full"
+            appendTo="body"
+            data-testid="layout-properties-classes" />
+        <small class="p-field-hint">
+            {{ 'uve.layout.settings.classes.hint' | dm }}
+        </small>
+    </div>
+
+    <p-button
+        (onClick)="deleteItem()"
+        [disabled]="$isSaving() || !$canDelete()"
+        [label]="($column() ? 'uve.layout.column.delete' : 'uve.layout.row.delete') | dm"
+        [outlined]="true"
+        styleClass="w-full"
+        severity="danger"
+        size="small"
+        data-testid="layout-properties-delete" />
+</form>

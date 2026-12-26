@@ -74,10 +74,10 @@ function createUVEStoreMock() {
         viewZoomReset: vi.fn(),
         // Read and written by the size input and the zoom controls, which talk to the store
         // themselves.
-        viewIframeWidth: signal(1200),
-        viewIframeHeight: signal(800),
+        $viewIsCanvas: signal(false),
+        $viewFrameSize: signal({ width: 1200, height: 800 }),
         viewResizeIframe: vi.fn(),
-        viewZoomLevel: signal(100),
+        $viewZoomPercent: signal(100),
         viewZoomSetLevel: vi.fn()
     };
 }

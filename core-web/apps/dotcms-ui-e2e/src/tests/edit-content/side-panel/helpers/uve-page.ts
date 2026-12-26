@@ -14,7 +14,7 @@ const CONTAINER_UUID = '1';
 
 /**
  * A real folder every instance keeps, which `TemplateResource` requires a theme to be. See
- * `tests/edit-page/layout-concurrent-save.spec.ts` for why `SYSTEM_THEME` would not do.
+ * `tests/edit-page/layout-on-page.spec.ts` for why `SYSTEM_THEME` would not do.
  */
 const THEME = 'SYSTEM_FOLDER';
 
@@ -46,9 +46,6 @@ export interface UvePageContent {
  * rendered code, with its list of types, from its first render, and a type created after that is
  * neither accepted at a drop nor rendered (its contentlets show as empty wrappers). The tests'
  * types are always created after it.
- *
- * Full width on purpose: the UVE's contentlet toolbar lays its buttons out in a row only on
- * contentlets at least 600px wide, which `UveEditorPage.openFullEditor()` relies on.
  *
  * @param request - Playwright APIRequestContext
  * @param suffix - Makes the container, template and page unique to the test

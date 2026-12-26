@@ -1,4 +1,4 @@
-import { fromEvent, Subject } from 'rxjs';
+import { fromEvent, Subject, timer } from 'rxjs';
 
 import {
     ChangeDetectionStrategy,
@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
-import { filter, take, takeUntil } from 'rxjs/operators';
+import { filter, map, switchMap, take, takeUntil, tap } from 'rxjs/operators';
 
 import { DotSeoMetaTagsService, DotSeoMetaTagsUtilService } from '@dotcms/data-access';
 import { SafeUrlPipe } from '@dotcms/ui';
@@ -22,6 +22,10 @@ import { InlineEditService } from '../../../services/inline-edit/inline-edit.ser
 import { UVEStore } from '../../../store/dot-uve.store';
 import { PageType } from '../../../store/models';
 import { isNavigableHref, resolveClickedAnchor, scrollIframeToFragment } from '../../../utils';
+import { measurePageHeight } from '../../../utils/page-height';
+
+/** How long a click on a link waits for a second one, which makes it a double-click to edit. */
+const DOUBLE_CLICK_MS = 300;
 
 /**
  * Renders the UVE (Universal Visual Editor) page preview inside an iframe.
@@ -58,10 +62,12 @@ export class DotUveIframeComponent {
 
     /** Emitted when the iframe has finished loading. */
     load = output<void>();
-    /** Emitted when a click targets an internal link or inline-edit element. */
+    /** Emitted when a click follows a link. */
     internalNav = output<MouseEvent>();
-    /** Emitted when a click targets an inline-edit element. */
+    /** Emitted when a double-click targets an inline-edit element. A single click only selects. */
     inlineEditing = output<MouseEvent>();
+    /** Emitted when the wheel turns over a page the editor can read; others keep it to themselves. */
+    pageWheel = output<WheelEvent>();
 
     protected readonly uveStore = inject(UVEStore);
     private readonly dotSeoMetaTagsService = inject(DotSeoMetaTagsService);
@@ -104,6 +110,9 @@ export class DotUveIframeComponent {
     /** The pending frame of `restoreScrollWhileParsing`, cancelled by a newer render. */
     #scrollFrame = 0;
 
+    /** Follows the height of a page the editor can read. */
+    #sizeObserver: ResizeObserver | null = null;
+
     /**
      * Rendered HTML for traditional pages.
      * @type {Signal<string>}
@@ -129,7 +138,19 @@ export class DotUveIframeComponent {
     });
 
     constructor() {
-        this.destroyRef.onDestroy(() => cancelAnimationFrame(this.#scrollFrame));
+        this.destroyRef.onDestroy(() => {
+            cancelAnimationFrame(this.#scrollFrame);
+            this.#sizeObserver?.disconnect();
+        });
+
+        // The canvas asks for the height again when it is a new one or the page gets another width
+        effect(() => {
+            const { width } = this.uveStore.$viewPageSize();
+
+            if (width && this.uveStore.$viewIsCanvas()) {
+                this.#watchPageHeight();
+            }
+        });
     }
 
     /**
@@ -163,7 +184,41 @@ export class DotUveIframeComponent {
             this.restoreScroll();
         }
 
+        this.#watchPageHeight();
         this.load.emit();
+    }
+
+    /**
+     * Keeps the store up to date with the height of a page the editor can read, as images load and
+     * content changes. It only reads the page, and measures on the next frame, after its layout.
+     */
+    #watchPageHeight(): void {
+        this.#sizeObserver?.disconnect();
+        this.#sizeObserver = null;
+
+        const iframe = this.iframe?.nativeElement;
+        const doc = iframe?.contentDocument;
+
+        if (
+            !iframe ||
+            !doc?.body ||
+            !this.uveStore.$viewIsCanvas() ||
+            this.uveStore.pageType() === PageType.HEADLESS
+        ) {
+            return;
+        }
+
+        const measure = () => {
+            if (iframe.contentDocument === doc) {
+                this.uveStore.viewSetPageHeight(
+                    measurePageHeight(iframe, this.uveStore.$viewScreenHeight())
+                );
+            }
+        };
+
+        this.#sizeObserver = new ResizeObserver(() => requestAnimationFrame(measure));
+        this.#sizeObserver.observe(doc.documentElement);
+        this.#sizeObserver.observe(doc.body);
     }
 
     /**
@@ -397,8 +452,8 @@ export class DotUveIframeComponent {
                         return false;
                     }
 
-                    // A plain link inside a contentlet (not also an inline-edit
-                    // or block-editor target) is the SDK's to decide first: its
+                    // A link inside a contentlet, also in text that is edited in
+                    // place, is the SDK's to decide first: its
                     // document.documentElement capture listener (events.ts)
                     // selects the contentlet on the first click — calling its
                     // own preventDefault()+stopPropagation() — and only lets a
@@ -410,24 +465,16 @@ export class DotUveIframeComponent {
                     // below, which — being bubble-phase on `window` — only ever
                     // runs once the SDK has already made that call, exactly as
                     // it did before this listener moved to the capture phase.
-                    if (
-                        isNavigatingLink &&
-                        isContentSelectionTarget &&
-                        !isInlineEditTarget &&
-                        !isBlockEditorTarget
-                    ) {
+                    if (isNavigatingLink && isContentSelectionTarget && !isBlockEditorTarget) {
                         return false;
                     }
 
-                    return isNavigatingLink || isInlineEditTarget;
+                    return isNavigatingLink;
                 }),
                 takeUntil(this.iframeClickListener$),
                 takeUntilDestroyed(this.destroyRef)
             )
-            .subscribe((e) => {
-                this.internalNav.emit(e);
-                this.inlineEditing.emit(e);
-            });
+            .subscribe((e) => this.internalNav.emit(e));
 
         // Bubble phase (default, no capture): the last listener to run in the
         // whole dispatch. For a contentlet-wrapped link, this only fires once
@@ -450,29 +497,49 @@ export class DotUveIframeComponent {
         // listener has decided to let the click through, and that decision
         // can't be observed any earlier than bubble without assuming
         // something about the SDK's listener registration order.
+        //
+        // The click waits a moment: a second one makes it a double-click, which edits the
+        // contentlet and must not leave the page.
+        const doubleClick$ = fromEvent<MouseEvent>(win, 'dblclick', { capture: true });
 
         fromEvent<MouseEvent>(win, 'click')
             .pipe(
                 filter((e) => {
                     const target = e.target as HTMLElement;
-                    const { isInlineEditTarget, isBlockEditorTarget, isContentSelectionTarget } =
+                    const { isBlockEditorTarget, isContentSelectionTarget } =
                         this.classifyUveClickTarget(target);
                     const href = resolveClickedAnchor(target)?.getAttribute('href');
 
                     return (
-                        isNavigableHref(href) &&
-                        isContentSelectionTarget &&
-                        !isInlineEditTarget &&
-                        !isBlockEditorTarget
+                        isNavigableHref(href) && isContentSelectionTarget && !isBlockEditorTarget
                     );
                 }),
+                tap((e) => e.preventDefault()),
+                switchMap((e) =>
+                    timer(DOUBLE_CLICK_MS).pipe(
+                        map(() => e),
+                        takeUntil(doubleClick$)
+                    )
+                ),
                 takeUntil(this.iframeClickListener$),
                 takeUntilDestroyed(this.destroyRef)
             )
-            .subscribe((e) => {
-                this.internalNav.emit(e);
-                this.inlineEditing.emit(e);
-            });
+            .subscribe((e) => this.internalNav.emit(e));
+
+        doubleClick$
+            .pipe(
+                filter(
+                    ({ target }) =>
+                        this.classifyUveClickTarget(target as HTMLElement).isInlineEditTarget
+                ),
+                takeUntil(this.iframeClickListener$),
+                takeUntilDestroyed(this.destroyRef)
+            )
+            .subscribe((e) => this.inlineEditing.emit(e));
+
+        fromEvent<WheelEvent>(win, 'wheel', { passive: false })
+            .pipe(takeUntil(this.iframeClickListener$), takeUntilDestroyed(this.destroyRef))
+            .subscribe((event) => this.pageWheel.emit(event));
 
         const pageId = this.uveStore.pageAsset()?.page?.identifier;
 

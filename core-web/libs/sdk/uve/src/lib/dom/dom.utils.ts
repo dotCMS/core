@@ -104,7 +104,9 @@ export function getDotCMSContentletsBound(
                     inode: contentlet.dataset?.['dotInode'],
                     contentType: contentlet.dataset?.['dotType'],
                     canEdit: readCanEditFromDataset(contentlet.dataset)
-                }
+                },
+                // Left out when there are none
+                vtlFiles: findDotCMSVTLData(contentlet) ?? undefined
             })
         };
     });
@@ -190,12 +192,23 @@ export function findDotCMSElement(element: HTMLElement | null): HTMLElement | nu
     return findDotCMSElement(element?.['parentElement']);
 }
 
+/** A VTL file that the content of the page is made from. */
+export interface DotCMSVTLFile {
+    inode: string | undefined;
+    name: string | undefined;
+    /** The folder it is in, with a slash at both ends. */
+    folder?: string;
+    /** Whether the user can edit the file, which does not depend on the content it is used in. */
+    canEdit: boolean;
+}
+
 /**
- * Find VTL data within a target element.
+ * Find the VTL files the content of an element is made from, each one once. A file used in a loop,
+ * or by several others, is on the page once for each use.
  *
  * @export
  * @param {HTMLElement} target - The target element to search within.
- * @return {Array<{ inode: string, name: string }> | null} An array of objects containing VTL data or null if none found.
+ * @return {DotCMSVTLFile[] | null} The files in the order they are used, or null if there are none.
  * @example
  * ```ts
  * const target = document.querySelector('.target-element');
@@ -212,12 +225,23 @@ export function findDotCMSVTLData(target: HTMLElement) {
         return null;
     }
 
-    return Array.from(vltElements).map((vltElement) => {
-        return {
-            inode: vltElement.dataset?.['dotInode'],
-            name: vltElement.dataset?.['dotUrl']
-        };
-    });
+    const files = new Map<string | undefined, DotCMSVTLFile>();
+
+    for (const { dataset } of Array.from(vltElements)) {
+        const { dotInode: inode, dotUrl: name, dotPath: folder } = dataset;
+
+        if (!files.has(inode)) {
+            files.set(inode, {
+                inode,
+                name,
+                canEdit: readCanEditFromDataset(dataset),
+                // Servers before this one do not send it
+                ...(folder && { folder })
+            });
+        }
+    }
+
+    return [...files.values()];
 }
 
 /**

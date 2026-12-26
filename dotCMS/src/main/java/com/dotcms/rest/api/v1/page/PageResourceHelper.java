@@ -137,6 +137,7 @@ public class PageResourceHelper implements Serializable {
     private final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
     private final transient LanguageAPI languageAPI = APILocator.getLanguageAPI();
     private final transient VanityUrlAPI vanityUrlAPI = APILocator.getVanityUrlAPI();
+    private final transient LayoutScopeHelper layoutScopeHelper = new LayoutScopeHelper();
 
     /**
      * Private constructor
@@ -364,6 +365,11 @@ public class PageResourceHelper implements Serializable {
 
             throws BadRequestException, DotDataException, DotSecurityException {
 
+        if (pageForm.getScope() == LayoutScope.TEMPLATE) {
+            layoutScopeHelper.saveForEveryPage(htmlPageAsset, pageForm, user);
+            return htmlPageAsset; // it still follows the same template
+        }
+
         try {
             final Template templateSaved = this.saveTemplate(htmlPageAsset, user, pageForm);
 
@@ -385,21 +391,120 @@ public class PageResourceHelper implements Serializable {
         }
     }
 
+    /**
+     * Describes the template behind a page, and what a layout change on that page can apply to.
+     *
+     * @param page the {@link HTMLPageAsset} being edited
+     * @param user the {@link User} editing it
+     * @return the {@link LayoutScopeView}
+     * @throws DotDataException     if the template cannot be read
+     * @throws DotSecurityException if the user cannot edit the page
+     */
+    public LayoutScopeView getLayoutScope(final HTMLPageAsset page, final User user)
+            throws DotDataException, DotSecurityException {
+        return layoutScopeHelper.getScope(page, user);
+    }
+
+    /**
+     * Counts the content that leaves the pages if some Containers are removed from the layout.
+     *
+     * @param page the {@link HTMLPageAsset} being edited
+     * @param form the Containers, and what the change applies to
+     * @param user the {@link User} editing the page
+     * @return the {@link LayoutImpactView}
+     * @throws DotDataException     if the content cannot be counted
+     * @throws DotSecurityException if the user cannot edit the page
+     */
+    public LayoutImpactView getLayoutImpact(final HTMLPageAsset page, final LayoutImpactForm form, final User user)
+            throws DotDataException, DotSecurityException {
+        return layoutScopeHelper.getImpact(page, form, user);
+    }
+
+    /**
+     * Finds the version of a page that the request is about, to read it. Unlike
+     * {@link #getPage(User, String, HttpServletRequest)}, it creates nothing: a page without a version in
+     * the current variant is returned in its default one.
+     *
+     * @param user    the {@link User} reading the page
+     * @param pageId  identifier of the page
+     * @param request the current request
+     * @return the {@link HTMLPageAsset}
+     * @throws DotDataException     if the page cannot be read
+     * @throws DotSecurityException if the user cannot read the page
+     */
+    @NotNull
+    public HTMLPageAsset findPageToRead(final User user, final String pageId, final HttpServletRequest request)
+            throws DotDataException, DotSecurityException {
+        try {
+            final PageMode mode = PageMode.PREVIEW_MODE; // the version that is edited, as in getPageToEdit
+            final IHTMLPage page = this.htmlPageAssetAPI.findPage(
+                    findPageVersion(user, pageId, request, mode).getWorkingInode(), user, mode.respectAnonPerms);
+            if (!(page instanceof HTMLPageAsset)) {
+                throw new HTMLPageAssetNotFoundException(pageId);
+            }
+            return (HTMLPageAsset) page;
+        } catch (final DotContentletStateException | ResourceNotFoundException e) {
+            throw new HTMLPageAssetNotFoundException(pageId, e);
+        }
+    }
+
+    /** Finds the page's version in the language and variant of the request, or the one it falls back to. */
+    private static ContentletVersionInfo findPageVersion(final User user, final String pageId,
+            final HttpServletRequest request, final PageMode mode) throws DotDataException, DotSecurityException {
+        final Language currentLanguage = WebAPILocator.getLanguageWebAPI().getLanguage(request);
+        final RenderContext renderContext = WebAPILocator.getVariantWebAPI()
+                .getRenderContext(currentLanguage.getId(), pageId, mode, user);
+
+        return APILocator.getVersionableAPI()
+                .getContentletVersionInfo(pageId, renderContext.getCurrentLanguageId(),
+                        renderContext.getCurrentVariantKey())
+                .orElseThrow(() -> new HTMLPageAssetNotFoundException(pageId));
+    }
+
+    /**
+     * Finds the version of a page that the request is about, to change it. If the page has no version in
+     * the current variant yet, one is created.
+     *
+     * @param user    the {@link User} changing the page
+     * @param pageId  identifier of the page
+     * @param request the current request
+     * @return the {@link IHTMLPage}
+     * @throws DotDataException     if the page cannot be read or created
+     * @throws DotSecurityException if the user cannot read or change the page
+     */
     @NotNull
     public IHTMLPage getPage(final User user, final String pageId, final HttpServletRequest request)
             throws DotDataException, DotSecurityException {
 
+        return getPage(user, pageId, request, PageMode.get(request));
+    }
+
+    /**
+     * Finds the working version of a page, to change its layout. Unlike
+     * {@link #getPage(User, String, HttpServletRequest)}, it ignores the page mode kept in the session: a
+     * user who looked at the live page in another tab would otherwise change the live version, and lose
+     * the changes that are not published yet.
+     *
+     * @param user    the {@link User} changing the page
+     * @param pageId  identifier of the page
+     * @param request the current request
+     * @return the {@link IHTMLPage}
+     * @throws DotDataException     if the page cannot be read or created
+     * @throws DotSecurityException if the user cannot read or change the page
+     */
+    @NotNull
+    public IHTMLPage getPageToEdit(final User user, final String pageId, final HttpServletRequest request)
+            throws DotDataException, DotSecurityException {
+
+        return getPage(user, pageId, request, PageMode.PREVIEW_MODE);
+    }
+
+    /** Finds a page in the version that a mode shows, and creates its version in the current variant. */
+    private IHTMLPage getPage(final User user, final String pageId, final HttpServletRequest request,
+            final PageMode mode) throws DotDataException, DotSecurityException {
+
         try {
-            final PageMode mode = PageMode.get(request);
-            final Language currentLanguage = WebAPILocator.getLanguageWebAPI().getLanguage(request);
-
-            final RenderContext renderContext = WebAPILocator.getVariantWebAPI()
-                    .getRenderContext(currentLanguage.getId(), pageId, mode, user);
-
-            final ContentletVersionInfo contentletVersionInfo = APILocator.getVersionableAPI()
-                    .getContentletVersionInfo(pageId, renderContext.getCurrentLanguageId(),
-                            renderContext.getCurrentVariantKey())
-                    .orElseThrow(() -> new HTMLPageAssetNotFoundException(pageId));
+            final ContentletVersionInfo contentletVersionInfo = findPageVersion(user, pageId, request, mode);
 
             final String pageInode = mode.showLive ? contentletVersionInfo.getLiveInode() :
                     contentletVersionInfo.getWorkingInode();
@@ -481,6 +586,9 @@ public class PageResourceHelper implements Serializable {
                     .setNewTemplate(template)
                     .setOldTemplateLayout(oldTemplateLayout)
                     .setPageIds(list(page.getIdentifier()))
+                    // Moves the content of the variant being saved, and not of the one the request is in
+                    .setPageIdsByVariant(page instanceof HTMLPageAsset
+                            ? Map.of(((HTMLPageAsset) page).getVariantId(), List.of(page.getIdentifier())) : null)
                     .setNewLayout(pageForm.getLayout())
                     .setSite(site)
                     .build();
@@ -498,6 +606,18 @@ public class PageResourceHelper implements Serializable {
         return this.saveTemplate(null, user, pageForm);
     }
 
+    /**
+     * Gets the template to save the page's own layout in: the one it has already, or a new one if the
+     * page follows a shared template. A new one is also used when an experiment variant and the original
+     * page still share the page's own layout, so that changing one does not change the other.
+     *
+     * @param page the {@link IHTMLPage} being edited
+     * @param user the {@link User} reading the template
+     * @param form the new layout
+     * @return the {@link Template}, not saved yet
+     * @throws DotDataException     if the template cannot be read
+     * @throws DotSecurityException if the user cannot read the template
+     */
     private Template checkoutTemplate(final IHTMLPage page, final User user, final PageForm form)
             throws DotDataException, DotSecurityException {
 
@@ -507,7 +627,11 @@ public class PageResourceHelper implements Serializable {
 
         final boolean isAnonymousTemplate = oldTemplate.isAnonymous();
 
-        if (isAnonymousTemplate) {
+        if (isAnonymousTemplate && page instanceof HTMLPageAsset
+                && layoutScopeHelper.isTemplateShared((HTMLPageAsset) page)) {
+            saveTemplate = new Template();
+            saveTemplate.setTitle(Template.ANONYMOUS_PREFIX + System.currentTimeMillis());
+        } else if (isAnonymousTemplate) {
             // Template is already a custom page layout, modify
             saveTemplate = oldTemplate;
         } else {

@@ -7,6 +7,7 @@ import {
     combineClasses,
     computeScrollIsInBottom,
     findDotCMSElement,
+    findDotCMSVTLData,
     getAnalyticsContentletAttributes,
     getColumnPositionClasses,
     getContainersData,
@@ -920,5 +921,69 @@ describe('getDotContentletAttributes — headless edit permission (#37376)', () 
         expect(getDotContentletAttributes(contentlet, 'container-1')['data-dot-can-edit']).toBe(
             'true'
         );
+    });
+});
+
+describe('findDotCMSVTLData', () => {
+    const contentletWith = (files: string) => {
+        const contentlet = document.createElement('div');
+        contentlet.innerHTML = files;
+
+        return contentlet;
+    };
+
+    const file = (inode: string, name: string, more = '') =>
+        `<div data-dot-object="vtl-file" data-dot-inode="${inode}" data-dot-url="${name}" ${more}></div>`;
+
+    it('should list a file that is used many times once', () => {
+        const contentlet = contentletWith(
+            file('1', 'card.vtl') + file('2', 'item.vtl') + file('2', 'item.vtl')
+        );
+
+        expect(findDotCMSVTLData(contentlet)?.map(({ name }) => name)).toEqual([
+            'card.vtl',
+            'item.vtl'
+        ]);
+    });
+
+    it('should tell files with the same name apart by their folder', () => {
+        const contentlet = contentletWith(
+            file('1', 'item.vtl', 'data-dot-path="/lifts/"') +
+                file('2', 'item.vtl', 'data-dot-path="/runs/"')
+        );
+
+        expect(findDotCMSVTLData(contentlet)?.map(({ folder }) => folder)).toEqual([
+            '/lifts/',
+            '/runs/'
+        ]);
+    });
+
+    it('should say which files the user cannot edit', () => {
+        const contentlet = contentletWith(
+            file('1', 'a.vtl', 'data-dot-can-edit="false"') +
+                file('2', 'b.vtl', 'data-dot-can-edit="true"') +
+                file('3', 'c.vtl')
+        );
+
+        expect(findDotCMSVTLData(contentlet)?.map(({ canEdit }) => canEdit)).toEqual([
+            false,
+            true,
+            true
+        ]);
+    });
+
+    // Content too small to point at is selected from its place, without a hover to send them
+    it('should be sent along with the place of the content', () => {
+        const [{ payload }] = getDotCMSContentletsBound({ y: 0 } as DOMRect, [
+            contentletWith(file('1', 'line.vtl')) as HTMLDivElement
+        ]);
+
+        expect(JSON.parse(payload).vtlFiles).toEqual([
+            expect.objectContaining({ inode: '1', name: 'line.vtl' })
+        ]);
+    });
+
+    it('should return null without files', () => {
+        expect(findDotCMSVTLData(contentletWith('<p></p>'))).toBeNull();
     });
 });

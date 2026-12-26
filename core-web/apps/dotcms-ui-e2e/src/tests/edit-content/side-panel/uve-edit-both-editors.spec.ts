@@ -9,19 +9,18 @@ import { SidePanel } from './helpers/side-panel';
 import { createUvePage, removeUvePage, type UvePage, uvePagePath } from './helpers/uve-page';
 
 /**
- * #38303, US1: the UVE's pencil (the contentlet toolbar's Full Editor button) opens content in the
+ * #38303, US1: "Open full editor", in the menu of a contentlet's bar in the UVE, opens content in the
  * side panel, in whichever editor its type uses, and the page shows a save while the panel is still
  * open. The iframe dialog the UVE used before (`dot-edit-ema-dialog`) is gone.
  *
  * One page holds a contentlet of each kind, as an author would have it; each test edits one.
  */
 
-// The contentlet toolbar shows the pencil in a row only on contentlets 600px or wider.
 test.use({ viewport: { width: 1920, height: 1080 } });
 
 const TITLE_FIELD = 'title';
 
-test.describe('UVE pencil opens content in the side panel', () => {
+test.describe('UVE full editor opens content in the side panel', () => {
     let createdTypes: ContentType[] = [];
     let uvePage: UvePage | null = null;
     let pagePath: string;

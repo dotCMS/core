@@ -178,7 +178,8 @@ setViewDevice(device: DotDeviceListItem) {
 | `withFlags` | `features/flags/` | Feature flag loading and access |
 | `withPage` | `features/page/` | Page asset, history, client config |
 | `withPageApi` | `features/page-api/` | Backend interactions: load, reload, save |
-| `withLayout` | `features/layout/` | Layout/template editing |
+| `withLayout` | `features/layout/` | Shows a changed layout in the editor |
+| `withLayoutEditing` | `features/layout/` | Layout changes on the page and in Layers: which pages they apply to, questions, saving |
 | `withWorkflow` | `features/workflow/` | Workflow actions, lock management |
 | `withEditor` | `features/editor/` | Editor UI state, edit capabilities, drag/drop |
 | `withHistory` | `features/history/` | Undo/redo history for optimistic updates |

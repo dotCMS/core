@@ -37,7 +37,7 @@
   },
   {
     "name": "page",
-    "collections": ["PagesResourceTests"]
+    "collections": ["PagesResourceTests", "PageLayoutScopeTests"]
   },
   {
     "name": "pp",

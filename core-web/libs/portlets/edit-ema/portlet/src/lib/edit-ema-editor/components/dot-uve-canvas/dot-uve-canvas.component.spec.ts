@@ -23,7 +23,12 @@ import {
     DotWorkflowActionsFireService
 } from '@dotcms/data-access';
 import { DotCMSContentlet, DotLanguage, DotTreeNode } from '@dotcms/dotcms-models';
-import { DotCMSUVEAction, UVE_MODE } from '@dotcms/types';
+import {
+    DotCMSContentletGesture,
+    DotCMSUVEAction,
+    DotPageAssetLayoutRow,
+    UVE_MODE
+} from '@dotcms/types';
 import { __DOTCMS_UVE_EVENT__ } from '@dotcms/types/internal';
 import { WINDOW } from '@dotcms/utils';
 import {
@@ -62,24 +67,34 @@ import { PageAssetSource, PageSnapshot } from '../../../store/features/page/with
 import { WorkflowLockOptions } from '../../../store/features/workflow/withWorkflow';
 import { IframeAccessMode, PageType } from '../../../store/models';
 import { TEMPORAL_DRAG_ITEM } from '../../../utils';
+import { addContainer, addRow } from '../../../utils/layout-operations';
 import { DotUveCanvasSizingDirective } from '../../directives/dot-uve-canvas-sizing/dot-uve-canvas-sizing.directive';
 import { uveContentEditorEvents } from '../dot-uve-content-editor/dot-uve-content-editor.events';
-import { DotUveContentletToolsComponent } from '../dot-uve-contentlet-tools/dot-uve-contentlet-tools.component';
+import {
+    ContentMove,
+    DotUveContentletToolsComponent
+} from '../dot-uve-contentlet-tools/dot-uve-contentlet-tools.component';
 import { DotUveIframeComponent } from '../dot-uve-iframe/dot-uve-iframe.component';
 import { DotUveIframeResizeHandlesComponent } from '../dot-uve-iframe-resize-handles/dot-uve-iframe-resize-handles.component';
+import { DotUveLayoutScopeComponent } from '../dot-uve-layout-scope/dot-uve-layout-scope.component';
+import { DotUveLayoutToolsComponent } from '../dot-uve-layout-tools/dot-uve-layout-tools.component';
 import { DotUveLockOverlayComponent } from '../dot-uve-lock-overlay/dot-uve-lock-overlay.component';
 import { DotUveMissingLanguageBannerComponent } from '../dot-uve-missing-language-banner/dot-uve-missing-language-banner.component';
 import { DotUvePageVersionNotFoundComponent } from '../dot-uve-page-version-not-found/dot-uve-page-version-not-found.component';
 import { EmaPageDropzoneComponent } from '../ema-page-dropzone/ema-page-dropzone.component';
 import { Container, ContentletArea, EmaDragItem, EmaDropTarget } from '../ema-page-dropzone/types';
 
-/** The contentlet tools have their own spec; here they only need to show and to ask for a delete. */
+/** The contentlet tools have their own spec; here they only need to show, to be told what to do, and to ask for changes. */
 @Component({ selector: 'dot-uve-contentlet-tools', template: '' })
 class DotUveContentletToolsStubComponent {
     readonly contentletArea = input<ContentletArea | null>(null);
     readonly allowContentDelete = input(true);
     readonly showStyleEditorOption = input(false);
     readonly deleteContent = output<ActionPayload>();
+    readonly moveContent = output<ContentMove>();
+    readonly edit = vi.fn();
+    readonly remove = vi.fn();
+    readonly openMenu = vi.fn();
 }
 
 /**
@@ -105,6 +120,17 @@ class DotUvePageVersionNotFoundStubComponent {}
 /** The resize handles have their own spec; here they only need to be placed. */
 @Component({ selector: 'dot-uve-iframe-resize-handles', template: '' })
 class DotUveIframeResizeHandlesStubComponent {}
+
+/** The layout controls have their own spec; here they only need their places and to preview. */
+@Component({ selector: 'dot-uve-layout-tools', template: '' })
+class DotUveLayoutToolsStubComponent {
+    readonly bounds = input<unknown[]>([]);
+    readonly layoutPreview = output<DotPageAssetLayoutRow[] | null>();
+}
+
+/** The scope choice has its own spec; here it only needs to show. */
+@Component({ selector: 'dot-uve-layout-scope', template: '' })
+class DotUveLayoutScopeStubComponent {}
 
 /** The missing-language banner has its own spec; here it only needs to show and to ask. */
 @Component({ selector: 'dot-uve-missing-language-banner', template: '' })
@@ -271,6 +297,7 @@ const pageSnapshot = (source: PageAssetSource): PageSnapshot => ({
 function createUVEStoreMock() {
     const editorState = signal(EDITOR_STATE.IDLE);
     const pageReloadPending = signal(false);
+    const viewPageHeight = signal(0);
 
     return {
         // What the canvas shows
@@ -282,11 +309,25 @@ function createUVEStoreMock() {
         $lockFeatureEnabled: signal(false),
         $lockOptions: signal<WorkflowLockOptions | null>(UNLOCKED),
         editorCanEditContent: signal(true),
+        editorCanEditLayout: signal(false),
+        layoutSaveStatus: signal('idle'),
+        $iframeLayoutLocked: signal(false),
         editorState,
         $editorIsInDraggingState: computed(() => editorState() === EDITOR_STATE.DRAGGING),
         editorBounds: signal<Container[]>([]),
         editorDragItem: signal<EmaDragItem | null>(null),
         $viewZoomFactor: signal(1),
+        // The canvas itself: off here, as in a preview, and on in the tests about it
+        $viewIsCanvas: signal(false),
+        $viewZoomPercent: signal(100),
+        $viewPageSize: signal({ width: 1280, height: 900 }),
+        $viewFrameSize: signal({ width: 1280, height: 900 }),
+        $viewScreenHeight: signal(900),
+        viewPageHeight,
+        viewSetPageHeight: vi.fn((height: number) => viewPageHeight.set(height)),
+        viewZoomSetLevel: vi.fn(),
+        layoutSelect: vi.fn(),
+        editorScrollY: signal(0),
         $showContentletControls: signal(false),
         editorContentArea: signal<ContentletArea | null>(null),
         $allowContentDelete: signal(true),
@@ -407,6 +448,8 @@ describe('DotUveCanvasComponent', () => {
                         imports: [
                             DotUveContentletToolsComponent,
                             EmaPageDropzoneComponent,
+                            DotUveLayoutScopeComponent,
+                            DotUveLayoutToolsComponent,
                             DotUveLockOverlayComponent,
                             DotUvePageVersionNotFoundComponent,
                             DotUveIframeResizeHandlesComponent,
@@ -417,6 +460,8 @@ describe('DotUveCanvasComponent', () => {
                         imports: [
                             DotUveContentletToolsStubComponent,
                             EmaPageDropzoneStubComponent,
+                            DotUveLayoutScopeStubComponent,
+                            DotUveLayoutToolsStubComponent,
                             DotUveLockOverlayStubComponent,
                             DotUvePageVersionNotFoundStubComponent,
                             DotUveIframeResizeHandlesStubComponent,
@@ -913,7 +958,9 @@ describe('DotUveCanvasComponent', () => {
                 inlineEditingService: inlineEditService,
                 contentWindow: pageFrame().contentWindow,
                 host: '*',
-                onCopyContent: expect.any(Function)
+                onCopyContent: expect.any(Function),
+                onContentGesture: expect.any(Function),
+                scrollCanvasTo: expect.any(Function)
             });
         });
 
@@ -1065,6 +1112,18 @@ describe('DotUveCanvasComponent', () => {
             expect(posted(__DOTCMS_UVE_EVENT__.UVE_RELOAD_PAGE)).toHaveLength(0);
         });
 
+        it('should ask a headless page where its containers are once it had time to redraw', () => {
+            vi.useFakeTimers();
+            store.pageAsset.set(pageSnapshot('graphql'));
+
+            reloadContent(PageType.HEADLESS);
+            expect(iframeMessenger.flushBounds).not.toHaveBeenCalled();
+
+            vi.advanceTimersByTime(2000);
+            expect(iframeMessenger.flushBounds).toHaveBeenCalledTimes(2);
+            vi.useRealTimers();
+        });
+
         it('should ask a headless page to reload itself while the stored page is not from its GraphQL query (#37097)', () => {
             store.pageAsset.set(pageSnapshot('rest'));
 
@@ -1181,6 +1240,18 @@ describe('DotUveCanvasComponent', () => {
             loadPage();
 
             expect(store.resetEditorScrollY).toHaveBeenCalled();
+        });
+
+        // The page may have reported its places before its document was replaced
+        it('should ask the page where its containers are', () => {
+            vi.useFakeTimers();
+            loadPage();
+            iframeMessenger.flushBounds.mockClear();
+
+            vi.advanceTimersByTime(600);
+            vi.useRealTimers();
+
+            expect(iframeMessenger.flushBounds).toHaveBeenCalled();
         });
 
         it('should start the inline editor again when the page loads during an inline edit', () => {
@@ -2422,8 +2493,150 @@ describe('DotUveCanvasComponent', () => {
         });
     });
 
+    describe('gestures on the content of the page', () => {
+        const SELECTED: ActionPayload = {
+            language_id: '1',
+            pageId: 'page-identifier',
+            container: CONTAINER_1,
+            contentlet: contentletOnPage('contentlet-2'),
+            pageContainers: PAGE_CONTAINERS
+        };
+
+        const select = (contentlet: Partial<ActionPayload['contentlet']> = {}) =>
+            store.editorSelected.set({
+                bounds: { x: 0, y: 0, width: 100, height: 100 },
+                payload: {
+                    ...SELECTED,
+                    contentlet: { ...contentletOnPage('contentlet-2'), ...contentlet }
+                }
+            });
+
+        /** The page says what the user did, and the actions handler passes it on. */
+        const gesture = (what: DotCMSContentletGesture) => {
+            store.$showContentletControls.set(true);
+            spectator.detectChanges();
+            postFromPage({ action: DotCMSUVEAction.CONTENTLET_GESTURE, payload: what });
+            const [, deps] = actionsHandler.handleAction.mock.lastCall as [
+                unknown,
+                ActionsHandlerDependencies
+            ];
+            deps.onContentGesture?.(what);
+            spectator.detectChanges();
+        };
+
+        const tools = () =>
+            spectator.query(
+                DotUveContentletToolsStubComponent
+            ) as DotUveContentletToolsStubComponent;
+
+        it('should open the fields on a double-click', () => {
+            select();
+            gesture({ type: 'edit' });
+
+            expect(tools().edit).toHaveBeenCalledTimes(1);
+        });
+
+        it('should leave text that is edited in place to the page', () => {
+            select();
+            gesture({ type: 'edit', isInlineField: true });
+
+            expect(tools().edit).not.toHaveBeenCalled();
+        });
+
+        it('should say why when the user cannot edit the content', () => {
+            select({ canEdit: false });
+            gesture({ type: 'edit' });
+
+            expect(tools().edit).not.toHaveBeenCalled();
+            expect(messageService.add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    detail: 'You do not have permission to edit this content'
+                })
+            );
+        });
+
+        it('should ask to remove the content on the Delete key', () => {
+            select();
+            gesture({ type: 'remove' });
+
+            expect(tools().remove).toHaveBeenCalledTimes(1);
+        });
+
+        it('should open the menu where the pointer is, at the zoom of the page', () => {
+            select();
+            store.$viewZoomFactor.set(0.5);
+            vi.spyOn(pageFrame(), 'getBoundingClientRect').mockReturnValue({
+                left: 300,
+                top: 100
+            } as DOMRect);
+            gesture({ type: 'menu', point: { x: 40, y: 60 } });
+
+            expect(tools().openMenu).toHaveBeenCalledWith({ x: 320, y: 130 });
+        });
+
+        it('should open the menu at the bar when the keyboard asked for it', () => {
+            select();
+            gesture({ type: 'menu' });
+
+            expect(tools().openMenu).toHaveBeenCalledWith(undefined);
+        });
+
+        it('should do nothing while nothing is selected', () => {
+            store.editorSelected.set(null);
+            gesture({ type: 'remove' });
+
+            expect(tools().remove).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('moving content up and down', () => {
+        const move = (identifier: string, direction: ContentMove['direction']) => {
+            store.$showContentletControls.set(true);
+            spectator.detectChanges();
+            spectator.triggerEventHandler(DotUveContentletToolsStubComponent, 'moveContent', {
+                direction,
+                payload: {
+                    language_id: '1',
+                    pageId: 'page-identifier',
+                    container: CONTAINER_1,
+                    contentlet: contentletOnPage(identifier),
+                    pageContainers: PAGE_CONTAINERS
+                }
+            });
+        };
+
+        it.each([
+            { identifier: 'contentlet-1', direction: 'down', next: 'contentlet-2', at: 'after' },
+            { identifier: 'contentlet-2', direction: 'up', next: 'contentlet-1', at: 'before' }
+        ] as const)(
+            'should put $identifier $at $next to move it $direction',
+            ({ identifier, direction, next, at }) => {
+                move(identifier, direction);
+
+                expect(store.editorInsertContentlet).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        container: expect.objectContaining({
+                            identifier: 'container-1',
+                            contentletsId: [next]
+                        }),
+                        contentlet: expect.objectContaining({ identifier: next }),
+                        position: at
+                    }),
+                    identifier
+                );
+            }
+        );
+
+        it('should do nothing past the end of the container', () => {
+            move('contentlet-1', 'up');
+            move('contentlet-2', 'down');
+
+            expect(store.editorInsertContentlet).not.toHaveBeenCalled();
+        });
+    });
+
     describe('inline editing (#37376)', () => {
-        /** The user clicks in the page; the iframe hands the click over. */
+        /** The user double-clicks in the page; the iframe hands it over. */
         const clickInPage = (target: HTMLElement) => {
             spectator.triggerEventHandler(DotUveIframeComponent, 'inlineEditing', {
                 target
@@ -2453,7 +2666,7 @@ describe('DotUveCanvasComponent', () => {
             return field;
         };
 
-        it('should start inline editing on the field the user clicks', () => {
+        it('should start inline editing on the field the user double-clicks', () => {
             clickInPage(buildInlineTarget('true'));
 
             expect(inlineEditService.handleInlineEdit).toHaveBeenCalledWith({
@@ -2505,6 +2718,167 @@ describe('DotUveCanvasComponent', () => {
             clickInPage(buildInlineTarget(undefined));
 
             expect(inlineEditService.handleInlineEdit).toHaveBeenCalled();
+        });
+    });
+
+    describe('the canvas', () => {
+        const viewport = () => spectator.query(byTestId('canvas-viewport')) as HTMLElement;
+        const container = (y: number, height: number) =>
+            ({
+                x: 0,
+                y,
+                width: 1280,
+                height,
+                contentlets: [],
+                payload: {}
+            }) as unknown as Container;
+
+        beforeEach(() => store.$viewIsCanvas.set(true));
+        afterEach(() => vi.useRealTimers());
+
+        it('should scroll the page itself, without handles to resize its frame', () => {
+            spectator.detectChanges();
+            expect(viewport()).toHaveAttribute('data-uve-canvas', 'true');
+            expect(spectator.query(DotUveIframeResizeHandlesStubComponent)).toBeNull();
+
+            store.$viewIsCanvas.set(false);
+            spectator.detectChanges();
+            expect(viewport()).toHaveAttribute('data-uve-canvas', 'false');
+            expect(spectator.query(DotUveIframeResizeHandlesStubComponent)).not.toBeNull();
+        });
+
+        it('should make the frame as tall as the containers another application reports', () => {
+            spectator.detectChanges();
+            store.editorBounds.set([container(100, 400), container(500, 1500)]);
+            spectator.detectChanges();
+
+            expect(store.viewPageHeight()).toBe(2000);
+        });
+
+        it('should add what comes after the containers once the user scrolled to it', () => {
+            vi.useFakeTimers();
+            spectator.detectChanges();
+            store.editorBounds.set([container(0, 2000)]);
+            store.$viewPageSize.set({ width: 1280, height: 2000 });
+            spectator.detectChanges();
+
+            store.editorScrollY.set(400);
+            spectator.detectChanges();
+            vi.advanceTimersByTime(1000);
+            expect(store.viewPageHeight()).toBe(2400);
+
+            // The taller frame alone, before the page scrolls back, must not make it grow again
+            store.$viewPageSize.set({ width: 1280, height: 2400 });
+            spectator.detectChanges();
+            vi.advanceTimersByTime(1000);
+            expect(store.viewPageHeight()).toBe(2400);
+        });
+
+        it('should leave the height of a traditional page to its frame', () => {
+            store.pageType.set(PageType.TRADITIONAL);
+            spectator.detectChanges();
+            store.editorBounds.set([container(0, 2000)]);
+            spectator.detectChanges();
+
+            expect(store.viewPageHeight()).toBe(0);
+        });
+
+        it('should forget the height when another page shows', () => {
+            spectator.detectChanges();
+            store.editorBounds.set([container(0, 2000)]);
+            spectator.detectChanges();
+
+            const page = pageSnapshot('rest');
+            store.pageAsset.set({
+                ...page,
+                page: { ...page?.page, identifier: 'another' }
+            } as PageSnapshot);
+            spectator.detectChanges();
+
+            expect(store.viewSetPageHeight).toHaveBeenLastCalledWith(0);
+        });
+    });
+
+    describe('layout controls', () => {
+        const tools = () => spectator.query(DotUveLayoutToolsStubComponent);
+
+        beforeEach(() => {
+            store.editorCanEditLayout.set(true);
+        });
+
+        it('should show them, and what changes apply to, when the user can edit the layout', () => {
+            spectator.detectChanges();
+            expect(tools()).not.toBeNull();
+            expect(spectator.query(DotUveLayoutScopeStubComponent)).not.toBeNull();
+
+            store.editorCanEditLayout.set(false);
+            spectator.detectChanges();
+            expect(tools()).toBeNull();
+            expect(spectator.query(DotUveLayoutScopeStubComponent)).toBeNull();
+        });
+
+        it('should not show them on a page locked by someone else', () => {
+            store.$lockOptions.set(LOCKED_BY_ANOTHER_USER);
+            spectator.detectChanges();
+
+            expect(tools()).toBeNull();
+        });
+
+        it('should place the rows where the page says its containers are, but not mid-scroll', () => {
+            const { identifier, uuid } = CONTAINER_1;
+            const rows = addContainer(addRow([], 0), 0, 0, identifier);
+            rows[0].columns[0].containers[0].uuid = uuid;
+            store.pageAsset.set({
+                ...MOCK_RESPONSE_HEADLESS,
+                source: 'rest',
+                layout: { ...MOCK_RESPONSE_HEADLESS.layout, body: { rows } }
+            } as PageSnapshot);
+
+            store.editorBounds.set([
+                {
+                    x: 10,
+                    y: 20,
+                    width: 300,
+                    height: 40,
+                    contentlets: [],
+                    payload: { container: CONTAINER_1 }
+                }
+            ]);
+            spectator.detectChanges();
+            expect(tools()?.bounds()).toHaveLength(rows.length);
+            expect(tools()?.bounds()[0]).toMatchObject({
+                bounds: { x: 10, y: 20, width: 300, height: 40 }
+            });
+
+            store.$iframeLayoutLocked.set(true);
+            spectator.detectChanges();
+            expect(tools()?.bounds()).toEqual([]);
+        });
+
+        it('should show a layout that is not saved on a site with its own query, and go back', () => {
+            store.pageAsset.set(pageSnapshot('graphql'));
+            spectator.detectChanges();
+            const post = vi.spyOn(pageFrame().contentWindow as Window, 'postMessage');
+            const shownRows = () => {
+                const [message] = post.mock.lastCall as unknown as [
+                    { payload: { pageAsset: typeof MOCK_RESPONSE_HEADLESS } }
+                ];
+
+                return message.payload.pageAsset.layout.body.rows;
+            };
+
+            tools()?.layoutPreview.emit([]);
+            expect(shownRows()).toEqual([]);
+
+            tools()?.layoutPreview.emit(null);
+            expect(shownRows()).toEqual(MOCK_RESPONSE_HEADLESS.layout.body.rows);
+        });
+
+        it('should not let the user reach the page while a layout change is saved', () => {
+            store.layoutSaveStatus.set('saving');
+            spectator.detectChanges();
+
+            expect(pageFrame().style.pointerEvents).toBe('none');
         });
     });
 });

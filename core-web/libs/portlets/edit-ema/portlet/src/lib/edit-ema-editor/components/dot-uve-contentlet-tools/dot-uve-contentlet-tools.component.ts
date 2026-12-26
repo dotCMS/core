@@ -1,11 +1,12 @@
-import { signalMethod } from '@ngrx/signals';
 import { injectDispatch } from '@ngrx/signals/events';
 
-import { JsonPipe, NgStyle } from '@angular/common';
+import { DOCUMENT, JsonPipe } from '@angular/common';
 import {
+    afterRenderEffect,
     ChangeDetectionStrategy,
     Component,
     computed,
+    ElementRef,
     inject,
     input,
     output,
@@ -15,563 +16,637 @@ import {
 
 import { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
-import { Menu, MenuModule } from 'primeng/menu';
-import { TieredMenu, TieredMenuModule } from 'primeng/tieredmenu';
+import { ContextMenu, ContextMenuModule } from 'primeng/contextmenu';
 import { TooltipModule } from 'primeng/tooltip';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { DotMessagePipe } from '@dotcms/ui';
-import { TEMP_EMPTY_CONTENTLET_TYPE } from '@dotcms/uve/internal';
+import { TEMP_EMPTY_CONTENTLET, TEMP_EMPTY_CONTENTLET_TYPE } from '@dotcms/uve/internal';
 
-import { ActionPayload } from '../../../shared/models';
-import { UVEStore } from '../../../store/dot-uve.store';
+import { ActionPayload, ContentletPayload, PositionPayload } from '../../../shared/models';
+import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 import { UVE_EDIT_PANEL_TABS } from '../../../store/features/editor/models';
+import {
+    clientDataOf,
+    codeFilesOf,
+    columnOf,
+    CONTENT_BAR_HEIGHT,
+    CONTENT_NAME_HEIGHT,
+    ContentInsert,
+    isSameContent,
+    placeContent,
+    placeInserts,
+    placeName
+} from '../../../utils/content-canvas';
+import { containerNames, LayoutBox } from '../../../utils/layout-bounds';
 import { uveContentEditorEvents } from '../dot-uve-content-editor/dot-uve-content-editor.events';
 import { ContentletArea } from '../ema-page-dropzone/types';
 
 /**
- * An entry of the collapsed actions menu. `symbol` names its Material Symbol, which the menu's
- * item template draws as text (PrimeNG's own `icon` only takes a class).
+ * An entry of the menu. `symbol` names its Material Symbol, `reason` says why it is disabled and
+ * `note` tells it from similar entries.
  */
-type DotHoverActionMenuItem = MenuItem & { symbol?: string };
+type ContentMenuItem = MenuItem & { symbol?: string; reason?: string; note?: string };
+
+/** What the menu lists: everything for the selected content, its files, or what can be added. */
+type ContentMenu = 'actions' | 'files' | 'add';
+
+/** An add button, with the content it adds next to. */
+type OwnedInsert = ContentInsert & { owner: 'hovered' | 'selected'; payload: ActionPayload };
+
+/** Asks to move content one place up or down in its container. */
+export interface ContentMove {
+    payload: ActionPayload;
+    direction: 'up' | 'down';
+}
+
+/** Content narrower than this, in pixels, gets a bar with icons only. */
+const COMPACT_WIDTH = 110;
+
+/** Content lower than this, in pixels of the page, is hard to point at. */
+const SMALL_HEIGHT = 12;
+
+/** How tall the place is that stands in for it. */
+const SMALL_TARGET = 18;
+
+/** Shared by the buttons of the bar. */
+const BAR_BUTTON =
+    'flex h-7 min-w-7.5 cursor-pointer items-center justify-center gap-1 border-0 bg-transparent py-0 text-inherit hover:bg-primary-700 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent';
+
+/** Where the Delete key has a use of its own. */
+const OWN_DELETE =
+    'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .p-contextmenu';
 
 /**
- * @class DotUveContentletToolsComponent
- * @description Show actions for a single contentlet in the UVE editor.
+ * The tools for the content of the page, which show more the closer the user gets. Pointing at
+ * content shows its outline, its name and where content can be added around it. A click selects it
+ * and shows a small bar, whose menu has everything that can be done. The same menu opens with a
+ * right-click. Only one thing has tools at a time: none of this shows while a row or column is
+ * selected, except the outline.
  */
 @Component({
     selector: 'dot-uve-contentlet-tools',
-    imports: [
-        NgStyle,
-        ButtonModule,
-        MenuModule,
-        TieredMenuModule,
-        JsonPipe,
-        TooltipModule,
-        DotMessagePipe
-    ],
+    imports: [ButtonModule, ContextMenuModule, JsonPipe, TooltipModule, DotMessagePipe],
     templateUrl: './dot-uve-contentlet-tools.component.html',
-    styleUrls: ['./dot-uve-contentlet-tools.component.scss'],
+    host: {
+        // Over the layout controls, except while those are in use: then under them
+        '[class]': "'block ' + ($isLayoutSelected() ? 'z-0' : 'z-10')",
+        '(document:keydown)': 'onKeyDown($event)',
+        // A click in the page is not one in this document, but it takes the focus from it
+        '(window:blur)': 'closeMenu()'
+    },
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class DotUveContentletToolsComponent {
     readonly #dotMessageService = inject(DotMessageService);
-    readonly #uveStore = inject(UVEStore);
+    readonly #store = inject(UVEStore) as UVEStoreInstance;
     readonly #contentEditor = injectDispatch(uveContentEditorEvents);
+    readonly #document = inject(DOCUMENT);
+    readonly #host = inject<ElementRef<HTMLElement>>(ElementRef);
 
-    readonly menuHover = viewChild<Menu>('menuHover');
-    readonly menuHoverVTL = viewChild<Menu>('menuHoverVTL');
-    readonly menuHoverActions = viewChild<TieredMenu>('menuHoverActions');
+    protected readonly BAR_BUTTON = BAR_BUTTON;
 
-    /**
-     * Positional and contextual data for the currently hovered contentlet.
-     * This comes from the iframe mouse enter events.
-     */
-    readonly contentletArea = input<ContentletArea | null>(null, { alias: 'contentletArea' });
+    /** The content under the pointer, as the page reports it. */
+    readonly contentletArea = input<ContentletArea | null>(null);
 
-    /**
-     * Bounds + payload for the selected (clicked) contentlet, sourced from the
-     * UVE store. The store's resize/scroll handlers null this out when the
-     * canvas changes, so the floating toolbar disappears with stale bounds and
-     * re-anchors after the user clicks again.
-     */
-    protected readonly selected = this.#uveStore.editorSelected;
-    /**
-     * Controls whether the delete-content action is allowed.
-     * When `false`, the delete button is disabled and a tooltip explaining why is shown.
-     */
-    readonly allowContentDelete = input<boolean>(true, { alias: 'allowContentDelete' });
+    /** Whether content can be removed; the last one of a page shown for a persona cannot. */
+    readonly allowContentDelete = input<boolean>(true);
 
-    /**
-     * FEATURE UNDER DEVELOPMENT HIDEN BEHIND A FEATURE FLAG
-     * Controls whether the style editor option is shown.
-     * When `true`, the style editor option is shown.
-     */
-    readonly showStyleEditorOption = input<boolean>(false, { alias: 'showStyleEditorOption' });
+    /** Whether the selected content has styles to edit. */
+    readonly showStyleEditorOption = input<boolean>(false);
 
-    /**
-     * Emitted when the user requests deletion of the current contentlet.
-     * The parent component is responsible for performing and confirming the deletion.
-     */
+    /** Asks to remove content. The parent confirms it with the user. */
     readonly deleteContent = output<ActionPayload>();
 
-    /**
-     * Opt-in flag indicating this drag source should use the custom drag image.
-     * Surfaced as `data-use-custom-drag-image` so the host editor can decide
-     * generically when to apply the drag preview.
-     */
-    protected readonly useCustomDragImage = true;
+    /** Asks to move content in its container. */
+    readonly moveContent = output<ContentMove>();
 
-    protected readonly TEMP_EMPTY_CONTENTLET_TYPE = TEMP_EMPTY_CONTENTLET_TYPE;
+    protected readonly $menu = viewChild.required<ContextMenu>('menu');
+    protected readonly $bar = viewChild<ElementRef<HTMLElement>>('bar');
+    protected readonly $name = viewChild<ElementRef<HTMLElement>>('name');
 
-    /**
-     * Indicates where newly added contentlets should be inserted relative to the current one.
-     * - `'before'`: add above
-     * - `'after'`: add below
-     */
-    protected readonly buttonPosition = signal<'after' | 'before'>('after');
+    /** Whether the user works on a row or column, which then has its own controls on the page. */
+    protected readonly $isLayoutSelected = computed(
+        () => !!this.#store.$layoutItem() && this.#store.editorCanEditLayout()
+    );
 
-    /**
-     * Show the hover overlay whenever a contentlet is hovered. The hover
-     * overlay is the only place that renders the action toolbar (drag,
-     * edit, delete, etc.); the selected overlay is just a persistent
-     * border so the user can see what's selected after the panel opens.
-     */
-    readonly showHoverOverlay = computed(() => this.contentletArea() !== null);
+    /** The selected content, while the page says where it is. */
+    readonly #selected = computed(() =>
+        this.#store.$iframeLayoutLocked() ? null : this.#store.editorSelected()
+    );
 
-    /**
-     * Show the selected overlay whenever something is selected AND the
-     * iframe layout isn't mid-flux. The store's `$iframeLayoutLocked`
-     * predicate aggregates all transient phases (scroll, scroll+drag,
-     * resize) so this gate doesn't have to enumerate them; new phases
-     * added to the lock automatically apply here.
-     */
-    protected readonly $iframeLayoutLocked = this.#uveStore.$iframeLayoutLocked;
-    readonly showSelectedOverlay = computed(
-        () => this.selected() !== null && !this.$iframeLayoutLocked()
+    /** The content under the pointer, unless it is the selected one, which has its own tools. */
+    readonly #hovered = computed(() => {
+        const area = this.contentletArea();
+
+        return area && !isSameContent(area.payload, this.#selected()?.payload) ? area : null;
+    });
+
+    protected readonly $hoverPayload = computed(() => this.#hovered()?.payload ?? null);
+    protected readonly $hoverBox = computed(() => this.#toScreen(this.#hovered()));
+    protected readonly $selectedBox = computed(() => this.#toScreen(this.#selected()?.bounds));
+
+    protected readonly $isEmptyContainer = computed(
+        () => this.$hoverPayload()?.contentlet?.identifier === TEMP_EMPTY_CONTENTLET
+    );
+
+    protected readonly $hoverName = computed(() => this.#nameOf(this.$hoverPayload()?.contentlet));
+    protected readonly $selectedName = computed(() =>
+        this.#nameOf(this.#selected()?.payload?.contentlet)
     );
 
     /**
-     * Snapshot of the area payload augmented with the current insert position for hovered contentlet.
-     * Consumers can dispatch the returned object directly.
+     * Whether the user can edit the selected content. Only an explicit `false` denies it, because
+     * headless pages say nothing about permissions.
      */
-    readonly contentContext = computed<ActionPayload>(() => ({
-        ...this.contentletArea()?.payload,
-        position: this.buttonPosition()
-    }));
-
-    /**
-     * Snapshot of the area payload augmented with the current insert position for selected contentlet.
-     */
-    readonly selectedContentContext = computed<ActionPayload>(() => {
-        const selected = this.selected();
-        return {
-            ...selected?.payload,
-            position: this.buttonPosition()
-        };
-    });
-
-    /**
-     * Whether there is at least one VTL file associated with the current contentlet.
-     * Used to determine if the VTL menu should be rendered/enabled.
-     */
-    readonly hasVtlFiles = computed(() => !!this.contentContext()?.vtlFiles?.length);
-
-    /**
-     * Whether the current container is represented by a temporary "empty" contentlet.
-     * This is used to decide when to show "add" affordances instead of regular actions.
-     */
-    readonly isContainerEmpty = computed(() => {
-        return this.contentContext()?.contentlet?.identifier === 'TEMP_EMPTY_CONTENTLET';
-    });
-
-    /**
-     * Whether the current user holds EDIT permission on the hovered contentlet.
-     * Sourced from `data-dot-can-edit`, which the container renderer stamps on
-     * every contentlet in EDIT mode from a WRITE-level check against the
-     * contentlet instance.
-     *
-     * Fail-open by design: a missing value means allowed. Headless and
-     * SDK-rendered pages build their own wrappers and never emit the
-     * attribute, so denying on absence would grey out the toolbar on all of
-     * them.
-     */
-    readonly canEditContentlet = computed(
-        () => this.contentContext()?.contentlet?.canEdit !== false
+    protected readonly $canEdit = computed(
+        () => this.#selected()?.payload?.contentlet?.canEdit !== false
     );
 
-    /**
-     * Tooltip key for the edit button. When the user lacks edit permission on
-     * this contentlet the tooltip explains why; otherwise it just labels the
-     * action, matching the other toolbar tooltips.
-     */
-    protected readonly editButtonTooltip = computed(() => {
-        if (!this.canEditContentlet()) {
-            return 'uve.contentlet.no.edit.permission';
-        }
+    protected readonly $codeFiles = computed(() => codeFilesOf(this.#selected()?.payload.vtlFiles));
 
-        return 'uve.tooltip.edit.full';
+    protected readonly $isCompact = computed(
+        () => (this.$selectedBox()?.width ?? 0) < COMPACT_WIDTH
+    );
+
+    /** How wide the bar and the name are, which depends on the texts in them. */
+    readonly #widths = signal(
+        { bar: 0, name: 0 },
+        { equal: (a, b) => a.bar === b.bar && a.name === b.name }
+    );
+
+    /** Where the bar can go: from over the top edge of the content to its bottom, in the frame. */
+    protected readonly $barTrack = computed(() => {
+        const { y, height } = this.$selectedBox() ?? { y: 0, height: 0 };
+        const start = Math.max(y - CONTENT_BAR_HEIGHT, -CONTENT_BAR_HEIGHT);
+        const end = Math.min(y + height, this.#store.$viewFrameSize().height);
+
+        return { y: start, height: Math.max(end - start, CONTENT_BAR_HEIGHT) };
     });
 
-    /**
-     * Tooltip key for the quick-edit button. Shares the edit button's
-     * permission message — the quick-edit form writes the same contentlet, so
-     * the same explanation applies.
-     */
-    protected readonly quickEditButtonTooltip = computed(() => {
-        if (!this.canEditContentlet()) {
-            return 'uve.contentlet.no.edit.permission';
-        }
+    readonly #barBox = computed((): LayoutBox | null => {
+        const box = this.$selectedBox();
+        const { bar: width } = this.#widths();
 
-        return 'uve.tooltip.edit.quick';
-    });
-
-    /**
-     * Tooltip key for the style button. Style properties describe how this
-     * contentlet presents itself, so they follow contentlet permission.
-     */
-    protected readonly styleButtonTooltip = computed(() => {
-        if (!this.canEditContentlet()) {
-            return 'uve.contentlet.no.edit.permission';
-        }
-
-        return 'uve.tooltip.edit.style';
-    });
-
-    /**
-     * Tooltip key for the delete button. When the button is disabled
-     * (e.g. on personalization), the tooltip explains why; otherwise
-     * it just labels the action ("Remove") to match the other toolbar
-     * tooltips.
-     */
-    protected readonly deleteButtonTooltip = computed(() => {
-        if (!this.allowContentDelete()) {
-            return 'uve.disable.delete.button.on.personalization';
-        }
-
-        return 'uve.tooltip.remove';
-    });
-
-    /**
-     * Menu items used for adding new content to the layout (content, widget, and optionally form).
-     * Items are localized and wired so that selecting one asks the content editor to add it at
-     * that position. Uses selected context when available, otherwise falls back to hovered context.
-     */
-    readonly menuItems = computed<MenuItem[]>(() => {
-        const context = this.selected() ? this.selectedContentContext() : this.contentContext();
-        return [
-            {
-                label: this.#dotMessageService.get('content'),
-                command: () =>
-                    this.#contentEditor.uveAddContentRequested({ type: 'content', into: context })
-            },
-            {
-                label: this.#dotMessageService.get('Widget'),
-                command: () =>
-                    this.#contentEditor.uveAddContentRequested({ type: 'widget', into: context })
-            },
-            {
-                label: this.#dotMessageService.get('form'),
-                command: () =>
-                    this.#contentEditor.uveAddContentRequested({ type: 'form', into: context })
-            }
-        ];
-    });
-
-    /**
-     * Menu items for the VTL files of the **hovered** contentlet — the same
-     * contentlet `hasVtlFiles()` gates the `</>` button on.
-     *
-     * Hover, not selection: the button lives only in the hover toolbar, so the
-     * hovered contentlet is the only one it can belong to. Reading the selection
-     * here meant the button could be offered from one contentlet and filled from
-     * another, and the selected payload loses `vtlFiles` on every SET_BOUNDS
-     * re-anchor — so the menu opened empty after any layout shift.
-     *
-     * Choosing a file promotes the hovered contentlet to selected, so the
-     * selection border follows the contentlet whose VTL was opened. Promotion is
-     * on the command rather than the button click deliberately: opening the menu
-     * and dismissing it without picking should leave the selection alone.
-     *
-     * Returns `[]` rather than `undefined` so PrimeNG is never handed an
-     * undefined `[model]`, and so this honors its own declared return type.
-     */
-    readonly vtlMenuItems = computed<MenuItem[]>(() => {
-        const { vtlFiles } = this.contentContext() ?? {};
         return (
-            vtlFiles?.map((file) => ({
-                label: file?.name,
-                command: () => {
-                    this.promoteHoverToSelected();
-                    this.#contentEditor.uveEditSourceRequested(file);
-                }
-            })) ?? []
+            box && {
+                x: Math.max(Math.min(box.x - 2, this.#store.$viewFrameSize().width - width), 0),
+                y: this.$barTrack().y,
+                width,
+                height: CONTENT_BAR_HEIGHT
+            }
         );
     });
 
+    protected readonly $nameBox = computed((): LayoutBox | null => {
+        const box = this.$hoverBox();
+
+        if (!box) {
+            return null;
+        }
+
+        // Over the edge it would be on the headers of the selected row
+        return this.$isLayoutSelected()
+            ? { ...box, y: Math.max(box.y, 0) }
+            : placeName(box, this.#widths().name, this.#barBox());
+    });
+
     /**
-     * Menu items for the collapsed actions toolbar (small contentlets).
-     * Mirrors the icon-row buttons one-for-one, in the same order: Edit (quick
-     * edit), Styles, Full Editor, Code, then Remove. The drag button is NOT
-     * included — it lives outside `.actions` (left-center of the border) and
-     * stays visible at all sizes. Code is a nested submenu of the
-     * contentlet's VTL files (PrimeNG `<p-menu>` honors `items` on a MenuItem).
-     * Each entry carries the toolbar button's Material Symbol as `symbol`.
+     * Where content can be added: around the selected content, and around the one under the pointer.
+     * The gap between those two belongs to the selected one.
      */
-    readonly actionsMenuItems = computed<DotHoverActionMenuItem[]>(() => {
-        const context = this.contentContext();
-        const items: DotHoverActionMenuItem[] = [];
+    protected readonly $inserts = computed((): OwnedInsert[] => {
+        if (this.$isLayoutSelected()) {
+            return [];
+        }
 
-        items.push({
-            label: this.#dotMessageService.get('uve.tooltip.edit.quick'),
-            symbol: 'edit',
-            disabled: !this.canEditContentlet(),
-            command: () => {
-                this.promoteHoverToSelected();
-                this.openQuickEdit();
-            }
-        });
+        const selected = this.#selected();
+        const hovered = this.$isEmptyContainer() ? null : this.#hovered();
+        const taken = [
+            this.#barBox(),
+            this.$nameBox() && { ...this.$nameBox(), height: CONTENT_NAME_HEIGHT }
+        ].filter((box): box is LayoutBox => !!box);
+        const around = (
+            owner: OwnedInsert['owner'],
+            box: LayoutBox | undefined,
+            payload: ActionPayload | undefined
+        ): OwnedInsert[] =>
+            box && payload
+                ? placeInserts(
+                      placeContent(box, payload, this.#store.editorBounds()),
+                      this.#store.$viewZoomFactor(),
+                      this.#store.$viewFrameSize(),
+                      taken
+                  ).map((insert) => ({ ...insert, owner, payload }))
+                : [];
+        const own = around('selected', selected?.bounds, selected?.payload);
 
-        if (this.showStyleEditorOption()) {
-            items.push({
-                label: this.#dotMessageService.get('uve.tooltip.edit.style'),
-                symbol: 'palette',
-                disabled: !this.canEditContentlet(),
-                command: () => {
-                    this.promoteHoverToSelected();
-                    this.openStyleEditor();
+        return [
+            ...own,
+            ...around('hovered', hovered ?? undefined, hovered?.payload).filter(
+                ({ key }) => !own.some((insert) => insert.key === key)
+            )
+        ];
+    });
+
+    /** Content too low to point at, with the place that stands in for it. */
+    protected readonly $smallContent = computed(() => {
+        if (this.#store.$iframeLayoutLocked()) {
+            return [];
+        }
+
+        return this.#store.editorBounds().flatMap((container) =>
+            container.contentlets.flatMap(({ x, y, width, height, payload }) => {
+                const data = clientDataOf(payload);
+
+                if (!data || height < 1 || height >= SMALL_HEIGHT) {
+                    return [];
                 }
-            });
+
+                const area: ContentletArea = {
+                    x: container.x + x,
+                    y: container.y + y,
+                    width,
+                    height,
+                    payload: data as ActionPayload
+                };
+                const box = this.#toScreen(area) as LayoutBox;
+                const target = Math.max(box.height, SMALL_TARGET);
+
+                return [
+                    { area, box: { ...box, y: box.y - (target - box.height) / 2, height: target } }
+                ];
+            })
+        );
+    });
+
+    protected readonly $dragPayload = computed(() => {
+        const { container = null, contentlet = null } = this.#selected()?.payload ?? {};
+
+        return { container, contentlet, showLabelImage: true, move: true };
+    });
+
+    /** What the menu lists, and for `add`, where the content goes. */
+    readonly #menu = signal<{ type: ContentMenu; into?: ActionPayload }>({ type: 'actions' });
+
+    protected readonly $menuItems = computed((): ContentMenuItem[] => {
+        const { type, into } = this.#menu();
+
+        switch (type) {
+            case 'files':
+                return this.#fileItems();
+            case 'add':
+                return into ? this.#addItems(into) : [];
+            default:
+                return this.#actionItems();
         }
-
-        items.push({
-            label: this.#dotMessageService.get('uve.tooltip.edit.full'),
-            symbol: 'edit_note',
-            disabled: !this.canEditContentlet(),
-            command: () => this.editContent(context)
-        });
-
-        const vtlSubmenu = this.vtlMenuItems();
-        if (vtlSubmenu.length) {
-            items.push({
-                label: this.#dotMessageService.get('uve.tooltip.edit.vtl'),
-                symbol: 'code',
-                items: vtlSubmenu
-            });
-        }
-
-        items.push({
-            label: this.#dotMessageService.get('uve.tooltip.remove'),
-            symbol: 'close',
-            disabled: !this.allowContentDelete(),
-            command: () => this.deleteContent.emit(context)
-        });
-
-        return items;
     });
 
-    /**
-     * Inline styles that bound the floating toolbar to the visual rectangle of the hovered contentlet.
-     * The toolbar is absolutely positioned based on the coordinates in `contentletArea`.
-     */
-    protected readonly hoverBoundsStyles = computed(() => {
-        const contentletArea = this.contentletArea();
-        return {
-            left: `${contentletArea?.x ?? 0}px`,
-            top: `${contentletArea?.y ?? 0}px`,
-            width: `${contentletArea?.width ?? 0}px`,
-            height: `${contentletArea?.height ?? 0}px`
-        };
-    });
-
-    /**
-     * How far (in px) the top toolbar row (add-top button + actions) must shift
-     * down from the hovered contentlet's own top edge to stay inside the visible
-     * iframe area. `null` (no override) when the top edge is already visible —
-     * the contentlet's top can scroll above the iframe's internal viewport,
-     * which would otherwise push the toolbar off-screen along with it.
-     */
-    protected readonly hoverTopClipOffset = computed<number | null>(() => {
-        const area = this.contentletArea();
-        if (!area || area.y >= 0) {
-            return null;
-        }
-
-        return Math.min(-area.y, area.height);
-    });
-
-    /**
-     * How far (in px) the add-bottom button must shift up from the hovered
-     * contentlet's own bottom edge to stay inside the visible iframe area.
-     * `null` (no override) when the bottom edge is already visible.
-     */
-    protected readonly hoverBottomClipOffset = computed<number | null>(() => {
-        const area = this.contentletArea();
-        if (!area) {
-            return null;
-        }
-
-        const overflow = area.y + area.height - this.#uveStore.viewIframeHeight();
-
-        return overflow > 0 ? Math.min(overflow, area.height) : null;
-    });
-
-    /**
-     * The drag handle sits at the vertical center of the hovered contentlet
-     * (`top: 50%` in CSS). On a tall contentlet, that center point can itself
-     * be scrolled outside the visible iframe area even while the handle's
-     * default position would otherwise be off-screen. This clamps the
-     * handle's `top` to the closest visible point along the contentlet's own
-     * height, keeping the CSS `translate(-50%, -50%)` centering unchanged.
-     * `null` (no override) when the natural center is already visible.
-     */
-    protected readonly hoverDragButtonTopOffset = computed<number | null>(() => {
-        const area = this.contentletArea();
-        if (!area) {
-            return null;
-        }
-
-        const iframeHeight = this.#uveStore.viewIframeHeight();
-        const center = area.y + area.height / 2;
-        const clampedCenter = Math.min(Math.max(center, 0), iframeHeight);
-
-        if (clampedCenter === center) {
-            return null;
-        }
-
-        return Math.min(Math.max(clampedCenter - area.y, 0), area.height);
-    });
-
-    /**
-     * Inline styles that bound the floating toolbar to the visual rectangle of the selected contentlet.
-     * The toolbar is absolutely positioned based on `editorSelected.bounds`.
-     */
-    protected readonly selectedBoundsStyles = computed(() => {
-        const bounds = this.selected()?.bounds;
-        return {
-            left: `${bounds?.x ?? 0}px`,
-            top: `${bounds?.y ?? 0}px`,
-            width: `${bounds?.width ?? 0}px`,
-            height: `${bounds?.height ?? 0}px`
-        };
-    });
-
-    /**
-     * Drag payload for the hovered contentlet's action toolbar — reads the
-     * hover context so the drag handle dispatches the contentlet under the
-     * pointer.
-     */
-    readonly hoverDragPayload = computed(() => {
-        const { container, contentlet } = this.contentContext();
-
-        if (!contentlet) {
-            return {
-                container: null,
-                contentlet: null,
-                showLabelImage: false,
-                move: false
-            };
-        }
-
-        return {
-            container,
-            contentlet,
-            showLabelImage: true,
-            move: true
-        };
-    });
-
-    /**
-     * Hides the menus when the contentlet area changes.
-     */
-    readonly hideMenusMethod = signalMethod<ContentletArea>((_area) => {
-        this.hideMenus();
-    });
+    /** What had the focus when the menu opened, and gets it back. */
+    #opener: HTMLElement | null = null;
 
     constructor() {
-        this.hideMenusMethod(this.contentletArea);
-    }
+        afterRenderEffect({
+            earlyRead: () => {
+                // Read again when what they show changes
+                this.$selectedName();
+                this.$hoverName();
+                this.$isCompact();
+                this.$codeFiles();
 
-    /**
-     * Pencil: asks for the full content editor on the hovered contentlet. Sends its container
-     * along, so a contentlet on more than one page is first offered as a copy on this page only.
-     *
-     * Reads the hovered payload, NOT editorSelected — the pencil is intentionally stateless with
-     * respect to editor selection, so it does not call {@link promoteHoverToSelected}.
-     *
-     * Defense in depth for the disabled pencil: the toolbar can act from stale bounds or be
-     * driven programmatically, so the permission check must not rest on the disabled button
-     * alone. Fail-open: only an explicit `false` denies, because headless pages carry no
-     * permission.
-     */
-    protected editContent({ contentlet, container }: ActionPayload): void {
-        if (!contentlet?.inode || contentlet.canEdit === false) {
-            return;
-        }
-
-        this.#contentEditor.uveEditContentRequested({
-            contentlet,
-            forkFrom: container
-        });
-    }
-
-    /**
-     * Quick-edit button: opens the edit panel on its quick-edit tab. Runs after
-     * {@link promoteHoverToSelected}, so the panel shows the contentlet just clicked.
-     *
-     * Same defense in depth as the pencil: the button is already disabled without EDIT
-     * permission on this contentlet, but the panel must not be reachable through a stale
-     * toolbar or menu. Fail-open: only an explicit `false` denies.
-     */
-    protected openQuickEdit(): void {
-        if (this.#uveStore.editorSelected()?.payload?.contentlet?.canEdit === false) {
-            return;
-        }
-
-        this.#uveStore.setEditPanelOpen(true);
-        this.#uveStore.editorSetEditPanelTab(UVE_EDIT_PANEL_TABS.QUICK_EDIT);
-    }
-
-    /**
-     * Style button: opens the edit panel on its style tab. Runs after
-     * {@link promoteHoverToSelected}, so the panel binds to the contentlet just clicked.
-     *
-     * Same gate as the pencil and quick edit: styling changes how this contentlet presents
-     * itself, so it follows contentlet permission.
-     */
-    protected openStyleEditor(): void {
-        if (!this.#uveStore.editorCanEditSelectedContentlet()) {
-            return;
-        }
-
-        this.#uveStore.setEditPanelOpen(true);
-        this.#uveStore.editorSetEditPanelTab(UVE_EDIT_PANEL_TABS.STYLE_EDITOR);
-    }
-
-    /**
-     * Stores the desired insertion position used when the add-menu commands fire.
-     */
-    protected setPositionFlag(position: 'before' | 'after'): void {
-        this.buttonPosition.set(position);
-    }
-
-    /**
-     * Pin the hovered contentlet as the selected one — bounds for the
-     * persistent overlay border AND payload for the side panel. One
-     * write covers both surfaces because they live in the same
-     * `editorSelected` record now.
-     *
-     * Used by the bolt (quick edit) and palette (style editor) buttons.
-     * The pencil button is intentionally stateless and does NOT call
-     * this — opening the full-editor modal mustn't change what's
-     * selected in the editor.
-     */
-    protected promoteHoverToSelected(): void {
-        const hovered = this.contentletArea();
-        if (!hovered) return;
-
-        // Hover x/y/width/height are already in the editor's canvas
-        // coordinate space — the SDK's auto-bounds channel reports them
-        // post-zoom (the page inside the iframe sees an iframe-relative
-        // viewport, but the dispatched coords are mapped to the canvas).
-        // Copying them straight into editorSelected.bounds is correct.
-        this.#uveStore.setSelected({
-            bounds: {
-                x: hovered.x,
-                y: hovered.y,
-                width: hovered.width,
-                height: hovered.height
+                return {
+                    bar: this.$bar()?.nativeElement.offsetWidth ?? 0,
+                    name: this.$name()?.nativeElement.offsetWidth ?? 0
+                };
             },
-            payload: this.contentContext()
+            write: ($size) => this.#widths.set($size())
         });
     }
 
+    /** Opens the properties of the selected content. */
+    edit(): void {
+        this.#openPanel(UVE_EDIT_PANEL_TABS.QUICK_EDIT);
+    }
+
+    /** Asks to remove the selected content. */
+    remove(): void {
+        const payload = this.#selected()?.payload;
+
+        if (payload && this.allowContentDelete()) {
+            this.deleteContent.emit(payload);
+        }
+    }
+
     /**
-     * Ensures PrimeNG menus close when the hovered contentlet changes.
+     * Opens the menu of the selected content.
+     *
+     * @param point where, in this window; without it, at the button of the bar
      */
-    protected hideMenus(): void {
-        this.menuHover()?.hide();
-        this.menuHoverVTL()?.hide();
-        this.menuHoverActions()?.hide();
+    openMenu(point?: { x: number; y: number }): void {
+        if (!this.#selected()) {
+            return;
+        }
+
+        const bar = this.$bar()?.nativeElement;
+        const button = bar?.querySelector<HTMLElement>('[data-testid="content-more"] button');
+
+        this.#opener = button ?? null;
+        this.#showMenu({ type: 'actions' }, point ?? this.#under(button));
+    }
+
+    protected openMenuFromBar(event: Event): void {
+        // The menu closes on any click that reaches the document
+        event.stopPropagation();
+        event.preventDefault();
+        this.openMenu();
+    }
+
+    protected openCode(event: Event): void {
+        const files = this.$codeFiles();
+
+        event.stopPropagation();
+
+        if (files.length === 1) {
+            this.#contentEditor.uveEditSourceRequested(files[0].file);
+
+            return;
+        }
+
+        this.#opener = this.#buttonOf(event);
+        this.#showMenu({ type: 'files' }, this.#under(this.#opener));
+    }
+
+    protected openAddMenu(
+        event: Event,
+        payload: ActionPayload | null,
+        position: PositionPayload['position']
+    ): void {
+        event.stopPropagation();
+
+        if (!payload) {
+            return;
+        }
+
+        const button = this.#buttonOf(event);
+
+        this.#opener = button;
+        this.#showMenu(
+            { type: 'add', into: { ...payload, position } },
+            this.#under(button?.querySelector('[data-testid="add-content-button"]') ?? button)
+        );
+    }
+
+    /** Gives the focus back, unless the user already moved it, for example into the page. */
+    protected onMenuHide(): void {
+        const { activeElement, body } = this.#document;
+
+        if (!activeElement || activeElement === body || activeElement.closest('.p-contextmenu')) {
+            this.#opener?.focus({ preventScroll: true });
+        }
+        this.#opener = null;
+    }
+
+    protected closeMenu(): void {
+        this.$menu().hide();
+    }
+
+    protected onKeyDown(event: KeyboardEvent): void {
+        const target = event.target as HTMLElement;
+
+        // The Delete key of a Mac is Backspace
+        if (
+            (event.key === 'Delete' || event.key === 'Backspace') &&
+            !target.closest?.(OWN_DELETE) &&
+            (target === this.#document.body || this.#host.nativeElement.contains(target))
+        ) {
+            this.remove();
+        }
+    }
+
+    protected hover(area: ContentletArea): void {
+        this.#store.setContentletArea({
+            ...area,
+            payload: this.#store.getPageSavePayload(area.payload)
+        });
+    }
+
+    /** The page does not know that the pointer was here, so it does not say that it left. */
+    protected leave(event: PointerEvent): void {
+        if (!this.#host.nativeElement.contains(event.relatedTarget as Node | null)) {
+            this.#store.resetContentletArea();
+        }
+    }
+
+    protected select({ x, y, width, height, payload }: ContentletArea): void {
+        this.#store.setSelected({
+            bounds: { x, y, width, height },
+            payload: this.#store.getPageSavePayload(payload)
+        });
+    }
+
+    #actionItems(): ContentMenuItem[] {
+        const payload = this.#selected()?.payload;
+
+        if (!payload) {
+            return [];
+        }
+
+        const canEdit = this.$canEdit();
+        const separator = { separator: true };
+
+        return [
+            {
+                label: this.#text('uve.tooltip.edit.quick'),
+                symbol: 'edit',
+                disabled: !canEdit,
+                // Once is enough for this one and the next two
+                reason: canEdit ? '' : this.#text('uve.contentlet.no.edit.permission'),
+                command: () => this.edit()
+            },
+            ...(this.showStyleEditorOption()
+                ? [
+                      {
+                          label: this.#text('uve.tooltip.edit.style'),
+                          symbol: 'palette',
+                          disabled: !canEdit,
+                          command: () => this.#openPanel(UVE_EDIT_PANEL_TABS.STYLE_EDITOR)
+                      }
+                  ]
+                : []),
+            {
+                label: this.#text('uve.contentlet.tools.full.editor'),
+                symbol: 'open_in_full',
+                disabled: !canEdit,
+                command: () => this.#openFullEditor(payload)
+            },
+            ...this.#codeItems(),
+            separator,
+            {
+                label: this.#text('uve.contentlet.tools.add.before'),
+                symbol: 'add',
+                items: this.#addItems({ ...payload, position: 'before' })
+            },
+            {
+                label: this.#text('uve.contentlet.tools.add.after'),
+                symbol: 'add',
+                items: this.#addItems({ ...payload, position: 'after' })
+            },
+            ...this.#moveItems(payload),
+            ...this.#layoutItems(payload),
+            separator,
+            {
+                label: this.#text('uve.contentlet.tools.remove'),
+                symbol: 'delete',
+                disabled: !this.allowContentDelete(),
+                reason: this.allowContentDelete()
+                    ? ''
+                    : this.#text('uve.disable.delete.button.on.personalization'),
+                command: () => this.remove()
+            }
+        ];
+    }
+
+    #codeItems(): ContentMenuItem[] {
+        const files = this.#fileItems();
+        const code = { label: this.#text('uve.contentlet.tools.code'), symbol: 'code' };
+
+        if (files.length === 1) {
+            const [{ label, note, command }] = files;
+
+            return [{ ...code, note: [label, note].filter(Boolean).join(', '), command }];
+        }
+
+        return files.length ? [{ ...code, items: files }] : [];
+    }
+
+    #fileItems(): ContentMenuItem[] {
+        return this.$codeFiles().map(({ file, folder }) => ({
+            label: file.name,
+            note: [folder, file.canEdit === false && this.#text('uve.contentlet.tools.view.only')]
+                .filter(Boolean)
+                .join(', '),
+            command: () => this.#contentEditor.uveEditSourceRequested(file)
+        }));
+    }
+
+    #addItems(into: ActionPayload): ContentMenuItem[] {
+        return (
+            [
+                ['content', 'content'],
+                ['Widget', 'widget'],
+                ['form', 'form']
+            ] as const
+        ).map(([label, type]) => ({
+            label: this.#text(label),
+            command: () => this.#contentEditor.uveAddContentRequested({ type, into })
+        }));
+    }
+
+    #moveItems(payload: ActionPayload): ContentMenuItem[] {
+        const siblings = payload.container?.contentletsId ?? [];
+        const index = siblings.indexOf(payload.contentlet?.identifier ?? '');
+
+        if (siblings.length < 2 || index === -1) {
+            return [];
+        }
+
+        return [
+            { separator: true },
+            {
+                label: this.#text('uve.layout.move.up'),
+                symbol: 'arrow_upward',
+                disabled: index === 0,
+                command: () => this.moveContent.emit({ payload, direction: 'up' })
+            },
+            {
+                label: this.#text('uve.layout.move.down'),
+                symbol: 'arrow_downward',
+                disabled: index === siblings.length - 1,
+                command: () => this.moveContent.emit({ payload, direction: 'down' })
+            }
+        ];
+    }
+
+    #layoutItems({ container }: ActionPayload): ContentMenuItem[] {
+        const { layout, containers } = this.#store.pageAsset() ?? {};
+        const place = columnOf(layout?.body?.rows ?? [], container, containerNames(containers));
+
+        if (!place || !this.#store.editorCanEditLayout()) {
+            return [];
+        }
+
+        return [
+            { separator: true },
+            {
+                label: this.#text('uve.contentlet.tools.select.column'),
+                symbol: 'view_column',
+                command: () => this.#store.layoutSelect(place)
+            },
+            {
+                label: this.#text('uve.contentlet.tools.select.row'),
+                symbol: 'table_rows',
+                command: () => this.#store.layoutSelect({ row: place.row })
+            }
+        ];
+    }
+
+    /** Opens the panel on a tab. The menu can be older than the permission, so it checks again. */
+    #openPanel(tab: UVE_EDIT_PANEL_TABS): void {
+        if (this.$canEdit()) {
+            this.#store.setEditPanelOpen(true);
+            this.#store.editorSetEditPanelTab(tab);
+        }
+    }
+
+    /**
+     * Asks for the full content editor. Sends the container along, so that content on more than one
+     * page is first offered as a copy on this page only.
+     */
+    #openFullEditor({ contentlet, container }: ActionPayload): void {
+        if (contentlet?.inode && this.$canEdit()) {
+            this.#contentEditor.uveEditContentRequested({ contentlet, forkFrom: container });
+        }
+    }
+
+    #showMenu(
+        menu: { type: ContentMenu; into?: ActionPayload },
+        { x, y }: { x: number; y: number }
+    ) {
+        this.#menu.set(menu);
+        this.$menu().show(new MouseEvent('contextmenu', { clientX: x, clientY: y }));
+    }
+
+    #buttonOf({ currentTarget }: Event): HTMLElement | null {
+        return (currentTarget as HTMLElement | null)?.querySelector('button') ?? null;
+    }
+
+    #under(element: Element | null | undefined): { x: number; y: number } {
+        const { left = 0, bottom = 0 } = element?.getBoundingClientRect() ?? {};
+
+        return { x: left, y: bottom + 2 };
+    }
+
+    #nameOf(contentlet: ContentletPayload | undefined): string {
+        return contentlet?.contentType === TEMP_EMPTY_CONTENTLET_TYPE
+            ? this.#text('uve.no-content-type')
+            : (contentlet?.contentType ?? '');
+    }
+
+    #text(key: string): string {
+        return this.#dotMessageService.get(key);
+    }
+
+    /** The page reports its own pixels, and the tools are the same size at any zoom. */
+    #toScreen(box: LayoutBox | null | undefined): LayoutBox | null {
+        const zoom = this.#store.$viewZoomFactor();
+
+        return box
+            ? {
+                  x: box.x * zoom,
+                  y: box.y * zoom,
+                  width: box.width * zoom,
+                  height: box.height * zoom
+              }
+            : null;
     }
 }

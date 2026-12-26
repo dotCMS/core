@@ -1,0 +1,887 @@
+{
+  "info": {
+    "_postman_id": "6d40bac0-a6d4-4cf9-8c6c-cf2058b7e0cf",
+    "name": "Page Layout Scope - [api/v1/page/{page-id}/layout]",
+    "description": "Saving the layout of a page for every page on its template or for just that page, and what the editor asks before it does.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Get default site",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "pm.collectionVariables.set(\"suffix\", Date.now());"
+            ],
+            "type": "text/javascript"
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.collectionVariables.set(\"siteId\", pm.response.json().entity.identifier);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/site/defaultSite",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "site",
+            "defaultSite"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Create template",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.collectionVariables.set(\"templateId\", pm.response.json().entity.identifier);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/templates/_savepublish",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "templates",
+            "_savepublish"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"layout-scope-{{suffix}}\",\n  \"friendlyName\": \"\",\n  \"theme\": \"SYSTEM_THEME\",\n  \"layout\": {\n    \"width\": \"\",\n    \"title\": \"layout\",\n    \"header\": true,\n    \"footer\": true,\n    \"sidebar\": null,\n    \"body\": {\n      \"rows\": [\n        {\n          \"styleClass\": \"\",\n          \"columns\": [\n            {\n              \"styleClass\": \"\",\n              \"leftOffset\": 1,\n              \"width\": 12,\n              \"containers\": [\n                {\n                  \"identifier\": \"SYSTEM_CONTAINER\",\n                  \"uuid\": \"1\"\n                }\n              ]\n            }\n          ]\n        }\n      ]\n    }\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Create page 1",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.collectionVariables.set(\"page1\", pm.response.json().entity.identifier);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/workflow/actions/default/fire/PUBLISH?indexPolicy=WAIT_FOR",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "workflow",
+            "actions",
+            "default",
+            "fire",
+            "PUBLISH"
+          ],
+          "query": [
+            {
+              "key": "indexPolicy",
+              "value": "WAIT_FOR"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"contentlet\": {\n    \"contentType\": \"htmlpageasset\",\n    \"title\": \"layout-scope-1-{{suffix}}\",\n    \"url\": \"layout-scope-1-{{suffix}}\",\n    \"friendlyName\": \"layout-scope-1\",\n    \"hostFolder\": \"{{siteId}}\",\n    \"template\": \"{{templateId}}\",\n    \"languageId\": 1,\n    \"cachettl\": 0\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Create page 2",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.collectionVariables.set(\"page2\", pm.response.json().entity.identifier);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/workflow/actions/default/fire/PUBLISH?indexPolicy=WAIT_FOR",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "workflow",
+            "actions",
+            "default",
+            "fire",
+            "PUBLISH"
+          ],
+          "query": [
+            {
+              "key": "indexPolicy",
+              "value": "WAIT_FOR"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"contentlet\": {\n    \"contentType\": \"htmlpageasset\",\n    \"title\": \"layout-scope-2-{{suffix}}\",\n    \"url\": \"layout-scope-2-{{suffix}}\",\n    \"friendlyName\": \"layout-scope-2\",\n    \"hostFolder\": \"{{siteId}}\",\n    \"template\": \"{{templateId}}\",\n    \"languageId\": 1,\n    \"cachettl\": 0\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Scope_GivenSharedTemplate_ShouldOfferBothScopes",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "pm.test(\"Both scopes can be chosen\", function () {",
+              "    const scope = pm.response.json().entity;",
+              "    pm.expect(scope.templateId).to.equal(pm.collectionVariables.get(\"templateId\"));",
+              "    pm.expect(scope.pageCount).to.equal(2);",
+              "    pm.expect(scope.templateHasDraft).to.equal(false);",
+              "    pm.expect(scope.page).to.eql({ available: true });",
+              "    pm.expect(scope.everyPage).to.eql({ available: true });",
+              "});",
+              "",
+              "pm.collectionVariables.set(\"templateInode\", pm.response.json().entity.templateInode);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout/scope",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "page",
+            "{{page1}}",
+            "layout",
+            "scope"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Impact_GivenContainerWithoutContent_ShouldCountNothing",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "pm.test(\"No content is taken off any page\", function () {",
+              "    const { pages, contents } = pm.response.json().entity;",
+              "    pm.expect(pages).to.equal(0);",
+              "    pm.expect(contents).to.equal(0);",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout/impact",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "page",
+            "{{page1}}",
+            "layout",
+            "impact"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"scope\": \"TEMPLATE\",\n  \"containers\": [\n    {\n      \"identifier\": \"SYSTEM_CONTAINER\",\n      \"uuid\": \"1\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Save_GivenEveryPageWithoutTemplateInode_ShouldReturn400",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 400\", function () {",
+              "    pm.response.to.have.status(400);",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "page",
+            "{{page1}}",
+            "layout"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"scope\": \"TEMPLATE\",\n  \"layout\": {\n    \"width\": \"\",\n    \"title\": \"layout\",\n    \"header\": true,\n    \"footer\": true,\n    \"sidebar\": null,\n    \"body\": {\n      \"rows\": [\n        {\n          \"styleClass\": \"\",\n          \"columns\": [\n            {\n              \"styleClass\": \"\",\n              \"leftOffset\": 1,\n              \"width\": 12,\n              \"containers\": [\n                {\n                  \"identifier\": \"SYSTEM_CONTAINER\",\n                  \"uuid\": \"1\"\n                }\n              ]\n            }\n          ]\n        },\n        {\n          \"styleClass\": \"\",\n          \"columns\": [\n            {\n              \"styleClass\": \"\",\n              \"leftOffset\": 1,\n              \"width\": 12,\n              \"containers\": []\n            }\n          ]\n        }\n      ]\n    }\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Save_GivenEveryPageWithOldTemplateInode_ShouldReturn409",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 409\", function () {",
+              "    pm.response.to.have.status(409);",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "page",
+            "{{page1}}",
+            "layout"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"scope\": \"TEMPLATE\",\n  \"templateInode\": \"old-inode\",\n  \"layout\": {\n    \"width\": \"\",\n    \"title\": \"layout\",\n    \"header\": true,\n    \"footer\": true,\n    \"sidebar\": null,\n    \"body\": {\n      \"rows\": [\n        {\n          \"styleClass\": \"\",\n          \"columns\": [\n            {\n              \"styleClass\": \"\",\n              \"leftOffset\": 1,\n              \"width\": 12,\n              \"containers\": [\n                {\n                  \"identifier\": \"SYSTEM_CONTAINER\",\n                  \"uuid\": \"1\"\n                }\n              ]\n            }\n          ]\n        },\n        {\n          \"styleClass\": \"\",\n          \"columns\": [\n            {\n              \"styleClass\": \"\",\n              \"leftOffset\": 1,\n              \"width\": 12,\n              \"containers\": []\n            }\n          ]\n        }\n      ]\n    }\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Save_GivenEveryPage_ShouldReturn200",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "page",
+            "{{page1}}",
+            "layout"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"scope\": \"TEMPLATE\",\n  \"templateInode\": \"{{templateInode}}\",\n  \"layout\": {\n    \"width\": \"\",\n    \"title\": \"layout\",\n    \"header\": true,\n    \"footer\": true,\n    \"sidebar\": null,\n    \"body\": {\n      \"rows\": [\n        {\n          \"styleClass\": \"\",\n          \"columns\": [\n            {\n              \"styleClass\": \"\",\n              \"leftOffset\": 1,\n              \"width\": 12,\n              \"containers\": [\n                {\n                  \"identifier\": \"SYSTEM_CONTAINER\",\n                  \"uuid\": \"1\"\n                }\n              ]\n            }\n          ]\n        },\n        {\n          \"styleClass\": \"\",\n          \"columns\": [\n            {\n              \"styleClass\": \"\",\n              \"leftOffset\": 1,\n              \"width\": 12,\n              \"containers\": []\n            }\n          ]\n        }\n      ]\n    }\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Render_GivenOtherPageOnTemplate_ShouldHaveTheNewLayoutLive",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "pm.test(\"The other page has the added row\", function () {",
+              "    pm.expect(pm.response.json().entity.layout.body.rows).to.have.length(2);",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/page/json/layout-scope-2-{{suffix}}?host_id={{siteId}}&mode=LIVE",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "page",
+            "json",
+            "layout-scope-2-{{suffix}}"
+          ],
+          "query": [
+            {
+              "key": "host_id",
+              "value": "{{siteId}}"
+            },
+            {
+              "key": "mode",
+              "value": "LIVE"
+            }
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Save_GivenJustThisPage_ShouldReturn200",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "page",
+            "{{page1}}",
+            "layout"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"scope\": \"PAGE\",\n  \"layout\": {\n    \"width\": \"\",\n    \"title\": \"layout\",\n    \"header\": true,\n    \"footer\": true,\n    \"sidebar\": null,\n    \"body\": {\n      \"rows\": [\n        {\n          \"styleClass\": \"\",\n          \"columns\": [\n            {\n              \"styleClass\": \"\",\n              \"leftOffset\": 1,\n              \"width\": 12,\n              \"containers\": [\n                {\n                  \"identifier\": \"SYSTEM_CONTAINER\",\n                  \"uuid\": \"1\"\n                }\n              ]\n            }\n          ]\n        },\n        {\n          \"styleClass\": \"\",\n          \"columns\": [\n            {\n              \"styleClass\": \"\",\n              \"leftOffset\": 1,\n              \"width\": 12,\n              \"containers\": []\n            }\n          ]\n        },\n        {\n          \"styleClass\": \"\",\n          \"columns\": [\n            {\n              \"styleClass\": \"\",\n              \"leftOffset\": 1,\n              \"width\": 12,\n              \"containers\": []\n            }\n          ]\n        }\n      ]\n    }\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Scope_GivenPageWithOwnLayout_ShouldOfferOnlyThePage",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "pm.test(\"Only the page itself can change\", function () {",
+              "    const scope = pm.response.json().entity;",
+              "    pm.expect(scope.templateId).to.not.equal(pm.collectionVariables.get(\"templateId\"));",
+              "    pm.expect(scope.page).to.eql({ available: true });",
+              "    pm.expect(scope.everyPage).to.eql({ available: false, reason: \"OWN_LAYOUT\" });",
+              "});",
+              "",
+              "pm.collectionVariables.set(\"templateInode\", pm.response.json().entity.templateInode);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout/scope",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "page",
+            "{{page1}}",
+            "layout",
+            "scope"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Save_GivenEveryPageOnPageWithOwnLayout_ShouldReturn400",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 400\", function () {",
+              "    pm.response.to.have.status(400);",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "page",
+            "{{page1}}",
+            "layout"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"scope\": \"TEMPLATE\",\n  \"templateInode\": \"{{templateInode}}\",\n  \"layout\": {\n    \"width\": \"\",\n    \"title\": \"layout\",\n    \"header\": true,\n    \"footer\": true,\n    \"sidebar\": null,\n    \"body\": {\n      \"rows\": [\n        {\n          \"styleClass\": \"\",\n          \"columns\": [\n            {\n              \"styleClass\": \"\",\n              \"leftOffset\": 1,\n              \"width\": 12,\n              \"containers\": [\n                {\n                  \"identifier\": \"SYSTEM_CONTAINER\",\n                  \"uuid\": \"1\"\n                }\n              ]\n            }\n          ]\n        }\n      ]\n    }\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Render_GivenOtherPage_ShouldKeepItsLayout",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "pm.test(\"The other page still has two rows\", function () {",
+              "    pm.expect(pm.response.json().entity.layout.body.rows).to.have.length(2);",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/page/json/layout-scope-2-{{suffix}}?host_id={{siteId}}&mode=EDIT_MODE",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "page",
+            "json",
+            "layout-scope-2-{{suffix}}"
+          ],
+          "query": [
+            {
+              "key": "host_id",
+              "value": "{{siteId}}"
+            },
+            {
+              "key": "mode",
+              "value": "EDIT_MODE"
+            }
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Scope_GivenUnknownPage_ShouldReturn404",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 404\", function () {",
+              "    pm.response.to.have.status(404);",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/page/does-not-exist/layout/scope",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "page",
+            "does-not-exist",
+            "layout",
+            "scope"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Invalidate session",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              ""
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/logout",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "logout"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Scope_GivenNoUser_ShouldReturn401",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 401\", function () {",
+              "    pm.response.to.have.status(401);",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout/scope",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "page",
+            "{{page1}}",
+            "layout",
+            "scope"
+          ]
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Impact_GivenNoUser_ShouldReturn401",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status code is 401\", function () {",
+              "    pm.response.to.have.status(401);",
+              "});"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout/impact",
+          "host": [
+            "{{serverURL}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "page",
+            "{{page1}}",
+            "layout",
+            "impact"
+          ]
+        },
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"scope\": \"PAGE\",\n  \"containers\": []\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": []
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{jwt}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "suffix",
+      "value": ""
+    },
+    {
+      "key": "siteId",
+      "value": ""
+    },
+    {
+      "key": "templateId",
+      "value": ""
+    },
+    {
+      "key": "templateInode",
+      "value": ""
+    },
+    {
+      "key": "page1",
+      "value": ""
+    },
+    {
+      "key": "page2",
+      "value": ""
+    }
+  ]
+}

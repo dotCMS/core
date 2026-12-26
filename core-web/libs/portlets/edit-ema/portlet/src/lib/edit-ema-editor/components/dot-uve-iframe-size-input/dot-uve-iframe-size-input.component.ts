@@ -1,11 +1,12 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
 import { UVEStore } from '../../../store/dot-uve.store';
 
 /**
  * Numeric width × height inputs that mirror the iframe dimensions and let the
  * user type a precise size. Editing a value while a device preset is active
- * switches the preview back to responsive mode.
+ * switches the preview back to responsive mode. On the canvas they are the size of the page itself,
+ * whatever its zoom, and the height only shows how tall the page is.
  */
 @Component({
     selector: 'dot-uve-iframe-size-input',
@@ -17,8 +18,9 @@ import { UVEStore } from '../../../store/dot-uve.store';
 export class DotUveIframeSizeInputComponent {
     protected readonly store = inject(UVEStore);
 
-    readonly $width = this.store.viewIframeWidth;
-    readonly $height = this.store.viewIframeHeight;
+    readonly $size = computed(() =>
+        this.store.$viewIsCanvas() ? this.store.$viewPageSize() : this.store.$viewFrameSize()
+    );
 
     onWidthChange(event: Event): void {
         const value = Number((event.target as HTMLInputElement).value);
