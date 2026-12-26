@@ -10,7 +10,7 @@
             @let isSelected = isRowSelected(row.index);
             <div
                 class="absolute"
-                [class]="isSelected ? 'z-3 outline-2 outline-green-600' : 'z-2'"
+                [class]="isSelected ? 'z-3 outline-2 outline-primary' : 'z-2'"
                 [style.left.px]="row.box.x"
                 [style.top.px]="row.box.y"
                 [style.width.px]="row.box.width"
@@ -27,7 +27,6 @@
                         [ariaLabel]="'uve.layout.row.select' | dm: [(row.index + 1).toString()]"
                         [pTooltip]="'uve.layout.row.select' | dm: [(row.index + 1).toString()]"
                         tooltipPosition="right"
-                        severity="success"
                         size="small"
                         data-testid="layout-row-handle">
                         <ng-template #icon>
@@ -43,7 +42,7 @@
 
             @if (isSelected) {
                 <div
-                    class="pointer-events-auto absolute z-4 flex -translate-x-full -translate-y-1/2 items-center rounded-md border border-solid border-green-600 bg-white"
+                    class="pointer-events-auto absolute z-4 flex -translate-x-full -translate-y-1/2 items-center rounded-md border border-solid border-primary bg-white"
                     [style.left.px]="row.box.x + row.box.width - 8"
                     [style.top]="toolbarTop(row.box)"
                     data-testid="layout-row-toolbar"
@@ -56,7 +55,6 @@
                                 'uve.layout.column.unplaced' | dm: [(column.index + 1).toString()]
                             "
                             [text]="true"
-                            severity="success"
                             size="small"
                             data-testid="layout-unplaced-column" />
                     }
@@ -67,7 +65,6 @@
                         [pTooltip]="'uve.layout.column.add' | dm"
                         [text]="true"
                         tooltipPosition="bottom"
-                        severity="success"
                         size="small"
                         data-testid="layout-add-column">
                         <ng-template #icon>
@@ -85,7 +82,6 @@
                         [pTooltip]="'uve.layout.row.settings' | dm"
                         [text]="true"
                         tooltipPosition="bottom"
-                        severity="success"
                         size="small"
                         data-testid="layout-row-settings">
                         <ng-template #icon>
@@ -121,9 +117,9 @@
                 @let isColumn = isColumnSelected(row.index, column.index);
                 <!-- `invisible` also keeps the controls of the other rows out of the tab order -->
                 <div
-                    class="absolute z-3 outline-green-600/50 outline-dashed"
+                    class="absolute z-3 outline-primary/50 outline-dashed"
                     [class]="
-                        (isColumn ? 'outline-2 outline-green-600 outline-solid' : 'outline-1') +
+                        (isColumn ? 'outline-2 outline-primary outline-solid' : 'outline-1') +
                         (isSelected ? '' : ' invisible')
                     "
                     [style.left.px]="column.box!.x"
@@ -132,7 +128,7 @@
                     [style.height.px]="column.box!.height"
                     data-testid="layout-column">
                     <div
-                        class="pointer-events-auto absolute top-0 left-1 z-4 flex -translate-y-1/2 items-center rounded-md border border-solid border-green-600 bg-white">
+                        class="pointer-events-auto absolute top-0 left-1 z-4 flex -translate-y-1/2 items-center rounded-md border border-solid border-primary bg-white">
                         <p-button
                             (click)="select({ row: row.index, column: column.index })"
                             (pointerdown)="
@@ -145,7 +141,6 @@
                             [label]="column.width + '/12'"
                             [text]="!isColumn"
                             class="cursor-grab touch-none"
-                            severity="success"
                             size="small"
                             data-testid="layout-column-handle">
                             <ng-template #icon>
@@ -164,7 +159,6 @@
                                 [pTooltip]="'uve.layout.column.settings' | dm"
                                 [text]="true"
                                 tooltipPosition="bottom"
-                                severity="success"
                                 size="small"
                                 data-testid="layout-column-settings">
                                 <ng-template #icon>
@@ -204,7 +198,6 @@
                                 [label]="'uve.layout.container.add' | dm"
                                 [outlined]="true"
                                 class="pointer-events-auto rounded-md bg-white"
-                                severity="success"
                                 size="small"
                                 data-testid="layout-add-container" />
                         </div>
@@ -216,7 +209,7 @@
                         class="pointer-events-auto absolute top-0 -right-1.5 z-4 flex h-full w-3 cursor-col-resize touch-none items-center justify-center"
                         aria-hidden="true"
                         data-testid="layout-resize">
-                        <span class="h-10 max-h-full w-1.5 rounded-full bg-green-600"></span>
+                        <span class="h-10 max-h-full w-1.5 rounded-full bg-primary"></span>
                     </div>
                 </div>
             }
@@ -224,7 +217,7 @@
 
         @for (row of $emptyRows(); track row.index) {
             <div
-                class="absolute inset-x-0 z-4 flex -translate-y-1/2 justify-center border-t border-dashed border-green-600"
+                class="absolute inset-x-0 z-4 flex -translate-y-1/2 justify-center border-t border-dashed border-primary"
                 [style.top.px]="row.y"
                 data-testid="layout-empty-row">
                 <p-button
@@ -233,7 +226,6 @@
                     [label]="'uve.layout.row.empty' | dm: [(row.index + 1).toString()]"
                     class="pointer-events-auto -translate-y-1/2 rounded-md bg-white"
                     [outlined]="true"
-                    severity="success"
                     size="small" />
             </div>
         }
@@ -250,7 +242,6 @@
                     [pTooltip]="'uve.layout.row.add' | dm"
                     [rounded]="true"
                     tooltipPosition="right"
-                    severity="success"
                     size="small">
                     <ng-template #icon>
                         <span
@@ -272,17 +263,17 @@
                 [style.height.px]="resize.row.height"
                 aria-hidden="true">
                 @for (column of GRID; track column) {
-                    <span class="border-x border-solid border-green-600/20 bg-green-600/5"></span>
+                    <span class="border-x border-solid border-primary/20 bg-primary/5"></span>
                 }
             </div>
             <div
-                class="absolute z-6 w-0.5 bg-green-600"
+                class="absolute z-6 w-0.5 bg-primary"
                 [style.left.px]="resize.line.x"
                 [style.top.px]="resize.line.y"
                 [style.height.px]="resize.line.height"
                 data-testid="layout-resize-guide">
                 <span
-                    class="absolute top-2 left-2 rounded-md bg-green-600 px-2 py-0.5 text-sm font-semibold text-white">
+                    class="absolute top-2 left-2 rounded-md bg-primary px-2 py-0.5 text-sm font-semibold text-white">
                     {{ resize.width }}/12
                 </span>
             </div>
@@ -290,7 +281,7 @@
 
         @if ($dropLine(); as line) {
             <div
-                class="absolute z-6 min-h-1 min-w-1 rounded-full bg-green-600"
+                class="absolute z-6 min-h-1 min-w-1 rounded-full bg-primary"
                 [style.left.px]="line.x"
                 [style.top.px]="line.y"
                 [style.width.px]="line.width"
