@@ -49,7 +49,6 @@ describe('DotUveLayoutToolsComponent', () => {
         editorCanEditLayout: signal(true),
         layoutSaveStatus: signal<string>('idle'),
         layoutChange: vi.fn(),
-        layoutRemove: vi.fn(),
         editorContentArea: signal(null),
         $viewZoomFactor: signal(1),
         $viewFrameSize: signal({ width: 1200, height: 800 })
@@ -158,20 +157,6 @@ describe('DotUveLayoutToolsComponent', () => {
         spectator.click(buttons('layout-space')[0]);
 
         expect(widths(savedRows()[0])).toEqual([8, 4]);
-    });
-
-    it('should pass on which containers a delete takes away', () => {
-        spectator.click(buttons('layout-row-handle')[0]);
-        spectator.click(buttons('layout-column-handle')[0]);
-        spectator.click(buttons('layout-delete-column')[0]);
-
-        expect(store.layoutChange).not.toHaveBeenCalled();
-        const [rows, removed] = store.layoutRemove.mock.lastCall as [
-            DotPageAssetLayoutRow[],
-            unknown[]
-        ];
-        expect(widths(rows[0])).toEqual([4]);
-        expect(removed).toEqual([expect.objectContaining({ identifier: 'main', uuid: '1' })]);
     });
 
     describe('selecting', () => {

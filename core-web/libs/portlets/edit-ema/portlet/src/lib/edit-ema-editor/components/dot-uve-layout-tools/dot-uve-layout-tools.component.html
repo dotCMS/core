@@ -137,9 +137,7 @@
                                 [pTooltip]="columnLabel"
                                 [styleClass]="
                                     'pointer-events-auto flex h-full w-full cursor-grab touch-none items-center gap-1 overflow-hidden border-0 bg-transparent whitespace-nowrap text-inherit focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-current ' +
-                                    (hasRoomFor('COLUMN_GRIP', column)
-                                        ? 'px-2 '
-                                        : 'justify-center p-0 ') +
+                                    (hasRoomForGrip(column) ? 'px-2 ' : 'justify-center p-0 ') +
                                     (isRow || isColumn
                                         ? 'hover:bg-primary-700'
                                         : 'hover:bg-primary-300')
@@ -147,7 +145,7 @@
                                 class="min-w-0 flex-1"
                                 tooltipPosition="top"
                                 data-testid="layout-column-handle">
-                                @if (hasRoomFor('COLUMN_GRIP', column)) {
+                                @if (hasRoomForGrip(column)) {
                                     <span
                                         class="material-symbols-outlined text-base! leading-none"
                                         aria-hidden="true">
@@ -158,23 +156,6 @@
                                     {{ headerLabel(row.index, column) }}
                                 </span>
                             </p-button>
-                            @if (isColumn && hasRoomFor('COLUMN_DELETE', column)) {
-                                <p-button
-                                    (onClick)="deleteColumn(row.index, column.index)"
-                                    [disabled]="$isSaving()"
-                                    [unstyled]="true"
-                                    [ariaLabel]="'uve.layout.column.delete' | dm"
-                                    [pTooltip]="'uve.layout.column.delete' | dm"
-                                    styleClass="pointer-events-auto flex h-full cursor-pointer items-center border-0 bg-transparent px-2 text-white hover:bg-primary-700 focus-visible:bg-primary-700"
-                                    tooltipPosition="top"
-                                    data-testid="layout-delete-column">
-                                    <span
-                                        class="material-symbols-outlined text-base! leading-none"
-                                        aria-hidden="true">
-                                        delete
-                                    </span>
-                                </p-button>
-                            }
                         </div>
                     }
 

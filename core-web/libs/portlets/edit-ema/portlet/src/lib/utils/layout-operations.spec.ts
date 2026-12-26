@@ -11,6 +11,7 @@ import {
     deleteColumn,
     deleteRow,
     moveColumn,
+    moveContainer,
     moveRow,
     removeContainer,
     resizeColumn
@@ -298,6 +299,19 @@ describe('layout operations', () => {
             const twice = [row(column(1, 12, 'first', 'second'))];
 
             expect(shape(removeContainer(twice, 0, 0, 0))).toEqual([[[1, 12, 'second']]]);
+        });
+
+        it('should move a container within its column, and keep which instance it is', () => {
+            const [first, second] = ['1', '2'].map((uuid) => ({
+                identifier: 'same',
+                uuid,
+                historyUUIDs: [uuid]
+            }));
+            const both = [row({ ...column(1, 12), containers: [first, second] })];
+
+            expect(
+                moveContainer(both, { row: 0, column: 0 }, 0, 1)[0].columns[0].containers
+            ).toEqual([second, first]);
         });
 
         it('should list the containers a row or a column holds, to count what a delete affects', () => {

@@ -300,6 +300,19 @@ export function removeContainer(rows: Rows, row: number, column: number, contain
     }));
 }
 
+/** Moves a container to another place in its column. Its content goes with it. */
+export function moveContainer(
+    rows: Rows,
+    { row, column }: LayoutColumnPosition,
+    from: number,
+    to: number
+): Rows {
+    return changeColumn(rows, { row, column }, (current) => ({
+        ...current,
+        containers: insertAt(without(current.containers, from), to, current.containers[from])
+    }));
+}
+
 /** The containers in a row, or in one of its columns. */
 export function containersIn(rows: Rows, { row, column }: LayoutTarget): DotCMSColumnContainer[] {
     const { columns } = rows[row];

@@ -25,7 +25,6 @@ import {
     addRow,
     canMoveColumn,
     containersIn,
-    deleteColumn,
     detailsOf,
     GRID_COLUMNS,
     LayoutColumnPosition,
@@ -46,7 +45,7 @@ const OWN_ESCAPE = 'input, [role="dialog"], [role="alertdialog"], [role="menu"]'
 const HEADER_HEIGHT = 28;
 
 /** The least room, in pixels, for what a header or the row bar shows. */
-const ROOM = { ROW_GRIP: 58, COLUMN_GRIP: 58, COLUMN_DELETE: 92, COLUMN_NAME: 170, INSERT: 44 };
+const ROOM = { ROW_GRIP: 58, COLUMN_GRIP: 58, COLUMN_NAME: 170, INSERT: 44 };
 
 /** A place in the layer the controls are drawn in. */
 interface Point {
@@ -225,8 +224,8 @@ export class DotUveLayoutToolsComponent {
         return `${name}  ${share}`;
     }
 
-    protected hasRoomFor(part: 'COLUMN_GRIP' | 'COLUMN_DELETE', { header }: CanvasColumn): boolean {
-        return header.width >= ROOM[part];
+    protected hasRoomForGrip({ header }: CanvasColumn): boolean {
+        return header.width >= ROOM.COLUMN_GRIP;
     }
 
     /** Places to add a column, left out where the headers beside them are too narrow to hit. */
@@ -255,14 +254,6 @@ export class DotUveLayoutToolsComponent {
     /** Adds a column before the one at `index`, or after the last one, and selects it. */
     protected addColumn(row: number, index: number): void {
         this.store.layoutChange(addColumnAt(this.$rows(), row, index), { row, column: index });
-    }
-
-    protected deleteColumn(row: number, column: number): void {
-        this.store.layoutRemove(
-            deleteColumn(this.$rows(), row, column),
-            containersIn(this.$rows(), { row, column }),
-            null
-        );
     }
 
     /** Drags the right edge of a column along the grid. Saves once, when it is released. */

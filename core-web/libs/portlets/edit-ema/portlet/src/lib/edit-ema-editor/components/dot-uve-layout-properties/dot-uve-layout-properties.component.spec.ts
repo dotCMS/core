@@ -11,6 +11,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 
+import { Table } from 'primeng/table';
+
 import { DotMessageService } from '@dotcms/data-access';
 import { DotPageAssetLayoutRow } from '@dotcms/types';
 
@@ -249,6 +251,120 @@ describe('DotUveLayoutPropertiesComponent', () => {
         const [[rows, removed]] = store.layoutRemove.mock.calls;
         expect(rows[0].columns[0].containers).toEqual([]);
         expect(removed).toEqual([CONTAINER]);
+    });
+
+    describe('the order of the containers', () => {
+        const COPY = { identifier: 'main', uuid: '2', historyUUIDs: ['2'] };
+        const two = [
+            {
+                ...ROWS[0],
+                columns: [{ ...ROWS[0].columns[0], containers: [CONTAINER, COPY] }]
+            }
+        ] as unknown as DotPageAssetLayoutRow[];
+        const handles = () => spectator.queryAll(byTestId('layout-properties-container-handle'));
+        const contents = () =>
+            spectator
+                .queryAll(byTestId('layout-properties-container-content'))
+                .map((element) => element.textContent?.trim());
+        const reordered = () => store.layoutEdit.mock.lastCall?.[0](two)[0].columns[0].containers;
+
+        beforeEach(() => {
+            store.pageAsset.set({
+                layout: { body: { rows: two } },
+                containers: {
+                    main: {
+                        container: { title: 'Main' },
+                        contentlets: {
+                            'uuid-1': [{ title: 'News' }, { title: 'Events' }],
+                            'uuid-2': [{ title: 'Offer' }]
+                        }
+                    }
+                }
+            } as never);
+            open({ row: 0, column: 0 });
+        });
+
+        it('should tell copies of the same container apart by their content', () => {
+            expect(contents()).toEqual(['News, Events', 'Offer']);
+        });
+
+        it('should save the place a container was dragged to, as the same instance', () => {
+            spectator.triggerEventHandler(Table, 'onRowReorder', { dragIndex: 0, dropIndex: 1 });
+
+            expect(reordered()).toEqual([COPY, CONTAINER]);
+        });
+
+        it('should mark the drag as one of the editor, not a file dropped on the page', () => {
+            const setData = vi.fn();
+            const event = Object.assign(new Event('dragstart'), { dataTransfer: { setData } });
+            spectator.query(byTestId('layout-properties-container'))?.dispatchEvent(event);
+
+            expect(setData).toHaveBeenCalledWith('dotcms/item', 'container');
+        });
+
+        it('should save nothing when it was dropped where it was', () => {
+            spectator.triggerEventHandler(Table, 'onRowReorder', { dragIndex: 1, dropIndex: 1 });
+
+            expect(store.layoutEdit).not.toHaveBeenCalled();
+        });
+
+        it('should move a container with the arrow keys, but not past the ends', () => {
+            spectator.dispatchKeyboardEvent(handles()[0], 'keydown', 'ArrowUp');
+            expect(store.layoutEdit).not.toHaveBeenCalled();
+
+            spectator.dispatchKeyboardEvent(handles()[0], 'keydown', 'ArrowDown');
+            expect(reordered()).toEqual([COPY, CONTAINER]);
+            expect(contents()).toEqual(['Offer', 'News, Events']);
+            expect(document.activeElement).toBe(handles()[1]);
+        });
+
+        it('should show the order of the page again when the change is called off', () => {
+            spectator.dispatchKeyboardEvent(handles()[0], 'keydown', 'ArrowDown');
+            store.layoutUndone.set(1);
+            spectator.detectChanges();
+
+            expect(contents()).toEqual(['News, Events', 'Offer']);
+        });
+
+        it('should offer no handle for the only container', () => {
+            store.pageAsset.set(page());
+            spectator.detectChanges();
+
+            expect(handles()).toHaveLength(0);
+        });
+    });
+
+    describe('deleting', () => {
+        const button = () =>
+            spectator.query('[data-testid="layout-properties-delete"] button') as HTMLButtonElement;
+
+        it('should delete the column, whatever its width, and say what it takes away', () => {
+            open({ row: 0, column: 0 });
+            spectator.click(button());
+
+            expect(store.layoutRemove).toHaveBeenCalledExactlyOnceWith(
+                [
+                    expect.objectContaining({
+                        columns: [expect.objectContaining({ containers: [] })]
+                    })
+                ],
+                [CONTAINER],
+                null
+            );
+        });
+
+        it('should delete the row, but not the last one', () => {
+            open({ row: 0 });
+            expect(button().disabled).toBe(true);
+
+            store.pageAsset.set(page([...ROWS, { ...ROWS[0], metadata: { name: 'Second' } }]));
+            spectator.detectChanges();
+            spectator.click(button());
+
+            const [[rows, removed]] = store.layoutRemove.mock.calls;
+            expect(rows).toEqual([expect.objectContaining({ metadata: { name: 'Second' } })]);
+            expect(removed).toEqual([CONTAINER]);
+        });
     });
 
     it('should save the style classes as the user picks them', () => {

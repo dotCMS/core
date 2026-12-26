@@ -4,10 +4,12 @@ import {
     computed,
     DestroyRef,
     effect,
+    ElementRef,
     inject,
     linkedSignal,
     signal,
-    untracked
+    untracked,
+    viewChildren
 } from '@angular/core';
 import { form, FormField } from '@angular/forms/signals';
 
@@ -15,6 +17,7 @@ import { AutoCompleteCompleteEvent, AutoCompleteModule } from 'primeng/autocompl
 import { ButtonModule } from 'primeng/button';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { InputTextModule } from 'primeng/inputtext';
+import { TableModule } from 'primeng/table';
 
 import { DotPageAssetLayoutRow } from '@dotcms/types';
 import { DotMessagePipe } from '@dotcms/ui';
@@ -24,11 +27,14 @@ import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 import {
     addContainer,
     containersIn,
+    deleteColumn,
+    deleteRow,
     detailsOf,
     hasTarget,
     LayoutTarget,
     maxColumnWidth,
     maxSpaceBefore,
+    moveContainer,
     removeContainer,
     resizeColumn,
     setDetails,
@@ -49,6 +55,13 @@ interface LayoutProperties {
     /** `null` while its field is empty. */
     width: number | null;
     space: number | null;
+}
+
+/** A container of the column, as its list shows it. */
+interface ColumnContainer {
+    title: string;
+    /** The titles of the content in it. */
+    content: string;
 }
 
 const isSameTarget = (a: LayoutTarget | null, b: LayoutTarget | null) =>
@@ -105,7 +118,8 @@ const changeProperties = (
 
 /**
  * The properties of the row or column selected on the page or in Layers: its name and style
- * classes, and for a column also its containers, width and the empty space before it. Each change
+ * classes, and for a column also its containers and their order, width and the empty space before it.
+ * It can be deleted here too. Each change
  * is saved when the user leaves the field, or soon after for one made in steps.
  */
 @Component({
@@ -117,7 +131,8 @@ const changeProperties = (
         DotUveContainerSelectComponent,
         FormField,
         InputNumberModule,
-        InputTextModule
+        InputTextModule,
+        TableModule
     ],
     templateUrl: './dot-uve-layout-properties.component.html',
     host: { class: 'flex h-full flex-col' }
@@ -126,6 +141,10 @@ export class DotUveLayoutPropertiesComponent {
     readonly #store = inject(UVEStore) as UVEStoreInstance;
 
     readonly #rows = computed(() => this.#store.pageAsset()?.layout?.body?.rows ?? []);
+
+    protected readonly $handles = viewChildren<string, ElementRef<HTMLElement>>('handle', {
+        read: ElementRef
+    });
 
     protected readonly $item = this.#store.$layoutItem;
     protected readonly $isSaving = computed(() => this.#store.layoutSaveStatus() === 'saving');
@@ -147,16 +166,35 @@ export class DotUveLayoutPropertiesComponent {
             : { width: 1, space: 0 };
     });
 
-    protected readonly $containers = computed(() => {
+    /**
+     * The containers of the column. The table changes this list itself when the user drags one, so it
+     * is made again when that change is called off or fails.
+     */
+    protected readonly $containers = linkedSignal<ColumnContainer[]>(() => {
+        this.#store.layoutUndone();
+
         const at = this.$column();
         const known = this.#store.pageAsset()?.containers ?? {};
 
         return at
-            ? containersIn(this.#rows(), at).map(
-                  ({ identifier }) => known[identifier]?.container?.title ?? identifier
-              )
+            ? containersIn(this.#rows(), at).map(({ identifier, uuid }) => {
+                  const { container, contentlets } = known[identifier] ?? {};
+
+                  return {
+                      title: container?.title ?? identifier,
+                      content: (contentlets?.[`uuid-${uuid}`] ?? [])
+                          .map(({ title }) => title)
+                          .filter(Boolean)
+                          .join(', ')
+                  };
+              })
             : [];
     });
+    /** Keeps the rows of the table, and the focus in them, when a container moves. */
+    protected readonly trackByPlace = (index: number) => index;
+
+    /** A page keeps at least one row. */
+    protected readonly $canDelete = computed(() => !!this.$column() || this.#rows().length > 1);
 
     protected readonly $title = computed(() => {
         const item = this.$item();
@@ -305,6 +343,56 @@ export class DotUveLayoutPropertiesComponent {
             this.#store.layoutRemove(removeContainer(rows, at.row, at.column, index), [
                 containersIn(rows, at)[index]
             ]);
+        }
+    }
+
+    /** Marks the drag as one of the editor, which otherwise takes it for a file dropped on the page. */
+    protected markDrag(event: DragEvent): void {
+        event.dataTransfer?.setData('dotcms/item', 'container');
+    }
+
+    /** Saves the place a container was dragged to. The table already shows it there. */
+    protected reorder(from: number, to: number): void {
+        const at = this.$column();
+
+        if (at && from !== to) {
+            this.#store.layoutEdit((rows) =>
+                hasTarget(rows, at) && containersIn(rows, at)[from]
+                    ? moveContainer(rows, at, from, to)
+                    : rows
+            );
+        }
+    }
+
+    /** Moves a container one place with the keyboard, and the focus with it. */
+    protected step(event: Event, from: number, by: -1 | 1): void {
+        const to = from + by;
+        const containers = [...this.$containers()];
+
+        event.preventDefault();
+
+        if (!containers[to]) {
+            return;
+        }
+
+        [containers[from], containers[to]] = [containers[to], containers[from]];
+        this.$containers.set(containers);
+        this.reorder(from, to);
+        this.$handles()[to]?.nativeElement.focus();
+    }
+
+    /** Deletes the selected row or column. */
+    protected deleteItem(): void {
+        const item = this.$item();
+        const at = this.$column();
+        const rows = this.#rows();
+
+        if (item) {
+            this.#store.layoutRemove(
+                at ? deleteColumn(rows, at.row, at.column) : deleteRow(rows, item.row),
+                containersIn(rows, item),
+                null
+            );
         }
     }
 
