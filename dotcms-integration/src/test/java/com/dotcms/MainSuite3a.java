@@ -151,6 +151,8 @@ import org.junit.runners.Suite;
     com.dotmarketing.portlets.workflows.ajax.WorkflowAjaxReadAccessIntegrationTest.class,
     com.dotmarketing.portlets.workflows.action.WorkflowTaskAccessTest.class,
     com.dotcms.rendering.velocity.viewtools.XsltToolTest.class,
+    com.dotcms.rest.api.v1.page.PageLayoutScopeInfoTest.class,
+    com.dotcms.rest.api.v1.page.PageLayoutScopeTest.class,
     com.dotmarketing.portlets.htmlpageasset.business.render.page.PageViewSerializerRelatedContentTest.class,
     com.dotcms.publisher.business.PublishAuditMixedEndpointsTest.class,
         PublisherQueueJobTest.class,

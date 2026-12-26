@@ -15,7 +15,6 @@ import { DotPageAssetLayoutRow, DotPageAssetLayoutColumn, DotCMSLayout } from '@
 import { DotRowReorderComponent } from './dot-row-reorder.component';
 
 import { UVEStore } from '../../../../../store/dot-uve.store';
-import { WithPageApiMethods } from '../../../../../store/features/page-api/withPageApi';
 
 const MOCK_COLUMNS: DotPageAssetLayoutColumn[] = [
     {
@@ -80,12 +79,8 @@ const MOCK_LAYOUT: DotCMSLayout = {
 describe('DotRowReorderComponent', () => {
     let spectator: Spectator<DotRowReorderComponent>;
     let component: DotRowReorderComponent;
-    let mockUVEStore: InstanceType<typeof UVEStore>;
+    let mockUVEStore: InstanceType<typeof UVEStore> & { layoutChange: Mock };
 
-    // `withPageApi`'s methods reach the UVEStore type through an index signature, so
-    // a plain `vi.spyOn(store, ...)` cannot see them. Spying through the feature's own
-    // interface keeps the call typed and still installs the spy on the real store.
-    const pageApi = () => mockUVEStore as unknown as WithPageApiMethods;
     let mockLayoutSignal: ReturnType<typeof signal<DotCMSLayout | null>>;
 
     const createComponent = createComponentFactory({
@@ -93,8 +88,7 @@ describe('DotRowReorderComponent', () => {
         providers: [
             mockProvider(UVEStore, {
                 pageAsset: signal(null),
-                updateLayout: vi.fn(),
-                updateRows: vi.fn()
+                layoutChange: vi.fn()
             })
         ]
     });
@@ -110,17 +104,13 @@ describe('DotRowReorderComponent', () => {
                             const layout = mockLayoutSignal();
                             return layout ? { layout } : null;
                         }),
-                        updateLayout: vi.fn(),
-                        updateRows: vi.fn()
+                        layoutChange: vi.fn()
                     }
                 }
             ]
         });
         component = spectator.component;
-        mockUVEStore = spectator.inject(UVEStore, true) as InstanceType<typeof UVEStore> & {
-            updateLayout: Mock;
-            updateRows: Mock;
-        };
+        mockUVEStore = spectator.inject(UVEStore, true) as typeof mockUVEStore;
         spectator.detectChanges();
     });
 
@@ -365,8 +355,7 @@ describe('DotRowReorderComponent', () => {
             );
             spectator.detectChanges();
 
-            expect(mockUVEStore.updateLayout).toHaveBeenCalled();
-            expect(mockUVEStore.updateRows).toHaveBeenCalled();
+            expect(mockUVEStore.layoutChange).toHaveBeenCalledTimes(1);
             expect(component.editRowDialogOpen()).toBe(false);
         });
 
@@ -385,8 +374,7 @@ describe('DotRowReorderComponent', () => {
             );
             spectator.detectChanges();
 
-            expect(mockUVEStore.updateLayout).toHaveBeenCalled();
-            expect(mockUVEStore.updateRows).toHaveBeenCalled();
+            expect(mockUVEStore.layoutChange).toHaveBeenCalledTimes(1);
             expect(component.editRowDialogOpen()).toBe(false);
         });
 
@@ -402,7 +390,7 @@ describe('DotRowReorderComponent', () => {
             );
             spectator.detectChanges();
 
-            expect(mockUVEStore.updateRows).toHaveBeenCalled();
+            expect(mockUVEStore.layoutChange).toHaveBeenCalledTimes(1);
         });
     });
 
@@ -418,8 +406,7 @@ describe('DotRowReorderComponent', () => {
             spectator.triggerEventHandler('[cdkDropList]', 'cdkDropListDropped', dropEvent);
             spectator.detectChanges();
 
-            expect(mockUVEStore.updateLayout).toHaveBeenCalled();
-            expect(mockUVEStore.updateRows).toHaveBeenCalled();
+            expect(mockUVEStore.layoutChange).toHaveBeenCalledTimes(1);
         });
     });
 
@@ -444,8 +431,7 @@ describe('DotRowReorderComponent', () => {
             );
             spectator.detectChanges();
 
-            expect(mockUVEStore.updateLayout).toHaveBeenCalled();
-            expect(mockUVEStore.updateRows).toHaveBeenCalled();
+            expect(mockUVEStore.layoutChange).toHaveBeenCalledTimes(1);
         });
 
         it('should not update if dropped in different container', () => {
@@ -460,7 +446,6 @@ describe('DotRowReorderComponent', () => {
                 previousContainer: { data: targetRow.columns }
             } as unknown as CdkDragDrop<DotPageAssetLayoutColumn[]>;
 
-            const updateRowsSpy = vi.spyOn(pageApi(), 'updateRows');
             spectator.triggerEventHandler(
                 '[data-testid="row-columns"]',
                 'cdkDropListDropped',
@@ -468,7 +453,7 @@ describe('DotRowReorderComponent', () => {
             );
             spectator.detectChanges();
 
-            expect(updateRowsSpy).not.toHaveBeenCalled();
+            expect(mockUVEStore.layoutChange).not.toHaveBeenCalled();
         });
     });
 
