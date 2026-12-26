@@ -41,17 +41,32 @@ export function toSourceEditorRequest(
     contentlet: DotCMSContentlet,
     lock: DotContentletCanLock
 ): DotSourceEditorRequest | null {
+    return lock.canLock ? requestFor(contentlet) : null;
+}
+
+/**
+ * What to show the source of a file with to a user who cannot edit it, or `null` when it is not a
+ * file the editor handles.
+ *
+ * @param contentlet the file
+ */
+export function toSourceViewRequest(contentlet: DotCMSContentlet): DotSourceEditorRequest | null {
+    const request = requestFor(contentlet);
+
+    return request && { ...request, readOnly: true };
+}
+
+/** What to open the source of a file with, whoever may edit it. */
+function requestFor(contentlet: DotCMSContentlet): DotSourceEditorRequest | null {
     const language = sourceEditorLanguageOf(contentlet);
 
-    if (!language || !lock.canLock) {
-        return null;
-    }
-
-    return {
-        inode: contentlet.inode,
-        title: fileNameOf(contentlet) ?? contentlet.title,
-        language
-    };
+    return language
+        ? {
+              inode: contentlet.inode,
+              title: fileNameOf(contentlet) ?? contentlet.title,
+              language
+          }
+        : null;
 }
 
 /**

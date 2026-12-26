@@ -119,8 +119,7 @@ export interface UVEState {
      * panel (quick-edit form, style editor) and the pencil dialog.
      *
      * Set by the SDK's CONTENTLET_CLICKED event (via SET_SELECTED_CONTENTLET)
-     * and by the hover toolbar's bolt / palette buttons (via
-     * `promoteHoverToSelected`). Re-anchored on every iframe reflow by
+     * and by a gesture on a contentlet, such as a right-click. Re-anchored on every iframe reflow by
      * `withSelectionAnchor.applyBoundsForSelection`. Hides — but doesn't
      * clear — during `$iframeLayoutLocked` phases.
      *

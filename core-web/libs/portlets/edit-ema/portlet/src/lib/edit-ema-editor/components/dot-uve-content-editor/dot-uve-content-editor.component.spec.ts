@@ -6,7 +6,7 @@ import {
     createComponentFactory,
     mockProvider
 } from '@openng/spectator/vitest';
-import { EMPTY, Observable, Subject, of, throwError } from 'rxjs';
+import { EMPTY, Subject, of, throwError } from 'rxjs';
 import { Mock, vi } from 'vitest';
 
 import { HttpErrorResponse } from '@angular/common/http';
@@ -858,9 +858,8 @@ describe('DotUveContentEditorComponent', () => {
                 expect(opener.opened).toHaveLength(0);
             });
 
-            it.each([
-                [
-                    'the user cannot edit it',
+            it('should only show the source to a user who cannot edit it', () => {
+                contentletService.canLock.mockReturnValue(
                     of<DotContentletCanLock>({
                         canLock: false,
                         locked: true,
@@ -868,12 +867,18 @@ describe('DotUveContentEditorComponent', () => {
                         inode: '',
                         lockedBy: 'someone'
                     })
-                ],
-                ['the lock check fails', throwError(() => new Error('network'))]
-            ])('should open the content editor instead when %s', (_label, lockAnswer) => {
-                contentletService.canLock.mockReturnValue(
-                    lockAnswer as Observable<DotContentletCanLock>
                 );
+
+                editSource(VTL_FILE);
+
+                expect((opened[0].config.inputs?.['request'] as () => unknown)()).toEqual(
+                    expect.objectContaining({ inode: 'vtl-inode-123', readOnly: true })
+                );
+                expect(opener.opened).toHaveLength(0);
+            });
+
+            it('should open the content editor instead when the lock check fails', () => {
+                contentletService.canLock.mockReturnValue(throwError(() => new Error('network')));
 
                 editSource(VTL_FILE);
 

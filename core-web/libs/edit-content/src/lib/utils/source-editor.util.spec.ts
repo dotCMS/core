@@ -8,7 +8,7 @@ import {
 import { DOT_VELOCITY_LANGUAGE_ID } from '@dotcms/ui';
 import { createFakeContentlet } from '@dotcms/utils-testing';
 
-import { toSourceEditorRequest } from './source-editor.util';
+import { toSourceEditorRequest, toSourceViewRequest } from './source-editor.util';
 
 const fileRow = (overrides: Partial<DotCMSContentlet> = {}) =>
     createFakeContentlet({
@@ -87,5 +87,22 @@ describe('toSourceEditorRequest', () => {
                 CAN_LOCK
             )
         ).toBeNull();
+    });
+});
+
+describe('toSourceViewRequest', () => {
+    it('shows a Velocity file without a way to change it', () => {
+        const file = fileRow();
+
+        expect(toSourceViewRequest(file)).toEqual({
+            inode: file.inode,
+            title: 'header.vtl',
+            language: DOT_VELOCITY_LANGUAGE_ID,
+            readOnly: true
+        });
+    });
+
+    it('does not show file types the editor does not handle', () => {
+        expect(toSourceViewRequest(fileRow({ extension: 'png' }))).toBeNull();
     });
 });

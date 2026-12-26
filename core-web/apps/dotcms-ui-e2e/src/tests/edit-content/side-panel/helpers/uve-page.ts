@@ -47,9 +47,6 @@ export interface UvePageContent {
  * neither accepted at a drop nor rendered (its contentlets show as empty wrappers). The tests'
  * types are always created after it.
  *
- * Full width on purpose: the UVE's contentlet toolbar lays its buttons out in a row only on
- * contentlets at least 600px wide, which `UveEditorPage.openFullEditor()` relies on.
- *
  * @param request - Playwright APIRequestContext
  * @param suffix - Makes the container, template and page unique to the test
  * @param content - The types the container accepts and the contentlets to place in it

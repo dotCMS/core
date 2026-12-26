@@ -14,7 +14,11 @@ import { MessageService } from 'primeng/api';
 
 import { DotMessageService, DotWorkflowActionsFireService } from '@dotcms/data-access';
 import { DEFAULT_VARIANT_ID } from '@dotcms/dotcms-models';
-import { DotCMSInlineEditingPayload, DotCMSUVEAction } from '@dotcms/types';
+import {
+    DotCMSContentletGesture,
+    DotCMSInlineEditingPayload,
+    DotCMSUVEAction
+} from '@dotcms/types';
 import { __DOTCMS_UVE_EVENT__ } from '@dotcms/types/internal';
 import { DotCopyContentModalService } from '@dotcms/ui';
 import { createFakeContentlet } from '@dotcms/utils-testing';
@@ -1162,5 +1166,81 @@ describe('DotUveActionsHandlerService – INIT_INLINE_EDITING permission gate (#
 
         expectBlockEditorRequested();
         expect(messageService.add).not.toHaveBeenCalled();
+    });
+});
+
+describe('DotUveActionsHandlerService – CONTENTLET_GESTURE', () => {
+    let spectator: SpectatorService<DotUveActionsHandlerService>;
+    let store: ReturnType<typeof buildMockStore> & {
+        getPageSavePayload: Mock;
+        setSelected: Mock;
+    };
+    let onContentGesture: Mock;
+
+    const createService = createServiceFactory({
+        service: DotUveActionsHandlerService,
+        providers: [
+            mockProvider(DotWorkflowActionsFireService),
+            mockProvider(DotMessageService),
+            mockProvider(MessageService),
+            mockProvider(DotCopyContentModalService),
+            { provide: UVEStore, useValue: buildMockStore() }
+        ]
+    });
+
+    const send = (gesture: DotCMSContentletGesture) =>
+        spectator.service.handleAction(
+            { action: DotCMSUVEAction.CONTENTLET_GESTURE, payload: gesture },
+            {
+                uveStore: store as unknown as InstanceType<typeof UVEStore>,
+                inlineEditingService: {} as InlineEditService,
+                contentWindow: null,
+                host: '*',
+                onCopyContent: vi.fn(),
+                onContentGesture
+            }
+        );
+
+    beforeEach(() => {
+        spectator = createService();
+        onContentGesture = vi.fn();
+        store = {
+            ...buildMockStore(),
+            getPageSavePayload: vi.fn((payload) => payload),
+            setSelected: vi.fn()
+        };
+    });
+
+    it('should select the content under the pointer before anything is done with it', () => {
+        const contentlet = {
+            x: 10,
+            y: 20,
+            width: 300,
+            height: 40,
+            payload: { contentlet: { inode: 'inode-1' } }
+        };
+        const gesture = {
+            type: 'menu',
+            point: { x: 15, y: 25 },
+            contentlet
+        } as unknown as DotCMSContentletGesture;
+
+        send(gesture);
+
+        expect(store.setSelected).toHaveBeenCalledWith({
+            bounds: { x: 10, y: 20, width: 300, height: 40 },
+            payload: contentlet.payload
+        });
+        expect(onContentGesture).toHaveBeenCalledWith(gesture);
+        expect(store.setSelected.mock.invocationCallOrder[0]).toBeLessThan(
+            onContentGesture.mock.invocationCallOrder[0]
+        );
+    });
+
+    it('should keep the selection for a key, which has no pointer', () => {
+        send({ type: 'remove' });
+
+        expect(store.setSelected).not.toHaveBeenCalled();
+        expect(onContentGesture).toHaveBeenCalledWith({ type: 'remove' });
     });
 });

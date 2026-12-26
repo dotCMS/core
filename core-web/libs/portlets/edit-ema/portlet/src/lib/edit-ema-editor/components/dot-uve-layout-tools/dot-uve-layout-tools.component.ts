@@ -105,6 +105,8 @@ export class DotUveLayoutToolsComponent {
         line: LayoutBox;
         width: number;
     } | null>(null);
+    /** The column whose header the pointer is on. */
+    protected readonly $hoveredHeader = signal<number | null>(null);
     /** Where a row or column being dragged would land. */
     protected readonly $dropLine = signal<LayoutBox | null>(null);
 
@@ -234,6 +236,15 @@ export class DotUveLayoutToolsComponent {
             [columns[index - 1], columns[index]].every(
                 (column) => !column || column.header.width >= ROOM.INSERT
             )
+        );
+    }
+
+    /** Whether a column next to this place is pointed at or selected. */
+    protected isInsertShown(index: number): boolean {
+        const columns = [index - 1, index];
+
+        return columns.some(
+            (column) => column === this.$hoveredHeader() || this.isColumnSelected(column)
         );
     }
 

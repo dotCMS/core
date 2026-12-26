@@ -130,10 +130,12 @@
                         @if (uveStore.$showContentletControls()) {
                             <dot-uve-contentlet-tools
                                 (deleteContent)="deleteContent($event)"
+                                (moveContent)="moveContent($event)"
                                 [contentletArea]="uveStore.editorContentArea()"
                                 [allowContentDelete]="uveStore.$allowContentDelete()"
                                 [showStyleEditorOption]="uveStore.editorCanEditStyles()"
                                 class="relative"
+                                #contentletTools
                                 data-testId="contentlet-tools" />
                         }
                     </div>

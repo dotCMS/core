@@ -118,11 +118,14 @@ export class DotSourceEditorSidePanelComponent implements DotSidePanelContent {
         () => this.$status() === ComponentStatus.LOADED && this.$dirty()
     );
 
+    /** Whether the source is only shown. */
+    protected readonly $readOnly = computed(() => !!this.request()?.readOnly);
+
     protected readonly $editorOptions = computed(() => ({
         ...DOT_MONACO_BASE_OPTIONS,
         language: this.request()?.language ?? 'plaintext',
-        // Read-only while saving, so nothing typed during the request is silently left unsaved.
-        readOnly: this.$status() === ComponentStatus.SAVING
+        // Also while saving, so nothing typed during the request is silently left unsaved.
+        readOnly: this.$readOnly() || this.$status() === ComponentStatus.SAVING
     }));
 
     protected readonly ComponentStatus = ComponentStatus;

@@ -11,4 +11,6 @@ export interface DotSourceEditorRequest {
     title: string;
     /** Monaco language id the source is highlighted with. */
     language: string;
+    /** Shows the source without a way to change it, for a user who cannot edit the file. */
+    readOnly?: boolean;
 }

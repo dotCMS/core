@@ -99,25 +99,46 @@ matches on `(contentlet.inode, container.identifier, container.uuid)`
 
 ## Overlays
 
-The contentlet-tools component renders two overlays:
+The contentlet-tools component shows more the closer the user gets to a
+contentlet. Where everything goes is worked out in `utils/content-canvas.ts`:
 
-- **Hover overlay** — follows the pointer. Shows the content-type
-  label AND the action toolbar (drag, pencil, delete, palette, add
-  buttons). Hides on a `null` hover signal from the SDK (pointer
-  moved to dead space).
-- **Selected overlay** — pinned to the clicked contentlet. Label and
-  border, **no tools**. Persists across hover changes; hides during
-  transient layout phases.
+- **Pointing at it** — an outline, the content-type label, and a "+" on its
+  top and bottom edge. The whole gap to the contentlet next to it can be
+  clicked too. Hides on a `null` hover signal from the SDK (pointer moved to
+  dead space).
+- **Selected, by a click** — a thicker outline and a small bar: drag, Edit,
+  the code files it is made from, and "more". The "+" buttons stay. Persists
+  across hover changes; hides during transient layout phases.
+- **The menu** — everything that can be done, from "more" on the bar or a
+  right-click in the page. There is one `p-contextMenu`, whose items depend on
+  what opened it: the actions, the files, or what can be added.
 
-Tools live exclusively on hover. When the user clicks pencil/palette
-in the hover toolbar, the component calls `promoteHoverToSelected()`
-first, then emits — so the side panel opens with the right contentlet
-selected.
+All actions work on the selected contentlet, never on the hovered one, except
+the "+" buttons, which know the contentlet they belong to. The hovered
+contentlet has no tools of its own while it is also the selected one.
+
+Contentlets only a few pixels tall, such as a divider, get an 18px place over
+the page to be pointed at and clicked.
+
+While a row or column is selected the layout tools own the page: hovering then
+shows only a gray outline and label, and an empty container's "Add content".
+
+### Gestures in the page
+
+The page says what the user did in it with `CONTENTLET_GESTURE`: a double-click
+(`edit`), a right-click or the menu key (`menu`), or the Delete key (`remove`).
+The actions handler selects the contentlet that came with it and the canvas
+calls `edit()`, `openMenu()` or `remove()` on the tools. A double-click on a
+field that is edited in place starts the inline editor instead.
+
+Headless pages bring their own `@dotcms/uve`, and versions before this message
+only report hover and the first click. On those pages everything is reached
+through the bar.
 
 The SDK's hover tracker fires `null` on `pointermove` over dead space,
 but **not** on `pointerleave` of the iframe document — leaving the
-iframe usually means heading for the floating toolbar in parent
-chrome, and killing the overlay there would yank it away mid-reach.
+iframe usually means heading for a "+" in parent chrome, and hiding it
+there would yank it away mid-reach.
 
 ## Drag and drop
 
@@ -199,7 +220,7 @@ store is the source of truth; the iframe is a measuring instrument.
 
 - Shape: `ContentletArea` (bounds + `ActionPayload`).
 - Updated on every pointermove inside the iframe.
-- Drives the **hover overlay** (border + action toolbar).
+- Drives the **hover overlay** (outline, label and "+" buttons).
 - Cleared when the SDK signals null-hover (pointer moved to dead
   space inside the iframe) or on navigation.
 
@@ -207,12 +228,10 @@ store is the source of truth; the iframe is a measuring instrument.
 
 - Shape: `SelectedContentlet` = `{ bounds, payload }`.
 - Set by: the SDK's CONTENTLET_CLICKED event (full contentlet click
-  in the iframe), and the hover toolbar's bolt (quick-edit) / palette
-  (style-editor) buttons via `promoteHoverToSelected`. **Not set by
-  the pencil button** — pencil is intentionally stateless with
-  respect to selection.
-- Drives both the **selected overlay** (border anchored to `bounds`)
-  AND the **side panel's data binding** (quick-edit form, style
+  in the iframe), a gesture that came with a contentlet, and a click
+  on the place that stands in for a very low contentlet.
+- Drives both the **selected overlay** (outline, bar and menu,
+  anchored to `bounds`) AND the **side panel's data binding** (quick-edit form, style
   editor read `payload`). One signal, two surfaces.
 - Re-anchored on every iframe reflow by `withSelectionAnchor`'s
   `applyBoundsForSelection` — looks up by inode + container key and
@@ -224,18 +243,18 @@ store is the source of truth; the iframe is a measuring instrument.
 
 - `setSelected({ bounds, payload })` — replace the whole record.
   Used when the user picks a new contentlet (CONTENTLET_CLICKED,
-  promote-from-hover).
+  a gesture).
 - `setSelectedPayload(payload)` — patch only the payload, preserving
   bounds. Used after a save / fork where the contentlet's data
   changed but its on-screen position did not.
 
-### The pencil button's stateless contract
+### Opening the full editor
 
-The pencil (the full editor), and the full-edit item in the contentlet tools' menu, do NOT write to `editorSelected`. `DotUveContentletToolsComponent.editContent` reads the hovered contentlet's `ActionPayload` and dispatches `uveEditContentRequested` with the contentlet, and its container as `forkFrom`; it never calls `promoteHoverToSelected`. It sends nothing for a contentlet without an inode or whose `canEdit` is explicitly `false`.
+"Open full editor" in the contentlet tools' menu dispatches `uveEditContentRequested` with the selected contentlet, and its container as `forkFrom`. It sends nothing for a contentlet without an inode or whose `canEdit` is explicitly `false`.
 
 `DotUveContentEditorComponent` is the only listener. A contentlet on more than one page first asks whether to edit it on every page or a copy on this page only; a copy is made in place, the page reloads, and the copy opens. The content editor then builds one edit request with the page's context (site, language, experiment variant) and opens it in the Edit Content side panel through `@dotcms/edit-content`'s opener, which picks the editor from the content type: the new editor when it enables `CONTENT_EDITOR2_ENABLED`, the legacy editor otherwise (#38303).
 
-The full editor stays orthogonal to the selection surface: the pencil leaves `editorSelected` as it was.
+The full editor leaves `editorSelected` as it was.
 
 ### Why two, not three (history)
 

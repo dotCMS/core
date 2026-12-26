@@ -247,6 +247,16 @@ export function registerUVEEvents() {
         }
     );
 
+    const contentletGestureSubscription = createUVESubscription(
+        UVEEventType.CONTENTLET_GESTURE,
+        (gesture) => {
+            sendMessageToUVE({
+                action: DotCMSUVEAction.CONTENTLET_GESTURE,
+                payload: gesture
+            });
+        }
+    );
+
     const scrollToSectionSubscription = createUVESubscription(
         UVEEventType.SCROLL_TO_SECTION,
         (payload) => {
@@ -282,6 +292,7 @@ export function registerUVEEvents() {
             iframeScrollSubscription,
             contentletHoveredSubscription,
             contentletClickedSubscription,
+            contentletGestureSubscription,
             scrollToSectionSubscription,
             autoBoundsSubscription
         ]
@@ -403,7 +414,8 @@ const listenBlockEditorClick = (): void => {
         }
 
         node.classList.add('dotcms__inline-edit-field');
-        node.addEventListener('click', () => {
+        // One click selects the contentlet, two edit it
+        node.addEventListener('dblclick', () => {
             initInlineEditing('BLOCK_EDITOR', {
                 inode,
                 content,

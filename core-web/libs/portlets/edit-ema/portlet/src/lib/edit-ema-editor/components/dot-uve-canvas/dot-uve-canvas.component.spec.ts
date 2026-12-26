@@ -23,7 +23,12 @@ import {
     DotWorkflowActionsFireService
 } from '@dotcms/data-access';
 import { DotCMSContentlet, DotLanguage, DotTreeNode } from '@dotcms/dotcms-models';
-import { DotCMSUVEAction, DotPageAssetLayoutRow, UVE_MODE } from '@dotcms/types';
+import {
+    DotCMSContentletGesture,
+    DotCMSUVEAction,
+    DotPageAssetLayoutRow,
+    UVE_MODE
+} from '@dotcms/types';
 import { __DOTCMS_UVE_EVENT__ } from '@dotcms/types/internal';
 import { WINDOW } from '@dotcms/utils';
 import {
@@ -65,7 +70,10 @@ import { TEMPORAL_DRAG_ITEM } from '../../../utils';
 import { addContainer, addRow } from '../../../utils/layout-operations';
 import { DotUveCanvasSizingDirective } from '../../directives/dot-uve-canvas-sizing/dot-uve-canvas-sizing.directive';
 import { uveContentEditorEvents } from '../dot-uve-content-editor/dot-uve-content-editor.events';
-import { DotUveContentletToolsComponent } from '../dot-uve-contentlet-tools/dot-uve-contentlet-tools.component';
+import {
+    ContentMove,
+    DotUveContentletToolsComponent
+} from '../dot-uve-contentlet-tools/dot-uve-contentlet-tools.component';
 import { DotUveIframeComponent } from '../dot-uve-iframe/dot-uve-iframe.component';
 import { DotUveIframeResizeHandlesComponent } from '../dot-uve-iframe-resize-handles/dot-uve-iframe-resize-handles.component';
 import { DotUveLayoutScopeComponent } from '../dot-uve-layout-scope/dot-uve-layout-scope.component';
@@ -76,13 +84,17 @@ import { DotUvePageVersionNotFoundComponent } from '../dot-uve-page-version-not-
 import { EmaPageDropzoneComponent } from '../ema-page-dropzone/ema-page-dropzone.component';
 import { Container, ContentletArea, EmaDragItem, EmaDropTarget } from '../ema-page-dropzone/types';
 
-/** The contentlet tools have their own spec; here they only need to show and to ask for a delete. */
+/** The contentlet tools have their own spec; here they only need to show, to be told what to do, and to ask for changes. */
 @Component({ selector: 'dot-uve-contentlet-tools', template: '' })
 class DotUveContentletToolsStubComponent {
     readonly contentletArea = input<ContentletArea | null>(null);
     readonly allowContentDelete = input(true);
     readonly showStyleEditorOption = input(false);
     readonly deleteContent = output<ActionPayload>();
+    readonly moveContent = output<ContentMove>();
+    readonly edit = vi.fn();
+    readonly remove = vi.fn();
+    readonly openMenu = vi.fn();
 }
 
 /**
@@ -947,6 +959,7 @@ describe('DotUveCanvasComponent', () => {
                 contentWindow: pageFrame().contentWindow,
                 host: '*',
                 onCopyContent: expect.any(Function),
+                onContentGesture: expect.any(Function),
                 scrollCanvasTo: expect.any(Function)
             });
         });
@@ -1227,6 +1240,18 @@ describe('DotUveCanvasComponent', () => {
             loadPage();
 
             expect(store.resetEditorScrollY).toHaveBeenCalled();
+        });
+
+        // The page may have reported its places before its document was replaced
+        it('should ask the page where its containers are', () => {
+            vi.useFakeTimers();
+            loadPage();
+            iframeMessenger.flushBounds.mockClear();
+
+            vi.advanceTimersByTime(600);
+            vi.useRealTimers();
+
+            expect(iframeMessenger.flushBounds).toHaveBeenCalled();
         });
 
         it('should start the inline editor again when the page loads during an inline edit', () => {
@@ -2468,8 +2493,150 @@ describe('DotUveCanvasComponent', () => {
         });
     });
 
+    describe('gestures on the content of the page', () => {
+        const SELECTED: ActionPayload = {
+            language_id: '1',
+            pageId: 'page-identifier',
+            container: CONTAINER_1,
+            contentlet: contentletOnPage('contentlet-2'),
+            pageContainers: PAGE_CONTAINERS
+        };
+
+        const select = (contentlet: Partial<ActionPayload['contentlet']> = {}) =>
+            store.editorSelected.set({
+                bounds: { x: 0, y: 0, width: 100, height: 100 },
+                payload: {
+                    ...SELECTED,
+                    contentlet: { ...contentletOnPage('contentlet-2'), ...contentlet }
+                }
+            });
+
+        /** The page says what the user did, and the actions handler passes it on. */
+        const gesture = (what: DotCMSContentletGesture) => {
+            store.$showContentletControls.set(true);
+            spectator.detectChanges();
+            postFromPage({ action: DotCMSUVEAction.CONTENTLET_GESTURE, payload: what });
+            const [, deps] = actionsHandler.handleAction.mock.lastCall as [
+                unknown,
+                ActionsHandlerDependencies
+            ];
+            deps.onContentGesture?.(what);
+            spectator.detectChanges();
+        };
+
+        const tools = () =>
+            spectator.query(
+                DotUveContentletToolsStubComponent
+            ) as DotUveContentletToolsStubComponent;
+
+        it('should open the fields on a double-click', () => {
+            select();
+            gesture({ type: 'edit' });
+
+            expect(tools().edit).toHaveBeenCalledTimes(1);
+        });
+
+        it('should leave text that is edited in place to the page', () => {
+            select();
+            gesture({ type: 'edit', isInlineField: true });
+
+            expect(tools().edit).not.toHaveBeenCalled();
+        });
+
+        it('should say why when the user cannot edit the content', () => {
+            select({ canEdit: false });
+            gesture({ type: 'edit' });
+
+            expect(tools().edit).not.toHaveBeenCalled();
+            expect(messageService.add).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    detail: 'You do not have permission to edit this content'
+                })
+            );
+        });
+
+        it('should ask to remove the content on the Delete key', () => {
+            select();
+            gesture({ type: 'remove' });
+
+            expect(tools().remove).toHaveBeenCalledTimes(1);
+        });
+
+        it('should open the menu where the pointer is, at the zoom of the page', () => {
+            select();
+            store.$viewZoomFactor.set(0.5);
+            vi.spyOn(pageFrame(), 'getBoundingClientRect').mockReturnValue({
+                left: 300,
+                top: 100
+            } as DOMRect);
+            gesture({ type: 'menu', point: { x: 40, y: 60 } });
+
+            expect(tools().openMenu).toHaveBeenCalledWith({ x: 320, y: 130 });
+        });
+
+        it('should open the menu at the bar when the keyboard asked for it', () => {
+            select();
+            gesture({ type: 'menu' });
+
+            expect(tools().openMenu).toHaveBeenCalledWith(undefined);
+        });
+
+        it('should do nothing while nothing is selected', () => {
+            store.editorSelected.set(null);
+            gesture({ type: 'remove' });
+
+            expect(tools().remove).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('moving content up and down', () => {
+        const move = (identifier: string, direction: ContentMove['direction']) => {
+            store.$showContentletControls.set(true);
+            spectator.detectChanges();
+            spectator.triggerEventHandler(DotUveContentletToolsStubComponent, 'moveContent', {
+                direction,
+                payload: {
+                    language_id: '1',
+                    pageId: 'page-identifier',
+                    container: CONTAINER_1,
+                    contentlet: contentletOnPage(identifier),
+                    pageContainers: PAGE_CONTAINERS
+                }
+            });
+        };
+
+        it.each([
+            { identifier: 'contentlet-1', direction: 'down', next: 'contentlet-2', at: 'after' },
+            { identifier: 'contentlet-2', direction: 'up', next: 'contentlet-1', at: 'before' }
+        ] as const)(
+            'should put $identifier $at $next to move it $direction',
+            ({ identifier, direction, next, at }) => {
+                move(identifier, direction);
+
+                expect(store.editorInsertContentlet).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        container: expect.objectContaining({
+                            identifier: 'container-1',
+                            contentletsId: [next]
+                        }),
+                        contentlet: expect.objectContaining({ identifier: next }),
+                        position: at
+                    }),
+                    identifier
+                );
+            }
+        );
+
+        it('should do nothing past the end of the container', () => {
+            move('contentlet-1', 'up');
+            move('contentlet-2', 'down');
+
+            expect(store.editorInsertContentlet).not.toHaveBeenCalled();
+        });
+    });
+
     describe('inline editing (#37376)', () => {
-        /** The user clicks in the page; the iframe hands the click over. */
+        /** The user double-clicks in the page; the iframe hands it over. */
         const clickInPage = (target: HTMLElement) => {
             spectator.triggerEventHandler(DotUveIframeComponent, 'inlineEditing', {
                 target
@@ -2499,7 +2666,7 @@ describe('DotUveCanvasComponent', () => {
             return field;
         };
 
-        it('should start inline editing on the field the user clicks', () => {
+        it('should start inline editing on the field the user double-clicks', () => {
             clickInPage(buildInlineTarget('true'));
 
             expect(inlineEditService.handleInlineEdit).toHaveBeenCalledWith({

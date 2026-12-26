@@ -131,6 +131,60 @@ public class DotParseTest extends IntegrationTestBase {
 
     /**
      * Method to test: {@link DotParse#resolveTemplatePath(Context, Writer, RenderParams, String[])}
+     * Given Scenario: A page that is being edited includes a file by its path.
+     * ExpectedResult: The marker before the file names it and its folder, so that the editor can
+     *                  tell it from a file with the same name in another folder.
+     */
+    @Test
+    public void Test_DotParse_EditMode_MarkerHasNameAndFolder() throws Exception {
+        Host host = null;
+        File file = null;
+        try {
+            host = new SiteDataGen().nextPersisted();
+            final Folder folder = new FolderDataGen().site(host).nextPersisted();
+            final User user = TestUserUtils.getAdminUser();
+            file = File.createTempFile("testing-marker", ".vtl");
+            FileUtil.write(file, "<h1>marker</h1>");
+            final Contentlet fileAsset = new FileAssetDataGen(folder, file).host(host).nextPersisted();
+            ContentletDataGen.publish(fileAsset);
+
+            final HttpServletRequest request = mock(HttpServletRequest.class);
+            final HttpServletResponse response = mock(HttpServletResponse.class);
+            final Language language = APILocator.getLanguageAPI().getDefaultLanguage();
+            final RenderParams renderParams = new RenderParams(user, language, host, PageMode.EDIT_MODE);
+            Mockito.when(request.getAttribute(RenderParams.RENDER_PARAMS_ATTRIBUTE)).thenReturn(renderParams);
+            final Context velocityContext = VelocityUtil.getInstance().getContext(request, response);
+            // The markers are only written into a page
+            velocityContext.put("dotPageContent", new Object());
+
+            final String parsedCode = VelocityUtil.eval(
+                    "#dotParse(\"//" + host.getHostname() + folder.getPath() + file.getName() + "\")",
+                    velocityContext);
+
+            Assert.assertTrue(parsedCode, parsedCode.contains("data-dot-url='" + file.getName() + "'"));
+            Assert.assertTrue(parsedCode, parsedCode.contains("data-dot-path='" + folder.getPath() + "'"));
+            Assert.assertTrue(parsedCode, parsedCode.contains("<h1>marker</h1>"));
+        } finally {
+            if (file != null) {
+                try {
+                    Files.deleteIfExists(file.toPath());
+                } catch (Exception e) {
+                    Logger.error(DotParseTest.class, "Error cleaning up temp test file: " + file.getAbsolutePath(), e);
+                }
+            }
+            if (host != null) {
+                try {
+                    APILocator.getHostAPI().archive(host, APILocator.systemUser(), false);
+                    APILocator.getHostAPI().delete(host, APILocator.systemUser(), false);
+                } catch (Exception e) {
+                    Logger.error(DotParseTest.class, "Error cleaning up test host: " + host.getName(), e);
+                }
+            }
+        }
+    }
+
+    /**
+     * Method to test: {@link DotParse#resolveTemplatePath(Context, Writer, RenderParams, String[])}
      * Given Scenario: A DotAsset contentlet is referenced via /dA/{identifier} with no explicit
      *                  fieldVar in the path. The method should default to "asset" for
      *                  DotAssetContentType and still resolve the file correctly.

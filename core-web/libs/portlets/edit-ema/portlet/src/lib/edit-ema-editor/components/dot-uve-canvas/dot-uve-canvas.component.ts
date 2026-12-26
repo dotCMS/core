@@ -7,12 +7,15 @@ import {
     Component,
     DestroyRef,
     ElementRef,
+    Injector,
     OnDestroy,
     ViewChild,
+    afterNextRender,
     computed,
     effect,
     inject,
-    untracked
+    untracked,
+    viewChild
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
@@ -28,7 +31,12 @@ import {
     DotWorkflowActionsFireService
 } from '@dotcms/data-access';
 import { DotCMSContentlet, DotCMSTempFile, DotLanguage, DotTreeNode } from '@dotcms/dotcms-models';
-import { DotCMSUVEAction, DotPageAssetLayoutRow, UVE_MODE } from '@dotcms/types';
+import {
+    DotCMSContentletGesture,
+    DotCMSUVEAction,
+    DotPageAssetLayoutRow,
+    UVE_MODE
+} from '@dotcms/types';
 import { __DOTCMS_UVE_EVENT__, DotCMSContainerBound } from '@dotcms/types/internal';
 import { DotCopyContentModalService } from '@dotcms/ui';
 import { WINDOW, isEqual } from '@dotcms/utils';
@@ -81,7 +89,10 @@ import { RemotePageHeight } from '../../../utils/page-height';
 import { DotUveCanvasSizingDirective } from '../../directives/dot-uve-canvas-sizing/dot-uve-canvas-sizing.directive';
 import { DotUveCanvasZoomDirective } from '../../directives/dot-uve-canvas-zoom/dot-uve-canvas-zoom.directive';
 import { uveContentEditorEvents } from '../dot-uve-content-editor/dot-uve-content-editor.events';
-import { DotUveContentletToolsComponent } from '../dot-uve-contentlet-tools/dot-uve-contentlet-tools.component';
+import {
+    ContentMove,
+    DotUveContentletToolsComponent
+} from '../dot-uve-contentlet-tools/dot-uve-contentlet-tools.component';
 import { DotUveIframeComponent } from '../dot-uve-iframe/dot-uve-iframe.component';
 import { DotUveIframeResizeHandlesComponent } from '../dot-uve-iframe-resize-handles/dot-uve-iframe-resize-handles.component';
 import { DotUveLayoutScopeComponent } from '../dot-uve-layout-scope/dot-uve-layout-scope.component';
@@ -132,6 +143,9 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
     @ViewChild('iframe') iframeComponent!: DotUveIframeComponent;
     @ViewChild('customDragImage') customDragImage!: ElementRef<HTMLDivElement>;
 
+    protected readonly $contentletTools =
+        viewChild<DotUveContentletToolsComponent>('contentletTools');
+
     get iframe(): ElementRef<HTMLIFrameElement> | undefined {
         return this.iframeComponent?.iframe;
     }
@@ -147,6 +161,7 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
     readonly #dotWorkflowActionsFireService = inject(DotWorkflowActionsFireService);
     readonly #inlineEditingService = inject(InlineEditService);
     readonly #destroyRef = inject(DestroyRef);
+    readonly #injector = inject(Injector);
     readonly #actionsHandler = inject(DotUveActionsHandlerService);
     readonly #dragDropService = inject(DotUveDragDropService);
     readonly #iframeMessenger = inject(UveIframeMessengerService);
@@ -317,7 +332,7 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
     });
 
     /**
-     * Emits when the page was sent new content to show. The page only reports where its containers
+     * Emits when the page loaded or was sent new content to show. The page only reports where its containers
      * are when their size changes or one comes or goes, which a layout change may do without, for
      * example a row that is still empty. So the editor asks, once the page had time to redraw.
      */
@@ -445,13 +460,52 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
 
     /** Zooms with the wheel over the page, whose own window has its own coordinates. */
     protected zoomFromPage(event: WheelEvent, canvas: DotUveCanvasZoomDirective): void {
+        const { x, y } = this.#fromPage({ x: event.clientX, y: event.clientY });
+
+        canvas.onWheel(event, { clientX: x, clientY: y });
+    }
+
+    /** Where a point in the window of the page is in this window. */
+    #fromPage({ x, y }: { x: number; y: number }): { x: number; y: number } {
         const { left = 0, top = 0 } = this.iframe?.nativeElement.getBoundingClientRect() ?? {};
         const zoom = this.uveStore.$viewZoomFactor();
 
-        canvas.onWheel(event, {
-            clientX: left + event.clientX * zoom,
-            clientY: top + event.clientY * zoom
-        });
+        return { x: left + x * zoom, y: top + y * zoom };
+    }
+
+    /**
+     * Does what the user asked of the selected content with a gesture on the page. The content may
+     * just have been selected with it, so this waits until its tools are drawn.
+     */
+    #handleContentGesture({ type, point, isInlineField }: DotCMSContentletGesture): void {
+        const { contentlet } = this.uveStore.editorSelected()?.payload ?? {};
+
+        // Text that is edited in place needs no panel. The iframe starts that on its own.
+        if (!contentlet || (type === 'edit' && isInlineField)) {
+            return;
+        }
+
+        if (type === 'edit' && contentlet.canEdit === false) {
+            notifyNoEditPermission(this.#messageService, this.#dotMessageService);
+
+            return;
+        }
+
+        afterNextRender(
+            () => {
+                const tools = this.$contentletTools();
+
+                switch (type) {
+                    case 'edit':
+                        return tools?.edit();
+                    case 'remove':
+                        return tools?.remove();
+                    case 'menu':
+                        return tools?.openMenu(point && this.#fromPage(point));
+                }
+            },
+            { injector: this.#injector }
+        );
     }
 
     ngAfterViewInit(): void {
@@ -522,6 +576,7 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
             contentWindow: this.contentWindow,
             host: this.host,
             onCopyContent: (currentTreeNode) => this.#handleCopyContent(currentTreeNode),
+            onContentGesture: (gesture) => this.#handleContentGesture(gesture),
             scrollCanvasTo: (top) =>
                 this.uveStore.viewPageHeight() > 0 &&
                 scrollCanvasTo(this.iframe?.nativeElement, top, 'smooth')
@@ -744,7 +799,7 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
     }
 
     /**
-     * Handles the inline editing functionality triggered by a mouse event.
+     * Starts editing in place the field that was double-clicked.
      * @param e - The mouse event that triggered the inline editing.
      */
     protected handleInlineEditing(e: MouseEvent): void {
@@ -776,6 +831,8 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
         this.#iframeMessenger.setIframeWindow(this.iframe?.nativeElement.contentWindow ?? null);
         // The new document starts at the top; drag scrolls are measured from there.
         this.uveStore.resetEditorScrollY();
+        // The page may have reported its places before this document replaced it
+        this.#pageRedrawn.next();
 
         if (this.uveStore.editorState() === EDITOR_STATE.INLINE_EDITING) {
             this.#inlineEditingService.initEditor();
@@ -867,6 +924,35 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
             // A temp drop is a file uploaded on drop, which always carries the new contentlet.
             this.#insert(payload, payload.newContentlet.identifier);
         }
+    }
+
+    /** Moves content one place up or down in its container. */
+    protected moveContent({ payload, direction }: ContentMove): void {
+        const { container, contentlet } = payload;
+        const siblings = container?.contentletsId ?? [];
+        const index = siblings.indexOf(contentlet?.identifier ?? '');
+        const neighbor = siblings[direction === 'up' ? index - 1 : index + 1];
+
+        if (!container || !contentlet || index === -1 || !neighbor) {
+            return;
+        }
+
+        this.#placeItem(
+            {
+                container,
+                contentlet: { ...contentlet, identifier: neighbor },
+                position: direction === 'up' ? 'before' : 'after'
+            },
+            {
+                baseType: contentlet.baseType ?? '',
+                contentType: contentlet.contentType,
+                draggedPayload: {
+                    type: 'contentlet',
+                    item: { container, contentlet },
+                    move: true
+                }
+            }
+        );
     }
 
     /**

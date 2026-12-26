@@ -497,6 +497,31 @@ describe('listenBlockEditorInlineEvent', () => {
     });
 });
 
+describe('a block editor field', () => {
+    it('should open its editor with a double-click, as one click only selects', () => {
+        Object.defineProperty(document, 'readyState', {
+            configurable: true,
+            get: () => 'complete'
+        });
+        const send = vi.spyOn(window.parent, 'postMessage');
+        document.body.innerHTML = `<div data-block-editor-content="{}" data-inode="1"
+            data-content-type="Blog" data-field-name="body"></div>`;
+        listenBlockEditorInlineEvent();
+        const field = document.body.firstElementChild as HTMLElement;
+
+        field.click();
+        expect(send).not.toHaveBeenCalled();
+
+        field.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        expect(send).toHaveBeenCalledWith(
+            expect.objectContaining({ action: DotCMSUVEAction.INIT_INLINE_EDITING }),
+            '*'
+        );
+        send.mockRestore();
+        document.body.innerHTML = '';
+    });
+});
+
 describe('injectEmptyStateStyles', () => {
     afterEach(() => {
         vi.restoreAllMocks();

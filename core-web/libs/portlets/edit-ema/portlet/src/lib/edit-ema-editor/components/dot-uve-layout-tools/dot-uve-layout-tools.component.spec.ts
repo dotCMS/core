@@ -144,6 +144,36 @@ describe('DotUveLayoutToolsComponent', () => {
         expect(store.layoutChange.mock.lastCall?.[1]).toEqual({ row: 0, column: 1 });
     });
 
+    describe('where a column can be added', () => {
+        const shown = () =>
+            spectator
+                .queryAll(byTestId('layout-insert-column'))
+                .map((insert) => insert.getAttribute('data-shown'));
+
+        beforeEach(() => spectator.click(buttons('layout-row-handle')[0]));
+
+        it('should show on both sides of the header under the pointer', () => {
+            expect(shown()).toEqual(['false', 'false', 'false']);
+
+            const [, second] = spectator.queryAll(byTestId('layout-column-header'));
+            spectator.dispatchFakeEvent(second, 'pointerenter');
+            expect(shown()).toEqual(['false', 'true', 'true']);
+
+            spectator.dispatchFakeEvent(byTestId('layout-column-strip'), 'pointerleave');
+            expect(shown()).toEqual(['false', 'false', 'false']);
+        });
+
+        it('should stay on both sides of the selected column', () => {
+            spectator.click(buttons('layout-column-handle')[0]);
+
+            expect(shown()).toEqual(['true', 'true', 'false']);
+        });
+
+        it('should let the pointer through to the headers while it does not show', () => {
+            expect(buttons('layout-insert-column')[0]).toHaveClass('pointer-events-none');
+        });
+    });
+
     it('should add a column in the empty space of a row', () => {
         const [first, ...rest] = ROWS;
         store.pageAsset.set({

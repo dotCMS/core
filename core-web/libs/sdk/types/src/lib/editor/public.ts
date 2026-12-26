@@ -99,6 +99,26 @@ export interface DotCMSIframeScrollPayload {
 }
 
 /**
+ * Payload of the {@link DotCMSUVEAction.CONTENTLET_GESTURE} message.
+ */
+export interface DotCMSContentletGesture {
+    /**
+     * `edit` for a double-click, `menu` for a right-click or the menu key, `remove` for the Delete
+     * key.
+     */
+    type: 'edit' | 'menu' | 'remove';
+    /** Where the pointer was in the page's window; absent for a key. */
+    point?: { x: number; y: number };
+    /**
+     * The contentlet under the pointer, as {@link DotCMSUVEAction.SET_SELECTED_CONTENTLET} sends
+     * it. Absent for a key, which is for the contentlet that is already selected.
+     */
+    contentlet?: unknown;
+    /** Whether the pointer was on a field that is edited in place. */
+    isInlineField?: boolean;
+}
+
+/**
  * Actions send to the dotcms editor
  *
  * @export
@@ -129,6 +149,12 @@ export enum DotCMSUVEAction {
      * {@link SET_CONTENTLET} which handles hover.
      */
     SET_SELECTED_CONTENTLET = 'set-selected-contentlet',
+    /**
+     * Tell the editor what the user asks for a contentlet with a gesture on the page: a
+     * double-click, a right-click or the Delete key. The payload is a
+     * {@link DotCMSContentletGesture}. Editors that do not know it ignore it.
+     */
+    CONTENTLET_GESTURE = 'contentlet-gesture',
     /**
      * Tell the editor that the page is being scrolled. The payload, a
      * {@link DotCMSIframeScrollPayload}, carries the page's `scrollY`; older SDKs send none.
@@ -245,6 +271,13 @@ export enum UVEEventType {
     CONTENTLET_CLICKED = 'contentlet-clicked',
 
     /**
+     * Triggered when the user double-clicks or right-clicks a contentlet, or presses the menu or
+     * Delete key.
+     * @internal
+     */
+    CONTENTLET_GESTURE = 'contentlet-gesture',
+
+    /**
      * Triggered when the editor requests a scroll to a specific page section
      * @internal
      */
@@ -288,6 +321,7 @@ export type UVEEventPayloadMap = {
     // TODO: Add type here
     [UVEEventType.CONTENTLET_HOVERED]: unknown;
     [UVEEventType.CONTENTLET_CLICKED]: unknown;
+    [UVEEventType.CONTENTLET_GESTURE]: DotCMSContentletGesture;
     [UVEEventType.SCROLL_TO_SECTION]: { sectionIndex: number };
     [UVEEventType.SELECTION_CLEARED]: undefined;
     [UVEEventType.AUTO_BOUNDS]: DotCMSContainerBound[];

@@ -90,6 +90,7 @@
                 [style.top.px]="row.y - HEADER_HEIGHT"
                 [style.height.px]="row.height + HEADER_HEIGHT">
                 <div
+                    (pointerleave)="$hoveredHeader.set(null)"
                     class="sticky top-0 h-7 text-xs font-semibold"
                     [class]="isRow ? 'bg-primary text-white' : 'bg-primary-200 text-primary-800'"
                     data-testid="layout-column-strip">
@@ -119,6 +120,7 @@
                         @let columnLabel =
                             'uve.layout.column.select' | dm: [(column.index + 1).toString()];
                         <div
+                            (pointerenter)="$hoveredHeader.set(column.index)"
                             class="absolute inset-y-0 flex"
                             [class]="isColumn ? 'bg-primary text-white' : ''"
                             [style.left.px]="column.header.x"
@@ -159,9 +161,11 @@
                         </div>
                     }
 
-                    <!-- Pointing between two headers, or at either end, shows where a column goes -->
+                    <!-- A header shows where a column goes on both of its sides while the pointer is on
+                         it, or while its column is selected -->
                     @for (insert of insertsOf(row); track insert.index) {
                         @let isBetween = insert.index > 0 && insert.index < row.columns.length;
+                        @let isShown = isInsertShown(insert.index);
                         <p-button
                             (onClick)="addColumn(row.index, insert.index)"
                             [disabled]="$isSaving()"
@@ -169,8 +173,12 @@
                             [ariaLabel]="'uve.layout.column.add' | dm"
                             [pTooltip]="'uve.layout.column.add' | dm"
                             [style.left.px]="insert.x"
-                            class="absolute inset-y-0 -ml-2 w-4"
-                            styleClass="group/insert pointer-events-auto relative flex size-full cursor-copy items-center justify-center border-0 bg-transparent p-0"
+                            class="absolute inset-y-0 -ml-3.5 w-7"
+                            [styleClass]="
+                                'group/insert relative flex size-full cursor-copy items-center justify-center border-0 bg-transparent p-0 outline-none ' +
+                                (isShown ? 'pointer-events-auto' : 'pointer-events-none')
+                            "
+                            [attr.data-shown]="isShown"
                             tooltipPosition="top"
                             data-testid="layout-insert-column">
                             @if (
@@ -179,13 +187,14 @@
                                 !isColumnSelected(insert.index - 1)
                             ) {
                                 <span
-                                    class="absolute inset-y-0 left-2 w-px bg-current opacity-60"></span>
+                                    class="absolute inset-y-0 left-3.5 w-px bg-current opacity-60"></span>
                             }
                             <span
-                                class="absolute top-full left-[7px] w-0.5 bg-primary opacity-0 group-hover/insert:opacity-100 group-focus-visible/insert:opacity-100"
+                                class="absolute top-full left-[13px] w-0.5 bg-primary opacity-0 group-hover/insert:opacity-100 group-focus-visible/insert:opacity-100"
                                 [style.height.px]="row.height"></span>
                             <span
-                                class="material-symbols-outlined relative flex size-5 shrink-0 items-center justify-center rounded-full border-2 border-solid border-white bg-primary text-sm! leading-none text-white opacity-0 group-hover/insert:opacity-100 group-focus-visible/insert:opacity-100"
+                                class="material-symbols-outlined relative flex size-5.5 shrink-0 items-center justify-center rounded-full border border-solid border-primary bg-white text-base! leading-none text-primary group-hover/insert:border-white group-hover/insert:bg-primary group-hover/insert:text-white group-focus-visible/insert:border-white group-focus-visible/insert:bg-primary group-focus-visible/insert:text-white group-focus-visible/insert:opacity-100"
+                                [class.opacity-0]="!isShown"
                                 aria-hidden="true">
                                 add
                             </span>

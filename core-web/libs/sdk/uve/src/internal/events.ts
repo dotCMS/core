@@ -1,4 +1,4 @@
-import { UVEEventHandler, UVEEventType } from '@dotcms/types';
+import { DotCMSContentletGesture, UVEEventHandler, UVEEventType } from '@dotcms/types';
 import { __DOTCMS_UVE_EVENT__ } from '@dotcms/types/internal';
 
 import { DOT_SECTION_ID_PREFIX } from './constants';
@@ -396,6 +396,33 @@ export function onContentletHovered(callback: UVEEventHandler) {
     };
 }
 
+/** The place and data of a contentlet, as the editor selects it. */
+function readSelection(element: HTMLElement) {
+    const { x, y, width, height } = element.getBoundingClientRect();
+
+    return {
+        x,
+        y,
+        width,
+        height,
+        payload: {
+            // A headless contentlet carries its container; otherwise it is the one around it
+            container: element.dataset?.['dotContainer']
+                ? JSON.parse(element.dataset?.['dotContainer'])
+                : getClosestDotCMSContainerData(element),
+            contentlet: readContentletDataset(element),
+            vtlFiles: findDotCMSVTLData(element)
+        }
+    };
+}
+
+/** Whether the user types in this element, so that clicks and keys on it are the text's own. */
+function isTextEntry(element: Element | null | undefined): boolean {
+    return !!element?.closest?.(
+        'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [id^="mceu_"]'
+    );
+}
+
 /**
  * Subscribes to contentlet click events in the UVE editor.
  *
@@ -415,7 +442,8 @@ export function onContentletClicked(callback: UVEEventHandler) {
     let lastSelectedInode: string | undefined;
 
     const clickCallback = (event: MouseEvent) => {
-        const foundElement = findDotCMSElement(event.target as HTMLElement);
+        const target = event.target as HTMLElement;
+        const foundElement = findDotCMSElement(target);
 
         if (!foundElement) return;
 
@@ -431,6 +459,12 @@ export function onContentletClicked(callback: UVEEventHandler) {
         // form submission). The editor selection toolbar already exposes the
         // edit/delete/etc actions; the contentlet's own UI should still work.
         if (inode && inode === lastSelectedInode) {
+            // The second click of a double-click asks to edit, so it must not follow a link
+            if (event.detail > 1 && target.closest('a[href]') && !isTextEntry(target)) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+
             return;
         }
 
@@ -442,25 +476,7 @@ export function onContentletClicked(callback: UVEEventHandler) {
         event.stopPropagation();
         lastSelectedInode = inode;
 
-        const { x, y, width, height } = foundElement.getBoundingClientRect();
-
-        const contentlet = readContentletDataset(foundElement);
-
-        const vtlFiles = findDotCMSVTLData(foundElement);
-
-        callback({
-            x,
-            y,
-            width,
-            height,
-            payload: {
-                container: foundElement.dataset?.['dotContainer']
-                    ? JSON.parse(foundElement.dataset?.['dotContainer'])
-                    : getClosestDotCMSContainerData(foundElement),
-                contentlet,
-                vtlFiles
-            }
-        });
+        callback(readSelection(foundElement));
     };
 
     // The editor clears its selection on canvas resize / scroll. When that
@@ -491,5 +507,121 @@ export function onContentletClicked(callback: UVEEventHandler) {
             nativeWindow.removeEventListener('message', selectionClearedCallback);
         },
         event: UVEEventType.CONTENTLET_CLICKED
+    };
+}
+
+/**
+ * Subscribes to what the user asks for a contentlet with a gesture: a double-click to edit it, a
+ * right-click or the menu key for its actions, and the Delete key to remove it. None of them is
+ * reported from a place where the user types.
+ *
+ * @param {UVEEventHandler} callback - Receives a {@link DotCMSContentletGesture}
+ * @returns {Object} Object containing unsubscribe function and event type
+ * @internal
+ */
+export function onContentletGesture(callback: UVEEventHandler<DotCMSContentletGesture>) {
+    // A key is for the selected contentlet, so without one it stays with the page
+    let hasSelection = false;
+
+    const contentletAt = (target: HTMLElement) => {
+        const element = findDotCMSElement(target);
+
+        return element?.dataset?.['dotObject'] === 'contentlet' ? element : null;
+    };
+
+    const doubleClickCallback = (event: MouseEvent) => {
+        const target = event.target as HTMLElement;
+        const element = contentletAt(target);
+
+        // A block editor field opens its own editor
+        if (!element || isTextEntry(target) || target.closest('[data-block-editor-content]')) {
+            return;
+        }
+
+        const isInlineField = !!target.closest('[data-mode]');
+
+        if (!isInlineField) {
+            // The word that a double-click selects
+            window.getSelection()?.removeAllRanges();
+        }
+
+        callback({
+            type: 'edit',
+            point: { x: event.clientX, y: event.clientY },
+            contentlet: readSelection(element),
+            isInlineField
+        });
+    };
+
+    const contextMenuCallback = (event: MouseEvent) => {
+        const target = event.target as HTMLElement;
+
+        if (isTextEntry(target)) {
+            return;
+        }
+
+        // The menu key fires the same event, on the focused element, without the right button.
+        // On a Mac a click with Ctrl does too, but that is a right-click.
+        if (event.button !== 2 && !event.ctrlKey) {
+            if (hasSelection) {
+                event.preventDefault();
+                callback({ type: 'menu' });
+            }
+
+            return;
+        }
+
+        const element = contentletAt(target);
+
+        if (element) {
+            hasSelection = true;
+            event.preventDefault();
+            callback({
+                type: 'menu',
+                point: { x: event.clientX, y: event.clientY },
+                contentlet: readSelection(element)
+            });
+        }
+    };
+
+    const keyDownCallback = (event: KeyboardEvent) => {
+        // The Delete key of a Mac is Backspace
+        if (
+            hasSelection &&
+            (event.key === 'Delete' || event.key === 'Backspace') &&
+            !isTextEntry(event.target as HTMLElement)
+        ) {
+            callback({ type: 'remove' });
+        }
+    };
+
+    const clickCallback = (event: MouseEvent) => {
+        hasSelection ||= !!contentletAt(event.target as HTMLElement);
+    };
+
+    const messageCallback = (event: MessageEvent) => {
+        if (event?.data?.name === __DOTCMS_UVE_EVENT__.UVE_SELECTION_CLEARED) {
+            hasSelection = false;
+        }
+    };
+
+    // A fresh node on each iframe rewrite, as for clicks. See getNativeEventBinder.
+    const root = document.documentElement;
+    const nativeWindow = getNativeEventBinder(window);
+    root.addEventListener('click', clickCallback, { capture: true });
+    root.addEventListener('dblclick', doubleClickCallback, { capture: true });
+    root.addEventListener('contextmenu', contextMenuCallback, { capture: true });
+    root.addEventListener('keydown', keyDownCallback);
+    nativeWindow.addEventListener('message', messageCallback);
+
+    return {
+        unsubscribe: () => {
+            root.removeEventListener('click', clickCallback, { capture: true });
+            root.removeEventListener('dblclick', doubleClickCallback, { capture: true });
+            root.removeEventListener('contextmenu', contextMenuCallback, { capture: true });
+            root.removeEventListener('keydown', keyDownCallback);
+            nativeWindow.removeEventListener('message', messageCallback);
+        },
+        event: UVEEventType.CONTENTLET_GESTURE
     };
 }
