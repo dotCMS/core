@@ -169,6 +169,16 @@ export class DotUveLayoutToolsComponent {
         return canAddColumn(this.$rows(), row);
     }
 
+    /**
+     * Where the toolbar of a row goes: on its bottom edge, or at the bottom of the page's view while
+     * that edge is further down. It leaves the view with the row.
+     */
+    protected toolbarTop({ y, height }: LayoutBox): string {
+        const HALF = 20;
+
+        return `min(${y + height}px, max(100% - ${HALF}px, ${y + HALF}px))`;
+    }
+
     protected select(target: LayoutTarget): void {
         if (this.#wasDragged) {
             this.#wasDragged = false;

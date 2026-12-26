@@ -23,7 +23,7 @@
              room. The same gutters as the viewport and a slot the page's width, so it lines up
              with the page; `-mr-2` reaches over the right resize handle (`w-2` at `-right-2`),
              which reads as part of the page. -->
-        <div class="flex justify-center pt-4 pr-6" [class]="$showLayoutTools() ? 'pl-12' : 'pl-4'">
+        <div class="flex justify-center pt-4 pr-6" [class]="$showLayoutTools() ? 'pl-20' : 'pl-4'">
             <div
                 [style.width]="uveStore.$viewCanvasOuterStyles().width"
                 data-testid="uve-missing-language-banner-slot">
@@ -44,7 +44,7 @@
     <div
         class="relative flex min-h-0 w-full flex-1 items-start justify-center overflow-hidden pr-6 pb-6"
         [class.pl-4]="!$showLayoutTools()"
-        [class.pl-12]="$showLayoutTools()"
+        [class.pl-20]="$showLayoutTools()"
         [class.pt-4]="!missingLanguage"
         dotUveCanvasSizing
         data-testid="canvas-viewport">

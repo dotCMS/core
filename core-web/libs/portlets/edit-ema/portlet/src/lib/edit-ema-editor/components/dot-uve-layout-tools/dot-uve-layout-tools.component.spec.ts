@@ -165,4 +165,11 @@ describe('DotUveLayoutToolsComponent', () => {
     it('should let clicks through to the content outside its own controls', () => {
         expect(spectator.query(byTestId('layout-tools'))).toHaveClass('pointer-events-none');
     });
+
+    it('should keep the toolbar of a tall row in view', () => {
+        // jsdom drops `min()` from a style, so this checks what the template is given
+        const top = spectator.component['toolbarTop'](box(0, 50, 1200, 3000));
+
+        expect(top).toBe('min(3050px, max(100% - 20px, 70px))');
+    });
 });
