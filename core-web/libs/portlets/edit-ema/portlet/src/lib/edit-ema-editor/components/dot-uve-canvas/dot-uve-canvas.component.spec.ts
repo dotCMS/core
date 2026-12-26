@@ -2570,8 +2570,11 @@ describe('DotUveCanvasComponent', () => {
             const { identifier, uuid } = CONTAINER_1;
             const rows = addContainer(addRow([], 0), 0, 0, identifier);
             rows[0].columns[0].containers[0].uuid = uuid;
-            const page = pageSnapshot('rest');
-            store.pageAsset.set({ ...page, layout: { ...page.layout, body: { rows } } });
+            store.pageAsset.set({
+                ...MOCK_RESPONSE_HEADLESS,
+                source: 'rest',
+                layout: { ...MOCK_RESPONSE_HEADLESS.layout, body: { rows } }
+            } as PageSnapshot);
 
             store.editorBounds.set([
                 {

@@ -22,8 +22,11 @@ export class DotUveContainerSelectComponent {
 
     protected choose({ value }: SelectChangeEvent): void {
         const { source, path, identifier } = value as DotContainer;
+        const chosen = source === CONTAINER_SOURCE.FILE && path ? path : identifier;
 
-        this.containerChosen.emit(source === CONTAINER_SOURCE.FILE && path ? path : identifier);
+        if (chosen) {
+            this.containerChosen.emit(chosen);
+        }
         // After the list took the choice in, or it would not see that it is empty again
         setTimeout(() => this.$value.set(null));
     }

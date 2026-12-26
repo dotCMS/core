@@ -13,7 +13,7 @@ export interface DotLayout {
 
 export interface DotTemplateDesigner {
     layout: DotLayout;
-    title?: string;
+    title?: string | null;
     themeId: string;
     /** What the change applies to. The server applies it to the page alone when it is left out. */
     scope?: DotLayoutScope;

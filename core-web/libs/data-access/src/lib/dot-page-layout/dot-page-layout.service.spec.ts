@@ -81,7 +81,12 @@ describe('DotPageLayoutService', () => {
 
     it('should send the scope and the loaded template version with the layout', () => {
         sessionStorage.removeItem('variantName');
-        const change = { ...mockDotLayout(), scope: 'TEMPLATE', templateInode: 'loaded' } as const;
+        const change = {
+            layout: mockDotLayout(),
+            themeId: '1',
+            scope: 'TEMPLATE',
+            templateInode: 'loaded'
+        } as const;
 
         dotPageLayoutService.save('page', change).subscribe();
 

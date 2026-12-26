@@ -1,6 +1,9 @@
 import {
+    EmptyFeatureResult,
     patchState,
     signalStoreFeature,
+    SignalStoreFeature,
+    StateSignals,
     withComputed,
     withHooks,
     withMethods,
@@ -252,7 +255,7 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                                 title: null,
                                 scope,
                                 templateInode: (whole.template as Partial<DotCMSTemplate>).inode
-                            } as Parameters<DotPageLayoutService['save']>[1])
+                            })
                             .pipe(
                                 catchError((error) => {
                                     if (!isOn(page)) {
@@ -445,3 +448,16 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
         }))
     );
 }
+
+type LayoutEditingFeature =
+    ReturnType<typeof withLayoutEditing> extends SignalStoreFeature<
+        EmptyFeatureResult,
+        infer Output
+    >
+        ? Output
+        : never;
+
+/** What `withLayoutEditing` adds to the store, for the parts of the editor that change the layout. */
+export type WithLayoutEditingMembers = StateSignals<LayoutEditingFeature['state']> &
+    LayoutEditingFeature['props'] &
+    LayoutEditingFeature['methods'];

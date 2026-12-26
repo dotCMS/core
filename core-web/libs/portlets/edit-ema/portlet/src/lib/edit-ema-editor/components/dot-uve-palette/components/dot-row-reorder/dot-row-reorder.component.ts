@@ -21,7 +21,7 @@ import { DotMessageService } from '@dotcms/data-access';
 import { DotPageAssetLayoutColumn, DotPageAssetLayoutRow } from '@dotcms/types';
 import { DotMessagePipe } from '@dotcms/ui';
 
-import { UVEStore } from '../../../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../../../store/dot-uve.store';
 import {
     addColumn,
     addContainer,
@@ -87,7 +87,7 @@ export interface DotRowReorderSelectEvent {
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class DotRowReorderComponent {
-    protected readonly uveStore = inject(UVEStore);
+    protected readonly uveStore = inject(UVEStore) as UVEStoreInstance;
     readonly #messages = inject(DotMessageService);
 
     protected readonly $menu = viewChild.required<Menu>('menu');

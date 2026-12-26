@@ -5,10 +5,13 @@ import { boundsFromContainers, boundsFromDocument, containerNames } from './layo
 
 const column = (...containers: string[]) =>
     ({
+        preview: false,
         leftOffset: 1,
+        left: 0,
         width: 6,
+        widthPercent: 50,
         containers: containers.map((identifier) => ({ identifier, uuid: '1', historyUUIDs: [] }))
-    }) as DotPageAssetLayoutColumn;
+    }) satisfies DotPageAssetLayoutColumn;
 
 const row = (...columns: DotPageAssetLayoutColumn[]) =>
     ({ identifier: 1, columns }) as DotPageAssetLayoutRow;
@@ -30,11 +33,11 @@ describe('boundsFromContainers (pages rendered by another application)', () => {
             [bound('a', 0, 0, 100, 50), bound('b', 0, 60, 100, 40), bound('c', 110, 0, 90, 30)]
         );
 
-        expect(result.columns).toEqual([
+        expect(result?.columns).toEqual([
             { x: 0, y: 0, width: 100, height: 100 },
             { x: 110, y: 0, width: 90, height: 100 }
         ]);
-        expect(result.bounds).toEqual({ x: 0, y: 0, width: 200, height: 100 });
+        expect(result?.bounds).toEqual({ x: 0, y: 0, width: 200, height: 100 });
     });
 
     it('should leave out a column without containers instead of guessing its place', () => {
@@ -43,7 +46,7 @@ describe('boundsFromContainers (pages rendered by another application)', () => {
             [bound('a', 0, 0, 100, 50)]
         );
 
-        expect(result.columns).toEqual([{ x: 0, y: 0, width: 100, height: 50 }, null]);
+        expect(result?.columns).toEqual([{ x: 0, y: 0, width: 100, height: 50 }, null]);
     });
 
     it('should leave out a row the page reports nothing about', () => {
@@ -101,8 +104,8 @@ describe('boundsFromDocument (traditional pages)', () => {
 
         const [result] = boundsFromDocument(doc, [row(column('a'), column())]);
 
-        expect(result.bounds).toEqual({ x: 0, y: 0, width: 300, height: 80 });
-        expect(result.columns).toEqual([
+        expect(result?.bounds).toEqual({ x: 0, y: 0, width: 300, height: 80 });
+        expect(result?.columns).toEqual([
             { x: 0, y: 0, width: 200, height: 80 },
             { x: 200, y: 0, width: 100, height: 80 }
         ]);
@@ -116,7 +119,7 @@ describe('boundsFromDocument (traditional pages)', () => {
 
         const [result] = boundsFromDocument(doc, [row(column('a'), column('b'))]);
 
-        expect(result.columns).toEqual([
+        expect(result?.columns).toEqual([
             { x: 0, y: 0, width: 140, height: 80 },
             { x: 160, y: 0, width: 140, height: 80 }
         ]);

@@ -10,7 +10,7 @@ import { InputNumberModule } from 'primeng/inputnumber';
 import { DotMessagePipe } from '@dotcms/ui';
 import { isEqual } from '@dotcms/utils';
 
-import { UVEStore } from '../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 import {
     addContainer,
     containersIn,
@@ -53,7 +53,7 @@ interface LayoutItemForm {
     templateUrl: './dot-uve-layout-item-dialog.component.html'
 })
 export class DotUveLayoutItemDialogComponent {
-    readonly #store = inject(UVEStore);
+    readonly #store = inject(UVEStore) as UVEStoreInstance;
 
     /** The row or column to edit; `null` closes the dialog. */
     readonly $target = model<LayoutTarget | null>(null, { alias: 'target' });

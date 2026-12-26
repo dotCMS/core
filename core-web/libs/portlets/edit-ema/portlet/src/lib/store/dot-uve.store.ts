@@ -10,7 +10,7 @@ import { withEditor } from './features/editor/withEditor';
 import { withEditorInsert } from './features/editor/withEditorInsert';
 import { withSelectionAnchor } from './features/editor/withSelectionAnchor';
 import { withLayout } from './features/layout/withLayout';
-import { withLayoutEditing } from './features/layout/withLayoutEditing';
+import { WithLayoutEditingMembers, withLayoutEditing } from './features/layout/withLayoutEditing';
 import { withPage } from './features/page/withPage';
 import { WithPageApiMethods, withPageApi } from './features/page-api/withPageApi';
 import { withTrack } from './features/track/withTrack';
@@ -194,9 +194,11 @@ export const UVEStore = signalStore(
 );
 
 /**
- * The UVE store with `withPageApi`'s methods typed. Those methods (`pageLoad`, `pageReload`,
- * `editorSave`…) reach `UVEStore`'s own type only through an index signature, as plain `Function`,
+ * The UVE store with the members of `withPageApi` and `withLayoutEditing` typed. Those members
+ * (`pageLoad`, `editorSave`, `layoutChange`…) reach `UVEStore`'s own type only through an index signature, as plain `Function`,
  * so a part of the editor that calls them injects the store as this:
  * `inject(UVEStore) as UVEStoreInstance`.
  */
-export type UVEStoreInstance = InstanceType<typeof UVEStore> & WithPageApiMethods;
+export type UVEStoreInstance = InstanceType<typeof UVEStore> &
+    WithPageApiMethods &
+    WithLayoutEditingMembers;

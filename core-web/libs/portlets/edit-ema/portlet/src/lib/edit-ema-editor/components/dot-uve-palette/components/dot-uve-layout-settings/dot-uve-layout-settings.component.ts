@@ -9,7 +9,7 @@ import { DotMessageService } from '@dotcms/data-access';
 import { DotCMSColumnContainer, DotCMSLayout } from '@dotcms/types';
 import { DotMessagePipe, DotThemeComponent } from '@dotcms/ui';
 
-import { UVEStore } from '../../../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../../../store/dot-uve.store';
 import { LayoutSettings } from '../../../../../store/features/layout/withLayoutEditing';
 import { PageType } from '../../../../../store/models';
 import { newContainer } from '../../../../../utils/layout-operations';
@@ -38,7 +38,7 @@ const DEFAULT_WIDTH = 'medium';
     host: { class: 'block' }
 })
 export class DotUveLayoutSettingsComponent {
-    protected readonly store = inject(UVEStore);
+    protected readonly store = inject(UVEStore) as UVEStoreInstance;
     readonly #messages = inject(DotMessageService);
 
     protected readonly $isSaving = computed(() => this.store.layoutSaveStatus() === 'saving');

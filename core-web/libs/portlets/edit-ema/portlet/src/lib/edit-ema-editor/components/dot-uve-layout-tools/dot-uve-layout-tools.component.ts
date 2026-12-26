@@ -16,7 +16,7 @@ import { TooltipModule } from 'primeng/tooltip';
 import { DotPageAssetLayoutRow } from '@dotcms/types';
 import { DotMessagePipe } from '@dotcms/ui';
 
-import { UVEStore } from '../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 import { LayoutBox, LayoutRowBounds } from '../../../utils/layout-bounds';
 import {
     addColumn,
@@ -69,7 +69,7 @@ interface Drag {
     }
 })
 export class DotUveLayoutToolsComponent {
-    protected readonly store = inject(UVEStore);
+    protected readonly store = inject(UVEStore) as UVEStoreInstance;
     protected readonly GRID = Array.from({ length: GRID_COLUMNS }, (_, index) => index);
 
     /** Where each row and its columns are on the page; `null` for one the page does not report. */

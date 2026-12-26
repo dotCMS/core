@@ -18,7 +18,7 @@ import { DotPageAssetLayoutRow, DotPageAssetLayoutColumn, DotCMSLayout } from '@
 
 import { DotRowReorderComponent } from './dot-row-reorder.component';
 
-import { UVEStore } from '../../../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../../../store/dot-uve.store';
 import { DotUveContainerSelectComponent } from '../../../dot-uve-container-select/dot-uve-container-select.component';
 import { DotUveLayoutItemDialogComponent } from '../../../dot-uve-layout-item-dialog/dot-uve-layout-item-dialog.component';
 
@@ -85,7 +85,7 @@ const MOCK_LAYOUT: DotCMSLayout = {
 describe('DotRowReorderComponent', () => {
     let spectator: Spectator<DotRowReorderComponent>;
     let component: DotRowReorderComponent;
-    let mockUVEStore: InstanceType<typeof UVEStore> & { layoutChange: Mock };
+    let mockUVEStore: UVEStoreInstance & { layoutChange: Mock };
 
     let mockLayoutSignal: ReturnType<typeof signal<DotCMSLayout | null>>;
 
@@ -135,7 +135,7 @@ describe('DotRowReorderComponent', () => {
             ]
         });
         component = spectator.component;
-        mockUVEStore = spectator.inject(UVEStore, true) as typeof mockUVEStore;
+        mockUVEStore = spectator.inject(UVEStore, true) as unknown as typeof mockUVEStore;
         spectator.detectChanges();
     });
 
@@ -550,7 +550,7 @@ describe('DotRowReorderComponent', () => {
         });
 
         it('should not move a column to a row without room for it', () => {
-            component.toggleRow(0);
+            spectator.click(spectator.queryAll(byTestId('row-toggle'))[0]);
             spectator.detectChanges();
             openMenu('column-menu');
 

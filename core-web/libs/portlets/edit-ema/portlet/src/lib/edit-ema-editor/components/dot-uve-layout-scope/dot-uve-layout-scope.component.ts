@@ -10,7 +10,7 @@ import { TagModule } from 'primeng/tag';
 import { DotLayoutScope } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
-import { UVEStore } from '../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 
 /**
  * Everything the user is asked and told about layout changes: whether they apply to this page or to
@@ -31,7 +31,7 @@ import { UVEStore } from '../../../store/dot-uve.store';
     host: { class: 'contents' }
 })
 export class DotUveLayoutScopeComponent {
-    protected readonly store = inject(UVEStore);
+    protected readonly store = inject(UVEStore) as UVEStoreInstance;
 
     /** Bound with `ngModel`, because a signal form disables all the options of a field or none. */
     protected readonly $choice = signal<DotLayoutScope | null>(null);

@@ -172,13 +172,15 @@ export function withPageApi(deps: WithPageApiDeps) {
                     return EMPTY;
                 }
 
-                return !deps.requestMetadata()
+                const request = deps.$requestWithParams();
+
+                return !request
                     ? dotPageApiService
                           .get(pageParams)
                           .pipe(
                               tap((pageAsset) => deps.setPageAsset({ pageAsset, source: 'rest' }))
                           )
-                    : dotPageApiService.getGraphQLPage(deps.$requestWithParams()).pipe(
+                    : dotPageApiService.getGraphQLPage(request).pipe(
                           tap(({ pageAsset, content }) =>
                               deps.setPageAsset({ pageAsset, content, source: 'graphql' })
                           ),
