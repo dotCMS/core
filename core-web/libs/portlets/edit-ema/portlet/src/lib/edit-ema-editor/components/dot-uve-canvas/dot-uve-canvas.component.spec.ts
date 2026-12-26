@@ -2622,7 +2622,10 @@ describe('DotUveCanvasComponent', () => {
             spectator.detectChanges();
 
             const page = pageSnapshot('rest');
-            store.pageAsset.set({ ...page, page: { ...page.page, identifier: 'another' } });
+            store.pageAsset.set({
+                ...page,
+                page: { ...page?.page, identifier: 'another' }
+            } as PageSnapshot);
             spectator.detectChanges();
 
             expect(store.viewSetPageHeight).toHaveBeenLastCalledWith(0);

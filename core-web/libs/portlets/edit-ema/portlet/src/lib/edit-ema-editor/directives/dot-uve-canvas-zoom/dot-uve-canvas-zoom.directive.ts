@@ -1,6 +1,6 @@
 import { afterRenderEffect, Directive, ElementRef, inject, input } from '@angular/core';
 
-import { UVEStore } from '../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 
 /** How much one pixel of the wheel zooms, and the most pixels one event counts for. */
 const WHEEL_SPEED = 0.01;
@@ -32,7 +32,7 @@ interface Point {
     }
 })
 export class DotUveCanvasZoomDirective {
-    readonly #store = inject(UVEStore);
+    readonly #store = inject(UVEStore) as UVEStoreInstance;
     readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
     /** The page on the canvas. */

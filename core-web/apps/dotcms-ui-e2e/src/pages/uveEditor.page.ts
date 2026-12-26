@@ -107,6 +107,11 @@ export class UveEditorPage {
         return this.page.locator('iframe[data-testid="iframe"]');
     }
 
+    /** The part of the editor the page shows in. The page itself can be taller, and scrolls in it. */
+    get canvasViewport(): Locator {
+        return this.page.getByTestId('canvas-viewport');
+    }
+
     /** The rendered page itself, to find content in it. */
     get canvasFrame(): FrameLocator {
         return this.page.frameLocator('iframe[data-testid="iframe"]');
@@ -173,7 +178,7 @@ export class UveEditorPage {
         const item = palette.getByTestId('content-type-name').filter({ hasText: contentTypeName });
         await expect(item).toBeVisible({ timeout: 15000 });
 
-        const canvas = await centerOf(this.canvas);
+        const canvas = await centerOf(this.canvasViewport);
 
         // The zones are absolutely positioned boxes with no role or test id of their own; their
         // `data-type` is the only thing that tells a container's zone from a contentlet's.
@@ -196,7 +201,7 @@ export class UveEditorPage {
             }
         }).toPass({ timeout: GESTURE_RETRY_MS });
 
-        const target = await dropPointIn(zone, this.canvas);
+        const target = await dropPointIn(zone, this.canvasViewport);
         await this.page.mouse.move(target.x, target.y, { steps: 5 });
         await this.page.mouse.up();
     }
