@@ -1,16 +1,17 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { Component, computed, inject } from '@angular/core';
 
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { MessageModule } from 'primeng/message';
-import { RadioButtonModule } from 'primeng/radiobutton';
 import { TagModule } from 'primeng/tag';
 
-import { DotLayoutScope } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
+import {
+    CopyMode,
+    DotUveCopyDecisionComponent
+} from '../dot-uve-copy-decision/dot-uve-copy-decision.component';
 
 /**
  * Everything the user is asked and told about layout changes: whether they apply to this page or to
@@ -22,9 +23,8 @@ import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
         ButtonModule,
         DialogModule,
         DotMessagePipe,
-        FormsModule,
+        DotUveCopyDecisionComponent,
         MessageModule,
-        RadioButtonModule,
         TagModule
     ],
     templateUrl: './dot-uve-layout-scope.component.html',
@@ -32,9 +32,6 @@ import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 })
 export class DotUveLayoutScopeComponent {
     protected readonly store = inject(UVEStore) as UVEStoreInstance;
-
-    /** Bound with `ngModel`, because a signal form disables all the options of a field or none. */
-    protected readonly $choice = signal<DotLayoutScope | null>(null);
 
     protected readonly $hasOwnLayout = computed(
         () => !!this.store.$layoutProps().template?.anonymous
@@ -66,18 +63,8 @@ export class DotUveLayoutScopeComponent {
             : 'uve.layout.delete.message.page'
     );
 
-    constructor() {
-        effect(() => {
-            this.store.layoutScopeQuestion();
-            untracked(() => this.$choice.set(null));
-        });
-    }
-
-    protected continueWithScope(): void {
-        const scope = this.$choice();
-
-        if (scope) {
-            this.store.layoutChooseScope(scope);
-        }
+    /** Goes on with the change that waited for the answer. */
+    protected choose(mode: CopyMode): void {
+        this.store.layoutChooseScope(mode === CopyMode.ALL_PAGES ? 'TEMPLATE' : 'PAGE');
     }
 }

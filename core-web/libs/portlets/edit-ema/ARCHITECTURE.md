@@ -123,6 +123,20 @@ the page to be pointed at and clicked.
 While a row or column is selected the layout tools own the page: hovering then
 shows only a gray outline and label, and an empty container's "Add content".
 
+### Rows and columns
+
+`dot-uve-layout-tools` draws a bar beside the page with a cell for each row, and
+over the selected row a strip with its column headers. The places come from
+`utils/layout-canvas.ts`. The selected row or column has arrows to move it;
+dragging rows and columns is only in Layers. Sizes there are in `px`, not `rem`,
+because they have to meet edges that are worked out in pixels.
+
+A page dotCMS renders keeps the old order until a move is saved, and the
+controls stay as they were until then.
+
+The first change to a shared layout opens a dialog with `dot-uve-copy-decision`,
+the same question content on several pages asks in the edit panel.
+
 ### Gestures in the page
 
 The page says what the user did in it with `CONTENTLET_GESTURE`: a double-click

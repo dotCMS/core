@@ -90,19 +90,19 @@ describe('content canvas', () => {
     });
 
     describe('placeInserts', () => {
-        it('should put a button just outside both edges of content on its own', () => {
+        it('should put a button on both edges of the content, on its outline', () => {
             const [before, after] = placeInserts(placed(), 1, FRAME);
 
-            expect([before.x, before.y, before.line]).toEqual([300, 194, 199]);
-            expect([after.x, after.y, after.line]).toEqual([300, 306, 301]);
+            expect([before.x, before.y, before.line]).toEqual([300, 199, 199]);
+            expect([after.x, after.y, after.line]).toEqual([300, 301, 301]);
             expect([before.gap.height, after.gap.height]).toEqual([0, 0]);
         });
 
-        it('should put it in the middle of the gap to other content, all of which can be clicked', () => {
+        it('should let all of the gap to other content be clicked, and stay on its own edge', () => {
             const after = { x: 100, y: 340, width: 400, height: 50 };
             const [, insert] = placeInserts(placed({ after }), 1, FRAME);
 
-            expect([insert.y, insert.line]).toEqual([320, 320]);
+            expect([insert.y, insert.line]).toEqual([301, 301]);
             expect(insert.gap).toEqual({ x: 100, y: 300, width: 400, height: 40 });
         });
 
@@ -116,22 +116,21 @@ describe('content canvas', () => {
         it('should follow the zoom, but keep the size of the button', () => {
             const [before] = placeInserts(placed(), 0.5, FRAME);
 
-            expect([before.x, before.y]).toEqual([150, 94]);
+            expect([before.x, before.y]).toEqual([150, 99]);
         });
 
         it('should keep the buttons of low content from touching', () => {
             const box = { x: 100, y: 200, width: 400, height: 2 };
             const [before, after] = placeInserts(placed({ box }), 1, FRAME);
 
-            expect(after.y - before.y).toBeGreaterThanOrEqual(27);
+            expect(after.y - before.y).toBeGreaterThanOrEqual(25);
         });
 
-        it('should step aside for what is already drawn there', () => {
+        it('should step aside together for what is already drawn there', () => {
             const bar = { x: 250, y: 172, width: 100, height: 28 };
             const [before, after] = placeInserts(placed(), 1, FRAME, [bar]);
 
-            expect(before.x).toBe(365);
-            expect(after.x).toBe(300);
+            expect([before.x, after.x]).toEqual([365, 365]);
         });
     });
 

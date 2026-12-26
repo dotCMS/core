@@ -56,73 +56,50 @@
     [closeOnEscape]="true"
     [draggable]="false"
     [resizable]="false"
+    [focusOnShow]="false"
     [style]="{ width: '34rem' }"
     appendTo="body">
     @if (question) {
-        <div class="flex flex-col gap-4" data-testid="layout-scope-question">
-            <p class="m-0">{{ 'uve.layout.scope.description' | dm }}</p>
+        <div class="flex flex-col" data-testid="layout-scope-question">
+            <dot-uve-copy-decision
+                (chosen)="choose($event)"
+                [description]="'uve.layout.scope.description' | dm"
+                [allPages]="{
+                    title:
+                        'uve.layout.scope.template'
+                        | dm: [question.templateTitle, question.pageCount.toString()],
+                    description:
+                        (question.everyPage.available
+                            ? 'uve.layout.scope.template.live'
+                            : 'uve.layout.scope.reason.' + question.everyPage.reason
+                        ) | dm,
+                    disabled: !question.everyPage.available
+                }"
+                [thisPage]="{
+                    title: 'uve.layout.scope.page' | dm,
+                    description:
+                        (question.page.available
+                            ? 'uve.layout.scope.page.hint'
+                            : 'uve.layout.scope.reason.' + question.page.reason
+                        ) | dm,
+                    disabled: !question.page.available
+                }">
+                @if (question.templateHasDraft && question.everyPage.available) {
+                    <!-- Over the answers, as one click on them decides -->
+                    <p-message severity="warn" class="mb-3" data-testid="layout-scope-draft">
+                        {{ 'uve.layout.scope.draft' | dm }}
+                    </p-message>
+                }
+            </dot-uve-copy-decision>
 
-            <div class="flex items-start gap-3" data-testid="layout-scope-page">
-                <p-radiobutton
-                    [(ngModel)]="$choice"
-                    name="layout-scope"
-                    [disabled]="!question.page.available"
-                    inputId="layout-scope-page-option"
-                    value="PAGE" />
-                <label for="layout-scope-page-option" class="flex flex-col gap-1">
-                    <span class="font-semibold">{{ 'uve.layout.scope.page' | dm }}</span>
-                    <span class="text-sm text-gray-700">
-                        @if (question.page.available) {
-                            {{ 'uve.layout.scope.page.hint' | dm }}
-                        } @else {
-                            {{ 'uve.layout.scope.reason.' + question.page.reason | dm }}
-                        }
-                    </span>
-                </label>
-            </div>
-
-            <div class="flex items-start gap-3" data-testid="layout-scope-template">
-                <p-radiobutton
-                    [(ngModel)]="$choice"
-                    name="layout-scope"
-                    [disabled]="!question.everyPage.available"
-                    inputId="layout-scope-template-option"
-                    value="TEMPLATE" />
-                <label for="layout-scope-template-option" class="flex flex-col gap-1">
-                    <span class="font-semibold">
-                        {{
-                            'uve.layout.scope.template'
-                                | dm: [question.templateTitle, question.pageCount.toString()]
-                        }}
-                    </span>
-                    <span class="text-sm text-gray-700">
-                        @if (question.everyPage.available) {
-                            {{ 'uve.layout.scope.template.live' | dm }}
-                        } @else {
-                            {{ 'uve.layout.scope.reason.' + question.everyPage.reason | dm }}
-                        }
-                    </span>
-                </label>
-            </div>
-
-            @if (question.templateHasDraft && question.everyPage.available) {
-                <p-message severity="warn" data-testid="layout-scope-draft">
-                    {{ 'uve.layout.scope.draft' | dm }}
-                </p-message>
-            }
-
-            <div class="flex justify-end gap-2">
-                <p-button
-                    (onClick)="store.layoutCancelScope()"
-                    [label]="'uve.layout.cancel' | dm"
-                    [outlined]="true"
-                    data-testid="layout-scope-cancel" />
-                <p-button
-                    (onClick)="continueWithScope()"
-                    [disabled]="!$choice()"
-                    [label]="'uve.layout.scope.continue' | dm"
-                    data-testid="layout-scope-continue" />
-            </div>
+            <!-- It has the focus first, so that a key pressed twice chooses nothing -->
+            <p-button
+                (onClick)="store.layoutCancelScope()"
+                [label]="'uve.layout.cancel' | dm"
+                [outlined]="true"
+                [autofocus]="true"
+                class="self-end"
+                data-testid="layout-scope-cancel" />
         </div>
     }
 </p-dialog>

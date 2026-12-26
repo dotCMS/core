@@ -84,8 +84,8 @@ export const DEFAULT_VIEW_ZOOM_LEVEL = 100;
 export const DEFAULT_CANVAS_PAGE_WIDTH = 1280;
 
 /**
- * Room around the page on the canvas, in pixels. The row bar takes 36 of those on the left, and the
- * column headers of the first row 28 of those at the top.
+ * Room around the page on the canvas, in pixels. The row bar takes 45 of those on the left, and the
+ * column headers of the first row 29 of those at the top.
  */
 export const CANVAS_MARGIN = { TOP: 40, RIGHT: 24, BOTTOM: 24, LEFT: 56 } as const;
 

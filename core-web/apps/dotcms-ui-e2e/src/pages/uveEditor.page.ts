@@ -230,9 +230,8 @@ export class UveEditorPage {
      * @param scope - `page` for just this page, `template` for every page on its template
      */
     async chooseLayoutScope(scope: 'page' | 'template') {
-        const option = this.page.getByTestId(`layout-scope-${scope}`);
-        await option.getByRole('radio').check();
-        await this.layoutScopeQuestion.getByRole('button', { name: 'Continue' }).click();
+        const mode = scope === 'page' ? 'this-page' : 'all-pages';
+        await this.layoutScopeQuestion.getByTestId(`copy-mode-${mode}`).click();
     }
 
     /** A container on the rendered page, by its position among the page's containers. */

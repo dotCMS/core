@@ -11,7 +11,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 
-import { Table } from 'primeng/table';
+import { Select } from 'primeng/select';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { DotPageAssetLayoutRow } from '@dotcms/types';
@@ -56,6 +56,7 @@ describe('DotUveLayoutPropertiesComponent', () => {
         $layoutItem: signal<LayoutTarget | null>(null),
         layoutSaveStatus: signal('idle'),
         layoutUndone: signal(0),
+        layoutChange: vi.fn(),
         layoutEdit: vi.fn(),
         layoutRemove: vi.fn(),
         layoutSelect: vi.fn(),
@@ -261,7 +262,8 @@ describe('DotUveLayoutPropertiesComponent', () => {
                 columns: [{ ...ROWS[0].columns[0], containers: [CONTAINER, COPY] }]
             }
         ] as unknown as DotPageAssetLayoutRow[];
-        const handles = () => spectator.queryAll(byTestId('layout-properties-container-handle'));
+        const arrows = (way: 'up' | 'down') =>
+            spectator.queryAll(byTestId(`layout-properties-container-${way}`));
         const contents = () =>
             spectator
                 .queryAll(byTestId('layout-properties-container-content'))
@@ -288,49 +290,98 @@ describe('DotUveLayoutPropertiesComponent', () => {
             expect(contents()).toEqual(['News, Events', 'Offer']);
         });
 
-        it('should save the place a container was dragged to, as the same instance', () => {
-            spectator.triggerEventHandler(Table, 'onRowReorder', { dragIndex: 0, dropIndex: 1 });
+        it('should move a container with its arrows, as the same instance and with the focus', () => {
+            spectator.click(arrows('down')[0]);
 
-            expect(reordered()).toEqual([COPY, CONTAINER]);
-        });
-
-        it('should mark the drag as one of the editor, not a file dropped on the page', () => {
-            const setData = vi.fn();
-            const event = Object.assign(new Event('dragstart'), { dataTransfer: { setData } });
-            spectator.query(byTestId('layout-properties-container'))?.dispatchEvent(event);
-
-            expect(setData).toHaveBeenCalledWith('dotcms/item', 'container');
-        });
-
-        it('should save nothing when it was dropped where it was', () => {
-            spectator.triggerEventHandler(Table, 'onRowReorder', { dragIndex: 1, dropIndex: 1 });
-
-            expect(store.layoutEdit).not.toHaveBeenCalled();
-        });
-
-        it('should move a container with the arrow keys, but not past the ends', () => {
-            spectator.dispatchKeyboardEvent(handles()[0], 'keydown', 'ArrowUp');
-            expect(store.layoutEdit).not.toHaveBeenCalled();
-
-            spectator.dispatchKeyboardEvent(handles()[0], 'keydown', 'ArrowDown');
             expect(reordered()).toEqual([COPY, CONTAINER]);
             expect(contents()).toEqual(['Offer', 'News, Events']);
-            expect(document.activeElement).toBe(handles()[1]);
+            expect(document.activeElement).toBe(arrows('down')[1]);
+        });
+
+        it('should not move a container past the ends', () => {
+            expect(arrows('up')[0]).toHaveAttribute('aria-disabled', 'true');
+            spectator.click(arrows('up')[0]);
+
+            expect(store.layoutEdit).not.toHaveBeenCalled();
         });
 
         it('should show the order of the page again when the change is called off', () => {
-            spectator.dispatchKeyboardEvent(handles()[0], 'keydown', 'ArrowDown');
+            spectator.click(arrows('down')[0]);
             store.layoutUndone.set(1);
             spectator.detectChanges();
 
             expect(contents()).toEqual(['News, Events', 'Offer']);
         });
 
-        it('should offer no handle for the only container', () => {
+        it('should offer no arrows for the only container', () => {
             store.pageAsset.set(page());
             spectator.detectChanges();
 
-            expect(handles()).toHaveLength(0);
+            expect(arrows('up')).toHaveLength(0);
+        });
+    });
+
+    describe('moving', () => {
+        const column = (id: string, width: number, leftOffset = 1) => ({
+            leftOffset,
+            width,
+            containers: [{ identifier: id, uuid: '1' }]
+        });
+        const THREE = [
+            { columns: [column('a', 6), column('b', 6, 7)] },
+            { columns: [column('c', 4)] },
+            { columns: [column('d', 12)] }
+        ] as unknown as DotPageAssetLayoutRow[];
+        const moves = () =>
+            spectator.queryAll(
+                '[data-testid="layout-properties-move"] button'
+            ) as HTMLButtonElement[];
+        const saved = () =>
+            store.layoutChange.mock.lastCall?.[0].map((row: DotPageAssetLayoutRow) =>
+                row.columns.map(({ containers }) => containers[0].identifier)
+            );
+        const target = () => store.layoutChange.mock.lastCall?.[1];
+
+        beforeEach(() => store.pageAsset.set(page(THREE)));
+
+        it('should move a row up or down, but not past the ends', () => {
+            open({ row: 0 });
+            expect(moves().map(({ disabled }) => disabled)).toEqual([true, false]);
+
+            spectator.click(moves()[1]);
+            expect(saved()).toEqual([['c'], ['a', 'b'], ['d']]);
+            expect(target()).toEqual({ row: 1 });
+        });
+
+        it('should move a column left or right in its row', () => {
+            open({ row: 0, column: 1 });
+            expect(moves().map(({ disabled }) => disabled)).toEqual([false, true]);
+
+            spectator.click(moves()[0]);
+            expect(saved()[0]).toEqual(['b', 'a']);
+            expect(target()).toEqual({ row: 0, column: 0 });
+        });
+
+        it('should move a column to another row, and say which have no room', () => {
+            open({ row: 0, column: 1 });
+            expect(spectator.component['$rowOptions']().map(({ isFull }) => isFull)).toEqual([
+                false,
+                false,
+                true
+            ]);
+
+            spectator.triggerEventHandler(Select, 'onChange', { value: 1 } as never);
+            expect(saved()).toEqual([['a'], ['c', 'b'], ['d']]);
+            expect(target()).toEqual({ row: 1, column: 1 });
+        });
+
+        it('should follow a column out of a row that is left empty', () => {
+            store.pageAsset.set(page([THREE[1], THREE[1]]));
+            open({ row: 0, column: 0 });
+
+            spectator.triggerEventHandler(Select, 'onChange', { value: 1 } as never);
+            expect(saved()).toEqual([['c', 'c']]);
+            expect(target()).toEqual({ row: 0, column: 1 });
         });
     });
 

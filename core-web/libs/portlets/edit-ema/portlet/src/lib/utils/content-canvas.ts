@@ -13,13 +13,10 @@ export const CONTENT_BAR_HEIGHT = 28;
 export const CONTENT_NAME_HEIGHT = 20;
 
 /** Half the size of an add button, which is centered on its place. */
-const ADD_RADIUS = 12;
-
-/** How far an add button is from the edge of content with nothing next to it. */
-const ADD_OUTSIDE = 6;
+const ADD_RADIUS = 11;
 
 /** The least distance between the two add buttons of the same content, so that they do not touch. */
-const ADD_DISTANCE = 27;
+const ADD_DISTANCE = 25;
 
 /** Pixels two pieces of content may overlap by and still count as one under the other. */
 const TOLERANCE = 1;
@@ -118,8 +115,8 @@ export function placeContent(
 }
 
 /**
- * Places the two add buttons of a piece of content: in the middle of the gap to the content next to
- * it, or just outside its edge when there is none. They step aside for the bar and the name.
+ * Places the two add buttons of a piece of content: in the middle of its top and bottom edges, on
+ * the line of its outline. Both step aside for the bar and the name, so that they stay in one line.
  *
  * @param content the content, in pixels of the page
  * @param zoom how much the page is scaled, 1 for its own size
@@ -134,15 +131,17 @@ export function placeInserts(
 ): ContentInsert[] {
     const top = box.y * zoom;
     const bottom = (box.y + box.height) * zoom;
-    const above = before ? (before.y + before.height) * zoom : null;
-    const below = after ? after.y * zoom : null;
-    const edges = [
-        above === null ? top - ADD_OUTSIDE : (above + top) / 2,
-        below === null ? bottom + ADD_OUTSIDE : (bottom + below) / 2
-    ];
-    const spread = Math.max(ADD_DISTANCE - (edges[1] - edges[0]), 0) / 2;
-    const [first, last] = [edges[0] - spread, edges[1] + spread].map((y) =>
-        Math.min(Math.max(y, -ADD_RADIUS), frame.height + ADD_RADIUS)
+    const above = before ? (before.y + before.height) * zoom : top;
+    const below = after ? after.y * zoom : bottom;
+    // The outline is two pixels wide, around the content
+    const lines = [Math.round(top) - 1, Math.round(bottom) + 1];
+    const spread = Math.max(ADD_DISTANCE - (lines[1] - lines[0]), 0) / 2;
+    const [first, last] = [lines[0] - spread, lines[1] + spread].map((y) =>
+        Math.round(Math.min(Math.max(y, -ADD_RADIUS), frame.height + ADD_RADIUS))
+    );
+    const middle = (box.x + box.width / 2) * zoom;
+    const x = Math.round(
+        Math.max(...[first, last].map((y) => asideOf(middle, y, frame.width, taken)))
     );
 
     const insert = (
@@ -159,23 +158,24 @@ export function placeInserts(
             width: Math.round(box.width * zoom),
             height: Math.max(Math.round(end) - Math.round(start), 0)
         },
-        x: Math.round(asideOf((box.x + box.width / 2) * zoom, y, frame.width, taken)),
-        y: Math.round(y),
-        line: Math.round(line)
+        x,
+        y,
+        line
     });
 
     return [
-        insert('before', first, [above ?? top, top], above === null ? top - 1 : edges[0]),
-        insert('after', last, [bottom, below ?? bottom], below === null ? bottom + 1 : edges[1])
+        insert('before', first, [above, top], lines[0]),
+        insert('after', last, [bottom, below], lines[1])
     ];
 }
 
 /** Moves the center of a button to the right of whatever it would be drawn over. */
 function asideOf(x: number, y: number, width: number, taken: LayoutBox[]): number {
+    const size = 2 * ADD_RADIUS;
     const free = taken.reduce(
         (at, box) =>
-            overlaps({ x: at - ADD_RADIUS, y: y - ADD_RADIUS, width: 24, height: 24 }, box)
-                ? box.x + box.width + ADD_RADIUS + 3
+            overlaps({ x: at - ADD_RADIUS, y: y - ADD_RADIUS, width: size, height: size }, box)
+                ? box.x + box.width + ADD_RADIUS + 4
                 : at,
         x
     );

@@ -53,7 +53,6 @@ describe('DotUveLayoutScopeComponent', () => {
     /** Dialogs are attached to the body, outside the component. */
     const inPage = (id: string) => spectator.query(byTestId(id), { root: true }) as HTMLElement;
     const buttonIn = (id: string) => inPage(id).querySelector('button') as HTMLButtonElement;
-    const radioIn = (id: string) => inPage(id).querySelector('input') as HTMLInputElement;
 
     beforeEach(() => {
         vi.clearAllMocks();
@@ -78,25 +77,18 @@ describe('DotUveLayoutScopeComponent', () => {
         it('should name the template and the number of pages, and say it goes live', () => {
             ask();
 
-            expect(inPage('layout-scope-template')).toHaveText('Landing page');
-            expect(inPage('layout-scope-template')).toHaveText('12');
-            expect(inPage('layout-scope-template')).toHaveText('uve.layout.scope.template.live');
-        });
-
-        it('should wait for a choice before it can continue', () => {
-            ask();
-
-            expect(buttonIn('layout-scope-continue').disabled).toBe(true);
+            expect(inPage('copy-mode-all-pages')).toHaveText('Landing page');
+            expect(inPage('copy-mode-all-pages')).toHaveText('12');
+            expect(inPage('copy-mode-all-pages')).toHaveText('uve.layout.scope.template.live');
         });
 
         it.each([
-            ['layout-scope-page', 'PAGE'],
-            ['layout-scope-template', 'TEMPLATE']
-        ])('should pass the choice on (%s)', (option, scope) => {
+            ['copy-mode-this-page', 'PAGE'],
+            ['copy-mode-all-pages', 'TEMPLATE']
+        ])('should go on with one click (%s)', (option, scope) => {
             ask();
 
-            spectator.click(radioIn(option));
-            spectator.click(buttonIn('layout-scope-continue'));
+            spectator.click(inPage(option));
 
             expect(store.layoutChooseScope).toHaveBeenCalledExactlyOnceWith(scope);
         });
@@ -116,11 +108,11 @@ describe('DotUveLayoutScopeComponent', () => {
                 everyPage: { available: false, reason: 'NO_TEMPLATE_PERMISSION' }
             } as typeof QUESTION);
 
-            expect(radioIn('layout-scope-template').disabled).toBe(true);
-            expect(inPage('layout-scope-template')).toHaveText(
+            expect((inPage('copy-mode-all-pages') as HTMLButtonElement).disabled).toBe(true);
+            expect(inPage('copy-mode-all-pages')).toHaveText(
                 'uve.layout.scope.reason.NO_TEMPLATE_PERMISSION'
             );
-            expect(radioIn('layout-scope-page').disabled).toBe(false);
+            expect((inPage('copy-mode-this-page') as HTMLButtonElement).disabled).toBe(false);
         });
 
         it('should say when an earlier unpublished draft of the template goes live too', () => {

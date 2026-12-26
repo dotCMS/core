@@ -64,6 +64,8 @@ describe('DotUveLayoutToolsComponent', () => {
 
     const buttons = (id: string) =>
         spectator.queryAll(`[data-testid="${id}"] button`) as HTMLButtonElement[];
+    const outline = () => spectator.query<HTMLElement>(byTestId('layout-outline'));
+    const moves = () => spectator.queryAll<HTMLButtonElement>(byTestId('layout-move'));
     const savedRows = () => store.layoutChange.mock.lastCall?.[0] as DotPageAssetLayoutRow[];
     const widths = (row: DotPageAssetLayoutRow) => row.columns.map((column) => column.width);
 
@@ -99,11 +101,12 @@ describe('DotUveLayoutToolsComponent', () => {
 
         spectator.click(buttons('layout-row-handle')[0]);
         expect(spectator.queryAll(byTestId('layout-column-header'))).toHaveLength(2);
-        expect(spectator.query(byTestId('layout-row-outline'))).not.toBeNull();
+        expect(outline()?.dataset['of']).toBe('row');
 
         // Only one outline at a time: the column's replaces the row's
         spectator.click(buttons('layout-column-handle')[0]);
-        expect(spectator.query(byTestId('layout-row-outline'))).toBeNull();
+        expect(spectator.queryAll(byTestId('layout-outline'))).toHaveLength(1);
+        expect(outline()?.dataset['of']).toBe('column');
         expect(spectator.queryAll('[data-selected="true"]')).toHaveLength(1);
     });
 
@@ -113,7 +116,7 @@ describe('DotUveLayoutToolsComponent', () => {
         spectator.detectChanges();
 
         const [, second] = spectator.queryAll(byTestId('layout-row')) as HTMLElement[];
-        expect([second.style.top, second.style.height]).toEqual(['50px', '50px']);
+        expect([second.style.top, second.style.height]).toEqual(['50px', '51px']);
     });
 
     it('should keep the row bar within the frame of a page that scrolls in it', () => {
@@ -121,8 +124,152 @@ describe('DotUveLayoutToolsComponent', () => {
         spectator.detectChanges();
 
         const [, second] = spectator.queryAll(byTestId('layout-row')) as HTMLElement[];
-        expect(second.style.height).toBe('50px');
+        expect(second.style.height).toBe('51px');
         expect(buttons('layout-add-row')).toHaveLength(2);
+    });
+
+    it('should draw one line around the strip and what is selected under it', () => {
+        const place = () => {
+            const { left, top, width, height } = outline()?.style ?? {};
+
+            return [left, top, width, height];
+        };
+
+        spectator.click(buttons('layout-row-handle')[0]);
+        expect(place()).toEqual(['0px', '0px', '1200px', '129px']);
+
+        spectator.click(buttons('layout-column-handle')[1]);
+        expect(place()).toEqual(['800px', '0px', '400px', '129px']);
+    });
+
+    it('should show as much of the name and width of a column as fits', () => {
+        const labels = () =>
+            spectator
+                .queryAll(byTestId('layout-column-label'))
+                .map((label) =>
+                    [...label.children].map((part) => part.textContent?.trim()).join(' ')
+                );
+
+        spectator.click(buttons('layout-row-handle')[0]);
+        expect(labels()).toEqual(['uve.layout.column 8/12', 'uve.layout.column 4/12']);
+
+        store.$viewZoomFactor.set(0.2);
+        store.$viewFrameSize.set({ width: 240, height: 160 });
+        spectator.detectChanges();
+        expect(labels()).toEqual(['8/12', '4/12']);
+    });
+
+    describe('moving with arrows', () => {
+        const identifiers = () => savedRows().map(({ identifier }) => identifier);
+
+        it('should move the selected row, but not past the ends', () => {
+            expect(moves()).toHaveLength(0);
+
+            spectator.click(buttons('layout-row-handle')[0]);
+            const [up, down] = moves();
+            expect(up).toHaveAttribute('aria-disabled', 'true');
+            spectator.click(up);
+            expect(store.layoutChange).not.toHaveBeenCalled();
+
+            spectator.click(down);
+            expect(identifiers()).toEqual([2, 1]);
+            expect(store.layoutChange.mock.lastCall?.[1]).toEqual({ row: 1 });
+        });
+
+        it('should keep the same arrows, and so the focus, while the row moves', () => {
+            spectator.click(buttons('layout-row-handle')[0]);
+            const [, down] = moves();
+
+            selected.set({ row: 1 });
+            spectator.detectChanges();
+
+            expect(moves()[1]).toBe(down);
+        });
+
+        it('should move the selected column in its row', () => {
+            spectator.click(buttons('layout-row-handle')[0]);
+            spectator.click(buttons('layout-column-handle')[0]);
+            const [left, right] = moves();
+            expect(left).toHaveAttribute('aria-disabled', 'true');
+
+            spectator.click(right);
+            expect(widths(savedRows()[0])).toEqual([4, 8]);
+            expect(store.layoutChange.mock.lastCall?.[1]).toEqual({ row: 0, column: 1 });
+        });
+
+        it('should stay as they are while the page still shows the old order', () => {
+            spectator.click(buttons('layout-row-handle')[0]);
+            const [, down] = moves();
+
+            // The page reports no places for rows that are not in its order
+            store.layoutSaveStatus.set('saving');
+            store.pageAsset.set({ layout: { body: { rows: [...ROWS].reverse() } } });
+            selected.set({ row: 1 });
+            spectator.setInput('bounds', [null, null] as never);
+            expect(moves()[1]).toBe(down);
+            expect(outline()?.parentElement?.style.top).toBe('-29px');
+
+            store.layoutSaveStatus.set('saved');
+            spectator.setInput(
+                'bounds',
+                BOUNDS.map((row) => ({ ...row, columns: [row.bounds] })) as never
+            );
+            expect(moves()[1]).toBe(down);
+            expect(outline()?.parentElement?.style.top).toBe('71px');
+        });
+
+        it('should offer none for the only column of a row', () => {
+            spectator.click(buttons('layout-row-handle')[1]);
+            spectator.click(buttons('layout-column-handle')[0]);
+
+            expect(moves()).toHaveLength(0);
+        });
+
+        it('should wait while a change is being saved', () => {
+            spectator.click(buttons('layout-row-handle')[0]);
+            store.layoutSaveStatus.set('saving');
+            spectator.detectChanges();
+
+            spectator.click(moves()[1]);
+            expect(store.layoutChange).not.toHaveBeenCalled();
+        });
+
+        it('should give a low row room for them', () => {
+            store.$viewZoomFactor.set(0.5);
+            store.$viewFrameSize.set({ width: 600, height: 400 });
+            spectator.click(buttons('layout-row-handle')[0]);
+
+            const [first, second] = spectator.queryAll(byTestId('layout-row')) as HTMLElement[];
+            expect(first.style.height).toBe('66px');
+            // The cell after it starts later, so that it can still be clicked
+            expect([second.style.top, second.style.height]).toEqual(['65px', '36px']);
+            expect(moves()).toHaveLength(2);
+        });
+    });
+
+    it('should not let a drag of a handle move anything', () => {
+        const [handle] = buttons('layout-row-handle');
+        handle.dispatchEvent(new MouseEvent('pointerdown', { clientY: 10, bubbles: true }));
+        document.dispatchEvent(new MouseEvent('pointermove', { clientY: 180 }));
+        document.dispatchEvent(new MouseEvent('pointerup', { clientY: 180 }));
+
+        expect(store.layoutChange).not.toHaveBeenCalled();
+    });
+
+    it('should show where a row can be added between low rows only beside the selected one', () => {
+        const shown = () =>
+            spectator
+                .queryAll(byTestId('layout-add-row'))
+                .map((button) => button.getAttribute('data-shown'));
+        expect(shown()).toEqual(['true', 'true', 'true']);
+
+        store.$viewZoomFactor.set(0.4);
+        store.$viewFrameSize.set({ width: 480, height: 320 });
+        spectator.detectChanges();
+        expect(shown()).toEqual(['false', 'false', 'false']);
+
+        spectator.click(buttons('layout-row-handle')[1]);
+        expect(shown()).toEqual(['false', 'true', 'true']);
     });
 
     it('should add a row above, between and below the rows', () => {
@@ -159,7 +306,7 @@ describe('DotUveLayoutToolsComponent', () => {
             spectator.dispatchFakeEvent(second, 'pointerenter');
             expect(shown()).toEqual(['false', 'true', 'true']);
 
-            spectator.dispatchFakeEvent(byTestId('layout-column-strip'), 'pointerleave');
+            spectator.dispatchFakeEvent(byTestId('layout-open-row'), 'pointerleave');
             expect(shown()).toEqual(['false', 'false', 'false']);
         });
 
@@ -267,6 +414,14 @@ describe('DotUveLayoutToolsComponent', () => {
             expect(store.layoutChange).toHaveBeenCalledTimes(1);
             expect(widths(savedRows()[0])).toEqual([6, 6]);
             expect(spectator.query(byTestId('layout-resize-guide'))).toBeNull();
+        });
+
+        it('should offer the last edge of a row only with its own column', () => {
+            const edges = () => spectator.queryAll(byTestId('layout-resize'));
+            expect(edges()).toHaveLength(1);
+
+            spectator.click(buttons('layout-column-handle')[1]);
+            expect(edges()).toHaveLength(2);
         });
 
         it('should save nothing when the width did not change', () => {

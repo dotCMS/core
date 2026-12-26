@@ -24,8 +24,8 @@
              with the page; `-mr-2` reaches over the right resize handle (`w-2` at `-right-2`),
              which reads as part of the page. -->
         <div
-            class="flex justify-center pt-4 pr-6"
-            [class]="uveStore.$viewIsCanvas() ? 'pl-14' : 'pl-4'">
+            class="flex justify-center pt-4"
+            [class]="uveStore.$viewIsCanvas() ? 'pr-[24px] pl-[56px]' : 'pr-6 pl-4'">
             <div
                 class="max-w-full"
                 [style.width]="uveStore.$viewCanvasOuterStyles().width"
@@ -63,7 +63,7 @@
         <div
             [class]="
                 isCanvas
-                    ? 'flex min-h-full w-max min-w-full items-start justify-center pt-10 pr-6 pb-6 pl-14'
+                    ? 'flex min-h-full w-max min-w-full items-start justify-center pt-[40px] pr-[24px] pb-[24px] pl-[56px]'
                     : 'contents'
             ">
             <div
@@ -119,8 +119,8 @@
                 <!-- Drawn over the page but not scaled with it, so the controls are the same size at
                      any zoom. Clipped at the top and bottom, where content of a page that scrolls in
                      its frame leaves it, with room for the controls on the edges of the page. -->
-                <div class="pointer-events-none absolute inset-x-0 -inset-y-7 overflow-y-clip">
-                    <div class="absolute inset-x-0 inset-y-7">
+                <div class="pointer-events-none absolute inset-x-0 -inset-y-[30px] overflow-y-clip">
+                    <div class="absolute inset-x-0 inset-y-[30px]">
                         @if ($showLayoutTools()) {
                             <dot-uve-layout-tools
                                 (layoutPreview)="previewLayout($event)"

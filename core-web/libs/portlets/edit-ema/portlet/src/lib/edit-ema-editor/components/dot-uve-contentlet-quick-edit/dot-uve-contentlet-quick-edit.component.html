@@ -1,6 +1,6 @@
 @switch ($mode()) {
     @case ('decide') {
-        <dot-uve-copy-decision [data]="data()" (decisionMade)="handleDecisionMade()" />
+        <dot-uve-content-copy-decision [data]="data()" (decisionMade)="handleDecisionMade()" />
     }
     @case ('loading') {
         <div data-testid="loading-content-type" class="flex size-full items-center justify-center">

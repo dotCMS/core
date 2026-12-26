@@ -49,7 +49,7 @@
 @if ($hoverName(); as name) {
     <span
         #name
-        class="absolute z-2 flex h-5 max-w-full items-center px-2 text-xs font-medium whitespace-nowrap text-white capitalize"
+        class="absolute z-2 flex h-[20px] max-w-full items-center px-2 text-sm font-medium whitespace-nowrap text-white capitalize"
         [class]="$isLayoutSelected() ? 'bg-gray-700' : 'bg-primary'"
         [style.left.px]="$nameBox()?.x"
         [style.top.px]="$nameBox()?.y"
@@ -80,11 +80,11 @@
         [attr.data-owner]="insert.owner"
         [attr.data-testid]="'add-content-' + insert.position">
         <span
-            class="pointer-events-none absolute inset-x-0 -mt-px h-0.5 bg-primary opacity-0 group-hover/add:opacity-100 group-focus-visible/add:opacity-100"
+            class="pointer-events-none absolute inset-x-0 -mt-px h-[2px] bg-primary opacity-0 group-hover/add:opacity-100 group-focus-visible/add:opacity-100"
             [style.top.px]="insert.line - insert.gap.y"
             data-testid="add-content-line"></span>
         <span
-            class="material-symbols-outlined absolute -mt-3 -ml-3 flex! size-6 items-center justify-center rounded-full border border-solid text-lg! leading-none shadow-sm group-hover/add:border-white group-hover/add:bg-primary group-hover/add:text-white group-focus-visible/add:outline-2 group-focus-visible/add:outline-offset-1 group-focus-visible/add:outline-primary"
+            class="material-symbols-outlined absolute -mt-[11px] -ml-[11px] flex! size-[22px] items-center justify-center rounded-sm border border-solid text-base! leading-none group-hover/add:border-white group-hover/add:bg-primary group-hover/add:text-white group-focus-visible/add:outline-2 group-focus-visible/add:outline-offset-1 group-focus-visible/add:outline-primary"
             [class]="
                 isSelected
                     ? 'border-white bg-primary text-white'
@@ -122,7 +122,7 @@
             <div
                 #bar
                 (contextmenu)="openMenuFromBar($event)"
-                class="pointer-events-auto flex h-7 shrink-0 items-center bg-primary text-xs font-semibold whitespace-nowrap text-white"
+                class="pointer-events-auto flex h-[28px] shrink-0 items-center bg-primary text-sm font-semibold whitespace-nowrap text-white"
                 role="toolbar"
                 [attr.aria-label]="$selectedName()"
                 data-testid="content-bar">

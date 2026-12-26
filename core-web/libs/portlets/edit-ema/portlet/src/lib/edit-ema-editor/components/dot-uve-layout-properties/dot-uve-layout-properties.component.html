@@ -9,7 +9,6 @@
         (onClick)="close()"
         [ariaLabel]="'uve.layout.settings.close' | dm"
         [text]="true"
-        [rounded]="true"
         size="small"
         data-testid="layout-properties-close">
         <ng-template #icon>
@@ -46,41 +45,13 @@
             </span>
             @if ($containers().length) {
                 <p-table
-                    (onRowReorder)="reorder($event.dragIndex, $event.dropIndex)"
                     [value]="$containers()"
                     [rowTrackBy]="trackByPlace"
                     size="small"
                     class="overflow-hidden rounded-md border border-solid border-(--p-inputtext-border-color) [&_table]:table-fixed [&_tbody_tr:last-child_td]:border-b-0!"
                     data-testid="layout-properties-containers">
                     <ng-template #body let-container let-index="rowIndex">
-                        <tr
-                            (dragstart)="markDrag($event)"
-                            [pReorderableRow]="index"
-                            data-testid="layout-properties-container">
-                            @if ($containers().length > 1) {
-                                <td class="w-9 pr-0!">
-                                    <!-- The pointer drags the row with it, the arrow keys move it -->
-                                    <span
-                                        #handle
-                                        (keydown.arrowup)="step($event, index, -1)"
-                                        (keydown.arrowdown)="step($event, index, 1)"
-                                        [attr.aria-label]="
-                                            'uve.layout.container.move'
-                                                | dm: [container.title, (index + 1).toString()]
-                                        "
-                                        pReorderableRowHandle
-                                        class="flex cursor-grab rounded-sm text-gray-600 focus-visible:outline-2 focus-visible:outline-primary"
-                                        role="button"
-                                        tabindex="0"
-                                        data-testid="layout-properties-container-handle">
-                                        <span
-                                            class="material-symbols-outlined text-lg! leading-none"
-                                            aria-hidden="true">
-                                            drag_indicator
-                                        </span>
-                                    </span>
-                                </td>
-                            }
+                        <tr data-testid="layout-properties-container">
                             <td>
                                 <span class="block truncate" [title]="container.title">
                                     {{ container.title }}
@@ -95,26 +66,63 @@
                                     </span>
                                 }
                             </td>
-                            <td class="w-12 text-right">
-                                <p-button
-                                    (onClick)="remove(index)"
-                                    [disabled]="$isSaving()"
-                                    [ariaLabel]="
-                                        'uve.layout.container.remove' | dm: [container.title]
-                                    "
-                                    [text]="true"
-                                    [rounded]="true"
-                                    severity="danger"
-                                    size="small"
-                                    data-testid="layout-properties-remove-container">
-                                    <ng-template #icon>
-                                        <span
-                                            class="material-symbols-outlined text-lg! leading-none"
-                                            aria-hidden="true">
-                                            delete
-                                        </span>
-                                    </ng-template>
-                                </p-button>
+                            <td
+                                class="text-right"
+                                [class]="$containers().length > 1 ? 'w-26' : 'w-12'">
+                                <div class="flex justify-end">
+                                    @if ($containers().length > 1) {
+                                        @for (by of STEPS; track by) {
+                                            <!-- `aria-disabled`, as the button keeps the focus when its
+                                                 container gets to the end -->
+                                            <button
+                                                #move
+                                                (click)="step(index, by)"
+                                                [text]="true"
+                                                [attr.aria-disabled]="!$containers()[index + by]"
+                                                [attr.aria-label]="
+                                                    (by < 0
+                                                        ? 'uve.layout.container.move.up'
+                                                        : 'uve.layout.container.move.down'
+                                                    ) | dm: [container.title]
+                                                "
+                                                pButton
+                                                type="button"
+                                                severity="secondary"
+                                                size="small"
+                                                class="size-7 justify-center p-0! aria-disabled:cursor-default aria-disabled:opacity-40"
+                                                [attr.data-testid]="
+                                                    by < 0
+                                                        ? 'layout-properties-container-up'
+                                                        : 'layout-properties-container-down'
+                                                ">
+                                                <span
+                                                    class="material-symbols-outlined text-lg! leading-none"
+                                                    aria-hidden="true">
+                                                    {{ by < 0 ? 'arrow_upward' : 'arrow_downward' }}
+                                                </span>
+                                            </button>
+                                        }
+                                    }
+                                    <p-button
+                                        (onClick)="remove(index)"
+                                        [disabled]="$isSaving()"
+                                        [ariaLabel]="
+                                            'uve.layout.container.remove' | dm: [container.title]
+                                        "
+                                        [text]="true"
+                                        severity="danger"
+                                        size="small"
+                                        styleClass="size-7 p-0!"
+                                        data-testid="layout-properties-remove-container">
+                                        <ng-template #icon>
+                                            <span
+                                                class="material-symbols-outlined text-lg! leading-none"
+                                                aria-hidden="true">
+                                                delete
+                                            </span>
+                                        </ng-template>
+                                    </p-button>
+                                </div>
                             </td>
                         </tr>
                     </ng-template>
@@ -190,6 +198,50 @@
             {{ 'uve.layout.settings.classes.hint' | dm }}
         </small>
     </div>
+
+    <div class="grid grid-cols-2 gap-2" data-testid="layout-properties-move">
+        @for (move of $moves(); track move.label) {
+            <p-button
+                (onClick)="moveItem(move.to)"
+                [disabled]="$isSaving() || !move.isPossible"
+                [label]="move.label | dm"
+                [outlined]="true"
+                severity="secondary"
+                styleClass="w-full"
+                size="small">
+                <ng-template #icon>
+                    <span
+                        class="material-symbols-outlined text-base! leading-none"
+                        aria-hidden="true">
+                        {{ move.icon }}
+                    </span>
+                </ng-template>
+            </p-button>
+        }
+    </div>
+
+    @if ($column()) {
+        @if ($rowOptions().length > 1) {
+            <div class="field">
+                <label for="layout-properties-row">
+                    {{ 'uve.layout.column.move.row' | dm }}
+                </label>
+                <p-select
+                    (onChange)="moveToRow($event.value)"
+                    [(ngModel)]="$rowChoice"
+                    [ngModelOptions]="{ standalone: true }"
+                    [disabled]="$isSaving()"
+                    [options]="$rowOptions()"
+                    optionLabel="label"
+                    optionValue="row"
+                    optionDisabled="isFull"
+                    inputId="layout-properties-row"
+                    styleClass="w-full"
+                    appendTo="body"
+                    data-testid="layout-properties-row" />
+            </div>
+        }
+    }
 
     <p-button
         (onClick)="deleteItem()"

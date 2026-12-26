@@ -5,7 +5,7 @@ import { Mock, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DotCopyContentService, DotHttpErrorManagerService } from '@dotcms/data-access';
 import { DotCMSContentlet } from '@dotcms/dotcms-models';
 
-import { DotUveCopyDecisionComponent } from './dot-uve-copy-decision.component';
+import { DotUveContentCopyDecisionComponent } from './dot-uve-content-copy-decision.component';
 
 import { UVEStore } from '../../../../store/dot-uve.store';
 import { ContentletEditData } from '../../../../store/features/editor/models';
@@ -23,8 +23,8 @@ const makeData = (overrides: Partial<DotCMSContentlet> = {}): ContentletEditData
     contentlet: makeContentlet(overrides)
 });
 
-describe('DotUveCopyDecisionComponent', () => {
-    let spectator: Spectator<DotUveCopyDecisionComponent>;
+describe('DotUveContentCopyDecisionComponent', () => {
+    let spectator: Spectator<DotUveContentCopyDecisionComponent>;
     let copyInPage: Mock;
     let getCurrentTreeNode: Mock;
     let getPageSavePayload: Mock;
@@ -33,7 +33,7 @@ describe('DotUveCopyDecisionComponent', () => {
     let handleHttpError: Mock;
 
     const createComponent = createComponentFactory({
-        component: DotUveCopyDecisionComponent,
+        component: DotUveContentCopyDecisionComponent,
         providers: [
             {
                 provide: UVEStore,

@@ -71,7 +71,7 @@ const SMALL_TARGET = 18;
 
 /** Shared by the buttons of the bar. */
 const BAR_BUTTON =
-    'flex h-7 min-w-7.5 cursor-pointer items-center justify-center gap-1 border-0 bg-transparent py-0 text-inherit hover:bg-primary-700 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent';
+    'flex h-[28px] min-w-[30px] cursor-pointer items-center justify-center gap-1 border-0 bg-transparent py-0 text-inherit hover:bg-primary-700 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent';
 
 /** Where the Delete key has a use of its own. */
 const OWN_DELETE =

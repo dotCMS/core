@@ -3,7 +3,10 @@ import { DotPageAssetLayoutRow } from '@dotcms/types';
 import { LayoutBox, LayoutRowBounds } from './layout-bounds';
 import { canAddColumnAt, GRID_COLUMNS, spaceBefore } from './layout-operations';
 
-/** A stretch of the page's width, in whole pixels of the canvas. */
+/**
+ * A stretch of the page's width, in whole pixels of the canvas. Both of its ends are the pixel a line
+ * is drawn on, so what is next to each other shares one line.
+ */
 interface Span {
     x: number;
     width: number;
@@ -12,9 +15,9 @@ interface Span {
 /** A column as it is drawn over the page. */
 export interface CanvasColumn {
     index: number;
-    /** Its part of the row's strip of column headers. */
+    /** Its part of the row's strip of column headers, which it fills up to the edge of the page. */
     header: Span;
-    /** The column itself. */
+    /** The column itself: all of the row under its header, or its own place on a narrow page. */
     box: LayoutBox;
     /** Out of the 12 columns of the grid. */
     width: number;
@@ -27,8 +30,8 @@ export interface CanvasRow {
     y: number;
     height: number;
     columns: CanvasColumn[];
-    /** Whether the columns are side by side, so that their edges can be dragged. */
-    isSideBySide: boolean;
+    /** The 12 columns of the grid on the page; `null` when the columns are not side by side. */
+    grid: { x: number; width: number } | null;
     /** Empty space in the row, by the column that would fill it. */
     spaces: (Span & { index: number })[];
     /** Where a column can be added between two others, or at either end. */
@@ -118,8 +121,14 @@ export function placeRows(
         const grid = gridOf(row, placed.columns);
         // Columns under each other still get headers side by side, in proportion to their widths
         const headerGrid = grid ?? ((offset: number) => (offset * pageWidth) / GRID_COLUMNS);
-        const spanAt = (from: number, to: number) =>
-            spanOf(headerGrid(from) * zoom, headerGrid(to) * zoom);
+        // The page's own margins belong to what is next to them, so the strip has no holes
+        const lineAt = (offset: number) =>
+            offset <= 0
+                ? 0
+                : offset >= GRID_COLUMNS
+                  ? Math.round(pageWidth * zoom) - 1
+                  : headerGrid(offset) * zoom;
+        const spanAt = (from: number, to: number) => spanOf(lineAt(from), lineAt(to));
 
         const columns = row.columns.map((column, i): CanvasColumn => {
             const from = column.leftOffset - 1;
@@ -167,6 +176,19 @@ export function placeRows(
                 return { index: i, x: i ? header.x + header.width : header.x };
             });
 
-        return [{ index, y, height, columns, isSideBySide: !!grid, spaces, inserts }];
+        return [
+            {
+                index,
+                y,
+                height,
+                columns,
+                grid: grid && {
+                    x: grid(0) * zoom,
+                    width: (grid(GRID_COLUMNS) - grid(0)) * zoom
+                },
+                spaces,
+                inserts
+            }
+        ];
     });
 }

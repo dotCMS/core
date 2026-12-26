@@ -11,14 +11,17 @@ import {
     untracked,
     viewChildren
 } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { form, FormField } from '@angular/forms/signals';
 
 import { AutoCompleteCompleteEvent, AutoCompleteModule } from 'primeng/autocomplete';
 import { ButtonModule } from 'primeng/button';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { InputTextModule } from 'primeng/inputtext';
+import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
 
+import { DotMessageService } from '@dotcms/data-access';
 import { DotPageAssetLayoutRow } from '@dotcms/types';
 import { DotMessagePipe } from '@dotcms/ui';
 import { isEqual } from '@dotcms/utils';
@@ -26,15 +29,19 @@ import { isEqual } from '@dotcms/utils';
 import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 import {
     addContainer,
+    canMoveColumn,
     containersIn,
     deleteColumn,
     deleteRow,
     detailsOf,
     hasTarget,
+    LayoutColumnPosition,
     LayoutTarget,
     maxColumnWidth,
     maxSpaceBefore,
+    moveColumn,
     moveContainer,
+    moveRow,
     removeContainer,
     resizeColumn,
     setDetails,
@@ -119,8 +126,7 @@ const changeProperties = (
 /**
  * The properties of the row or column selected on the page or in Layers: its name and style
  * classes, and for a column also its containers and their order, width and the empty space before it.
- * It can be deleted here too. Each change
- * is saved when the user leaves the field, or soon after for one made in steps.
+ * It can be moved and deleted here too. Each change is saved when the user leaves the field, or soon after for one made in steps.
  */
 @Component({
     selector: 'dot-uve-layout-properties',
@@ -130,8 +136,10 @@ const changeProperties = (
         DotMessagePipe,
         DotUveContainerSelectComponent,
         FormField,
+        FormsModule,
         InputNumberModule,
         InputTextModule,
+        SelectModule,
         TableModule
     ],
     templateUrl: './dot-uve-layout-properties.component.html',
@@ -139,10 +147,15 @@ const changeProperties = (
 })
 export class DotUveLayoutPropertiesComponent {
     readonly #store = inject(UVEStore) as UVEStoreInstance;
+    readonly #dotMessageService = inject(DotMessageService);
+
+    /** One place before or after, for the arrows of a container. */
+    protected readonly STEPS = [-1, 1] as const;
 
     readonly #rows = computed(() => this.#store.pageAsset()?.layout?.body?.rows ?? []);
 
-    protected readonly $handles = viewChildren<string, ElementRef<HTMLElement>>('handle', {
+    /** The arrows of the containers, two for each. */
+    protected readonly $arrows = viewChildren<string, ElementRef<HTMLElement>>('move', {
         read: ElementRef
     });
 
@@ -167,8 +180,8 @@ export class DotUveLayoutPropertiesComponent {
     });
 
     /**
-     * The containers of the column. The table changes this list itself when the user drags one, so it
-     * is made again when that change is called off or fails.
+     * The containers of the column. A move shows here at once, so the list is made again when that
+     * change is called off or fails.
      */
     protected readonly $containers = linkedSignal<ColumnContainer[]>(() => {
         this.#store.layoutUndone();
@@ -195,6 +208,65 @@ export class DotUveLayoutPropertiesComponent {
 
     /** A page keeps at least one row. */
     protected readonly $canDelete = computed(() => !!this.$column() || this.#rows().length > 1);
+
+    /** One place back or forward: up and down for a row, left and right for a column. */
+    protected readonly $moves = computed(() => {
+        const item = this.$item();
+        const rows = this.#rows();
+
+        if (!item) {
+            return [];
+        }
+
+        const { row, column } = item;
+        const move = (label: string, icon: string, to: LayoutTarget) => ({
+            label,
+            icon,
+            to,
+            isPossible: hasTarget(rows, to)
+        });
+
+        return column === undefined
+            ? [
+                  move('uve.layout.move.up', 'arrow_upward', { row: row - 1 }),
+                  move('uve.layout.move.down', 'arrow_downward', { row: row + 1 })
+              ]
+            : [
+                  move('uve.layout.move.left', 'arrow_back', { row, column: column - 1 }),
+                  move('uve.layout.move.right', 'arrow_forward', { row, column: column + 1 })
+              ];
+    });
+
+    /** The rows a column can go to. One without room for it is shown, but cannot be chosen. */
+    protected readonly $rowOptions = computed(() => {
+        const at = this.$column();
+        const rows = this.#rows();
+
+        return at
+            ? rows.map((_, row) => {
+                  const number = (row + 1).toString();
+                  const name =
+                      detailsOf(rows, { row }).name ||
+                      this.#dotMessageService.get('uve.layout.row', number);
+                  const isFull = !canMoveColumn(rows, at, row);
+
+                  return {
+                      row,
+                      isFull,
+                      label: isFull
+                          ? this.#dotMessageService.get('uve.layout.column.move.row.full', name)
+                          : name
+                  };
+              })
+            : [];
+    });
+
+    /** The row the column is in, or goes to: back to where it is when a move is called off. */
+    protected readonly $rowChoice = linkedSignal(() => {
+        this.#store.layoutUndone();
+
+        return this.$column()?.row ?? null;
+    });
 
     protected readonly $title = computed(() => {
         const item = this.$item();
@@ -346,39 +418,59 @@ export class DotUveLayoutPropertiesComponent {
         }
     }
 
-    /** Marks the drag as one of the editor, which otherwise takes it for a file dropped on the page. */
-    protected markDrag(event: DragEvent): void {
-        event.dataTransfer?.setData('dotcms/item', 'container');
-    }
-
-    /** Saves the place a container was dragged to. The table already shows it there. */
-    protected reorder(from: number, to: number): void {
+    /** Moves a container one place up or down, and the focus with it. */
+    protected step(from: number, by: -1 | 1): void {
         const at = this.$column();
-
-        if (at && from !== to) {
-            this.#store.layoutEdit((rows) =>
-                hasTarget(rows, at) && containersIn(rows, at)[from]
-                    ? moveContainer(rows, at, from, to)
-                    : rows
-            );
-        }
-    }
-
-    /** Moves a container one place with the keyboard, and the focus with it. */
-    protected step(event: Event, from: number, by: -1 | 1): void {
         const to = from + by;
         const containers = [...this.$containers()];
 
-        event.preventDefault();
-
-        if (!containers[to]) {
+        if (!at || !containers[to]) {
             return;
         }
 
         [containers[from], containers[to]] = [containers[to], containers[from]];
         this.$containers.set(containers);
-        this.reorder(from, to);
-        this.$handles()[to]?.nativeElement.focus();
+        this.#store.layoutEdit((rows) =>
+            hasTarget(rows, at) && containersIn(rows, at)[from]
+                ? moveContainer(rows, at, from, to)
+                : rows
+        );
+        this.$arrows()[to * this.STEPS.length + this.STEPS.indexOf(by)]?.nativeElement.focus();
+    }
+
+    /** Moves the selected row or column, which stays selected. */
+    protected moveItem(to: LayoutTarget): void {
+        const item = this.$item();
+        const at = this.$column();
+        const rows = this.#rows();
+
+        if (at && to.column !== undefined) {
+            this.#moveColumn({ row: to.row, column: to.column });
+        } else if (item) {
+            this.#store.layoutChange(moveRow(rows, item.row, to.row), to);
+        }
+    }
+
+    /** Moves the selected column to the end of another row. */
+    protected moveToRow(row: number): void {
+        if (row !== this.$column()?.row) {
+            this.#moveColumn({ row, column: this.#rows()[row].columns.length });
+        }
+    }
+
+    #moveColumn(to: LayoutColumnPosition): void {
+        const at = this.$column();
+
+        if (!at) {
+            return;
+        }
+
+        const rows = this.#rows();
+        const next = moveColumn(rows, at, to);
+        // A row left without columns is gone, and the ones after it moved up
+        const isRowGone = next.length < rows.length && at.row < to.row;
+
+        this.#store.layoutChange(next, { ...to, row: isRowGone ? to.row - 1 : to.row });
     }
 
     /** Deletes the selected row or column. */

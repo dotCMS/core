@@ -29,13 +29,16 @@ describe('placeRows', () => {
         expect(rowEdge(BOUNDS, 2)).toBe(370);
     });
 
-    it('should let columns touch on the grid of the row', () => {
-        const [{ columns, isSideBySide }] = place();
+    it('should let columns touch, and fill the strip from edge to edge', () => {
+        const [{ columns, grid }] = place();
         const [main, side] = columns.map(({ header }) => header);
 
-        expect(isSideBySide).toBe(true);
+        expect(grid).toEqual({ x: 100, width: 1000 });
+        expect(main.x).toBe(0);
         expect(main.x + main.width).toBe(side.x);
-        expect(side.x + side.width).toBe(1100);
+        // The line on the right is the last pixel of the page
+        expect(side.x + side.width).toBe(PAGE_WIDTH - 1);
+        expect(columns[1].box).toEqual({ ...side, y: 50, height: 210 });
     });
 
     it.each([0.07, 0.23, 0.93, 1.5])('should use whole pixels that meet at zoom %s', (zoom) => {
@@ -59,18 +62,18 @@ describe('placeRows', () => {
             BOUNDS[1]
         ]);
 
-        expect(first.columns[1].header).toEqual({ x: 800, width: 400 });
+        expect(first.columns[1].header).toEqual({ x: 800, width: 399 });
     });
 
     it('should give columns under each other their own place, and headers side by side', () => {
         const stacked = [box(0, 50, 1200, 100), box(0, 150, 1200, 100)];
         const [first] = place(ROWS, [{ ...BOUNDS[0], columns: stacked }, BOUNDS[1]]);
 
-        expect(first.isSideBySide).toBe(false);
+        expect(first.grid).toBeNull();
         expect(first.columns.map((column) => column.box)).toEqual(stacked);
         expect(first.columns.map(({ header }) => header)).toEqual([
             { x: 0, width: 800 },
-            { x: 800, width: 400 }
+            { x: 800, width: 399 }
         ]);
     });
 
@@ -79,6 +82,9 @@ describe('placeRows', () => {
 
         expect(first.spaces.map(({ index }) => index)).toEqual([0, 2]);
         expect(first.inserts.map(({ index }) => index)).toEqual([1]);
+        // It reaches the edges of the page, as the headers do
+        expect(first.spaces[0].x).toBe(0);
+        expect(first.spaces[1].x + first.spaces[1].width).toBe(PAGE_WIDTH - 1);
     });
 
     it('should not offer to add a column where none fits', () => {
