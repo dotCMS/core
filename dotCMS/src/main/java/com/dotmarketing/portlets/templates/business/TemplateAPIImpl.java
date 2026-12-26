@@ -1493,11 +1493,31 @@ public class TemplateAPIImpl extends BaseWebAssetAPI implements TemplateAPI, Dot
 		return saveTemplate(templateSaveParameters.getNewTemplate(), templateSaveParameters.getSite(), user, respectFrontendRoles);
 	}
 
+	/**
+	 * Moves the pages' content along with its Containers, and takes out the content of removed Containers.
+	 * It covers the given pages of each variant when the parameters list them. Otherwise it covers, in the
+	 * variant of the current request, the given pages or those using the template that the user can read.
+	 *
+	 * @param templateSaveParameters the new layout and the pages to update
+	 * @param oldTemplateLayout      the {@link TemplateLayout} the content is placed for now
+	 * @param user                   the {@link User} saving the template
+	 * @param respectFrontendRoles   whether front-end roles are taken into account for permissions
+	 * @throws DotDataException     if the content cannot be updated
+	 * @throws DotSecurityException if the pages cannot be read
+	 */
 	private void updateMultiTrees(final TemplateSaveParameters templateSaveParameters, TemplateLayout oldTemplateLayout,
 								  User user, boolean respectFrontendRoles) throws DotDataException, DotSecurityException {
 		final LayoutChanges changes = templateSaveParameters.isUseHistory() ?
 				getChangeFromHistory(oldTemplateLayout, templateSaveParameters.getNewLayout()) :
 				getChange(oldTemplateLayout, templateSaveParameters.getNewLayout());
+
+		if (templateSaveParameters.getPageIdsByVariant() != null) {
+			for (final Map.Entry<String, ? extends Collection<String>> pages :
+					templateSaveParameters.getPageIdsByVariant().entrySet()) {
+				multiTreeAPI.updateMultiTrees(changes, List.copyOf(pages.getValue()), pages.getKey());
+			}
+			return;
+		}
 
 		final List<String> pageIds = UtilMethods.isSet(templateSaveParameters.getPageIds()) ?
 				templateSaveParameters.getPageIds() :

@@ -125,6 +125,26 @@ public class PageLayoutScopeTest {
     }
 
     /**
+     * When: a page has its own layout, and an experiment variant of it still shares that layout
+     * Should: change the layout of the variant alone
+     */
+    @Test
+    public void pageScope_inAVariant_leavesTheOriginalAlone() throws Exception {
+        final Template own = new TemplateDataGen().host(site).title(Template.ANONYMOUS_PREFIX + "own")
+                .drawed(true).drawedBody(oneRow()).nextPersisted();
+        final HTMLPageAsset original = newPage(own);
+        final Contentlet originalContent = addContent(original);
+        final HTMLPageAsset variantPage = APILocator.getHTMLPageAssetAPI().fromContentlet(
+                ContentletDataGen.createNewVersion(original, new VariantDataGen().nextPersisted(), null));
+
+        final HTMLPageAsset saved = save(variantPage, "{\"scope\":\"PAGE\"}", systemUser);
+
+        assertNotEquals("The variant has its own template now", own.getIdentifier(), saved.getTemplateId());
+        assertEquals("The original's layout is unchanged", 1, rowsOf(working(own)));
+        assertEquals(BEFORE, instanceOf(original, originalContent));
+    }
+
+    /**
      * When: the layout is saved for every page
      * Should: change the template itself, publish it in the same step, and keep the page on it
      */
