@@ -1,0 +1,216 @@
+# Feature Specification: Edit the Page Layout While Editing the Page
+
+**Feature Branch**: `claude/project-thread-6lsgbe`
+
+**Created**: 2026-12-26
+
+**Status**: Draft
+
+**Type**: New Feature
+
+**Input**: User description: "Delete the layout editor from UVE and allow the user to edit the layout of the page in the context of the page editing. Give the user the choice to edit the layout for every page (the template) or just for this page. It must work for headless pages from day one. Remove the layout editor button and code from the visual editor screen."
+
+## Summary
+
+Today the Universal Visual Editor (UVE) has a separate **Layout** screen: an abstract grid of boxes, away from the page. This feature removes that screen. Rows, columns and containers are edited on the page itself and in the existing **Layers** tab of the left palette, on traditional and headless pages alike.
+
+The first time an editor changes the layout of a page that uses a shared template, they choose: **just this page**, or **every page that uses this template**.
+
+### What exists today
+
+| Capability | Layout screen | Layers tab | After this feature |
+|---|---|---|---|
+| Move a row, move a column inside its row | Yes | Yes | Canvas and Layers |
+| Name a row or column | No | Yes | Layers |
+| Add or delete a row or column | Yes | No | Canvas and Layers |
+| Resize a column, leave empty space beside it | Yes | No | Canvas and Layers |
+| Move a column to another row | Yes | No | Canvas and Layers |
+| Add or remove a container in a column | Yes | No | Canvas and Layers |
+| Style classes on a row or column | Yes | No | Canvas and Layers |
+| Theme, header, footer, sidebar and its containers | Yes | No | Layers |
+| Choose between this page and every page | No | No | Yes |
+
+Both places already save to **this page only, without saying so**: the first layout change on a page with a shared template gives the page its own copy of the layout, and the page stops following the template. Dragging a row in the Layers tab does this too.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Change the layout on the page, for this page (Priority: P1)
+
+An editor working on a page adds a row, drops a container in it, and makes a column wider, without leaving the page. They see the real page change, not a grid of boxes.
+
+**Why this priority**: It is the core of the feature, and it matches how layout changes are saved today.
+
+**Independent Test**: On a page with a shared template, perform every operation in the table above, choosing "Just this page". Confirm the page changes and another page on the same template does not.
+
+**Acceptance Scenarios**:
+
+1. **Given** a page in edit mode, **When** the editor hovers the boundary between two rows and adds a row, **Then** an empty row with one column appears there and can receive a container.
+2. **Given** a row with two columns, **When** the editor drags the edge between them, **Then** the widths follow the 12-column grid, and the result is saved when they release.
+3. **Given** a column holding content, **When** the editor moves it to another row with enough room, **Then** its containers and their content move with it.
+4. **Given** a column holding content, **When** the editor deletes it, **Then** a confirmation says how many content items will leave the page, and nothing changes if they cancel.
+5. **Given** "Just this page" was chosen, **When** the change is saved, **Then** no other page changes, and the editor shows that this page now has its own layout.
+
+---
+
+### User Story 2 - The same on a headless page (Priority: P1)
+
+An editor does all of User Story 1 on a page rendered by a separate front-end application through the dotCMS SDKs.
+
+**Why this priority**: Headless support is required from day one.
+
+**Independent Test**: Repeat User Story 1 on the React, Angular and Vue example sites, and on a site running the SDK version published before this feature.
+
+**Acceptance Scenarios**:
+
+1. **Given** a headless page rendered with the SDK's layout component, **When** the editor changes the layout, **Then** every body operation in User Story 1 works on the canvas.
+2. **Given** a site on an older SDK, or one that renders its layout with its own code, **When** the page does not report enough to place controls on the canvas, **Then** every operation is still available in Layers, and no misplaced control is shown.
+
+---
+
+### User Story 3 - Change the layout for every page (Priority: P2)
+
+An editor changes a layout shared by many pages, knowing how many pages that affects.
+
+**Why this priority**: It is new to UVE and carries the most risk, since one action can remove content from many pages. It builds on User Story 1.
+
+**Independent Test**: With three pages on one template, change the layout from one of them choosing "Every page". Confirm all three show the new layout with each content item still in its own container.
+
+**Acceptance Scenarios**:
+
+1. **Given** a page on a shared template, **When** the editor makes the first layout change since opening it, **Then** they are asked to choose "Just this page" or "Every page using *template name* (*N* pages)" before anything is saved.
+2. **Given** "Every page" was chosen, **When** the change is saved, **Then** the template changes, this page keeps following it, and live pages show layout and content that match.
+3. **Given** "Every page" is active, **When** the editor deletes a column whose container holds content on any affected page, **Then** the confirmation gives the number of pages and content items affected.
+4. **Given** the editor may edit the page but not edit and publish the template, **When** they are asked to choose, **Then** "Every page" is disabled with the reason.
+5. **Given** a choice was made, **When** the editor makes more layout changes on that page, **Then** they are not asked again, the active choice stays visible, and they can switch it.
+
+---
+
+### User Story 4 - The Layout screen is gone (Priority: P1, released last)
+
+The Layout button no longer appears in the visual editor, and its code is removed.
+
+**Why this priority**: It is an explicit goal. It ships in the same release, after the other stories, so no operation is missing at any point.
+
+**Independent Test**: Confirm the button is absent, an old bookmark still lands on the page, and the Templates screen is unchanged.
+
+**Acceptance Scenarios**:
+
+1. **Given** any page in the visual editor, **When** the navigation is shown, **Then** it has no Layout entry.
+2. **Given** a bookmark to the old Layout screen, **When** it is opened, **Then** the same page opens for editing, with its language, site and variant preserved.
+3. **Given** the Templates screen, **When** a template is edited there, **Then** it works as before. Its grid builder is a separate use of the same component and is kept.
+
+### Edge Cases
+
+- **The page already has its own layout**: there is no choice to offer. The editor sees that the page has its own layout, and changes apply to this page. To follow a shared template again they pick one in page properties, as today.
+- **Hand-coded (advanced) template**: there are no rows or columns to edit. No layout controls appear, and Layers keeps its current explanation.
+- **System template**: it cannot be changed, so only "Just this page" is offered.
+- **No license for page-specific layouts**: "Just this page" is disabled with the reason. "Every page" stays available to users with permission.
+- **Page locked by someone else, or preview or live mode**: no layout controls appear.
+- **Editing an experiment variant**: only "Just this page" is offered, and it applies to that variant alone.
+- **A save fails**: the canvas returns to the last saved layout and the editor sees a persistent error with a retry.
+- **Someone else saved the template meanwhile**: an "Every page" save is refused with an explanation, instead of overwriting their work.
+- **Empty columns, or a column too narrow to hold controls**: still selectable in Layers.
+- **The last row, or the last column in a row**: the last row cannot be deleted. Deleting the last column deletes its row.
+- **Sidebar on a headless page**: the SDKs do not render sidebars yet (#33228). It can be configured in Layers, with a note that the site decides whether to display it.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Editing in context**
+
+- **FR-001**: Editors MUST be able to perform every operation in the "What exists today" table without leaving the page being edited.
+- **FR-002**: Row, column and container operations MUST be available on the canvas and in Layers. Theme, header, footer and sidebar MUST be available in Layers.
+- **FR-003**: Every operation MUST be possible in Layers with the keyboard alone.
+- **FR-004**: Layout controls MUST be distinguishable from content controls, and MUST NOT get in the way of selecting, dragging or editing content.
+- **FR-005**: Controls MUST be drawn by the editor over the page. They MUST NOT change the page's own markup or styles.
+- **FR-006**: Content MUST stay in its container through every move, resize and rename.
+
+**Headless**
+
+- **FR-007**: FR-001 to FR-006 MUST hold for traditional pages and for pages rendered by the React, Angular and Vue SDKs.
+- **FR-008**: Where a page does not report enough to place canvas controls accurately, the editor MUST omit them and keep Layers fully functional.
+- **FR-009**: A newer editor MUST work with an already published SDK, and a newer SDK with an older editor.
+
+**Choosing the scope**
+
+- **FR-010**: Before the first layout change on a page with a shared template is saved, the editor MUST ask whether it applies to this page or to every page using the template. Cancelling MUST save nothing. This covers changes made in Layers, which today detach the page silently.
+- **FR-011**: The choice MUST show the template name and the number of pages using it, counting pages the user cannot see.
+- **FR-012**: The choice MUST last until the editor leaves the page, stay visible, and be changeable. It MUST NOT carry over to another page.
+- **FR-013**: "Every page" MUST require permission to edit and to publish the template, enforced by the server and not only by the interface.
+- **FR-014**: "Just this page" MUST keep today's permission rule: edit permission on the page.
+- **FR-015**: An option that is unavailable MUST be shown disabled with its reason.
+
+**Saving**
+
+- **FR-016**: Each completed operation MUST be saved without a separate save step. No further layout change may start until it finishes.
+- **FR-017**: An "Every page" save MUST make the template change live in the same step, so live pages never show the old layout with content placed for the new one. *(Open decision D1.)*
+- **FR-018**: An "Every page" save MUST keep content in its container on all affected pages, in every language, persona and experiment variant, including pages the user cannot see.
+- **FR-019**: A layout change made in an experiment variant MUST NOT alter the original page or other variants.
+- **FR-020**: Deleting anything that holds content MUST ask for confirmation, stating how much content is affected and, for "Every page", on how many pages.
+- **FR-021**: The editor MUST show whether the layout is saving, saved or failed, and offer a retry after a failure.
+- **FR-022**: An "Every page" save MUST be refused if the template changed since the page was loaded.
+
+**Removal**
+
+- **FR-023**: The Layout entry, its screen, and code used only by them MUST be removed from the visual editor.
+- **FR-024**: Links to the old screen MUST open the same page for editing, with its parameters preserved.
+- **FR-025**: The Templates screen and its grid builder MUST keep working unchanged.
+
+### Key Entities
+
+- **Template**: a layout and theme shared by any number of pages. It has a draft and a live version.
+- **Page-specific layout**: a layout belonging to one page. Once a page has one, it no longer follows a shared template.
+- **Layout**: ordered rows; each row has columns with a width and position on a 12-column grid; each column has containers. Also header, footer and an optional sidebar.
+- **Content placement**: which content sits in which container of a page. It is separate from the layout, and has no draft and live versions.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: All operations offered by the removed screen can be completed in the page editor on a traditional page and on React, Angular and Vue pages.
+- **SC-002**: Adding a row with a container and placing content in it takes no screen change. Today it takes two.
+- **SC-003**: In a test with 50 pages on one template, an "Every page" move, add or resize leaves every content item in its original container on all 50, including variants and pages the user cannot see.
+- **SC-004**: No layout change to a page with a shared template is saved before the editor has chosen its scope.
+- **SC-005**: At no point after an "Every page" save does a live page show content in a container it was not placed in.
+- **SC-006**: The visual editor contains no route, button or component of the old Layout screen, and the Templates screen's existing tests pass without changes.
+
+## Legacy Considerations *(dotCMS-specific — mandatory)*
+
+- **Existing behavior touched**: the visual editor, its SDK messages, the saving of page layouts and templates, and the placement of content in containers. The last two are long-standing legacy areas shared with the Templates screen, push publishing and experiments.
+- **Current behavior that "Every page" would expose.** Found by reading the code, not yet reproduced; planning starts by confirming each with a test:
+  - *Content placement has no draft.* When a container is moved or removed, content placement changes at once for the live page too, while the live layout stays as it was until it is published (`MultiTreeAPIImpl.updateMultiTrees`). On a shared template this reaches every page.
+  - *Removed containers lose their content placement immediately* by default (`DELETE_ORPHANED_CONTENTS_FROM_CONTAINER`).
+  - *Publishing one page also publishes its template* (`HTMLPageHook`). An unpublished shared layout goes live for all pages when any one of them is published.
+  - *Only the current variant is updated* when a template changes, and *pages the user cannot read are skipped* (`TemplateAPIImpl.updateMultiTrees`, `HTMLPageAssetAPIImpl.findPagesByTemplate`). FR-018 closes both.
+  - *A variant of a page with its own layout appears to share that layout with the original* (`PageResourceHelper.checkoutTemplate`). FR-019 closes this.
+- **Backward-compatibility expectations**: existing pages, templates and API calls keep working. "Just this page" saves as it does today. No deprecations besides the Layout screen.
+- **Known related decisions**:
+  - A page with a running experiment can still have its layout edited (#37308).
+  - The editor locks the canvas during a layout save to prevent content loss (#36197). FR-016 keeps this.
+  - Open issues written for the Layout screen need revisiting: a save-state indicator (#37523, covered by FR-021), an optional manual save (#36165, not covered), themes from other sites missing in the selector (#32945) and changing the template from the Layout screen (#34280).
+
+## Open Decision
+
+**D1 - When does an "Every page" change go live?** This spec assumes option A.
+
+- **A. On save (assumed)**: layout and content placement change together on all live pages. It needs publish permission. The cost is that each step of a larger redesign is visible to visitors.
+- **B. On publish**: "Every page" changes stay a draft. This is what editors expect, but it first requires content placement to have a draft, and publishing a page to stop publishing its template. That is a separate, larger server change touching how live pages are rendered.
+
+Leaving the draft behavior as it is today is not offered, because live pages could show content in the wrong container until someone publishes.
+
+## Out of Scope
+
+- Rendering sidebars in the SDKs (#33228).
+- Editing hand-coded templates.
+- Returning a page to its former template with one click, or saving a page's layout as a new shared template.
+- Undoing layout changes.
+- A manual-save mode for layout changes (#36165).
+- Touch devices.
+
+## Assumptions
+
+- "Just this page" is preselected, because it affects the least.
+- "Remove the layout editor" means the Layout screen inside the visual editor. The Templates screen stays.
+- "Headless from day one" covers the React, Angular and Vue SDKs. Sites that render layouts with their own code get Layers.
+- The number of pages comes from the server and is recalculated when the choice is shown.
