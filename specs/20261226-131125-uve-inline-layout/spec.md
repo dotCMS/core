@@ -16,17 +16,22 @@ Today the Universal Visual Editor (UVE) has a separate **Layout** screen: an abs
 
 The first time an editor changes the layout of a page that uses a shared template, they choose: **just this page**, or **every page that uses this template**.
 
+Three things were added after editors tried the first version (2026-12-26): the page lies on a canvas that can be zoomed out to see it whole, the edit panel shows the properties of whatever is selected, and the content tools are redesigned so content, rows and columns follow the same rules.
+
 ### What exists today
 
 | Capability | Layout screen | Layers tab | After this feature |
 |---|---|---|---|
 | Move a row, move a column inside its row | Yes | Yes | Canvas and Layers |
-| Name a row or column | No | Yes | Layers |
-| Add or delete a row or column | Yes | No | Canvas and Layers |
+| Name a row or column | No | Yes | Edit panel and Layers |
+| Add a row or column | Yes | No | Canvas and Layers |
+| Delete a row | Yes | No | Canvas, edit panel and Layers |
+| Delete a column | Yes | No | Edit panel and Layers |
 | Resize a column, leave empty space beside it | Yes | No | Canvas and Layers |
 | Move a column to another row | Yes | No | Canvas and Layers |
-| Add or remove a container in a column | Yes | No | Canvas and Layers |
-| Style classes on a row or column | Yes | No | Canvas and Layers |
+| Add or remove a container in a column | Yes | No | Canvas, edit panel and Layers |
+| Reorder the containers in a column | No | No | Edit panel |
+| Style classes on a row or column | Yes | No | Edit panel |
 | Theme, header, footer, sidebar and its containers | Yes | No | Layers |
 | Choose between this page and every page | No | No | Yes |
 
@@ -101,6 +106,40 @@ The Layout button no longer appears in the visual editor, and its code is remove
 2. **Given** a bookmark to the old Layout screen, **When** it is opened, **Then** the same page opens for editing, with its language, site and variant preserved.
 3. **Given** the Templates screen, **When** a template is edited there, **Then** it works as before. Its grid builder is a separate use of the same component and is kept.
 
+---
+
+### User Story 5 - See the whole page while editing it (Priority: P2)
+
+An editor zooms out to see the full page, as in a design tool, and the row and column controls stay attached to it.
+
+**Independent Test**: On a page taller and wider than the window, use "Fit page", then zoom in on one row and edit it.
+
+**Acceptance Scenarios**:
+
+1. **Given** a page in edit mode, **When** the editor zooms out, **Then** the page keeps its own width and is scaled as a whole, instead of reflowing or leaving empty space.
+2. **Given** any zoom, **When** a row is selected, **Then** its bar beside the page and its column headers stay aligned with it.
+3. **Given** a row or column is selected, **When** the edit panel is open, **Then** it shows that row's or column's properties, and changes there save as they are made.
+4. **Given** preview, a device size or a social preview, **When** it is opened, **Then** it looks as it did before this feature.
+
+---
+
+### User Story 6 - Work on content with one set of tools (Priority: P2)
+
+An editor points at content, clicks it and finds its actions there, as in other visual editors.
+
+**Independent Test**: On a traditional page with content built from several code files, do every action below. Repeat with the bar only on a site using an SDK published before this feature.
+
+**Acceptance Scenarios**:
+
+1. **Given** nothing is selected, **When** the editor points at content, **Then** it shows its outline, its name, and a "+" on its top and bottom edges to add content there.
+2. **Given** content, **When** the editor clicks it, **Then** it is selected and a small bar offers drag, Edit, its code files if it has any, and a menu with every other action. A click never starts text editing.
+3. **Given** content on a page whose SDK reports it, **When** the editor right-clicks it, **Then** the same menu opens at the pointer.
+4. **Given** the same page, **When** the editor double-clicks content, **Then** its text is edited in place where that is possible, and otherwise its fields open in the edit panel.
+5. **Given** selected content, **When** the editor presses Delete, **Then** they are asked to confirm removing it. While text is being typed the key only deletes text.
+6. **Given** content built from parsed files, **When** its code button is used, **Then** one file opens directly and several are listed once each, with their folder when names repeat. A file the editor may not change is marked "View only" and opens read-only.
+7. **Given** a row or column is selected, **When** the editor points at content, **Then** it shows only its outline and name, so the two sets of controls never overlap. An empty container keeps its button to add content.
+8. **Given** an action the editor cannot use, **When** the menu is open, **Then** the action is disabled and says why.
+
 ### Edge Cases
 
 - **The page already has its own layout**: there is no choice to offer. The editor sees that the page has its own layout, and changes apply to this page. To follow a shared template again they pick one in page properties, as today.
@@ -114,6 +153,9 @@ The Layout button no longer appears in the visual editor, and its code is remove
 - **A column with no container**: editable on the canvas on traditional pages and on sites with an updated SDK. On an earlier SDK it is editable in Layers only.
 - **A column too narrow to hold controls**: still selectable in Layers.
 - **The last row, or the last column in a row**: the last row cannot be deleted. Deleting the last column deletes its row.
+- **A page with a section as tall as the screen (100vh)**: the section grows with the frame, so the page has no full height. It keeps a frame of one screen and scrolls inside it.
+- **Content too low to hold its controls**, such as a divider: the editor gives it a larger place to point at and click.
+- **A link or button inside content**: the first click selects the content, a second click follows the link, and a double-click does not.
 - **Sidebar on a headless page**: the SDKs do not render sidebars yet (#33228). It can be configured in Layers, with a note that the site decides whether to display it.
 
 ## Requirements *(mandatory)*
@@ -123,17 +165,32 @@ The Layout button no longer appears in the visual editor, and its code is remove
 **Editing in context**
 
 - **FR-001**: Editors MUST be able to perform every operation in the "What exists today" table without leaving the page being edited.
-- **FR-002**: Row, column and container operations MUST be available on the canvas and in Layers. Theme, header, footer and sidebar MUST be available in Layers.
-- **FR-003**: Every operation MUST be possible in Layers with the keyboard alone.
+- **FR-002**: Row, column and container operations MUST be available where the table says. Theme, header, footer and sidebar MUST be available in Layers.
+- **FR-003**: Every operation MUST be possible in Layers or the edit panel with the keyboard alone.
 - **FR-004**: Layout controls MUST be distinguishable from content controls, and MUST NOT get in the way of selecting, dragging or editing content.
-- **FR-005**: Controls MUST be drawn by the editor over the page. They MUST NOT change the page's own markup or styles, and MUST NOT add any script to the customer's page beyond what it loads for editing today.
+- **FR-005**: Controls MUST be drawn by the editor over the page. They MUST NOT change the page's own markup or styles, and MUST NOT add any script to the customer's page beyond what it loads for editing today. The marker that edit mode already writes for each parsed file MAY also carry the file's path.
 - **FR-006**: Content MUST stay in its container through every move, resize and rename.
 - **FR-006a**: The interface MUST be built with PrimeNG components used through their own APIs and the existing theme: buttons, dialogs, menus, form fields, messages and notifications. No custom version of something PrimeNG provides, and no style overrides of its components. PrimeNG has no component for outlines, guide lines and drag handles placed over the page; those MAY be custom, and are limited to position and drawing.
+
+**Canvas and edit panel**
+
+- **FR-026**: While a page is edited it MUST keep its own width and be scaled as a whole, with commands to fit the whole page and to fit its width. Row and column controls MUST stay attached to it at every zoom.
+- **FR-027**: The edit panel MUST show the properties of the selected element: content, row or column. Actions on it MUST stay beside it on the canvas, except deleting a column, which is only in the edit panel and Layers.
+- **FR-028**: Containers in a column MUST be reorderable, by dragging or with the keyboard, and keep their content.
+- **FR-029**: Color MUST have one meaning: thin gray separates, the primary color marks what is selected or can be added.
+
+**Content tools**
+
+- **FR-030**: The tools MUST appear in steps: outline, name and "+" when pointing, a small bar when selected, everything else in one menu. The menu MUST be the same from the bar and from a right-click.
+- **FR-031**: Only one set of controls, for content or for rows and columns, MUST be active at a time.
+- **FR-032**: Content MUST be movable up and down with the keyboard, and its column and row selectable from its menu.
+- **FR-033**: Code files MUST be listed once each, and the permission shown MUST be the file's own. The server keeps enforcing it on save.
 
 **Headless**
 
 - **FR-007**: FR-001 to FR-006 MUST hold for traditional pages and for pages rendered by the React, Angular and Vue SDKs. On an SDK published before this feature, the canvas part of FR-002 is limited as described in FR-008.
 - **FR-008**: On an SDK published before this feature, canvas controls MUST work for rows and columns that hold containers, using the container positions the SDK already reports. Where a page does not report enough to place a control accurately, the editor MUST omit that control and keep Layers fully functional.
+- **FR-008a**: Right-click, double-click and the Delete key inside a page need a message from its SDK. On a site whose SDK does not send it, the same actions MUST be available on the bar and its menu; Edit opens the content's fields, where its text can be changed.
 - **FR-009**: A newer editor MUST work with an already published SDK, and a newer SDK with an older editor.
 
 **Choosing the scope**
@@ -178,6 +235,7 @@ The Layout button no longer appears in the visual editor, and its code is remove
 - **SC-004**: No layout change to a page with a shared template is saved before the editor has chosen its scope.
 - **SC-005**: At no point after an "Every page" save does a live page show content in a container it was not placed in.
 - **SC-006**: The visual editor contains no route, button or component of the old Layout screen, and the Templates screen's existing tests pass without changes.
+- **SC-007**: On a site using an SDK published before this feature, every action in the content menu works, and every text can be edited through its fields.
 
 ## Legacy Considerations *(dotCMS-specific — mandatory)*
 
@@ -217,6 +275,7 @@ The same flow was later run on small Angular and Vue sites with their published 
 **Not yet proven**
 
 - Dragging on a heavy headless page.
+- The canvas and the content tools on Angular and Vue sites. They were tried on a traditional page and on Next.js.
 - Sites that render layouts with their own code: whether any canvas controls can work, or only Layers.
 
 If one of these fails, FR-008 applies: the control is omitted and Layers covers the operation.
@@ -244,5 +303,5 @@ Two alternatives were rejected:
 - Neither option is preselected. The two have very different reach, so the editor has to pick one.
 - "Remove the layout editor" means the Layout screen inside the visual editor. The Templates screen stays.
 - "Headless from day one" covers the React, Angular and Vue SDKs. Sites that render layouts with their own code get Layers.
-- What an SDK update adds is small: the position of columns with no container, exact row edges when a row has padding, and hover over empty space.
+- What an SDK update adds is small: right-click, double-click and the Delete key inside the page, the position of columns with no container, exact row edges when a row has padding, and hover over empty space.
 - The number of pages comes from the server and is recalculated when the choice is shown.
