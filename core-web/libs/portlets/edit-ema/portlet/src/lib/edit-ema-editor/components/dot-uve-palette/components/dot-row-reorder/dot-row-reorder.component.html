@@ -11,7 +11,8 @@
                 data-testid="row-item"
                 [cdkDragDisabled]="isColumnDragging()">
                 <div
-                    class="flex min-w-0 cursor-pointer items-center gap-2 rounded-sm py-2 hover:bg-primary-50">
+                    class="flex min-w-0 cursor-pointer items-center gap-2 rounded-sm py-2 hover:bg-primary-50"
+                    [class.bg-primary-100]="isSelected(i)">
                     <p-button
                         [text]="true"
                         [rounded]="true"
@@ -36,9 +37,8 @@
                     <div
                         class="min-w-0 flex-1 cursor-pointer truncate rounded-sm px-1.5 py-0.5 text-sm font-semibold text-black transition-colors duration-150 select-none"
                         data-testid="row-label"
-                        [title]="'Double-click to rename'"
-                        (click)="selectRow(i + 1)"
-                        (dblclick)="openEditRowDialog(i); $event.stopPropagation()"
+                        [attr.aria-current]="isSelected(i) ? 'true' : null"
+                        (click)="select({ row: i })"
                         (mousedown)="$event.stopPropagation()"
                         (touchstart)="$event.stopPropagation()">
                         {{ getRowLabel(row, i) }}
@@ -81,7 +81,8 @@
                                     (cdkDragStarted)="setColumnDragging(true)"
                                     (cdkDragEnded)="setColumnDragging(false)">
                                     <div
-                                        class="flex items-center gap-2 rounded-sm py-2 hover:bg-emerald-50">
+                                        class="flex items-center gap-2 rounded-sm py-2 hover:bg-emerald-50"
+                                        [class.bg-primary-100]="isSelected(i, j)">
                                         <p-button
                                             [text]="true"
                                             [rounded]="true"
@@ -119,10 +120,8 @@
                                         <div
                                             class="min-w-0 flex-1 cursor-pointer truncate rounded-sm px-1.5 py-0.5 text-sm font-semibold text-black transition-colors duration-150 select-none"
                                             data-testid="column-label"
-                                            [title]="'Double-click to rename'"
-                                            (dblclick)="
-                                                openEditColumnDialog(i, j); $event.stopPropagation()
-                                            "
+                                            [attr.aria-current]="isSelected(i, j) ? 'true' : null"
+                                            (click)="select({ row: i, column: j })"
                                             (mousedown)="$event.stopPropagation()"
                                             (touchstart)="$event.stopPropagation()">
                                             {{ getColumnLabel(column, j) }}
@@ -223,29 +222,4 @@
     </div>
 }
 
-<p-dialog
-    [header]="
-        editingColumn()
-            ? ('uve.edit-ema-editor.row-reorder.edit-column' | dm)
-            : ('uve.edit-ema-editor.row-reorder.edit-row' | dm)
-    "
-    [modal]="true"
-    [draggable]="false"
-    [resizable]="false"
-    [appendTo]="'body'"
-    [(visible)]="editRowDialogOpen"
-    (onHide)="closeEditRowDialog()">
-    <form class="flex min-w-80 flex-col gap-3" (submit)="$event.preventDefault(); submitEditRow()">
-        <label class="text-sm text-(--text-color)" for="row-styleClass">
-            {{ 'uve.edit-ema-editor.row-reorder.name' | dm }}
-        </label>
-        <input id="row-styleClass" type="text" pInputText [formControl]="rowNameControl" />
-
-        <div class="flex justify-end">
-            <button pButton type="submit" [label]="'Save' | dm"></button>
-        </div>
-    </form>
-</p-dialog>
-
 <p-menu #menu [model]="$menuItems()" [popup]="true" appendTo="body" />
-<dot-uve-layout-item-dialog [(target)]="$settings" />

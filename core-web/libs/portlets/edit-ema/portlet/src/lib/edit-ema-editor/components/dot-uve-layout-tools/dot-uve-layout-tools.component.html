@@ -22,7 +22,6 @@
                     <p-button
                         (click)="select({ row: row.index })"
                         (pointerdown)="startRowMove($event, row.index)"
-                        [disabled]="$isSaving()"
                         [outlined]="!isSelected"
                         [ariaLabel]="'uve.layout.row.select' | dm: [(row.index + 1).toString()]"
                         [pTooltip]="'uve.layout.row.select' | dm: [(row.index + 1).toString()]"
@@ -50,7 +49,7 @@
                     [attr.aria-label]="'uve.layout.row' | dm: [(row.index + 1).toString()]">
                     @for (column of row.unplacedColumns; track column.index) {
                         <p-button
-                            (onClick)="$settings.set({ row: row.index, column: column.index })"
+                            (onClick)="store.layoutSelect({ row: row.index, column: column.index })"
                             [label]="
                                 'uve.layout.column.unplaced' | dm: [(column.index + 1).toString()]
                             "
@@ -72,23 +71,6 @@
                                 class="material-symbols-outlined text-lg! leading-none"
                                 aria-hidden="true">
                                 add_column_right
-                            </span>
-                        </ng-template>
-                    </p-button>
-                    <p-button
-                        (onClick)="$settings.set({ row: row.index })"
-                        [disabled]="$isSaving()"
-                        [ariaLabel]="'uve.layout.row.settings' | dm"
-                        [pTooltip]="'uve.layout.row.settings' | dm"
-                        [text]="true"
-                        tooltipPosition="bottom"
-                        size="small"
-                        data-testid="layout-row-settings">
-                        <ng-template #icon>
-                            <span
-                                class="material-symbols-outlined text-lg! leading-none"
-                                aria-hidden="true">
-                                tune
                             </span>
                         </ng-template>
                     </p-button>
@@ -134,7 +116,6 @@
                             (pointerdown)="
                                 startColumnMove($event, { row: row.index, column: column.index })
                             "
-                            [disabled]="$isSaving()"
                             [ariaLabel]="
                                 'uve.layout.column.select' | dm: [(column.index + 1).toString()]
                             "
@@ -152,23 +133,6 @@
                             </ng-template>
                         </p-button>
                         @if (isColumn) {
-                            <p-button
-                                (onClick)="$settings.set({ row: row.index, column: column.index })"
-                                [disabled]="$isSaving()"
-                                [ariaLabel]="'uve.layout.column.settings' | dm"
-                                [pTooltip]="'uve.layout.column.settings' | dm"
-                                [text]="true"
-                                tooltipPosition="bottom"
-                                size="small"
-                                data-testid="layout-column-settings">
-                                <ng-template #icon>
-                                    <span
-                                        class="material-symbols-outlined text-lg! leading-none"
-                                        aria-hidden="true">
-                                        tune
-                                    </span>
-                                </ng-template>
-                            </p-button>
                             <p-button
                                 (onClick)="deleteColumn(row.index, column.index)"
                                 [disabled]="$isSaving()"
@@ -193,8 +157,9 @@
                     @if (column.isEmpty) {
                         <div class="flex size-full items-center justify-center">
                             <p-button
-                                (onClick)="$settings.set({ row: row.index, column: column.index })"
-                                [disabled]="$isSaving()"
+                                (onClick)="
+                                    store.layoutSelect({ row: row.index, column: column.index })
+                                "
                                 [label]="'uve.layout.container.add' | dm"
                                 [outlined]="true"
                                 class="pointer-events-auto rounded-md bg-white"
@@ -203,7 +168,7 @@
                         </div>
                     }
 
-                    <!-- Pointer only: the width is also a field in the settings of the column -->
+                    <!-- Pointer only: the width is also a field in the properties of the column -->
                     <div
                         (pointerdown)="startResize($event, row.index, column.index)"
                         class="pointer-events-auto absolute top-0 -right-1.5 z-4 flex h-full w-3 cursor-col-resize touch-none items-center justify-center"
@@ -221,8 +186,7 @@
                 [style.top.px]="row.y"
                 data-testid="layout-empty-row">
                 <p-button
-                    (onClick)="$settings.set({ row: row.index, column: 0 })"
-                    [disabled]="$isSaving()"
+                    (onClick)="store.layoutSelect({ row: row.index, column: 0 })"
                     [label]="'uve.layout.row.empty' | dm: [(row.index + 1).toString()]"
                     class="pointer-events-auto -translate-y-1/2 rounded-md bg-white"
                     [outlined]="true"
@@ -289,6 +253,4 @@
                 data-testid="layout-drop-line"></div>
         }
     </div>
-
-    <dot-uve-layout-item-dialog [(target)]="$settings" />
 }

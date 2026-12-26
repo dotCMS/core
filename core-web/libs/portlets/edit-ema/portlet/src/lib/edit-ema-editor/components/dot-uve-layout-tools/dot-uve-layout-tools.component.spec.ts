@@ -14,6 +14,7 @@ import { DotPageAssetLayoutRow } from '@dotcms/types';
 import { DotUveLayoutToolsComponent } from './dot-uve-layout-tools.component';
 
 import { UVEStore } from '../../../store/dot-uve.store';
+import { LayoutTarget } from '../../../utils/layout-operations';
 
 const box = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 
@@ -40,7 +41,10 @@ const BOUNDS = [
 describe('DotUveLayoutToolsComponent', () => {
     let spectator: Spectator<DotUveLayoutToolsComponent>;
 
+    const selected = signal<LayoutTarget | null>(null);
     const store = {
+        $layoutItem: selected,
+        layoutSelect: vi.fn((target: LayoutTarget | null) => selected.set(target)),
         pageAsset: signal({ layout: { body: { rows: ROWS } } }),
         editorCanEditLayout: signal(true),
         layoutSaveStatus: signal<string>('idle'),
@@ -65,6 +69,7 @@ describe('DotUveLayoutToolsComponent', () => {
         vi.clearAllMocks();
         store.editorCanEditLayout.set(true);
         store.layoutSaveStatus.set('idle');
+        selected.set(null);
         spectator = createComponent({ props: { bounds: BOUNDS } as never });
     });
 
@@ -114,6 +119,51 @@ describe('DotUveLayoutToolsComponent', () => {
         ];
         expect(widths(rows[0])).toEqual([4]);
         expect(removed).toEqual([expect.objectContaining({ identifier: 'main', uuid: '1' })]);
+    });
+
+    describe('selecting', () => {
+        const escape = (target: EventTarget = document.body) =>
+            target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+        it('should select a row or a column with its handle, and keep it on a second click', () => {
+            spectator.click(byTestId('layout-column-handle'));
+            spectator.click(byTestId('layout-column-handle'));
+            expect(selected()).toEqual({ row: 0, column: 0 });
+
+            spectator.click(byTestId('layout-row-handle'));
+            expect(selected()).toEqual({ row: 0 });
+        });
+
+        it('should let the user select another part while a change is being saved', () => {
+            store.layoutSaveStatus.set('saving');
+            spectator.detectChanges();
+
+            expect(buttons('layout-row-handle')[1].disabled).toBe(false);
+        });
+
+        it('should select an empty column to add a container', () => {
+            spectator.click(buttons('layout-add-container')[0]);
+
+            expect(selected()).toEqual({ row: 1, column: 0 });
+        });
+
+        it('should select nothing on Escape, but not when a field uses the key', () => {
+            const field = document.body.appendChild(document.createElement('input'));
+            selected.set({ row: 0 });
+
+            escape(field);
+            expect(selected()).toEqual({ row: 0 });
+
+            escape();
+            expect(selected()).toBeNull();
+            field.remove();
+        });
+
+        it('should select a new row', () => {
+            spectator.click(buttons('layout-add-row')[1]);
+
+            expect(store.layoutChange.mock.lastCall?.[1]).toEqual({ row: 1 });
+        });
     });
 
     describe('resizing', () => {

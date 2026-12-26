@@ -34,10 +34,12 @@ import {
     moveRow,
     resizeColumn
 } from '../../../utils/layout-operations';
-import { DotUveLayoutItemDialogComponent } from '../dot-uve-layout-item-dialog/dot-uve-layout-item-dialog.component';
 
 /** Pixels the pointer moves before a press on a handle counts as a drag. */
 const DRAG_THRESHOLD = 4;
+
+/** Where Escape has a use of its own: a field being typed in, a menu or a dialog. */
+const OWN_ESCAPE = 'input, [role="dialog"], [role="alertdialog"], [role="menu"]';
 
 /** A place in the layer the controls are drawn in. */
 interface Point {
@@ -58,14 +60,14 @@ interface Drag {
  */
 @Component({
     selector: 'dot-uve-layout-tools',
-    imports: [ButtonModule, DotMessagePipe, DotUveLayoutItemDialogComponent, TooltipModule],
+    imports: [ButtonModule, DotMessagePipe, TooltipModule],
     templateUrl: './dot-uve-layout-tools.component.html',
     host: {
         class: 'contents',
-        '(document:keydown.escape)': 'giveUp()',
+        '(document:keydown.escape)': 'onEscape($event)',
         '(document:pointermove)': 'onPointerMove($event)',
         '(document:pointerup)': 'onPointerUp()',
-        '(document:pointercancel)': 'giveUp()'
+        '(document:pointercancel)': 'stop()'
     }
 })
 export class DotUveLayoutToolsComponent {
@@ -84,9 +86,7 @@ export class DotUveLayoutToolsComponent {
     protected readonly $isSaving = computed(() => this.store.layoutSaveStatus() === 'saving');
 
     /** The row or column the user works on. */
-    protected readonly $selected = signal<LayoutTarget | null>(null);
-    /** The row or column whose settings are open. */
-    protected readonly $settings = signal<LayoutTarget | null>(null);
+    protected readonly $selected = this.store.$layoutItem;
 
     /** The new width of a column being resized, with the line that shows it. */
     protected readonly $resize = signal<{
@@ -186,31 +186,30 @@ export class DotUveLayoutToolsComponent {
             return;
         }
 
-        const selected = this.$selected();
-        const isSame = selected?.row === target.row && selected?.column === target.column;
-
-        this.$selected.set(isSame ? null : target);
+        this.store.layoutSelect(target);
     }
 
     protected addRow(index: number): void {
-        this.$selected.set({ row: index });
-        this.store.layoutChange(addRow(this.$rows(), index));
+        this.store.layoutChange(addRow(this.$rows(), index), { row: index });
     }
 
     protected addColumn(row: number): void {
-        this.store.layoutChange(addColumn(this.$rows(), row));
+        this.store.layoutChange(addColumn(this.$rows(), row), { row });
     }
 
     protected deleteRow(row: number): void {
-        this.$selected.set(null);
-        this.store.layoutRemove(deleteRow(this.$rows(), row), containersIn(this.$rows(), { row }));
+        this.store.layoutRemove(
+            deleteRow(this.$rows(), row),
+            containersIn(this.$rows(), { row }),
+            null
+        );
     }
 
     protected deleteColumn(row: number, column: number): void {
-        this.$selected.set(null);
         this.store.layoutRemove(
             deleteColumn(this.$rows(), row, column),
-            containersIn(this.$rows(), { row, column })
+            containersIn(this.$rows(), { row, column }),
+            null
         );
     }
 
@@ -274,8 +273,7 @@ export class DotUveLayoutToolsComponent {
             },
             drop: () => {
                 if (target !== row) {
-                    this.$selected.set({ row: target });
-                    this.store.layoutChange(moveRow(rows, row, target));
+                    this.store.layoutChange(moveRow(rows, row, target), { row: target });
                 }
             }
         });
@@ -319,8 +317,7 @@ export class DotUveLayoutToolsComponent {
             },
             drop: () => {
                 if (target) {
-                    this.$selected.set(null);
-                    this.store.layoutChange(moveColumn(rows, from, target));
+                    this.store.layoutChange(moveColumn(rows, from, target), target);
                 }
             }
         });
@@ -345,7 +342,7 @@ export class DotUveLayoutToolsComponent {
         const drag = this.#drag;
         const isDragging = this.#isDragging;
 
-        this.#stop();
+        this.stop();
         this.#wasDragged = isDragging;
 
         if (isDragging) {
@@ -356,11 +353,11 @@ export class DotUveLayoutToolsComponent {
     }
 
     /** Ends a drag without changing anything, or clears the selection when there is no drag. */
-    protected giveUp(): void {
+    protected onEscape({ target }: Event): void {
         if (this.#drag) {
-            this.#stop();
-        } else if (!this.$settings()) {
-            this.$selected.set(null);
+            this.stop();
+        } else if (!(target as Partial<HTMLElement> | null)?.closest?.(OWN_ESCAPE)) {
+            this.store.layoutSelect(null);
         }
     }
 
@@ -379,7 +376,8 @@ export class DotUveLayoutToolsComponent {
         this.#dragStart = this.#toLayer(event as PointerEvent);
     }
 
-    #stop(): void {
+    /** Ends a drag without changing anything. */
+    protected stop(): void {
         if (this.$resize()) {
             this.layoutPreview.emit(null);
         }

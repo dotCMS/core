@@ -269,6 +269,11 @@ export interface LayoutTargetDetails {
     styleClass: string;
 }
 
+/** Whether a layout has the row or column. */
+export function hasTarget(rows: Rows, { row, column }: LayoutTarget): boolean {
+    return !!rows[row] && (column === undefined || !!rows[row].columns?.[column]);
+}
+
 /** Reads the name and style classes of a row or a column. */
 export function detailsOf(rows: Rows, { row, column }: LayoutTarget): LayoutTargetDetails {
     const target = column === undefined ? rows[row] : rows[row]?.columns[column];

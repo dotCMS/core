@@ -47,10 +47,22 @@ describe('withLayoutEditing', () => {
     const reloadPage = vi.fn(() => of(undefined));
     const loadSavedPage = vi.fn(() => of(pageWith()));
 
+    const hasSelectedContent = signal(false);
+    const clearSelectedContent = vi.fn(() => hasSelectedContent.set(false));
+    const openEditPanel = vi.fn();
+
     const TestStore = signalStore(
         { protectedState: false },
         withState({}),
-        withLayoutEditing({ pageAsset, updateLayout, reloadPage, loadSavedPage })
+        withLayoutEditing({
+            pageAsset,
+            updateLayout,
+            reloadPage,
+            loadSavedPage,
+            hasSelectedContent,
+            clearSelectedContent,
+            openEditPanel
+        })
     );
 
     let spectator: SpectatorService<InstanceType<typeof TestStore>>;
@@ -67,6 +79,7 @@ describe('withLayoutEditing', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         pageAsset.set(pageWith());
+        hasSelectedContent.set(false);
         spectator = createService();
         store = spectator.service;
         service = spectator.inject(DotPageLayoutService) as unknown as typeof service;
@@ -411,6 +424,99 @@ describe('withLayoutEditing', () => {
             expect(store.$layoutSettings()).toEqual(
                 expect.objectContaining({ themeId: 'theme', sidebar: { location: 'left' } })
             );
+        });
+    });
+
+    describe('selecting a row or column', () => {
+        it('should show its properties, and take the selection off the content', () => {
+            hasSelectedContent.set(true);
+            store.layoutSelect({ row: 0 });
+
+            expect(store.$layoutItem()).toEqual({ row: 0 });
+            expect(clearSelectedContent).toHaveBeenCalledOnce();
+            expect(openEditPanel).toHaveBeenCalledOnce();
+        });
+
+        it('should give way to content the user selects', () => {
+            store.layoutSelect({ row: 0 });
+            hasSelectedContent.set(true);
+            spectator.flushEffects();
+
+            expect(store.$layoutItem()).toBeNull();
+        });
+
+        it('should have nothing selected when the page has no such row', () => {
+            store.layoutSelect({ row: 4 });
+
+            expect(store.$layoutItem()).toBeNull();
+        });
+
+        it('should follow a change once it shows, and go back if it fails', () => {
+            pageAsset.set(pageWith({ anonymous: true }));
+            store.layoutSelect({ row: 0 });
+            const saving = new Subject();
+            service.save.mockReturnValue(saving);
+
+            store.layoutChange([...rowsNamed('new'), ...rowsNamed('saved')], { row: 1 });
+            expect(store.$layoutItem()).toEqual({ row: 1 });
+
+            saving.error(new HttpErrorResponse({ status: 500 }));
+            expect(store.$layoutItem()).toEqual({ row: 0 });
+        });
+    });
+
+    describe('changing properties', () => {
+        const rename = (name: string) => () => rowsNamed(name);
+
+        it('should wait for the change being saved, then save the ones that waited together', () => {
+            pageAsset.set(pageWith({ anonymous: true }));
+            const saving = new Subject();
+            service.save.mockReturnValueOnce(saving);
+
+            store.layoutEdit(rename('first'));
+            store.layoutEdit(rename('second'));
+            store.layoutEdit((rows) => [...rows, ...rowsNamed('row')]);
+            expect(service.save).toHaveBeenCalledTimes(1);
+
+            saving.next({});
+            saving.complete();
+
+            expect(service.save).toHaveBeenCalledTimes(2);
+            expect(pageAsset().layout.body.rows).toEqual([
+                ...rowsNamed('second'),
+                ...rowsNamed('row')
+            ]);
+        });
+
+        it('should save nothing for a change that leaves the rows as they are', () => {
+            store.layoutEdit((rows) => rows);
+
+            expect(service.getScope).not.toHaveBeenCalled();
+            expect(service.save).not.toHaveBeenCalled();
+        });
+
+        it('should tell the form to go back when the user cancels, and drop what waited', () => {
+            store.layoutEdit(rename('first'));
+            store.layoutEdit(rename('second'));
+            store.layoutCancelScope();
+
+            expect(store.layoutUndone()).toBe(1);
+            expect(service.save).not.toHaveBeenCalled();
+
+            store.layoutEdit(rename('third'));
+            store.layoutChooseScope('PAGE');
+            expect(service.save).toHaveBeenCalledTimes(1);
+            expect(shownRows()).toBe('third');
+        });
+
+        it('should tell the form to go back when the save fails', () => {
+            pageAsset.set(pageWith({ anonymous: true }));
+            service.save.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+
+            store.layoutEdit(rename('first'));
+
+            expect(store.layoutUndone()).toBe(1);
+            expect(shownRows()).toBe('saved');
         });
     });
 });

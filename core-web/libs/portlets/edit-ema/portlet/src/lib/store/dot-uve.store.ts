@@ -188,7 +188,10 @@ export const UVEStore = signalStore(
 
                 return pageApi.pageRefetch();
             },
-            loadSavedPage: () => pageApi.pageGetWhole()
+            loadSavedPage: () => pageApi.pageGetWhole(),
+            hasSelectedContent: () => !!store.editorSelected(),
+            clearSelectedContent: () => store.resetSelected(),
+            openEditPanel: () => store.setEditPanelOpen(true)
         });
     })
 );

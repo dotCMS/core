@@ -33,6 +33,7 @@ import {
     DotPageAssetLayoutRow
 } from '@dotcms/types';
 
+import { hasTarget, LayoutTarget } from '../../../utils/layout-operations';
 import { PageAssetSource } from '../page/withPage';
 
 /** How the last layout change went. `stale`: someone else changed the layout first. */
@@ -60,6 +61,10 @@ export interface LayoutEditingState {
     layoutSaveStatus: LayoutSaveStatus;
     /** The saved page, for one whose own query leaves out part of the layout. */
     layoutSavedPage: DotCMSPageAsset | null;
+    /** The row or column the user works on. The page may no longer have it: see `$layoutItem`. */
+    layoutSelected: LayoutTarget | null;
+    /** How many times changes were called off or failed, for a form that shows one to go back. */
+    layoutUndone: number;
 }
 
 /** What the feature needs from the rest of the store. */
@@ -71,6 +76,11 @@ export interface WithLayoutEditingDeps {
     reloadPage: () => Observable<unknown>;
     /** Gets the page with its whole layout, without showing it. */
     loadSavedPage: () => Observable<DotCMSPageAsset>;
+    /** Whether content of the page is selected. Only content or a part of the layout can be. */
+    hasSelectedContent: () => boolean;
+    clearSelectedContent: () => void;
+    /** Opens the panel with the properties of what is selected. */
+    openEditPanel: () => void;
 }
 
 /** A change that waits for the user's answers, or for a retry. */
@@ -79,14 +89,21 @@ interface LayoutOperation {
     settings?: LayoutSettings;
     /** The containers it takes out of the layout. */
     removed: readonly DotLayoutContainerInstance[];
+    /** What is selected once the change shows; left out when it moves nothing. */
+    selected?: LayoutTarget | null;
 }
+
+/** A change to the rows as they are when it is made. */
+type LayoutEdit = (rows: DotPageAssetLayoutRow[]) => DotPageAssetLayoutRow[];
 
 const initialState: LayoutEditingState = {
     layoutScope: null,
     layoutScopeQuestion: null,
     layoutDeleteQuestion: null,
     layoutSaveStatus: 'idle',
-    layoutSavedPage: null
+    layoutSavedPage: null,
+    layoutSelected: null,
+    layoutUndone: 0
 };
 
 const HTTP_CONFLICT = 409;
@@ -145,12 +162,21 @@ const toSavedRows = (rows: DotPageAssetLayoutRow[], saved: DotPageAssetLayoutRow
  * Before the first change on a page with a shared template, it asks whether changes apply to that
  * page or to every page on the template. Before a delete, it asks with the number of content items
  * it takes away. A change shows at once, and goes back if it cannot be saved. No other change
- * starts until the current one is saved.
+ * starts until the current one is saved; changes to properties wait for it.
+ *
+ * It also holds which row or column is selected, for the page, Layers and the edit panel.
  */
 export function withLayoutEditing(deps: WithLayoutEditingDeps) {
     return signalStoreFeature(
         withState<LayoutEditingState>(initialState),
         withComputed((store) => ({
+            /** The selected row or column, while the page has it. */
+            $layoutItem: computed(() => {
+                const selected = store.layoutSelected();
+                const rows = deps.pageAsset()?.layout?.body?.rows ?? [];
+
+                return selected && hasTarget(rows, selected) ? selected : null;
+            }),
             /** The theme, header, footer and sidebar of the page. */
             $layoutSettings: computed<LayoutSettings>(() => {
                 const shown = deps.pageAsset();
@@ -170,12 +196,29 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
 
             let pending: LayoutOperation | null = null;
             let isBusy = false;
+            /** Changes to properties that wait for the current change. */
+            let waiting: LayoutEdit[] = [];
             let settingsLoad: Subscription | null = null;
 
             /** Whether the user is still on the page a change was made on. */
             const isOn = (page: string) => pageKey(deps.pageAsset()) === page;
 
             const hasOwnLayout = () => !!deps.pageAsset()?.template?.anonymous;
+
+            const shownRows = () => deps.pageAsset()?.layout?.body?.rows ?? [];
+
+            /** Says that the current change, and those that waited for it, will not happen. */
+            const undo = () => {
+                waiting = [];
+                patchState(store, ({ layoutUndone }) => ({ layoutUndone: layoutUndone + 1 }));
+            };
+
+            const select = (layoutSelected: LayoutTarget | null) => {
+                if (layoutSelected) {
+                    deps.clearSelectedContent();
+                }
+                patchState(store, { layoutSelected });
+            };
 
             const fail = (error: unknown) => {
                 console.error(error);
@@ -186,6 +229,7 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                     pending = null;
                 }
                 patchState(store, { layoutSaveStatus: isStale ? 'stale' : 'failed' });
+                undo();
 
                 return EMPTY;
             };
@@ -195,7 +239,10 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                 isBusy = true;
                 step.pipe(
                     catchError(fail),
-                    finalize(() => (isBusy = false)),
+                    finalize(() => {
+                        isBusy = false;
+                        startWaiting();
+                    }),
                     takeUntilDestroyed(destroyRef)
                 ).subscribe();
             };
@@ -226,13 +273,14 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                     );
             };
 
-            const save = ({ rows, settings }: LayoutOperation, scope: DotLayoutScope) =>
+            const save = ({ rows, settings, selected }: LayoutOperation, scope: DotLayoutScope) =>
                 wholePage().pipe(
                     switchMap((whole) => {
                         const shown = deps.pageAsset()?.layout as DotCMSLayout;
                         const { themeId, ...layoutSettings } = settings ?? {};
                         const nextRows = rows ?? shown.body.rows;
                         const page = pageKey(whole) as string;
+                        const wasSelected = store.layoutSelected();
 
                         patchState(store, { layoutSaveStatus: 'saving' });
                         deps.updateLayout({
@@ -240,6 +288,10 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                             ...layoutSettings,
                             body: { ...shown.body, rows: nextRows }
                         });
+
+                        if (selected !== undefined) {
+                            select(selected);
+                        }
 
                         return layoutService
                             .save(whole.page.identifier, {
@@ -262,6 +314,10 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                                         return EMPTY;
                                     }
                                     deps.updateLayout(shown);
+
+                                    if (selected !== undefined) {
+                                        select(wasSelected);
+                                    }
 
                                     return throwError(() => error);
                                 }),
@@ -319,23 +375,68 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                 );
             };
 
+            const isBlocked = () =>
+                isBusy || !!store.layoutScopeQuestion() || !!store.layoutDeleteQuestion();
+
             const start = (operation: LayoutOperation) => {
-                if (isBusy || store.layoutScopeQuestion() || store.layoutDeleteQuestion()) {
+                if (isBlocked()) {
                     return;
                 }
                 pending = operation;
                 run(proceed(operation));
             };
 
+            /** Makes the changes to properties that waited, all in one save. */
+            const startWaiting = () => {
+                if (!waiting.length || isBlocked()) {
+                    return;
+                }
+
+                const shown = shownRows();
+                const rows = waiting.reduce((current, edit) => edit(current), shown);
+
+                waiting = [];
+
+                if (rows !== shown) {
+                    start({ rows, removed: [] });
+                }
+            };
+
             return {
-                /** Changes the rows of the page. */
-                layoutChange: (rows: DotPageAssetLayoutRow[]) => start({ rows, removed: [] }),
+                /** Selects a row or column and shows its properties, or selects nothing. */
+                layoutSelect: (target: LayoutTarget | null) => {
+                    select(target);
+
+                    if (target) {
+                        deps.openEditPanel();
+                    }
+                },
+
+                /**
+                 * Changes the rows of the page.
+                 *
+                 * @param rows the rows after the change
+                 * @param selected what is selected then, for a change that moves or adds rows or
+                 * columns
+                 */
+                layoutChange: (rows: DotPageAssetLayoutRow[], selected?: LayoutTarget | null) =>
+                    start({ rows, removed: [], selected }),
+
+                /**
+                 * Changes properties of a row or column. While another change is being saved, it
+                 * waits for it instead of being ignored, as the user goes on in the form.
+                 */
+                layoutEdit: (edit: LayoutEdit) => {
+                    waiting.push(edit);
+                    startWaiting();
+                },
 
                 /** Changes the rows of the page in a way that takes out containers. */
                 layoutRemove: (
                     rows: DotPageAssetLayoutRow[],
-                    removed: readonly DotLayoutContainerInstance[]
-                ) => start({ rows, removed }),
+                    removed: readonly DotLayoutContainerInstance[],
+                    selected?: LayoutTarget | null
+                ) => start({ rows, removed, selected }),
 
                 /** Changes the theme, header, footer or sidebar. */
                 layoutChangeSettings: (
@@ -395,6 +496,7 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                     }
                     pending = null;
                     patchState(store, { layoutScopeQuestion: null });
+                    undo();
                 },
 
                 /** Goes on with a delete. */
@@ -414,6 +516,7 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                     }
                     pending = null;
                     patchState(store, { layoutDeleteQuestion: null });
+                    undo();
                 },
 
                 /** Tries the change that failed once more. */
@@ -426,6 +529,7 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                 /** Forgets the choices and changes of the page the user left. */
                 layoutReset: () => {
                     pending = null;
+                    waiting = [];
                     patchState(store, initialState);
                 }
             };
@@ -442,6 +546,12 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                             untracked(() => store.layoutReset());
                         }
                         editedPage = page;
+                    }
+                });
+
+                effect(() => {
+                    if (deps.hasSelectedContent()) {
+                        untracked(() => store.layoutSelect(null));
                     }
                 });
             }
