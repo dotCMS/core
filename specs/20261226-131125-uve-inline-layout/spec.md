@@ -45,7 +45,7 @@ An editor working on a page adds a row, drops a container in it, and makes a col
 **Acceptance Scenarios**:
 
 1. **Given** a page in edit mode, **When** the editor hovers the boundary between two rows and adds a row, **Then** an empty row with one column appears there and can receive a container.
-2. **Given** a row with two columns, **When** the editor drags the edge between them, **Then** the widths follow the 12-column grid, and the result is saved when they release.
+2. **Given** a row with two columns, **When** the editor drags the edge between them, **Then** a guide line follows the 12-column grid, and the result is saved when they release. A traditional page shows the new widths after the save. A headless page can show them during the drag.
 3. **Given** a column holding content, **When** the editor moves it to another row with enough room, **Then** its containers and their content move with it.
 4. **Given** a column holding content, **When** the editor deletes it, **Then** a confirmation says how many content items will leave the page, and nothing changes if they cancel.
 5. **Given** "Just this page" was chosen, **When** the change is saved, **Then** no other page changes, and the editor shows that this page now has its own layout.
@@ -63,7 +63,9 @@ An editor does all of User Story 1 on a page rendered by a separate front-end ap
 **Acceptance Scenarios**:
 
 1. **Given** a headless page rendered with the SDK's layout component, **When** the editor changes the layout, **Then** every body operation in User Story 1 works on the canvas.
-2. **Given** a site on an older SDK, or one that renders its layout with its own code, **When** the page does not report enough to place controls on the canvas, **Then** every operation is still available in Layers, and no misplaced control is shown.
+2. **Given** a site on an SDK published before this feature, **When** the editor works on rows and columns that hold containers, **Then** the canvas controls work there without the site upgrading its SDK.
+3. **Given** the same site, **When** a column has no container, **Then** no canvas controls are shown for that column, and it can be edited in Layers. Hover controls appear over content, not over empty space.
+4. **Given** a site that renders its layout with its own code, **When** the page does not report enough to place controls, **Then** every operation is still available in Layers, and no misplaced control is shown.
 
 ---
 
@@ -109,7 +111,8 @@ The Layout button no longer appears in the visual editor, and its code is remove
 - **Editing an experiment variant**: only "Just this page" is offered, and it applies to that variant alone.
 - **A save fails**: the canvas returns to the last saved layout and the editor sees a persistent error with a retry.
 - **Someone else saved the template meanwhile**: an "Every page" save is refused with an explanation, instead of overwriting their work.
-- **Empty columns, or a column too narrow to hold controls**: still selectable in Layers.
+- **A column with no container**: editable on the canvas on traditional pages and on sites with an updated SDK. On an earlier SDK it is editable in Layers only.
+- **A column too narrow to hold controls**: still selectable in Layers.
 - **The last row, or the last column in a row**: the last row cannot be deleted. Deleting the last column deletes its row.
 - **Sidebar on a headless page**: the SDKs do not render sidebars yet (#33228). It can be configured in Layers, with a note that the site decides whether to display it.
 
@@ -123,13 +126,13 @@ The Layout button no longer appears in the visual editor, and its code is remove
 - **FR-002**: Row, column and container operations MUST be available on the canvas and in Layers. Theme, header, footer and sidebar MUST be available in Layers.
 - **FR-003**: Every operation MUST be possible in Layers with the keyboard alone.
 - **FR-004**: Layout controls MUST be distinguishable from content controls, and MUST NOT get in the way of selecting, dragging or editing content.
-- **FR-005**: Controls MUST be drawn by the editor over the page. They MUST NOT change the page's own markup or styles.
+- **FR-005**: Controls MUST be drawn by the editor over the page. They MUST NOT change the page's own markup or styles, and MUST NOT add any script to the customer's page beyond what it loads for editing today.
 - **FR-006**: Content MUST stay in its container through every move, resize and rename.
 
 **Headless**
 
-- **FR-007**: FR-001 to FR-006 MUST hold for traditional pages and for pages rendered by the React, Angular and Vue SDKs.
-- **FR-008**: Where a page does not report enough to place canvas controls accurately, the editor MUST omit them and keep Layers fully functional.
+- **FR-007**: FR-001 to FR-006 MUST hold for traditional pages and for pages rendered by the React, Angular and Vue SDKs. On an SDK published before this feature, the canvas part of FR-002 is limited as described in FR-008.
+- **FR-008**: On an SDK published before this feature, canvas controls MUST work for rows and columns that hold containers, using the container positions the SDK already reports. Where a page does not report enough to place a control accurately, the editor MUST omit that control and keep Layers fully functional.
 - **FR-009**: A newer editor MUST work with an already published SDK, and a newer SDK with an older editor.
 
 **Choosing the scope**
@@ -190,6 +193,17 @@ The Layout button no longer appears in the visual editor, and its code is remove
   - The editor locks the canvas during a layout save to prevent content loss (#36197). FR-016 keeps this.
   - Open issues written for the Layout screen need revisiting: a save-state indicator (#37523, covered by FR-021), an optional manual save (#36165, not covered), themes from other sites missing in the selector (#32945) and changing the template from the Layout screen (#34280).
 
+## Not yet proven
+
+A browser test with the editing script dotCMS ships today, on a mock page, showed that column positions can be worked out from the container positions already reported, and that a page can redraw from a layout that is not saved. The mock page was neither a dotCMS site nor an SDK application. Planning starts by checking the following:
+
+- **Real sites**: the same result on a traditional dotCMS page and on the React, Angular and Vue example sites, including one on an already published SDK.
+- **Custom traditional themes**: whether rows and columns can be located when a theme uses its own markup.
+- **Heavy pages**: whether controls stay aligned and dragging stays smooth on pages with many containers.
+- **Sites that render layouts with their own code**: whether any canvas controls can work, or only Layers.
+
+If one of these fails, FR-008 applies: the control is omitted and Layers covers the operation.
+
 ## Decision
 
 **D1 - An "Every page" change goes live on save** (decided 2026-12-26). Layout and content placement change together on all live pages. It needs publish permission, and visitors see each step of a larger redesign.
@@ -213,4 +227,5 @@ Two alternatives were rejected:
 - "Just this page" is preselected, because it affects the least.
 - "Remove the layout editor" means the Layout screen inside the visual editor. The Templates screen stays.
 - "Headless from day one" covers the React, Angular and Vue SDKs. Sites that render layouts with their own code get Layers.
+- What an SDK update adds is small: the position of columns with no container, exact row edges when a row has padding, and hover over empty space.
 - The number of pages comes from the server and is recalculated when the choice is shown.
