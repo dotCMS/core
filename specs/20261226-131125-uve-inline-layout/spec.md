@@ -81,7 +81,7 @@ An editor changes a layout shared by many pages, knowing how many pages that aff
 2. **Given** "Every page" was chosen, **When** the change is saved, **Then** the template changes, this page keeps following it, and live pages show layout and content that match.
 3. **Given** "Every page" is active, **When** the editor deletes a column whose container holds content on any affected page, **Then** the confirmation gives the number of pages and content items affected.
 4. **Given** the editor may edit the page but not edit and publish the template, **When** they are asked to choose, **Then** "Every page" is disabled with the reason.
-5. **Given** a choice was made, **When** the editor makes more layout changes on that page, **Then** they are not asked again, the active choice stays visible, and they can switch it.
+5. **Given** a choice was made, **When** the editor makes more layout changes on that page, **Then** they are not asked again and the active choice stays visible. They can switch from "Every page" to "Just this page".
 
 ---
 
@@ -136,7 +136,7 @@ The Layout button no longer appears in the visual editor, and its code is remove
 
 - **FR-010**: Before the first layout change on a page with a shared template is saved, the editor MUST ask whether it applies to this page or to every page using the template. Cancelling MUST save nothing. This covers changes made in Layers, which today detach the page silently.
 - **FR-011**: The choice MUST show the template name and the number of pages using it, counting pages the user cannot see.
-- **FR-012**: The choice MUST last until the editor leaves the page, stay visible, and be changeable. It MUST NOT carry over to another page.
+- **FR-012**: The choice MUST last until the editor leaves the page and stay visible. It MUST NOT carry over to another page. An editor MUST be able to switch from "Every page" to "Just this page". Once a "Just this page" change is saved the page no longer follows the template, so the reverse switch is not offered.
 - **FR-013**: "Every page" MUST require permission to edit and to publish the template, enforced by the server and not only by the interface.
 - **FR-014**: "Just this page" MUST keep today's permission rule: edit permission on the page.
 - **FR-015**: An option that is unavailable MUST be shown disabled with its reason.
