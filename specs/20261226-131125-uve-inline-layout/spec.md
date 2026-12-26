@@ -106,7 +106,7 @@ The Layout button no longer appears in the visual editor, and its code is remove
 - **The page already has its own layout**: there is no choice to offer. The editor sees that the page has its own layout, and changes apply to this page. To follow a shared template again they pick one in page properties, as today.
 - **Hand-coded (advanced) template**: there are no rows or columns to edit. No layout controls appear, and Layers keeps its current explanation.
 - **System template**: it cannot be changed, so only "Just this page" is offered.
-- **No license for page-specific layouts**: "Just this page" is disabled with the reason. "Every page" stays available to users with permission.
+- **No enterprise license**: the server sends the editor no layout, as today, so no layout controls appear.
 - **Page locked by someone else, or preview or live mode**: no layout controls appear.
 - **Editing an experiment variant**: only "Just this page" is offered, and it applies to that variant alone.
 - **A save fails**: the canvas returns to the last saved layout and the editor sees a persistent error with a retry.
@@ -212,9 +212,10 @@ What this means for the design:
 - When the page structure does not match the layout, a traditional page falls back to container positions, as headless pages do. A control is never placed from a guess.
 - In a single-column row, the column outline follows the container, not the wrapper around it.
 
+The same flow was later run on small Angular and Vue sites with their published SDKs, and worked on both.
+
 **Not yet proven**
 
-- The Angular and Vue SDKs. They report container positions through the same shared package, but have not been run.
 - Dragging on a heavy headless page.
 - Sites that render layouts with their own code: whether any canvas controls can work, or only Layers.
 
@@ -240,7 +241,7 @@ Two alternatives were rejected:
 
 ## Assumptions
 
-- "Just this page" is preselected, because it affects the least.
+- Neither option is preselected. The two have very different reach, so the editor has to pick one.
 - "Remove the layout editor" means the Layout screen inside the visual editor. The Templates screen stays.
 - "Headless from day one" covers the React, Angular and Vue SDKs. Sites that render layouts with their own code get Layers.
 - What an SDK update adds is small: the position of columns with no container, exact row edges when a row has padding, and hover over empty space.
