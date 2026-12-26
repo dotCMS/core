@@ -128,6 +128,7 @@ The Layout button no longer appears in the visual editor, and its code is remove
 - **FR-004**: Layout controls MUST be distinguishable from content controls, and MUST NOT get in the way of selecting, dragging or editing content.
 - **FR-005**: Controls MUST be drawn by the editor over the page. They MUST NOT change the page's own markup or styles, and MUST NOT add any script to the customer's page beyond what it loads for editing today.
 - **FR-006**: Content MUST stay in its container through every move, resize and rename.
+- **FR-006a**: The interface MUST be built with PrimeNG components used through their own APIs and the existing theme: buttons, dialogs, menus, form fields, messages and notifications. No custom version of something PrimeNG provides, and no style overrides of its components. PrimeNG has no component for outlines, guide lines and drag handles placed over the page; those MAY be custom, and are limited to position and drawing.
 
 **Headless**
 
@@ -193,14 +194,29 @@ The Layout button no longer appears in the visual editor, and its code is remove
   - The editor locks the canvas during a layout save to prevent content loss (#36197). FR-016 keeps this.
   - Open issues written for the Layout screen need revisiting: a save-state indicator (#37523, covered by FR-021), an optional manual save (#36165, not covered), themes from other sites missing in the selector (#32945) and changing the template from the Layout screen (#34280).
 
-## Not yet proven
+## Feasibility checks
 
-A browser test with the editing script dotCMS ships today, on a mock page, showed that column positions can be worked out from the container positions already reported, and that a page can redraw from a layout that is not saved. The mock page was neither a dotCMS site nor an SDK application. Planning starts by checking the following:
+Run on 2026-12-26 against dotCMS 26.12.23-01 in Docker, in the real visual editor, and a small Next.js app using the published `@dotcms/react` 26.12.23-1. No script was added to the page and the SDK was not changed.
 
-- **Real sites**: the same result on a traditional dotCMS page and on the React, Angular and Vue example sites, including one on an already published SDK.
-- **Custom traditional themes**: whether rows and columns can be located when a theme uses its own markup.
-- **Heavy pages**: whether controls stay aligned and dragging stays smooth on pages with many containers.
-- **Sites that render layouts with their own code**: whether any canvas controls can work, or only Layers.
+| Check | Result |
+|---|---|
+| Traditional page, system theme, 4 rows | Every column in multi-column rows was located exactly, including one with no container. The single-column row was located by a wrapper around it, up to 41 px wider on each side |
+| Traditional page, custom theme with nested wrappers | Same result: exact in multi-column rows, the wrapper in the single-column row |
+| Traditional page, custom theme with extra elements between columns | Rows and columns **cannot** be located from the page structure. Container positions are still reported |
+| Heavy traditional page, 29 rows and 207 containers | Locating everything took about 4 ms per frame while scrolling, 14 ms at worst. Most frames stayed at 60 per second; the slowest 5% took about 25 ms |
+| Headless page, positions | 6 of 7 columns placed with no error. The seventh has no container and is not reported, as expected |
+| Headless page, layout not yet saved | The page redrew with all its content in about 30 ms per step, and the saved layout did not change |
+
+What this means for the design:
+
+- When the page structure does not match the layout, a traditional page falls back to container positions, as headless pages do. A control is never placed from a guess.
+- In a single-column row, the column outline follows the container, not the wrapper around it.
+
+**Not yet proven**
+
+- The Angular and Vue SDKs. They report container positions through the same shared package, but have not been run.
+- Dragging on a heavy headless page.
+- Sites that render layouts with their own code: whether any canvas controls can work, or only Layers.
 
 If one of these fails, FR-008 applies: the control is omitted and Layers covers the operation.
 
