@@ -797,7 +797,7 @@ public class PageResource {
                 // Before the page is loaded, because loading it to save creates its version in the variant
                 throw new BadRequestException("The layout cannot be changed for every page from a variant");
             }
-            HTMLPageAsset page = (HTMLPageAsset) this.pageResourceHelper.getPage(user, pageId, request);
+            HTMLPageAsset page = (HTMLPageAsset) this.pageResourceHelper.getPageToEdit(user, pageId, request);
 
             page = this.pageResourceHelper.saveTemplate(user, page, form);
 

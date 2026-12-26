@@ -2,6 +2,7 @@ package com.dotcms.rest.api.v1.page;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -17,6 +18,9 @@ import com.dotcms.datagen.TemplateLayoutDataGen;
 import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
 import com.dotcms.datagen.VariantDataGen;
+import com.dotcms.mock.request.FakeHttpRequest;
+import com.dotcms.mock.request.MockAttributeRequest;
+import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotcms.variant.model.Variant;
 import com.dotmarketing.beans.Host;
@@ -30,8 +34,11 @@ import com.dotmarketing.portlets.containers.model.Container;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.htmlpageasset.model.HTMLPageAsset;
 import com.dotmarketing.portlets.templates.model.Template;
+import com.dotmarketing.util.PageMode;
 import com.liferay.portal.model.User;
+import com.liferay.portal.util.WebKeys;
 import java.util.List;
+import javax.servlet.http.HttpServletRequest;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -194,6 +201,28 @@ public class PageLayoutScopeInfoTest {
         assertEquals(3, everyPage.contents());
         assertEquals(1, thisPage.pages());
         assertEquals(2, thisPage.contents());
+    }
+
+    /**
+     * When: the page has an unpublished version, and the user last looked at the live page
+     * Should: change the unpublished version, as the scope information describes it
+     */
+    @Test
+    public void pageToEdit_afterLookingAtTheLivePage_isTheWorkingVersion() throws Exception {
+        ContentletDataGen.publish(page);
+        final String liveInode = page.getInode();
+        final String draftInode = ContentletDataGen.checkin(ContentletDataGen.checkout(page)).getInode();
+        assertNotEquals(liveInode, draftInode);
+        final HttpServletRequest request = new MockAttributeRequest(
+                new MockSessionRequest(new FakeHttpRequest("localhost", "/").request()).request()).request();
+        request.setAttribute(WebKeys.USER, editor);
+        request.getSession().setAttribute(com.dotmarketing.util.WebKeys.PAGE_MODE_SESSION, PageMode.LIVE);
+        assertEquals("The request is in live mode", PageMode.LIVE, PageMode.get(request));
+
+        final PageResourceHelper helper = PageResourceHelper.getInstance();
+
+        assertEquals(draftInode, helper.getPageToEdit(editor, page.getIdentifier(), request).getInode());
+        assertEquals(draftInode, helper.findPageToRead(editor, page.getIdentifier(), request).getInode());
     }
 
     private static LayoutScopeView scope(final HTMLPageAsset of, final User user) throws Exception {

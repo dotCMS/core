@@ -436,7 +436,7 @@ public class PageResourceHelper implements Serializable {
     public HTMLPageAsset findPageToRead(final User user, final String pageId, final HttpServletRequest request)
             throws DotDataException, DotSecurityException {
         try {
-            final PageMode mode = PageMode.get(request);
+            final PageMode mode = PageMode.PREVIEW_MODE; // the version that is edited, as in getPageToEdit
             final IHTMLPage page = this.htmlPageAssetAPI.findPage(
                     findPageVersion(user, pageId, request, mode).getWorkingInode(), user, mode.respectAnonPerms);
             if (!(page instanceof HTMLPageAsset)) {
@@ -476,8 +476,34 @@ public class PageResourceHelper implements Serializable {
     public IHTMLPage getPage(final User user, final String pageId, final HttpServletRequest request)
             throws DotDataException, DotSecurityException {
 
+        return getPage(user, pageId, request, PageMode.get(request));
+    }
+
+    /**
+     * Finds the working version of a page, to change its layout. Unlike
+     * {@link #getPage(User, String, HttpServletRequest)}, it ignores the page mode kept in the session: a
+     * user who looked at the live page in another tab would otherwise change the live version, and lose
+     * the changes that are not published yet.
+     *
+     * @param user    the {@link User} changing the page
+     * @param pageId  identifier of the page
+     * @param request the current request
+     * @return the {@link IHTMLPage}
+     * @throws DotDataException     if the page cannot be read or created
+     * @throws DotSecurityException if the user cannot read or change the page
+     */
+    @NotNull
+    public IHTMLPage getPageToEdit(final User user, final String pageId, final HttpServletRequest request)
+            throws DotDataException, DotSecurityException {
+
+        return getPage(user, pageId, request, PageMode.PREVIEW_MODE);
+    }
+
+    /** Finds a page in the version that a mode shows, and creates its version in the current variant. */
+    private IHTMLPage getPage(final User user, final String pageId, final HttpServletRequest request,
+            final PageMode mode) throws DotDataException, DotSecurityException {
+
         try {
-            final PageMode mode = PageMode.get(request);
             final ContentletVersionInfo contentletVersionInfo = findPageVersion(user, pageId, request, mode);
 
             final String pageInode = mode.showLive ? contentletVersionInfo.getLiveInode() :
