@@ -14,7 +14,7 @@ const CONTAINER_UUID = '1';
 
 /**
  * A real folder every instance keeps, which `TemplateResource` requires a theme to be. See
- * `tests/edit-page/layout-concurrent-save.spec.ts` for why `SYSTEM_THEME` would not do.
+ * `tests/edit-page/layout-on-page.spec.ts` for why `SYSTEM_THEME` would not do.
  */
 const THEME = 'SYSTEM_FOLDER';
 

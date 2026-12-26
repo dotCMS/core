@@ -1086,6 +1086,18 @@ describe('DotUveCanvasComponent', () => {
             expect(posted(__DOTCMS_UVE_EVENT__.UVE_RELOAD_PAGE)).toHaveLength(0);
         });
 
+        it('should ask a headless page where its containers are once it had time to redraw', () => {
+            vi.useFakeTimers();
+            store.pageAsset.set(pageSnapshot('graphql'));
+
+            reloadContent(PageType.HEADLESS);
+            expect(iframeMessenger.flushBounds).not.toHaveBeenCalled();
+
+            vi.advanceTimersByTime(2000);
+            expect(iframeMessenger.flushBounds).toHaveBeenCalledTimes(2);
+            vi.useRealTimers();
+        });
+
         it('should ask a headless page to reload itself while the stored page is not from its GraphQL query (#37097)', () => {
             store.pageAsset.set(pageSnapshot('rest'));
 

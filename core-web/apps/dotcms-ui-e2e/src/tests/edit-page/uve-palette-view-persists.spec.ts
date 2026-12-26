@@ -13,7 +13,7 @@ import { createTemplate, removeTemplate } from '@requests/templates';
 const SYSTEM_CONTAINER = 'SYSTEM_CONTAINER';
 
 // TemplateResource requires `theme` to be a real folder; SYSTEM_FOLDER always is (see
-// layout-concurrent-save.spec.ts for the details).
+// layout-on-page.spec.ts for the details).
 const THEME = 'SYSTEM_FOLDER';
 
 let templateIdentifier: string;

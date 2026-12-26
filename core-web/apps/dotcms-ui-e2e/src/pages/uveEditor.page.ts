@@ -201,6 +201,43 @@ export class UveEditorPage {
         await this.page.mouse.up();
     }
 
+    /** The buttons over the page that add a row before, between and after its rows. */
+    get addRowButtons(): Locator {
+        return this.page.getByTestId('layout-add-row').getByRole('button');
+    }
+
+    /** The question of what layout changes apply to, asked before the first one. */
+    get layoutScopeQuestion(): Locator {
+        return this.page.getByTestId('layout-scope-question');
+    }
+
+    /** Says that a layout change is being saved, and then that it is saved. */
+    get layoutSaveStatus(): Locator {
+        return this.page.getByTestId('layout-save-status');
+    }
+
+    /** The rows, columns and containers of the page in the Layers tab. */
+    get layers(): Locator {
+        return this.page.getByTestId('palette').locator('dot-row-reorder');
+    }
+
+    /** Opens the Layers tab of the palette. */
+    async openLayers() {
+        await this.page.getByTestId('palette').getByRole('tab').last().click();
+        await expect(this.layers).toBeVisible();
+    }
+
+    /**
+     * Answers what layout changes apply to.
+     *
+     * @param scope - `page` for just this page, `template` for every page on its template
+     */
+    async chooseLayoutScope(scope: 'page' | 'template') {
+        const option = this.page.getByTestId(`layout-scope-${scope}`);
+        await option.getByRole('radio').check();
+        await this.layoutScopeQuestion.getByRole('button', { name: 'Continue' }).click();
+    }
+
     /** A container on the rendered page, by its position among the page's containers. */
     container(index: number): Locator {
         return this.page

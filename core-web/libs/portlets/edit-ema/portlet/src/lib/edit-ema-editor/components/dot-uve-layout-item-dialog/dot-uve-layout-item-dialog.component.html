@@ -18,6 +18,11 @@
                     <span id="layout-item-containers" class="text-sm font-medium">
                         {{ 'uve.layout.settings.containers' | dm }}
                     </span>
+                    <!-- Before the list, as the dialog focuses its first control and that must not
+                         be a button that removes a container -->
+                    <dot-uve-container-select
+                        (containerChosen)="add($event)"
+                        data-testid="layout-item-add-container" />
                     <ul
                         class="m-0 flex list-none flex-col gap-1 p-0"
                         aria-labelledby="layout-item-containers">
@@ -49,9 +54,6 @@
                             </li>
                         }
                     </ul>
-                    <dot-uve-container-select
-                        (containerChosen)="add($event)"
-                        data-testid="layout-item-add-container" />
                 </div>
 
                 <div class="grid grid-cols-2 gap-4">

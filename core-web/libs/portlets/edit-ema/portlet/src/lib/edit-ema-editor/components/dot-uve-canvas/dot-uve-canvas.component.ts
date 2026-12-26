@@ -1,6 +1,6 @@
 import { signalMethod } from '@ngrx/signals';
 import { injectDispatch } from '@ngrx/signals/events';
-import { Observable, fromEvent, of } from 'rxjs';
+import { Observable, Subject, fromEvent, of, timer } from 'rxjs';
 
 import {
     AfterViewInit,
@@ -18,7 +18,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ProgressBarModule } from 'primeng/progressbar';
 
-import { filter, switchMap, tap } from 'rxjs/operators';
+import { filter, switchMap, take, tap } from 'rxjs/operators';
 
 import {
     DotCopyContentService,
@@ -305,7 +305,15 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
         }
 
         this.#reloadIframeContent();
+        this.#pageRedrawn.next();
     });
+
+    /**
+     * Emits when the page was sent new content to show. The page only reports where its containers
+     * are when their size changes or one comes or goes, which a layout change may do without, for
+     * example a row that is still empty. So the editor asks, once the page had time to redraw.
+     */
+    readonly #pageRedrawn = new Subject<void>();
 
     /**
      * Notify the iframe whenever the editor clears its contentlet selection
@@ -359,6 +367,14 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
     constructor() {
         this.#handleReloadContent(this.uveStore.$reloadEditorContent);
         this.#notifySelectionCleared(this.uveStore.editorSelected);
+
+        this.#pageRedrawn
+            .pipe(
+                // The second time is for a page that is slow to redraw
+                switchMap(() => timer(100, 500).pipe(take(2))),
+                takeUntilDestroyed()
+            )
+            .subscribe(() => this.#iframeMessenger.flushBounds());
     }
 
     ngAfterViewInit(): void {
