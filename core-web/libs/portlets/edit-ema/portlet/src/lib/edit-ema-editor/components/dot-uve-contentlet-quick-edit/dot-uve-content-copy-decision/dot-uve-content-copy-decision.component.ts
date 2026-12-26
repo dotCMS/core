@@ -15,7 +15,7 @@ import { DotCopyContentService, DotHttpErrorManagerService } from '@dotcms/data-
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { ContentletPayload } from '../../../../shared/models';
-import { UVEStore } from '../../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../../store/dot-uve.store';
 import { ContentletEditData } from '../../../../store/features/editor/models';
 import {
     CopyMode,
@@ -44,7 +44,7 @@ import {
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class DotUveContentCopyDecisionComponent {
-    readonly #uveStore = inject(UVEStore);
+    readonly #uveStore = inject(UVEStore) as UVEStoreInstance;
     readonly #destroyRef = inject(DestroyRef);
     readonly #dotCopyContentService = inject(DotCopyContentService);
     readonly #dotHttpErrorManagerService = inject(DotHttpErrorManagerService);
@@ -98,8 +98,14 @@ export class DotUveContentCopyDecisionComponent {
             return;
         }
 
-        this.#isCopying.set(true);
         const { container, contentlet } = this.data();
+
+        // Content is copied into its container, so without one there is nowhere to put the copy
+        if (!container) {
+            return;
+        }
+
+        this.#isCopying.set(true);
         const treeNode = this.#uveStore.getCurrentTreeNode(container, contentlet);
 
         this.#dotCopyContentService
