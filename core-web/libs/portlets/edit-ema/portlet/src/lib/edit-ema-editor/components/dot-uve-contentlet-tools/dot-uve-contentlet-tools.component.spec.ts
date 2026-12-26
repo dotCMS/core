@@ -19,6 +19,7 @@ import { DotUveContentletToolsComponent } from './dot-uve-contentlet-tools.compo
 import { ContentletPayload, SelectedContentlet, VTLFile } from '../../../shared/models';
 import { UVEStore } from '../../../store/dot-uve.store';
 import { UVE_EDIT_PANEL_TABS } from '../../../store/features/editor/models';
+import { LayoutTarget } from '../../../utils/layout-operations';
 import { uveContentEditorEvents } from '../dot-uve-content-editor/dot-uve-content-editor.events';
 import { ContentletArea } from '../ema-page-dropzone/types';
 
@@ -99,6 +100,7 @@ describe('DotUveContentletToolsComponent', () => {
     let editorCanEditSelectedContentlet: WritableSignal<boolean>;
     let setEditPanelOpen: Mock;
     let zoom: WritableSignal<number>;
+    let layoutItem: WritableSignal<LayoutTarget | null>;
     let editorSetEditPanelTab: Mock;
 
     const createComponent = createComponentFactory({
@@ -121,6 +123,8 @@ describe('DotUveContentletToolsComponent', () => {
                 provide: UVEStore,
                 useFactory: () => ({
                     editorSelected,
+                    $layoutItem: layoutItem,
+                    editorCanEditLayout: () => true,
                     $iframeLayoutLocked: () => false,
                     // Tall enough that none of the fixture areas trigger the
                     // bottom clip offset unless a test overrides it.
@@ -147,6 +151,7 @@ describe('DotUveContentletToolsComponent', () => {
         editorCanEditSelectedContentlet = signal(true);
         setEditPanelOpen = vi.fn();
         zoom = signal(1);
+        layoutItem = signal<LayoutTarget | null>(null);
         editorSetEditPanelTab = vi.fn();
 
         spectator = createComponent({
@@ -219,6 +224,77 @@ describe('DotUveContentletToolsComponent', () => {
 
             const addBottomButton = spectator.query(byTestId('hover-add-bottom-button'));
             expect(addBottomButton).toBeFalsy();
+        });
+    });
+
+    describe('while a row or column is selected', () => {
+        const label = () => spectator.query(byTestId('bounds-hover-outline-label')) as HTMLElement;
+
+        beforeEach(() => {
+            editorSelected.set(null);
+            layoutItem.set({ row: 0 });
+            spectator.detectChanges();
+        });
+
+        it('should show only the outline and the name of the hovered content', () => {
+            const { style } = spectator.query(byTestId('bounds-hover-outline')) as HTMLElement;
+
+            expect([style.left, style.top, style.width, style.height]).toEqual([
+                '100px',
+                '200px',
+                '300px',
+                '400px'
+            ]);
+            expect(label().textContent?.trim()).toBe('test-content-type');
+            expect(spectator.query('p-button')).toBeNull();
+        });
+
+        it('should keep the name in view when the top of the content is scrolled away', () => {
+            expect(label().style.top).toBe('0px');
+
+            spectator.setInput('contentletArea', { ...MOCK_CONTENTLET_AREA, y: -50 });
+            expect(label().style.top).toBe('50px');
+        });
+
+        it('should say when a container has no content', () => {
+            const { payload } = MOCK_CONTENTLET_AREA;
+            spectator.setInput('contentletArea', {
+                ...MOCK_CONTENTLET_AREA,
+                payload: {
+                    ...payload,
+                    contentlet: { ...payload.contentlet, contentType: TEMP_EMPTY_CONTENTLET_TYPE }
+                }
+            } as ContentletArea);
+
+            expect(label().textContent?.trim()).toBe('uve.no-content-type');
+        });
+
+        it('should still offer to add content to an empty container', () => {
+            spectator.setInput('contentletArea', MOCK_EMPTY_CONTENTLET_AREA);
+            const [, , form] = spectator.component.menuItems();
+            form.command?.({});
+
+            expect(spectator.query(byTestId('bounds-hover-outline-add'))).toBeTruthy();
+            expect(dispatcher.dispatch).toHaveBeenCalledWith(
+                uveContentEditorEvents.uveAddContentRequested({
+                    type: 'form',
+                    into: { ...MOCK_EMPTY_CONTENTLET_AREA.payload, position: 'after' }
+                }),
+                expect.anything()
+            );
+        });
+
+        it('should stay under the layout controls', () => {
+            expect(spectator.element).toHaveClass('z-0');
+        });
+
+        it('should bring back the tools once the row is no longer selected', () => {
+            layoutItem.set(null);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('bounds-hover-outline'))).toBeNull();
+            expect(spectator.query(byTestId('hover-actions'))).toBeTruthy();
+            expect(spectator.element).toHaveClass('z-10');
         });
     });
 
@@ -973,6 +1049,14 @@ describe('DotUveContentletToolsComponent', () => {
                 expect(addBottomButton.style.bottom).toBe('100px');
                 expect(addBottomButton.style.transform).toBe('translate(-50%, 0)');
             });
+        });
+
+        it('should keep the drag button on the page, off the row bar beside it', () => {
+            const left = () => (spectator.query(byTestId('hover-drag')) as HTMLElement).style.left;
+            expect(left()).toBe('');
+
+            spectator.setInput('contentletArea', { ...MOCK_CONTENTLET_AREA, x: 5 });
+            expect(left()).toBe('15px');
         });
 
         describe('hoverDragButtonTopOffset', () => {

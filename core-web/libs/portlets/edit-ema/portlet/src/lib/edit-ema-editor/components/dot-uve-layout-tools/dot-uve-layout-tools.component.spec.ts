@@ -173,6 +173,16 @@ describe('DotUveLayoutToolsComponent', () => {
             expect(selected()).toEqual({ row: 0 });
         });
 
+        it('should take the focus from the page, so that Escape is heard', () => {
+            const page = document.body.appendChild(document.createElement('iframe'));
+            page.focus();
+            expect(document.activeElement).toBe(page);
+
+            spectator.dispatchMouseEvent(buttons('layout-row-handle')[0], 'pointerdown');
+            expect(document.activeElement).toBe(document.body);
+            page.remove();
+        });
+
         it('should let the user select another part while a change is being saved', () => {
             store.layoutSaveStatus.set('saving');
             spectator.detectChanges();

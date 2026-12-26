@@ -426,6 +426,8 @@ export class DotUveLayoutToolsComponent {
 
         event.preventDefault();
         event.stopPropagation();
+        // The default would have moved the focus, and Escape is not heard while the page has it
+        (document.activeElement as HTMLElement | null)?.blur();
         // Without it the page in the iframe would take the pointer as soon as it is over it
         (target as Partial<HTMLElement>).setPointerCapture?.(pointerId);
         this.#drag = drag;

@@ -1,3 +1,36 @@
+<!-- While a row or column is selected its controls are the only ones on the page. Content under the
+     pointer only gets its outline and name, inside its own edges and in gray, so that neither reads
+     as part of the selection. A click selects the content, and brings back its tools. -->
+@if ($isLayoutSelected() && contentletArea()) {
+    <div
+        class="pointer-events-none absolute border border-solid border-gray-600"
+        [ngStyle]="hoverBoundsStyles()"
+        data-testid="bounds-hover-outline">
+        @if ($hoverName(); as name) {
+            <span
+                class="absolute left-0 max-w-full truncate rounded-br-sm bg-gray-700 px-2 py-1 text-xs leading-none font-medium text-white capitalize"
+                [style.top.px]="hoverTopClipOffset() ?? 0"
+                data-testid="bounds-hover-outline-label">
+                {{ name }}
+            </span>
+        }
+        @if (isContainerEmpty()) {
+            <!-- There is no content to click here, so adding some stays at hand -->
+            @let addLabel = 'uve.contentlet.tools.add' | dm;
+            <p-button
+                (click)="setPositionFlag('before'); menuHover.toggle($event)"
+                [label]="($hoverBox()?.width ?? 0) < 150 ? '' : addLabel"
+                [ariaLabel]="addLabel"
+                [outlined]="true"
+                icon="pi pi-plus"
+                size="small"
+                class="pointer-events-auto absolute top-1/2 left-1/2 -translate-1/2 rounded-md bg-white"
+                data-testid="bounds-hover-outline-add" />
+            <p-menu [model]="menuItems()" [popup]="true" #menuHover appendTo="body" />
+        }
+    </div>
+}
+
 <!-- Hover Overlay: outline + content-type label, no fill, plus the same action
      toolbar shown on selection so users get the familiar quick-access UI on
      hover. The bounds box itself stays pointer-events: none so wheel/clicks
@@ -60,7 +93,9 @@
                  size (drag is the one action that has no menu equivalent). -->
             <div
                 class="drag-button pointer-events-[all] absolute z-1 flex rounded-md border border-solid border-gray-300 bg-white"
-                [style.top.px]="hoverDragButtonTopOffset()">
+                [style.left.px]="$dragButtonLeftOffset()"
+                [style.top.px]="hoverDragButtonTopOffset()"
+                data-testid="hover-drag">
                 <p-button
                     [attr.data-item]="hoverDragItem | json"
                     [attr.data-use-custom-drag-image]="useCustomDragImage"

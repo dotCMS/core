@@ -24,7 +24,7 @@ import { DotMessagePipe } from '@dotcms/ui';
 import { TEMP_EMPTY_CONTENTLET_TYPE } from '@dotcms/uve/internal';
 
 import { ActionPayload } from '../../../shared/models';
-import { UVEStore } from '../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 import { UVE_EDIT_PANEL_TABS } from '../../../store/features/editor/models';
 import { uveContentEditorEvents } from '../dot-uve-content-editor/dot-uve-content-editor.events';
 import { ContentletArea } from '../ema-page-dropzone/types';
@@ -34,6 +34,9 @@ import { ContentletArea } from '../ema-page-dropzone/types';
  * item template draws as text (PrimeNG's own `icon` only takes a class).
  */
 type DotHoverActionMenuItem = MenuItem & { symbol?: string };
+
+/** Half the width of the drag button, which is centered on the left edge of the content. */
+const HALF_DRAG_BUTTON = 20;
 
 /** A place on the page or on screen. */
 type ContentletBox = Pick<ContentletArea, 'x' | 'y' | 'width' | 'height'>;
@@ -55,11 +58,15 @@ type ContentletBox = Pick<ContentletArea, 'x' | 'y' | 'width' | 'height'>;
     ],
     templateUrl: './dot-uve-contentlet-tools.component.html',
     styleUrls: ['./dot-uve-contentlet-tools.component.scss'],
+    host: {
+        // Over the layout controls, except while those are in use: then under them
+        '[class]': "$isLayoutSelected() ? 'z-0' : 'z-10'"
+    },
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class DotUveContentletToolsComponent {
     readonly #dotMessageService = inject(DotMessageService);
-    readonly #uveStore = inject(UVEStore);
+    readonly #uveStore = inject(UVEStore) as UVEStoreInstance;
     readonly #contentEditor = injectDispatch(uveContentEditorEvents);
 
     readonly menuHover = viewChild<Menu>('menuHover');
@@ -114,13 +121,30 @@ export class DotUveContentletToolsComponent {
      */
     protected readonly buttonPosition = signal<'after' | 'before'>('after');
 
+    /** Whether the user works on a row or column, which then has its own controls on the page. */
+    protected readonly $isLayoutSelected = computed(
+        () => !!this.#uveStore.$layoutItem() && this.#uveStore.editorCanEditLayout()
+    );
+
+    /** The hovered contentlet's name, for the outline shown while the user works on the layout. */
+    protected readonly $hoverName = computed(() => {
+        const contentType = this.contentletArea()?.payload?.contentlet?.contentType;
+
+        return contentType === TEMP_EMPTY_CONTENTLET_TYPE
+            ? this.#dotMessageService.get('uve.no-content-type')
+            : contentType;
+    });
+
     /**
-     * Show the hover overlay whenever a contentlet is hovered. The hover
+     * Show the hover overlay whenever a contentlet is hovered, unless a row or
+     * column is selected: its controls would be in the same place. The hover
      * overlay is the only place that renders the action toolbar (drag,
      * edit, delete, etc.); the selected overlay is just a persistent
      * border so the user can see what's selected after the panel opens.
      */
-    readonly showHoverOverlay = computed(() => this.contentletArea() !== null);
+    readonly showHoverOverlay = computed(
+        () => this.contentletArea() !== null && !this.$isLayoutSelected()
+    );
 
     /**
      * Show the selected overlay whenever something is selected AND the
@@ -429,6 +453,16 @@ export class DotUveContentletToolsComponent {
         }
 
         return Math.min(Math.max(clampedCenter - area.y, 0), area.height);
+    });
+
+    /**
+     * How far the drag button must shift right of the content's left edge to stay on the page, and
+     * off the row bar beside it. `null` (no override) when it already is.
+     */
+    protected readonly $dragButtonLeftOffset = computed<number | null>(() => {
+        const { x = 0 } = this.$hoverBox() ?? {};
+
+        return x < HALF_DRAG_BUTTON ? HALF_DRAG_BUTTON - x : null;
     });
 
     /**
