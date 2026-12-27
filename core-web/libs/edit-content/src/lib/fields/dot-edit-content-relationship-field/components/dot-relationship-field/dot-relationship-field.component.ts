@@ -7,21 +7,20 @@ import {
     DestroyRef,
     forwardRef,
     inject,
-    Injector,
     input,
     OnInit,
     untracked
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { AbstractControl, NgControl, NG_VALUE_ACCESSOR } from '@angular/forms';
+import { NG_VALUE_ACCESSOR } from '@angular/forms';
 
 import { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { MenuModule } from 'primeng/menu';
-import { SkeletonModule } from 'primeng/skeleton';
 import { TableModule, TableRowReorderEvent } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
+import { TooltipModule } from 'primeng/tooltip';
 
 import { filter } from 'rxjs/operators';
 
@@ -45,8 +44,8 @@ import { LanguagePipe } from '../../../../pipes/language.pipe';
 import { EDIT_CONTENT_HOST } from '../../../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../../../store/edit-content.store';
 import { BaseControlValueAccessor } from '../../../shared/base-control-value-accesor';
-import { DEFAULT_RELATIONSHIP_COLUMNS } from '../../dot-edit-content-relationship-field.constants';
-import { TableColumn, TableColumnType } from '../../models/relationship.models';
+import { RELATIONSHIP_FIELD_LOAD_ERROR } from '../../dot-edit-content-relationship-field.constants';
+import { TableColumnType } from '../../models/relationship.models';
 
 /**
  * Revision of the contentlet data a relationship field initialises from: the version
@@ -76,7 +75,7 @@ function relationshipRevisionOf(contentlet: DotCMSContentlet | null, variable: s
         TagModule,
         ButtonModule,
         MenuModule,
-        SkeletonModule,
+        TooltipModule,
         DotMessagePipe,
         DotContentletStatusBadgeComponent,
         DotContentThumbnailComponent,
@@ -130,25 +129,6 @@ export class DotRelationshipFieldComponent
     readonly #destroyRef = inject(DestroyRef);
 
     /**
-     * Injector used to resolve this control's `NgControl` lazily (in an effect,
-     * not the constructor) so we can reset its dirty state after programmatic
-     * value syncs — resolving `NgControl` in the constructor would create a
-     * circular dependency with the `formControlName` directive.
-     */
-    readonly #injector = inject(Injector);
-    #ngControl: NgControl | null | undefined;
-
-    /**
-     * The form control backing this field, or null if not yet available.
-     * Resolved on first use and cached.
-     */
-    #control(): AbstractControl | null {
-        this.#ngControl ??= this.#injector.get(NgControl, null);
-
-        return this.#ngControl?.control ?? null;
-    }
-
-    /**
      * Presentation port. Opening related content, or creating it, is delegated to it: the host
      * decides between a panel and an in-place reload, so the field never opens one itself.
      */
@@ -182,7 +162,7 @@ export class DotRelationshipFieldComponent
                     'dot.file.relationship.field.table.existing.content'
                 ),
                 automationId: 'relationship-existing-content-item',
-                disabled: isDisabledCreateNewContent || this.$isInteractionDisabled(),
+                disabled: isDisabledCreateNewContent || this.$isAddDisabled(),
                 command: () => {
                     this.showExistingContentDialog();
                 }
@@ -190,9 +170,7 @@ export class DotRelationshipFieldComponent
             {
                 label: this.#dotMessageService.get('dot.file.relationship.field.table.new.content'),
                 disabled:
-                    isDisabledCreateNewContent ||
-                    this.$isInteractionDisabled() ||
-                    !isNewEditorEnabled,
+                    isDisabledCreateNewContent || this.$isAddDisabled() || !isNewEditorEnabled,
                 command: () => {
                     this.showCreateNewContentDialog();
                 }
@@ -269,17 +247,7 @@ export class DotRelationshipFieldComponent
      *
      * @memberof DotEditContentRelationshipFieldComponent
      */
-    $totalColumns = computed(() => this.$columns().length + this.store.staticColumns());
-
-    /**
-     * The table's data columns; the defaults stand in until the store's load answers, so the
-     * skeleton rows get cells.
-     */
-    protected readonly $columns = computed((): TableColumn[] => {
-        const columns = this.store.columns();
-
-        return columns.length || !this.$isLoading() ? columns : DEFAULT_RELATIONSHIP_COLUMNS;
-    });
+    $totalColumns = computed(() => this.store.columns().length + this.store.staticColumns());
 
     /**
      * Whether related content can be navigated to by clicking its title. Enabled
@@ -291,29 +259,28 @@ export class DotRelationshipFieldComponent
      */
     $canNavigate = computed(() => !this.$isDisabled());
 
-    /** Whether the stored related items are loading for the first time; re-inits keep the rows. */
-    override readonly $isLoading = this.store.isLoading;
+    /**
+     * Whether the author can't add related content: the field is disabled, or the related content
+     * type, which both ways of adding need, is not loaded. Removing and reordering don't wait.
+     */
+    protected readonly $isAddDisabled = computed(
+        () => this.$isDisabled() || !this.store.contentType()
+    );
+
+    /** Why the "+" button is disabled while the related content type loads; empty otherwise. */
+    protected readonly $addTooltip = computed(() =>
+        this.store.isLoadingContentType()
+            ? this.#dotMessageService.get('dot.file.relationship.field.add.loading')
+            : ''
+    );
+
+    /** Shown under the field when the related content type could not be loaded. */
+    readonly $loadError = computed(() =>
+        this.store.hasContentTypeError() ? RELATIONSHIP_FIELD_LOAD_ERROR : null
+    );
 
     /** The column kinds the template switches on. */
     protected readonly columnType = TableColumnType;
-
-    /** Placeholder rows shown while loading; only their count and title widths matter. */
-    protected readonly skeletonRows: { width: string }[] = [
-        { width: '55%' },
-        { width: '70%' },
-        { width: '45%' }
-    ];
-
-    /**
-     * Creates an instance of DotEditContentRelationshipFieldComponent.
-     * It sets the value of the field to the formatted relationship.
-     *
-     * @memberof DotEditContentRelationshipFieldComponent
-     */
-    constructor() {
-        super();
-        this.updateValueField(this.store.formattedRelationship);
-    }
 
     /**
      * Initializes the store with the field and contentlet.
@@ -340,6 +307,7 @@ export class DotRelationshipFieldComponent
         }
 
         this.store.deleteItem(inode);
+        this.#writeValue();
     }
 
     /**
@@ -412,8 +380,8 @@ export class DotRelationshipFieldComponent
      * saves of the same content refresh it (FR-030). The panel the host opens reports every save,
      * not only the last, so adding on each one would list the same content several times.
      *
-     * Adding goes through `setData`, a user change that dirties the form, since relating new
-     * content is an edit to the relationship. Refreshing goes through `refreshItem`, a load.
+     * Adding writes the new value to the form, since relating new content is an edit to the
+     * relationship. Refreshing a row doesn't.
      */
     #upsertRelatedItem(contentlet: DotCMSContentlet): void {
         const listed = this.store.data().some((item) => item.identifier === contentlet.identifier);
@@ -425,6 +393,7 @@ export class DotRelationshipFieldComponent
         }
 
         this.store.setData([...this.store.data(), this.#withResolvedLanguage(contentlet)]);
+        this.#writeValue();
     }
 
     /**
@@ -469,16 +438,15 @@ export class DotRelationshipFieldComponent
      * Shows the existing content dialog.
      */
     showExistingContentDialog() {
-        if (this.$isInteractionDisabled()) {
+        if (this.$isAddDisabled()) {
             return;
         }
 
         const contentType = this.store.contentType();
         const relationships = this.store.relationships();
 
-        // Don't open dialog if contentType or its ID is null (invalid field data), nor without
-        // the relationship descriptor: `prepareField` publishes both together, so either being
-        // absent means the field never loaded and there is nothing to pick against.
+        // Without the related content type or the relationship descriptor there is nothing to
+        // pick against.
         if (!contentType?.id || !relationships) {
             return;
         }
@@ -562,6 +530,7 @@ export class DotRelationshipFieldComponent
             )
             .subscribe((items: DotCMSContentlet[]) => {
                 this.store.setData(items);
+                this.#writeValue();
             });
     }
 
@@ -588,6 +557,7 @@ export class DotRelationshipFieldComponent
         reorderedData.splice(dropIndex, 0, movedItem);
 
         this.store.reorderData(reorderedData);
+        this.#writeValue();
     }
 
     /**
@@ -601,7 +571,7 @@ export class DotRelationshipFieldComponent
     showCreateNewContentDialog(): void {
         const contentType = this.store.contentType();
         const relationships = this.store.relationships();
-        if (this.$isInteractionDisabled() || !contentType || !relationships) {
+        if (this.$isAddDisabled() || !contentType || !relationships) {
             return;
         }
 
@@ -627,41 +597,17 @@ export class DotRelationshipFieldComponent
     }
 
     /**
-     * Syncs the formatted relationship value to the form control.
+     * Writes the related identifiers to the form after the author added, removed or reordered
+     * items.
      *
-     * `onChange` marks the control dirty. That is correct for genuine user edits
-     * (relate/unrelate/reorder), but not for programmatic population: the initial
-     * load and locale re-init both flow through here too.
-     *
-     * The unsaved-changes prompt doesn't depend on this: it follows the store's
-     * value-based `isFormDirty`. Marking the control pristine after a load keeps
-     * the control's own `dirty` flag accurate for whatever reads it, such as a
-     * custom field calling the form bridge's `getValidationState()`.
-     *
-     * We therefore drive dirty/touched off the store's `lastChangeSource`:
-     * - `'user'`: keep the control dirty and mark it touched.
-     * - `'load'`: revert the dirty state `onChange` just set (mark pristine), and
-     *   never mark touched (so a required empty field shows no error on render).
-     *
-     * @param value - The value to update.
+     * Only those actions may call it. The edit form already builds this value from the contentlet,
+     * and the server reads an empty one as "remove every relationship", so writing it from a load
+     * would delete relationships whenever that load is slow or fails (#39160).
      */
-    readonly updateValueField = signalMethod<string>((value) => {
-        if (value === null || value === undefined || !this.onChange || !this.onTouched) {
-            return;
-        }
-
-        this.onChange(value);
-
-        // Read the source untracked: it is patched together with the data that
-        // drives this method, so it must not add itself as a reactive dependency.
-        const isUserChange = untracked(() => this.store.lastChangeSource()) === 'user';
-
-        if (isUserChange) {
-            this.onTouched();
-        } else {
-            this.#control()?.markAsPristine();
-        }
-    });
+    #writeValue(): void {
+        this.onChange(this.store.formattedRelationship());
+        this.onTouched();
+    }
 
     /**
      * Initializes the store with the field and contentlet.

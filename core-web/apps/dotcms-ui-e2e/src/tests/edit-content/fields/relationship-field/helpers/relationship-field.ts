@@ -34,13 +34,10 @@ export class RelationshipField {
     }
 
     /**
-     * Body rows for related content only, excluding the empty-state row and the loading
-     * skeleton rows, so a count or a title read waits for the real rows.
+     * Body rows for related content only, excluding the empty-state row.
      */
     private dataRows(): Locator {
-        return this.table.locator(
-            'tbody tr:not(:has([data-testid="relationship-field-empty"])):not([data-testid="relationship-skeleton-row"])'
-        );
+        return this.table.locator('tbody tr:not(:has([data-testid="relationship-field-empty"]))');
     }
 
     // ─── Menu Actions ────────────────────────────────────────────────

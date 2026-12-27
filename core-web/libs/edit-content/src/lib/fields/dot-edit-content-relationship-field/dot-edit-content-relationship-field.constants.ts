@@ -37,3 +37,6 @@ export const SPECIAL_FIELDS: Record<string, TableColumnType | undefined> = {
 };
 
 export const STATIC_COLUMNS = 2;
+
+/** Shown under the field when the related content type could not be loaded. */
+export const RELATIONSHIP_FIELD_LOAD_ERROR = 'dot.edit.content.field.loading.relationship.error';

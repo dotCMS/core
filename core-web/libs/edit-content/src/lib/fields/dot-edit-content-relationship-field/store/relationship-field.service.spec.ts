@@ -1,9 +1,8 @@
 import { SpectatorService, createServiceFactory, mockProvider } from '@openng/spectator/vitest';
-import { firstValueFrom, of } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { DotContentTypeService, DotFieldService } from '@dotcms/data-access';
-import { createFakeContentlet, createFakeRelationshipField } from '@dotcms/utils-testing';
+import { DotContentTypeService } from '@dotcms/data-access';
+import { createFakeRelationshipField } from '@dotcms/utils-testing';
 
 import { RelationshipFieldService } from './relationship-field.service';
 
@@ -17,19 +16,9 @@ describe('RelationshipFieldService', () => {
     let spectator: SpectatorService<RelationshipFieldService>;
     let service: RelationshipFieldService;
 
-    const contentlet = createFakeContentlet({
-        identifier: 'parent-1',
-        relationship_field: []
-    });
-
     const createService = createServiceFactory({
         service: RelationshipFieldService,
-        providers: [
-            mockProvider(DotContentTypeService, {
-                getContentType: () => of({ id: 'child-ct', name: 'Child', metadata: {} })
-            }),
-            mockProvider(DotFieldService)
-        ]
+        providers: [mockProvider(DotContentTypeService)]
     });
 
     beforeEach(() => {
@@ -38,7 +27,7 @@ describe('RelationshipFieldService', () => {
     });
 
     describe('prepareField', () => {
-        it('publishes the cardinality and parent role the field carries', async () => {
+        it('publishes the cardinality and parent role the field carries', () => {
             const field = createFakeRelationshipField({
                 variable: 'relationship_field',
                 relationships: {
@@ -48,12 +37,12 @@ describe('RelationshipFieldService', () => {
                 }
             });
 
-            const result = await firstValueFrom(service.prepareField({ field, contentlet }));
+            const result = service.prepareField(field);
 
             expect(result.relationships).toEqual({ cardinality: 0, isParentField: false });
         });
 
-        it('defaults isParentField to true when the server omits it', async () => {
+        it('defaults isParentField to true when the server omits it', () => {
             const field = createFakeRelationshipField({
                 variable: 'relationship_field',
                 relationships: {
@@ -62,14 +51,14 @@ describe('RelationshipFieldService', () => {
                 } as never
             });
 
-            const result = await firstValueFrom(service.prepareField({ field, contentlet }));
+            const result = service.prepareField(field);
 
             // The parent side is what the editor assumed before the descriptor existed, so a
             // payload without the flag keeps behaving exactly as it always has.
             expect(result.relationships).toEqual({ cardinality: 1, isParentField: true });
         });
 
-        it('rejects a field whose relationships the server left out', async () => {
+        it('rejects a field whose relationships the server left out', () => {
             const field = createFakeRelationshipField({
                 variable: 'relationship_field',
                 relationships: undefined
@@ -77,12 +66,10 @@ describe('RelationshipFieldService', () => {
 
             // The store surfaces this as an error status, so such a field never reaches a loaded
             // state and the dialog that reads the descriptor cannot open for it.
-            await expect(
-                firstValueFrom(service.prepareField({ field, contentlet }))
-            ).rejects.toThrow('Invalid field: missing cardinality');
+            expect(() => service.prepareField(field)).toThrow('Invalid field: missing cardinality');
         });
 
-        it('derives the selection mode from the descriptor', async () => {
+        it('derives the selection mode from the descriptor', () => {
             // Cardinality 1 is MANY_TO_MANY, the only relationship a child side may multi-select.
             const field = createFakeRelationshipField({
                 variable: 'relationship_field',
@@ -93,12 +80,12 @@ describe('RelationshipFieldService', () => {
                 }
             });
 
-            const result = await firstValueFrom(service.prepareField({ field, contentlet }));
+            const result = service.prepareField(field);
 
             expect(result.selectionMode).toBe('multiple');
         });
 
-        it('keeps the child side single for anything other than many-to-many', async () => {
+        it('keeps the child side single for anything other than many-to-many', () => {
             // Cardinality 0 is ONE_TO_MANY: one parent, many children, so a child picks one.
             const field = createFakeRelationshipField({
                 variable: 'relationship_field',
@@ -109,7 +96,7 @@ describe('RelationshipFieldService', () => {
                 }
             });
 
-            const result = await firstValueFrom(service.prepareField({ field, contentlet }));
+            const result = service.prepareField(field);
 
             expect(result.selectionMode).toBe('single');
         });

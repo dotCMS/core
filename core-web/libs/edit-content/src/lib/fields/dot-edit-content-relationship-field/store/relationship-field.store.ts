@@ -1,14 +1,12 @@
 import { tapResponse } from '@ngrx/operators';
 import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
-import { forkJoin, of, pipe } from 'rxjs';
+import { EMPTY, forkJoin, merge, Observable, of, pipe } from 'rxjs';
 
-import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject } from '@angular/core';
 
 import { catchError, map, switchMap, tap } from 'rxjs/operators';
 
-import { DotHttpErrorManagerService } from '@dotcms/data-access';
 import {
     ComponentStatus,
     DotCMSContentlet,
@@ -22,7 +20,12 @@ import { RelationshipFieldService } from './relationship-field.service';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { getRelationshipFromContentlet } from '../../../utils/relationshipFromContentlet';
 import { STATIC_COLUMNS } from '../dot-edit-content-relationship-field.constants';
-import { RelationshipDescriptor, SelectionMode, TableColumn } from '../models/relationship.models';
+import {
+    RelationshipDescriptor,
+    RelationshipFieldSettings,
+    SelectionMode
+} from '../models/relationship.models';
+import { buildRelationshipColumns, isNewEditorEnabled } from '../utils';
 
 /**
  * Rows revealed per step.
@@ -34,19 +37,18 @@ export const RELATED_PAGE_SIZE = 40;
 
 export interface RelationshipFieldState {
     data: DotCMSContentlet[];
+    /** Status of the related content type, the only thing the field waits for. */
     status: ComponentStatus;
     field: ContentTypeRelationshipField | null;
     /**
      * The validated relationship settings, published by `RelationshipFieldService.prepareField`.
-     * Null until the field loads; read this rather than `field.relationships`, which is raw
+     * Null when the field's definition is not usable; read this rather than `field.relationships`, which is raw
      * server JSON that nothing has checked yet.
      */
     relationships: RelationshipDescriptor | null;
     selectionMode: SelectionMode | null;
     contentType: DotCMSContentType | null;
-    isNewEditorEnabled: boolean;
     staticColumns: number;
-    columns: TableColumn[];
     /**
      * Whether the list is showing every related item or only the first {@link RELATED_PAGE_SIZE}.
      *
@@ -59,16 +61,6 @@ export interface RelationshipFieldState {
      * still starts collapsed, because a new field component is built for it.
      */
     showingAll: boolean;
-    /**
-     * Origin of the current `data`:
-     * - `'load'`: populated programmatically (initial load / locale re-init). The
-     *   field must sync the value to the form control WITHOUT marking it dirty,
-     *   otherwise the async load re-dirties the form after the pristine window and
-     *   the unsaved-changes guard fires on a content the user never touched.
-     * - `'user'`: changed by an explicit user action (relate/unrelate/reorder).
-     *   The field marks the control dirty so the guard correctly protects the edit.
-     */
-    lastChangeSource: 'load' | 'user';
 }
 
 const initialState: RelationshipFieldState = {
@@ -76,13 +68,10 @@ const initialState: RelationshipFieldState = {
     status: ComponentStatus.INIT,
     field: null,
     relationships: null,
-    columns: [],
     selectionMode: null,
     contentType: null,
-    isNewEditorEnabled: false,
     staticColumns: STATIC_COLUMNS,
-    showingAll: false,
-    lastChangeSource: 'load'
+    showingAll: false
 };
 
 /**
@@ -107,11 +96,24 @@ export const RelationshipFieldStore = signalStore(
          * Below that there is nothing to expand and nothing to collapse.
          */
         $canToggleAll: computed(() => state.data().length > RELATED_PAGE_SIZE),
-        /**
-         * Whether the stored related items are loading for the first time; ends on error too.
-         * Later re-inits keep the status they had, so this stays false for them.
-         */
-        isLoading: computed(() => state.status() === ComponentStatus.LOADING),
+        /** The table's data columns; image columns are recognised before the content type loads. */
+        columns: computed(() =>
+            buildRelationshipColumns({
+                field: state.field(),
+                contentType: state.contentType(),
+                data: state.data()
+            })
+        ),
+        /** Whether the related content type uses the new editor; false until it is loaded. */
+        isNewEditorEnabled: computed(() => {
+            const contentType = state.contentType();
+
+            return contentType !== null && isNewEditorEnabled(contentType);
+        }),
+        /** Whether the related content type is being requested. */
+        isLoadingContentType: computed(() => state.status() === ComponentStatus.LOADING),
+        /** Whether the related content type could not be loaded. */
+        hasContentTypeError: computed(() => state.status() === ComponentStatus.ERROR),
         /**
          * Checks if the create new content button is disabled based on the selection mode and the number of items.
          * @returns {boolean} True if the button is disabled, false otherwise.
@@ -149,216 +151,209 @@ export const RelationshipFieldStore = signalStore(
         (
             store,
             relationshipFieldService = inject(RelationshipFieldService),
-            dotHttpErrorManagerService = inject(DotHttpErrorManagerService),
             dotEditContentService = inject(DotEditContentService)
-        ) => ({
-            /**
-             * Sets the data in the state.
-             * @param {RelationshipFieldItem[]} data - The data to be set.
-             */
-            setData(data: DotCMSContentlet[]) {
-                patchState(store, { data: [...data], lastChangeSource: 'user' });
-            },
-            /**
-             * Initializes the relationship field with the provided parameters.
-             * @param {object} params - The initialization parameters.
-             * @param {number} params.cardinality - The cardinality of the relationship field.
-             * @param {DotCMSContentlet} params.contentlet - The contentlet containing the relationship data.
-             * @param {string} params.variable - The variable name for the relationship field.
-             * @param {string} params.contentTypeId - The ID of the content type to load.
-             */
-            initialize: rxMethod<{
-                field: ContentTypeRelationshipField;
-                contentlet: DotCMSContentlet;
-                targetLanguageId?: number;
-                targetLanguage?: DotLanguage;
-            }>(
-                pipe(
-                    // Capture existing items before the reset so manual-translation mode can reuse them.
-                    // contentlet is null in manual translation, so prepareField returns [] — without this
-                    // capture there would be nothing to resolve against the target language.
-                    // The stored items are read here, once, and handed to `prepareField`.
-                    map((params) => {
-                        const existingData = store.data();
-                        const storedItems =
-                            params.contentlet != null
-                                ? getRelationshipFromContentlet({
-                                      contentlet: params.contentlet,
-                                      variable: params.field?.variable
-                                  })
-                                : existingData;
+        ) => {
+            /** Reads the field's settings; null, with an error status, when they are not usable. */
+            const readSettings = (
+                field: ContentTypeRelationshipField
+            ): RelationshipFieldSettings | null => {
+                try {
+                    return relationshipFieldService.prepareField(field);
+                } catch (error) {
+                    console.error('Relationship field: invalid definition', error);
 
-                        return { ...params, existingData, storedItems };
-                    }),
-                    // Only the first load (nothing has settled yet) resets the state and shows
-                    // LOADING. A re-init after a save, a workflow action or a reload keeps the
-                    // current rows until the new ones arrive, so the table doesn't flash
-                    // skeletons and the value isn't blanked under the form. LOADING only when
-                    // there are related items to show (stored or carried into a translation).
-                    tap(({ storedItems }) => {
-                        const status = store.status();
-                        const hasSettled =
-                            status === ComponentStatus.LOADED || status === ComponentStatus.ERROR;
+                    return null;
+                }
+            };
 
-                        if (hasSettled) {
-                            return;
-                        }
+            /** Loads the related content type, unless the field already has it. */
+            const loadContentType = (
+                field: ContentTypeRelationshipField
+            ): Observable<DotCMSContentType> => {
+                const settings = readSettings(field);
 
-                        patchState(store, {
-                            ...initialState,
-                            status: storedItems.length
-                                ? ComponentStatus.LOADING
-                                : ComponentStatus.INIT
-                        });
-                    }),
-                    switchMap(
-                        ({
-                            field,
-                            contentlet,
-                            targetLanguageId,
-                            targetLanguage,
-                            existingData,
-                            storedItems
-                        }) => {
-                            return relationshipFieldService
-                                .prepareField({ field, contentlet, data: storedItems })
-                                .pipe(
-                                    switchMap((newState) => {
-                                        // When contentlet is null (manual translation) prepareField returns [].
-                                        // Fall back to the pre-reset data so items are not lost.
-                                        const dataToProcess =
-                                            contentlet != null ? newState.data : existingData;
+                if (!settings) {
+                    patchState(store, {
+                        relationships: null,
+                        selectionMode: null,
+                        contentType: null,
+                        status: ComponentStatus.ERROR
+                    });
 
-                                        if (!targetLanguageId || !dataToProcess.length) {
-                                            return of({ ...newState, data: dataToProcess });
-                                        }
-
-                                        // For each related item, try to find the version in the target
-                                        // language. Falls back to the original item if not available.
-                                        // Patch `language` to the full DotLanguage object so the
-                                        // LanguagePipe (which expects DotLanguage, not a string) renders
-                                        // the column correctly.
-                                        return forkJoin(
-                                            dataToProcess.map((item) =>
-                                                dotEditContentService
-                                                    .getContentById({
-                                                        id: item.identifier,
-                                                        languageId: targetLanguageId
-                                                    })
-                                                    .pipe(
-                                                        map((fetched) =>
-                                                            targetLanguage
-                                                                ? {
-                                                                      ...fetched,
-                                                                      language: targetLanguage
-                                                                  }
-                                                                : fetched
-                                                        ),
-                                                        // Intentional: fallback keeps the original item whose
-                                                        // `language` is a plain string from the API. The language
-                                                        // column will be blank for unresolvable items — acceptable
-                                                        // since it means no translation exists for that item.
-                                                        catchError(() => of(item))
-                                                    )
-                                            )
-                                        ).pipe(
-                                            map((resolvedItems) => ({
-                                                ...newState,
-                                                data: resolvedItems
-                                            }))
-                                        );
-                                    }),
-                                    tapResponse({
-                                        next: (newState) => {
-                                            patchState(store, {
-                                                status: ComponentStatus.LOADED,
-                                                contentType: newState.contentType,
-                                                isNewEditorEnabled: newState.isNewEditorEnabled,
-                                                relationships: newState.relationships,
-                                                selectionMode: newState.selectionMode,
-                                                columns: newState.columns,
-                                                data: newState.data,
-                                                field,
-                                                // Programmatic population — must not dirty the form.
-                                                lastChangeSource: 'load'
-                                            });
-                                        },
-                                        error: (error) => {
-                                            if (error instanceof HttpErrorResponse) {
-                                                dotHttpErrorManagerService.handle(error);
-                                            }
-                                            patchState(store, {
-                                                status: ComponentStatus.ERROR
-                                            });
-                                        }
-                                    })
-                                );
-                        }
-                    )
-                )
-            ),
-            /**
-             * Deletes an item from the store by inode.
-             * If the current page offset exceeds the new data length, pagination resets to the last valid page.
-             * @param inode - The inode of the item to delete.
-             */
-            deleteItem(inode: string) {
-                // Just a filter now. The branch this replaces existed only to keep the current page
-                // valid when a removal emptied it — with no pages, there is nothing to clamp, and
-                // `showingAll` is deliberately left alone so an expanded list stays expanded.
-                patchState(store, {
-                    data: store.data().filter((item) => item.inode !== inode),
-                    lastChangeSource: 'user'
-                });
-            },
-
-            /**
-             * Replaces one item in place, matched by identifier — identifiers are stable across
-             * saves, so this finds the row even though a save mints a new inode. Used when a
-             * related content is edited elsewhere (e.g. in a side panel) and comes back saved, so
-             * its row shows the new title and status.
-             *
-             * Deliberately not `setData`, for two reasons:
-             * - it keeps the current page, like {@link reorderData}: the user is looking at the row
-             *   that changed, and snapping back to page 1 would lose their place;
-             * - it marks the change as `'load'`, because the relationship itself did not change —
-             *   only the version of one entry — so this must never dirty the form.
-             *
-             * A no-op when the identifier is not in the list.
-             *
-             * @param {DotCMSContentlet} contentlet - The saved contentlet to put in place of its row.
-             */
-            refreshItem(contentlet: DotCMSContentlet) {
-                const data = store.data();
-                const index = data.findIndex((item) => item.identifier === contentlet.identifier);
-
-                if (index === -1) {
-                    return;
+                    return EMPTY;
                 }
 
+                const { contentTypeId, relationships, selectionMode } = settings;
+                const loaded = store.contentType();
+                const isLoaded =
+                    loaded !== null && [loaded.id, loaded.variable].includes(contentTypeId);
+
                 patchState(store, {
-                    data: data.map((item, i) => (i === index ? contentlet : item)),
-                    lastChangeSource: 'load'
+                    relationships,
+                    selectionMode,
+                    contentType: isLoaded ? loaded : null,
+                    status: isLoaded ? ComponentStatus.LOADED : ComponentStatus.LOADING
                 });
-            },
+
+                if (isLoaded) {
+                    return EMPTY;
+                }
+
+                return relationshipFieldService.loadContentType(contentTypeId).pipe(
+                    tapResponse({
+                        next: (contentType) =>
+                            patchState(store, { contentType, status: ComponentStatus.LOADED }),
+                        // Shown under the field, which stays usable: no global error message.
+                        error: (error) => {
+                            console.error('Relationship field: content type not loaded', error);
+                            patchState(store, { status: ComponentStatus.ERROR });
+                        }
+                    })
+                );
+            };
+
             /**
-             * Reorders the data without resetting the current pagination.
-             * Used after drag-and-drop row reorder to preserve the current page.
-             * @param {DotCMSContentlet[]} data - The reordered data array.
+             * Shows each related item in the language being translated into, when it has that
+             * version. Only replaces rows that are still the ones it looked up, so an item the
+             * author removed, reordered or edited meanwhile stays as they left it.
              */
-            reorderData(data: DotCMSContentlet[]) {
-                patchState(store, { data: [...data], lastChangeSource: 'user' });
-            },
-            /**
-             * Reveals the next page of rows.
-             *
-             * Purely a rendering limit: the whole list is already in memory, so unlike the
-             * site/folder selector this fetches nothing. Rows are withheld from the DOM, never from
-             * the data — every operation on the value still sees all of them.
-             */
-            toggleShowAll() {
-                patchState(store, { showingAll: !store.showingAll() });
-            }
-        })
+            const loadTranslations = (
+                items: DotCMSContentlet[],
+                languageId?: number,
+                language?: DotLanguage
+            ): Observable<unknown> => {
+                if (!languageId || !items.length) {
+                    return EMPTY;
+                }
+
+                return forkJoin(
+                    items.map((item) =>
+                        dotEditContentService
+                            .getContentById({ id: item.identifier, languageId })
+                            .pipe(
+                                map((fetched) => (language ? { ...fetched, language } : fetched)),
+                                // No version in that language: the original row stays. Its
+                                // Locales cell may be blank, since its language can be a string.
+                                catchError(() => of(item))
+                            )
+                    )
+                ).pipe(
+                    tap((versions) => {
+                        const versionOf = new Map(
+                            items.map((item, index) => [item, versions[index]])
+                        );
+
+                        patchState(store, {
+                            data: store.data().map((item) => versionOf.get(item) ?? item)
+                        });
+                    })
+                );
+            };
+
+            return {
+                /**
+                 * Sets the data in the state.
+                 * @param {RelationshipFieldItem[]} data - The data to be set.
+                 */
+                setData(data: DotCMSContentlet[]) {
+                    patchState(store, { data: [...data] });
+                },
+                /**
+                 * Initializes the field. The related items are shown at once, from the contentlet;
+                 * the related content type and, in a new translation, the items' translated versions
+                 * load in the background and never change which items are related.
+                 *
+                 * @param {object} params - The initialization parameters.
+                 * @param {ContentTypeRelationshipField} params.field - The relationship field.
+                 * @param {DotCMSContentlet} params.contentlet - The contentlet with the related items;
+                 * null in a manual translation, which keeps the items already shown.
+                 * @param {number} params.targetLanguageId - The language being translated into, if any.
+                 * @param {DotLanguage} params.targetLanguage - That language, for the Locales column.
+                 */
+                initialize: rxMethod<{
+                    field: ContentTypeRelationshipField;
+                    contentlet: DotCMSContentlet | null;
+                    targetLanguageId?: number;
+                    targetLanguage?: DotLanguage;
+                }>(
+                    pipe(
+                        switchMap(({ field, contentlet, targetLanguageId, targetLanguage }) => {
+                            const data = contentlet
+                                ? getRelationshipFromContentlet({
+                                      contentlet,
+                                      variable: field?.variable
+                                  })
+                                : store.data();
+
+                            patchState(store, { field, data });
+
+                            return merge(
+                                loadContentType(field),
+                                loadTranslations(data, targetLanguageId, targetLanguage)
+                            );
+                        })
+                    )
+                ),
+                /**
+                 * Deletes an item from the store by inode.
+                 * If the current page offset exceeds the new data length, pagination resets to the last valid page.
+                 * @param inode - The inode of the item to delete.
+                 */
+                deleteItem(inode: string) {
+                    // Just a filter now. The branch this replaces existed only to keep the current page
+                    // valid when a removal emptied it — with no pages, there is nothing to clamp, and
+                    // `showingAll` is deliberately left alone so an expanded list stays expanded.
+                    patchState(store, {
+                        data: store.data().filter((item) => item.inode !== inode)
+                    });
+                },
+
+                /**
+                 * Replaces one item in place, matched by identifier — identifiers are stable across
+                 * saves, so this finds the row even though a save mints a new inode. Used when a
+                 * related content is edited elsewhere (e.g. in a side panel) and comes back saved, so
+                 * its row shows the new title and status.
+                 *
+                 * The relationship itself did not change, only the version of one entry, so the caller
+                 * must not write to the form after it.
+                 *
+                 * A no-op when the identifier is not in the list.
+                 *
+                 * @param {DotCMSContentlet} contentlet - The saved contentlet to put in place of its row.
+                 */
+                refreshItem(contentlet: DotCMSContentlet) {
+                    const data = store.data();
+                    const index = data.findIndex(
+                        (item) => item.identifier === contentlet.identifier
+                    );
+
+                    if (index === -1) {
+                        return;
+                    }
+
+                    patchState(store, {
+                        data: data.map((item, i) => (i === index ? contentlet : item))
+                    });
+                },
+                /**
+                 * Reorders the data without resetting the current pagination.
+                 * Used after drag-and-drop row reorder to preserve the current page.
+                 * @param {DotCMSContentlet[]} data - The reordered data array.
+                 */
+                reorderData(data: DotCMSContentlet[]) {
+                    patchState(store, { data: [...data] });
+                },
+                /**
+                 * Reveals the next page of rows.
+                 *
+                 * Purely a rendering limit: the whole list is already in memory, so unlike the
+                 * site/folder selector this fetches nothing. Rows are withheld from the DOM, never from
+                 * the data — every operation on the value still sees all of them.
+                 */
+                toggleShowAll() {
+                    patchState(store, { showingAll: !store.showingAll() });
+                }
+            };
+        }
     )
 );

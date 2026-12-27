@@ -1,5 +1,6 @@
 import {
     DotCMSClazz,
+    DotCMSContentlet,
     DotCMSContentType,
     DotCMSContentTypeField,
     DotCMSClazzes,
@@ -7,11 +8,12 @@ import {
 } from '@dotcms/dotcms-models';
 
 import {
+    DEFAULT_RELATIONSHIP_COLUMNS,
     RELATIONSHIP_OPTIONS,
     SHOW_FIELDS_VARIABLE_KEY,
     SPECIAL_FIELDS
 } from '../dot-edit-content-relationship-field.constants';
-import { RelationshipTypes, TableColumnType } from '../models/relationship.models';
+import { RelationshipTypes, TableColumn, TableColumnType } from '../models/relationship.models';
 import { RelationshipFieldState } from '../store/relationship-field.store';
 
 /**
@@ -78,7 +80,7 @@ export const getFieldHeader = (fieldName: string): string => {
  * @param field - The field to extract the show fields from.
  * @returns The show fields.
  */
-export const extractShowFields = (field: DotCMSContentTypeField): string[] | null => {
+export const extractShowFields = (field: DotCMSContentTypeField | null): string[] | null => {
     if (!field?.fieldVariables) {
         return null;
     }
@@ -133,6 +135,61 @@ export const isImageField = (clazz: DotCMSClazz): boolean => {
         clazz === DotCMSClazzes.BINARY
     );
 };
+
+/**
+ * Whether a field of a related item holds a file, going by what the server sends for it: a set
+ * image or file field is an object with the file's `mimeType`; a set binary field is a path, next
+ * to a `<field>ContentAsset` property.
+ *
+ * @param item - The related item.
+ * @param nameField - The variable of the field.
+ * @returns True if the field holds a file.
+ */
+const holdsFile = (item: DotCMSContentlet, nameField: string): boolean => {
+    const value: unknown = item[nameField];
+
+    return (
+        `${nameField}ContentAsset` in item ||
+        (typeof value === 'object' && value !== null && 'mimeType' in value)
+    );
+};
+
+/**
+ * Builds the table columns of a relationship field: the ones its `showFields` variable lists, or
+ * the default ones. The related content type says which columns are images; until it is loaded the
+ * related items' own values do, so the table never waits for it.
+ *
+ * @param params.field - The relationship field.
+ * @param params.contentType - The related content type, or null while it is not loaded.
+ * @param params.data - The related items.
+ * @returns The columns to render.
+ */
+export function buildRelationshipColumns(params: {
+    field: DotCMSContentTypeField | null;
+    contentType: DotCMSContentType | null;
+    data: DotCMSContentlet[];
+}): TableColumn[] {
+    const { field, contentType, data } = params;
+    const showFields = extractShowFields(field);
+
+    if (!showFields?.length) {
+        return DEFAULT_RELATIONSHIP_COLUMNS;
+    }
+
+    return showFields.map((nameField) => {
+        const type = getTypeField(nameField, contentType?.fields ?? []);
+        const isUntypedFile =
+            !contentType &&
+            type === TableColumnType.TEXT &&
+            data.some((item) => holdsFile(item, nameField));
+
+        return {
+            nameField,
+            header: getFieldHeader(nameField),
+            type: isUntypedFile ? TableColumnType.IMAGE : type
+        };
+    });
+}
 
 /**
  * Check if the new editor is enabled for a content type.
