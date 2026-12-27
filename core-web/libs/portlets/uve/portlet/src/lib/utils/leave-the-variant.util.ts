@@ -3,6 +3,7 @@ import { UVE_MODE } from '@dotcms/types';
 
 import { getIsDefaultVariant } from './index';
 
+import { DotPageAssetParams } from '../shared/models';
 import { UVEStore } from '../store/dot-uve.store';
 
 /**
@@ -59,10 +60,12 @@ export function leaveTheVariant(store: InstanceType<typeof UVEStore>): void {
     const params = store.pageParams();
 
     if (getIsDefaultVariant(params?.variantName) && params?.mode === UVE_MODE.EDIT) {
-        store['pageUpdateParams'](CLEARED_EXPERIMENT_PARAMS);
+        store['pageUpdateParams'](
+            CLEARED_EXPERIMENT_PARAMS as unknown as Partial<DotPageAssetParams>
+        );
 
         return;
     }
 
-    store['pageLoad'](CLEARED_VARIANT_PARAMS);
+    store['pageLoad'](CLEARED_VARIANT_PARAMS as unknown as Partial<DotPageAssetParams>);
 }

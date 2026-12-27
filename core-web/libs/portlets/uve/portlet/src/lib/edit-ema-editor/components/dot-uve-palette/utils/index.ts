@@ -65,7 +65,7 @@ export function updateContentletPropertiesInPageAsset(
     payload: ActionPayload,
     properties: Record<string, unknown>
 ): DotCMSPageAsset {
-    const contentletId = payload.contentlet.identifier;
+    const contentletId = payload.contentlet!.identifier;
 
     const contentlets = getContentletsInContainer(pageAsset, {
         identifier: payload.container.identifier,
@@ -76,7 +76,7 @@ export function updateContentletPropertiesInPageAsset(
     contentlets.forEach((contentlet: DotCMSBasicContentlet) => {
         if (contentlet?.identifier === contentletId) {
             Object.keys(properties).forEach((key) => {
-                contentlet[key] = properties[key];
+                (contentlet as unknown as Record<string, unknown>)[key] = properties[key];
             });
         }
     });
@@ -97,7 +97,7 @@ export function extractContentletPropertiesFromPageAsset(
     payload: ActionPayload,
     properties: Array<string>
 ): Record<string, unknown> {
-    const contentletId = payload.contentlet.identifier;
+    const contentletId = payload.contentlet!.identifier;
 
     const contentlets = getContentletsInContainer(pageAsset, {
         identifier: payload.container.identifier,
@@ -109,8 +109,8 @@ export function extractContentletPropertiesFromPageAsset(
         (c: DotCMSBasicContentlet) => c?.identifier === contentletId
     );
 
-    return properties.reduce((acc, property) => {
-        acc[property] = contentlet?.[property];
+    return properties.reduce<Record<string, unknown>>((acc, property) => {
+        acc[property] = (contentlet as unknown as Record<string, unknown> | undefined)?.[property];
         return acc;
     }, {});
 }

@@ -50,7 +50,7 @@ import {
 } from '../../../../../shared/consts';
 import { UVE_STATUS } from '../../../../../shared/enums';
 import { ActionPayload } from '../../../../../shared/models';
-import { UVEStore } from '../../../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../../../store/dot-uve.store';
 import { PageType } from '../../../../../store/models';
 import { filterFormValues } from '../../utils';
 
@@ -92,7 +92,7 @@ export class DotUveStyleEditorFormComponent {
 
     readonly #formBuilder = inject(StyleEditorFormBuilderService);
     readonly #form = signal<FormGroup | null>(null);
-    readonly #uveStore = inject(UVEStore);
+    readonly #uveStore = inject(UVEStore) as UVEStoreInstance;
     readonly #optimisticSave = inject(UveOptimisticSaveService);
     readonly #destroyRef = inject(DestroyRef);
     readonly #messageService = inject(MessageService);
@@ -196,7 +196,9 @@ export class DotUveStyleEditorFormComponent {
         const extracted = activeContentlet
             ? this.#optimisticSave.extractFromRollback(activeContentlet, ['dotStyleProperties'])
             : null;
-        const initialValues = extracted?.dotStyleProperties as StyleEditorProperties | undefined;
+        const initialValues = extracted?.['dotStyleProperties'] as
+            | StyleEditorProperties
+            | undefined;
 
         // Clear form first so the template destroys the form block and unbinds old controls.
         // Otherwise replacing FormGroup in place leaves stale DOM (e.g. dropdown with formControlName
@@ -230,7 +232,7 @@ export class DotUveStyleEditorFormComponent {
             const extracted = this.#optimisticSave.extractFromRollback(activeContentlet, [
                 'dotStyleProperties'
             ]);
-            const styleProperties = extracted?.dotStyleProperties as StyleEditorProperties;
+            const styleProperties = extracted?.['dotStyleProperties'] as StyleEditorProperties;
             const restoredForm = this.#formBuilder.buildForm(schema, styleProperties);
             this.#form.set(restoredForm);
         } catch (error) {
@@ -476,7 +478,7 @@ export class DotUveStyleEditorFormComponent {
         return this.#uveStore
             .saveStyleEditor({
                 containerIdentifier: activeContentlet.container.identifier,
-                contentletIdentifier: activeContentlet.contentlet.identifier,
+                contentletIdentifier: activeContentlet.contentlet!.identifier,
                 styleProperties: filteredFormValues,
                 pageId: activeContentlet.pageId,
                 containerUUID: activeContentlet.container.uuid,

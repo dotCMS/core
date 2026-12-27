@@ -134,9 +134,9 @@ describe('Dot UVE Palette Utils', () => {
             const sortItems = result[0].items;
 
             expect(sortItems).toHaveLength(3);
-            expect(sortItems[0].label).toBe('uve.palette.menu.sort.option.popular');
-            expect(sortItems[1].label).toBe('uve.palette.menu.sort.option.a-to-z');
-            expect(sortItems[2].label).toBe('uve.palette.menu.sort.option.z-to-a');
+            expect(sortItems![0].label).toBe('uve.palette.menu.sort.option.popular');
+            expect(sortItems![1].label).toBe('uve.palette.menu.sort.option.a-to-z');
+            expect(sortItems![2].label).toBe('uve.palette.menu.sort.option.z-to-a');
         });
 
         it('should include two view options with correct labels', () => {
@@ -151,8 +151,8 @@ describe('Dot UVE Palette Utils', () => {
             const viewItems = result[1].items;
 
             expect(viewItems).toHaveLength(2);
-            expect(viewItems[0].label).toBe('uve.palette.menu.view.option.grid');
-            expect(viewItems[1].label).toBe('uve.palette.menu.view.option.list');
+            expect(viewItems![0].label).toBe('uve.palette.menu.view.option.grid');
+            expect(viewItems![1].label).toBe('uve.palette.menu.view.option.list');
         });
 
         it('should mark the current sort option as active', () => {
@@ -166,9 +166,9 @@ describe('Dot UVE Palette Utils', () => {
             const result = buildPaletteMenuItems(mockCallbacks);
             const sortItems = result[0].items;
 
-            expect(sortItems[0].isActive).toBe(false); // popular (usage DESC) not active
-            expect(sortItems[1].isActive).toBe(true); // name ASC is active
-            expect(sortItems[2].isActive).toBe(false); // name DESC not active
+            expect(sortItems![0]['isActive']).toBe(false); // popular (usage DESC) not active
+            expect(sortItems![1]['isActive']).toBe(true); // name ASC is active
+            expect(sortItems![2]['isActive']).toBe(false); // name DESC not active
         });
 
         it('should mark the current view mode as active', () => {
@@ -182,8 +182,8 @@ describe('Dot UVE Palette Utils', () => {
             const result = buildPaletteMenuItems(mockCallbacks);
             const viewItems = result[1].items;
 
-            expect(viewItems[0].isActive).toBe(false); // grid not active
-            expect(viewItems[1].isActive).toBe(true); // list is active
+            expect(viewItems![0]['isActive']).toBe(false); // grid not active
+            expect(viewItems![1]['isActive']).toBe(true); // list is active
         });
 
         it('should call onSortSelect when sort command is executed', () => {
@@ -198,7 +198,7 @@ describe('Dot UVE Palette Utils', () => {
             const result = buildPaletteMenuItems(mockCallbacks);
             const sortItems = result[0].items;
 
-            sortItems[0].command({} as unknown as MenuItemCommandEvent);
+            sortItems![0].command!({} as unknown as MenuItemCommandEvent);
 
             expect(onSortSelect).toHaveBeenCalledWith({ orderby: 'usage', direction: 'DESC' });
         });
@@ -214,9 +214,9 @@ describe('Dot UVE Palette Utils', () => {
             const result = buildPaletteMenuItems(mockCallbacks);
             const sortItems = result[0].items;
 
-            expect(sortItems[0].isActive).toBe(true); // popular (usage DESC) is active
-            expect(sortItems[1].isActive).toBe(false); // name ASC not active
-            expect(sortItems[2].isActive).toBe(false); // name DESC not active
+            expect(sortItems![0]['isActive']).toBe(true); // popular (usage DESC) is active
+            expect(sortItems![1]['isActive']).toBe(false); // name ASC not active
+            expect(sortItems![2]['isActive']).toBe(false); // name DESC not active
         });
 
         it('should call onViewSelect when view command is executed', () => {
@@ -234,7 +234,7 @@ describe('Dot UVE Palette Utils', () => {
             }
             const viewItems = result[1].items;
 
-            viewItems[1].command({} as unknown as MenuItemCommandEvent);
+            viewItems[1].command!({} as unknown as MenuItemCommandEvent);
 
             expect(onViewSelect).toHaveBeenCalledWith('list');
         });
@@ -368,11 +368,11 @@ describe('Dot UVE Palette Utils', () => {
                 result.contenttypes.map((ct) => [ct.variable, ct])
             );
 
-            expect(byVariable.blog.disabled).toBeUndefined();
-            expect(byVariable.banner.disabled).toBeUndefined();
-            expect(byVariable.article.disabled).toBe(true);
-            expect(byVariable.news.disabled).toBe(true);
-            expect(byVariable.product.disabled).toBe(true);
+            expect(byVariable['blog'].disabled).toBeUndefined();
+            expect(byVariable['banner'].disabled).toBeUndefined();
+            expect(byVariable['article'].disabled).toBe(true);
+            expect(byVariable['news'].disabled).toBe(true);
+            expect(byVariable['product'].disabled).toBe(true);
         });
 
         it('should treat WIDGET baseType as allowed when allowedContentTypes is non-empty', () => {
@@ -395,9 +395,9 @@ describe('Dot UVE Palette Utils', () => {
             const byVariable = Object.fromEntries(
                 result.contenttypes.map((ct) => [ct.variable, ct])
             );
-            expect(byVariable.alpha.disabled).toBeUndefined();
-            expect(byVariable.widgetZ.disabled).toBeUndefined(); // allowed because widget
-            expect(byVariable.beta.disabled).toBe(true);
+            expect(byVariable['alpha'].disabled).toBeUndefined();
+            expect(byVariable['widgetZ'].disabled).toBeUndefined(); // allowed because widget
+            expect(byVariable['beta'].disabled).toBe(true);
         });
 
         it('should keep alphabetical order even when some favorites are disabled', () => {
@@ -893,7 +893,7 @@ describe('Dot UVE Palette Utils', () => {
             });
             expect(result).not.toHaveProperty('age');
             expect(result.settings).not.toHaveProperty('preferences');
-            expect(result.settings.notifications).not.toHaveProperty('sms');
+            expect(result.settings!.notifications).not.toHaveProperty('sms');
             expect(result).not.toHaveProperty('tags');
         });
 
@@ -967,8 +967,8 @@ describe('Dot UVE Palette Utils', () => {
 
             const contentlet =
                 pageAsset.containers['test-container'].contentlets['uuid-test-uuid'][0];
-            expect(contentlet['color']).toBe('red');
-            expect(contentlet['size']).toBe(14);
+            expect((contentlet as unknown as Record<string, unknown>)['color']).toBe('red');
+            expect((contentlet as unknown as Record<string, unknown>)['size']).toBe(14);
         });
 
         it('should not modify contentlets that do not match the identifier', () => {
@@ -986,7 +986,7 @@ describe('Dot UVE Palette Utils', () => {
 
             const contentlet =
                 pageAsset.containers['test-container'].contentlets['uuid-test-uuid'][0];
-            expect(contentlet['color']).toBeUndefined();
+            expect((contentlet as unknown as Record<string, unknown>)['color']).toBeUndefined();
         });
 
         it('should mutate the pageAsset in place and return the same reference', () => {

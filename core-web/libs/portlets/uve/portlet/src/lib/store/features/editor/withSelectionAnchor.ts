@@ -4,7 +4,12 @@ import { Signal } from '@angular/core';
 
 import { Container } from '../../../edit-ema-editor/components/ema-page-dropzone/types';
 import { EDITOR_STATE } from '../../../shared/enums';
-import { ActionPayload, PositionPayload, SelectedContentlet } from '../../../shared/models';
+import {
+    ActionPayload,
+    ContentletPayload,
+    PositionPayload,
+    SelectedContentlet
+} from '../../../shared/models';
 import { UVEState } from '../../models';
 
 /**
@@ -175,7 +180,7 @@ export function withSelectionAnchor() {
                                     contentlet: {
                                         ...previousPayload?.contentlet,
                                         ...actionPayload.contentlet
-                                    }
+                                    } as ContentletPayload
                                 }
                             });
                             if (wasLocked) {

@@ -39,12 +39,12 @@ export class EditEmaNavigationBarComponent {
 
     // Computed set of active hrefs — recalculates whenever the URL signal changes
     readonly $activeHref = computed<string>(() => {
-        const currentUrl = this.#currentUrl().split('?').shift(); // track the signal
+        const currentUrl = this.#currentUrl().split('?')[0]; // track the signal
 
         for (const item of this.items()) {
             if (!item.href) continue;
 
-            const url = item.href.split('/').shift();
+            const url = item.href.split('/')[0];
 
             if (currentUrl.includes(url)) {
                 return item.href;

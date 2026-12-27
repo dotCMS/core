@@ -31,7 +31,7 @@ import {
 
 import { DotBlockEditorSidebarComponent } from './dot-block-editor-sidebar.component';
 
-const BLOCK_EDITOR_FIELD: DotCMSContentTypeField = {
+const BLOCK_EDITOR_FIELD = {
     clazz: 'com.dotcms.contenttype.model.field.ImmutableStoryBlockField',
     contentTypeId: '799f176a-d32e-4844-a07c-1b5fcd107578',
     dataType: 'LONG_TEXT',
@@ -74,7 +74,7 @@ const BLOCK_EDITOR_FIELD: DotCMSContentTypeField = {
             value: 'height:50%'
         }
     ]
-};
+} as unknown as DotCMSContentTypeField;
 
 const messageServiceMock = new MockDotMessageService({
     'editpage.inline.error': 'An error occurred',
@@ -154,21 +154,21 @@ describe('DotBlockEditorSidebarComponent', () => {
 
     it('should set drawer with correct inputs', () => {
         const drawer = spectator.query(Drawer);
-        expect(drawer.position()).toBe('right');
-        expect(drawer.blockScroll).toBe(true);
-        expect(drawer.dismissible).toBe(false);
-        expect(drawer.closable).toBe(false);
-        expect(drawer.closeOnEscape).toBe(false);
+        expect(drawer!.position()).toBe('right');
+        expect(drawer!.blockScroll).toBe(true);
+        expect(drawer!.dismissible).toBe(false);
+        expect(drawer!.closable).toBe(false);
+        expect(drawer!.closeOnEscape).toBe(false);
     });
 
     it('should set inputs to the block editor', () => {
         const blockEditor = spectator.query(DotCMSEditorComponent);
 
-        expect(blockEditor.field).toEqual(BLOCK_EDITOR_FIELD);
-        expect(blockEditor.languageId).toBe(EVENT_DATA.language);
-        expect(blockEditor.value).toEqual(EVENT_DATA.content);
+        expect(blockEditor!.field).toEqual(BLOCK_EDITOR_FIELD);
+        expect(blockEditor!.languageId).toBe(EVENT_DATA.language);
+        expect(blockEditor!.value).toEqual(EVENT_DATA.content);
         // The editor must fill the drawer height when rendered inline in the UVE sidebar.
-        expect(blockEditor.fillHeight).toBe(true);
+        expect(blockEditor!.fillHeight).toBe(true);
         expect(dotContentTypeService.getContentType).toHaveBeenCalledWith('Blog');
     });
 
@@ -179,7 +179,7 @@ describe('DotBlockEditorSidebarComponent', () => {
         const blockEditor = spectator.query(DotCMSEditorComponent);
 
         const newValue = { data: 'test value 1' };
-        blockEditor.valueChange.emit(newValue);
+        blockEditor!.valueChange.emit(newValue);
 
         spectator.detectChanges();
 
@@ -206,7 +206,7 @@ describe('DotBlockEditorSidebarComponent', () => {
         spectator.setInput('variantName', 'my-experiment-variant');
 
         const newValue = { data: 'variant value' };
-        blockEditor.valueChange.emit(newValue);
+        blockEditor!.valueChange.emit(newValue);
         spectator.detectChanges();
 
         const saveBtn = spectator.query(byTestId('save-btn')) as HTMLButtonElement;
@@ -230,7 +230,7 @@ describe('DotBlockEditorSidebarComponent', () => {
     });
 
     it('should display a toast on saving error', () => {
-        const error404 = mockResponseView(404, '', null, {
+        const error404 = mockResponseView(404, '', null!, {
             error: { message: 'An error occurred' }
         });
         const dotAletConfirmServiceSpy = vi.spyOn(dotAlertConfirmService, 'alert');
@@ -240,7 +240,7 @@ describe('DotBlockEditorSidebarComponent', () => {
 
         const blockEditor = spectator.query(DotCMSEditorComponent);
         const newValue = { data: 'test value 1' };
-        blockEditor.valueChange.emit(newValue);
+        blockEditor!.valueChange.emit(newValue);
 
         spectator.detectChanges();
 
@@ -257,7 +257,7 @@ describe('DotBlockEditorSidebarComponent', () => {
         vi.spyOn(event, 'stopPropagation');
 
         const container = spectator.query('[data-testId="dot-container"]');
-        container.dispatchEvent(event);
+        container!.dispatchEvent(event);
 
         expect(event.stopPropagation).toHaveBeenCalled();
     });

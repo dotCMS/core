@@ -119,7 +119,9 @@ export function withWorkflow() {
                 return computeIsPageLocked(store.pageAsset()?.page ?? null, store.uveCurrentUser());
             });
 
-            const $lockFeatureEnabled = computed(() => store.flags().FEATURE_FLAG_UVE_TOGGLE_LOCK);
+            const $lockFeatureEnabled = computed(
+                () => store.flags().FEATURE_FLAG_UVE_TOGGLE_LOCK ?? false
+            );
 
             const $lockOptions = computed<WorkflowLockOptions | null>(() => {
                 const page = store.pageAsset()?.page;

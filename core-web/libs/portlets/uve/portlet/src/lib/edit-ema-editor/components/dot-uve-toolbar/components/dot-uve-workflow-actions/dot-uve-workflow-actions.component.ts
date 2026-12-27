@@ -15,7 +15,7 @@ import {
 import { DotCMSContentlet, DotCMSWorkflowAction, DotWorkflowPayload } from '@dotcms/dotcms-models';
 import { DotWorkflowActionsComponent } from '@dotcms/ui';
 
-import { UVEStore } from '../../../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../../../store/dot-uve.store';
 import { getPageURI, compareUrlPaths } from '../../../../../utils';
 
 @Component({
@@ -37,7 +37,7 @@ export class DotUveWorkflowActionsComponent {
     private readonly dotWizardService = inject(DotWizardService);
     private readonly dotWorkflowEventHandlerService = inject(DotWorkflowEventHandlerService);
     private readonly messageService = inject(MessageService);
-    readonly #uveStore = inject(UVEStore);
+    readonly #uveStore = inject(UVEStore) as UVEStoreInstance;
 
     inode = computed(() => this.#uveStore.pageAsset()?.page?.inode);
     actions = this.#uveStore.workflowActions;
@@ -90,7 +90,7 @@ export class DotUveWorkflowActionsComponent {
                 this.dotWorkflowEventHandlerService.setWizardInput(
                     workflow,
                     this.dotMessageService.get('Workflow-Action')
-                )
+                )!
             )
             .pipe(take(1))
             .subscribe((data: DotWorkflowPayload) => {
@@ -131,7 +131,7 @@ export class DotUveWorkflowActionsComponent {
                     );
                 })
             )
-            .subscribe((contentlet: DotCMSContentlet) => {
+            .subscribe((contentlet: DotCMSContentlet | null) => {
                 if (!contentlet) {
                     return;
                 }
@@ -149,7 +149,7 @@ export class DotUveWorkflowActionsComponent {
      * @memberof EditEmaToolbarComponent
      */
     protected handleNewContent(pageAsset: DotCMSContentlet): void {
-        const currentParams = this.#uveStore.pageParams();
+        const currentParams = this.#uveStore.pageParams()!;
 
         const url = getPageURI(pageAsset);
         const language_id = pageAsset.languageId?.toString();

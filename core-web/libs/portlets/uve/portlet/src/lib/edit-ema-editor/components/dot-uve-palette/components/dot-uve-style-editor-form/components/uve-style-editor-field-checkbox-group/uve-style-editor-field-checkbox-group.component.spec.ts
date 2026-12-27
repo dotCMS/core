@@ -5,7 +5,7 @@ import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
 import { Checkbox } from 'primeng/checkbox';
 
-import { StyleEditorFieldSchema, StyleEditorRadioOptionObject } from '@dotcms/uve';
+import { StyleEditorFieldSchema, StyleEditorRadioOptionObject } from '@dotcms/types/internal';
 
 import { UveStyleEditorFieldCheckboxGroupComponent } from './uve-style-editor-field-checkbox-group.component';
 
@@ -16,8 +16,8 @@ import { UveStyleEditorFieldCheckboxGroupComponent } from './uve-style-editor-fi
 })
 export class MockFormComponent {
     // Host Props
-    formGroup: FormGroup;
-    field: StyleEditorFieldSchema;
+    formGroup!: FormGroup;
+    field!: StyleEditorFieldSchema;
 }
 
 const createMockField = (
@@ -72,7 +72,7 @@ describe('UveStyleEditorFieldCheckboxGroupComponent', () => {
 
             const label = spectator.query('.field label');
             expect(label).toBeTruthy();
-            expect(label.textContent.trim()).toBe('Text Decoration');
+            expect(label!.textContent.trim()).toBe('Text Decoration');
         });
 
         it('should render checkboxes for each option', () => {

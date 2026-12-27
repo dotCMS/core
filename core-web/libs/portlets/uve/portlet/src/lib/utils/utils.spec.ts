@@ -65,7 +65,15 @@ import {
 } from '../shared/models';
 import { Orientation } from '../store/models';
 
-const generatePageAndUser = ({ locked, lockedBy, userId }) => ({
+const generatePageAndUser = ({
+    locked,
+    lockedBy,
+    userId
+}: {
+    locked: boolean;
+    lockedBy: string;
+    userId: string;
+}) => ({
     page: {
         locked,
         lockedBy
@@ -220,7 +228,7 @@ describe('utils functions', () => {
             expect(
                 injectBaseTag({
                     html,
-                    url: undefined,
+                    url: undefined!,
                     origin: 'https://example.com'
                 })
             ).toBe(html);
@@ -397,7 +405,7 @@ describe('utils functions', () => {
 
         it('should add container to pageContainers if it does not exist - issue #31790', () => {
             // Current page with no containers
-            const pageContainers = [];
+            const pageContainers: PageContainer[] = [];
 
             // Container where we want to delete the contentlet
             const container = {
@@ -590,7 +598,7 @@ describe('utils functions', () => {
 
         it('should add container to pageContainers if it does not exist - issue #31790', () => {
             // Current page with no containers
-            const pageContainers = [];
+            const pageContainers: PageContainer[] = [];
 
             // Container where we want to insert the contentlet
             const container = {
@@ -636,7 +644,7 @@ describe('utils functions', () => {
 
         it('should add container to pageContainers and insert in specific position - issue #31790', () => {
             // Current page with no containers
-            const pageContainers = [];
+            const pageContainers: PageContainer[] = [];
 
             // Container where we want to insert the contentlet
             const container = {
@@ -1381,13 +1389,13 @@ describe('utils functions', () => {
                         identifier: '123',
                         uuid: '123',
                         contentletsId: ['123', '456']
-                    },
+                    } as PageContainer,
                     {
                         identifier: '123',
                         uuid: '123',
                         acceptTypes: 'test',
                         maxContentlets: 1
-                    }
+                    } as ContainerPayload
                 )
             ).toBe(true);
         });
@@ -1398,13 +1406,13 @@ describe('utils functions', () => {
                         identifier: '123',
                         uuid: '123',
                         contentletsId: ['123', '456']
-                    },
+                    } as PageContainer,
                     {
                         identifier: '456',
                         uuid: '123',
                         acceptTypes: 'test',
                         maxContentlets: 1
-                    }
+                    } as ContainerPayload
                 )
             ).toBe(false);
         });
@@ -1415,13 +1423,13 @@ describe('utils functions', () => {
                         identifier: '123',
                         uuid: '123',
                         contentletsId: ['123', '456']
-                    },
+                    } as PageContainer,
                     {
                         identifier: '123',
                         uuid: '456',
                         acceptTypes: 'test',
                         maxContentlets: 1
-                    }
+                    } as ContainerPayload
                 )
             ).toBe(false);
         });

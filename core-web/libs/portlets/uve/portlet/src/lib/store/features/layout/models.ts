@@ -3,11 +3,11 @@ import { DotCMSLayout } from '@dotcms/types';
 
 export interface LayoutProps {
     containersMap: DotContainerMap;
-    layout: DotCMSLayout;
+    layout: DotCMSLayout | undefined;
     template: {
-        identifier: string;
-        themeId: string;
+        identifier: string | undefined;
+        themeId: string | undefined;
         anonymous?: boolean;
     };
-    pageId: string;
+    pageId: string | undefined;
 }

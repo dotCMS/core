@@ -1,4 +1,11 @@
-import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
+import {
+    patchState,
+    signalStore,
+    signalStoreFeature,
+    withComputed,
+    withMethods,
+    withState
+} from '@ngrx/signals';
 import { createServiceFactory, SpectatorService } from '@openng/spectator/vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -56,29 +63,32 @@ const initialState = {
     editorSelected: null
 } as unknown as UVEState;
 
-const TestStore = signalStore(
-    { protectedState: false },
-    withState(initialState),
-    withComputed(() => ({
-        $iframeLayoutLocked: computed(() => iframeLayoutLockedSignal())
-    })),
-    withMethods((store) => ({
-        setEditorBounds: (bounds: Container[]) => {
-            setEditorBoundsSpy(bounds);
-            patchState(store, { editorBounds: bounds });
-        },
-        setSelected: (selected: SelectedContentlet) => {
-            setSelectedSpy(selected);
-            patchState(store, { editorSelected: selected });
-        },
-        setEditorState: (state: EDITOR_STATE) => {
-            setEditorStateSpy(state);
-            patchState(store, { editorState: state });
-        },
-        getPageSavePayload: getPageSavePayloadSpy
-    })),
-    withSelectionAnchor()
-);
+// Composed on its own, so its members are typed for the feature under test.
+const withStoreDeps = () =>
+    signalStoreFeature(
+        withState<UVEState>(initialState),
+        withComputed(() => ({
+            $iframeLayoutLocked: computed(() => iframeLayoutLockedSignal())
+        })),
+        withMethods((store) => ({
+            setEditorBounds: (bounds: Container[]) => {
+                setEditorBoundsSpy(bounds);
+                patchState(store, { editorBounds: bounds });
+            },
+            setSelected: (selected: SelectedContentlet) => {
+                setSelectedSpy(selected);
+                patchState(store, { editorSelected: selected });
+            },
+            setEditorState: (state: EDITOR_STATE) => {
+                setEditorStateSpy(state);
+                patchState(store, { editorState: state });
+            },
+            getPageSavePayload: (positionPayload: PositionPayload) =>
+                getPageSavePayloadSpy(positionPayload)
+        }))
+    );
+
+const TestStore = signalStore({ protectedState: false }, withStoreDeps(), withSelectionAnchor());
 
 const patchStoreState = (store: unknown, state: Partial<UVEState>) =>
     patchState(store as Parameters<typeof patchState>[0], state);

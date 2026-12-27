@@ -213,7 +213,8 @@ export interface NormalizedViewAsState {
 
 export interface TranslateProps {
     page: DotCMSPage;
-    currentLanguage: DotLanguage;
+    /** `undefined` when the page's language is not in the list. */
+    currentLanguage: DotLanguage | undefined;
 }
 
 /**

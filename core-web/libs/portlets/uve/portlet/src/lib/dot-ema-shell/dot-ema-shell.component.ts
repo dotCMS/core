@@ -397,13 +397,13 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
         const url = sanitizeURL(this.uveStore.pageAsset()?.page?.pageURI);
         const currentUrl = url.startsWith('/') ? url : '/' + url;
         const requestHostName = getRequestHostName(
-            this.uveStore.pageParams(),
+            this.uveStore.pageParams()!,
             this.uveStore.pageAsset()?.site?.hostname
         );
 
         return {
-            siteId: this.uveStore.pageAsset()?.site?.identifier,
-            languageId: this.uveStore.pageAsset()?.viewAs?.language?.id,
+            siteId: this.uveStore.pageAsset()?.site?.identifier as string,
+            languageId: this.uveStore.pageAsset()?.viewAs?.language?.id as number,
             currentUrl,
             requestHostName
         };
@@ -434,7 +434,7 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
 
         const { data } = this.#activatedRoute.snapshot;
 
-        const baseClientHost = data?.uveConfig?.url;
+        const baseClientHost = data?.['uveConfig']?.url;
 
         const cleanedParams = normalizeQueryParams(params, baseClientHost);
 
@@ -453,7 +453,7 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
         if (!page || !this.uveStore.pageParams()) return;
 
         const params = this.uveStore.pageFriendlyParams();
-        const baseClientHost = this.#activatedRoute.snapshot.data?.uveConfig?.url;
+        const baseClientHost = this.#activatedRoute.snapshot.data?.['uveConfig']?.url;
         const cleanedParams = normalizeQueryParams(params, baseClientHost);
         const urlTree = this.#router.createUrlTree([], {
             queryParams: crumbQueryParams(cleanedParams, this.uveStore.pageParams())
@@ -504,10 +504,10 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
             currentPageParams.language_id === params.language_id &&
             currentPageParams.mode === params.mode &&
             currentPageParams.variantName === params.variantName &&
-            currentPageParams[PERSONA_KEY] === params.personaId;
+            currentPageParams[PERSONA_KEY] === params['personaId'];
 
         if (!hasPageData || !paramsMatch) {
-            this.uveStore.pageLoad(params);
+            this.#pageApi.pageLoad(params);
         }
 
         this.#siteService.switchSite$
@@ -722,7 +722,7 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
      * Gets lock options from $lockOptions signal and calls store method to handle the lock/unlock
      */
     toggleLock() {
-        const { inode, isLocked, isLockedByCurrentUser, lockedBy } = this.$lockOptions();
+        const { inode, isLocked, isLockedByCurrentUser, lockedBy } = this.$lockOptions()!;
         this.uveStore.workflowToggleLock(inode, isLocked, isLockedByCurrentUser, lockedBy);
     }
 
@@ -734,32 +734,32 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
      */
     #getPageParams(): DotPageAssetParams {
         const { queryParams, data } = this.#activatedRoute.snapshot;
-        const uveConfig = data?.uveConfig;
+        const uveConfig = data?.['uveConfig'];
         const allowedDevURLs = uveConfig?.options?.allowedDevURLs;
 
         // Clone queryParams to avoid mutation errors
         const params = { ...queryParams };
-        const validHost = checkClientHostAccess(params.clientHost, allowedDevURLs);
+        const validHost = checkClientHostAccess(params['clientHost'], allowedDevURLs);
 
         //Sanitize the url
-        params.url = sanitizeURL(params.url);
+        params['url'] = sanitizeURL(params['url']);
 
         if (!validHost) {
-            delete params.clientHost;
+            delete params['clientHost'];
         }
 
         if (uveConfig?.url && !validHost) {
-            params.clientHost = uveConfig.url;
+            params['clientHost'] = uveConfig.url;
         }
 
         // If the editor mode is not valid, set it to edit mode
         const UVE_MODES = Object.values(UVE_MODE);
 
-        if (!params.mode || !UVE_MODES.includes(params.mode)) {
-            params.mode = UVE_MODE.EDIT;
+        if (!params['mode'] || !UVE_MODES.includes(params['mode'])) {
+            params['mode'] = UVE_MODE.EDIT;
         }
 
-        if (params.mode !== UVE_MODE.LIVE && params.publishDate) {
+        if (params['mode'] !== UVE_MODE.LIVE && params['publishDate']) {
             delete params?.['publishDate'];
         }
 
@@ -771,20 +771,24 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
         return params as DotPageAssetParams;
     }
 
-    #getViewParams(uveMode: UVE_MODE): DotUveViewParams {
+    #getViewParams(uveMode: UVE_MODE | undefined): DotUveViewParams {
         const { queryParams } = this.#activatedRoute.snapshot;
 
         const isPreviewMode = uveMode === UVE_MODE.PREVIEW || uveMode === UVE_MODE.LIVE;
 
         const viewParams: DotUveViewParams = {
-            device: queryParams.device,
-            orientation: queryParams.orientation,
-            seo: queryParams.seo
+            device: queryParams['device'],
+            orientation: queryParams['orientation'],
+            seo: queryParams['seo']
         };
 
         return isPreviewMode
             ? viewParams
-            : { device: undefined, orientation: undefined, seo: undefined };
+            : ({
+                  device: undefined,
+                  orientation: undefined,
+                  seo: undefined
+              } as unknown as DotUveViewParams);
     }
 
     /**

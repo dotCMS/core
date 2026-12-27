@@ -75,7 +75,7 @@ describe('DotUveDeviceSelectorComponent - Presentational', () => {
         it('should emit device change when selecting a custom device', () => {
             const customDevice = mockDevices.find((d) => !d._isDefault);
 
-            spectator.component.onDeviceSelect(customDevice);
+            spectator.component.onDeviceSelect(customDevice!);
 
             expect(emittedChanges).toHaveLength(1);
             expect(emittedChanges[0]).toEqual({
@@ -87,14 +87,14 @@ describe('DotUveDeviceSelectorComponent - Presentational', () => {
         it('should emit default device when selecting same device (toggle off)', () => {
             const customDevice = mockDevices.find((d) => !d._isDefault);
             const state: DeviceSelectorState = {
-                device: customDevice,
+                device: customDevice!,
                 socialMedia: null,
                 orientation: null
             };
             spectator.setInput('state', state);
             spectator.detectChanges();
 
-            spectator.component.onDeviceSelect(customDevice);
+            spectator.component.onDeviceSelect(customDevice!);
 
             expect(emittedChanges).toHaveLength(1);
             expect(emittedChanges[0]).toEqual({
@@ -106,14 +106,14 @@ describe('DotUveDeviceSelectorComponent - Presentational', () => {
         it('should show custom device name in more button label', () => {
             const customDevice = mockDevices.find((d) => !d._isDefault);
             const state: DeviceSelectorState = {
-                device: customDevice,
+                device: customDevice!,
                 socialMedia: null,
                 orientation: null
             };
             spectator.setInput('state', state);
             spectator.detectChanges();
 
-            expect(spectator.component.$moreButtonLabel()).toBe(customDevice.name);
+            expect(spectator.component.$moreButtonLabel()).toBe(customDevice!.name);
         });
     });
 
@@ -228,7 +228,7 @@ describe('DotUveDeviceSelectorComponent - Presentational', () => {
         it('should be active when custom device is selected', () => {
             const customDevice = mockDevices.find((d) => !d._isDefault);
             const state: DeviceSelectorState = {
-                device: customDevice,
+                device: customDevice!,
                 socialMedia: null,
                 orientation: null
             };

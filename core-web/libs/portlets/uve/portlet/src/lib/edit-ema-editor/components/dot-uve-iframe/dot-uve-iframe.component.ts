@@ -179,7 +179,7 @@ export class DotUveIframeComponent {
      */
     onIframeLoad(): void {
         if (this.uveStore.pageType() !== PageType.HEADLESS) {
-            this.insertPageContent(this.$pageRender(), this.$enableInlineEdit());
+            this.insertPageContent(this.$pageRender() as string, this.$enableInlineEdit());
             this.setSeoData();
             this.restoreScroll();
         }

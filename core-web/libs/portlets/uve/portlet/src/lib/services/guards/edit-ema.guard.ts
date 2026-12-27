@@ -147,7 +147,7 @@ function confirmQueryParams(queryParams: Params): ConfirmQueryParamsResult {
         },
         {
             missing: false
-        }
+        } as { missing: boolean; [key: string]: unknown }
     );
 
     if (missing) {

@@ -55,7 +55,7 @@ interface PersonaSelector {
     templateUrl: './edit-ema-persona-selector.component.html'
 })
 export class EditEmaPersonaSelectorComponent implements AfterViewInit, OnChanges {
-    @ViewChild('listbox') listbox: Listbox;
+    @ViewChild('listbox') listbox!: Listbox;
 
     private readonly pageApiService = inject(DotPageApiService);
 
@@ -73,8 +73,8 @@ export class EditEmaPersonaSelectorComponent implements AfterViewInit, OnChanges
         itemsPerPage: 0
     });
 
-    @Input() pageId: string;
-    @Input() value: DotCMSViewAsPersona;
+    @Input() pageId!: string;
+    @Input() value!: DotCMSViewAsPersona;
 
     @Output() selected: EventEmitter<DotCMSViewAsPersona & { pageId: string }> = new EventEmitter();
     @Output() despersonalize: EventEmitter<
@@ -83,7 +83,7 @@ export class EditEmaPersonaSelectorComponent implements AfterViewInit, OnChanges
 
     protected photo = '';
     ngOnChanges(changes: SimpleChanges): void {
-        if (changes.pageId) {
+        if (changes['pageId']) {
             this.fetchPersonas();
         }
 
@@ -96,7 +96,7 @@ export class EditEmaPersonaSelectorComponent implements AfterViewInit, OnChanges
         this.photo =
             typeof this.value?.photo == 'string'
                 ? this.value?.photo
-                : this.value?.photo?.versionPath;
+                : (this.value?.photo?.versionPath as string);
     }
 
     ngAfterViewInit(): void {
@@ -176,8 +176,8 @@ export class EditEmaPersonaSelectorComponent implements AfterViewInit, OnChanges
             );
     }
 
-    onPaginate(event) {
+    onPaginate(event: { page?: number }) {
         // PrimeNG paginator starts at 0, but the API starts at 1
-        this.fetchPersonas(event.page + 1);
+        this.fetchPersonas(event.page! + 1);
     }
 }

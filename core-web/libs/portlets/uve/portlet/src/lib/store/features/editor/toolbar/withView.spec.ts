@@ -99,7 +99,7 @@ describe('withView', () => {
 
     describe('Computed', () => {
         it('should return the right API URL', () => {
-            const params = { ...pageParams };
+            const params: Partial<typeof pageParams> = { ...pageParams };
 
             // Delete the url from the params to test the function
             delete params.url;
@@ -131,14 +131,14 @@ describe('withView', () => {
                 it('should show have text for variant when in edit mode', () => {
                     const currentExperiment = getRunningExperimentMock();
 
-                    const variantID = currentExperiment.trafficProportion.variants.find(
+                    const variantID = currentExperiment!.trafficProportion.variants.find(
                         (variant) => variant.name !== DEFAULT_VARIANT_NAME
-                    ).id;
+                    )!.id;
 
                     patchStoreState(store, {
                         pageExperiment: currentExperiment,
                         pageParams: {
-                            ...store.pageParams(),
+                            ...store.pageParams()!,
                             mode: UVE_MODE.EDIT
                         }
                     });
@@ -146,7 +146,7 @@ describe('withView', () => {
                         pageAsset: {
                             ...MOCK_RESPONSE_HEADLESS,
                             viewAs: {
-                                ...MOCK_RESPONSE_HEADLESS.viewAs,
+                                ...MOCK_RESPONSE_HEADLESS.viewAs!,
                                 variantId: variantID
                             }
                         }
@@ -165,14 +165,14 @@ describe('withView', () => {
                 it('should show have text for variant when in preview mode', () => {
                     const currentExperiment = getRunningExperimentMock();
 
-                    const variantID = currentExperiment.trafficProportion.variants.find(
+                    const variantID = currentExperiment!.trafficProportion.variants.find(
                         (variant) => variant.name !== DEFAULT_VARIANT_NAME
-                    ).id;
+                    )!.id;
 
                     patchStoreState(store, {
                         pageExperiment: currentExperiment,
                         pageParams: {
-                            ...store.pageParams(),
+                            ...store.pageParams()!,
                             mode: UVE_MODE.PREVIEW
                         }
                     });
@@ -180,7 +180,7 @@ describe('withView', () => {
                         pageAsset: {
                             ...MOCK_RESPONSE_HEADLESS,
                             viewAs: {
-                                ...MOCK_RESPONSE_HEADLESS.viewAs,
+                                ...MOCK_RESPONSE_HEADLESS.viewAs!,
                                 variantId: variantID
                             }
                         }
@@ -200,14 +200,14 @@ describe('withView', () => {
                 it('should show have text for variant when in live mode', () => {
                     const currentExperiment = getRunningExperimentMock();
 
-                    const variantID = currentExperiment.trafficProportion.variants.find(
+                    const variantID = currentExperiment!.trafficProportion.variants.find(
                         (variant) => variant.name !== DEFAULT_VARIANT_NAME
-                    ).id;
+                    )!.id;
 
                     patchStoreState(store, {
                         pageExperiment: currentExperiment,
                         pageParams: {
-                            ...store.pageParams(),
+                            ...store.pageParams()!,
                             mode: UVE_MODE.LIVE
                         }
                     });
@@ -215,7 +215,7 @@ describe('withView', () => {
                         pageAsset: {
                             ...MOCK_RESPONSE_HEADLESS,
                             viewAs: {
-                                ...MOCK_RESPONSE_HEADLESS.viewAs,
+                                ...MOCK_RESPONSE_HEADLESS.viewAs!,
                                 variantId: variantID
                             }
                         }
@@ -237,7 +237,7 @@ describe('withView', () => {
             it('should return false when in preview mode', () => {
                 patchStoreState(store, {
                     pageParams: {
-                        ...store.pageParams(),
+                        ...store.pageParams()!,
                         mode: UVE_MODE.PREVIEW
                     }
                 });
@@ -247,7 +247,7 @@ describe('withView', () => {
             it('should return true when not in preview mode and is default variant', () => {
                 patchStoreState(store, {
                     pageParams: {
-                        ...store.pageParams(),
+                        ...store.pageParams()!,
                         mode: UVE_MODE.EDIT
                     }
                 });
@@ -255,7 +255,7 @@ describe('withView', () => {
                     pageAsset: {
                         ...MOCK_RESPONSE_HEADLESS,
                         viewAs: {
-                            ...MOCK_RESPONSE_HEADLESS.viewAs,
+                            ...MOCK_RESPONSE_HEADLESS.viewAs!,
                             variantId: DEFAULT_VARIANT_ID
                         }
                     }
@@ -268,7 +268,7 @@ describe('withView', () => {
                     pageAsset: {
                         ...MOCK_RESPONSE_HEADLESS,
                         viewAs: {
-                            ...MOCK_RESPONSE_HEADLESS.viewAs,
+                            ...MOCK_RESPONSE_HEADLESS.viewAs!,
                             variantId: 'some-other-variant'
                         }
                     }
@@ -351,7 +351,7 @@ describe('withView', () => {
                 expect(store.viewDeviceOrientation()).toBe(Orientation.PORTRAIT);
 
                 expect(store.viewParams()).toEqual({
-                    device: store.viewParams().device,
+                    device: store.viewParams()!.device,
                     orientation: Orientation.PORTRAIT,
                     seo: null
                 });

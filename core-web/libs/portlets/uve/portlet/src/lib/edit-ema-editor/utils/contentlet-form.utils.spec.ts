@@ -117,10 +117,10 @@ describe('ContentletFormUtils', () => {
         it('should extract supported text field', () => {
             const layout: DotCMSContentTypeLayoutRow[] = [
                 {
-                    divider: null,
+                    divider: null!,
                     columns: [
                         {
-                            columnDivider: null,
+                            columnDivider: null!,
                             fields: [
                                 {
                                     clazz: DotCMSClazzes.TEXT,
@@ -131,7 +131,7 @@ describe('ContentletFormUtils', () => {
                                     readOnly: false,
                                     required: true,
                                     values: ''
-                                } as DotCMSContentTypeField
+                                } as unknown as DotCMSContentTypeField
                             ]
                         }
                     ]
@@ -156,10 +156,10 @@ describe('ContentletFormUtils', () => {
         it('should extract all supported field types', () => {
             const layout: DotCMSContentTypeLayoutRow[] = [
                 {
-                    divider: null,
+                    divider: null!,
                     columns: [
                         {
-                            columnDivider: null,
+                            columnDivider: null!,
                             fields: [
                                 {
                                     clazz: DotCMSClazzes.TEXT,
@@ -170,7 +170,7 @@ describe('ContentletFormUtils', () => {
                                     readOnly: false,
                                     required: false,
                                     values: ''
-                                } as DotCMSContentTypeField,
+                                } as unknown as DotCMSContentTypeField,
                                 {
                                     clazz: DotCMSClazzes.TEXTAREA,
                                     name: 'Textarea Field',
@@ -180,7 +180,7 @@ describe('ContentletFormUtils', () => {
                                     readOnly: false,
                                     required: false,
                                     values: ''
-                                } as DotCMSContentTypeField,
+                                } as unknown as DotCMSContentTypeField,
                                 {
                                     clazz: DotCMSClazzes.CHECKBOX,
                                     name: 'Checkbox Field',
@@ -190,7 +190,7 @@ describe('ContentletFormUtils', () => {
                                     readOnly: false,
                                     required: false,
                                     values: 'Option1|opt1\nOption2|opt2'
-                                } as DotCMSContentTypeField,
+                                } as unknown as DotCMSContentTypeField,
                                 {
                                     clazz: DotCMSClazzes.SELECT,
                                     name: 'Select Field',
@@ -200,7 +200,7 @@ describe('ContentletFormUtils', () => {
                                     readOnly: false,
                                     required: false,
                                     values: 'A|a\nB|b'
-                                } as DotCMSContentTypeField,
+                                } as unknown as DotCMSContentTypeField,
                                 {
                                     clazz: DotCMSClazzes.RADIO,
                                     name: 'Radio Field',
@@ -210,7 +210,7 @@ describe('ContentletFormUtils', () => {
                                     readOnly: false,
                                     required: false,
                                     values: 'Yes|yes\nNo|no'
-                                } as DotCMSContentTypeField,
+                                } as unknown as DotCMSContentTypeField,
                                 {
                                     clazz: DotCMSClazzes.MULTI_SELECT,
                                     name: 'Multi-Select Field',
@@ -220,7 +220,7 @@ describe('ContentletFormUtils', () => {
                                     readOnly: false,
                                     required: false,
                                     values: 'One|1\nTwo|2'
-                                } as DotCMSContentTypeField,
+                                } as unknown as DotCMSContentTypeField,
                                 {
                                     clazz: DotCMSClazzes.TAG,
                                     name: 'Tag Field',
@@ -230,7 +230,7 @@ describe('ContentletFormUtils', () => {
                                     readOnly: false,
                                     required: false,
                                     values: ''
-                                } as DotCMSContentTypeField
+                                } as unknown as DotCMSContentTypeField
                             ]
                         }
                     ]
@@ -254,10 +254,10 @@ describe('ContentletFormUtils', () => {
         it('should filter out unsupported field types', () => {
             const layout: DotCMSContentTypeLayoutRow[] = [
                 {
-                    divider: null,
+                    divider: null!,
                     columns: [
                         {
-                            columnDivider: null,
+                            columnDivider: null!,
                             fields: [
                                 {
                                     clazz: DotCMSClazzes.TEXT,
@@ -268,7 +268,7 @@ describe('ContentletFormUtils', () => {
                                     readOnly: false,
                                     required: true,
                                     values: ''
-                                } as DotCMSContentTypeField,
+                                } as unknown as DotCMSContentTypeField,
                                 {
                                     clazz: DotCMSClazzes.IMAGE,
                                     name: 'Image',
@@ -278,7 +278,7 @@ describe('ContentletFormUtils', () => {
                                     readOnly: false,
                                     required: false,
                                     values: ''
-                                } as DotCMSContentTypeField,
+                                } as unknown as DotCMSContentTypeField,
                                 {
                                     clazz: DotCMSClazzes.FILE,
                                     name: 'File',
@@ -288,7 +288,7 @@ describe('ContentletFormUtils', () => {
                                     readOnly: false,
                                     required: false,
                                     values: ''
-                                } as DotCMSContentTypeField
+                                } as unknown as DotCMSContentTypeField
                             ]
                         }
                     ]
@@ -309,10 +309,10 @@ describe('ContentletFormUtils', () => {
         it('should flatten nested structure correctly', () => {
             const layout: DotCMSContentTypeLayoutRow[] = [
                 {
-                    divider: null,
+                    divider: null!,
                     columns: [
                         {
-                            columnDivider: null,
+                            columnDivider: null!,
                             fields: [
                                 {
                                     clazz: DotCMSClazzes.TEXT,
@@ -323,11 +323,11 @@ describe('ContentletFormUtils', () => {
                                     readOnly: false,
                                     required: false,
                                     values: ''
-                                } as DotCMSContentTypeField
+                                } as unknown as DotCMSContentTypeField
                             ]
                         },
                         {
-                            columnDivider: null,
+                            columnDivider: null!,
                             fields: [
                                 {
                                     clazz: DotCMSClazzes.TEXTAREA,
@@ -338,16 +338,16 @@ describe('ContentletFormUtils', () => {
                                     readOnly: false,
                                     required: false,
                                     values: ''
-                                } as DotCMSContentTypeField
+                                } as unknown as DotCMSContentTypeField
                             ]
                         }
                     ]
                 },
                 {
-                    divider: null,
+                    divider: null!,
                     columns: [
                         {
-                            columnDivider: null,
+                            columnDivider: null!,
                             fields: [
                                 {
                                     clazz: DotCMSClazzes.SELECT,
@@ -358,7 +358,7 @@ describe('ContentletFormUtils', () => {
                                     readOnly: false,
                                     required: false,
                                     values: 'A|a'
-                                } as DotCMSContentTypeField
+                                } as unknown as DotCMSContentTypeField
                             ]
                         }
                     ]
@@ -374,18 +374,18 @@ describe('ContentletFormUtils', () => {
         it('should handle rows with null or undefined columns', () => {
             const layout: DotCMSContentTypeLayoutRow[] = [
                 {
-                    divider: null,
-                    columns: null
+                    divider: null!,
+                    columns: null!
                 },
                 {
-                    divider: null,
+                    divider: null!,
                     columns: undefined
                 },
                 {
-                    divider: null,
+                    divider: null!,
                     columns: [
                         {
-                            columnDivider: null,
+                            columnDivider: null!,
                             fields: [
                                 {
                                     clazz: DotCMSClazzes.TEXT,
@@ -396,7 +396,7 @@ describe('ContentletFormUtils', () => {
                                     readOnly: false,
                                     required: false,
                                     values: ''
-                                } as DotCMSContentTypeField
+                                } as unknown as DotCMSContentTypeField
                             ]
                         }
                     ]

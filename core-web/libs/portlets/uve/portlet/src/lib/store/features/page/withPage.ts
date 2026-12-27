@@ -39,12 +39,12 @@ export interface PageLoadingConfigState {
     requestMetadata: {
         query: string;
         variables: Record<string, string>;
-    };
+    } | null;
     pageAssetResponse: {
         pageAsset: DotCMSPageAsset;
         content?: Record<string, unknown>;
         source?: PageAssetSource;
-    };
+    } | null;
     /**
      * Whether a HEADLESS client has already been told (`UVE_RELOAD_PAGE`) to reload itself
      * because the stored asset isn't GraphQL-sourced yet. Bounds the reload effect to one
@@ -194,7 +194,13 @@ export function withPage() {
                 setPageReloadPending: (pending: boolean) => {
                     patchState(store, { pageReloadPending: pending });
                 },
-                setCustomClient: ({ query, variables }) => {
+                setCustomClient: ({
+                    query,
+                    variables
+                }: {
+                    query: string;
+                    variables: Record<string, string>;
+                }) => {
                     patchState(store, {
                         requestMetadata: {
                             query,
@@ -205,7 +211,11 @@ export function withPage() {
                 resetRequestMetadata: () => {
                     patchState(store, { requestMetadata: null });
                 },
-                setPageAsset: (payload) => {
+                setPageAsset: (payload: {
+                    pageAsset: DotCMSPageAsset;
+                    content?: Record<string, unknown>;
+                    source?: PageAssetSource;
+                }) => {
                     const current = store.pageAssetResponse();
                     const content = 'content' in payload ? payload.content : current?.content;
                     const source = 'source' in payload ? payload.source : current?.source;
@@ -306,23 +316,25 @@ export function withPage() {
             });
 
             const $requestWithParams = computed(() => {
-                if (!store.requestMetadata()) {
+                const requestMetadata = store.requestMetadata();
+
+                if (!requestMetadata) {
                     return null;
                 }
 
-                const params = store.pageParams();
+                const params = store.pageParams()!;
                 const { mode, language_id, url, variantName } = params;
 
                 return {
-                    ...store.requestMetadata(),
+                    ...requestMetadata,
                     variables: {
-                        ...store.requestMetadata().variables,
+                        ...requestMetadata.variables,
                         url,
                         mode,
                         languageId: language_id,
                         personaId: params[PERSONA_KEY],
                         variantName
-                    }
+                    } as Record<string, string>
                 };
             });
 

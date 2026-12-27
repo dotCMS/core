@@ -145,12 +145,12 @@ export class DotUveDragDropService {
         };
 
         // Drag start
-        fromEvent(this.window, 'dragstart')
+        fromEvent<DragEvent>(this.window, 'dragstart')
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe((event: DragEvent) => {
                 const { dataset } = event.target as HTMLDivElement;
                 const data = getDragItemData(dataset);
-                const shouldUseCustomDragImage = dataset.useCustomDragImage === 'true';
+                const shouldUseCustomDragImage = dataset['useCustomDragImage'] === 'true';
 
                 if (shouldUseCustomDragImage && customDragImage?.nativeElement) {
                     event.dataTransfer?.setDragImage(customDragImage.nativeElement, 0, 0);
@@ -181,7 +181,7 @@ export class DotUveDragDropService {
             });
 
         // Drag enter
-        fromEvent(this.window, 'dragenter')
+        fromEvent<DragEvent>(this.window, 'dragenter')
             .pipe(
                 takeUntilDestroyed(this.destroyRef),
                 filter((event: DragEvent & { fromElement?: HTMLElement }) => !event.fromElement)
@@ -215,7 +215,7 @@ export class DotUveDragDropService {
             .subscribe(endDrag);
 
         // Drag over
-        fromEvent(this.window, 'dragover')
+        fromEvent<DragEvent>(this.window, 'dragover')
             .pipe(
                 takeUntilDestroyed(this.destroyRef),
                 filter(() => !!uveStore.editorDragItem())
@@ -275,7 +275,7 @@ export class DotUveDragDropService {
             });
 
         // Drag leave
-        fromEvent(this.window, 'dragleave')
+        fromEvent<DragEvent>(this.window, 'dragleave')
             .pipe(
                 takeUntilDestroyed(this.destroyRef),
                 filter((event: DragEvent) => !event.relatedTarget)
@@ -296,7 +296,7 @@ export class DotUveDragDropService {
             });
 
         // Drop
-        fromEvent(this.window, 'drop')
+        fromEvent<DragEvent>(this.window, 'drop')
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe((event: DragEvent) => {
                 stopScrolling();

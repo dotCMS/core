@@ -114,7 +114,7 @@ export function withView() {
                 };
             }),
             $apiURL: computed<string>(() => {
-                const params = store.pageParams();
+                const params = store.pageParams()!;
                 const pageURL = getFullPageURL({ url: params.url, params });
 
                 const apiPageType = store.pageType() === PageType.TRADITIONAL ? 'render' : 'json';
@@ -122,12 +122,12 @@ export function withView() {
 
                 return pageAPI;
             }),
-            $infoDisplayProps: computed<InfoOptions>(() => {
+            $infoDisplayProps: computed<InfoOptions | null>(() => {
                 const viewAs = store.pageAsset()?.viewAs;
                 const mode = store.pageParams()?.mode;
 
                 if (!getIsDefaultVariant(viewAs?.variantId)) {
-                    const variantId = viewAs.variantId;
+                    const variantId = viewAs!.variantId;
 
                     const currentExperiment = store.pageExperiment?.();
 
@@ -282,7 +282,7 @@ export function withView() {
         })),
         withMethods((store) => ({
             viewSetDevice: (device: DotDevice, orientation?: Orientation) => {
-                const isValidOrientation = Object.values(Orientation).includes(orientation);
+                const isValidOrientation = Object.values(Orientation).includes(orientation!);
                 const newOrientation = isValidOrientation ? orientation : getOrientation(device);
 
                 const isDefaultDevice = !device || device.inode === 'default';

@@ -30,7 +30,7 @@ export class UveOptimisticSaveService {
      * Does NOT save to history — call addCurrentPageToHistory() before the API call.
      */
     updateIframeOptimistically(
-        activeContentlet: ActionPayload,
+        activeContentlet: ActionPayload | null | undefined,
         properties: Record<string, unknown>
     ): void {
         const internalPage = this.#uveStore.pageAsset();

@@ -79,7 +79,7 @@ export class DotUveContentletQuickEditComponent {
      * page-asset swap. Fail-open: absent means allowed, since headless pages
      * never supply it.
      */
-    readonly $canEditContentlet = computed(() => this.data().contentlet?.canEdit !== false);
+    readonly $canEditContentlet = computed(() => this.data().contentlet?.['canEdit'] !== false);
 
     readonly $isLoadingContentType = computed(() => {
         const contentType = this.data().contentlet?.contentType;
@@ -108,7 +108,7 @@ export class DotUveContentletQuickEditComponent {
     });
 
     readonly $needsCopyDecision = computed(
-        () => !this.#decisionMade() && Number(this.data().contentlet?.onNumberOfPages ?? 1) > 1
+        () => !this.#decisionMade() && Number(this.data().contentlet?.['onNumberOfPages'] ?? 1) > 1
     );
 
     /**

@@ -899,7 +899,7 @@ describe('DotUveIframeComponent', () => {
 
             it('should not emit when a single click is on a field with data-mode', () => {
                 const div = doc.createElement('div');
-                div.dataset.mode = 'edit';
+                div.dataset['mode'] = 'edit';
 
                 const internalNavSpy = vi.spyOn(component.internalNav, 'emit');
                 const inlineEditingSpy = vi.spyOn(component.inlineEditing, 'emit');

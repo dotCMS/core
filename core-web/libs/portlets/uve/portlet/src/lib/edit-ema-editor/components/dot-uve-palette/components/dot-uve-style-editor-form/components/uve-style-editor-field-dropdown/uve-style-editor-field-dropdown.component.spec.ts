@@ -5,7 +5,7 @@ import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
 import { Select } from 'primeng/select';
 
-import { StyleEditorFieldSchema, StyleEditorRadioOptionObject } from '@dotcms/uve';
+import { StyleEditorFieldSchema, StyleEditorRadioOptionObject } from '@dotcms/types/internal';
 
 import { UveStyleEditorFieldDropdownComponent } from './uve-style-editor-field-dropdown.component';
 
@@ -16,8 +16,8 @@ import { UveStyleEditorFieldDropdownComponent } from './uve-style-editor-field-d
 })
 export class MockFormComponent {
     // Host Props
-    formGroup: FormGroup;
-    field: StyleEditorFieldSchema;
+    formGroup!: FormGroup;
+    field!: StyleEditorFieldSchema;
 }
 
 const createMockField = (
@@ -67,7 +67,7 @@ describe('UveStyleEditorFieldDropdownComponent', () => {
 
             const label = spectator.query('.field label');
             expect(label).toBeTruthy();
-            expect(label.textContent.trim()).toBe('Font Family');
+            expect(label!.textContent.trim()).toBe('Font Family');
         });
 
         it('should render the dropdown component', () => {
@@ -116,7 +116,7 @@ describe('UveStyleEditorFieldDropdownComponent', () => {
             spectator.detectChanges();
 
             const select = spectator.query(Select);
-            expect(select.inputId).toBe('test-field');
+            expect(select!.inputId).toBe('test-field');
         });
 
         it('should set correct optionLabel and optionValue on dropdown', () => {
@@ -140,8 +140,8 @@ describe('UveStyleEditorFieldDropdownComponent', () => {
             spectator.detectChanges();
 
             const select = spectator.query(Select);
-            expect(select.optionLabel).toBe('label');
-            expect(select.optionValue).toBe('value');
+            expect(select!.optionLabel).toBe('label');
+            expect(select!.optionValue).toBe('value');
         });
 
         it('should set showClear to false on dropdown', () => {
@@ -165,7 +165,7 @@ describe('UveStyleEditorFieldDropdownComponent', () => {
             spectator.detectChanges();
 
             const select = spectator.query(Select);
-            expect(select.showClear).toBe(false);
+            expect(select!.showClear).toBe(false);
         });
     });
 
@@ -219,7 +219,7 @@ describe('UveStyleEditorFieldDropdownComponent', () => {
             spectator.detectChanges();
 
             const select = spectator.query(Select);
-            expect(select.options).toEqual(options);
+            expect(select!.options).toEqual(options);
         });
 
         it('should return empty array when options are not provided', () => {
@@ -300,7 +300,7 @@ describe('UveStyleEditorFieldDropdownComponent', () => {
             spectator.detectChanges();
 
             const select = spectator.query(Select);
-            expect(select.value).toBe('Arial');
+            expect(select!.value).toBe('Arial');
             expect(formControl.value).toBe('Arial');
         });
 
@@ -333,7 +333,7 @@ describe('UveStyleEditorFieldDropdownComponent', () => {
             formControl.setValue('Helvetica');
             spectator.detectChanges();
 
-            expect(select.value).toBe('Helvetica');
+            expect(select!.value).toBe('Helvetica');
             expect(formControl.value).toBe('Helvetica');
         });
 
@@ -361,7 +361,7 @@ describe('UveStyleEditorFieldDropdownComponent', () => {
 
             expect(formControl.value).toBeNull();
             const select = spectator.query(Select);
-            expect(select.value).toBeNull();
+            expect(select!.value).toBeNull();
         });
     });
 });

@@ -69,7 +69,7 @@ const mockUVEStore = {
     editorActiveContentlet: mockActiveContentlet,
     editorPaletteOpen: signal(true),
     // Single source of truth in current store API
-    pageAsset: signal(null)
+    pageAsset: signal<{ template: { drawed: boolean } } | null>(null)
 };
 
 describe('DotUvePaletteComponent', () => {

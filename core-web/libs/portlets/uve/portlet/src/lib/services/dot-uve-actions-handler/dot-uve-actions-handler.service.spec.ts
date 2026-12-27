@@ -28,7 +28,7 @@ import { DotUveActionsHandlerService } from './dot-uve-actions-handler.service';
 import { uveContentEditorEvents } from '../../edit-ema-editor/components/dot-uve-content-editor/dot-uve-content-editor.events';
 import { UpdatedContentlet } from '../../edit-ema-editor/components/ema-page-dropzone/types';
 import { EDITOR_STATE, UVE_STATUS } from '../../shared/enums';
-import { UVEStore } from '../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../store/dot-uve.store';
 import { PageType } from '../../store/models';
 import { InlineEditService } from '../inline-edit/inline-edit.service';
 
@@ -92,8 +92,8 @@ describe('DotUveActionsHandlerService – UPDATE_CONTENTLET_INLINE_EDITING', () 
                 payload: MOCK_UPDATED_CONTENTLET
             },
             {
-                uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-                inlineEditingService: null,
+                uveStore: mockStore as unknown as UVEStoreInstance,
+                inlineEditingService: null!,
                 contentWindow: null,
                 host: 'http://localhost',
                 onCopyContent: vi.fn()
@@ -114,8 +114,8 @@ describe('DotUveActionsHandlerService – UPDATE_CONTENTLET_INLINE_EDITING', () 
                 payload: MOCK_UPDATED_CONTENTLET
             },
             {
-                uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-                inlineEditingService: null,
+                uveStore: mockStore as unknown as UVEStoreInstance,
+                inlineEditingService: null!,
                 contentWindow: null,
                 host: 'http://localhost',
                 onCopyContent: vi.fn()
@@ -136,8 +136,8 @@ describe('DotUveActionsHandlerService – UPDATE_CONTENTLET_INLINE_EDITING', () 
                 payload: MOCK_UPDATED_CONTENTLET
             },
             {
-                uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-                inlineEditingService: null,
+                uveStore: mockStore as unknown as UVEStoreInstance,
+                inlineEditingService: null!,
                 contentWindow: null,
                 host: 'http://localhost',
                 onCopyContent: vi.fn()
@@ -154,8 +154,8 @@ describe('DotUveActionsHandlerService – UPDATE_CONTENTLET_INLINE_EDITING', () 
         service.handleAction(
             { action: DotCMSUVEAction.UPDATE_CONTENTLET_INLINE_EDITING, payload: null },
             {
-                uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-                inlineEditingService: null,
+                uveStore: mockStore as unknown as UVEStoreInstance,
+                inlineEditingService: null!,
                 contentWindow: null,
                 host: 'http://localhost',
                 onCopyContent: vi.fn()
@@ -179,8 +179,8 @@ describe('DotUveActionsHandlerService – UPDATE_CONTENTLET_INLINE_EDITING', () 
                 payload: MOCK_UPDATED_CONTENTLET
             },
             {
-                uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-                inlineEditingService: null,
+                uveStore: mockStore as unknown as UVEStoreInstance,
+                inlineEditingService: null!,
                 contentWindow: null,
                 host: 'http://localhost',
                 onCopyContent: vi.fn()
@@ -218,7 +218,7 @@ describe('DotUveActionsHandlerService – IFRAME_SCROLL', () => {
         service.handleAction(
             { action: DotCMSUVEAction.IFRAME_SCROLL, payload },
             {
-                uveStore: uveStore as unknown as InstanceType<typeof UVEStore>,
+                uveStore: uveStore as unknown as UVEStoreInstance,
                 inlineEditingService: spectator.inject(InlineEditService),
                 contentWindow: null,
                 host: 'http://localhost',
@@ -278,8 +278,8 @@ describe('DotUveActionsHandlerService – SECTION_OFFSET', () => {
                 payload: { sectionIndex: 2, offsetTop }
             },
             {
-                uveStore: buildMockStore() as unknown as InstanceType<typeof UVEStore>,
-                inlineEditingService: null,
+                uveStore: buildMockStore() as unknown as UVEStoreInstance,
+                inlineEditingService: null!,
                 contentWindow,
                 host: 'http://localhost',
                 onCopyContent: vi.fn(),
@@ -343,8 +343,8 @@ describe('DotUveActionsHandlerService – SECTION_OFFSET', () => {
                     payload: { url: '/about' }
                 },
                 {
-                    uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-                    inlineEditingService: null,
+                    uveStore: mockStore as unknown as UVEStoreInstance,
+                    inlineEditingService: null!,
                     contentWindow: null,
                     host: 'http://localhost',
                     onCopyContent: vi.fn()
@@ -371,8 +371,8 @@ describe('DotUveActionsHandlerService – SECTION_OFFSET', () => {
                     payload: { url: '/about#section' }
                 },
                 {
-                    uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-                    inlineEditingService: null,
+                    uveStore: mockStore as unknown as UVEStoreInstance,
+                    inlineEditingService: null!,
                     contentWindow: null,
                     host: 'http://localhost',
                     onCopyContent: vi.fn()
@@ -401,8 +401,8 @@ describe('DotUveActionsHandlerService – SECTION_OFFSET', () => {
                         payload: { url: '#sectionA' }
                     },
                     {
-                        uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-                        inlineEditingService: null,
+                        uveStore: mockStore as unknown as UVEStoreInstance,
+                        inlineEditingService: null!,
                         contentWindow: null,
                         host: 'http://localhost',
                         onCopyContent: vi.fn()
@@ -427,8 +427,8 @@ describe('DotUveActionsHandlerService – SECTION_OFFSET', () => {
                         payload: { url: '/home#faq' }
                     },
                     {
-                        uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-                        inlineEditingService: null,
+                        uveStore: mockStore as unknown as UVEStoreInstance,
+                        inlineEditingService: null!,
                         contentWindow: null,
                         host: 'http://localhost',
                         onCopyContent: vi.fn()
@@ -452,8 +452,8 @@ describe('DotUveActionsHandlerService – SECTION_OFFSET', () => {
                         payload: { url: '/home?tab=2' }
                     },
                     {
-                        uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-                        inlineEditingService: null,
+                        uveStore: mockStore as unknown as UVEStoreInstance,
+                        inlineEditingService: null!,
                         contentWindow: null,
                         host: 'http://localhost',
                         onCopyContent: vi.fn()
@@ -477,8 +477,8 @@ describe('DotUveActionsHandlerService – SECTION_OFFSET', () => {
                         payload: { url: '/search?query=test&sort=date' }
                     },
                     {
-                        uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-                        inlineEditingService: null,
+                        uveStore: mockStore as unknown as UVEStoreInstance,
+                        inlineEditingService: null!,
                         contentWindow: null,
                         host: 'http://localhost',
                         onCopyContent: vi.fn()
@@ -504,8 +504,8 @@ describe('DotUveActionsHandlerService – SECTION_OFFSET', () => {
                         payload: { url: '/home?tab=2#section' }
                     },
                     {
-                        uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-                        inlineEditingService: null,
+                        uveStore: mockStore as unknown as UVEStoreInstance,
+                        inlineEditingService: null!,
                         contentWindow: null,
                         host: 'http://localhost',
                         onCopyContent: vi.fn()
@@ -530,8 +530,8 @@ describe('DotUveActionsHandlerService – SECTION_OFFSET', () => {
                         payload: { url: '/#top' }
                     },
                     {
-                        uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-                        inlineEditingService: null,
+                        uveStore: mockStore as unknown as UVEStoreInstance,
+                        inlineEditingService: null!,
                         contentWindow: null,
                         host: 'http://localhost',
                         onCopyContent: vi.fn()
@@ -579,8 +579,8 @@ describe('DotUveActionsHandlerService – REGISTER_STYLE_SCHEMAS', () => {
                 payload: { schemas: mockSchemas }
             },
             {
-                uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-                inlineEditingService: null,
+                uveStore: mockStore as unknown as UVEStoreInstance,
+                inlineEditingService: null!,
                 contentWindow: null,
                 host: 'http://localhost',
                 onCopyContent: vi.fn()
@@ -623,7 +623,7 @@ describe('DotUveActionsHandlerService – EDIT_CONTENTLET', () => {
         service.handleAction(
             { action: DotCMSUVEAction.EDIT_CONTENTLET, payload: contentlet },
             {
-                uveStore: buildMockStore() as unknown as InstanceType<typeof UVEStore>,
+                uveStore: buildMockStore() as unknown as UVEStoreInstance,
                 // Not used by EDIT_CONTENTLET.
                 inlineEditingService: {} as InlineEditService,
                 contentWindow: null,
@@ -650,7 +650,7 @@ describe('DotUveActionsHandlerService – EDIT_CONTENTLET', () => {
                 payload: createFakeContentlet({ inode: 'sdk-inode', contentType: 'Blog' })
             },
             {
-                uveStore: uveStore as unknown as InstanceType<typeof UVEStore>,
+                uveStore: uveStore as unknown as UVEStoreInstance,
                 // Not used by EDIT_CONTENTLET.
                 inlineEditingService: {} as InlineEditService,
                 contentWindow: null,
@@ -694,7 +694,7 @@ describe('DotUveActionsHandlerService – CREATE_CONTENTLET', () => {
         service.handleAction(
             { action: DotCMSUVEAction.CREATE_CONTENTLET, payload: { contentType: 'Event' } },
             {
-                uveStore: buildMockStore() as unknown as InstanceType<typeof UVEStore>,
+                uveStore: buildMockStore() as unknown as UVEStoreInstance,
                 // Not used by CREATE_CONTENTLET.
                 inlineEditingService: {} as InlineEditService,
                 contentWindow: null,
@@ -719,7 +719,7 @@ describe('DotUveActionsHandlerService – CREATE_CONTENTLET', () => {
         service.handleAction(
             { action: DotCMSUVEAction.CREATE_CONTENTLET, payload: { contentType: 'Event' } },
             {
-                uveStore: uveStore as unknown as InstanceType<typeof UVEStore>,
+                uveStore: uveStore as unknown as UVEStoreInstance,
                 // Not used by CREATE_CONTENTLET.
                 inlineEditingService: {} as InlineEditService,
                 contentWindow: null,
@@ -762,7 +762,7 @@ describe('DotUveActionsHandlerService – REORDER_MENU', () => {
         service.handleAction(
             { action: DotCMSUVEAction.REORDER_MENU, payload: { startLevel: 1, depth: 2 } },
             {
-                uveStore: buildMockStore() as unknown as InstanceType<typeof UVEStore>,
+                uveStore: buildMockStore() as unknown as UVEStoreInstance,
                 // Not used by REORDER_MENU.
                 inlineEditingService: {} as InlineEditService,
                 contentWindow: null,
@@ -785,7 +785,7 @@ describe('DotUveActionsHandlerService – REORDER_MENU', () => {
         service.handleAction(
             { action: DotCMSUVEAction.REORDER_MENU, payload: { startLevel: 1, depth: 2 } },
             {
-                uveStore: uveStore as unknown as InstanceType<typeof UVEStore>,
+                uveStore: uveStore as unknown as UVEStoreInstance,
                 // Not used by REORDER_MENU.
                 inlineEditingService: {} as InlineEditService,
                 contentWindow: null,
@@ -831,8 +831,8 @@ describe('DotUveActionsHandlerService – CLIENT_READY', () => {
     };
 
     const buildDeps = (mockStore: ReturnType<typeof buildClientReadyStore>) => ({
-        uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-        inlineEditingService: null,
+        uveStore: mockStore as unknown as UVEStoreInstance,
+        inlineEditingService: null!,
         contentWindow: null,
         host: 'http://localhost',
         onCopyContent: vi.fn()
@@ -966,8 +966,8 @@ describe('DotUveActionsHandlerService – COPY_CONTENTLET_INLINE_EDITING (field 
                 payload: buildDataset(INODE)
             },
             {
-                uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-                inlineEditingService: null,
+                uveStore: mockStore as unknown as UVEStoreInstance,
+                inlineEditingService: null!,
                 contentWindow,
                 host: HOST,
                 onCopyContent: vi.fn()
@@ -1004,7 +1004,7 @@ describe('DotUveActionsHandlerService – COPY_CONTENTLET_INLINE_EDITING (field 
                 payload: buildDataset(INODE)
             },
             {
-                uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
+                uveStore: mockStore as unknown as UVEStoreInstance,
                 inlineEditingService,
                 contentWindow: null,
                 host: HOST,
@@ -1034,8 +1034,8 @@ describe('DotUveActionsHandlerService – COPY_CONTENTLET_INLINE_EDITING (field 
                 payload: buildDataset('a-different-inode')
             },
             {
-                uveStore: mockStore as unknown as InstanceType<typeof UVEStore>,
-                inlineEditingService: null,
+                uveStore: mockStore as unknown as UVEStoreInstance,
+                inlineEditingService: null!,
                 contentWindow,
                 host: HOST,
                 onCopyContent: vi.fn()
@@ -1212,7 +1212,7 @@ describe('DotUveActionsHandlerService – CONTENTLET_GESTURE', () => {
         spectator.service.handleAction(
             { action: DotCMSUVEAction.CONTENTLET_GESTURE, payload: gesture },
             {
-                uveStore: store as unknown as InstanceType<typeof UVEStore>,
+                uveStore: store as unknown as UVEStoreInstance,
                 inlineEditingService: {} as InlineEditService,
                 contentWindow: null,
                 host: '*',

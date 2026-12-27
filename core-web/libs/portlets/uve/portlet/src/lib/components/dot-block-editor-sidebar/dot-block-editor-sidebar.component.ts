@@ -80,8 +80,8 @@ export class DotBlockEditorSidebarComponent {
 
     variantName = input<string>(DEFAULT_VARIANT_ID);
 
-    protected readonly contentlet = signal<BlockEditorData>(null);
-    protected readonly value = signal<JSONContent>(null);
+    protected readonly contentlet = signal<BlockEditorData | null>(null);
+    protected readonly value = signal<JSONContent | null>(null);
     protected readonly loading = signal<boolean>(false);
 
     onSaved = output();
@@ -142,7 +142,7 @@ export class DotBlockEditorSidebarComponent {
      * @memberof DotBlockEditorSidebarComponent
      */
     protected saveEditorChanges(): void {
-        const { fieldName, inode } = this.contentlet();
+        const { fieldName, inode } = this.contentlet()!;
         this.loading.set(true);
         this.#dotWorkflowActionsFireService
             .saveContentlet({
@@ -170,7 +170,7 @@ export class DotBlockEditorSidebarComponent {
 
     #getEditorField({ fieldName, contentType }: DOMStringMap): Observable<DotCMSContentTypeField> {
         return this.#dotContentTypeService
-            .getContentType(contentType)
-            .pipe(map(({ fields }) => fields.find(({ variable }) => variable === fieldName)));
+            .getContentType(contentType!)
+            .pipe(map(({ fields }) => fields.find(({ variable }) => variable === fieldName)!));
     }
 }

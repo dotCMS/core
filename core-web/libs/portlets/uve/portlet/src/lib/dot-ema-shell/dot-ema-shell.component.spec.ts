@@ -396,7 +396,11 @@ describe('DotEmaShellComponent', () => {
             {
                 provide: DotPageApiService,
                 useValue: {
-                    get({ language_id = 1 }) {
+                    get({
+                        language_id = 1
+                    }: {
+                        language_id?: keyof typeof PAGE_RESPONSE_BY_LANGUAGE_ID;
+                    }) {
                         // Falls back to a REAL response shape, not `of({})`. An empty object is
                         // not something this endpoint can return, and the store believes it: the
                         // page-api forkJoin resolves, `setPageAsset` reads
@@ -709,7 +713,7 @@ describe('DotEmaShellComponent', () => {
             it('should have nav bar with items', () => {
                 const navBarComponent = spectator.query(EditEmaNavigationBarComponent);
 
-                expect(navBarComponent.items()).toEqual(NAV_ITEMS);
+                expect(navBarComponent!.items()).toEqual(NAV_ITEMS);
             });
 
             it('should trigger action when the page-tool item is clicked', () => {
@@ -1406,7 +1410,7 @@ describe('DotEmaShellComponent', () => {
                             title: 'Page Title',
                             identifier: 'page-id'
                         },
-                        urlContentMap: null
+                        urlContentMap: null!
                     })
                 );
 
@@ -1512,7 +1516,7 @@ describe('DotEmaShellComponent', () => {
 
             const content = spectator.query(byTestId('message-content'));
             expect(content).not.toBeNull();
-            expect(content.querySelector('button')).not.toBeNull();
+            expect(content!.querySelector('button')).not.toBeNull();
 
             expect(spectator.query(byTestId('close-message'))).not.toBeNull();
         });
@@ -1522,7 +1526,7 @@ describe('DotEmaShellComponent', () => {
             await detectChangesAndFlush();
 
             const content = spectator.query(byTestId('message-content'));
-            expect(content.querySelector('button')).not.toBeNull();
+            expect(content!.querySelector('button')).not.toBeNull();
         });
 
         it('should not render an inline unlock action when the current user cannot lock/unlock', async () => {
@@ -1530,7 +1534,7 @@ describe('DotEmaShellComponent', () => {
             await detectChangesAndFlush();
 
             const content = spectator.query(byTestId('message-content'));
-            expect(content.querySelector('button')).toBeNull();
+            expect(content!.querySelector('button')).toBeNull();
         });
 
         it('should hide the banner when the close button is clicked, without affecting the rest of the layout', async () => {
@@ -1728,7 +1732,7 @@ describe('DotEmaShellComponent', () => {
 
             const body = spectator.query('.dot-ema-shell__body');
             expect(body).not.toBeNull();
-            expect(body.querySelector('[data-testid="ema-nav-bar"]')).not.toBeNull();
+            expect(body!.querySelector('[data-testid="ema-nav-bar"]')).not.toBeNull();
         });
 
         it('should render the lock banner outside the body wrapper, so it does not get squeezed into the content grid column', async () => {
@@ -1753,11 +1757,11 @@ describe('DotEmaShellComponent', () => {
 
             expect(message).not.toBeNull();
             expect(body).not.toBeNull();
-            expect(body.contains(message)).toBe(false);
+            expect(body!.contains(message)).toBe(false);
 
             // The banner must precede the body wrapper in DOM order (rendered
             // above it), not be nested inside its two-column grid.
-            const position = message.compareDocumentPosition(body);
+            const position = message!.compareDocumentPosition(body!);
             expect(Boolean(position & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
         });
     });
@@ -2070,7 +2074,7 @@ describe('DotEmaShellComponent', () => {
 
                 expect(seoParams).toEqual({
                     siteId: MOCK_RESPONSE_HEADLESS.site.identifier,
-                    languageId: MOCK_RESPONSE_HEADLESS.viewAs.language.id,
+                    languageId: MOCK_RESPONSE_HEADLESS.viewAs!.language.id,
                     currentUrl: expect.stringContaining('/'),
                     requestHostName: expect.any(String)
                 });
@@ -2156,7 +2160,7 @@ describe('DotEmaShellComponent', () => {
                     pageAssetResponse: {
                         pageAsset: { ...MOCK_RESPONSE_HEADLESS, page: undefined }
                     }
-                });
+                } as unknown as Partial<UVEState>);
 
                 const canRead = spectator.component['$canRead']();
 

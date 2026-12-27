@@ -14,7 +14,7 @@ import { SelectModule } from 'primeng/select';
 import { DotMessageService } from '@dotcms/data-access';
 import { UVE_MODE } from '@dotcms/types';
 
-import { UVEStore } from '../../../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../../../store/dot-uve.store';
 
 interface EditorModeOption {
     label: string;
@@ -29,7 +29,7 @@ interface EditorModeOption {
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class DotEditorModeSelectorComponent {
-    readonly #store = inject(UVEStore);
+    readonly #store = inject(UVEStore) as UVEStoreInstance;
     readonly #dotMessageService = inject(DotMessageService);
     /**
      * Determines whether to show the "Draft" mode option in the mode selector.
@@ -76,7 +76,7 @@ export class DotEditorModeSelectorComponent {
         return menu;
     });
 
-    readonly $currentMode = computed(() => this.#store.pageParams().mode);
+    readonly $currentMode = computed(() => this.#store.pageParams()!.mode);
 
     /**
      * The option the select shows, **derived** from the store rather than copied into it once.
@@ -142,7 +142,7 @@ export class DotEditorModeSelectorComponent {
         }
 
         this.#store.trackUVEModeChange({
-            fromMode: this.$currentMode(),
+            fromMode: this.$currentMode()!,
             toMode: mode
         });
 

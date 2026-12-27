@@ -96,7 +96,7 @@ export class DotPageApiService {
      * @memberof DotPageApiService
      */
     save({ pageContainers, pageId, params }: SavePagePayload): Observable<unknown> {
-        const variantName = params.variantName ?? DEFAULT_VARIANT_ID;
+        const variantName = params!.variantName ?? DEFAULT_VARIANT_ID;
 
         return this.http
             .post(`/api/v1/page/${pageId}/content?variantName=${variantName}`, pageContainers)
@@ -222,7 +222,7 @@ export class DotPageApiService {
             .pipe(
                 map((x) => x?.data),
                 map(({ page, ...content }) => {
-                    const pageEntity = graphqlToPageEntity(page);
+                    const pageEntity = graphqlToPageEntity(page) as DotCMSPageAsset;
 
                     return {
                         pageAsset: pageEntity,
@@ -236,7 +236,7 @@ export class DotPageApiService {
         const apiUrl = `/api/v1/page/${pageId}/personas?`;
 
         const queryParams = new URLSearchParams({
-            perper_page: perPage.toString(),
+            perper_page: perPage!.toString(),
             respectFrontEndRoles: 'true',
             variantName: 'DEFAULT'
         });

@@ -511,7 +511,7 @@ export const PAGE_RESPONSE_BY_LANGUAGE_ID = {
     })
 };
 
-export const getVanityUrl = (url, mock) =>
+export const getVanityUrl = (url: string, mock: Partial<DotCMSVanityUrl>) =>
     ({
         vanityUrl: {
             ...mock,
@@ -650,10 +650,10 @@ export const ACTION_MOCK: ClientData = {
     }
 };
 
-export const ITEM_MOCK = {
+export const ITEM_MOCK: EmaDragItem = {
     contentType: 'file',
     baseType: 'FILEASSET',
-    draggedPayload: null
+    draggedPayload: null!
 };
 
 export const getBoundsMockWithEmptyContainer = (payload: ClientData): Container[] => {

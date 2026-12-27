@@ -356,7 +356,7 @@ describe('UVEStore - Integration Tests ', () => {
     describe('Computed Properties', () => {
         it('should compute $showContentletControls based on editor state', () => {
             // Set up page params with EDIT mode (required for $canEditPage)
-            store.pageUpdateParams({ mode: UVE_MODE.EDIT });
+            store['pageUpdateParams']({ mode: UVE_MODE.EDIT });
 
             // Set up page API response with viewAs mode (required for computeds)
             const pageResponse = {
@@ -367,7 +367,7 @@ describe('UVEStore - Integration Tests ', () => {
                     locked: false
                 },
                 viewAs: {
-                    ...MOCK_RESPONSE_HEADLESS.viewAs,
+                    ...MOCK_RESPONSE_HEADLESS.viewAs!,
                     mode: 'EDIT'
                 }
             };

@@ -30,7 +30,7 @@ const EDIT_PAGE_ROUTE: Route = {
     },
     resolve: {
         uveConfig: (route: ActivatedRouteSnapshot) => {
-            return inject(EmaAppConfigurationService).get(route.queryParams.url);
+            return inject(EmaAppConfigurationService).get(route.queryParams['url']);
         }
     }
 };

@@ -37,7 +37,7 @@ export class DotEmaBookmarksComponent implements OnInit {
     private readonly destroyRef = inject(DestroyRef);
     protected readonly store = inject(UVEStore);
 
-    favoritePage: DotCMSContentlet;
+    favoritePage!: DotCMSContentlet;
 
     bookmarked = signal(false);
     loading = signal(false);
@@ -86,7 +86,7 @@ export class DotEmaBookmarksComponent implements OnInit {
         this.dotFavoritePageService
             .get({
                 url,
-                userId: this.store.uveCurrentUser()?.userId,
+                userId: this.store.uveCurrentUser()?.userId as string,
                 limit: 10
             })
             .pipe(

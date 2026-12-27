@@ -83,10 +83,10 @@ describe('DotEmaRunningExperimentComponent', () => {
 
         // `RouterLink.routerLink` is a setter and reads back undefined, so the destination is
         // asserted through the URL the directive actually resolves.
-        const href = spectator.inject(Router).serializeUrl(routerLink.urlTree);
+        const href = spectator.inject(Router).serializeUrl(routerLink!.urlTree!);
 
         expect(href).toBe(
-            `/edit-page/experiments/${runningExperiment.pageId}/${runningExperiment.id}/reports`
+            `/edit-page/experiments/${runningExperiment!.pageId}/${runningExperiment!.id}/reports`
         );
     });
     /**

@@ -144,7 +144,7 @@ export function withPageApi(deps: WithPageApiDeps) {
                     const nextPageParams = {
                         ...store.pageParams(),
                         ...params
-                    };
+                    } as DotPageAssetParams;
 
                     patchState(store, {
                         pageParams: nextPageParams,
@@ -346,7 +346,7 @@ export function withPageApi(deps: WithPageApiDeps) {
                             let graphQLContent: Record<string, unknown> | undefined;
 
                             const pageAsset$ = deps.requestMetadata()
-                                ? dotPageApiService.getGraphQLPage(deps.$requestWithParams()).pipe(
+                                ? dotPageApiService.getGraphQLPage(deps.$requestWithParams()!).pipe(
                                       tap((response) => {
                                           graphQLContent = response.content;
                                       }),
@@ -367,7 +367,7 @@ export function withPageApi(deps: WithPageApiDeps) {
                                     // Maybe we can use retryWhen() instead of this navigate.
                                     router.navigate([], {
                                         queryParamsHandling: 'merge',
-                                        queryParams: { url: vanityUrl.forwardTo }
+                                        queryParams: { url: vanityUrl!.forwardTo }
                                     });
 
                                     // EMPTY is a simple Observable that only emits the complete notification.
@@ -553,8 +553,8 @@ export function withPageApi(deps: WithPageApiDeps) {
                         switchMap((pageContainers) => {
                             const payload = {
                                 pageContainers,
-                                pageId: deps.pageAsset()?.page?.identifier,
-                                params: store.pageParams()
+                                pageId: deps.pageAsset()?.page?.identifier as string,
+                                params: store.pageParams()!
                             };
 
                             return dotPageApiService.save(payload).pipe(

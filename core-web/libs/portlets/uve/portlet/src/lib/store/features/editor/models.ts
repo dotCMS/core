@@ -71,7 +71,7 @@ export interface PageData {
     personalization: string;
     id: string;
     languageId: number;
-    personaTag: string;
+    personaTag?: string;
 }
 
 export interface ReloadEditorContent {
@@ -88,7 +88,8 @@ export interface ReloadEditorContent {
 }
 
 export interface PersonaSelectorProps {
-    pageId: string;
+    /** `undefined` until a page is loaded. */
+    pageId: string | undefined;
     value: DotCMSViewAsPersona;
 }
 

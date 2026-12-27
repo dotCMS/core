@@ -76,10 +76,11 @@ import {
     MOCK_RESPONSE_HEADLESS,
     MOCK_RESPONSE_VTL
 } from '../../../shared/mocks';
-import { DotPageAssetParams } from '../../../shared/models';
+import { DotPageAssetParams, InfoOptions } from '../../../shared/models';
 import { UVEStore } from '../../../store/dot-uve.store';
 import { DeviceSelectorState } from '../../../store/features/editor/models';
 import { WithPageApiMethods } from '../../../store/features/page-api/withPageApi';
+import { WorkflowLockOptions } from '../../../store/features/workflow/withWorkflow';
 import { Orientation, PageType } from '../../../store/models';
 import {
     convertLocalTimeToUTC,
@@ -155,7 +156,7 @@ const baseUVEToolbarState = {
         apiUrl: `${'http://localhost'}${pageAPI}`
     },
     preview: null,
-    currentLanguage: pageAssetResponse?.viewAs.language,
+    currentLanguage: pageAssetResponse?.viewAs!.language,
     urlContentMap: null,
     runningExperiment: null,
     workflowActionsInode: pageAssetResponse?.page.inode,
@@ -164,9 +165,9 @@ const baseUVEToolbarState = {
 
 // Mutable signals for test control (computed properties that tests need to mutate)
 const showWorkflowsActionsSignal = signal(true);
-const toggleLockOptionsSignal = signal(null);
-const infoDisplayPropsSignal = signal(undefined);
-const urlContentMapSignal = signal(undefined);
+const toggleLockOptionsSignal = signal<WorkflowLockOptions | null>(null);
+const infoDisplayPropsSignal = signal<InfoOptions | null | undefined>(undefined);
+const urlContentMapSignal = signal<DotCMSURLContentMap | undefined>(undefined);
 
 // Separate signals for view state properties (for test control)
 const deviceSignal = signal(
@@ -277,7 +278,7 @@ const baseUVEState = {
     $showWorkflowsActions: showWorkflowsActionsSignal, // Mutable for tests
     $personaSelector: () => ({
         pageId: pageAssetResponse?.page.identifier,
-        value: pageAssetResponse?.viewAs.persona ?? DEFAULT_PERSONA
+        value: pageAssetResponse?.viewAs!.persona ?? DEFAULT_PERSONA
     }),
     $infoDisplayProps: infoDisplayPropsSignal, // Mutable for tests
     $urlContentMap: urlContentMapSignal, // Mutable for tests
@@ -592,7 +593,7 @@ describe('DotUveToolbarComponent', () => {
 
                 const button = spectator.query(byTestId('edit-url-content-map'));
 
-                spectator.click(button);
+                spectator.click(button!);
 
                 expect(dispatcher.dispatch).toHaveBeenCalledWith(
                     uveContentEditorEvents.uveEditUrlContentMapRequested(contentlet),
@@ -624,7 +625,7 @@ describe('DotUveToolbarComponent', () => {
             it('should pass bookmarks URL to dot-ema-bookmarks component', () => {
                 const bookmarks = spectator.query(DotEmaBookmarksComponent);
 
-                expect(bookmarks.url).toBe('/test-url?host_id=123-xyz-567-xxl&language_id=1');
+                expect(bookmarks!.url).toBe('/test-url?host_id=123-xyz-567-xxl&language_id=1');
             });
         });
 
@@ -641,7 +642,7 @@ describe('DotUveToolbarComponent', () => {
 
             it('should have api link button with correct href', () => {
                 const btn = spectator.query(byTestId('uve-toolbar-api-link'));
-                expect(btn.getAttribute('href')).toBe(API_URL);
+                expect(btn!.getAttribute('href')).toBe(API_URL);
             });
         });
 
@@ -649,8 +650,8 @@ describe('DotUveToolbarComponent', () => {
             it('should pass pageId and default persona value to persona selector', () => {
                 const personaSelector = spectator.query(EditEmaPersonaSelectorComponent);
 
-                expect(personaSelector.pageId).toBe('123');
-                expect(personaSelector.value).toEqual({
+                expect(personaSelector!.pageId).toBe('123');
+                expect(personaSelector!.value).toEqual({
                     archived: false,
                     baseType: 'PERSONA',
                     contentType: 'persona',
@@ -1010,7 +1011,7 @@ describe('DotUveToolbarComponent', () => {
                 spectator.detectChanges();
 
                 const button = spectator.query(byTestId('toggle-lock-button'));
-                spectator.click(button);
+                spectator.click(button!);
 
                 expect(spy).toHaveBeenCalledWith('test-inode-unlock', false, false, undefined);
             });
@@ -1029,7 +1030,7 @@ describe('DotUveToolbarComponent', () => {
                 spectator.detectChanges();
 
                 const button = spectator.query(byTestId('toggle-lock-button'));
-                spectator.click(button);
+                spectator.click(button!);
 
                 expect(spy).toHaveBeenCalledWith('test-inode-lock', true, true, undefined);
             });
@@ -1066,7 +1067,7 @@ describe('DotUveToolbarComponent', () => {
                 spectator.detectChanges();
 
                 const button = spectator.query(byTestId('toggle-lock-button'));
-                spectator.click(button);
+                spectator.click(button!);
 
                 expect(spy).toHaveBeenCalledWith('test-inode-other', true, false, undefined);
             });
@@ -1280,7 +1281,7 @@ describe('DotUveToolbarComponent', () => {
 
                 expect(todayButton).toBeTruthy();
 
-                spectator.click(todayButton);
+                spectator.click(todayButton!);
 
                 expect(spyLoadPageAsset).toHaveBeenCalledWith({
                     publishDate: expect.any(String)
@@ -1301,7 +1302,7 @@ describe('DotUveToolbarComponent', () => {
 
                 expect(todayButton).toBeTruthy();
 
-                spectator.click(todayButton);
+                spectator.click(todayButton!);
 
                 expect(spyTrackUVECalendarChange).toHaveBeenCalledWith({
                     selectedDate: expect.any(String)
@@ -1543,9 +1544,9 @@ describe('DotUveToolbarComponent', () => {
 
                         const options = spectator.component.$lockOptions();
 
-                        expect(options.disabled).toBe(true);
-                        expect(options.message).toBe('editpage.locked-by');
-                        expect(options.args).toEqual(['another-user']);
+                        expect(options!.disabled).toBe(true);
+                        expect(options!.message).toBe('editpage.locked-by');
+                        expect(options!.args).toEqual(['another-user']);
                     });
 
                     it('should include lockedBy in args when provided', () => {
@@ -1560,7 +1561,7 @@ describe('DotUveToolbarComponent', () => {
 
                         const options = spectator.component.$lockOptions();
 
-                        expect(options.args).toEqual(['john.doe@example.com']);
+                        expect(options!.args).toEqual(['john.doe@example.com']);
                     });
                 });
             });
@@ -2358,7 +2359,7 @@ describe('DotUveToolbarComponent', () => {
                 });
 
                 it('should not render info display when options are null', () => {
-                    baseUVEState.$infoDisplayProps.set(null);
+                    baseUVEState.$infoDisplayProps.set(null!);
                     spectator.detectChanges();
 
                     const infoDisplay = spectator.query(byTestId('info-display'));

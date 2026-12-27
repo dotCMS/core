@@ -11,6 +11,9 @@ declare global {
     }
 }
 
+/** TinyMCE's editor and its events, as far as they are used here; the script has no types. */
+type TinyMceEditor = Window['tinymce'];
+
 // And added the way we add the `sdk-editor-vtl.js` file.
 export const INLINE_CONTENT_STYLES = `
     [data-inode][data-field-name][data-mode] {
@@ -134,7 +137,7 @@ export class InlineEditService {
 
         this.$inlineEditingTargetDataset.set(dataset);
 
-        if (this.isInMultiplePages(this.$inlineEditingTargetDataset())) {
+        if (this.isInMultiplePages(dataset)) {
             window.parent.postMessage(
                 {
                     action: 'copy-contentlet-inline-editing',
@@ -167,16 +170,18 @@ export class InlineEditService {
             return;
         }
 
-        const dataset = this.$inlineEditingTargetDataset();
+        const dataset = this.$inlineEditingTargetDataset()!;
 
         const dataSelector = `[data-inode="${dataset.inode}"][data-field-name="${dataset.fieldName}"]`;
 
-        this.$iframeWindow()
+        this.$iframeWindow()!
             .tinymce.init({
-                ...this.TINYMCE_CONFIG[dataset.mode || 'minimal'],
+                ...this.TINYMCE_CONFIG[
+                    (dataset.mode || 'minimal') as keyof typeof this.TINYMCE_CONFIG
+                ],
                 selector: dataSelector
             })
-            .then(([ed]) => {
+            .then(([ed]: TinyMceEditor[]) => {
                 ed?.editorCommands.execCommand('mceFocus');
             });
     }
@@ -216,7 +221,7 @@ export class InlineEditService {
 
     #addScript(doc: Document, src: string) {
         const script = doc.createElement('script');
-        script.dataset.inline = 'true';
+        script.dataset['inline'] = 'true';
         script.src = src;
         doc.body?.appendChild(script);
     }
@@ -226,8 +231,8 @@ export class InlineEditService {
      *
      * @param {Editor} editor - The editor instance.
      */
-    #handleInlineEditEvents(editor) {
-        editor.on('blur', (e) => {
+    #handleInlineEditEvents(editor: TinyMceEditor) {
+        editor.on('blur', (e: TinyMceEditor) => {
             const { target: ed, type: eventType } = e;
             const dataset = ed.targetElm.dataset;
             const container = ed.bodyElement.closest('[data-dot-object="container"]');
@@ -287,12 +292,12 @@ export class InlineEditService {
      * @returns A boolean indicating whether the contentlet is present in multiple pages.
      */
     private isInMultiplePages(dataset: InlineEditingContentletDataset) {
-        const targetElement = this.$iframeWindow().document.querySelector(
+        const targetElement = this.$iframeWindow()!.document.querySelector(
             `[data-inode="${dataset.inode}"][data-field-name="${dataset.fieldName}"]`
         );
 
-        const contentlet = targetElement.closest('[data-dot-object="contentlet"]') as HTMLElement;
+        const contentlet = targetElement!.closest('[data-dot-object="contentlet"]') as HTMLElement;
 
-        return Number(contentlet.dataset.dotOnNumberOfPages || 0) > 1;
+        return Number(contentlet.dataset['dotOnNumberOfPages'] || 0) > 1;
     }
 }

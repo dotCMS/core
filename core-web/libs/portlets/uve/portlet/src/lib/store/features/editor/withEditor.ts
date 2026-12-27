@@ -32,6 +32,7 @@ import {
     ActionPayload,
     ContainerPayload,
     ContentletPayload,
+    DotPageAssetParams,
     PositionPayload,
     SelectedContentlet
 } from '../../../shared/models';
@@ -65,7 +66,15 @@ export interface SetSeoDataParams {
     ogTagsResults: SeoMetaTagsResult[];
 }
 
-const buildIframeURL = ({ url, params, dotCMSHost }) => {
+const buildIframeURL = ({
+    url,
+    params,
+    dotCMSHost
+}: {
+    url: string;
+    params: DotPageAssetParams;
+    dotCMSHost: string;
+}) => {
     const host = (params.clientHost || dotCMSHost).replace(/\/$/, '');
     const pageURL = getFullPageURL({ url, params, userFriendlyParams: true });
     const iframeURL = new URL(`${host}/${pageURL}&dotCMSHost=${dotCMSHost}`);
@@ -236,7 +245,7 @@ export function withEditor() {
                     const persona = viewAs?.persona;
                     const isDefaultPersona = persona?.identifier === DEFAULT_PERSONA.identifier;
 
-                    return numberContents > 1 || !persona || isDefaultPersona;
+                    return numberContents! > 1 || !persona || isDefaultPersona;
                 }),
                 $allowedContentTypes: computed<Record<string, true>>(() => {
                     return getContentTypeVarRecord(store.pageAsset()?.containers);
@@ -245,7 +254,7 @@ export function withEditor() {
                 $showContentletControls: computed<boolean>(
                     () => editorCanEditContent() && store.editorState() === EDITOR_STATE.IDLE
                 ),
-                $styleSchema: computed<StyleEditorFormSchema>(() => {
+                $styleSchema: computed<StyleEditorFormSchema | undefined>(() => {
                     const selected = store.editorSelected();
                     const styleSchemas = store.editorStyleSchemas();
                     const contentSchema = styleSchemas.find(
@@ -299,8 +308,8 @@ export function withEditor() {
                     return {
                         containers,
                         personalization,
-                        id: page?.identifier,
-                        languageId: viewAs?.language?.id,
+                        id: page?.identifier as string,
+                        languageId: viewAs?.language?.id as number,
                         personaTag: viewAs?.persona?.keyTag
                     };
                 }),
@@ -331,7 +340,7 @@ export function withEditor() {
                             a.pageAssetRef === b.pageAssetRef
                     }
                 ),
-                $pageRender: computed<string>(() => {
+                $pageRender: computed<string | undefined>(() => {
                     return store.pageAsset()?.page?.rendered;
                 }),
                 $editorIsInDraggingState: computed<boolean>(() => {
@@ -346,7 +355,7 @@ export function withEditor() {
                     const vanityUrlData = store.pageAsset()?.vanityUrl;
                     const vanityURL = vanityUrlData?.url;
                     const pageType = untracked(() => store.pageType());
-                    const params = untracked(() => store.pageParams());
+                    const params = untracked(() => store.pageParams())!;
 
                     if (pageType === PageType.TRADITIONAL) {
                         // Force iframe reload on every page load to avoid caching issues and window dirty state
@@ -557,7 +566,7 @@ export function withEditor() {
                         pageId: id,
                         pageContainers: containers,
                         personaTag,
-                        container
+                        container: container as ContainerPayload
                     };
                 },
                 getCurrentTreeNode(
@@ -573,7 +582,7 @@ export function withEditor() {
 
                     const { personalization, id: pageId } = store.$pageData();
                     const variantId = store.pageVariantId();
-                    const treeOrder = contentletsId.findIndex((id) => id === contentId).toString();
+                    const treeOrder = contentletsId!.findIndex((id) => id === contentId).toString();
 
                     return {
                         contentId,

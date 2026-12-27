@@ -24,7 +24,7 @@ describe('DotErrorPipe', () => {
         const dragItem: EmaDragItem = {
             baseType: 'CONTENT',
             contentType: 'Some Other Content Type',
-            draggedPayload: null
+            draggedPayload: null!
         };
 
         expect(pipe.transform(container, dragItem)).toEqual({
@@ -46,7 +46,7 @@ describe('DotErrorPipe', () => {
         const dragItem: EmaDragItem = {
             baseType: 'CONTENT',
             contentType: 'theEmperor',
-            draggedPayload: null
+            draggedPayload: null!
         };
 
         expect(pipe.transform(container, dragItem)).toEqual({
@@ -68,7 +68,7 @@ describe('DotErrorPipe', () => {
         const dragItem: EmaDragItem = {
             baseType: 'CONTENT',
             contentType: 'theEmperor',
-            draggedPayload: null
+            draggedPayload: null!
         };
 
         expect(pipe.transform(container, dragItem)).toEqual({
@@ -369,7 +369,7 @@ describe('DotErrorPipe', () => {
         const dragItem: EmaDragItem = {
             baseType: 'CONTENT',
             contentType: 'kenobi',
-            draggedPayload: null
+            draggedPayload: null!
         };
 
         expect(pipe.transform(container, dragItem)).toEqual({

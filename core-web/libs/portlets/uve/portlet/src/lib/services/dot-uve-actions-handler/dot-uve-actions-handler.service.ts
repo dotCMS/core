@@ -34,7 +34,7 @@ import {
 } from '../../shared/contentlet-permission';
 import { EDITOR_STATE, UVE_STATUS } from '../../shared/enums';
 import { PostMessage, ReorderMenuPayload, SetUrlPayload } from '../../shared/models';
-import { UVEStore } from '../../store/dot-uve.store';
+import { UVEStoreInstance } from '../../store/dot-uve.store';
 import { PageType } from '../../store/models';
 import {
     compareUrlPaths,
@@ -44,7 +44,7 @@ import {
 import { InlineEditService } from '../inline-edit/inline-edit.service';
 
 export interface ActionsHandlerDependencies {
-    uveStore: InstanceType<typeof UVEStore>;
+    uveStore: UVEStoreInstance;
     inlineEditingService: InlineEditService;
     contentWindow: Window | null;
     host: string;
@@ -70,6 +70,15 @@ function scrollYOf(payload: unknown): DotCMSIframeScrollPayload['scrollY'] {
     return typeof payload.scrollY === 'number' ? payload.scrollY : undefined;
 }
 
+/**
+ * What to do with each message of the page. Each handler declares the payload its message carries,
+ * which TypeScript cannot check, since it comes from the page: hence the bivariant method type.
+ */
+type ClientActionHandlers = Record<
+    DotCMSUVEAction,
+    { bivariant(payload: unknown): void }['bivariant']
+>;
+
 @Injectable()
 export class DotUveActionsHandlerService {
     private readonly dotMessageService = inject(DotMessageService);
@@ -81,9 +90,9 @@ export class DotUveActionsHandlerService {
     handleAction({ action, payload }: PostMessage, deps: ActionsHandlerDependencies): void {
         const { uveStore, inlineEditingService, contentWindow, host, onCopyContent } = deps;
 
-        const CLIENT_ACTIONS_FUNC_MAP: Record<DotCMSUVEAction, (payload: unknown) => void> = {
+        const CLIENT_ACTIONS_FUNC_MAP: ClientActionHandlers = {
             [DotCMSUVEAction.NAVIGATION_UPDATE]: (payload: SetUrlPayload) => {
-                const currentPageUrl = uveStore.pageParams()?.url;
+                const currentPageUrl = uveStore.pageParams()?.url as string;
                 const incomingUrl = payload.url;
 
                 // Same pathname (any hash/query): let the client handle it; do not pageLoad
@@ -231,7 +240,7 @@ export class DotUveActionsHandlerService {
                     return;
                 }
 
-                const currentTreeNode = uveStore.getCurrentTreeNode(container, contentlet);
+                const currentTreeNode = uveStore.getCurrentTreeNode(container, contentlet!);
 
                 this.dotCopyContentModalService
                     .open()
@@ -365,7 +374,7 @@ export class DotUveActionsHandlerService {
 
                 const pageParams = convertClientParamsToPageParams(params);
 
-                uveStore.pageReload(pageParams);
+                uveStore.pageReload(pageParams!);
                 uveStore.setIsClientReady(true);
             },
             /**

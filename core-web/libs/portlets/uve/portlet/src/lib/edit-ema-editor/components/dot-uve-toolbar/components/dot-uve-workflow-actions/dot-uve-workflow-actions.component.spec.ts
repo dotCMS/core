@@ -24,7 +24,11 @@ import {
     PushPublishService
 } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
-import { DotProcessedWorkflowPayload, DotWorkflowPayload } from '@dotcms/dotcms-models';
+import {
+    DotCMSWorkflowAction,
+    DotProcessedWorkflowPayload,
+    DotWorkflowPayload
+} from '@dotcms/dotcms-models';
 import { DotWorkflowActionsComponent } from '@dotcms/ui';
 import {
     LoginServiceMock,
@@ -111,7 +115,7 @@ const pageSnapshotSignal = signal({
 
 const uveStoreMock = {
     pageAsset: pageSnapshotSignal,
-    workflowActions: signal([]),
+    workflowActions: signal<DotCMSWorkflowAction[]>([]),
     workflowIsLoading: signal(false),
     editorCanEditContent: () => canEditPageContentSignal(),
     pageParams: signal(pageParams),
@@ -178,9 +182,9 @@ describe('DotUveWorkflowActionsComponent', () => {
             spectator.detectChanges();
 
             const dotWorkflowActionsComponent = spectator.query(DotWorkflowActionsComponent);
-            expect(dotWorkflowActionsComponent.actions()).toEqual([]);
-            expect(dotWorkflowActionsComponent.loading()).toBeTruthy();
-            expect(dotWorkflowActionsComponent.size()).toBe('small');
+            expect(dotWorkflowActionsComponent!.actions()).toEqual([]);
+            expect(dotWorkflowActionsComponent!.loading()).toBeTruthy();
+            expect(dotWorkflowActionsComponent!.size()).toBe('small');
         });
 
         it("should be disabled if user can't edit", () => {
@@ -188,7 +192,7 @@ describe('DotUveWorkflowActionsComponent', () => {
             spectator.detectChanges();
 
             const dotWorkflowActionsComponent = spectator.query(DotWorkflowActionsComponent);
-            expect(dotWorkflowActionsComponent.disabled()).toBeTruthy();
+            expect(dotWorkflowActionsComponent!.disabled()).toBeTruthy();
         });
     });
 
@@ -217,7 +221,7 @@ describe('DotUveWorkflowActionsComponent', () => {
                 .mockReturnValue(of(dotcmsContentletMock));
             const spyMessage = vi.spyOn(messageService, 'add');
 
-            dotWorkflowActionsComponent.actionFired.emit({
+            dotWorkflowActionsComponent!.actionFired.emit({
                 ...mockWorkflowsActions[0],
                 actionInputs: []
             });
@@ -259,7 +263,7 @@ describe('DotUveWorkflowActionsComponent', () => {
                 .spyOn(dotWorkflowActionsFireService, 'fireTo')
                 .mockReturnValue(of({ ...dotcmsContentletMock, ...pageParams }));
 
-            dotWorkflowActionsComponent.actionFired.emit({
+            dotWorkflowActionsComponent!.actionFired.emit({
                 ...mockWorkflowsActions[0],
                 actionInputs: []
             });
@@ -296,7 +300,7 @@ describe('DotUveWorkflowActionsComponent', () => {
                 .mockReturnValue(of(dotcmsContentletMock));
 
             const dotWorkflowActionsComponent = spectator.query(DotWorkflowActionsComponent);
-            dotWorkflowActionsComponent.actionFired.emit(workflowActionMock);
+            dotWorkflowActionsComponent!.actionFired.emit(workflowActionMock);
 
             expect(spyWizard).toHaveBeenCalledWith(wizardInputMock);
 
@@ -338,7 +342,7 @@ describe('DotUveWorkflowActionsComponent', () => {
 
             const dotWorkflowActionsComponent = spectator.query(DotWorkflowActionsComponent);
 
-            dotWorkflowActionsComponent.actionFired.emit(workflowActionMock);
+            dotWorkflowActionsComponent!.actionFired.emit(workflowActionMock);
 
             expect(spyCheckPublishEnvironments).toHaveBeenCalled();
             expect(spyWizard).not.toHaveBeenCalled();

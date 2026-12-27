@@ -1,3 +1,5 @@
+import { Params } from '@angular/router';
+
 import { CurrentUser } from '@dotcms/dotcms-js';
 import {
     DEFAULT_VARIANT_ID,
@@ -311,7 +313,7 @@ export function insertContentletInContainer(action: ActionPayload): {
     const newPageContainers = pageContainers.map((pageContainer) => {
         if (areContainersEquals(pageContainer, container)) {
             // Check if content already exists (duplicate)
-            if (pageContainer.contentletsId.includes(newContentletId)) {
+            if (pageContainer.contentletsId.includes(newContentletId!)) {
                 errorCode = CONTAINER_INSERT_ERROR.DUPLICATE_CONTENT;
                 return pageContainer;
             }
@@ -324,7 +326,7 @@ export function insertContentletInContainer(action: ActionPayload): {
                 return pageContainer;
             }
 
-            pageContainer.contentletsId.push(newContentletId);
+            pageContainer.contentletsId.push(newContentletId!);
             didInsert = true;
         }
 
@@ -353,7 +355,7 @@ export function deleteContentletFromContainer(action: ActionPayload): {
 } {
     const { pageContainers, container, contentlet, personaTag } = action;
 
-    let contentletsId = [];
+    let contentletsId: string[] = [];
 
     const containerIsOnPageResponse = pageContainers.find((pageContainer) =>
         areContainersEquals(pageContainer, container)
@@ -373,7 +375,7 @@ export function deleteContentletFromContainer(action: ActionPayload): {
     const newPageContainers = pageContainers.map((currentContainer) => {
         if (areContainersEquals(currentContainer, container)) {
             const newContentletsId = currentContainer.contentletsId.filter(
-                (id) => id !== contentlet.identifier
+                (id) => id !== contentlet!.identifier
             );
 
             contentletsId = newContentletsId;
@@ -521,7 +523,7 @@ function insertPositionedContentletInContainer(payload: ActionPayload): {
     const newPageContainers = pageContainers.map((pageContainer) => {
         if (areContainersEquals(pageContainer, container)) {
             // Check if content already exists (duplicate)
-            if (pageContainer.contentletsId.includes(newContentletId)) {
+            if (pageContainer.contentletsId.includes(newContentletId!)) {
                 errorCode = CONTAINER_INSERT_ERROR.DUPLICATE_CONTENT;
                 return pageContainer;
             }
@@ -539,7 +541,7 @@ function insertPositionedContentletInContainer(payload: ActionPayload): {
 
             if (index !== -1) {
                 const offset = position === 'before' ? index : index + 1;
-                pageContainer.contentletsId.splice(offset, 0, newContentletId);
+                pageContainer.contentletsId.splice(offset, 0, newContentletId!);
 
                 didInsert = true;
             } else if (pivotId !== undefined && pivotId === newContentletId) {
@@ -549,7 +551,7 @@ function insertPositionedContentletInContainer(payload: ActionPayload): {
             } else {
                 // The pivot is gone, as when someone removed it while new content was being
                 // created: the contentlet still goes in, at the end.
-                pageContainer.contentletsId.push(newContentletId);
+                pageContainer.contentletsId.push(newContentletId!);
                 didInsert = true;
             }
         }
@@ -588,7 +590,7 @@ export function sanitizeURL(url?: string): string {
  * @param {DotCMSViewAsPersona} persona
  * @return {*}
  */
-export const getPersonalization = (persona: DotCMSViewAsPersona) => {
+export const getPersonalization = (persona?: DotCMSViewAsPersona) => {
     if (!persona || (!persona.contentType && !persona.keyTag)) {
         return `dot:default`;
     }
@@ -622,11 +624,11 @@ export function getFullPageURL({
     const searchParams = userFriendlyParams ? normalizeQueryParams(params) : { ...params };
 
     // Remove 'url' from query parameters if present
-    if (searchParams.url) {
+    if (searchParams['url']) {
         delete searchParams['url'];
     }
 
-    if (searchParams.clientHost) {
+    if (searchParams['clientHost']) {
         delete searchParams['clientHost'];
     }
 
@@ -655,7 +657,7 @@ export function getFullPageURL({
  * @param {string} baseClientHost - The base client host to be used to compare with the clientHost query param.
  * @return {Object} A cleaned and formatted version of the query parameters.
  */
-export function normalizeQueryParams(params, baseClientHost?: string) {
+export function normalizeQueryParams(params: Params, baseClientHost?: string) {
     const queryParams = { ...params };
 
     if (queryParams[PERSONA_KEY] === DEFAULT_PERSONA.identifier) {
@@ -669,9 +671,9 @@ export function normalizeQueryParams(params, baseClientHost?: string) {
 
     if (
         baseClientHost &&
-        new URL(baseClientHost).toString() === new URL(params.clientHost).toString()
+        new URL(baseClientHost).toString() === new URL(params['clientHost']).toString()
     ) {
-        delete queryParams.clientHost;
+        delete queryParams['clientHost'];
     }
 
     return queryParams;
@@ -752,7 +754,7 @@ export function createFavoritePagesURL(params: {
  */
 export function createFullURL(params: DotPageApiParams, siteId?: string): string {
     // If we are going to delete properties from the params, we need to make a copy of it
-    const paramsCopy = { ...params };
+    const paramsCopy: Partial<DotPageApiParams> = { ...params };
 
     if (siteId) {
         paramsCopy['host_id'] = siteId;
@@ -785,7 +787,10 @@ export function createFullURL(params: DotPageApiParams, siteId?: string): string
  * @param {CurrentUser} currentUser - The current user
  * @return {boolean} True if page is locked by another user
  */
-export function isPageLockedByOtherUser(page: DotCMSPage, currentUser: CurrentUser): boolean {
+export function isPageLockedByOtherUser(
+    page: DotCMSPage | null,
+    currentUser: CurrentUser | null
+): boolean {
     return !!page?.locked && page?.lockedBy !== currentUser?.userId;
 }
 
@@ -799,7 +804,10 @@ export function isPageLockedByOtherUser(page: DotCMSPage, currentUser: CurrentUs
  * @param {CurrentUser} currentUser - The current user
  * @return {boolean} True if page is considered locked based on feature flag
  */
-export function computeIsPageLocked(page: DotCMSPage, currentUser: CurrentUser): boolean {
+export function computeIsPageLocked(
+    page: DotCMSPage | null,
+    currentUser: CurrentUser | null
+): boolean {
     // This is the legacy behavior, only show "locked" button if it is locked by another user
     const isLocked = isPageLockedByOtherUser(page, currentUser);
     return isLocked;
@@ -855,10 +863,10 @@ export function mapContainerStructureToDotContainerMap(
     containers: DotCMSPageAssetContainers
 ): DotContainerMap {
     return Object.keys(containers).reduce((acc, id) => {
-        acc[id] = containers[id].container;
+        acc[id] = containers[id].container as unknown as DotContainerMap[string];
 
         return acc;
-    }, {});
+    }, {} as DotContainerMap);
 }
 
 /**
@@ -977,7 +985,7 @@ export const getErrorPayload = (errorCode: number) =>
     errorCode
         ? {
               code: errorCode,
-              pageInfo: COMMON_ERRORS[errorCode?.toString()] ?? null
+              pageInfo: COMMON_ERRORS[errorCode?.toString() as keyof typeof COMMON_ERRORS] ?? null
           }
         : null;
 
@@ -1004,17 +1012,17 @@ export const compareUrlPaths = (urlPath: string, urlPath2: string): boolean => {
  */
 export const getDragItemData = ({ type, item }: DOMStringMap) => {
     try {
-        const data = JSON.parse(item) as DragDatasetItem;
+        const data = JSON.parse(item!) as DragDatasetItem;
         const { contentType, contentlet, container, move } = data;
 
         if (type === 'content-type') {
             return {
-                baseType: contentType.baseType,
-                contentType: contentType.variable,
+                baseType: contentType!.baseType,
+                contentType: contentType!.variable,
                 draggedPayload: {
                     item: {
-                        variable: contentType.variable,
-                        name: contentType.name
+                        variable: contentType!.variable,
+                        name: contentType!.name
                     },
                     type,
                     move
@@ -1023,8 +1031,8 @@ export const getDragItemData = ({ type, item }: DOMStringMap) => {
         }
 
         return {
-            baseType: contentlet.baseType,
-            contentType: contentlet.contentType,
+            baseType: contentlet!.baseType as string,
+            contentType: contentlet!.contentType,
             draggedPayload: {
                 item: {
                     contentlet,
@@ -1486,19 +1494,19 @@ export const removeUndefinedValues = (params: DotPageAssetParams) => {
  * @param {*} params
  * @return {*}
  */
-export const convertClientParamsToPageParams = (params) => {
+export const convertClientParamsToPageParams = (params?: Params | null) => {
     if (!params) {
         return null;
     }
 
     const { personaId, languageId, ...rest } = params;
-    const pageParams = {
+    const pageParams: Params = {
         ...rest,
         [PERSONA_KEY]: personaId,
         language_id: languageId
     };
 
-    return removeUndefinedValues(pageParams);
+    return removeUndefinedValues(pageParams as DotPageAssetParams);
 };
 
 /**

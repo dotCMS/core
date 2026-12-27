@@ -28,7 +28,7 @@ export class DotErrorPipe implements PipeTransform {
         if (!this.isValidContentType(acceptTypes, emaDragItem)) {
             return {
                 message: 'edit.ema.page.dropzone.invalid.contentlet.type',
-                args: [emaDragItem.contentType]
+                args: [emaDragItem!.contentType]
             };
         }
 

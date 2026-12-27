@@ -36,7 +36,7 @@ import { DotMessagePipe } from '@dotcms/ui';
 import { UveOptimisticSaveService } from '../../../../services/uve-optimistic-save/uve-optimistic-save.service';
 import { UVE_STATUS } from '../../../../shared/enums';
 import { ActionPayload } from '../../../../shared/models';
-import { UVEStore } from '../../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../../store/dot-uve.store';
 import { ContentletEditData } from '../../../../store/features/editor/models';
 import { PageType } from '../../../../store/models';
 import { filterFormValues } from '../../dot-uve-palette/utils';
@@ -75,7 +75,7 @@ import { ContentletField } from '../types';
 })
 export class DotUveQuickEditFormComponent {
     readonly #fb = inject(FormBuilder);
-    readonly #uveStore = inject(UVEStore);
+    readonly #uveStore = inject(UVEStore) as UVEStoreInstance;
     readonly #optimisticSave = inject(UveOptimisticSaveService);
     readonly #destroyRef = inject(DestroyRef);
     readonly #messageService = inject(MessageService);
@@ -250,7 +250,7 @@ export class DotUveQuickEditFormComponent {
 
     #saveFields(
         filteredFormValues: Record<string, unknown>,
-        activeContentlet: ActionPayload | null,
+        activeContentlet: ActionPayload | null | undefined,
         isTraditionalPage = false
     ): void {
         if (!activeContentlet || Object.keys(filteredFormValues).length === 0) {
