@@ -242,7 +242,7 @@ describe('DotUveBrowserToolbarComponent', () => {
         });
 
         it('should apply what is chosen through the store', () => {
-            const change = { type: 'socialMedia', socialMedia: 'facebook' };
+            const change = { type: 'socialMedia' as const, socialMedia: 'facebook' };
 
             store.viewMode.set(UVE_MODE.PREVIEW);
             spectator.detectChanges();
