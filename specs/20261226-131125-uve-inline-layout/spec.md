@@ -8,7 +8,7 @@
 
 **Type**: New Feature
 
-**Input**: User description: "Delete the layout editor from UVE and allow the user to edit the layout of the page in the context of the page editing. Give the user the choice to edit the layout for every page (the template) or just for this page. It must work for headless pages from day one. Remove the layout editor button and code from the visual editor screen."
+**Input**: User description: "Delete the layout editor from UVE and allow the user to edit the layout of the page in the context of the page editing. Give the user the choice to edit the layout for every page (the template) or just for this page. It must work for headless pages from day one. Remove the layout editor button and code from the visual editor screen." Later (2026-12-27): "I need to feature flag this [...] duplicate the whole lib [...] and then we feature flag the loading of that."
 
 ## Summary
 
@@ -16,11 +16,13 @@ Today the Universal Visual Editor (UVE) has a separate **Layout** screen: an abs
 
 The first time an editor changes the layout of a page that uses a shared template, they choose: **just this page**, or **every page that uses this template**.
 
+All of this is a new version of the page editor, behind a feature flag that is off by default (2026-12-27). With the flag off, people get today's editor, with its Layout screen. When the flag is retired, today's editor and its Layout screen are deleted.
+
 Three things were added after editors tried the first version (2026-12-26): the page lies on a canvas that can be zoomed out to see it whole, the edit panel shows the properties of whatever is selected, and the content tools are redesigned so content, rows and columns follow the same rules.
 
 ### What exists today
 
-| Capability | Layout screen | Layers tab | After this feature |
+| Capability | Layout screen | Layers tab | In the new editor |
 |---|---|---|---|
 | Move a row, move a column inside its row | Yes | Yes | Canvas and Layers |
 | Name a row or column | No | Yes | Edit panel and Layers |
@@ -53,7 +55,7 @@ An editor working on a page adds a row, drops a container in it, and makes a col
 2. **Given** a row with two columns, **When** the editor drags the edge between them, **Then** a guide line follows the 12-column grid, and the result is saved when they release. A traditional page shows the new widths after the save. A headless page can show them during the drag.
 3. **Given** a column holding content, **When** the editor moves it to another row with enough room, **Then** its containers and their content move with it.
 3a. **Given** a selected row or column, **When** the editor uses its arrow buttons on the page, **Then** it moves one place, stays selected, and the arrows stay in place to be used again. Rows and columns are dragged only in Layers.
-4. **Given** a column holding content, **When** the editor deletes it, **Then** a confirmation says how many content items will leave the page, and nothing changes if they cancel.
+4. **Given** a column holding content, **When** the editor deletes it, **Then** a confirmation says that its content will leave the page, and nothing changes if they cancel.
 5. **Given** "Just this page" was chosen, **When** the change is saved, **Then** no other page changes, and the editor shows that this page now has its own layout.
 
 ---
@@ -87,24 +89,26 @@ An editor changes a layout shared by many pages, knowing how many pages that aff
 
 1. **Given** a page on a shared template, **When** the editor makes the first layout change since opening it, **Then** they are asked to choose "Just this page" or "Every page using *template name* (*N* pages)" before anything is saved, and told that "Every page" goes live on save. The question opens in a dialog and looks like the one asked for content shared by several pages. One click answers it.
 2. **Given** "Every page" was chosen, **When** the change is saved, **Then** the template changes, this page keeps following it, and live pages show layout and content that match.
-3. **Given** "Every page" is active, **When** the editor deletes a column whose container holds content on any affected page, **Then** the confirmation gives the number of pages and content items affected.
+3. **Given** "Every page" is active, **When** the editor deletes a column with a container, **Then** the confirmation says that its content leaves every page using the template. The number of pages is already on the screen.
 4. **Given** the editor may edit the page but not edit and publish the template, **When** they are asked to choose, **Then** "Every page" is disabled with the reason.
 5. **Given** a choice was made, **When** the editor makes more layout changes on that page, **Then** they are not asked again and the active choice stays visible. They can switch from "Every page" to "Just this page".
 
 ---
 
-### User Story 4 - The Layout screen is gone (Priority: P1, released last)
+### User Story 4 - The new editor has no Layout screen, and a flag decides who gets it (Priority: P1)
 
-The Layout button no longer appears in the visual editor, and its code is removed.
+The Layout button does not appear in the new editor. An administrator turns the new editor on with a feature flag. Until then nothing changes for anyone.
 
-**Why this priority**: It is an explicit goal. It ships in the same release, after the other stories, so no operation is missing at any point.
+**Why this priority**: Removing the screen is an explicit goal, and the change is too large to release to everyone at once.
 
-**Independent Test**: Confirm the button is absent, an old bookmark still lands on the page, and the Templates screen is unchanged.
+**Independent Test**: With the flag off, confirm the editor and its Layout screen work as before this feature. Turn it on, reload, and confirm the button is absent, an old bookmark still lands on the page, and the Templates screen is unchanged.
 
 **Acceptance Scenarios**:
 
-1. **Given** any page in the visual editor, **When** the navigation is shown, **Then** it has no Layout entry.
-2. **Given** a bookmark to the old Layout screen, **When** it is opened, **Then** the same page opens for editing, with its language, site and variant preserved.
+1. **Given** the flag is off, or cannot be read, **When** a page is opened for editing, **Then** today's editor opens, with its Layout screen, and works as before this feature.
+1a. **Given** the flag was changed, **When** the browser is reloaded, **Then** the other editor opens.
+1b. **Given** any page in the new editor, **When** the navigation is shown, **Then** it has no Layout entry.
+2. **Given** the flag is on and a bookmark to the old Layout screen, **When** it is opened, **Then** the same page opens for editing, with its language, site and variant preserved.
 3. **Given** the Templates screen, **When** a template is edited there, **Then** it works as before. Its grid builder is a separate use of the same component and is kept.
 
 ---
@@ -192,7 +196,7 @@ An editor points at content, clicks it and finds its actions there, as in other 
 
 - **FR-007**: FR-001 to FR-006 MUST hold for traditional pages and for pages rendered by the React, Angular and Vue SDKs. On an SDK published before this feature, the canvas part of FR-002 is limited as described in FR-008.
 - **FR-008**: On an SDK published before this feature, canvas controls MUST work for rows and columns that hold containers, using the container positions the SDK already reports. Where a page does not report enough to place a control accurately, the editor MUST omit that control and keep Layers fully functional.
-- **FR-008a**: Right-click, double-click and the Delete key inside a page need a message from its SDK. On a site whose SDK does not send it, the same actions MUST be available on the bar and its menu; Edit opens the content's fields, where its text can be changed.
+- **FR-008a**: Right-click, double-click and the Delete key inside a page need a message from its SDK. The page MUST leave those gestures alone until an editor that handles them asks for them. On a site whose SDK does not send it, the same actions MUST be available on the bar and its menu; Edit opens the content's fields, where its text can be changed.
 - **FR-009**: A newer editor MUST work with an already published SDK, and a newer SDK with an older editor.
 
 **Choosing the scope**
@@ -210,15 +214,20 @@ An editor points at content, clicks it and finds its actions there, as in other 
 - **FR-017**: An "Every page" save MUST make the template change live in the same step, so live pages never show the old layout with content placed for the new one. *(Decision D1.)*
 - **FR-018**: An "Every page" save MUST keep content in its container on all affected pages, in every language, persona and experiment variant, including pages the user cannot see.
 - **FR-019**: A layout change made in an experiment variant MUST NOT alter the original page or other variants.
-- **FR-020**: Deleting anything that holds content MUST ask for confirmation, stating how much content is affected and, for "Every page", on how many pages.
+- **FR-020**: Deleting a row, column or container MUST ask for confirmation whenever containers go with it, saying whether their content leaves this page or every page using the template. It does not count content: the number of pages is shown with the choice (FR-011).
 - **FR-021**: The editor MUST show whether the layout is saving, saved or failed, and offer a retry after a failure.
 - **FR-022**: An "Every page" save MUST be refused if the template changed since the page was loaded.
 
 **Removal**
 
-- **FR-023**: The Layout entry, its screen, and code used only by them MUST be removed from the visual editor.
-- **FR-024**: Links to the old screen MUST open the same page for editing, with its parameters preserved.
+- **FR-023**: The new editor MUST NOT have the Layout entry, its screen, or code used only by them. They are deleted from the product together with today's editor, when the flag is retired.
+- **FR-024**: In the new editor, links to the old screen MUST open the same page for editing, with its parameters preserved.
 - **FR-025**: The Templates screen and its grid builder MUST keep working unchanged.
+
+**Release behind a flag**
+
+- **FR-034**: A feature flag, off by default, MUST decide which editor opens. Each editor MUST be a library of its own, and only the chosen one is loaded.
+- **FR-035**: With the flag off, the editor MUST behave as before this feature, including what the page itself does while it is edited (right-click, double-click, Delete, links) and how layouts are saved.
 
 ### Key Entities
 
@@ -236,7 +245,8 @@ An editor points at content, clicks it and finds its actions there, as in other 
 - **SC-003**: In a test with 50 pages on one template, an "Every page" move, add or resize leaves every content item in its original container on all 50, including variants and pages the user cannot see.
 - **SC-004**: No layout change to a page with a shared template is saved before the editor has chosen its scope.
 - **SC-005**: At no point after an "Every page" save does a live page show content in a container it was not placed in.
-- **SC-006**: The visual editor contains no route, button or component of the old Layout screen, and the Templates screen's existing tests pass without changes.
+- **SC-006**: The new editor contains no route, button or component of the old Layout screen, and the Templates screen's existing tests pass without changes.
+- **SC-008**: With the flag off, the tests of today's editor pass without changes, and saving a layout there stores the same result as before.
 - **SC-007**: On a site using an SDK published before this feature, every action in the content menu works, and every text can be edited through its fields.
 
 ## Legacy Considerations *(dotCMS-specific — mandatory)*
@@ -247,8 +257,8 @@ An editor points at content, clicks it and finds its actions there, as in other 
   - *Removed containers lose their content placement immediately* by default (`DELETE_ORPHANED_CONTENTS_FROM_CONTAINER`).
   - *Publishing one page also publishes its template* (`HTMLPageHook`). An unpublished shared layout goes live for all pages when any one of them is published.
   - *Only the current variant is updated* when a template changes, and *pages the user cannot read are skipped* (`TemplateAPIImpl.updateMultiTrees`, `HTMLPageAssetAPIImpl.findPagesByTemplate`). FR-018 closes both.
-  - *A variant of a page with its own layout appears to share that layout with the original* (`PageResourceHelper.checkoutTemplate`). FR-019 closes this.
-- **Backward-compatibility expectations**: existing pages, templates and API calls keep working. "Just this page" saves as it does today. No deprecations besides the Layout screen.
+  - *A variant of a page with its own layout appears to share that layout with the original* (`PageResourceHelper.checkoutTemplate`). FR-019 closes this for changes made in the new editor. A save that does not say its scope, as today's editor sends, keeps today's behavior.
+- **Backward-compatibility expectations**: existing pages, templates and API calls keep working. A layout save without a scope does what it does today. With the flag off, nothing changes. No deprecations besides the Layout screen, which goes when the flag is retired.
 - **Known related decisions**:
   - A page with a running experiment can still have its layout edited (#37308).
   - The editor locks the canvas during a layout save to prevent content loss (#36197). FR-016 keeps this.
