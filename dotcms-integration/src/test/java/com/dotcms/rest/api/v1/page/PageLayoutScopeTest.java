@@ -109,7 +109,7 @@ public class PageLayoutScopeTest {
 
     /**
      * When: the layout is saved for this page
-     * Should: behave exactly as when no scope is sent
+     * Should: give the page its own layout and leave the template and the other pages alone
      */
     @Test
     public void pageScope_onlyThisPageChanges() throws Exception {
@@ -142,6 +142,23 @@ public class PageLayoutScopeTest {
         assertNotEquals("The variant has its own template now", own.getIdentifier(), saved.getTemplateId());
         assertEquals("The original's layout is unchanged", 1, rowsOf(working(own)));
         assertEquals(BEFORE, instanceOf(original, originalContent));
+    }
+
+    /**
+     * When: an experiment variant shares the page's own layout, and the request names no scope
+     * Should: change the layout they share, as clients that do not know about scopes expect
+     */
+    @Test
+    public void withoutScope_inAVariant_changesTheSharedLayout() throws Exception {
+        final Template own = new TemplateDataGen().host(site).title(Template.ANONYMOUS_PREFIX + "own")
+                .drawed(true).drawedBody(oneRow()).nextPersisted();
+        final HTMLPageAsset variantPage = APILocator.getHTMLPageAssetAPI().fromContentlet(
+                ContentletDataGen.createNewVersion(newPage(own), new VariantDataGen().nextPersisted(), null));
+
+        final HTMLPageAsset saved = save(variantPage, "{}", systemUser);
+
+        assertEquals(own.getIdentifier(), saved.getTemplateId());
+        assertEquals(2, rowsOf(working(own)));
     }
 
     /**

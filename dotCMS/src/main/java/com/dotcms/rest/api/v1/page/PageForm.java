@@ -1,5 +1,6 @@
 package com.dotcms.rest.api.v1.page;
 
+import com.dotcms.annotations.Nullable;
 import com.dotcms.exception.ExceptionUtil;
 import com.dotcms.rest.exception.BadRequestException;
 import com.dotmarketing.portlets.templates.design.bean.ContainerUUID;
@@ -52,8 +53,9 @@ class PageForm {
             + "'header', 'footer', and 'sidebar'.", requiredMode = Schema.RequiredMode.REQUIRED)
     private final TemplateLayout layout;
 
-    @Schema(description = "What the change applies to: PAGE (the default) for this page only, TEMPLATE for every page "
-            + "that uses the page's template. TEMPLATE keeps the template's title and publishes it.")
+    @Schema(description = "What the change applies to: PAGE for this page only, TEMPLATE for every page that uses the "
+            + "page's template. TEMPLATE keeps the template's title and publishes it. Without it the change applies to "
+            + "this page only, but a variant that still shares the page's own layout changes that layout too.")
     private final LayoutScope scope;
 
     @Schema(description = "Inode of the template version that was loaded. Required when 'scope' is TEMPLATE: the save is "
@@ -68,7 +70,7 @@ class PageForm {
      * @param title         title of the template, or null for a layout that belongs to one page
      * @param siteId        identifier of the site
      * @param layout        the {@link TemplateLayout} to save
-     * @param scope         what the change applies to, or null for this page only
+     * @param scope         what the change applies to, or null when the request does not say
      * @param templateInode inode of the template version that was loaded, needed to change every page
      */
     public PageForm(final String themeId, final String title, final String siteId, final TemplateLayout layout,
@@ -78,7 +80,7 @@ class PageForm {
         this.title = title;
         this.siteId = siteId;
         this.layout = layout;
-        this.scope = scope == null ? LayoutScope.PAGE : scope;
+        this.scope = scope;
         this.templateInode = templateInode;
     }
 
@@ -121,8 +123,9 @@ class PageForm {
 
     /**
      *
-     * @return What the change applies to
+     * @return What the change applies to, or null when the request does not say
      */
+    @Nullable
     public LayoutScope getScope() {
         return scope;
     }

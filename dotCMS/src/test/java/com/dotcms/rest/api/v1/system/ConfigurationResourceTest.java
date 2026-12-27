@@ -520,4 +520,20 @@ public class ConfigurationResourceTest {
 
         assertEquals("5", entity.get(key));
     }
+
+    /**
+     * Method to test: {@link ConfigurationResource#getConfigVariables}
+     * Given scenario: {@code FEATURE_FLAG_UVE_CANVAS} is requested, off (as shipped) and on.
+     * Expected result: the normalised strings {@code "false"} and {@code "true"}. The key must always be in
+     *   the response, because the frontend reads a missing flag as enabled.
+     */
+    @Test
+    void getConfigVariables_uveCanvasFlag_returnsItsValue() {
+        final String flag = FeatureFlagName.FEATURE_FLAG_UVE_CANVAS;
+        for (final String value : new String[] {"false", "true"}) {
+            mockedConfig.when(() -> Config.getStringProperty(flag, null)).thenReturn(value);
+
+            assertEquals(value, entityMap(resource.getConfigVariables(request, response, flag)).get(flag));
+        }
+    }
 }

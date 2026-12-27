@@ -7,10 +7,8 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import com.dotcms.datagen.ContainerDataGen;
-import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.HTMLPageDataGen;
-import com.dotcms.datagen.MultiTreeDataGen;
 import com.dotcms.datagen.RoleDataGen;
 import com.dotcms.datagen.SiteDataGen;
 import com.dotcms.datagen.TemplateDataGen;
@@ -31,7 +29,6 @@ import com.dotmarketing.business.Permissionable;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.containers.model.Container;
-import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.htmlpageasset.model.HTMLPageAsset;
 import com.dotmarketing.portlets.templates.model.Template;
 import com.dotmarketing.util.PageMode;
@@ -44,10 +41,10 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * What the editor is told before it saves a layout: which scopes are available and why not, how many
- * pages "every page" means, and how much content a delete takes away.
+ * What the editor is told before it saves a layout: which template the page takes its layout from,
+ * how many pages use it, and which scopes are available and why not.
  */
-public class PageLayoutScopeInfoTest {
+public class PageLayoutReferenceTest {
 
     private static User systemUser;
 
@@ -85,19 +82,19 @@ public class PageLayoutScopeInfoTest {
      * Should: count all three, and describe the version of the template the editor has to send back
      */
     @Test
-    public void scope_countsPagesTheUserCannotSee() throws Exception {
+    public void reference_countsPagesTheUserCannotSee() throws Exception {
         hide(newPage());
         hide(newPage());
 
-        final LayoutScopeView scope = scope(page, editor);
+        final LayoutReferenceView reference = reference(page, editor);
 
-        assertEquals(3, scope.pageCount());
-        assertEquals(template.getIdentifier(), scope.templateId());
-        assertEquals(template.getTitle(), scope.templateTitle());
-        assertEquals(template.getInode(), scope.templateInode());
-        assertFalse(scope.templateHasDraft());
-        assertTrue(scope.page().available());
-        assertTrue(scope.everyPage().available());
+        assertEquals(3, reference.pageCount());
+        assertEquals(template.getIdentifier(), reference.templateId());
+        assertEquals(template.getTitle(), reference.templateTitle());
+        assertEquals(template.getInode(), reference.templateInode());
+        assertFalse(reference.templateHasDraft());
+        assertTrue(reference.page().available());
+        assertTrue(reference.everyPage().available());
     }
 
     /**
@@ -105,12 +102,12 @@ public class PageLayoutScopeInfoTest {
      * Should: count it once
      */
     @Test
-    public void scope_countsAPageOnce() throws Exception {
+    public void reference_countsAPageOnce() throws Exception {
         final Variant variant = new VariantDataGen().nextPersisted();
         ContentletDataGen.publish(page);
         ContentletDataGen.createNewVersion(page, variant, null);
 
-        assertEquals(1, scope(page, editor).pageCount());
+        assertEquals(1, reference(page, editor).pageCount());
     }
 
     /**
@@ -118,13 +115,13 @@ public class PageLayoutScopeInfoTest {
      * Should: say so, because "every page" publishes them too
      */
     @Test
-    public void scope_reportsAnUnpublishedDraft() throws Exception {
+    public void reference_reportsAnUnpublishedDraft() throws Exception {
         final Template draft = APILocator.getTemplateAPI()
                 .findWorkingTemplate(template.getIdentifier(), systemUser, false);
         draft.setInode(null);
         TemplateDataGen.save(draft, site);
 
-        assertTrue(scope(page, editor).templateHasDraft());
+        assertTrue(reference(page, editor).templateHasDraft());
     }
 
     /**
@@ -132,10 +129,10 @@ public class PageLayoutScopeInfoTest {
      * Should: offer only this page, with the reason
      */
     @Test
-    public void scope_withoutPublishPermission_offersOnlyThisPage() throws Exception {
+    public void reference_withoutPublishPermission_offersOnlyThisPage() throws Exception {
         grant(template, role, PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT);
 
-        assertOnlyThisPage("NO_TEMPLATE_PERMISSION", scope(page, editor));
+        assertOnlyThisPage("NO_TEMPLATE_PERMISSION", reference(page, editor));
     }
 
     /**
@@ -143,11 +140,11 @@ public class PageLayoutScopeInfoTest {
      * Should: offer only this page, with the reason
      */
     @Test
-    public void scope_inAVariant_offersOnlyThisPage() throws Exception {
+    public void reference_inAVariant_offersOnlyThisPage() throws Exception {
         final HTMLPageAsset variantPage = APILocator.getHTMLPageAssetAPI().fromContentlet(
                 ContentletDataGen.createNewVersion(page, new VariantDataGen().nextPersisted(), null));
 
-        assertOnlyThisPage("VARIANT", scope(variantPage, systemUser));
+        assertOnlyThisPage("VARIANT", reference(variantPage, systemUser));
     }
 
     /**
@@ -155,12 +152,12 @@ public class PageLayoutScopeInfoTest {
      * Should: offer only this page, with the reason
      */
     @Test
-    public void scope_onAPageWithItsOwnLayout_offersOnlyThisPage() throws Exception {
+    public void reference_onAPageWithItsOwnLayout_offersOnlyThisPage() throws Exception {
         final HTMLPageAsset detached = PageResourceHelper.getInstance().saveTemplate(systemUser, page,
                 new PageForm.Builder().hostId(site.getIdentifier()).layout(new TemplateLayoutDataGen()
                         .addRow().addColumn(100).withContainer(container.getIdentifier(), "1").next()).build());
 
-        assertOnlyThisPage("OWN_LAYOUT", scope(detached, systemUser));
+        assertOnlyThisPage("OWN_LAYOUT", reference(detached, systemUser));
     }
 
     /**
@@ -168,44 +165,20 @@ public class PageLayoutScopeInfoTest {
      * Should: refuse, so page counts are not given to people who cannot use them
      */
     @Test
-    public void scope_withoutEditPermissionOnThePage_isRefused() throws Exception {
+    public void reference_withoutEditPermissionOnThePage_isRefused() throws Exception {
         grant(page, role, PermissionAPI.PERMISSION_READ);
 
         try {
-            scope(page, editor);
-            fail("A user who cannot edit the page must not get its scope information");
+            reference(page, editor);
+            fail("A user who cannot edit the page must not get its layout reference");
         } catch (final DotSecurityException e) {
             assertTrue(e.getMessage().contains(editor.getUserId()));
         }
     }
 
     /**
-     * When: two pages have content in a Container that is about to be removed, one of them hidden from the
-     * user, and a third page has none
-     * Should: count the content and pages of both for "every page", and of one for "this page"
-     */
-    @Test
-    public void impact_countsContentAndPagesForEachScope() throws Exception {
-        final HTMLPageAsset hidden = newPage();
-        hide(hidden);
-        newPage();
-        addContent(page, "1");
-        addContent(page, "1");
-        addContent(hidden, "1");
-        addContent(page, "2");
-
-        final LayoutImpactView everyPage = impact(LayoutScope.TEMPLATE);
-        final LayoutImpactView thisPage = impact(LayoutScope.PAGE);
-
-        assertEquals(2, everyPage.pages());
-        assertEquals(3, everyPage.contents());
-        assertEquals(1, thisPage.pages());
-        assertEquals(2, thisPage.contents());
-    }
-
-    /**
      * When: the page has an unpublished version, and the user last looked at the live page
-     * Should: change the unpublished version, as the scope information describes it
+     * Should: change the unpublished version, as the layout reference describes it
      */
     @Test
     public void pageToEdit_afterLookingAtTheLivePage_isTheWorkingVersion() throws Exception {
@@ -225,31 +198,18 @@ public class PageLayoutScopeInfoTest {
         assertEquals(draftInode, helper.findPageToRead(editor, page.getIdentifier(), request).getInode());
     }
 
-    private static LayoutScopeView scope(final HTMLPageAsset of, final User user) throws Exception {
-        return PageResourceHelper.getInstance().getLayoutScope(of, user);
+    private static LayoutReferenceView reference(final HTMLPageAsset of, final User user) throws Exception {
+        return PageResourceHelper.getInstance().getLayoutReference(of, user);
     }
 
-    /** What removing instance 1 of the Container takes away. */
-    private LayoutImpactView impact(final LayoutScope scope) throws Exception {
-        final LayoutImpactForm form = new LayoutImpactForm(scope,
-                List.of(new LayoutImpactForm.ContainerInstance(container.getIdentifier(), "1")));
-        return PageResourceHelper.getInstance().getLayoutImpact(page, form, editor);
-    }
-
-    private static void assertOnlyThisPage(final String reason, final LayoutScopeView scope) {
-        assertTrue(scope.page().available());
-        assertFalse(scope.everyPage().available());
-        assertEquals(reason, scope.everyPage().reason().name());
+    private static void assertOnlyThisPage(final String reason, final LayoutReferenceView reference) {
+        assertTrue(reference.page().available());
+        assertFalse(reference.everyPage().available());
+        assertEquals(reason, reference.everyPage().reason().name());
     }
 
     private HTMLPageAsset newPage() {
         return new HTMLPageDataGen(site, template).nextPersisted();
-    }
-
-    private void addContent(final HTMLPageAsset toPage, final String instance) {
-        final Contentlet contentlet = new ContentletDataGen(new ContentTypeDataGen().nextPersisted()).nextPersisted();
-        new MultiTreeDataGen().setPage(toPage).setContainer(container).setInstanceID(instance)
-                .setContentlet(contentlet).nextPersisted();
     }
 
     /** Gives the page permissions of its own that leave the editor out. */

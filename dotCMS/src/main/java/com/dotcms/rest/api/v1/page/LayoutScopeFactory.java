@@ -3,9 +3,6 @@ package com.dotcms.rest.api.v1.page;
 import com.dotcms.contenttype.model.type.BaseContentType;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.exception.DotDataException;
-import com.dotmarketing.portlets.templates.design.bean.LayoutChanges.ContainerChanged;
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -62,60 +59,6 @@ class LayoutScopeFactory {
                 .addParam(templateId)
                 .loadObjectResults();
         return ((Number) rows.get(0).get("pages")).intValue();
-    }
-
-    /**
-     * Counts the content in some Container instances of one page, in one variant.
-     *
-     * @param pageId      identifier of the page
-     * @param variantName name of the variant
-     * @param containers  the Container instances
-     * @return the number of pages, 0 or 1, and of content items
-     * @throws DotDataException if the database cannot be read
-     */
-    LayoutImpactView countContentOnPage(final String pageId, final String variantName,
-            final Collection<ContainerChanged> containers) throws DotDataException {
-        return countContent("mt.parent1 = ? AND mt.variant_id = ?", List.of(pageId, variantName), containers);
-    }
-
-    /**
-     * Counts the content in some Container instances of every page that uses a template.
-     *
-     * @param templateId identifier of the template
-     * @param containers the Container instances
-     * @return the number of pages with content there, and of content items
-     * @throws DotDataException if the database cannot be read
-     */
-    LayoutImpactView countContentOnEveryPage(final String templateId,
-            final Collection<ContainerChanged> containers) throws DotDataException {
-        return countContent("(mt.parent1, mt.variant_id) IN (SELECT identifier, variant_id FROM ("
-                        + PAGES_BY_TEMPLATE + " AND cvi.deleted = false) pages_on_template)",
-                List.of(BaseContentType.HTMLPAGE.getType(), templateId), containers);
-    }
-
-    /** Counts content placed in the Container instances, on the pages that the given condition selects. */
-    private LayoutImpactView countContent(final String pages, final List<Object> pageParams,
-            final Collection<ContainerChanged> containers) throws DotDataException {
-        if (containers.isEmpty()) {
-            return new LayoutImpactView(0, 0);
-        }
-
-        final String instances = containers.stream()
-                .map(container -> "(mt.parent2 = ? AND mt.relation_type = ?)")
-                .collect(Collectors.joining(" OR "));
-        final List<Object> params = new ArrayList<>(pageParams);
-        containers.forEach(container -> {
-            params.add(container.getContainerId());
-            params.add(container.getOldInstanceId());
-        });
-
-        final DotConnect query = new DotConnect().setSQL("SELECT COUNT(DISTINCT mt.parent1) AS pages, "
-                + "COUNT(DISTINCT mt.child) AS contents FROM multi_tree mt WHERE " + pages
-                + " AND (" + instances + ")");
-        params.forEach(query::addParam);
-        final Map<String, Object> row = query.loadObjectResults().get(0);
-        return new LayoutImpactView(((Number) row.get("pages")).intValue(),
-                ((Number) row.get("contents")).intValue());
     }
 
     /**

@@ -15525,56 +15525,12 @@ paths:
       summary: Links template and page
       tags:
       - Page
-  /v1/page/{pageId}/layout/impact:
-    post:
-      description: Returns how many content items leave how many pages if the given
-        Containers are removed from the layout. Nothing is changed. The numbers include
-        pages the user cannot see.
-      operationId: postPageLayoutImpact
-      parameters:
-      - description: Identifier of the page
-        in: path
-        name: pageId
-        required: true
-        schema:
-          type: string
-      - description: Variant being edited. Defaults to DEFAULT.
-        in: query
-        name: variantName
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/LayoutImpactForm"
-        description: "The Containers about to be removed, and what the change applies\
-          \ to"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ResponseEntityLayoutImpactView"
-          description: Content counted
-        "400":
-          description: The request has no body
-        "401":
-          description: The user is not signed in to the back end
-        "403":
-          description: The user cannot edit the page
-        "404":
-          description: Page not found
-      summary: Counts the content a layout change removes
-      tags:
-      - Page
-  /v1/page/{pageId}/layout/scope:
+  /v1/page/{pageId}/layout/reference:
     get:
       description: "Returns the template behind a page, how many pages use it, and\
         \ whether a layout change can apply to this page only or to every page. The\
         \ number includes pages the user cannot see."
-      operationId: getPageLayoutScope
+      operationId: getPageLayoutReference
       parameters:
       - description: Identifier of the page
         in: path
@@ -15592,15 +15548,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ResponseEntityLayoutScopeView"
-          description: Scopes returned
+                $ref: "#/components/schemas/ResponseEntityLayoutReferenceView"
+          description: Reference returned
         "401":
           description: The user is not signed in to the back end
         "403":
           description: The user cannot edit the page
         "404":
           description: Page not found
-      summary: Tells what a layout change can apply to
+      summary: Tells which template a page's layout refers to
       tags:
       - Page
   /v1/page/{pageId}/personas:
@@ -34444,57 +34400,6 @@ components:
         tabOrder:
           type: integer
           format: int32
-    LayoutContainerInstance:
-      type: object
-      description: One use of a Container in a layout
-      properties:
-        identifier:
-          type: string
-          description: "Container identifier or path, as it appears in the layout"
-        uuid:
-          type: string
-          description: The instance of the Container in the layout
-          example: "1"
-      required:
-      - identifier
-      - uuid
-    LayoutImpactForm:
-      type: object
-      description: "The Containers about to be removed from a layout, and what the\
-        \ change applies to"
-      properties:
-        containers:
-          type: array
-          description: The Container instances about to be removed
-          items:
-            $ref: "#/components/schemas/LayoutContainerInstance"
-        scope:
-          type: string
-          description: "What a layout change applies to: PAGE for this page only,\
-            \ TEMPLATE for every page that uses the page's template."
-          enum:
-          - PAGE
-          - TEMPLATE
-      required:
-      - containers
-    LayoutImpactView:
-      type: object
-      description: How much content leaves the pages when some Containers are removed
-        from the layout. Includes pages the user cannot see.
-      properties:
-        contents:
-          type: integer
-          format: int32
-          description: How many different content items leave them
-          example: 7
-        pages:
-          type: integer
-          format: int32
-          description: How many pages lose content
-          example: 3
-      required:
-      - contents
-      - pages
     LayoutMapResponseEntityView:
       type: object
       properties:
@@ -34522,25 +34427,7 @@ components:
           type: array
           items:
             type: string
-    LayoutScopeAvailability:
-      type: object
-      description: "Whether a scope can be chosen, and why not"
-      properties:
-        available:
-          type: boolean
-          description: Whether the scope can be chosen
-        reason:
-          type: string
-          description: Why the scope cannot be chosen. Absent when it can.
-          enum:
-          - NO_TEMPLATE_PERMISSION
-          - OWN_LAYOUT
-          - SYSTEM_TEMPLATE
-          - ADVANCED_TEMPLATE
-          - VARIANT
-      required:
-      - available
-    LayoutScopeView:
+    LayoutReferenceView:
       type: object
       description: "The template behind a page, how many pages use it, and what a\
         \ layout change can apply to"
@@ -34577,6 +34464,24 @@ components:
       - templateId
       - templateInode
       - templateTitle
+    LayoutScopeAvailability:
+      type: object
+      description: "Whether a scope can be chosen, and why not"
+      properties:
+        available:
+          type: boolean
+          description: Whether the scope can be chosen
+        reason:
+          type: string
+          description: Why the scope cannot be chosen. Absent when it can.
+          enum:
+          - NO_TEMPLATE_PERMISSION
+          - OWN_LAYOUT
+          - SYSTEM_TEMPLATE
+          - ADVANCED_TEMPLATE
+          - VARIANT
+      required:
+      - available
     LicenseInfoView:
       type: object
       properties:
@@ -38334,29 +38239,6 @@ components:
           type: array
           items:
             type: string
-    ResponseEntityLayoutImpactView:
-      type: object
-      properties:
-        entity:
-          $ref: "#/components/schemas/LayoutImpactView"
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/ErrorEntity"
-        i18nMessagesMap:
-          type: object
-          additionalProperties:
-            type: string
-        messages:
-          type: array
-          items:
-            $ref: "#/components/schemas/MessageEntity"
-        pagination:
-          $ref: "#/components/schemas/Pagination"
-        permissions:
-          type: array
-          items:
-            type: string
     ResponseEntityLayoutList:
       type: object
       properties:
@@ -38382,11 +38264,11 @@ components:
           type: array
           items:
             type: string
-    ResponseEntityLayoutScopeView:
+    ResponseEntityLayoutReferenceView:
       type: object
       properties:
         entity:
-          $ref: "#/components/schemas/LayoutScopeView"
+          $ref: "#/components/schemas/LayoutReferenceView"
         errors:
           type: array
           items:

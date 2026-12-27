@@ -212,7 +212,7 @@
       "response": []
     },
     {
-      "name": "Scope_GivenSharedTemplate_ShouldOfferBothScopes",
+      "name": "Reference_GivenSharedTemplate_ShouldOfferBothScopes",
       "event": [
         {
           "listen": "test",
@@ -223,12 +223,12 @@
               "});",
               "",
               "pm.test(\"Both scopes can be chosen\", function () {",
-              "    const scope = pm.response.json().entity;",
-              "    pm.expect(scope.templateId).to.equal(pm.collectionVariables.get(\"templateId\"));",
-              "    pm.expect(scope.pageCount).to.equal(2);",
-              "    pm.expect(scope.templateHasDraft).to.equal(false);",
-              "    pm.expect(scope.page).to.eql({ available: true });",
-              "    pm.expect(scope.everyPage).to.eql({ available: true });",
+              "    const reference = pm.response.json().entity;",
+              "    pm.expect(reference.templateId).to.equal(pm.collectionVariables.get(\"templateId\"));",
+              "    pm.expect(reference.pageCount).to.equal(2);",
+              "    pm.expect(reference.templateHasDraft).to.equal(false);",
+              "    pm.expect(reference.page).to.eql({ available: true });",
+              "    pm.expect(reference.everyPage).to.eql({ available: true });",
               "});",
               "",
               "pm.collectionVariables.set(\"templateInode\", pm.response.json().entity.templateInode);"
@@ -241,7 +241,7 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout/scope",
+          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout/reference",
           "host": [
             "{{serverURL}}"
           ],
@@ -251,63 +251,8 @@
             "page",
             "{{page1}}",
             "layout",
-            "scope"
+            "reference"
           ]
-        }
-      },
-      "response": []
-    },
-    {
-      "name": "Impact_GivenContainerWithoutContent_ShouldCountNothing",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "exec": [
-              "pm.test(\"Status code is 200\", function () {",
-              "    pm.response.to.have.status(200);",
-              "});",
-              "",
-              "pm.test(\"No content is taken off any page\", function () {",
-              "    const { pages, contents } = pm.response.json().entity;",
-              "    pm.expect(pages).to.equal(0);",
-              "    pm.expect(contents).to.equal(0);",
-              "});"
-            ],
-            "type": "text/javascript"
-          }
-        }
-      ],
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout/impact",
-          "host": [
-            "{{serverURL}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "page",
-            "{{page1}}",
-            "layout",
-            "impact"
-          ]
-        },
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"scope\": \"TEMPLATE\",\n  \"containers\": [\n    {\n      \"identifier\": \"SYSTEM_CONTAINER\",\n      \"uuid\": \"1\"\n    }\n  ]\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
         }
       },
       "response": []
@@ -553,7 +498,7 @@
       "response": []
     },
     {
-      "name": "Scope_GivenPageWithOwnLayout_ShouldOfferOnlyThePage",
+      "name": "Reference_GivenPageWithOwnLayout_ShouldOfferOnlyThePage",
       "event": [
         {
           "listen": "test",
@@ -564,10 +509,10 @@
               "});",
               "",
               "pm.test(\"Only the page itself can change\", function () {",
-              "    const scope = pm.response.json().entity;",
-              "    pm.expect(scope.templateId).to.not.equal(pm.collectionVariables.get(\"templateId\"));",
-              "    pm.expect(scope.page).to.eql({ available: true });",
-              "    pm.expect(scope.everyPage).to.eql({ available: false, reason: \"OWN_LAYOUT\" });",
+              "    const reference = pm.response.json().entity;",
+              "    pm.expect(reference.templateId).to.not.equal(pm.collectionVariables.get(\"templateId\"));",
+              "    pm.expect(reference.page).to.eql({ available: true });",
+              "    pm.expect(reference.everyPage).to.eql({ available: false, reason: \"OWN_LAYOUT\" });",
               "});",
               "",
               "pm.collectionVariables.set(\"templateInode\", pm.response.json().entity.templateInode);"
@@ -580,7 +525,7 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout/scope",
+          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout/reference",
           "host": [
             "{{serverURL}}"
           ],
@@ -590,7 +535,7 @@
             "page",
             "{{page1}}",
             "layout",
-            "scope"
+            "reference"
           ]
         }
       },
@@ -693,7 +638,7 @@
       "response": []
     },
     {
-      "name": "Scope_GivenUnknownPage_ShouldReturn404",
+      "name": "Reference_GivenUnknownPage_ShouldReturn404",
       "event": [
         {
           "listen": "test",
@@ -711,7 +656,7 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{serverURL}}/api/v1/page/does-not-exist/layout/scope",
+          "raw": "{{serverURL}}/api/v1/page/does-not-exist/layout/reference",
           "host": [
             "{{serverURL}}"
           ],
@@ -721,7 +666,7 @@
             "page",
             "does-not-exist",
             "layout",
-            "scope"
+            "reference"
           ]
         }
       },
@@ -758,7 +703,7 @@
       "response": []
     },
     {
-      "name": "Scope_GivenNoUser_ShouldReturn401",
+      "name": "Reference_GivenNoUser_ShouldReturn401",
       "event": [
         {
           "listen": "test",
@@ -776,7 +721,7 @@
         "method": "GET",
         "header": [],
         "url": {
-          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout/scope",
+          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout/reference",
           "host": [
             "{{serverURL}}"
           ],
@@ -786,63 +731,11 @@
             "page",
             "{{page1}}",
             "layout",
-            "scope"
+            "reference"
           ]
         },
         "auth": {
           "type": "noauth"
-        }
-      },
-      "response": []
-    },
-    {
-      "name": "Impact_GivenNoUser_ShouldReturn401",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "exec": [
-              "pm.test(\"Status code is 401\", function () {",
-              "    pm.response.to.have.status(401);",
-              "});"
-            ],
-            "type": "text/javascript"
-          }
-        }
-      ],
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": {
-          "raw": "{{serverURL}}/api/v1/page/{{page1}}/layout/impact",
-          "host": [
-            "{{serverURL}}"
-          ],
-          "path": [
-            "api",
-            "v1",
-            "page",
-            "{{page1}}",
-            "layout",
-            "impact"
-          ]
-        },
-        "auth": {
-          "type": "noauth"
-        },
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"scope\": \"PAGE\",\n  \"containers\": []\n}",
-          "options": {
-            "raw": {
-              "language": "json"
-            }
-          }
         }
       },
       "response": []

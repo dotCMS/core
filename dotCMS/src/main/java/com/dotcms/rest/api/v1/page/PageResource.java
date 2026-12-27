@@ -797,7 +797,10 @@ public class PageResource {
                 // Before the page is loaded, because loading it to save creates its version in the variant
                 throw new BadRequestException("The layout cannot be changed for every page from a variant");
             }
-            HTMLPageAsset page = (HTMLPageAsset) this.pageResourceHelper.getPageToEdit(user, pageId, request);
+            // Requests that name no scope keep following the page mode of the session
+            HTMLPageAsset page = (HTMLPageAsset) (form.getScope() == null
+                    ? this.pageResourceHelper.getPage(user, pageId, request)
+                    : this.pageResourceHelper.getPageToEdit(user, pageId, request));
 
             page = this.pageResourceHelper.saveTemplate(user, page, form);
 
@@ -829,34 +832,35 @@ public class PageResource {
     }
 
     /**
-     * Tells what a layout change on a page can apply to: only this page, or every page that uses its template.
+     * Tells which template a page takes its layout from, how many pages use it, and what a layout change can
+     * apply to: only this page, or every page that uses the template.
      *
      * @param request     The {@link HttpServletRequest} object.
      * @param response    The {@link HttpServletResponse} object.
      * @param pageId      The ID of the page being edited.
      * @param variantName The name of the Variant being edited.
-     * @return The {@link ResponseEntityLayoutScopeView} with the template, the number of pages and the scopes.
+     * @return The {@link ResponseEntityLayoutReferenceView} with the template, the number of pages and the scopes.
      * @throws DotDataException     The page or its template could not be read.
      * @throws DotSecurityException The user cannot edit the page.
      */
     @NoCache
     @GET
-    @Path("/{pageId}/layout/scope")
+    @Path("/{pageId}/layout/reference")
     @Produces({MediaType.APPLICATION_JSON})
-    @Operation(operationId = "getPageLayoutScope",
-            summary = "Tells what a layout change can apply to",
+    @Operation(operationId = "getPageLayoutReference",
+            summary = "Tells which template a page's layout refers to",
             description = "Returns the template behind a page, how many pages use it, and whether a layout change can "
                     + "apply to this page only or to every page. The number includes pages the user cannot see.",
             tags = {"Page"},
             responses = {
-                    @ApiResponse(responseCode = "200", description = "Scopes returned",
+                    @ApiResponse(responseCode = "200", description = "Reference returned",
                             content = @Content(mediaType = "application/json",
-                                    schema = @Schema(implementation = ResponseEntityLayoutScopeView.class))),
+                                    schema = @Schema(implementation = ResponseEntityLayoutReferenceView.class))),
                     @ApiResponse(responseCode = "401", description = "The user is not signed in to the back end"),
                     @ApiResponse(responseCode = "403", description = "The user cannot edit the page"),
                     @ApiResponse(responseCode = "404", description = "Page not found")
             })
-    public ResponseEntityLayoutScopeView getLayoutScope(@Context final HttpServletRequest request,
+    public ResponseEntityLayoutReferenceView getLayoutReference(@Context final HttpServletRequest request,
             @Context final HttpServletResponse response,
             @PathParam("pageId") @Parameter(description = "Identifier of the page", required = true) final String pageId,
             @QueryParam("variantName") @Parameter(description = "Variant being edited. Defaults to DEFAULT.")
@@ -866,57 +870,7 @@ public class PageResource {
                 .rejectWhenNoUser(true).requiredBackendUser(true).init().getUser();
         final HTMLPageAsset page = this.pageResourceHelper.findPageToRead(user, pageId, request);
 
-        return new ResponseEntityLayoutScopeView(this.pageResourceHelper.getLayoutScope(page, user));
-    }
-
-    /**
-     * Counts the content that leaves the pages if some Containers are removed from the layout. It changes
-     * nothing. It is a POST because the list of Containers can be long.
-     *
-     * @param request     The {@link HttpServletRequest} object.
-     * @param response    The {@link HttpServletResponse} object.
-     * @param pageId      The ID of the page being edited.
-     * @param variantName The name of the Variant being edited.
-     * @param form        The Containers, and what the change applies to.
-     * @return The {@link ResponseEntityLayoutImpactView} with the numbers.
-     * @throws DotDataException     The content could not be counted.
-     * @throws DotSecurityException The user cannot edit the page.
-     */
-    @NoCache
-    @POST
-    @Path("/{pageId}/layout/impact")
-    @Produces({MediaType.APPLICATION_JSON})
-    @Consumes({MediaType.APPLICATION_JSON})
-    @Operation(operationId = "postPageLayoutImpact",
-            summary = "Counts the content a layout change removes",
-            description = "Returns how many content items leave how many pages if the given Containers are removed from "
-                    + "the layout. Nothing is changed. The numbers include pages the user cannot see.",
-            tags = {"Page"},
-            responses = {
-                    @ApiResponse(responseCode = "200", description = "Content counted",
-                            content = @Content(mediaType = "application/json",
-                                    schema = @Schema(implementation = ResponseEntityLayoutImpactView.class))),
-                    @ApiResponse(responseCode = "400", description = "The request has no body"),
-                    @ApiResponse(responseCode = "401", description = "The user is not signed in to the back end"),
-                    @ApiResponse(responseCode = "403", description = "The user cannot edit the page"),
-                    @ApiResponse(responseCode = "404", description = "Page not found")
-            })
-    public ResponseEntityLayoutImpactView getLayoutImpact(@Context final HttpServletRequest request,
-            @Context final HttpServletResponse response,
-            @PathParam("pageId") @Parameter(description = "Identifier of the page", required = true) final String pageId,
-            @QueryParam("variantName") @Parameter(description = "Variant being edited. Defaults to DEFAULT.")
-            final String variantName,
-            @RequestBody(description = "The Containers about to be removed, and what the change applies to",
-                    required = true,
-                    content = @Content(schema = @Schema(implementation = LayoutImpactForm.class)))
-            final LayoutImpactForm form) throws DotDataException, DotSecurityException {
-
-        checkNotNull(form, BadRequestException.class, "The Containers about to be removed are required");
-        final User user = new WebResource.InitBuilder(webResource).requestAndResponse(request, response)
-                .rejectWhenNoUser(true).requiredBackendUser(true).init().getUser();
-        final HTMLPageAsset page = this.pageResourceHelper.findPageToRead(user, pageId, request);
-
-        return new ResponseEntityLayoutImpactView(this.pageResourceHelper.getLayoutImpact(page, form, user));
+        return new ResponseEntityLayoutReferenceView(this.pageResourceHelper.getLayoutReference(page, user));
     }
 
     /**

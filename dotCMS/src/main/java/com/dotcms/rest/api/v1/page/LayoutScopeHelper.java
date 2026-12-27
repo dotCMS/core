@@ -2,8 +2,8 @@ package com.dotcms.rest.api.v1.page;
 
 import com.dotcms.business.CloseDBIfOpened;
 import com.dotcms.business.WrapInTransaction;
-import com.dotcms.rest.api.v1.page.LayoutScopeView.Availability;
-import com.dotcms.rest.api.v1.page.LayoutScopeView.Reason;
+import com.dotcms.rest.api.v1.page.LayoutReferenceView.Availability;
+import com.dotcms.rest.api.v1.page.LayoutReferenceView.Reason;
 import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ConflictException;
 import com.dotcms.variant.VariantAPI;
@@ -16,7 +16,6 @@ import com.dotmarketing.exception.WebAssetException;
 import com.dotmarketing.portlets.htmlpageasset.model.HTMLPageAsset;
 import com.dotmarketing.portlets.templates.business.TemplateAPI;
 import com.dotmarketing.portlets.templates.business.TemplateSaveParameters;
-import com.dotmarketing.portlets.templates.design.bean.LayoutChanges;
 import com.dotmarketing.portlets.templates.model.Template;
 import com.dotmarketing.util.UtilMethods;
 import com.liferay.portal.model.User;
@@ -43,12 +42,12 @@ public class LayoutScopeHelper {
      *
      * @param page the {@link HTMLPageAsset} being edited
      * @param user the {@link User} editing it
-     * @return the {@link LayoutScopeView}
+     * @return the {@link LayoutReferenceView}
      * @throws DotDataException     if the template cannot be read
      * @throws DotSecurityException if the user cannot edit the page
      */
     @CloseDBIfOpened
-    public LayoutScopeView getScope(final HTMLPageAsset page, final User user)
+    public LayoutReferenceView getReference(final HTMLPageAsset page, final User user)
             throws DotDataException, DotSecurityException {
         checkCanEditPage(page, user);
 
@@ -58,33 +57,9 @@ public class LayoutScopeHelper {
         // A page can always get a layout of its own, unless there are no rows and columns to start from
         final Reason notThisPage = isAdvanced(template) ? Reason.ADVANCED_TEMPLATE : null;
 
-        return new LayoutScopeView(template.getIdentifier(), template.getTitle(), template.getInode(), hasDraft,
+        return new LayoutReferenceView(template.getIdentifier(), template.getTitle(), template.getInode(), hasDraft,
                 factory.countPages(template.getIdentifier()), Availability.of(notThisPage),
                 Availability.of(whyNotEveryPage(page, template, user).orElse(null)));
-    }
-
-    /**
-     * Counts the content that leaves the pages if some Containers are removed from the layout.
-     *
-     * @param page the {@link HTMLPageAsset} being edited
-     * @param form the Containers, and what the change applies to
-     * @param user the {@link User} editing the page
-     * @return the {@link LayoutImpactView}
-     * @throws DotDataException     if the content cannot be counted
-     * @throws DotSecurityException if the user cannot edit the page
-     */
-    @CloseDBIfOpened
-    public LayoutImpactView getImpact(final HTMLPageAsset page, final LayoutImpactForm form, final User user)
-            throws DotDataException, DotSecurityException {
-        checkCanEditPage(page, user);
-
-        // Builds the same changes as a save does, which turn Container paths into identifiers
-        final LayoutChanges.Builder removed = new LayoutChanges.Builder();
-        form.containers().forEach(container -> removed.remove(container.identifier(), container.uuid()));
-
-        return form.scope() == LayoutScope.TEMPLATE
-                ? factory.countContentOnEveryPage(page.getTemplateId(), removed.build().getAll())
-                : factory.countContentOnPage(page.getIdentifier(), page.getVariantId(), removed.build().getAll());
     }
 
     /**

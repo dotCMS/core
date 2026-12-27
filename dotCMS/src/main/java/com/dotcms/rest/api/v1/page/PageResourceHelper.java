@@ -396,28 +396,13 @@ public class PageResourceHelper implements Serializable {
      *
      * @param page the {@link HTMLPageAsset} being edited
      * @param user the {@link User} editing it
-     * @return the {@link LayoutScopeView}
+     * @return the {@link LayoutReferenceView}
      * @throws DotDataException     if the template cannot be read
      * @throws DotSecurityException if the user cannot edit the page
      */
-    public LayoutScopeView getLayoutScope(final HTMLPageAsset page, final User user)
+    public LayoutReferenceView getLayoutReference(final HTMLPageAsset page, final User user)
             throws DotDataException, DotSecurityException {
-        return layoutScopeHelper.getScope(page, user);
-    }
-
-    /**
-     * Counts the content that leaves the pages if some Containers are removed from the layout.
-     *
-     * @param page the {@link HTMLPageAsset} being edited
-     * @param form the Containers, and what the change applies to
-     * @param user the {@link User} editing the page
-     * @return the {@link LayoutImpactView}
-     * @throws DotDataException     if the content cannot be counted
-     * @throws DotSecurityException if the user cannot edit the page
-     */
-    public LayoutImpactView getLayoutImpact(final HTMLPageAsset page, final LayoutImpactForm form, final User user)
-            throws DotDataException, DotSecurityException {
-        return layoutScopeHelper.getImpact(page, form, user);
+        return layoutScopeHelper.getReference(page, user);
     }
 
     /**
@@ -586,8 +571,8 @@ public class PageResourceHelper implements Serializable {
                     .setNewTemplate(template)
                     .setOldTemplateLayout(oldTemplateLayout)
                     .setPageIds(list(page.getIdentifier()))
-                    // Moves the content of the variant being saved, and not of the one the request is in
-                    .setPageIdsByVariant(page instanceof HTMLPageAsset
+                    // With a scope, moves the content of the variant being saved, not of the one the request is in
+                    .setPageIdsByVariant(pageForm.getScope() != null && page instanceof HTMLPageAsset
                             ? Map.of(((HTMLPageAsset) page).getVariantId(), List.of(page.getIdentifier())) : null)
                     .setNewLayout(pageForm.getLayout())
                     .setSite(site)
@@ -608,8 +593,9 @@ public class PageResourceHelper implements Serializable {
 
     /**
      * Gets the template to save the page's own layout in: the one it has already, or a new one if the
-     * page follows a shared template. A new one is also used when an experiment variant and the original
-     * page still share the page's own layout, so that changing one does not change the other.
+     * page follows a shared template. When the form names a scope, a new one is also used if an experiment
+     * variant and the original page still share the page's own layout, so that changing one does not change
+     * the other.
      *
      * @param page the {@link IHTMLPage} being edited
      * @param user the {@link User} reading the template
@@ -627,7 +613,7 @@ public class PageResourceHelper implements Serializable {
 
         final boolean isAnonymousTemplate = oldTemplate.isAnonymous();
 
-        if (isAnonymousTemplate && page instanceof HTMLPageAsset
+        if (isAnonymousTemplate && form.getScope() != null && page instanceof HTMLPageAsset
                 && layoutScopeHelper.isTemplateShared((HTMLPageAsset) page)) {
             saveTemplate = new Template();
             saveTemplate.setTitle(Template.ANONYMOUS_PREFIX + System.currentTimeMillis());

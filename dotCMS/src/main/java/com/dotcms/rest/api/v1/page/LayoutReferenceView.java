@@ -9,7 +9,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * use it, and which scopes the user can choose.
  */
 @Schema(description = "The template behind a page, how many pages use it, and what a layout change can apply to")
-public record LayoutScopeView(
+public record LayoutReferenceView(
         @Schema(description = "Identifier of the page's template", requiredMode = Schema.RequiredMode.REQUIRED)
         String templateId,
 
