@@ -1,7 +1,13 @@
+@let until =
+    ('dot.common.until' | dm | titlecase) +
+    ' ' +
+    ($runningExperiment().scheduling.endDate | date: runningUntilDateFormat);
+
 <!-- An action has no `routerLink`: the directive would navigate on the same click that opens the
      panel, so the destination is dropped rather than suppressed — the same shape the Experiments
      nav item uses when the switch is on (#37478, FR-025c, D14). -->
-<p-tag
+<button
+    (click)="onTagClick()"
     [routerLink]="
         $asAction()
             ? null
@@ -12,19 +18,21 @@
                   'reports'
               ]
     "
-    (click)="onTagClick()"
-    [value]="
-        ('running' | dm | titlecase) +
-        ' ' +
-        ('dot.common.until' | dm) +
-        ' ' +
-        ($runningExperiment().scheduling.endDate | date: runningUntilDateFormat)
-    "
-    class="p-tag-success sm cursor-pointer"
-    data-testId="runningExperimentTag"
+    [text]="true"
+    [pTooltip]="'uve.toolbar.experiment.results' | dm: [until]"
+    [attr.aria-label]="'uve.toolbar.experiment.results' | dm: [until]"
+    pButton
+    type="button"
+    severity="success"
+    size="small"
+    tooltipPosition="bottom"
     queryParamsHandling="preserve"
-    role="button">
-    <svg class="mr-1" fill="currentColor" viewBox="0 0 13 13" width="13px" height="13px">
-        <use href="./assets/edit-ema/experiments.svg#experiments" width="13px" height="13px"></use>
-    </svg>
-</p-tag>
+    data-testId="runningExperimentTag">
+    <span
+        class="material-symbols-outlined text-[20px]!"
+        style="font-variation-settings: 'FILL' 1"
+        aria-hidden="true">
+        science
+    </span>
+    <span class="p-button-label @max-[1000px]/toolbar:hidden">{{ until }}</span>
+</button>

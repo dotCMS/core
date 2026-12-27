@@ -1,22 +1,21 @@
-@let options = $options();
+@if ($options(); as options) {
+    @let name = options.info.args[0];
+    @let label = 'uve.toolbar.variant.back' | dm: [name];
 
-@if (options) {
-    @if (options?.actionIcon) {
-        <p-button
-            (onClick)="handleAction()"
-            [icon]="options?.actionIcon"
-            [text]="true"
-            size="small"
-            [rounded]="true"
-            data-testId="info-action" />
-    }
-
-    <div class="info-container">
-        @if (!!options.icon) {
-            <i [class]="options.icon + ' info-container__icon'" data-testId="info-icon"></i>
-        }
+    <p-button
+        (onClick)="handleAction()"
+        [pTooltip]="label"
+        [ariaLabel]="label"
+        [text]="true"
+        tooltipPosition="bottom"
+        severity="secondary"
+        size="small"
+        data-testId="info-action">
+        <span class="material-symbols-outlined text-[20px]!" aria-hidden="true">arrow_back</span>
         <span
-            [innerHTML]="options.info.message | dm: options.info.args"
-            data-testId="info-text"></span>
-    </div>
+            class="max-w-40 truncate font-medium @max-[1000px]/toolbar:max-w-24"
+            data-testId="info-text">
+            {{ name }}
+        </span>
+    </p-button>
 }

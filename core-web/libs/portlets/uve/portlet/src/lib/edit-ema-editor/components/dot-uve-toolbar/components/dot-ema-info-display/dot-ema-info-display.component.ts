@@ -1,16 +1,17 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 
 import { ButtonModule } from 'primeng/button';
+import { TooltipModule } from 'primeng/tooltip';
 
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { InfoOptions } from '../../../../../shared/models';
 
+/** Names the experiment variant the page is open in, and goes back to its experiment. */
 @Component({
     selector: 'dot-ema-info-display',
-    imports: [ButtonModule, DotMessagePipe],
+    imports: [ButtonModule, DotMessagePipe, TooltipModule],
     templateUrl: './dot-ema-info-display.component.html',
-    styleUrls: ['./dot-ema-info-display.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class DotEmaInfoDisplayComponent {

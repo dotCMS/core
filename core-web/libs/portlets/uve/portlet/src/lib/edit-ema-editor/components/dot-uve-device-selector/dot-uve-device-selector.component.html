@@ -1,13 +1,26 @@
 @if ($menuItems().length) {
+    @let activeLabel = $activeLabel();
+    @let moreLabel = 'uve.toolbar.devices.more' | dm;
+    <!-- Only an arrow beside the devices, until something from its menu is chosen -->
     <p-button
-        icon="pi pi-angle-down"
-        size="small"
-        iconPos="right"
-        [label]="$moreButtonLabel() | dm"
-        [pt]="{ root: { class: $isMoreButtonActive() ? 'bg-primary-50!' : '' } }"
-        [text]="true"
         (click)="menu.toggle($event)"
-        data-testId="more-button" />
+        [text]="true"
+        [pTooltip]="moreLabel"
+        [ariaLabel]="activeLabel ? moreLabel + ': ' + activeLabel : moreLabel"
+        [styleClass]="activeLabel ? 'toolbar-button--on' : 'w-[20px]! px-0!'"
+        tooltipPosition="bottom"
+        severity="secondary"
+        size="small"
+        data-testId="more-button">
+        @if (activeLabel) {
+            <span class="p-button-label max-w-32 truncate" data-testid="more-button-label">
+                {{ activeLabel }}
+            </span>
+        }
+        <span class="material-symbols-outlined -mx-1 text-[18px]!" aria-hidden="true">
+            keyboard_arrow_down
+        </span>
+    </p-button>
 
     <p-menu #menu [popup]="true" [model]="$menuItems()" data-testId="more-menu">
         <ng-template pTemplate="submenuheader" let-item>

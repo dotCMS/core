@@ -4,45 +4,28 @@ import {
     createComponentFactory,
     mockProvider
 } from '@openng/spectator/vitest';
+import { of } from 'rxjs';
 import { vi } from 'vitest';
 
-import { Clipboard } from '@angular/cdk/clipboard';
-import { WritableSignal, reflectComponentType, signal } from '@angular/core';
+import { reflectComponentType, signal } from '@angular/core';
 
-import { MessageService } from 'primeng/api';
-
-import { DotMessageService } from '@dotcms/data-access';
-import { DotSite } from '@dotcms/dotcms-models';
-import { GlobalStore } from '@dotcms/store';
+import { DotDevicesService, DotMessageService } from '@dotcms/data-access';
 import { UVE_MODE } from '@dotcms/types';
-import { WINDOW } from '@dotcms/utils';
-import { MockDotMessageService, createFakeSite } from '@dotcms/utils-testing';
+import { MockDotMessageService, mockDotDevices } from '@dotcms/utils-testing';
 
 import { DotUveBrowserToolbarComponent } from './dot-uve-browser-toolbar.component';
 
-import { DotPageApiParams } from '../../../services/dot-page-api/dot-page-api.service';
-import { DEFAULT_DEVICE, DEFAULT_DEVICES, PERSONA_KEY } from '../../../shared/consts';
-import { MOCK_RESPONSE_HEADLESS } from '../../../shared/mocks';
+import { DEFAULT_DEVICE, DEFAULT_DEVICES } from '../../../shared/consts';
 import { UVEStore } from '../../../store/dot-uve.store';
 import { DeviceSelectorState } from '../../../store/features/editor/models';
-import { Orientation } from '../../../store/models';
+import { Orientation, PageType } from '../../../store/models';
 import { DotUveDeviceControlsComponent } from '../dot-uve-device-controls/dot-uve-device-controls.component';
-
-const PAGE_PARAMS: DotPageApiParams = {
-    url: '/my-page',
-    clientHost: 'https://example.com',
-    language_id: '1',
-    [PERSONA_KEY]: 'dot:persona'
-};
+import { DotUveDeviceSelectorComponent } from '../dot-uve-device-selector/dot-uve-device-selector.component';
+import { DotUveZoomControlsComponent } from '../dot-uve-zoom-controls/dot-uve-zoom-controls.component';
 
 const TABLET = DEFAULT_DEVICES[1];
 
 const MESSAGES = {
-    Copied: 'Copied',
-    'editpage.header.copy': 'Copy URL',
-    'uve.toolbar.page.live.url': 'Live URL',
-    'uve.toolbar.page.current.view.url': 'Current View URL',
-    'uve.toolbar.page.current.site.url': 'Site URL',
     'uve.palette.toggle.open': 'Open palette',
     'uve.palette.toggle.close': 'Close palette',
     'uve.edit-panel.toggle.open': 'Open panel',
@@ -59,9 +42,9 @@ function createUVEStoreMock() {
 
     return {
         viewMode: signal(UVE_MODE.EDIT),
-        editorCanEditLayout: signal(true),
-        pageParams: signal<DotPageApiParams>(PAGE_PARAMS),
-        pageAsset: signal(MOCK_RESPONSE_HEADLESS),
+        viewSocialMedia: signal<string | null>(null),
+        viewCanvasAvailableWidth: signal(1000),
+        pageType: signal(PageType.TRADITIONAL),
         editorPaletteOpen,
         editorEditPanelOpen,
         setPaletteOpen: vi.fn((open: boolean) => editorPaletteOpen.set(open)),
@@ -79,29 +62,23 @@ function createUVEStoreMock() {
         $viewFrameSize: signal({ width: 1200, height: 800 }),
         viewResizeIframe: vi.fn(),
         $viewZoomPercent: signal(100),
-        viewZoomSetLevel: vi.fn(),
-        // Read by the layout status.
-        $layoutProps: signal({ template: { anonymous: false } }),
-        layoutScope: signal(null),
-        layoutTemplate: signal(null),
-        layoutSaveStatus: signal('idle')
+        viewZoomSetLevel: vi.fn()
     };
 }
 
 describe('DotUveBrowserToolbarComponent', () => {
     let spectator: Spectator<DotUveBrowserToolbarComponent>;
     let store: ReturnType<typeof createUVEStoreMock>;
-    let siteDetails: WritableSignal<DotSite | null>;
 
     const createComponent = createComponentFactory({
         component: DotUveBrowserToolbarComponent,
         providers: [
             { provide: UVEStore, useFactory: () => store },
-            { provide: GlobalStore, useFactory: () => ({ siteDetails }) },
-            { provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) },
-            { provide: WINDOW, useValue: window },
-            mockProvider(MessageService),
-            mockProvider(Clipboard)
+            { provide: DotMessageService, useValue: new MockDotMessageService(MESSAGES) }
+        ],
+        // The toolbar provides it itself, and this replaces it
+        componentProviders: [
+            mockProvider(DotDevicesService, { get: vi.fn(() => of(mockDotDevices)) })
         ],
         detectChanges: false
     });
@@ -119,27 +96,19 @@ describe('DotUveBrowserToolbarComponent', () => {
 
     const queryButton = (testId: string) => buttonIn(spectator.query(byTestId(testId)));
 
-    const openCopyUrlPopover = () => {
-        spectator.click(queryButton('uve-toolbar-copy-url'));
-        spectator.detectChanges();
-    };
-
     beforeEach(() => {
         store = createUVEStoreMock();
-        siteDetails = signal(createFakeSite({ hostname: 'demo.dotcms.com' }));
         spectator = createComponent();
     });
 
     describe('layout', () => {
-        it('should show the controls in order: palette toggle, copy URL, page URL, device controls, zoom reset, size input, zoom controls, edit-panel toggle', () => {
+        it('should show the controls in order: palette toggle, device controls, size input, zoom controls, zoom reset, edit-panel toggle', () => {
             const order = [
                 'uve-toolbar-palette-toggle',
-                'uve-toolbar-copy-url',
-                'uve-toolbar-page-url',
                 'uve-device-controls',
-                'zoom-reset',
                 'uve-iframe-size-input',
                 'uve-zoom-controls',
+                'zoom-reset',
                 'right-sidebar-toggle'
             ];
 
@@ -161,7 +130,6 @@ describe('DotUveBrowserToolbarComponent', () => {
 
                 expect(spectator.query(byTestId('uve-toolbar-palette-toggle'))).toBeNull();
                 expect(spectator.query(byTestId('right-sidebar-toggle'))).toBeNull();
-                expect(spectator.query(byTestId('uve-toolbar-copy-url'))).toBeTruthy();
                 expect(spectator.query(byTestId('uve-device-controls'))).toBeTruthy();
             }
         );
@@ -171,100 +139,6 @@ describe('DotUveBrowserToolbarComponent', () => {
 
             expect(mirror?.inputs).toEqual([]);
             expect(mirror?.outputs).toEqual([]);
-        });
-    });
-
-    describe('page URL', () => {
-        it.each([
-            {
-                case: 'joins the client host and the page path',
-                url: '/my-page',
-                clientHost: 'https://example.com',
-                expected: 'https://example.com/my-page'
-            },
-            {
-                case: 'drops a trailing /index',
-                url: '/my-page/index',
-                clientHost: 'https://example.com',
-                expected: 'https://example.com/my-page'
-            },
-            {
-                case: 'drops a trailing /index.html',
-                url: '/my-page/index.html',
-                clientHost: 'https://example.com',
-                expected: 'https://example.com/my-page'
-            },
-            {
-                case: 'falls back to the window origin without a client host',
-                url: '/my-page',
-                clientHost: undefined,
-                expected: `${window.location.origin}/my-page`
-            },
-            {
-                case: 'falls back to the root path without a url',
-                url: '',
-                clientHost: 'https://example.com',
-                expected: 'https://example.com/'
-            }
-        ])('should show the live URL in the URL bar: $case', ({ url, clientHost, expected }) => {
-            store.pageParams.set({ ...PAGE_PARAMS, url, clientHost });
-            spectator.detectChanges();
-
-            expect(spectator.query(byTestId('uve-toolbar-page-url'))).toHaveText(expected);
-        });
-    });
-
-    describe('copy-URL popover', () => {
-        it('should list the live URL, the current view URL and the current site URL', () => {
-            const siteId = MOCK_RESPONSE_HEADLESS.site.identifier;
-
-            spectator.detectChanges();
-            openCopyUrlPopover();
-
-            const labels = spectator
-                .queryAll(byTestId('copy-url-label'), { root: true })
-                .map((label) => label.textContent.trim());
-            const links = spectator
-                .queryAll(byTestId('copy-url-link'), { root: true })
-                .map((link) => link.getAttribute('href'));
-
-            expect(labels).toEqual(['Live URL', 'Current View URL', 'Site URL']);
-            expect(links).toEqual([
-                'https://example.com/my-page',
-                `https://example.com/my-page?language_id=1&com.dotmarketing.persona.id=dot%3Apersona&host_id=${siteId}`,
-                'https://demo.dotcms.com/my-page'
-            ]);
-        });
-
-        it('should leave the site URL out when no site is selected', () => {
-            siteDetails.set(null);
-            spectator.detectChanges();
-            openCopyUrlPopover();
-
-            const labels = spectator
-                .queryAll(byTestId('copy-url-label'), { root: true })
-                .map((label) => label.textContent.trim());
-
-            expect(labels).toEqual(['Live URL', 'Current View URL']);
-        });
-
-        it('should copy the chosen URL and show the "Copied" toast', () => {
-            spectator.detectChanges();
-            openCopyUrlPopover();
-
-            const [liveUrlCopyButton] = spectator.queryAll(byTestId('copy-url-button'), {
-                root: true
-            });
-            spectator.click(buttonIn(liveUrlCopyButton));
-
-            expect(spectator.inject(Clipboard).copy).toHaveBeenCalledWith(
-                'https://example.com/my-page'
-            );
-            expect(spectator.inject(MessageService).add).toHaveBeenCalledWith({
-                severity: 'success',
-                summary: 'Copied',
-                life: 3000
-            });
         });
     });
 
@@ -341,23 +215,52 @@ describe('DotUveBrowserToolbarComponent', () => {
         });
     });
 
-    describe('layout status', () => {
-        const status = () => spectator.query(byTestId('uve-layout-status'));
+    describe('custom devices and social previews', () => {
+        const selector = () => spectator.query(DotUveDeviceSelectorComponent);
 
-        it('should show it to a user who can edit the layout, while they edit', () => {
+        it('should not offer them while the page is edited', () => {
             spectator.detectChanges();
-            expect(status()).toExist();
+
+            expect(selector()).toBeNull();
+        });
+
+        it.each([UVE_MODE.PREVIEW, UVE_MODE.LIVE])('should offer them in %s mode', (mode) => {
+            store.viewMode.set(mode);
+            spectator.detectChanges();
+
+            expect(selector()?.$devices()).toEqual([...DEFAULT_DEVICES, ...mockDotDevices]);
+            expect(selector()?.$isTraditionalPage()).toBe(true);
+            expect(selector()?.$state()).toEqual(store.$viewDeviceSelectorState());
+        });
+
+        it('should tell a headless page, which has no social previews', () => {
+            store.viewMode.set(UVE_MODE.PREVIEW);
+            store.pageType.set(PageType.HEADLESS);
+            spectator.detectChanges();
+
+            expect(selector()?.$isTraditionalPage()).toBe(false);
+        });
+
+        it('should apply what is chosen through the store', () => {
+            const change = { type: 'socialMedia', socialMedia: 'facebook' };
 
             store.viewMode.set(UVE_MODE.PREVIEW);
             spectator.detectChanges();
-            expect(status()).not.toExist();
+            spectator.triggerEventHandler(DotUveDeviceSelectorComponent, 'stateChange', change);
+
+            expect(store.viewApplyDeviceSelectorChange).toHaveBeenCalledExactlyOnceWith(change);
         });
 
-        it('should not show it to a user who cannot edit the layout', () => {
-            store.editorCanEditLayout.set(false);
+        it('should leave only the devices during a social preview, to go back to the page', () => {
+            store.viewMode.set(UVE_MODE.PREVIEW);
+            store.viewSocialMedia.set('facebook');
             spectator.detectChanges();
 
-            expect(status()).not.toExist();
+            expect(selector()).not.toBeNull();
+            expect(spectator.query(byTestId('uve-device-controls'))).not.toBeNull();
+            expect(spectator.query(byTestId('uve-iframe-size-input'))).toBeNull();
+            expect(spectator.query(byTestId('uve-zoom-controls'))).toBeNull();
+            expect(spectator.query(byTestId('zoom-reset'))).toBeNull();
         });
     });
 
@@ -416,6 +319,20 @@ describe('DotUveBrowserToolbarComponent', () => {
 
             expect(spectator.query(byTestId('iframe-size-width'))).toHaveValue('1200');
             expect(spectator.query(byTestId('iframe-size-height'))).toHaveValue('800');
+        });
+
+        it('should leave the size to the zoom menu when the canvas is narrow', () => {
+            store.viewCanvasAvailableWidth.set(300);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('uve-iframe-size-input'))).toBeNull();
+            expect(spectator.query(DotUveZoomControlsComponent)?.withSize()).toBe(true);
+
+            store.viewCanvasAvailableWidth.set(430);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('uve-iframe-size-input'))).not.toBeNull();
+            expect(spectator.query(DotUveZoomControlsComponent)?.withSize()).toBe(false);
         });
 
         it('should place the zoom controls', () => {

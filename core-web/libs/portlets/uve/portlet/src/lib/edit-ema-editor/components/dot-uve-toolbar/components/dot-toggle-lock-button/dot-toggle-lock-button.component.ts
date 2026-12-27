@@ -43,6 +43,12 @@ export class DotToggleLockButtonComponent {
             : 'uve.editor.toggle.lock.button.unlocked';
     });
 
+    protected readonly $isLockedByOther = computed(() => {
+        const { isLocked, isLockedByCurrentUser } = this.toggleLockOptions();
+
+        return isLocked && !isLockedByCurrentUser;
+    });
+
     // Computeds consumed by template
     $lockOptions = this.toggleLockOptions;
     $workflowLockIsLoading = computed(() => this.toggleLockOptions().loading);

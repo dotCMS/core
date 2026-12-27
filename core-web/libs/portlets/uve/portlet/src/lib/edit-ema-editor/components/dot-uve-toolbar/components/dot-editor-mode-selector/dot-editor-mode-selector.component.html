@@ -1,14 +1,18 @@
 <p-select
     [options]="$menuItems()"
     [(ngModel)]="selectedModeModel"
-    [pt]="dropdownIconStyle"
+    [ariaLabel]="'uve.toolbar.mode' | dm"
+    appendTo="body"
     (onChange)="onModeOptionChange($event.value)"
     optionLabel="label"
     dataKey="id"
     size="small"
     data-testId="more-button">
     <ng-template #selectedItem let-selectedOption>
-        <span class="text-primary-500">
+        <span class="flex items-center gap-1.5 font-medium">
+            <span class="material-symbols-outlined text-[20px]!" aria-hidden="true">
+                {{ selectedOption.icon }}
+            </span>
             {{ selectedOption.label }}
         </span>
     </ng-template>

@@ -96,6 +96,7 @@ import {
 import { DotUveIframeComponent } from '../dot-uve-iframe/dot-uve-iframe.component';
 import { DotUveIframeResizeHandlesComponent } from '../dot-uve-iframe-resize-handles/dot-uve-iframe-resize-handles.component';
 import { DotUveLayoutScopeComponent } from '../dot-uve-layout-scope/dot-uve-layout-scope.component';
+import { DotUveLayoutStatusComponent } from '../dot-uve-layout-status/dot-uve-layout-status.component';
 import { DotUveLayoutToolsComponent } from '../dot-uve-layout-tools/dot-uve-layout-tools.component';
 import { DotUveLockOverlayComponent } from '../dot-uve-lock-overlay/dot-uve-lock-overlay.component';
 import { DotUveMissingLanguageBannerComponent } from '../dot-uve-missing-language-banner/dot-uve-missing-language-banner.component';
@@ -126,6 +127,7 @@ const SCROLL_SETTLE_MS = 150;
         DotUveContentletToolsComponent,
         EmaPageDropzoneComponent,
         DotUveLayoutScopeComponent,
+        DotUveLayoutStatusComponent,
         DotUveLayoutToolsComponent,
         DotUveLockOverlayComponent,
         DotUveMissingLanguageBannerComponent

@@ -66,7 +66,7 @@
         <div
             [class]="
                 isCanvas
-                    ? 'flex min-h-full w-max min-w-full items-start justify-center pt-[40px] pr-[24px] pb-[24px] pl-[56px]'
+                    ? 'flex min-h-full w-max min-w-full items-start justify-center pt-[66px] pr-[24px] pb-[24px] pl-[56px]'
                     : 'contents'
             ">
             <div
@@ -74,6 +74,12 @@
                 class="relative block select-none"
                 [style]="uveStore.$viewCanvasOuterStyles()"
                 data-testid="canvas-page">
+                @if ($showLayoutTools()) {
+                    <!-- Over the headers of the first row, and in line with the page -->
+                    <dot-uve-layout-status
+                        class="absolute -top-[62px] -left-[8px] h-[28px] w-full"
+                        data-testid="uve-layout-status" />
+                }
                 @if (!isCanvas) {
                     <dot-uve-iframe-resize-handles data-testid="iframe-resize-handles" />
                 }

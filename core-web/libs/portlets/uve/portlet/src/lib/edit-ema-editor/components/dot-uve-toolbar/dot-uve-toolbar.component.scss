@@ -1,0 +1,8 @@
+@use "../toolbar-tokens" as *;
+
+:host {
+    --p-toolbar-padding: 0 8px;
+    --p-toolbar-background: var(--color-white);
+
+    @include toolbar-tokens(32px);
+}

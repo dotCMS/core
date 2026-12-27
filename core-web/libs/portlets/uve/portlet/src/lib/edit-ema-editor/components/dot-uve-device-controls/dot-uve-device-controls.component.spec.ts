@@ -59,11 +59,41 @@ describe('DotUveDeviceControlsComponent', () => {
             expect(spectator.query(`[data-testid="${device.inode}"]`)).toBeTruthy();
         });
 
-        it('should render the orientation button', () => {
+        it('should offer to rotate only what has two sides', () => {
             spectator.setInput('state', DEFAULT_STATE);
             spectator.detectChanges();
+            expect(spectator.query(byTestId('orientation'))).toBeNull();
 
-            expect(spectator.query(byTestId('orientation'))).toBeTruthy();
+            spectator.setInput('state', { ...DEFAULT_STATE, device: TABLET });
+            spectator.detectChanges();
+            expect(spectator.query(byTestId('orientation'))).toHaveAttribute(
+                'aria-pressed',
+                'false'
+            );
+        });
+
+        it('should show which device is on, and none during a social preview', () => {
+            const pressed = () =>
+                DEFAULT_DEVICES.filter(
+                    ({ inode }) =>
+                        spectator.query(byTestId(inode))?.getAttribute('aria-pressed') === 'true'
+                );
+
+            spectator.setInput('state', { ...DEFAULT_STATE, device: null });
+            spectator.detectChanges();
+            expect(pressed()).toEqual([DEFAULT_DEVICE]);
+
+            spectator.setInput('state', { ...DEFAULT_STATE, device: MOBILE });
+            spectator.detectChanges();
+            expect(pressed()).toEqual([MOBILE]);
+
+            spectator.setInput('state', {
+                ...DEFAULT_STATE,
+                device: null,
+                socialMedia: 'facebook'
+            });
+            spectator.detectChanges();
+            expect(pressed()).toEqual([]);
         });
     });
 

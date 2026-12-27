@@ -1,15 +1,16 @@
 import { DatePipe, TitleCasePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
-import { RouterLink, RouterModule } from '@angular/router';
+import { RouterLink } from '@angular/router';
 
-import { TagModule } from 'primeng/tag';
+import { ButtonModule } from 'primeng/button';
+import { TooltipModule } from 'primeng/tooltip';
 
 import { DotExperiment, RUNNING_UNTIL_DATE_FORMAT } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
 @Component({
     selector: 'dot-ema-running-experiment',
-    imports: [TagModule, RouterModule, RouterLink, DotMessagePipe, TitleCasePipe, DatePipe],
+    imports: [ButtonModule, TooltipModule, RouterLink, DotMessagePipe, TitleCasePipe, DatePipe],
     templateUrl: './dot-ema-running-experiment.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush
 })

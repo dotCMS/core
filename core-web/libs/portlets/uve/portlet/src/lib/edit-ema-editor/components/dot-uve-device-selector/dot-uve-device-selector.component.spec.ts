@@ -1,15 +1,12 @@
-import { Spectator, createComponentFactory } from '@openng/spectator/vitest';
+import { Spectator, byTestId, createComponentFactory } from '@openng/spectator/vitest';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { MockDotMessageService, mockDotDevices } from '@dotcms/utils-testing';
 
 import { DotUveDeviceSelectorComponent } from './dot-uve-device-selector.component';
 
-import { DEFAULT_DEVICE, DEFAULT_DEVICES } from '../../../../../shared/consts';
-import {
-    DeviceSelectorChange,
-    DeviceSelectorState
-} from '../../../../../store/features/editor/models';
+import { DEFAULT_DEVICE, DEFAULT_DEVICES } from '../../../shared/consts';
+import { DeviceSelectorChange, DeviceSelectorState } from '../../../store/features/editor/models';
 
 describe('DotUveDeviceSelectorComponent - Presentational', () => {
     let spectator: Spectator<DotUveDeviceSelectorComponent>;
@@ -113,7 +110,7 @@ describe('DotUveDeviceSelectorComponent - Presentational', () => {
             spectator.setInput('state', state);
             spectator.detectChanges();
 
-            expect(spectator.component.$moreButtonLabel()).toBe(customDevice!.name);
+            expect(spectator.component.$activeLabel()).toBe(customDevice!.name);
         });
     });
 
@@ -167,7 +164,7 @@ describe('DotUveDeviceSelectorComponent - Presentational', () => {
             spectator.setInput('state', state);
             spectator.detectChanges();
 
-            expect(spectator.component.$moreButtonLabel()).toBe('facebook');
+            expect(spectator.component.$activeLabel()).toBe('facebook');
         });
     });
 
@@ -236,7 +233,8 @@ describe('DotUveDeviceSelectorComponent - Presentational', () => {
             spectator.setInput('devices', mockDevices);
             spectator.detectChanges();
 
-            expect(spectator.component.$isMoreButtonActive()).toBe(true);
+            expect(spectator.component.$activeLabel()).toBe(customDevice!.name);
+            expect(spectator.query(byTestId('more-button'))).toHaveText(customDevice!.name);
         });
 
         it('should NOT be active when default device is selected', () => {
@@ -249,7 +247,8 @@ describe('DotUveDeviceSelectorComponent - Presentational', () => {
             spectator.setInput('devices', mockDevices);
             spectator.detectChanges();
 
-            expect(spectator.component.$isMoreButtonActive()).toBe(false);
+            expect(spectator.component.$activeLabel()).toBeNull();
+            expect(spectator.query(byTestId('more-button-label'))).toBeNull();
         });
     });
 });

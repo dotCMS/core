@@ -15,11 +15,8 @@ import {
 } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
-import { DEFAULT_DEVICE } from '../../../../../shared/consts';
-import {
-    DeviceSelectorChange,
-    DeviceSelectorState
-} from '../../../../../store/features/editor/models';
+import { DEFAULT_DEVICE } from '../../../shared/consts';
+import { DeviceSelectorChange, DeviceSelectorState } from '../../../store/features/editor/models';
 
 @Component({
     selector: 'dot-uve-device-selector',
@@ -73,16 +70,14 @@ export class DotUveDeviceSelectorComponent {
         return menu;
     });
 
-    readonly $moreButtonLabel = computed(() => {
-        const DEFAULT_LABEL = 'more';
-
+    /** The custom device or social preview the page is shown in, or `null` with none chosen. */
+    readonly $activeLabel = computed(() => {
+        const { device, socialMedia } = this.$state();
         const customDevice = this.$devices().find(
-            (device) => !device._isDefault && device.inode === this.$state().device?.inode
+            ({ _isDefault, inode }) => !_isDefault && inode === device?.inode
         );
 
-        const label = customDevice?.name || this.$state().socialMedia;
-
-        return label || DEFAULT_LABEL;
+        return customDevice?.name ?? socialMedia;
     });
 
     readonly activeMenuItemId = computed(() => {
@@ -91,8 +86,6 @@ export class DotUveDeviceSelectorComponent {
 
         return socialMedia || deviceInode;
     });
-
-    readonly $isMoreButtonActive = computed(() => !this.$state().device?._isDefault);
 
     onSocialMediaSelect(socialMedia: string): void {
         const isSameSocialMedia = this.$state().socialMedia === socialMedia;

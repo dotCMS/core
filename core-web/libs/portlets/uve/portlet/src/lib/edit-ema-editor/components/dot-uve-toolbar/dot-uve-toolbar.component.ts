@@ -4,7 +4,6 @@ import { HttpErrorResponse } from '@angular/common/http';
 import {
     ChangeDetectionStrategy,
     Component,
-    Signal,
     computed,
     inject,
     signal,
@@ -22,16 +21,14 @@ import { SplitButtonModule } from 'primeng/splitbutton';
 import { ToolbarModule } from 'primeng/toolbar';
 import { TooltipModule } from 'primeng/tooltip';
 
-import { map, take } from 'rxjs/operators';
+import { take } from 'rxjs/operators';
 
 import {
-    DotDevicesService,
     DotMessageService,
     DotPersonalizeService,
     DotPropertiesService
 } from '@dotcms/data-access';
 import {
-    DotDeviceListItem,
     DotExperiment,
     DotExperimentStatus,
     DotLanguage,
@@ -51,15 +48,13 @@ import { DotEmaBookmarksComponent } from './components/dot-ema-bookmarks/dot-ema
 import { DotEmaInfoDisplayComponent } from './components/dot-ema-info-display/dot-ema-info-display.component';
 import { DotEmaRunningExperimentComponent } from './components/dot-ema-running-experiment/dot-ema-running-experiment.component';
 import { DotToggleLockButtonComponent } from './components/dot-toggle-lock-button/dot-toggle-lock-button.component';
-import { DotUveDeviceSelectorComponent } from './components/dot-uve-device-selector/dot-uve-device-selector.component';
+import { DotUvePageLinksComponent } from './components/dot-uve-page-links/dot-uve-page-links.component';
 import { DotUveWorkflowActionsComponent } from './components/dot-uve-workflow-actions/dot-uve-workflow-actions.component';
 import { EditEmaPersonaSelectorComponent } from './components/edit-ema-persona-selector/edit-ema-persona-selector.component';
 
-import { DEFAULT_DEVICES, DEFAULT_PERSONA, PERSONA_KEY } from '../../../shared/consts';
+import { DEFAULT_PERSONA, PERSONA_KEY } from '../../../shared/consts';
 import { InfoOptions } from '../../../shared/models';
 import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
-import { DeviceSelectorChange } from '../../../store/features/editor/models';
-import { PageType } from '../../../store/models';
 import {
     convertLocalTimeToUTC,
     convertUTCToLocalTime,
@@ -86,13 +81,14 @@ import { uveContentEditorEvents } from '../dot-uve-content-editor/dot-uve-conten
         DotEmaInfoDisplayComponent,
         DotEmaRunningExperimentComponent,
         DotToggleLockButtonComponent,
-        DotUveDeviceSelectorComponent,
+        DotUvePageLinksComponent,
         DotUveWorkflowActionsComponent,
         EditEmaPersonaSelectorComponent,
         DotLanguageSelectorComponent
     ],
-    providers: [DotPersonalizeService, DotDevicesService],
+    providers: [DotPersonalizeService],
     templateUrl: './dot-uve-toolbar.component.html',
+    styleUrl: './dot-uve-toolbar.component.scss',
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class DotUveToolbarComponent {
@@ -104,7 +100,6 @@ export class DotUveToolbarComponent {
     readonly #dotMessageService = inject(DotMessageService);
     readonly #confirmationService = inject(ConfirmationService);
     readonly #personalizeService = inject(DotPersonalizeService);
-    readonly #deviceService = inject(DotDevicesService);
     readonly #router = inject(Router);
     /**
      * Provided by the UVE shell, so it is here whenever the editor is (#37478). It is `null` only
@@ -193,24 +188,12 @@ export class DotUveToolbarComponent {
     readonly $isPaletteOpen = this.#store.editorPaletteOpen;
     readonly $canEditPage = this.#store.editorCanEditContent;
 
-    readonly $devices: Signal<DotDeviceListItem[] | null> = toSignal(
-        this.#deviceService.get().pipe(map((devices = []) => [...DEFAULT_DEVICES, ...devices])),
-        {
-            initialValue: null
-        }
-    );
-
     protected readonly $pageParams = this.#store.pageParams;
     protected readonly $previewDate = computed<Date>(() => {
         const publishDate = this.$pageParams()!.publishDate;
         const previewDate = publishDate ? convertUTCToLocalTime(new Date(publishDate)) : new Date();
 
         return previewDate;
-    });
-
-    protected readonly $showDeviceSelector = computed(() => {
-        const isEditMode = this.$pageParams()!.mode === UVE_MODE.EDIT;
-        return !isEditMode && !!this.$devices()?.length;
     });
 
     protected readonly $showUrlContentMap = computed(() => {
@@ -223,11 +206,6 @@ export class DotUveToolbarComponent {
     });
 
     protected $MIN_DATE = signal(this.#getMinDate());
-
-    // Computed properties for presentational children
-    readonly isTraditionalPage = computed(() => this.#store.pageType() === PageType.TRADITIONAL);
-
-    readonly $deviceSelectorState = this.#store.$viewDeviceSelectorState;
 
     // Build complete toggle lock options for presentational component
     readonly $lockOptions = computed(() => {
@@ -299,15 +277,6 @@ export class DotUveToolbarComponent {
             event.isLockedByCurrentUser,
             event.lockedBy
         );
-    }
-
-    /**
-     * Handle a device, social-media or orientation change from the presentational
-     * DotUveDeviceSelectorComponent
-     * @param change The change the user picked
-     */
-    protected applyDeviceSelectorChange(change: DeviceSelectorChange): void {
-        this.#store.viewApplyDeviceSelectorChange(change);
     }
 
     /**

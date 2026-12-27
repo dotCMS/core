@@ -1,4 +1,11 @@
-import { Component, computed, inject } from '@angular/core';
+import {
+    ChangeDetectionStrategy,
+    Component,
+    computed,
+    effect,
+    inject,
+    untracked
+} from '@angular/core';
 
 import { ButtonModule } from 'primeng/button';
 import { PopoverModule } from 'primeng/popover';
@@ -8,52 +15,67 @@ import { DotMessagePipe } from '@dotcms/ui';
 import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 
 /**
- * What layout changes apply to, and how the last one was saved. It is about the page and not about
- * the row or column that is selected, so it is in the bar over the page.
+ * Names whose layout the page on the canvas has, and says how the last change to it was saved. It is
+ * about the page and not about the row or column that is selected, so it is over the page, as design
+ * tools name a frame.
  */
 @Component({
     selector: 'dot-uve-layout-status',
     imports: [ButtonModule, DotMessagePipe, PopoverModule],
     templateUrl: './dot-uve-layout-status.component.html',
-    host: { class: 'flex items-center gap-2' }
+    styleUrl: './dot-uve-layout-status.component.scss',
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    host: { class: 'flex min-w-0 items-center gap-2' }
 })
 export class DotUveLayoutStatusComponent {
     protected readonly store = inject(UVEStore) as UVEStoreInstance;
 
-    /** `null` until it is known: the user chooses at the first change to a shared layout. */
+    readonly #$hasOwnLayout = computed(() => !!this.store.$layoutProps().template?.anonymous);
+    readonly #$pageId = computed(() => this.store.pageAsset()?.page?.identifier);
+
+    /** `null` until it is known. */
     protected readonly $appliesTo = computed(() => {
-        if (this.store.$layoutProps().template?.anonymous) {
+        if (this.#$hasOwnLayout()) {
             return {
                 isEveryPage: false,
-                label: 'uve.layout.scope.active.own',
-                shortLabel: 'uve.layout.scope.active.own.short',
-                description: 'uve.layout.scope.active.own.description',
-                pages: '',
-                template: ''
+                description: 'uve.layout.scope.active.own.description'
             };
         }
 
-        if (this.store.layoutScope() !== 'TEMPLATE') {
+        const template = this.store.layoutTemplate();
+        const scope = this.store.layoutScope();
+
+        if (!template && !scope) {
             return null;
         }
 
-        const { pageCount = 0, templateTitle = '' } = this.store.layoutTemplate() ?? {};
+        // The layout is still the shared one, but no change will reach the other pages
+        if (scope === 'PAGE' || !template?.everyPage.available) {
+            return {
+                isEveryPage: false,
+                description: 'uve.layout.scope.active.page.description'
+            };
+        }
 
         return {
             isEveryPage: true,
-            label:
-                pageCount === 1
+            description: scope
+                ? 'uve.layout.scope.active.template.description'
+                : 'uve.layout.scope.active.ask.description',
+            template: template.templateTitle,
+            pages: `${template.pageCount}`,
+            pagesLabel:
+                template.pageCount === 1
                     ? 'uve.layout.scope.active.template.one'
                     : 'uve.layout.scope.active.template',
-            shortLabel:
-                pageCount === 1
-                    ? 'uve.layout.scope.active.template.one.short'
-                    : 'uve.layout.scope.active.template.short',
-            description: 'uve.layout.scope.active.template.description',
-            pages: `${pageCount}`,
-            template: templateTitle
+            canSwitch: template.page.available
         };
     });
+
+    /** Whether the next change is likely one to the layout of every page. */
+    protected readonly $isWarning = computed(
+        () => !!this.$appliesTo()?.isEveryPage && !!this.store.$layoutItem()
+    );
 
     /** The message of the save in progress or just done, or `null` when there is none. */
     protected readonly $message = computed(() => {
@@ -61,4 +83,13 @@ export class DotUveLayoutStatusComponent {
 
         return status === 'saving' || status === 'saved' ? `uve.layout.save.${status}` : null;
     });
+
+    constructor() {
+        effect(() => {
+            // The store forgets the template when the user goes to another page
+            if (this.#$pageId() && !this.#$hasOwnLayout() && !this.store.layoutTemplate()) {
+                untracked(() => this.store.layoutLoadTemplate());
+            }
+        });
+    }
 }

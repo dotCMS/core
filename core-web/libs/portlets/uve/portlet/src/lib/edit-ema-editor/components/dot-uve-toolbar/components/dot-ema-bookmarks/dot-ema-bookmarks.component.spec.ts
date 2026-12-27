@@ -87,11 +87,9 @@ describe('DotEmaBookmarksComponent', () => {
             }
         });
 
-        const button = spectatorWithTrueBookmark.debugElement.query(
-            By.css('[data-testId="bookmark-button"]')
-        ).componentInstance;
-
-        expect(button.icon).toBe('pi pi-star-fill');
+        expect(
+            spectatorWithTrueBookmark.query('[data-testId="bookmark-button"] button')
+        ).toHaveClass('toolbar-button--on');
     });
 
     it("should set bookmarked as false when favorite page isn't found", async () => {
@@ -101,11 +99,9 @@ describe('DotEmaBookmarksComponent', () => {
             }
         });
 
-        const button = spectatorWithFalseBookmark.debugElement.query(
-            By.css('[data-testId="bookmark-button"]')
-        ).componentInstance;
-
-        expect(button.icon).toBe('pi pi-star');
+        expect(
+            spectatorWithFalseBookmark.query('[data-testId="bookmark-button"] button')
+        ).not.toHaveClass('toolbar-button--on');
     });
 
     it('should open a dynamic dialog when toggleBookmark is called', () => {

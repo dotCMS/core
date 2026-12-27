@@ -1,37 +1,43 @@
-@for (device of defaultDevices; track device.inode) {
-    <p-button
-        size="small"
-        [icon]="device.icon"
-        [pTooltip]="device.name | dm"
-        tooltipPosition="bottom"
-        [text]="true"
-        [rounded]="true"
-        [pt]="{
-            root: {
-                class: device.inode === $activeDeviceInode() ? 'bg-gray-200!' : ''
-            },
-            icon: { class: 'text-gray-900!' }
-        }"
+@for (device of devices; track device.inode) {
+    @let isActive = device.inode === $activeDeviceInode();
+    <button
         (click)="onDeviceSelect(device)"
-        [attr.data-testid]="device.inode" />
+        [text]="true"
+        [pTooltip]="device.name | dm"
+        [attr.aria-label]="device.name | dm"
+        [attr.aria-pressed]="isActive"
+        [class.toolbar-button--on]="isActive"
+        [attr.data-testid]="device.inode"
+        pButton
+        type="button"
+        class="p-button-icon-only"
+        severity="secondary"
+        size="small"
+        tooltipPosition="bottom">
+        <span class="material-symbols-outlined text-[18px]!" aria-hidden="true">
+            {{ glyphs[device.inode] }}
+        </span>
+    </button>
 }
 
-<p-button
-    [text]="true"
-    size="small"
-    [rounded]="true"
-    [disabled]="$disableOrientation()"
-    [pt]="{ root: { class: 'text-gray-900!' } }"
-    (click)="onOrientationChange()"
-    data-testid="orientation">
-    <svg
-        class="size-5 origin-center transition-transform duration-200 ease-in-out motion-reduce:transition-none"
-        [class]="{
-            'rotate-90': $currentOrientation() === Orientation.LANDSCAPE,
-            'rotate-0': $currentOrientation() !== Orientation.LANDSCAPE
-        }"
-        fill="currentColor"
-        viewBox="0 0 24 24">
-        <use href="./assets/edit-ema/orientation.svg#orientation"></use>
-    </svg>
-</p-button>
+@if (!$disableOrientation()) {
+    @let isLandscape = $currentOrientation() === Orientation.LANDSCAPE;
+    <button
+        (click)="onOrientationChange()"
+        [text]="true"
+        [pTooltip]="'uve.toolbar.rotate' | dm"
+        [attr.aria-label]="'uve.toolbar.rotate' | dm"
+        [attr.aria-pressed]="isLandscape"
+        [class.toolbar-button--on]="isLandscape"
+        pButton
+        type="button"
+        class="p-button-icon-only"
+        severity="secondary"
+        size="small"
+        tooltipPosition="bottom"
+        data-testid="orientation">
+        <span class="material-symbols-outlined text-[18px]!" aria-hidden="true">
+            screen_rotation
+        </span>
+    </button>
+}

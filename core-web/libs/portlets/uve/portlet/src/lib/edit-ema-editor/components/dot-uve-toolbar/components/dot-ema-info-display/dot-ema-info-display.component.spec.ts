@@ -21,8 +21,7 @@ describe('DotEmaInfoDisplayComponent - Presentational', () => {
             {
                 provide: DotMessageService,
                 useValue: new MockDotMessageService({
-                    'editpage.editing.variant': 'Editing Variant: {0}',
-                    'editpage.viewing.variant': 'Viewing Variant: {0}'
+                    'uve.toolbar.variant.back': 'Variant {0}. Back to the experiment'
                 })
             }
         ],
@@ -65,17 +64,14 @@ describe('DotEmaInfoDisplayComponent - Presentational', () => {
             expect(actionButton).toBeTruthy();
         });
 
-        it('should display the info icon', () => {
-            const icon = spectator.query(byTestId('info-icon'));
-            expect(icon).toBeTruthy();
-            expect(icon).toHaveClass('pi');
-            expect(icon).toHaveClass('pi-file-edit');
-        });
+        it('should name the variant, and say where the button goes', () => {
+            const button = spectator.query('[data-testId="info-action"] button');
 
-        it('should display the info message with translated text', () => {
-            const infoText = spectator.query(byTestId('info-text'));
-            expect(infoText).toBeTruthy();
-            expect(infoText?.innerHTML).toContain('Editing Variant: Variant A');
+            expect(spectator.query(byTestId('info-text'))).toHaveText('Variant A');
+            expect(button).toHaveAttribute(
+                'aria-label',
+                'Variant Variant A. Back to the experiment'
+            );
         });
 
         it('should emit actionClicked event when action button is clicked', () => {
@@ -87,32 +83,6 @@ describe('DotEmaInfoDisplayComponent - Presentational', () => {
 
             expect(emittedActions).toHaveLength(1);
             expect(emittedActions[0]).toBe('variant');
-        });
-    });
-
-    describe('when options are provided without action icon', () => {
-        beforeEach(() => {
-            const options: InfoOptions = {
-                info: {
-                    message: 'editpage.viewing.variant',
-                    args: ['Variant B']
-                },
-                icon: 'pi pi-eye',
-                id: 'preview'
-            };
-            spectator.setInput('options', options);
-            spectator.detectChanges();
-        });
-
-        it('should not display action button when actionIcon is not provided', () => {
-            const actionButton = spectator.query(byTestId('info-action'));
-            expect(actionButton).toBeFalsy();
-        });
-
-        it('should still display the info message', () => {
-            const infoText = spectator.query(byTestId('info-text'));
-            expect(infoText).toBeTruthy();
-            expect(infoText?.innerHTML).toContain('Viewing Variant: Variant B');
         });
     });
 
@@ -170,11 +140,9 @@ describe('DotEmaInfoDisplayComponent - Presentational', () => {
 
         it('should not display anything when options are undefined', () => {
             const actionButton = spectator.query(byTestId('info-action'));
-            const icon = spectator.query(byTestId('info-icon'));
             const infoText = spectator.query(byTestId('info-text'));
 
             expect(actionButton).toBeFalsy();
-            expect(icon).toBeFalsy();
             expect(infoText).toBeFalsy();
         });
 

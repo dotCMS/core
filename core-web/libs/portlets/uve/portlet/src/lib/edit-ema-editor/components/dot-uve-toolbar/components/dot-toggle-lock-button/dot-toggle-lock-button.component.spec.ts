@@ -73,8 +73,9 @@ describe('DotToggleLockButtonComponent - Presentational', () => {
         });
 
         it('should display lock-open icon when page is unlocked', () => {
-            const button = spectator.query(byTestId('toggle-lock-button')) as HTMLElement;
-            expect(button?.querySelector('.pi-lock-open')).toBeTruthy();
+            expect(spectator.query(byTestId('toggle-lock-icon'))).toHaveExactText('lock_open', {
+                trim: true
+            });
         });
 
         it('should display unlocked label', () => {
@@ -118,8 +119,12 @@ describe('DotToggleLockButtonComponent - Presentational', () => {
         });
 
         it('should display lock icon', () => {
-            const button = spectator.query(byTestId('toggle-lock-button')) as HTMLElement;
-            expect(button?.querySelector('.pi-lock')).toBeTruthy();
+            expect(spectator.query(byTestId('toggle-lock-icon'))).toHaveExactText('lock', {
+                trim: true
+            });
+            expect(spectator.query(byTestId('toggle-lock-button'))).not.toHaveClass(
+                'p-button-warn'
+            );
         });
 
         it('should display locked label', () => {
@@ -163,8 +168,11 @@ describe('DotToggleLockButtonComponent - Presentational', () => {
         });
 
         it('should display lock icon', () => {
-            const button = spectator.query(byTestId('toggle-lock-button')) as HTMLElement;
-            expect(button?.querySelector('.pi-lock')).toBeTruthy();
+            expect(spectator.query(byTestId('toggle-lock-icon'))).toHaveExactText('lock', {
+                trim: true
+            });
+            // Someone else holds the page
+            expect(spectator.query(byTestId('toggle-lock-button'))).toHaveClass('p-button-warn');
         });
 
         it('should emit toggleLockClick event with isLockedByCurrentUser=false when clicked', () => {

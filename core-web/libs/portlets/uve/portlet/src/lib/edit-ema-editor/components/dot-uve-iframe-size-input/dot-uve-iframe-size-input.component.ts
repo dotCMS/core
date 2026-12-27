@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
+import { DotMessagePipe } from '@dotcms/ui';
+
 import { UVEStore } from '../../../store/dot-uve.store';
 
 /**
@@ -10,10 +12,10 @@ import { UVEStore } from '../../../store/dot-uve.store';
  */
 @Component({
     selector: 'dot-uve-iframe-size-input',
-    standalone: true,
+    imports: [DotMessagePipe],
     templateUrl: './dot-uve-iframe-size-input.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    host: { class: 'flex items-center gap-1' }
+    host: { class: 'flex items-center gap-[2px]' }
 })
 export class DotUveIframeSizeInputComponent {
     protected readonly store = inject(UVEStore);

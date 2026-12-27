@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { Select } from 'primeng/select';
@@ -8,6 +8,7 @@ import { DotMessagePipe } from '@dotcms/ui';
 
 import { UVEStore } from '../../../store/dot-uve.store';
 import { CanvasZoom } from '../../../store/models';
+import { DotUveIframeSizeInputComponent } from '../dot-uve-iframe-size-input/dot-uve-iframe-size-input.component';
 
 const ZOOM_PRESETS = [50, 75, 100, 150, 200];
 /** The canvas shows whole pages, which need a smaller zoom. */
@@ -15,13 +16,15 @@ const CANVAS_ZOOM_PRESETS = [25, ...ZOOM_PRESETS];
 
 @Component({
     selector: 'dot-uve-zoom-controls',
-    standalone: true,
     templateUrl: './dot-uve-zoom-controls.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [DotMessagePipe, FormsModule, Select],
+    imports: [DotMessagePipe, DotUveIframeSizeInputComponent, FormsModule, Select],
     host: { class: 'flex items-center gap-1' }
 })
 export class DotUveZoomControlsComponent {
+    /** Whether the menu also has the size of the page. */
+    readonly withSize = input(false);
+
     protected readonly store = inject(UVEStore);
 
     readonly #dotMessageService = inject(DotMessageService);

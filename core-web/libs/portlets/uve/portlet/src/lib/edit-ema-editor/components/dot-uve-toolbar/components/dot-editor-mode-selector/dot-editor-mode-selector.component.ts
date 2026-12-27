@@ -13,18 +13,20 @@ import { SelectModule } from 'primeng/select';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { UVE_MODE } from '@dotcms/types';
+import { DotMessagePipe } from '@dotcms/ui';
 
 import { UVEStore, UVEStoreInstance } from '../../../../../store/dot-uve.store';
 
 interface EditorModeOption {
     label: string;
     description: string;
+    icon: string;
     id: UVE_MODE;
 }
 
 @Component({
     selector: 'dot-editor-mode-selector',
-    imports: [SelectModule, FormsModule],
+    imports: [SelectModule, FormsModule, DotMessagePipe],
     templateUrl: './dot-editor-mode-selector.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush
 })
@@ -57,6 +59,7 @@ export class DotEditorModeSelectorComponent {
             menu.push({
                 label: this.#dotMessageService.get('uve.editor.mode.draft'),
                 description: this.#dotMessageService.get('uve.editor.mode.draft.description'),
+                icon: 'edit',
                 id: UVE_MODE.EDIT
             });
         }
@@ -64,12 +67,14 @@ export class DotEditorModeSelectorComponent {
         menu.push({
             label: this.#dotMessageService.get('uve.editor.mode.preview'),
             description: this.#dotMessageService.get('uve.editor.mode.preview.description'),
+            icon: 'visibility',
             id: UVE_MODE.PREVIEW
         });
 
         menu.push({
             label: this.#dotMessageService.get('uve.editor.mode.published'),
             description: this.#dotMessageService.get('uve.editor.mode.published.description'),
+            icon: 'public',
             id: UVE_MODE.LIVE
         });
 
@@ -123,16 +128,6 @@ export class DotEditorModeSelectorComponent {
             this.onModeChange(UVE_MODE.PREVIEW);
         }
     });
-
-    /**
-     * Style for the dropdown icon
-     * This is used to style the dropdown icon to match the primary color
-     */
-    protected readonly dropdownIconStyle = {
-        dropdownIcon: {
-            class: 'text-primary-500'
-        }
-    };
 
     onModeChange(mode: UVE_MODE) {
         if (mode === this.$currentMode()) return;

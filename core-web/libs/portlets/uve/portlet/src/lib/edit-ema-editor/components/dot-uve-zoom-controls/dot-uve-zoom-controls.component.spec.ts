@@ -1,4 +1,9 @@
-import { Spectator, createComponentFactory, mockProvider } from '@openng/spectator/vitest';
+import {
+    Spectator,
+    byTestId,
+    createComponentFactory,
+    mockProvider
+} from '@openng/spectator/vitest';
 import { Mock, vi } from 'vitest';
 
 import { signal } from '@angular/core';
@@ -24,7 +29,9 @@ describe('DotUveZoomControlsComponent', () => {
                 useFactory: () => ({
                     $viewZoomPercent,
                     $viewIsCanvas,
-                    viewZoomSetLevel
+                    viewZoomSetLevel,
+                    // Read by the size input
+                    $viewFrameSize: signal({ width: 1200, height: 800 })
                 })
             }
         ],
@@ -85,6 +92,33 @@ describe('DotUveZoomControlsComponent', () => {
 
             $viewZoomPercent.set(33);
             expect(spectator.component.$zoomOptions().some((o) => o.value === 33)).toBe(true);
+        });
+    });
+
+    describe('withSize', () => {
+        const open = () => {
+            spectator = createComponent();
+            spectator.detectChanges();
+        };
+        const sizeInMenu = () => {
+            spectator.click('[data-testid="zoom-select"], [data-testId="zoom-select"]');
+            spectator.detectChanges();
+
+            return spectator.query(byTestId('zoom-size'), { root: true });
+        };
+
+        it('leaves the size out of the menu by default', () => {
+            open();
+
+            expect(sizeInMenu()).toBeNull();
+        });
+
+        it('puts the size in the menu when the toolbar has no room for it', () => {
+            open();
+            spectator.setInput('withSize', true);
+            spectator.detectChanges();
+
+            expect(sizeInMenu()?.querySelector('input')).toHaveValue('1200');
         });
     });
 

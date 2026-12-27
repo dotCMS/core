@@ -1,0 +1,8 @@
+@use "../toolbar-tokens" as *;
+
+:host {
+    --p-toolbar-padding: 0 6px;
+    --p-toolbar-background: var(--p-gray-200);
+
+    @include canvas-toolbar-tokens;
+}

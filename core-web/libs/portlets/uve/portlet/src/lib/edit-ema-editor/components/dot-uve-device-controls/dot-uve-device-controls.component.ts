@@ -10,12 +10,19 @@ import { DEFAULT_DEVICE, DEFAULT_DEVICES } from '../../../shared/consts';
 import { DeviceSelectorChange, DeviceSelectorState } from '../../../store/features/editor/models';
 import { Orientation } from '../../../store/models';
 
+const GLYPHS: Record<string, string> = {
+    [DEFAULT_DEVICE.inode]: 'computer',
+    tablet: 'tablet_mac',
+    mobile: 'smartphone'
+};
+
+/** Shows the page as on a desktop, a tablet or a phone, and turns the last two on their side. */
 @Component({
     selector: 'dot-uve-device-controls',
     imports: [ButtonModule, TooltipModule, DotMessagePipe],
     templateUrl: './dot-uve-device-controls.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    host: { class: 'flex items-center bg-gray-100 rounded-full gap-1' }
+    host: { class: 'flex items-center gap-[2px]' }
 })
 export class DotUveDeviceControlsComponent {
     $state = input.required<DeviceSelectorState>({ alias: 'state' });
@@ -23,12 +30,12 @@ export class DotUveDeviceControlsComponent {
     stateChange = output<DeviceSelectorChange>();
 
     readonly Orientation = Orientation;
-    readonly defaultDevices = DEFAULT_DEVICES;
+    protected readonly devices = DEFAULT_DEVICES;
+    protected readonly glyphs = GLYPHS;
 
     readonly $disableOrientation = computed(
         () =>
-            this.$state().device?.inode === DEFAULT_DEVICE.inode ||
-            this.$state().socialMedia !== null
+            this.$activeDeviceInode() === DEFAULT_DEVICE.inode || this.$state().socialMedia !== null
     );
 
     readonly $currentDevice = computed(() => this.$state().device);
@@ -37,10 +44,11 @@ export class DotUveDeviceControlsComponent {
     /**
      * The inode of the currently active device. A null/missing device falls
      * back to the desktop preset so the desktop button highlights both on
-     * explicit selection and after exiting a device preset (e.g. resize).
+     * explicit selection and after exiting a device preset (e.g. resize). A
+     * social preview is shown on no device.
      */
-    readonly $activeDeviceInode = computed(
-        () => this.$currentDevice()?.inode ?? DEFAULT_DEVICE.inode
+    readonly $activeDeviceInode = computed(() =>
+        this.$state().socialMedia ? null : (this.$currentDevice()?.inode ?? DEFAULT_DEVICE.inode)
     );
 
     onDeviceSelect(device: DotDevice): void {

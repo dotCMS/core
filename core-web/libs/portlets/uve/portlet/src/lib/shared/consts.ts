@@ -85,9 +85,10 @@ export const DEFAULT_CANVAS_PAGE_WIDTH = 1280;
 
 /**
  * Room around the page on the canvas, in pixels. The row bar takes 45 of those on the left, and the
- * column headers of the first row 29 of those at the top.
+ * column headers of the first row 29 of those at the top, under the 28 of the label that names whose
+ * layout it is.
  */
-export const CANVAS_MARGIN = { TOP: 40, RIGHT: 24, BOTTOM: 24, LEFT: 56 } as const;
+export const CANVAS_MARGIN = { TOP: 66, RIGHT: 24, BOTTOM: 24, LEFT: 56 } as const;
 
 /** The zoom limits of the canvas. A long page needs a lower one than a device to fit whole. */
 export const CANVAS_ZOOM = { MIN: 5, MAX: 300 } as const;

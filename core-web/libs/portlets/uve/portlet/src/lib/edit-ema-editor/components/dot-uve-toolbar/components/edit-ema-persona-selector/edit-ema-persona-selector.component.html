@@ -1,7 +1,10 @@
 <p-button
     (click)="op.toggle($event)"
-    [label]="value.name"
+    [ariaLabel]="value.name"
+    [pTooltip]="'uve.toolbar.visitor' | dm: [value.name]"
     [text]="true"
+    tooltipPosition="bottom"
+    severity="secondary"
     size="small"
     data-testId="persona-button">
     @if (value?.identifier !== 'modes.persona.no.persona') {
@@ -13,6 +16,12 @@
             [pt]="avatarPt"
             dotAvatar />
     }
+    <span class="p-button-label max-w-40 truncate @max-[1000px]/toolbar:hidden">
+        {{ value.name }}
+    </span>
+    <span class="material-symbols-outlined -mx-1 text-[18px]! text-gray-600" aria-hidden="true">
+        keyboard_arrow_down
+    </span>
 </p-button>
 <p-popover #op data-testId="persona-op" [appendTo]="'body'">
     <!-- The popover supplies the panel chrome (border, radius, shadow) exactly as it does for

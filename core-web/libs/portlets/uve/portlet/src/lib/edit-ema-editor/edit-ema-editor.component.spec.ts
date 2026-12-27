@@ -169,25 +169,19 @@ describe('EditEmaEditorComponent', () => {
     });
 
     describe('social-media preview', () => {
-        it('should show the browser toolbar and the canvas while no social-media preview is chosen', () => {
+        it('should show the canvas while no social-media preview is chosen', () => {
             spectator.detectChanges();
 
-            const browser = spectator.query(byTestId('editor-content'));
-
-            expect(browser).toHaveClass('grid');
-            expect(browser).not.toHaveClass('hidden');
+            expect(spectator.query(byTestId('uve-canvas'))).not.toHaveClass('hidden!');
         });
 
-        it('should hide the browser toolbar and the canvas while a social-media preview is chosen', () => {
+        it('should hide the canvas, and keep its toolbar to go back, while one is chosen', () => {
             store.viewSocialMedia.set('facebook');
             spectator.detectChanges();
 
-            const browser = spectator.query(byTestId('editor-content'));
-
             // Hidden rather than removed, so the page in the canvas is not loaded again on return.
-            expect(browser).toHaveClass('hidden');
-            expect(browser).not.toHaveClass('grid');
-            expect(spectator.query(byTestId('uve-canvas'))).toBeTruthy();
+            expect(spectator.query(byTestId('uve-canvas'))).toHaveClass('hidden!');
+            expect(spectator.query(byTestId('uve-browser-toolbar'))).toBeTruthy();
         });
     });
 

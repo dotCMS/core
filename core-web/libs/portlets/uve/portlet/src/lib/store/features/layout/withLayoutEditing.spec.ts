@@ -156,6 +156,56 @@ describe('withLayoutEditing', () => {
             expect(store.layoutTemplate()).toBe(asked);
         });
 
+        it('should get the shared template before anything is changed, without asking', () => {
+            store.layoutLoadTemplate();
+
+            expect(service.getReference).toHaveBeenCalledExactlyOnceWith('page');
+            expect(store.layoutTemplate()).toEqual(REFERENCE);
+            expect(store.layoutScopeQuestion()).toBeNull();
+        });
+
+        it('should drop the shared template of a page the user left', () => {
+            const reference = new Subject<typeof REFERENCE>();
+            service.getReference = vi.fn(() => reference);
+            store.layoutLoadTemplate();
+
+            pageAsset.set(pageWith({ id: 'other-page' }));
+            reference.next(REFERENCE);
+
+            expect(store.layoutTemplate()).toBeNull();
+        });
+
+        it('should go on without the shared template when it cannot be loaded', () => {
+            vi.spyOn(console, 'error').mockImplementationOnce(() => undefined);
+            service.getReference = vi.fn(() => throwError(() => new Error('failed')));
+
+            store.layoutLoadTemplate();
+
+            expect(store.layoutTemplate()).toBeNull();
+            expect(store.layoutSaveStatus()).toBe('idle');
+        });
+
+        it('should not get a template for a page with its own layout', () => {
+            pageAsset.set(pageWith({ anonymous: true }));
+
+            store.layoutLoadTemplate();
+
+            expect(service.getReference).not.toHaveBeenCalled();
+        });
+
+        it('should save without asking once the user chose just this page beforehand', () => {
+            store.layoutLoadTemplate();
+            store.layoutChooseScope('PAGE');
+
+            store.layoutChange(rowsNamed('changed'));
+
+            expect(store.layoutScopeQuestion()).toBeNull();
+            expect(service.save).toHaveBeenCalledWith(
+                'page',
+                expect.objectContaining({ scope: 'PAGE' })
+            );
+        });
+
         it('should not ask on a page that already has its own layout', () => {
             pageAsset.set(pageWith({ anonymous: true }));
 

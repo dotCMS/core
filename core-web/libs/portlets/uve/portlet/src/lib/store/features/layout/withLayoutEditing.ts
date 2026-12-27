@@ -51,7 +51,7 @@ export interface LayoutEditingState {
     layoutScope: DotLayoutScope | null;
     /** What the user can choose from, while they are asked. */
     layoutScopeQuestion: DotLayoutReference | null;
-    /** The shared template the user was asked about, to say what they change. */
+    /** The shared template of the page, to say what a layout change reaches. */
     layoutTemplate: DotLayoutReference | null;
     /** What a delete applies to, while the user is asked to confirm it. */
     layoutDeleteQuestion: DotLayoutScope | null;
@@ -197,6 +197,7 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
             /** Changes to properties that wait for the current change. */
             let waiting: LayoutEdit[] = [];
             let settingsLoad: Subscription | null = null;
+            let templateLoad: Subscription | null = null;
 
             /** Whether the user is still on the page a change was made on. */
             const isOn = (page: string) => pageKey(deps.pageAsset()) === page;
@@ -452,6 +453,32 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                             },
                             // The settings stay as the site's query gives them. A save gets the
                             // whole page again, and says so if it cannot.
+                            error: (error) => console.error(error)
+                        });
+                },
+
+                /** Gets the shared template of the page and how many pages use it. */
+                layoutLoadTemplate: () => {
+                    const shown = deps.pageAsset();
+
+                    if (!shown?.page || hasOwnLayout()) {
+                        return;
+                    }
+
+                    const page = pageKey(shown) as string;
+
+                    templateLoad?.unsubscribe();
+                    templateLoad = layoutService
+                        .getReference(shown.page.identifier)
+                        .pipe(takeUntilDestroyed(destroyRef))
+                        .subscribe({
+                            next: (layoutTemplate) => {
+                                if (isOn(page)) {
+                                    patchState(store, { layoutTemplate });
+                                }
+                            },
+                            // The page is edited without it: the user is still asked before the
+                            // first change to a shared layout
                             error: (error) => console.error(error)
                         });
                 },

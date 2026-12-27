@@ -1,0 +1,74 @@
+// The flat look the two toolbars share, through the design tokens of PrimeNG. They reach every
+// control in a toolbar, and not its menus, which are attached to the body.
+@mixin toolbar-tokens($height) {
+    --p-toolbar-gap: 2px;
+    --p-toolbar-border-radius: 0;
+
+    --p-button-gap: 6px;
+    --p-button-border-radius: 6px;
+    --p-button-label-font-weight: 500;
+    --p-button-sm-font-size: 13px;
+    --p-button-sm-padding-x: 8px;
+    --p-button-sm-padding-y: 0;
+    --p-button-sm-icon-only-width: #{$height};
+    --p-button-text-secondary-color: var(--p-gray-700);
+    --p-button-text-secondary-hover-background: var(--p-gray-100);
+    --p-button-text-secondary-active-background: var(--p-gray-200);
+    --p-button-text-warn-color: var(--p-yellow-800);
+    --p-button-text-warn-hover-background: var(--p-yellow-100);
+    --p-button-text-warn-active-background: var(--p-yellow-200);
+    --p-button-text-success-color: var(--p-green-700);
+
+    --p-select-background: transparent;
+    --p-select-border-color: transparent;
+    --p-select-hover-border-color: transparent;
+    --p-select-border-radius: 6px;
+    --p-select-color: var(--p-gray-700);
+    --p-select-shadow: none;
+    --p-select-sm-font-size: 13px;
+    --p-select-sm-padding-x: 8px;
+    --p-select-sm-padding-y: 0;
+    --p-select-dropdown-color: var(--p-gray-600);
+    --p-select-dropdown-width: 20px;
+
+    --toolbar-button-on-background: var(--p-primary-50);
+    --toolbar-button-on-color: var(--p-primary-700);
+    --toolbar-button-on-shadow: none;
+
+    // PrimeNG has no tokens for the height of a control or for a select under the pointer
+    ::ng-deep {
+        .p-button {
+            height: $height;
+        }
+
+        // A button that is on, also under the pointer
+        .p-button.toolbar-button--on {
+            background: var(--toolbar-button-on-background);
+            box-shadow: var(--toolbar-button-on-shadow);
+            color: var(--toolbar-button-on-color);
+        }
+
+        .p-select {
+            align-items: center;
+            height: $height;
+        }
+
+        .p-select:hover {
+            --p-select-background: var(--p-button-text-secondary-hover-background);
+        }
+    }
+}
+
+// The same controls on the gray of the canvas, where they are smaller, and darker under the pointer.
+@mixin canvas-toolbar-tokens {
+    @include toolbar-tokens(28px);
+
+    --p-button-text-secondary-hover-background: var(--p-gray-300);
+    --p-button-text-secondary-active-background: var(--p-gray-300);
+    --p-button-label-font-weight: 400;
+    --p-button-sm-padding-x: 6px;
+    --p-select-sm-padding-x: 6px;
+    --toolbar-button-on-background: var(--color-white);
+    --toolbar-button-on-color: var(--p-gray-900);
+    --toolbar-button-on-shadow: var(--shadow-xs);
+}

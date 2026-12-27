@@ -1,0 +1,5 @@
+@use "../toolbar-tokens" as *;
+
+:host {
+    @include canvas-toolbar-tokens;
+}

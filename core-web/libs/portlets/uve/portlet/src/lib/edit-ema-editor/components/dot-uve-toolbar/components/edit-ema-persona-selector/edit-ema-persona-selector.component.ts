@@ -22,6 +22,7 @@ import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { Listbox, ListboxModule } from 'primeng/listbox';
 import { PaginatorModule } from 'primeng/paginator';
 import { PopoverModule } from 'primeng/popover';
+import { TooltipModule } from 'primeng/tooltip';
 
 import { catchError } from 'rxjs/operators';
 
@@ -49,7 +50,8 @@ interface PersonaSelector {
         ConfirmDialogModule,
         FormsModule,
         ChipModule,
-        PaginatorModule
+        PaginatorModule,
+        TooltipModule
     ],
     changeDetection: ChangeDetectionStrategy.Eager,
     templateUrl: './edit-ema-persona-selector.component.html'
@@ -61,9 +63,9 @@ export class EditEmaPersonaSelectorComponent implements AfterViewInit, OnChanges
 
     readonly MAX_PERSONAS_PER_PAGE = 10;
 
-    /** Passthrough to keep p-avatar small so it fits the toolbar button height (31px). */
+    /** Passthrough to keep p-avatar small so it fits the toolbar button height (32px). */
     protected readonly avatarPt = {
-        root: 'w-[15px]! h-[15px]!',
+        root: 'w-[20px]! h-[20px]!',
         label: 'text-xs font-bold'
     };
 

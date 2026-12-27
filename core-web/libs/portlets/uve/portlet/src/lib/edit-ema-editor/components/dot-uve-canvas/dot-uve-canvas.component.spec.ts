@@ -78,6 +78,7 @@ import {
 import { DotUveIframeComponent } from '../dot-uve-iframe/dot-uve-iframe.component';
 import { DotUveIframeResizeHandlesComponent } from '../dot-uve-iframe-resize-handles/dot-uve-iframe-resize-handles.component';
 import { DotUveLayoutScopeComponent } from '../dot-uve-layout-scope/dot-uve-layout-scope.component';
+import { DotUveLayoutStatusComponent } from '../dot-uve-layout-status/dot-uve-layout-status.component';
 import { DotUveLayoutToolsComponent } from '../dot-uve-layout-tools/dot-uve-layout-tools.component';
 import { DotUveLockOverlayComponent } from '../dot-uve-lock-overlay/dot-uve-lock-overlay.component';
 import { DotUveMissingLanguageBannerComponent } from '../dot-uve-missing-language-banner/dot-uve-missing-language-banner.component';
@@ -134,6 +135,9 @@ class DotUveLayoutToolsStubComponent {
 /** The scope choice has its own spec; here it only needs to show. */
 @Component({ selector: 'dot-uve-layout-scope', template: '' })
 class DotUveLayoutScopeStubComponent {}
+
+@Component({ selector: 'dot-uve-layout-status', template: '' })
+class DotUveLayoutStatusStubComponent {}
 
 /** The missing-language banner has its own spec; here it only needs to show and to ask. */
 @Component({ selector: 'dot-uve-missing-language-banner', template: '' })
@@ -452,6 +456,7 @@ describe('DotUveCanvasComponent', () => {
                             DotUveContentletToolsComponent,
                             EmaPageDropzoneComponent,
                             DotUveLayoutScopeComponent,
+                            DotUveLayoutStatusComponent,
                             DotUveLayoutToolsComponent,
                             DotUveLockOverlayComponent,
                             DotUvePageVersionNotFoundComponent,
@@ -464,6 +469,7 @@ describe('DotUveCanvasComponent', () => {
                             DotUveContentletToolsStubComponent,
                             EmaPageDropzoneStubComponent,
                             DotUveLayoutScopeStubComponent,
+                            DotUveLayoutStatusStubComponent,
                             DotUveLayoutToolsStubComponent,
                             DotUveLockOverlayStubComponent,
                             DotUvePageVersionNotFoundStubComponent,
@@ -2813,11 +2819,13 @@ describe('DotUveCanvasComponent', () => {
             spectator.detectChanges();
             expect(tools()).not.toBeNull();
             expect(spectator.query(DotUveLayoutScopeStubComponent)).not.toBeNull();
+            expect(spectator.query(DotUveLayoutStatusStubComponent)).not.toBeNull();
 
             store.editorCanEditLayout.set(false);
             spectator.detectChanges();
             expect(tools()).toBeNull();
             expect(spectator.query(DotUveLayoutScopeStubComponent)).toBeNull();
+            expect(spectator.query(DotUveLayoutStatusStubComponent)).toBeNull();
         });
 
         it('should tell the contentlet tools which row to stay clear of', () => {
