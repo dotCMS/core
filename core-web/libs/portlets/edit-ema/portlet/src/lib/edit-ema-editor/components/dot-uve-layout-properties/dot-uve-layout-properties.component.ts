@@ -20,7 +20,6 @@ import { FieldsetModule } from 'primeng/fieldset';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { InputTextModule } from 'primeng/inputtext';
 import { SelectModule } from 'primeng/select';
-import { TableModule } from 'primeng/table';
 import { TooltipModule } from 'primeng/tooltip';
 
 import { DotMessageService } from '@dotcms/data-access';
@@ -157,7 +156,6 @@ const changeProperties = (
         InputNumberModule,
         InputTextModule,
         SelectModule,
-        TableModule,
         TooltipModule
     ],
     templateUrl: './dot-uve-layout-properties.component.html',
@@ -168,14 +166,47 @@ export class DotUveLayoutPropertiesComponent {
     readonly #dotMessageService = inject(DotMessageService);
     readonly #host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
+    /** The layout of a group's fields: each label stands on the first line of its control. */
+    protected readonly FIELDS =
+        'grid grid-cols-[96px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2';
+
+    /** The fields with a number of grid columns. */
+    protected readonly SIZES = [
+        { name: 'width', label: 'uve.layout.settings.width', min: 1 },
+        { name: 'space', label: 'uve.layout.settings.space', min: 0 }
+    ] as const;
+
     /** One place before or after, for the arrows of a container. */
-    protected readonly STEPS = [-1, 1] as const;
+    protected readonly STEPS = [
+        {
+            by: -1,
+            label: 'uve.layout.container.move.up',
+            icon: 'arrow_upward',
+            testId: 'layout-properties-container-up'
+        },
+        {
+            by: 1,
+            label: 'uve.layout.container.move.down',
+            icon: 'arrow_downward',
+            testId: 'layout-properties-container-down'
+        }
+    ] as const;
 
     /** Tighter than the theme, as the panel is narrow. */
     protected readonly GROUP_TOKENS = {
         root: { padding: '0 14px 14px' },
-        legend: { padding: '0 6px', borderColor: 'transparent' },
+        legend: { padding: '0 6px', borderColor: 'transparent', background: 'transparent' },
         content: { padding: '6px 0 0' }
+    };
+
+    /** The legend already names the group, and PrimeNG's region inside it has no name. */
+    protected readonly GROUP_PARTS = {
+        contentContainer: { role: null, 'aria-labelledby': null }
+    };
+
+    /** PrimeNG gives the list of chosen classes no name. */
+    protected readonly CLASSES_PARTS = {
+        inputMultiple: { 'aria-labelledby': 'layout-properties-classes-label' }
     };
 
     /** The grid a width or a space is measured in, after its number. */
@@ -236,9 +267,6 @@ export class DotUveLayoutPropertiesComponent {
               })
             : [];
     });
-    /** Keeps the rows of the table, and the focus in them, when a container moves. */
-    protected readonly trackByPlace = (index: number) => index;
-
     /** A page keeps at least one row. */
     protected readonly $canDelete = computed(() => !!this.$column() || this.#rows().length > 1);
 
@@ -521,7 +549,7 @@ export class DotUveLayoutPropertiesComponent {
     }
 
     /** Moves a container one place up or down, and the focus with it. */
-    protected step(from: number, by: -1 | 1): void {
+    protected moveContainerBy(from: number, by: -1 | 1): void {
         const at = this.$column();
         const to = from + by;
         const containers = [...this.$containers()];
@@ -537,7 +565,9 @@ export class DotUveLayoutPropertiesComponent {
                 ? moveContainer(rows, at, from, to)
                 : rows
         );
-        this.$arrows()[to * this.STEPS.length + this.STEPS.indexOf(by)]?.nativeElement.focus();
+        this.$arrows()[
+            to * this.STEPS.length + this.STEPS.findIndex((step) => step.by === by)
+        ]?.nativeElement.focus();
     }
 
     /** Selects a column of the selected row. */

@@ -89,6 +89,28 @@ describe('DotUveLayoutScopeComponent', () => {
             expect(store.layoutChooseScope).toHaveBeenCalledExactlyOnceWith(scope);
         });
 
+        it('should give the focus back once it closes, and not between two questions', () => {
+            const opener = document.body.appendChild(document.createElement('button'));
+            // The browser does this when the focused button of a dialog is gone
+            const loseFocus = () => (document.activeElement as HTMLElement).blur();
+            opener.focus();
+            ask();
+
+            store.layoutDeleteQuestion.set({ scope: 'PAGE', contents: 1, pages: 1 });
+            store.layoutScopeQuestion.set(null);
+            loseFocus();
+            spectator.detectChanges();
+            spectator.triggerEventHandler('p-dialog', 'onHide', undefined);
+            expect(document.activeElement).not.toBe(opener);
+
+            store.layoutDeleteQuestion.set(null);
+            loseFocus();
+            spectator.detectChanges();
+            spectator.triggerEventHandler('p-dialog', 'onHide', undefined);
+            expect(document.activeElement).toBe(opener);
+            opener.remove();
+        });
+
         it('should cancel without choosing', () => {
             ask();
 

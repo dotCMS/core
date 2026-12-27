@@ -24,6 +24,7 @@
 
 <p-dialog
     (visibleChange)="store.layoutCancelScope()"
+    (onHide)="restoreFocus()"
     [visible]="!!question"
     [header]="'uve.layout.scope.title' | dm"
     [modal]="true"
@@ -81,6 +82,7 @@
 
 <p-dialog
     (visibleChange)="store.layoutCancelDelete()"
+    (onHide)="restoreFocus()"
     [visible]="!!deletion"
     [header]="'uve.layout.delete.title' | dm"
     [modal]="true"

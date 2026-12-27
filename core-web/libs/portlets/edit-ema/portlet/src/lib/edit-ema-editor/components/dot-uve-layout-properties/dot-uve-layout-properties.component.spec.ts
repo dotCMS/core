@@ -420,7 +420,7 @@ describe('DotUveLayoutPropertiesComponent', () => {
             open({ row: 0 });
             const columns = spectator.queryAll<HTMLElement>(byTestId('layout-properties-column'));
 
-            expect(columns.map(({ style }) => style.gridColumn)).toEqual([
+            expect(columns.map(({ parentElement }) => parentElement?.style.gridColumn)).toEqual([
                 '1 / span 4',
                 '7 / span 6'
             ]);
@@ -609,6 +609,18 @@ describe('DotUveLayoutPropertiesComponent', () => {
                 spectator.queryAll('[data-testid="layout-properties-classes"] .p-chip')
             ).toHaveLength(2);
         });
+    });
+
+    it('should give every field a label of its own', () => {
+        open({ row: 0, column: 0 });
+        const labels = spectator.queryAll<HTMLLabelElement>('form label');
+
+        expect(labels.length).toBeGreaterThan(0);
+        labels.forEach(({ htmlFor }) =>
+            expect(
+                spectator.query(`#${htmlFor}`)?.matches('input, output, [role="combobox"]')
+            ).toBe(true)
+        );
     });
 
     it('should close the panel and select nothing', () => {

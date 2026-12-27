@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, effect, inject } from '@angular/core';
 
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
@@ -45,6 +45,37 @@ export class DotUveLayoutScopeComponent {
             ? 'uve.layout.delete.message.template'
             : 'uve.layout.delete.message.page'
     );
+
+    protected readonly $isAsking = computed(
+        () => !!this.store.layoutScopeQuestion() || !!this.store.layoutDeleteQuestion()
+    );
+
+    /** What had the focus before a question opened. */
+    #opener: Element | null = null;
+
+    constructor() {
+        effect(() => {
+            if (this.$isAsking()) {
+                this.#opener ??= document.activeElement;
+            }
+        });
+    }
+
+    /** Gives the focus back once a question is closed, as the PrimeNG dialog leaves it nowhere. */
+    protected restoreFocus(): void {
+        // A delete asks two questions, one after the other
+        if (this.$isAsking()) {
+            return;
+        }
+
+        const opener = this.#opener;
+
+        this.#opener = null;
+
+        if (opener instanceof HTMLElement && document.activeElement === document.body) {
+            opener.focus();
+        }
+    }
 
     /** Goes on with the change that waited for the answer. */
     protected choose(mode: CopyMode): void {
