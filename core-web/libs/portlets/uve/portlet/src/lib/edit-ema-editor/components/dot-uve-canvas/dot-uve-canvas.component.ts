@@ -85,6 +85,7 @@ import {
     boundsFromDocument,
     containerNames
 } from '../../../utils/layout-bounds';
+import { LAYOUT_HEADER_HEIGHT } from '../../../utils/layout-canvas';
 import { RemotePageHeight } from '../../../utils/page-height';
 import { DotUveCanvasSizingDirective } from '../../directives/dot-uve-canvas-sizing/dot-uve-canvas-sizing.directive';
 import { DotUveCanvasZoomDirective } from '../../directives/dot-uve-canvas-zoom/dot-uve-canvas-zoom.directive';
@@ -148,6 +149,18 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
     protected readonly $contentletTools =
         viewChild<DotUveContentletToolsComponent>('contentletTools');
     protected readonly $layoutTools = viewChild<DotUveLayoutToolsComponent>('layoutTools');
+
+    /**
+     * Whether the bar of a selected row, column or content is right over the page, where the layout
+     * label is. The label then moves above it, and the page stays where it is.
+     */
+    protected readonly $isLayoutLabelRaised = computed(() => {
+        const row = this.$layoutTools()?.$openRow();
+
+        return (
+            (!!row && row.y < LAYOUT_HEADER_HEIGHT) || !!this.$contentletTools()?.$isBarOverPage()
+        );
+    });
 
     get iframe(): ElementRef<HTMLIFrameElement> | undefined {
         return this.iframeComponent?.iframe;

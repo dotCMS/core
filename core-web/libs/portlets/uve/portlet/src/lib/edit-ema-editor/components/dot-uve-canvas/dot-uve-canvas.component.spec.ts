@@ -93,6 +93,7 @@ class DotUveContentletToolsStubComponent {
     readonly allowContentDelete = input(true);
     readonly showStyleEditorOption = input(false);
     readonly openRow = input<OpenRow | null>(null);
+    readonly $isBarOverPage = signal(false);
     readonly deleteContent = output<ActionPayload>();
     readonly moveContent = output<ContentMove>();
     readonly edit = vi.fn();
@@ -2826,6 +2827,30 @@ describe('DotUveCanvasComponent', () => {
             expect(tools()).toBeNull();
             expect(spectator.query(DotUveLayoutScopeStubComponent)).toBeNull();
             expect(spectator.query(DotUveLayoutStatusStubComponent)).toBeNull();
+        });
+
+        it('should move the layout label out of the way of a bar right over the page', () => {
+            const isRaised = () =>
+                spectator
+                    .query(byTestId('uve-layout-status'))
+                    ?.classList.contains('-translate-y-[29px]');
+
+            store.$showContentletControls.set(true);
+            spectator.detectChanges();
+            expect(isRaised()).toBe(false);
+
+            tools()?.$openRow.set({ y: 100, height: 200 });
+            spectator.detectChanges();
+            expect(isRaised()).toBe(false);
+
+            tools()?.$openRow.set({ y: 0, height: 100 });
+            spectator.detectChanges();
+            expect(isRaised()).toBe(true);
+
+            tools()?.$openRow.set(null);
+            spectator.query(DotUveContentletToolsStubComponent)?.$isBarOverPage.set(true);
+            spectator.detectChanges();
+            expect(isRaised()).toBe(true);
         });
 
         it('should tell the contentlet tools which row to stay clear of', () => {

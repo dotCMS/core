@@ -201,6 +201,9 @@ export class DotUveContentletToolsComponent {
         );
     });
 
+    /** Whether the bar is, at least in part, over the top edge of the page. */
+    readonly $isBarOverPage = computed(() => (this.#barBox()?.y ?? 0) < 0);
+
     protected readonly $nameBox = computed((): LayoutBox | null => {
         const box = this.$hoverBox();
 

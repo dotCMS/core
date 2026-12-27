@@ -773,7 +773,7 @@ describe('withView', () => {
     describe('Canvas', () => {
         beforeEach(() => {
             patchStoreState(store, { pageParams: { ...pageParams, mode: UVE_MODE.EDIT } });
-            store.viewSetCanvasAvailableSize({ width: 1080, height: 890 });
+            store.viewSetCanvasAvailableSize({ width: 1080, height: 882 });
         });
 
         it('should be on only while the page is edited, without a device or a social preview', () => {
@@ -817,7 +817,7 @@ describe('withView', () => {
             store.viewSetPageHeight(4000);
             store.viewZoomSetLevel('page');
 
-            // 890 less the margin of 90 leaves 800
+            // 882 less the margin of 82 leaves 800
             expect(store.$viewZoomPercent()).toBe(20);
         });
 

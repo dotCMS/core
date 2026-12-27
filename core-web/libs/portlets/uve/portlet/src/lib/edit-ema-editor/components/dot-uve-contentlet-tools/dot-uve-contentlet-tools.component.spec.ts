@@ -303,12 +303,14 @@ describe('DotUveContentletToolsComponent', () => {
 
             expect(element('content-name')).toHaveText('secondType');
             expect(element('content-bar-track')?.style.top).toBe('292px');
+            expect(spectator.component.$isBarOverPage()).toBe(false);
         });
 
         it('should stay within reach when the top of the content is not in view', () => {
             select({ ...FIRST, y: -80 });
 
             expect(element('content-bar-track')?.style.top).toBe('-28px');
+            expect(spectator.component.$isBarOverPage()).toBe(true);
         });
 
         it('should leave the texts out over narrow content', () => {

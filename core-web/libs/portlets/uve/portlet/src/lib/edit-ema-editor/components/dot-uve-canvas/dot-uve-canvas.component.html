@@ -66,7 +66,7 @@
         <div
             [class]="
                 isCanvas
-                    ? 'flex min-h-full w-max min-w-full items-start justify-center pt-[66px] pr-[24px] pb-[24px] pl-[56px]'
+                    ? 'flex min-h-full w-max min-w-full items-start justify-center pt-[58px] pr-[24px] pb-[24px] pl-[56px]'
                     : 'contents'
             ">
             <div
@@ -75,9 +75,10 @@
                 [style]="uveStore.$viewCanvasOuterStyles()"
                 data-testid="canvas-page">
                 @if ($showLayoutTools()) {
-                    <!-- Over the headers of the first row, and in line with the page -->
+                    <!-- Right over the page, and in line with it. It makes way for a bar there. -->
                     <dot-uve-layout-status
-                        class="absolute -top-[62px] -left-[8px] h-[28px] w-full"
+                        class="absolute -top-[28px] left-0 h-[24px] w-full transition-transform duration-150 motion-reduce:transition-none"
+                        [class]="$isLayoutLabelRaised() ? '-translate-y-[29px]' : ''"
                         data-testid="uve-layout-status" />
                 }
                 @if (!isCanvas) {
