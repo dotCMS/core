@@ -70,9 +70,9 @@ const parentWith = (items: DotCMSContentlet[]): DotCMSContentlet =>
     template: ''
 })
 class HostFormComponent {
-    formGroup: FormGroup;
-    field: ContentTypeRelationshipField;
-    contentlet: DotCMSContentlet | null;
+    formGroup!: FormGroup;
+    field!: ContentTypeRelationshipField;
+    contentlet!: DotCMSContentlet | null;
 }
 
 /**

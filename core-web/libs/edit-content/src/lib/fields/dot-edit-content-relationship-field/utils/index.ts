@@ -6,8 +6,12 @@ import {
     SHOW_FIELDS_VARIABLE_KEY,
     SPECIAL_FIELDS
 } from '../dot-edit-content-relationship-field.constants';
-import { RelationshipTypes, TableColumn, TableColumnType } from '../models/relationship.models';
-import { RelationshipFieldState } from '../store/relationship-field.store';
+import {
+    RelationshipTypes,
+    SelectionMode,
+    TableColumn,
+    TableColumnType
+} from '../models/relationship.models';
 
 /**
  * Get the selection mode by cardinality and parent/child role.
@@ -23,7 +27,7 @@ import { RelationshipFieldState } from '../store/relationship-field.store';
 export function getSelectionModeByCardinality(
     cardinality: number,
     isParentField?: boolean
-): RelationshipFieldState['selectionMode'] {
+): SelectionMode {
     const relationshipType = RELATIONSHIP_OPTIONS[cardinality];
 
     if (!relationshipType) {
