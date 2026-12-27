@@ -85,7 +85,7 @@ export class DotUveContainerSelectComponent {
                     : name,
             containers: found
                 .filter(({ hostName }) => (hostName ?? '') === name)
-                .sort((a, b) => a.title.localeCompare(b.title))
+                .sort((a, b) => (a.title ?? '').localeCompare(b.title ?? ''))
         }));
     });
 
