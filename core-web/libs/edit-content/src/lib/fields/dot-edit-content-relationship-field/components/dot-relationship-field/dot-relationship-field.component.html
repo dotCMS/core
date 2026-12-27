@@ -1,14 +1,14 @@
-@let data = store.$visibleItems();
-@let canToggleAll = store.$canToggleAll();
-@let showingAll = store.showingAll();
+@let data = $visibleItems();
+@let canToggleAll = $canToggleAll();
+@let showingAll = $state.showingAll();
 @let isDisabled = $isDisabled();
 @let isAddDisabled = $isAddDisabled();
-@let showThumbnail = store.showThumbnail();
+@let showThumbnail = $showThumbnail();
 @let canNavigate = $canNavigate();
 
 <p-table
     [value]="data"
-    [columns]="store.columns()"
+    [columns]="$columns()"
     data-testid="relationship-field-table"
     class="dot-relationship-field-table w-full max-w-full overflow-hidden rounded-lg border border-solid [&_tr:last-child_td]:border-b-0!"
     [rowHover]="true"
@@ -266,7 +266,7 @@
                         size="small"
                         [attr.aria-expanded]="showingAll"
                         data-testid="relationship-show-all"
-                        (click)="store.toggleShowAll()">
+                        (click)="toggleShowAll()">
                         <span class="material-symbols-outlined text-base!" aria-hidden="true">
                             {{ showingAll ? 'remove_circle' : 'add_circle' }}
                         </span>
@@ -274,7 +274,7 @@
                             {{ 'dot.file.relationship.field.table.show.less' | dm }}
                         } @else {
                             {{ 'dot.file.relationship.field.table.show.all' | dm }} ({{
-                                store.data().length
+                                $state.data().length
                             }})
                         }
                     </button>
