@@ -6,11 +6,12 @@
     data-testid="layout-properties-title">
     <ng-template #item let-part>
         @if (part.command) {
+            <!-- Without its border, so that it is as tall as the title and the form stays in place -->
             <p-button
                 (onClick)="part.command()"
                 [label]="part.label"
                 [link]="true"
-                styleClass="p-0! text-base"
+                styleClass="border-0! p-0! text-base"
                 data-testid="layout-properties-to-row" />
         } @else {
             <h2
