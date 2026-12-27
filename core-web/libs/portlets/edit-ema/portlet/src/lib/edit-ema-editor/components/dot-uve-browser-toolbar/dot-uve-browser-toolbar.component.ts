@@ -19,12 +19,13 @@ import { UVEStore } from '../../../store/dot-uve.store';
 import { createFullURL } from '../../../utils';
 import { DotUveDeviceControlsComponent } from '../dot-uve-device-controls/dot-uve-device-controls.component';
 import { DotUveIframeSizeInputComponent } from '../dot-uve-iframe-size-input/dot-uve-iframe-size-input.component';
+import { DotUveLayoutStatusComponent } from '../dot-uve-layout-status/dot-uve-layout-status.component';
 import { DotUveZoomControlsComponent } from '../dot-uve-zoom-controls/dot-uve-zoom-controls.component';
 
 /**
  * The browser-style toolbar above the canvas: the palette and edit-panel toggles, the page URL
- * with its copy-URL popover, the device controls, zoom reset, the iframe size input and the zoom
- * controls. Reads and writes the UVE store directly.
+ * with its copy-URL popover, the device controls, zoom reset, the iframe size input, the zoom
+ * controls and what layout changes apply to. Reads and writes the UVE store directly.
  */
 @Component({
     selector: 'dot-uve-browser-toolbar',
@@ -37,6 +38,7 @@ import { DotUveZoomControlsComponent } from '../dot-uve-zoom-controls/dot-uve-zo
         DotMessagePipe,
         DotUveDeviceControlsComponent,
         DotUveIframeSizeInputComponent,
+        DotUveLayoutStatusComponent,
         DotUveZoomControlsComponent
     ],
     templateUrl: './dot-uve-browser-toolbar.component.html',

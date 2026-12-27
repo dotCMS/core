@@ -16,10 +16,12 @@ import { form, FormField } from '@angular/forms/signals';
 
 import { AutoCompleteCompleteEvent, AutoCompleteModule } from 'primeng/autocomplete';
 import { ButtonModule } from 'primeng/button';
+import { FieldsetModule } from 'primeng/fieldset';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { InputTextModule } from 'primeng/inputtext';
 import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
+import { TooltipModule } from 'primeng/tooltip';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { DotPageAssetLayoutRow } from '@dotcms/types';
@@ -28,12 +30,15 @@ import { isEqual } from '@dotcms/utils';
 
 import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 import {
+    addColumn,
     addContainer,
+    canAddColumn,
     canMoveColumn,
     containersIn,
     deleteColumn,
     deleteRow,
     detailsOf,
+    GRID_COLUMNS,
     hasTarget,
     LayoutColumnPosition,
     LayoutTarget,
@@ -69,6 +74,16 @@ interface ColumnContainer {
     title: string;
     /** The titles of the content in it. */
     content: string;
+    /** How much content it has, or its titles when the column has another copy of the container. */
+    summary: string;
+}
+
+/** One step back or forward for the selected row or column. */
+interface LayoutMove {
+    label: string;
+    icon: string;
+    to: LayoutTarget;
+    isPossible: boolean;
 }
 
 const isSameTarget = (a: LayoutTarget | null, b: LayoutTarget | null) =>
@@ -124,9 +139,10 @@ const changeProperties = (
 };
 
 /**
- * The properties of the row or column selected on the page or in Layers: its name and style
- * classes, and for a column also its containers and their order, width and the empty space before it.
- * It can be moved and deleted here too. Each change is saved when the user leaves the field, or soon after for one made in steps.
+ * The properties of the row or column selected on the page or in Layers, grouped by what they
+ * change: the containers and size of a column or the columns of a row, its position, and its
+ * styles. It can be deleted here too. Each change is saved when the user leaves the field, or soon
+ * after for one made in steps.
  */
 @Component({
     selector: 'dot-uve-layout-properties',
@@ -135,12 +151,14 @@ const changeProperties = (
         ButtonModule,
         DotMessagePipe,
         DotUveContainerSelectComponent,
+        FieldsetModule,
         FormField,
         FormsModule,
         InputNumberModule,
         InputTextModule,
         SelectModule,
-        TableModule
+        TableModule,
+        TooltipModule
     ],
     templateUrl: './dot-uve-layout-properties.component.html',
     host: { class: 'flex h-full flex-col' }
@@ -148,9 +166,20 @@ const changeProperties = (
 export class DotUveLayoutPropertiesComponent {
     readonly #store = inject(UVEStore) as UVEStoreInstance;
     readonly #dotMessageService = inject(DotMessageService);
+    readonly #host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
     /** One place before or after, for the arrows of a container. */
     protected readonly STEPS = [-1, 1] as const;
+
+    /** Tighter than the theme, as the panel is narrow. */
+    protected readonly GROUP_TOKENS = {
+        root: { padding: '0 14px 14px' },
+        legend: { padding: '0 6px', borderColor: 'transparent' },
+        content: { padding: '6px 0 0' }
+    };
+
+    /** The grid a width or a space is measured in, after its number. */
+    protected readonly UNIT = ` ${this.#dotMessageService.get('uve.layout.settings.unit', `${GRID_COLUMNS}`)}`;
 
     readonly #rows = computed(() => this.#store.pageAsset()?.layout?.body?.rows ?? []);
 
@@ -190,15 +219,19 @@ export class DotUveLayoutPropertiesComponent {
         const known = this.#store.pageAsset()?.containers ?? {};
 
         return at
-            ? containersIn(this.#rows(), at).map(({ identifier, uuid }) => {
+            ? containersIn(this.#rows(), at).map(({ identifier, uuid }, _, all) => {
                   const { container, contentlets } = known[identifier] ?? {};
+                  const inside = contentlets?.[`uuid-${uuid}`] ?? [];
+                  const content = inside
+                      .map(({ title }) => title)
+                      .filter(Boolean)
+                      .join(', ');
+                  const isCopied = all.filter((it) => it.identifier === identifier).length > 1;
 
                   return {
                       title: container?.title ?? identifier,
-                      content: (contentlets?.[`uuid-${uuid}`] ?? [])
-                          .map(({ title }) => title)
-                          .filter(Boolean)
-                          .join(', ')
+                      content,
+                      summary: (isCopied && content) || this.#countOf(inside.length)
                   };
               })
             : [];
@@ -208,6 +241,43 @@ export class DotUveLayoutPropertiesComponent {
 
     /** A page keeps at least one row. */
     protected readonly $canDelete = computed(() => !!this.$column() || this.#rows().length > 1);
+
+    /** The columns of the selected row, each at its place in the grid. */
+    protected readonly $columns = computed(() => {
+        const row = this.$item()?.row;
+
+        return row === undefined
+            ? []
+            : this.#rows()[row].columns.map(({ leftOffset, width }) => ({
+                  left: leftOffset,
+                  width
+              }));
+    });
+
+    protected readonly $canAddColumn = computed(() => {
+        const row = this.$item()?.row;
+
+        return row !== undefined && canAddColumn(this.#rows(), row);
+    });
+
+    /** What the row or column is called while it has no name. */
+    protected readonly $defaultName = computed(() => {
+        const { row = 0, column } = this.$item() ?? {};
+
+        return column === undefined
+            ? this.#dotMessageService.get('uve.layout.row', `${row + 1}`)
+            : this.#dotMessageService.get('uve.layout.column', `${column + 1}`);
+    });
+
+    /** The place of a row on the page or of a column in its row, and how many there are. */
+    protected readonly $place = computed(() => {
+        const { row = 0, column } = this.$item() ?? {};
+        const rows = this.#rows();
+
+        return column === undefined
+            ? [`${row + 1}`, `${rows.length}`]
+            : [`${column + 1}`, `${rows[row].columns.length}`];
+    });
 
     /** One place back or forward: up and down for a row, left and right for a column. */
     protected readonly $moves = computed(() => {
@@ -219,7 +289,7 @@ export class DotUveLayoutPropertiesComponent {
         }
 
         const { row, column } = item;
-        const move = (label: string, icon: string, to: LayoutTarget) => ({
+        const move = (label: string, icon: string, to: LayoutTarget): LayoutMove => ({
             label,
             icon,
             to,
@@ -331,6 +401,11 @@ export class DotUveLayoutPropertiesComponent {
     readonly #classes = httpResource<{ classes?: string[] }>(() => STYLE_CLASSES_URL);
     protected readonly $suggestions = signal<string[]>([]);
 
+    /** The field a class is typed in. */
+    get #classInput(): HTMLInputElement | null {
+        return this.#host.querySelector<HTMLInputElement>('#layout-properties-classes');
+    }
+
     /** What the user typed last, until it is saved. */
     #waiting: {
         property: keyof LayoutProperties;
@@ -348,14 +423,20 @@ export class DotUveLayoutPropertiesComponent {
     }
 
     protected suggest({ query }: AutoCompleteCompleteEvent): void {
-        const classes = this.#classes.hasValue() ? (this.#classes.value()?.classes ?? []) : [];
+        // The search waits a moment, so the user may have left the field and its text is saved
+        if (!this.#classInput?.value) {
+            this.$suggestions.set([]);
 
+            return;
+        }
+
+        const classes = this.#classes.hasValue() ? (this.#classes.value()?.classes ?? []) : [];
+        const chosen = this.$values().classes;
         // What the user types comes first, because any class is valid and not only the suggested ones
-        this.$suggestions.set(
-            [...new Set([query.trim(), ...classes.filter((name) => name.includes(query))])].filter(
-                Boolean
-            )
-        );
+        const names = new Set([query.trim(), ...classes.filter((name) => name.includes(query))]);
+
+        // PrimeNG drops the chosen classes that are not suggestions when one of them is, so none is
+        this.$suggestions.set([...names].filter((name) => name && !chosen.includes(name)));
     }
 
     /** Keeps a name to save once the user leaves the field or selects something else. */
@@ -375,8 +456,29 @@ export class DotUveLayoutPropertiesComponent {
     protected saveClasses(): void {
         const item = this.$item();
 
+        // The class just chosen is still a suggestion: see `suggest`
+        this.$suggestions.set([]);
+
         if (item) {
             this.#edit(item, { classes: this.$values().classes });
+        }
+    }
+
+    /**
+     * Adds a class the user typed and left in the field without choosing it. While the suggestions
+     * are open the user may be about to click one, so this waits until they close.
+     */
+    protected addTypedClass(): void {
+        const input = this.#classInput;
+        const typed = input?.value.split(/\s+/).filter(Boolean) ?? [];
+
+        if (input && input !== document.activeElement && typed.length) {
+            input.value = '';
+            this.$values.update((values) => ({
+                ...values,
+                classes: [...new Set([...values.classes, ...typed])]
+            }));
+            this.saveClasses();
         }
     }
 
@@ -438,8 +540,30 @@ export class DotUveLayoutPropertiesComponent {
         this.$arrows()[to * this.STEPS.length + this.STEPS.indexOf(by)]?.nativeElement.focus();
     }
 
+    /** Selects a column of the selected row. */
+    protected selectColumn(column: number): void {
+        const item = this.$item();
+
+        if (item) {
+            this.#store.layoutSelect({ row: item.row, column });
+        }
+    }
+
+    /** Adds a column to the selected row, which stays selected. */
+    protected addColumn(): void {
+        const item = this.$item();
+
+        if (item) {
+            this.#store.layoutChange(addColumn(this.#rows(), item.row));
+        }
+    }
+
     /** Moves the selected row or column, which stays selected. */
-    protected moveItem(to: LayoutTarget): void {
+    protected moveItem({ to, isPossible }: LayoutMove): void {
+        if (!isPossible) {
+            return;
+        }
+
         const item = this.$item();
         const at = this.$column();
         const rows = this.#rows();
@@ -456,6 +580,15 @@ export class DotUveLayoutPropertiesComponent {
         if (row !== this.$column()?.row) {
             this.#moveColumn({ row, column: this.#rows()[row].columns.length });
         }
+    }
+
+    #countOf(items: number): string {
+        const key = { 0: 'uve.layout.container.items.none', 1: 'uve.layout.container.items.one' };
+
+        return this.#dotMessageService.get(
+            key[items as keyof typeof key] ?? 'uve.layout.container.items',
+            `${items}`
+        );
     }
 
     #moveColumn(to: LayoutColumnPosition): void {

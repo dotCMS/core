@@ -146,6 +146,17 @@ describe('withLayoutEditing', () => {
             expect(store.layoutScope()).toBe('TEMPLATE');
         });
 
+        it('should keep the template it asked about, also after a switch to just this page', () => {
+            store.layoutChange(rowsNamed('changed'));
+            const asked = store.layoutScopeQuestion();
+            expect(asked).not.toBeNull();
+
+            store.layoutChooseScope('TEMPLATE');
+            store.layoutChooseScope('PAGE');
+
+            expect(store.layoutTemplate()).toBe(asked);
+        });
+
         it('should not ask on a page that already has its own layout', () => {
             pageAsset.set(pageWith({ anonymous: true }));
 

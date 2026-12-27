@@ -22,31 +22,6 @@
     </p-message>
 }
 
-@if ($hasOwnLayout() || $isForEveryPage() || $statusMessage()) {
-    <div class="flex min-h-9 items-center gap-2 px-4 pt-2">
-        @if ($hasOwnLayout()) {
-            <p-tag
-                [value]="'uve.layout.scope.active.own' | dm"
-                severity="secondary"
-                data-testid="layout-scope-active" />
-        } @else if ($isForEveryPage()) {
-            <p-tag
-                [value]="'uve.layout.scope.active.template' | dm"
-                severity="warn"
-                data-testid="layout-scope-active" />
-            <p-button
-                (onClick)="store.layoutChooseScope('PAGE')"
-                [label]="'uve.layout.scope.switch' | dm"
-                [link]="true"
-                size="small"
-                data-testid="layout-scope-switch" />
-        }
-        <span class="ml-auto text-sm text-gray-700" role="status" data-testid="layout-save-status">
-            {{ ($statusMessage() | dm) || '' }}
-        </span>
-    </div>
-}
-
 <p-dialog
     (visibleChange)="store.layoutCancelScope()"
     [visible]="!!question"

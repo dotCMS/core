@@ -11,6 +11,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 
+import { AutoComplete } from 'primeng/autocomplete';
 import { Select } from 'primeng/select';
 
 import { DotMessageService } from '@dotcms/data-access';
@@ -78,7 +79,9 @@ describe('DotUveLayoutPropertiesComponent', () => {
             provideHttpClient(),
             provideHttpClientTesting(),
             { provide: UVEStore, useValue: store },
-            mockProvider(DotMessageService, { get: vi.fn((key: string) => key) })
+            mockProvider(DotMessageService, {
+                get: vi.fn((key: string, ...args: string[]) => [key, ...args].join(' '))
+            })
         ]
     });
 
@@ -116,7 +119,31 @@ describe('DotUveLayoutPropertiesComponent', () => {
 
     afterEach(() => vi.useRealTimers());
 
-    it('should offer only a name and style classes for a row', () => {
+    /** The groups of the form, in their order. */
+    const groups = () =>
+        spectator
+            .queryAll('[data-testid^="layout-properties-group-"]')
+            .map((group) => group.getAttribute('data-testid')?.split('-').at(-1));
+
+    it('should group what a row and a column have by what it changes', () => {
+        open({ row: 0 });
+        expect(groups()).toEqual(['columns', 'position', 'styles']);
+
+        store.$layoutItem.set({ row: 0, column: 0 });
+        spectator.detectChanges();
+        expect(groups()).toEqual(['containers', 'size', 'position', 'styles']);
+    });
+
+    it('should show what a part without a name is called', () => {
+        open({ row: 0, column: 0 });
+        expect(field('name').placeholder).toBe('uve.layout.column 1');
+
+        store.$layoutItem.set({ row: 0 });
+        spectator.detectChanges();
+        expect(field('name').placeholder).toBe('uve.layout.row 1');
+    });
+
+    it('should offer no width for a row', () => {
         open({ row: 0 });
 
         expect(field('name').value).toBe('Hero');
@@ -128,8 +155,8 @@ describe('DotUveLayoutPropertiesComponent', () => {
     it('should show a column as it is', () => {
         open({ row: 0, column: 0 });
 
-        expect(field('width').value).toBe('6');
-        expect(field('space').value).toBe('0');
+        expect(field('width').value).toBe('6 uve.layout.settings.unit 12');
+        expect(field('space').value).toBe('0 uve.layout.settings.unit 12');
         expect(spectator.query(byTestId('layout-properties-container'))).toHaveText('Main');
     });
 
@@ -313,6 +340,27 @@ describe('DotUveLayoutPropertiesComponent', () => {
             expect(contents()).toEqual(['News, Events', 'Offer']);
         });
 
+        it('should say how much content a container has when there is one of it', () => {
+            const count = (contentlets: unknown[]) => {
+                store.pageAsset.set({
+                    ...page(),
+                    containers: {
+                        main: {
+                            container: { title: 'Main' },
+                            contentlets: { 'uuid-1': contentlets }
+                        }
+                    }
+                } as never);
+                spectator.detectChanges();
+
+                return contents()[0];
+            };
+
+            expect(count([])).toBe('uve.layout.container.items.none 0');
+            expect(count([{ title: 'News' }])).toBe('uve.layout.container.items.one 1');
+            expect(count([{ title: 'News' }, {}])).toBe('uve.layout.container.items 2');
+        });
+
         it('should offer no arrows for the only container', () => {
             store.pageAsset.set(page());
             spectator.detectChanges();
@@ -346,7 +394,12 @@ describe('DotUveLayoutPropertiesComponent', () => {
 
         it('should move a row up or down, but not past the ends', () => {
             open({ row: 0 });
-            expect(moves().map(({ disabled }) => disabled)).toEqual([true, false]);
+            expect(moves().map((button) => button.ariaDisabled === 'true')).toEqual([true, false]);
+            expect(spectator.query(byTestId('layout-properties-place'))).toHaveText(
+                'uve.layout.settings.place 1 3'
+            );
+            spectator.click(moves()[0]);
+            expect(store.layoutChange).not.toHaveBeenCalled();
 
             spectator.click(moves()[1]);
             expect(saved()).toEqual([['c'], ['a', 'b'], ['d']]);
@@ -355,11 +408,34 @@ describe('DotUveLayoutPropertiesComponent', () => {
 
         it('should move a column left or right in its row', () => {
             open({ row: 0, column: 1 });
-            expect(moves().map(({ disabled }) => disabled)).toEqual([false, true]);
+            expect(moves().map((button) => button.ariaDisabled === 'true')).toEqual([false, true]);
 
             spectator.click(moves()[0]);
             expect(saved()[0]).toEqual(['b', 'a']);
             expect(target()).toEqual({ row: 0, column: 0 });
+        });
+
+        it('should show the columns of a row at their place, and select one', () => {
+            store.pageAsset.set(page([{ columns: [column('a', 4), column('b', 6, 7)] }] as never));
+            open({ row: 0 });
+            const columns = spectator.queryAll<HTMLElement>(byTestId('layout-properties-column'));
+
+            expect(columns.map(({ style }) => style.gridColumn)).toEqual([
+                '1 / span 4',
+                '7 / span 6'
+            ]);
+
+            spectator.click(columns[1]);
+            expect(store.layoutSelect).toHaveBeenCalledExactlyOnceWith({ row: 0, column: 1 });
+        });
+
+        it('should add a column to a row, which stays selected', () => {
+            open({ row: 1 });
+            spectator.click('[data-testid="layout-properties-add-column"] button');
+
+            const [rows, selected] = store.layoutChange.mock.lastCall ?? [];
+            expect(rows[1].columns).toHaveLength(2);
+            expect(selected).toBeUndefined();
         });
 
         it('should move a column to another row, and say which have no room', () => {
@@ -433,11 +509,106 @@ describe('DotUveLayoutPropertiesComponent', () => {
         expect(edited()).toMatchObject({ styleClass: 'wide dark', metadata: { name: 'Hero' } });
     });
 
-    it('should offer a class the user types, before the ones the site suggests', () => {
+    it('should save the classes the user typed and left in the field', () => {
         open({ row: 0 });
-        spectator.component['suggest']({ query: 'mine', originalEvent: new Event('input') });
+        const input = field('classes');
+        input.value = ' dark  wide ';
+        spectator.triggerEventHandler(
+            '[data-testid="layout-properties-classes"]',
+            'onBlur',
+            undefined
+        );
 
-        expect(spectator.component['$suggestions']()).toEqual(['mine']);
+        expect(edited()).toMatchObject({ styleClass: 'wide dark' });
+        expect(input.value).toBe('');
+    });
+
+    it('should wait for the suggestions to close, as the user may be clicking one', () => {
+        open({ row: 0 });
+        const classes = spectator.query(AutoComplete) as AutoComplete;
+        classes.overlayVisible = true;
+        field('classes').value = 'da';
+        spectator.triggerEventHandler(
+            '[data-testid="layout-properties-classes"]',
+            'onBlur',
+            undefined
+        );
+        expect(store.layoutEdit).not.toHaveBeenCalled();
+
+        spectator.triggerEventHandler(
+            '[data-testid="layout-properties-classes"]',
+            'onHide',
+            undefined
+        );
+        expect(edited()).toMatchObject({ styleClass: 'wide da' });
+    });
+
+    it('should not save a class while the user is still typing it', () => {
+        open({ row: 0 });
+        field('classes').value = 'da';
+        field('classes').focus();
+        spectator.triggerEventHandler(
+            '[data-testid="layout-properties-classes"]',
+            'onHide',
+            undefined
+        );
+
+        expect(store.layoutEdit).not.toHaveBeenCalled();
+    });
+
+    it('should save no classes when the user leaves the field empty', () => {
+        open({ row: 0 });
+        spectator.triggerEventHandler(
+            '[data-testid="layout-properties-classes"]',
+            'onBlur',
+            undefined
+        );
+
+        expect(store.layoutEdit).not.toHaveBeenCalled();
+    });
+
+    describe('suggested classes', () => {
+        const suggest = (query: string) => {
+            spectator.component['suggest']({ query, originalEvent: new Event('input') });
+
+            return spectator.component['$suggestions']();
+        };
+
+        it('should offer a class the user types, before the ones the site suggests', () => {
+            open({ row: 0 });
+            field('classes').value = 'mine';
+
+            expect(suggest('mine')).toEqual(['mine']);
+        });
+
+        it('should offer nothing once the user left the field', () => {
+            open({ row: 0 });
+
+            expect(suggest('mine')).toEqual([]);
+        });
+
+        it('should not offer a class that is chosen, and keep showing all of them', () => {
+            open({ row: 0 });
+            field('classes').value = 'wide';
+            expect(suggest('wide')).toEqual([]);
+
+            field('classes').value = 'dark';
+            suggest('dark');
+            spectator.component['$values'].update((values) => ({
+                ...values,
+                classes: ['wide', 'dark']
+            }));
+            spectator.triggerEventHandler(
+                '[data-testid="layout-properties-classes"]',
+                'onSelect',
+                undefined
+            );
+            spectator.detectChanges();
+
+            expect(
+                spectator.queryAll('[data-testid="layout-properties-classes"] .p-chip')
+            ).toHaveLength(2);
+        });
     });
 
     it('should close the panel and select nothing', () => {

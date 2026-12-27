@@ -1,7 +1,8 @@
 @let dropzone = $dropzone();
 
 @if (uveStore.$editorIsIframeLoading()) {
-    <div class="relative z-1001 h-0">
+    <!-- In the same cell as the canvas, or it would take the row of the canvas for itself -->
+    <div class="relative z-1001 col-start-1 row-start-2 h-0">
         <!-- `absolute!`: PrimeNG's unlayered `.p-progressbar { position: relative }` outranks the utility. -->
         <p-progressBar
             [style]="{ height: '3px' }"
@@ -13,7 +14,9 @@
 <!-- The banner and the viewport share the canvas's grid cell: the banner takes its height, the
      viewport the rest. `min-h-0` and `overflow-hidden` keep the iframe's size from growing the
      cell, as they did on the viewport alone. -->
-<div class="flex min-h-0 flex-col overflow-hidden" data-testid="canvas-column">
+<div
+    class="col-start-1 row-start-2 flex min-h-0 flex-col overflow-hidden"
+    data-testid="canvas-column">
     @if ($showLayoutTools()) {
         <dot-uve-layout-scope data-testid="layout-scope" />
     }

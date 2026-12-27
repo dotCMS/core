@@ -137,6 +137,12 @@ controls stay as they were until then.
 The first change to a shared layout opens a dialog with `dot-uve-copy-decision`,
 the same question content on several pages asks in the edit panel.
 
+What a layout change applies to is about the page, so it is not in the edit
+panel: `dot-uve-layout-status` shows it in the browser toolbar, with how the last
+save went. The edit panel shows the properties of the selected row or column in
+`dot-uve-layout-properties`, in one fieldset for each kind of change. Containers
+are added there and in Layers with `dot-uve-container-select`.
+
 ### Gestures in the page
 
 The page says what the user did in it with `CONTENTLET_GESTURE`: a double-click
@@ -361,10 +367,10 @@ Each region reads and writes `UVEStore` itself: store state for what persists, a
 |---|---|---|---|---|---|
 | Toolbar | `dot-uve-toolbar/` | Always | Mode, API link, device and social-media selector, URL-mapped content edit, live-mode date, page lock, running experiment, language, persona, workflow actions | `viewMode`, `pageParams`, `pageLanguages`, `$viewDeviceSelectorState`, `viewSocialMedia`, `workflowToggleLock` | `uveEditUrlContentMapRequested` |
 | Palette | `dot-uve-palette/` | Edit mode, while `editorCanEditContent()` | Content types, widgets, favorites and the layer tree; opens and closes itself | `editorPaletteOpen`, `pageURI`, `pageLanguageId`, `pageVariantId`, `$allowedContentTypes` | None |
-| Browser toolbar | `dot-uve-browser-toolbar/` | Always, hidden during a social-media preview | Palette and edit-panel toggles, page URL, device controls, zoom, iframe size | `editorPaletteOpen`, `editorEditPanelOpen`, `$viewDeviceSelectorState`, `viewZoomLevel` | None |
+| Browser toolbar | `dot-uve-browser-toolbar/` | Always, hidden during a social-media preview | Palette and edit-panel toggles, page URL, device controls, zoom, iframe size, and what layout changes apply to | `editorPaletteOpen`, `editorEditPanelOpen`, `$viewDeviceSelectorState`, `viewZoomLevel`, `layoutScope`, `layoutSaveStatus` | None |
 | Canvas | `dot-uve-canvas/` | Always, hidden during a social-media preview | The page's iframe and the overlays on it, messages to and from the page, drops, deletes, link clicks, sizing; reads the page's og tags into the store; the missing-language banner above the page, while the page shows in a language it has no version in | `editorSelected`, `editorContentArea`, `editorDragItem`, `editorState`, `$iframeURL`, `$viewCanvasOuterStyles`, `$viewCanvasInnerStyles`, `editorOgTags`, `viewOgTagsResults`, `$pageMissingLanguage` | `uveCreateContentRequested`, `uveTranslatePageRequested` (the banner's create button); through its contentlet tools and actions handler also `uveEditContentRequested`, `uveAddContentRequested`, `uveEditSourceRequested`, `uveEditBlockEditorFieldRequested`, `uveReorderMenuRequested`. The actions handler passes on the page's own edit, create and menu-reorder requests only while `editorCanEditContent()` |
 | SEO results | `dot-uve-seo-results/` | Always placed; shows while a social-media preview is chosen and the og tags are read | How the page looks when shared on the chosen social media | `viewSocialMedia`, `editorOgTags`, `viewOgTagsResults` | None |
-| Edit panel | `dot-uve-edit-panel/` | Edit mode | Quick edit and the style editor for the selected contentlet; opens and closes itself | `editorEditPanelOpen`, `editorEditPanelTab`, `editorSelected`, `$editorContentletEditData`, `$styleSchema`, `editorCanEditStyles` | `uveEditContentRequested`, from quick edit |
+| Edit panel | `dot-uve-edit-panel/` | Edit mode | Quick edit and the style editor for the selected contentlet, or the properties of the selected row or column; opens and closes itself | `editorEditPanelOpen`, `editorEditPanelTab`, `editorSelected`, `$editorContentletEditData`, `$styleSchema`, `editorCanEditStyles` | `uveEditContentRequested`, from quick edit |
 | Content editor | `dot-uve-content-editor/` | Always, in any mode | Every content editor, each in a side panel: the Edit Content panel through the opener (new or legacy editor, by content type), the legacy content selector and menu reorder screens, the form selector, a translation, the VTL source editor; and the block editor sidebar. Inserts what the user creates or picks, and reloads the page after a save | `pageAsset`, `pageParams`, `editorInsertContentlet`, `pageReload`; sets `editorContentEditorPlaced` while it is placed | None; it listens to every request in the group |
 
 Outside the editor, the shell (`dot-ema-shell/`) sends `uveEditContentRequested` for the page's Properties while a content editor is placed, which it reads from `editorContentEditorPlaced`: the content editor sets it when it is created and clears it when it is destroyed. On the layout, rules and experiments screens, and on a page the user cannot read (the shell then renders no router outlet), no content editor is placed, so the shell opens the page in the side panel itself, through the opener.

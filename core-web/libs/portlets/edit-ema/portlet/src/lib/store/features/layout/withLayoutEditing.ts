@@ -57,6 +57,8 @@ export interface LayoutEditingState {
     layoutScope: DotLayoutScope | null;
     /** What the user can choose from, while they are asked. */
     layoutScopeQuestion: DotLayoutScopeInfo | null;
+    /** The shared template the user was asked about, to say what they change. */
+    layoutTemplate: DotLayoutScopeInfo | null;
     layoutDeleteQuestion: LayoutDeleteQuestion | null;
     layoutSaveStatus: LayoutSaveStatus;
     /** The saved page, for one whose own query leaves out part of the layout. */
@@ -99,6 +101,7 @@ type LayoutEdit = (rows: DotPageAssetLayoutRow[]) => DotPageAssetLayoutRow[];
 const initialState: LayoutEditingState = {
     layoutScope: null,
     layoutScopeQuestion: null,
+    layoutTemplate: null,
     layoutDeleteQuestion: null,
     layoutSaveStatus: 'idle',
     layoutSavedPage: null,
@@ -480,10 +483,14 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                         return;
                     }
 
-                    const wasAsked = !!store.layoutScopeQuestion();
-                    patchState(store, { layoutScope: scope, layoutScopeQuestion: null });
+                    const question = store.layoutScopeQuestion();
+                    patchState(store, ({ layoutTemplate }) => ({
+                        layoutScope: scope,
+                        layoutScopeQuestion: null,
+                        layoutTemplate: question ?? layoutTemplate
+                    }));
 
-                    if (wasAsked && pending) {
+                    if (question && pending) {
                         run(proceed(pending));
                     }
                 },

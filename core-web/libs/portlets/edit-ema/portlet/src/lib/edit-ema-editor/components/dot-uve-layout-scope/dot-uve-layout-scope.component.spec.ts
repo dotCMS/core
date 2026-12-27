@@ -28,11 +28,9 @@ describe('DotUveLayoutScopeComponent', () => {
     let spectator: Spectator<DotUveLayoutScopeComponent>;
 
     const store = {
-        layoutScope: signal<'PAGE' | 'TEMPLATE' | null>(null),
         layoutScopeQuestion: signal<unknown>(null),
         layoutDeleteQuestion: signal<unknown>(null),
         layoutSaveStatus: signal<string>('idle'),
-        $layoutProps: signal({ template: { anonymous: false } }),
         layoutChooseScope: vi.fn(),
         layoutCancelScope: vi.fn(),
         layoutConfirmDelete: vi.fn(),
@@ -56,11 +54,9 @@ describe('DotUveLayoutScopeComponent', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
-        store.layoutScope.set(null);
         store.layoutScopeQuestion.set(null);
         store.layoutDeleteQuestion.set(null);
         store.layoutSaveStatus.set('idle');
-        store.$layoutProps.set({ template: { anonymous: false } });
         spectator = createComponent();
     });
 
@@ -124,36 +120,6 @@ describe('DotUveLayoutScopeComponent', () => {
         });
     });
 
-    describe('the active scope', () => {
-        it('should stay visible', () => {
-            store.layoutScope.set('TEMPLATE');
-            spectator.detectChanges();
-
-            expect(spectator.query(byTestId('layout-scope-active'))).toHaveText(
-                'uve.layout.scope.active.template'
-            );
-        });
-
-        it('should offer to switch from every page to just this page', () => {
-            store.layoutScope.set('TEMPLATE');
-            spectator.detectChanges();
-
-            spectator.click(buttonIn('layout-scope-switch'));
-
-            expect(store.layoutChooseScope).toHaveBeenCalledExactlyOnceWith('PAGE');
-        });
-
-        it('should say when the page has its own layout, without a switch', () => {
-            store.$layoutProps.set({ template: { anonymous: true } });
-            spectator.detectChanges();
-
-            expect(spectator.query(byTestId('layout-scope-active'))).toHaveText(
-                'uve.layout.scope.active.own'
-            );
-            expect(inPage('layout-scope-switch')).toBeNull();
-        });
-    });
-
     describe('deleting content', () => {
         beforeEach(() => {
             store.layoutDeleteQuestion.set({ scope: 'TEMPLATE', pages: 3, contents: 7 });
@@ -175,16 +141,7 @@ describe('DotUveLayoutScopeComponent', () => {
         });
     });
 
-    describe('saving', () => {
-        it.each(['saving', 'saved'])('should show that the layout is %s', (status) => {
-            store.layoutSaveStatus.set(status);
-            spectator.detectChanges();
-
-            expect(spectator.query(byTestId('layout-save-status'))).toHaveText(
-                `uve.layout.save.${status}`
-            );
-        });
-
+    describe('a save that did not go through', () => {
         it('should keep the error on screen with a retry', () => {
             store.layoutSaveStatus.set('failed');
             spectator.detectChanges();
