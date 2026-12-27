@@ -1,25 +1,28 @@
-@let title = $title();
-
-<div class="flex items-center justify-between gap-2 pt-3 pr-2 pl-4">
-    <h2
-        id="layout-properties-title"
-        class="m-0 truncate text-base font-semibold"
-        data-testid="layout-properties-title">
-        {{ title.key | dm: title.numbers }}
-    </h2>
-    <p-button
-        (onClick)="close()"
-        [ariaLabel]="'uve.layout.settings.close' | dm"
-        [text]="true"
-        size="small"
-        data-testid="layout-properties-close">
-        <ng-template #icon>
-            <span class="material-symbols-outlined text-lg! leading-none" aria-hidden="true">
-                close
-            </span>
-        </ng-template>
-    </p-button>
-</div>
+<p-breadcrumb
+    [model]="$path()"
+    [dt]="{ padding: '0', background: 'transparent' }"
+    id="layout-properties-title"
+    class="block px-4 pt-3"
+    data-testid="layout-properties-title">
+    <ng-template #item let-part>
+        @if (part.command) {
+            <p-button
+                (onClick)="part.command()"
+                [label]="part.label"
+                [link]="true"
+                styleClass="p-0! text-base"
+                data-testid="layout-properties-to-row" />
+        } @else {
+            <h2
+                #title
+                class="m-0 text-base font-semibold text-color outline-none"
+                tabindex="-1"
+                data-testid="layout-properties-current">
+                {{ part.label }}
+            </h2>
+        }
+    </ng-template>
+</p-breadcrumb>
 
 <form
     (submit)="$event.preventDefault(); saveWaiting()"
@@ -35,7 +38,7 @@
             (input)="typeName(name.value)"
             (blur)="saveWaiting()"
             [formField]="propertiesForm.name"
-            [placeholder]="$defaultName()"
+            [placeholder]="'optional' | dm"
             id="layout-properties-name"
             type="text"
             pInputText

@@ -1,20 +1,25 @@
 import { httpResource } from '@angular/common/http';
 import {
+    afterNextRender,
     Component,
     computed,
     DestroyRef,
     effect,
     ElementRef,
     inject,
+    Injector,
     linkedSignal,
     signal,
     untracked,
+    viewChild,
     viewChildren
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { form, FormField } from '@angular/forms/signals';
 
+import { MenuItem } from 'primeng/api';
 import { AutoCompleteCompleteEvent, AutoCompleteModule } from 'primeng/autocomplete';
+import { BreadcrumbModule } from 'primeng/breadcrumb';
 import { ButtonModule } from 'primeng/button';
 import { FieldsetModule } from 'primeng/fieldset';
 import { InputNumberModule } from 'primeng/inputnumber';
@@ -147,6 +152,7 @@ const changeProperties = (
     selector: 'dot-uve-layout-properties',
     imports: [
         AutoCompleteModule,
+        BreadcrumbModule,
         ButtonModule,
         DotMessagePipe,
         DotUveContainerSelectComponent,
@@ -164,6 +170,7 @@ const changeProperties = (
 export class DotUveLayoutPropertiesComponent {
     readonly #store = inject(UVEStore) as UVEStoreInstance;
     readonly #dotMessageService = inject(DotMessageService);
+    readonly #injector = inject(Injector);
     readonly #host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
     /** The layout of a group's fields: each label stands on the first line of its control. */
@@ -288,15 +295,6 @@ export class DotUveLayoutPropertiesComponent {
         return row !== undefined && canAddColumn(this.#rows(), row);
     });
 
-    /** What the row or column is called while it has no name. */
-    protected readonly $defaultName = computed(() => {
-        const { row = 0, column } = this.$item() ?? {};
-
-        return column === undefined
-            ? this.#dotMessageService.get('uve.layout.row', `${row + 1}`)
-            : this.#dotMessageService.get('uve.layout.column', `${column + 1}`);
-    });
-
     /** The place of a row on the page or of a column in its row, and how many there are. */
     protected readonly $place = computed(() => {
         const { row = 0, column } = this.$item() ?? {};
@@ -366,16 +364,24 @@ export class DotUveLayoutPropertiesComponent {
         return this.$column()?.row ?? null;
     });
 
-    protected readonly $title = computed(() => {
-        const item = this.$item();
-        const numbers = [item?.row, item?.column]
-            .filter((index) => index !== undefined)
-            .map((index) => `${index + 1}`);
+    /**
+     * Where the selected part is, by number: a row, or a column after the row it is in, which can be
+     * selected from here. Its name is not here, as the field below has it.
+     */
+    protected readonly $path = computed<MenuItem[]>(() => {
+        const { row = 0, column } = this.$item() ?? {};
+        const rowLabel = this.#dotMessageService.get('uve.layout.row', `${row + 1}`);
 
-        return {
-            key: this.$column() ? 'uve.layout.settings.column' : 'uve.layout.settings.row',
-            numbers
-        };
+        return column === undefined
+            ? [{ label: rowLabel }]
+            : [
+                  { label: rowLabel, command: () => this.selectRow(row) },
+                  { label: this.#dotMessageService.get('uve.layout.column', `${column + 1}`) }
+              ];
+    });
+
+    protected readonly $titleElement = viewChild<string, ElementRef<HTMLElement>>('title', {
+        read: ElementRef
     });
 
     /** The properties as the page shows them. */
@@ -570,6 +576,14 @@ export class DotUveLayoutPropertiesComponent {
         ]?.nativeElement.focus();
     }
 
+    /** Selects the row the column is in. Its link goes away, so the title takes the focus. */
+    protected selectRow(row: number): void {
+        this.#store.layoutSelect({ row });
+        afterNextRender(() => this.$titleElement()?.nativeElement.focus(), {
+            injector: this.#injector
+        });
+    }
+
     /** Selects a column of the selected row. */
     protected selectColumn(column: number): void {
         const item = this.$item();
@@ -649,11 +663,6 @@ export class DotUveLayoutPropertiesComponent {
                 null
             );
         }
-    }
-
-    protected close(): void {
-        this.#store.layoutSelect(null);
-        this.#store.setEditPanelOpen(false);
     }
 
     #wait<Property extends keyof LayoutProperties>(

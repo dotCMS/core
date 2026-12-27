@@ -60,8 +60,7 @@ describe('DotUveLayoutPropertiesComponent', () => {
         layoutChange: vi.fn(),
         layoutEdit: vi.fn(),
         layoutRemove: vi.fn(),
-        layoutSelect: vi.fn(),
-        setEditPanelOpen: vi.fn()
+        layoutSelect: vi.fn()
     };
 
     const createComponent = createComponentFactory({
@@ -134,13 +133,36 @@ describe('DotUveLayoutPropertiesComponent', () => {
         expect(groups()).toEqual(['containers', 'size', 'position', 'styles']);
     });
 
-    it('should show what a part without a name is called', () => {
-        open({ row: 0, column: 0 });
-        expect(field('name').placeholder).toBe('uve.layout.column 1');
+    describe('the title', () => {
+        const title = () => spectator.query(byTestId('layout-properties-current'));
+        const rowLink = () => spectator.query('[data-testid="layout-properties-to-row"] button');
 
-        store.$layoutItem.set({ row: 0 });
-        spectator.detectChanges();
-        expect(field('name').placeholder).toBe('uve.layout.row 1');
+        it('should say which row is selected', () => {
+            open({ row: 0 });
+
+            expect(title()).toHaveExactTrimmedText('uve.layout.row 1');
+            expect(rowLink()).toBeNull();
+        });
+
+        it('should go from a column to its row, with the focus', () => {
+            store.layoutSelect.mockImplementationOnce((target) => store.$layoutItem.set(target));
+            open({ row: 0, column: 0 });
+            expect(title()).toHaveExactTrimmedText('uve.layout.column 1');
+            expect(rowLink()).toHaveExactTrimmedText('uve.layout.row 1');
+
+            spectator.click(rowLink() as Element);
+
+            expect(store.layoutSelect).toHaveBeenCalledExactlyOnceWith({ row: 0 });
+            expect(title()).toHaveExactTrimmedText('uve.layout.row 1');
+            expect(document.activeElement).toBe(title());
+        });
+
+        it('should not repeat itself in the name', () => {
+            open({ row: 0, column: 0 });
+
+            expect(field('name').value).toBe('');
+            expect(field('name').placeholder).toBe('optional');
+        });
     });
 
     it('should offer no width for a row', () => {
@@ -621,13 +643,5 @@ describe('DotUveLayoutPropertiesComponent', () => {
                 spectator.query(`#${htmlFor}`)?.matches('input, output, [role="combobox"]')
             ).toBe(true)
         );
-    });
-
-    it('should close the panel and select nothing', () => {
-        open({ row: 0 });
-        spectator.click('[data-testid="layout-properties-close"] button');
-
-        expect(store.layoutSelect).toHaveBeenCalledExactlyOnceWith(null);
-        expect(store.setEditPanelOpen).toHaveBeenCalledExactlyOnceWith(false);
     });
 });
