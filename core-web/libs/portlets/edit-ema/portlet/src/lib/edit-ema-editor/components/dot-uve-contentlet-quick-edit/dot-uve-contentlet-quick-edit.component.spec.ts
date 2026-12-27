@@ -8,8 +8,8 @@ import { signal } from '@angular/core';
 import { DotCMSContentlet } from '@dotcms/dotcms-models';
 import { createFakeTextField } from '@dotcms/utils-testing';
 
-import { DotUveContentCopyDecisionComponent } from './dot-uve-content-copy-decision/dot-uve-content-copy-decision.component';
 import { DotUveContentletQuickEditComponent } from './dot-uve-contentlet-quick-edit.component';
+import { DotUveCopyDecisionComponent } from './dot-uve-copy-decision/dot-uve-copy-decision.component';
 import { DotUveQuickEditFormComponent } from './dot-uve-quick-edit-form/dot-uve-quick-edit-form.component';
 import { TEMP_EMPTY_CONTENTLET_TYPE } from './types';
 
@@ -45,11 +45,11 @@ describe('DotUveContentletQuickEditComponent', () => {
                 DotUveContentletQuickEditComponent,
                 {
                     remove: {
-                        imports: [DotUveContentCopyDecisionComponent, DotUveQuickEditFormComponent]
+                        imports: [DotUveCopyDecisionComponent, DotUveQuickEditFormComponent]
                     },
                     add: {
                         imports: [
-                            MockComponent(DotUveContentCopyDecisionComponent),
+                            MockComponent(DotUveCopyDecisionComponent),
                             MockComponent(DotUveQuickEditFormComponent)
                         ]
                     }

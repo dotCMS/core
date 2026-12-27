@@ -2,7 +2,7 @@
 <p-toolbar
     [pt]="{
         root: {
-            class: '@container/toolbar sticky top-0 left-0 z-1000 box-border w-full min-w-0 max-w-full flex-nowrap! overflow-hidden border-0! border-b!'
+            class: 'sticky top-0 left-0 z-1000 box-border w-full min-w-0 max-w-full flex-nowrap! overflow-hidden border-0! border-b!'
         },
         start: { class: 'shrink-0' },
         center: {
@@ -121,9 +121,6 @@
             ) | dm;
         <div class="flex items-center gap-1">
             @if (store.viewMode() === UVE_MODE.EDIT) {
-                @if (store.editorCanEditLayout()) {
-                    <dot-uve-layout-status data-testid="uve-layout-status" />
-                }
                 <p-button
                     (click)="toggleEditPanel()"
                     [text]="true"

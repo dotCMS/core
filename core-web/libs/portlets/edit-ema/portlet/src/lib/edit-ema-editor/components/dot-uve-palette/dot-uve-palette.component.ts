@@ -13,7 +13,6 @@ import {
     DotRowReorderComponent,
     DotRowReorderSelectEvent
 } from './components/dot-row-reorder/dot-row-reorder.component';
-import { DotUveLayoutSettingsComponent } from './components/dot-uve-layout-settings/dot-uve-layout-settings.component';
 
 import { UveIframeMessengerService } from '../../../services/iframe-messenger/uve-iframe-messenger.service';
 import { UVEStore } from '../../../store/dot-uve.store';
@@ -39,7 +38,6 @@ interface TabHeaderConfig {
         TooltipModule,
         DotMessagePipe,
         DotRowReorderComponent,
-        DotUveLayoutSettingsComponent,
         DotUvePaletteListComponent
     ],
     templateUrl: './dot-uve-palette.component.html',

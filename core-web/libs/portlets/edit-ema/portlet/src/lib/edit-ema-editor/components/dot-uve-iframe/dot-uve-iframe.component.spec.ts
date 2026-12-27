@@ -50,8 +50,6 @@ describe('DotUveIframeComponent', () => {
         'og:image': 'https://example.com/image.jpg'
     };
 
-    let $viewIsCanvas: WritableSignal<boolean>;
-
     const createComponent = createComponentFactory({
         component: DotUveIframeComponent,
         providers: [
@@ -72,11 +70,7 @@ describe('DotUveIframeComponent', () => {
                     editorEnableInlineEdit: editorEnableInlineEditSignal,
                     pageType: pageTypeSignal,
                     pageAsset: pageAssetSignal,
-                    setSeoData: vi.fn(),
-                    $viewIsCanvas,
-                    $viewPageSize: signal({ width: 1280, height: 900 }),
-                    $viewScreenHeight: signal(900),
-                    viewSetPageHeight: vi.fn()
+                    setSeoData: vi.fn()
                 })
             }
         ]
@@ -84,7 +78,6 @@ describe('DotUveIframeComponent', () => {
 
     beforeEach(() => {
         pageTypeSignal = signal(PageType.HEADLESS);
-        $viewIsCanvas = signal(false);
         pageRenderSignal = signal(mockPageRender);
         editorEnableInlineEditSignal = signal(false);
         pageAssetSignal = signal({ page: { identifier: 'page-a' } });
@@ -365,27 +358,15 @@ describe('DotUveIframeComponent', () => {
     });
 
     describe('handleInlineScripts', () => {
-        afterEach(() => vi.useRealTimers());
-
         let mockIframe: HTMLIFrameElement;
         let mockWindow: Window;
         let captureClickHandler: ((e: MouseEvent) => void) | undefined;
         let bubbleClickHandler: ((e: MouseEvent) => void) | undefined;
-        /** Everything that listens to a double-click in the page. */
-        let doubleClickHandlers: Set<(e: MouseEvent) => void>;
-
-        const doubleClick = (target: HTMLElement): MouseEvent => {
-            const event = createClickWithTarget(target);
-            [...doubleClickHandlers].forEach((handler) => handler(event));
-
-            return event;
-        };
 
         beforeEach(() => {
             mockIframe = document.createElement('iframe');
             captureClickHandler = undefined;
             bubbleClickHandler = undefined;
-            doubleClickHandlers = new Set();
 
             mockWindow = {
                 addEventListener: vi
@@ -396,10 +377,6 @@ describe('DotUveIframeComponent', () => {
                             handler: (e: MouseEvent) => void,
                             options?: boolean | AddEventListenerOptions
                         ) => {
-                            if (event === 'dblclick') {
-                                doubleClickHandlers.add(handler);
-                            }
-
                             if (event !== 'click') return;
 
                             const isCapture =
@@ -412,11 +389,7 @@ describe('DotUveIframeComponent', () => {
                             }
                         }
                     ),
-                removeEventListener: vi.fn((event: string, handler: (e: MouseEvent) => void) => {
-                    if (event === 'dblclick') {
-                        doubleClickHandlers.delete(handler);
-                    }
-                })
+                removeEventListener: vi.fn()
             } as unknown as Window;
 
             Object.defineProperty(mockIframe, 'contentWindow', {
@@ -637,8 +610,7 @@ describe('DotUveIframeComponent', () => {
             expect(stopPropagationSpy).not.toHaveBeenCalled();
         });
 
-        it('should defer internalNav for a link inside a contentlet to the bubble-phase listener', () => {
-            vi.useFakeTimers();
+        it('should defer internalNav/inlineEditing for a link inside a contentlet to the bubble-phase listener', () => {
             // Regression test (HIGH): onContentletClicked() (events.ts) selects
             // a contentlet on the first click — calling its own
             // preventDefault()+stopPropagation() on document.documentElement —
@@ -666,13 +638,11 @@ describe('DotUveIframeComponent', () => {
             expect(inlineEditingSpy).not.toHaveBeenCalled();
 
             bubbleClickHandler?.(createClickWithTarget(contentletLink));
-            vi.advanceTimersByTime(300);
             expect(internalNavSpy).toHaveBeenCalledTimes(1);
-            expect(inlineEditingSpy).not.toHaveBeenCalled();
+            expect(inlineEditingSpy).toHaveBeenCalledTimes(1);
         });
 
         it('should defer to the bubble-phase listener for a pointer-events-disabled link inside a contentlet, resolving the descendant anchor', () => {
-            vi.useFakeTimers();
             // Combines both fixes: a `.nav-row`-style wrapper (the click's
             // real target, since a `pointer-events: none` anchor always
             // hit-tests to its wrapper) nested inside a contentlet. Same
@@ -699,9 +669,8 @@ describe('DotUveIframeComponent', () => {
             expect(inlineEditingSpy).not.toHaveBeenCalled();
 
             bubbleClickHandler?.(createClickWithTarget(navRow));
-            vi.advanceTimersByTime(300);
             expect(internalNavSpy).toHaveBeenCalledTimes(1);
-            expect(inlineEditingSpy).not.toHaveBeenCalled();
+            expect(inlineEditingSpy).toHaveBeenCalledTimes(1);
         });
 
         it('should not defer a javascript:-href anchor inside a contentlet to the bubble-phase listener', () => {
@@ -739,49 +708,17 @@ describe('DotUveIframeComponent', () => {
             expect(internalNavSpy).toHaveBeenCalledWith(clickEvent);
         });
 
-        describe('double-click', () => {
-            /** A link in text that is edited in place, in a contentlet that is already selected. */
-            const buildEditableLink = () => {
-                const contentlet = document.createElement('div');
-                contentlet.dataset['dotObject'] = 'contentlet';
-                contentlet.innerHTML = '<p data-mode="full"><a href="/blog">Blog</a></p>';
+        it('should emit inlineEditing on click', () => {
+            const inlineEditingSpy = vi.spyOn(component.inlineEditing, 'emit');
 
-                return contentlet.querySelector('a') as HTMLElement;
-            };
+            (component as any).handleInlineScripts(false);
 
-            it('should edit the text in place', () => {
-                const inlineEditingSpy = vi.spyOn(component.inlineEditing, 'emit');
-                (component as any).handleInlineScripts(false);
+            const linkTarget = document.createElement('a');
+            linkTarget.setAttribute('href', '/test');
+            const clickEvent = createClickWithTarget(linkTarget);
+            captureClickHandler?.(clickEvent);
 
-                const event = doubleClick(buildEditableLink());
-
-                expect(inlineEditingSpy).toHaveBeenCalledWith(event);
-            });
-
-            it('should do nothing on content without a field to edit in place', () => {
-                const inlineEditingSpy = vi.spyOn(component.inlineEditing, 'emit');
-                (component as any).handleInlineScripts(false);
-
-                doubleClick(document.createElement('p'));
-
-                expect(inlineEditingSpy).not.toHaveBeenCalled();
-            });
-
-            it('should not follow the link that its first click is on', () => {
-                vi.useFakeTimers();
-                const internalNavSpy = vi.spyOn(component.internalNav, 'emit');
-                (component as any).handleInlineScripts(false);
-                const link = buildEditableLink();
-                const click = createClickWithTarget(link);
-                const preventDefaultSpy = vi.spyOn(click, 'preventDefault');
-
-                bubbleClickHandler?.(click);
-                doubleClick(link);
-                vi.advanceTimersByTime(1000);
-
-                expect(preventDefaultSpy).toHaveBeenCalled();
-                expect(internalNavSpy).not.toHaveBeenCalled();
-            });
+            expect(inlineEditingSpy).toHaveBeenCalledWith(clickEvent);
         });
 
         it('should inject inline edit when enabled', () => {
@@ -810,7 +747,7 @@ describe('DotUveIframeComponent', () => {
                 (component as any).handleInlineScripts(false);
             });
 
-            it('should emit internalNav, and not inlineEditing, when click target is inside an anchor with href', () => {
+            it('should emit internalNav and inlineEditing when click target is inside an anchor with href', () => {
                 const a = doc.createElement('a');
                 a.setAttribute('href', '/some-page');
                 const span = doc.createElement('span');
@@ -822,10 +759,10 @@ describe('DotUveIframeComponent', () => {
                 captureClickHandler?.(createClickWithTarget(span));
 
                 expect(internalNavSpy).toHaveBeenCalledTimes(1);
-                expect(inlineEditingSpy).not.toHaveBeenCalled();
+                expect(inlineEditingSpy).toHaveBeenCalledTimes(1);
             });
 
-            it('should emit internalNav, and not inlineEditing, when click target is an anchor with href', () => {
+            it('should emit internalNav and inlineEditing when click target is an anchor with href', () => {
                 const a = doc.createElement('a');
                 a.setAttribute('href', '/page');
 
@@ -835,10 +772,10 @@ describe('DotUveIframeComponent', () => {
                 captureClickHandler?.(createClickWithTarget(a));
 
                 expect(internalNavSpy).toHaveBeenCalledTimes(1);
-                expect(inlineEditingSpy).not.toHaveBeenCalled();
+                expect(inlineEditingSpy).toHaveBeenCalledTimes(1);
             });
 
-            it('should emit internalNav, and not inlineEditing, when the click lands on a wrapper around a single pointer-events-none descendant anchor', () => {
+            it('should emit internalNav and inlineEditing when the click lands on a wrapper around a single pointer-events-none descendant anchor', () => {
                 // Mirrors a real pattern: an anchor styled `pointer-events: none`,
                 // with a page-authored wrapper div making it clickable instead
                 // (confirmed live in dotCMS/core#37962's follow-up: hit-testing
@@ -856,7 +793,7 @@ describe('DotUveIframeComponent', () => {
                 captureClickHandler?.(createClickWithTarget(wrapper));
 
                 expect(internalNavSpy).toHaveBeenCalledTimes(1);
-                expect(inlineEditingSpy).not.toHaveBeenCalled();
+                expect(inlineEditingSpy).toHaveBeenCalledTimes(1);
             });
 
             it('should not emit when the click lands on a large container that merely happens to contain one normal, clickable link', () => {
@@ -897,7 +834,7 @@ describe('DotUveIframeComponent', () => {
                 expect(inlineEditingSpy).not.toHaveBeenCalled();
             });
 
-            it('should not emit when a single click is on a field with data-mode', () => {
+            it('should emit internalNav and inlineEditing when click target has data-mode', () => {
                 const div = doc.createElement('div');
                 div.dataset.mode = 'edit';
 
@@ -906,11 +843,11 @@ describe('DotUveIframeComponent', () => {
 
                 captureClickHandler?.(createClickWithTarget(div));
 
-                expect(internalNavSpy).not.toHaveBeenCalled();
-                expect(inlineEditingSpy).not.toHaveBeenCalled();
+                expect(internalNavSpy).toHaveBeenCalledTimes(1);
+                expect(inlineEditingSpy).toHaveBeenCalledTimes(1);
             });
 
-            it('should not emit when a single click is inside [data-mode]', () => {
+            it('should emit internalNav and inlineEditing when click target is inside [data-mode]', () => {
                 const wrapper = doc.createElement('div');
                 wrapper.setAttribute('data-mode', 'edit');
                 const inner = doc.createElement('span');
@@ -921,8 +858,8 @@ describe('DotUveIframeComponent', () => {
 
                 captureClickHandler?.(createClickWithTarget(inner));
 
-                expect(internalNavSpy).not.toHaveBeenCalled();
-                expect(inlineEditingSpy).not.toHaveBeenCalled();
+                expect(internalNavSpy).toHaveBeenCalledTimes(1);
+                expect(inlineEditingSpy).toHaveBeenCalledTimes(1);
             });
 
             it('should not emit when click target is a plain element (no link, no data-mode)', () => {
@@ -1182,27 +1119,6 @@ describe('DotUveIframeComponent', () => {
             const insertSpy = vi.spyOn(component as any, 'insertPageContent');
             spectator.detectChanges();
             expect(insertSpy).not.toHaveBeenCalled();
-        });
-    });
-
-    describe('height of the page on the canvas', () => {
-        it('should follow it on a page the editor can read, and only there', () => {
-            const page = document.implementation.createHTMLDocument();
-            const frame = component['iframe']?.nativeElement as HTMLIFrameElement;
-            Object.defineProperty(frame, 'contentDocument', { value: page });
-            const observe = vi.spyOn(ResizeObserver.prototype, 'observe');
-            $viewIsCanvas.set(true);
-            component.onIframeLoad();
-            expect(observe).not.toHaveBeenCalled();
-
-            pageTypeSignal.set(PageType.TRADITIONAL);
-            component.onIframeLoad();
-            expect(observe).toHaveBeenCalledWith(page.body);
-
-            observe.mockClear();
-            $viewIsCanvas.set(false);
-            component.onIframeLoad();
-            expect(observe).not.toHaveBeenCalled();
         });
     });
 

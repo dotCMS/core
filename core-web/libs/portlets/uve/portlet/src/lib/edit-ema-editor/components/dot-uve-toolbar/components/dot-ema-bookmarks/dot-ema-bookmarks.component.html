@@ -1,0 +1,9 @@
+<p-button
+    tooltipPosition="bottom"
+    [pTooltip]="'editpage.toolbar.bookmark' | dm"
+    [text]="true"
+    [rounded]="true"
+    [icon]="bookmarked() ? 'pi pi-star-fill' : 'pi pi-star'"
+    [loading]="loading()"
+    (click)="toggleBookmark()"
+    data-testId="bookmark-button" />

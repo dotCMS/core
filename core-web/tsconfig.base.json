@@ -58,6 +58,7 @@
             ],
             "@dotcms/portlets/dot-ema": ["libs/portlets/edit-ema/portlet/src/index.ts"],
             "@dotcms/portlets/dot-ema/ui": ["libs/portlets/edit-ema/ui/src/index.ts"],
+            "@dotcms/portlets/dot-uve": ["libs/portlets/uve/portlet/src/index.ts"],
             "@dotcms/portlets/dot-experiments/data-access": [
                 "libs/portlets/dot-experiments/data-access/src/index.ts"
             ],

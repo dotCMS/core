@@ -33,8 +33,7 @@ import {
     injectEditContentPanel,
     loadDotLegacyScreenSidePanel,
     loadDotSourceEditorSidePanel,
-    toSourceEditorRequest,
-    toSourceViewRequest
+    toSourceEditorRequest
 } from '@dotcms/edit-content';
 import { DotCMSInlineEditingPayload, DotCMSPage, DotCMSURLContentMap } from '@dotcms/types';
 import {
@@ -380,8 +379,8 @@ export class DotUveContentEditorComponent {
      * `VTLFile` only carries `inode`/`name`, so the full contentlet is resolved by inode first:
      * `toSourceEditorRequest` needs its type, extension and name to decide whether the source
      * editor handles it, and the server's lock answer, fetched alongside, decides whether the user
-     * may edit the source. A user who may not only gets to see it. A file the source editor does not
-     * handle, or whose lock check failed, opens in the content editor instead. If the file lookup fails (network/permissions), the
+     * may edit the source. A file the source editor does not handle, or one the user cannot edit,
+     * opens in the content editor instead. If the file lookup fails (network/permissions), the
      * file opens in the content editor by its inode alone, and the opener fetches it.
      *
      * @param file the VTL file to edit
@@ -415,10 +414,7 @@ export class DotUveContentEditorComponent {
                     }
 
                     const { contentlet, lock } = result;
-                    const request = lock
-                        ? (toSourceEditorRequest(contentlet, lock) ??
-                          toSourceViewRequest(contentlet))
-                        : null;
+                    const request = lock ? toSourceEditorRequest(contentlet, lock) : null;
 
                     if (!request) {
                         this.#openContent(this.#editRequestFor(contentlet));

@@ -14,7 +14,6 @@ import { DotPageLayoutService } from '@dotcms/data-access';
 import { DotUvePaletteListComponent, DotUVEPaletteListTypes } from '@dotcms/portlets/dot-ema/ui';
 
 import { DotRowReorderComponent } from './components/dot-row-reorder/dot-row-reorder.component';
-import { DotUveLayoutSettingsComponent } from './components/dot-uve-layout-settings/dot-uve-layout-settings.component';
 import { DotUvePaletteComponent } from './dot-uve-palette.component';
 
 import { UveIframeMessengerService } from '../../../services/iframe-messenger/uve-iframe-messenger.service';
@@ -83,13 +82,8 @@ describe('DotUvePaletteComponent', () => {
             [
                 DotUvePaletteComponent,
                 {
-                    remove: { imports: [DotRowReorderComponent, DotUveLayoutSettingsComponent] },
-                    add: {
-                        imports: [
-                            MockComponent(DotRowReorderComponent),
-                            MockComponent(DotUveLayoutSettingsComponent)
-                        ]
-                    }
+                    remove: { imports: [DotRowReorderComponent] },
+                    add: { imports: [MockComponent(DotRowReorderComponent)] }
                 }
             ]
         ],

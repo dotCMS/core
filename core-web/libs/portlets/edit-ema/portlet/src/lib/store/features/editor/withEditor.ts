@@ -241,10 +241,14 @@ export function withEditor() {
                 $allowedContentTypes: computed<Record<string, true>>(() => {
                     return getContentTypeVarRecord(store.pageAsset()?.containers);
                 }),
-                /** Whether the page can have tools for its content now, whatever they show. */
-                $showContentletControls: computed<boolean>(
-                    () => editorCanEditContent() && store.editorState() === EDITOR_STATE.IDLE
-                ),
+                $showContentletControls: computed<boolean>(() => {
+                    const hovered = store.editorContentArea();
+                    const selected = store.editorSelected();
+                    const canEditPage = editorCanEditContent();
+                    const isIdle = store.editorState() === EDITOR_STATE.IDLE;
+
+                    return (!!hovered || !!selected) && canEditPage && isIdle;
+                }),
                 $styleSchema: computed<StyleEditorFormSchema>(() => {
                     const selected = store.editorSelected();
                     const styleSchemas = store.editorStyleSchemas();

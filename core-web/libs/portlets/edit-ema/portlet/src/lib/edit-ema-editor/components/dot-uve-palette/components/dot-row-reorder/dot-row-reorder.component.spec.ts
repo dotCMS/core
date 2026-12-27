@@ -4,23 +4,18 @@ import {
     Spectator,
     byTestId
 } from '@openng/spectator/vitest';
-import { MockComponent } from 'ng-mocks';
 import { Mock, vi } from 'vitest';
 
 import { CdkDrag, CdkDragDrop } from '@angular/cdk/drag-drop';
-import { computed, signal, WritableSignal } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { By } from '@angular/platform-browser';
 
-import { MenuItem } from 'primeng/api';
-
-import { DotMessageService } from '@dotcms/data-access';
 import { DotPageAssetLayoutRow, DotPageAssetLayoutColumn, DotCMSLayout } from '@dotcms/types';
 
 import { DotRowReorderComponent } from './dot-row-reorder.component';
 
-import { UVEStore, UVEStoreInstance } from '../../../../../store/dot-uve.store';
-import { LayoutTarget } from '../../../../../utils/layout-operations';
-import { DotUveContainerSelectComponent } from '../../../dot-uve-container-select/dot-uve-container-select.component';
+import { UVEStore } from '../../../../../store/dot-uve.store';
+import { WithPageApiMethods } from '../../../../../store/features/page-api/withPageApi';
 
 const MOCK_COLUMNS: DotPageAssetLayoutColumn[] = [
     {
@@ -85,38 +80,27 @@ const MOCK_LAYOUT: DotCMSLayout = {
 describe('DotRowReorderComponent', () => {
     let spectator: Spectator<DotRowReorderComponent>;
     let component: DotRowReorderComponent;
-    let mockUVEStore: UVEStoreInstance & { layoutChange: Mock };
+    let mockUVEStore: InstanceType<typeof UVEStore>;
 
-    let mockSelected: WritableSignal<LayoutTarget | null>;
+    // `withPageApi`'s methods reach the UVEStore type through an index signature, so
+    // a plain `vi.spyOn(store, ...)` cannot see them. Spying through the feature's own
+    // interface keeps the call typed and still installs the spy on the real store.
+    const pageApi = () => mockUVEStore as unknown as WithPageApiMethods;
     let mockLayoutSignal: ReturnType<typeof signal<DotCMSLayout | null>>;
 
     const createComponent = createComponentFactory({
         component: DotRowReorderComponent,
-        overrideComponents: [
-            [
-                DotRowReorderComponent,
-                {
-                    remove: {
-                        imports: [DotUveContainerSelectComponent]
-                    },
-                    add: {
-                        imports: [MockComponent(DotUveContainerSelectComponent)]
-                    }
-                }
-            ]
-        ],
         providers: [
-            mockProvider(DotMessageService, { get: vi.fn((key: string) => key) }),
             mockProvider(UVEStore, {
                 pageAsset: signal(null),
-                layoutChange: vi.fn()
+                updateLayout: vi.fn(),
+                updateRows: vi.fn()
             })
         ]
     });
 
     beforeEach(() => {
         mockLayoutSignal = signal<DotCMSLayout | null>(MOCK_LAYOUT);
-        mockSelected = signal<LayoutTarget | null>(null);
         spectator = createComponent({
             providers: [
                 {
@@ -126,17 +110,17 @@ describe('DotRowReorderComponent', () => {
                             const layout = mockLayoutSignal();
                             return layout ? { layout } : null;
                         }),
-                        $layoutItem: mockSelected,
-                        layoutSelect: vi.fn(),
-                        layoutChange: vi.fn(),
-                        layoutRemove: vi.fn(),
-                        layoutSaveStatus: signal('idle')
+                        updateLayout: vi.fn(),
+                        updateRows: vi.fn()
                     }
                 }
             ]
         });
         component = spectator.component;
-        mockUVEStore = spectator.inject(UVEStore, true) as unknown as typeof mockUVEStore;
+        mockUVEStore = spectator.inject(UVEStore, true) as InstanceType<typeof UVEStore> & {
+            updateLayout: Mock;
+            updateRows: Mock;
+        };
         spectator.detectChanges();
     });
 
@@ -208,22 +192,6 @@ describe('DotRowReorderComponent', () => {
             spectator.detectChanges();
 
             expect(onRowSelectSpy).toHaveBeenCalledWith({ selector: '#section-1', type: 'row' });
-            expect(mockUVEStore.layoutSelect).toHaveBeenCalledExactlyOnceWith({ row: 0 });
-        });
-
-        it('should show a column selected on the page, in its row', () => {
-            mockSelected.set({ row: 0, column: 1 });
-            spectator.detectChanges();
-
-            const [first, second] = spectator.queryAll(byTestId('column-label'));
-            expect(second).toHaveAttribute('aria-current', 'true');
-            expect(first).not.toHaveAttribute('aria-current');
-
-            spectator.click(first);
-            expect(mockUVEStore.layoutSelect).toHaveBeenCalledExactlyOnceWith({
-                row: 0,
-                column: 0
-            });
         });
     });
 
@@ -298,6 +266,146 @@ describe('DotRowReorderComponent', () => {
         });
     });
 
+    describe('Edit Row Dialog', () => {
+        it('should open edit dialog when row label is double-clicked', () => {
+            expect(component.editRowDialogOpen()).toBe(false);
+
+            spectator
+                .queryAll(byTestId('row-label'))[0]
+                .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            spectator.detectChanges();
+
+            expect(component.editRowDialogOpen()).toBe(true);
+        });
+
+        it('should set form control value when opening edit dialog', () => {
+            spectator
+                .queryAll(byTestId('row-label'))[0]
+                .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            spectator.detectChanges();
+
+            expect(component.rowNameControl.value).toBe('row-1');
+        });
+
+        it('should close dialog when onHide fires', () => {
+            spectator
+                .queryAll(byTestId('row-label'))[0]
+                .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            spectator.detectChanges();
+            expect(component.editRowDialogOpen()).toBe(true);
+
+            spectator.triggerEventHandler('p-dialog', 'onHide', undefined);
+            spectator.detectChanges();
+
+            expect(component.editRowDialogOpen()).toBe(false);
+        });
+
+        it('should track row editing when row label is double-clicked', () => {
+            spectator
+                .queryAll(byTestId('row-label'))[0]
+                .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            spectator.detectChanges();
+
+            expect(spectator.query('p-dialog')).toBeTruthy();
+            expect(component.editingColumn()).toBeNull();
+        });
+
+        it('should track column editing when column label is double-clicked', () => {
+            spectator.click(spectator.queryAll(byTestId('row-toggle'))[0]);
+            spectator.detectChanges();
+
+            spectator
+                .queryAll(byTestId('column-label'))[0]
+                .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            spectator.detectChanges();
+
+            expect(spectator.query('p-dialog')).toBeTruthy();
+            expect(component.editingColumn()).toEqual({ rowIndex: 0, columnIndex: 0 });
+        });
+    });
+
+    describe('Edit Column Dialog', () => {
+        it('should open edit dialog when column label is double-clicked', () => {
+            spectator.click(spectator.queryAll(byTestId('row-toggle'))[0]);
+            spectator.detectChanges();
+
+            expect(component.editRowDialogOpen()).toBe(false);
+
+            spectator
+                .queryAll(byTestId('column-label'))[0]
+                .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            spectator.detectChanges();
+
+            expect(component.editRowDialogOpen()).toBe(true);
+        });
+
+        it('should set form control value when opening edit column dialog', () => {
+            spectator.click(spectator.queryAll(byTestId('row-toggle'))[0]);
+            spectator.detectChanges();
+
+            spectator
+                .queryAll(byTestId('column-label'))[0]
+                .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            spectator.detectChanges();
+
+            expect(component.rowNameControl.value).toBe('column-1');
+        });
+    });
+
+    describe('Submit Edit Row', () => {
+        it('should update row metadata.name and close dialog', () => {
+            spectator
+                .queryAll(byTestId('row-label'))[0]
+                .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            spectator.detectChanges();
+
+            component.rowNameControl.setValue('updated-row-1');
+            spectator.click(
+                spectator.query<HTMLButtonElement>('button[type="submit"]') as HTMLButtonElement
+            );
+            spectator.detectChanges();
+
+            expect(mockUVEStore.updateLayout).toHaveBeenCalled();
+            expect(mockUVEStore.updateRows).toHaveBeenCalled();
+            expect(component.editRowDialogOpen()).toBe(false);
+        });
+
+        it('should update column metadata.name and close dialog', () => {
+            spectator.click(spectator.queryAll(byTestId('row-toggle'))[0]);
+            spectator.detectChanges();
+
+            spectator
+                .queryAll(byTestId('column-label'))[0]
+                .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            spectator.detectChanges();
+
+            component.rowNameControl.setValue('updated-column-1');
+            spectator.click(
+                spectator.query<HTMLButtonElement>('button[type="submit"]') as HTMLButtonElement
+            );
+            spectator.detectChanges();
+
+            expect(mockUVEStore.updateLayout).toHaveBeenCalled();
+            expect(mockUVEStore.updateRows).toHaveBeenCalled();
+            expect(component.editRowDialogOpen()).toBe(false);
+        });
+
+        it('should remove metadata.name when value is empty', () => {
+            spectator
+                .queryAll(byTestId('row-label'))[0]
+                .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            spectator.detectChanges();
+
+            component.rowNameControl.setValue('   ');
+            spectator.click(
+                spectator.query<HTMLButtonElement>('button[type="submit"]') as HTMLButtonElement
+            );
+            spectator.detectChanges();
+
+            expect(mockUVEStore.updateRows).toHaveBeenCalled();
+        });
+    });
+
     describe('Row Drag and Drop', () => {
         it('should update rows order when dropped', () => {
             const dropEvent = {
@@ -310,7 +418,8 @@ describe('DotRowReorderComponent', () => {
             spectator.triggerEventHandler('[cdkDropList]', 'cdkDropListDropped', dropEvent);
             spectator.detectChanges();
 
-            expect(mockUVEStore.layoutChange).toHaveBeenCalledTimes(1);
+            expect(mockUVEStore.updateLayout).toHaveBeenCalled();
+            expect(mockUVEStore.updateRows).toHaveBeenCalled();
         });
     });
 
@@ -335,7 +444,8 @@ describe('DotRowReorderComponent', () => {
             );
             spectator.detectChanges();
 
-            expect(mockUVEStore.layoutChange).toHaveBeenCalledTimes(1);
+            expect(mockUVEStore.updateLayout).toHaveBeenCalled();
+            expect(mockUVEStore.updateRows).toHaveBeenCalled();
         });
 
         it('should not update if dropped in different container', () => {
@@ -350,6 +460,7 @@ describe('DotRowReorderComponent', () => {
                 previousContainer: { data: targetRow.columns }
             } as unknown as CdkDragDrop<DotPageAssetLayoutColumn[]>;
 
+            const updateRowsSpy = vi.spyOn(pageApi(), 'updateRows');
             spectator.triggerEventHandler(
                 '[data-testid="row-columns"]',
                 'cdkDropListDropped',
@@ -357,7 +468,7 @@ describe('DotRowReorderComponent', () => {
             );
             spectator.detectChanges();
 
-            expect(mockUVEStore.layoutChange).not.toHaveBeenCalled();
+            expect(updateRowsSpy).not.toHaveBeenCalled();
         });
     });
 
@@ -384,71 +495,6 @@ describe('DotRowReorderComponent', () => {
             spectator.detectChanges();
 
             expect(component.rows().length).toBe(0);
-        });
-    });
-
-    describe('Menus', () => {
-        const openMenu = (testId: string, index = 0) =>
-            spectator.click(
-                spectator.queryAll(`[data-testid="${testId}"] button`)[index] as HTMLElement
-            );
-        const item = (key: string) => {
-            const found = component['$menuItems']().find(({ label }) => label === key);
-
-            return found as MenuItem;
-        };
-        const choose = (key: string) => item(key).command?.({});
-
-        it('should show the properties of a column without a mouse', () => {
-            spectator.click(spectator.queryAll(byTestId('row-toggle'))[0]);
-            openMenu('column-menu', 1);
-            choose('uve.layout.properties');
-
-            expect(mockUVEStore.layoutSelect).toHaveBeenCalledExactlyOnceWith({
-                row: 0,
-                column: 1
-            });
-        });
-
-        it('should add a row at the end', () => {
-            spectator.click(spectator.query('[data-testid="add-row"] button') as HTMLElement);
-
-            const [rows] = mockUVEStore.layoutChange.mock.calls[0];
-            expect(rows).toHaveLength(3);
-            expect(rows.slice(0, 2)).toEqual(MOCK_ROWS);
-        });
-
-        it('should move a row down, and not past the end', () => {
-            openMenu('row-menu');
-            expect(item('uve.layout.move.up').disabled).toBe(true);
-
-            choose('uve.layout.move.down');
-            expect(mockUVEStore.layoutChange).toHaveBeenCalledExactlyOnceWith(
-                [MOCK_ROWS[1], MOCK_ROWS[0]],
-                { row: 1 }
-            );
-        });
-
-        it('should delete a row with the containers in it', () => {
-            openMenu('row-menu', 1);
-            choose('uve.layout.row.delete');
-
-            expect(mockUVEStore.layoutRemove).toHaveBeenCalledExactlyOnceWith(
-                [MOCK_ROWS[0]],
-                MOCK_ROWS[1].columns[0].containers,
-                null
-            );
-        });
-
-        it('should not move a column to a row without room for it', () => {
-            spectator.click(spectator.queryAll(byTestId('row-toggle'))[0]);
-            spectator.detectChanges();
-            openMenu('column-menu');
-
-            expect(item('uve.layout.move.left').disabled).toBe(true);
-            expect(item('uve.layout.move.right').disabled).toBe(false);
-            expect(item('uve.layout.column.move.row.above').disabled).toBe(true);
-            expect(item('uve.layout.column.move.row.below').disabled).toBe(true);
         });
     });
 });

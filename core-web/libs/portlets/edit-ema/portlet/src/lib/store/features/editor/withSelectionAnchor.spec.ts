@@ -509,8 +509,9 @@ describe('withSelectionAnchor', () => {
             /**
              * Only DOM-sourced data is preserved — the transient fields are not.
              *
-             * A selection made with a `position` on it keeps none, because
-             * getPageSavePayload never sets it. A blanket carry-forward would therefore pin
+             * `promoteHoverToSelected()` writes `contentContext()`, which always
+             * stamps `position` (defaulting to 'after'), and getPageSavePayload
+             * never sets it. A blanket carry-forward would therefore pin
              * `position` on the selection for as long as it lives, and
              * insertContentletInContainer branches on exactly that field:
              *

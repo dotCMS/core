@@ -40,10 +40,7 @@ export const BASE_UVE_STATE: UVEState = {
     viewIframeWidth: 0,
     viewIframeHeight: 0,
     viewCanvasAvailableWidth: 0,
-    viewCanvasAvailableHeight: 0,
-    viewCanvasZoom: 'width',
-    viewPageWidth: 0,
-    viewPageHeight: 0
+    viewCanvasAvailableHeight: 0
 };
 
 /**

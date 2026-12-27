@@ -1,0 +1,29 @@
+@if ($menuItems().length) {
+    <p-button
+        icon="pi pi-angle-down"
+        size="small"
+        iconPos="right"
+        [label]="$moreButtonLabel() | dm"
+        [pt]="{ root: { class: $isMoreButtonActive() ? 'bg-primary-50!' : '' } }"
+        [text]="true"
+        (click)="menu.toggle($event)"
+        data-testId="more-button" />
+
+    <p-menu #menu [popup]="true" [model]="$menuItems()" data-testId="more-menu">
+        <ng-template pTemplate="submenuheader" let-item>
+            <div class="text-sm font-semibold text-gray-900">{{ item.label }}</div>
+            <div class="mt-2 border-t border-gray-200"></div>
+        </ng-template>
+        <ng-template pTemplate="item" let-item>
+            <button
+                type="button"
+                pRipple
+                class="flex w-full items-center text-left px-4 py-3 text-sm text-gray-900 hover:bg-gray-50 focus:bg-gray-50 focus:outline-none"
+                [class.bg-gray-100]="item.id === activeMenuItemId()"
+                [class.font-semibold]="item.id === activeMenuItemId()"
+                (click)="onMoreMenuItemClick($event, item, menu)">
+                <span class="truncate">{{ item.label }}</span>
+            </button>
+        </ng-template>
+    </p-menu>
+}

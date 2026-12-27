@@ -13,9 +13,7 @@ import { EDIT_ACTION_PAYLOAD_MOCK } from '../../../shared/mocks';
 import { ContentletPayload, SelectedContentlet } from '../../../shared/models';
 import { UVEStore } from '../../../store/dot-uve.store';
 import { UVE_EDIT_PANEL_TABS } from '../../../store/features/editor/models';
-import { LayoutTarget } from '../../../utils/layout-operations';
 import { DotUveContentletQuickEditComponent } from '../dot-uve-contentlet-quick-edit/dot-uve-contentlet-quick-edit.component';
-import { DotUveLayoutPropertiesComponent } from '../dot-uve-layout-properties/dot-uve-layout-properties.component';
 import { DotUveStyleEditorEmptyStateComponent } from '../dot-uve-palette/components/dot-uve-style-editor-empty-state/dot-uve-style-editor-empty-state.component';
 import { DotUveStyleEditorFormComponent } from '../dot-uve-palette/components/dot-uve-style-editor-form/dot-uve-style-editor-form.component';
 
@@ -50,10 +48,6 @@ class DotUveStyleEditorFormStubComponent {
     readonly schema = input<StyleEditorFormSchema>();
 }
 
-/** The layout properties have their own spec; here they only show that the panel holds them. */
-@Component({ selector: 'dot-uve-layout-properties', template: '' })
-class DotUveLayoutPropertiesStubComponent {}
-
 /** The empty state has its own spec; here it only shows which content type it was given. */
 @Component({ selector: 'dot-uve-style-editor-empty-state', template: '' })
 class DotUveStyleEditorEmptyStateStubComponent {
@@ -72,8 +66,6 @@ function createUVEStoreMock() {
         editorEditPanelTab,
         editorSetEditPanelTab: vi.fn((tab: UVE_EDIT_PANEL_TABS) => editorEditPanelTab.set(tab)),
         editorCanEditStyles: signal(true),
-        editorCanEditLayout: signal(true),
-        $layoutItem: signal<LayoutTarget | null>(null),
         editorSelected: signal<SelectedContentlet | null>(SELECTED),
         $editorContentletEditData: signal(createEditData()),
         editorCanEditSelectedContentlet: signal(true),
@@ -97,14 +89,12 @@ describe('DotUveEditPanelComponent', () => {
                 {
                     remove: {
                         imports: [
-                            DotUveLayoutPropertiesComponent,
                             DotUveStyleEditorFormComponent,
                             DotUveStyleEditorEmptyStateComponent
                         ]
                     },
                     add: {
                         imports: [
-                            DotUveLayoutPropertiesStubComponent,
                             DotUveStyleEditorFormStubComponent,
                             DotUveStyleEditorEmptyStateStubComponent
                         ]
@@ -174,33 +164,6 @@ describe('DotUveEditPanelComponent', () => {
             expect(spectator.element).toHaveClass('border-l');
             expect(body()).toBeTruthy();
             expect(body()).not.toHaveClass('translate-x-full');
-        });
-    });
-
-    describe('Layout properties', () => {
-        const properties = () => spectator.query(DotUveLayoutPropertiesStubComponent);
-
-        it('should show the properties of a selected row or column instead of the content tabs', () => {
-            store.$layoutItem.set({ row: 0 });
-            spectator.detectChanges();
-
-            expect(properties()).toBeTruthy();
-            expect(spectator.query(byTestId('edit-panel-quick-edit-tab'))).toBeNull();
-
-            store.$layoutItem.set(null);
-            spectator.detectChanges();
-
-            expect(properties()).toBeNull();
-            expect(quickEdit()).toBeTruthy();
-        });
-
-        it('should not show them when the layout cannot be edited', () => {
-            store.$layoutItem.set({ row: 0 });
-            store.editorCanEditLayout.set(false);
-            spectator.detectChanges();
-
-            expect(properties()).toBeNull();
-            expect(quickEdit()).toBeTruthy();
         });
     });
 

@@ -3,6 +3,13 @@ import { DotCMSContentTypeBaseField } from '@dotcms/dotcms-models';
 /** Sentinel value emitted by the UVE SDK when hovering over an empty container. */
 export const TEMP_EMPTY_CONTENTLET_TYPE = 'TEMP_EMPTY_CONTENTLET_TYPE';
 
+export const CopyMode = {
+    ALL_PAGES: 'all-pages',
+    THIS_PAGE: 'this-page'
+} as const;
+
+export type CopyMode = (typeof CopyMode)[keyof typeof CopyMode];
+
 /**
  * Pick only the fields needed for the quick-edit form from
  * the content model. Extends with `options` for dropdown / checkbox

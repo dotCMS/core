@@ -737,6 +737,14 @@ export const BASE_SHELL_ITEMS = [
         id: 'content'
     },
     {
+        icon: 'pi-table',
+        label: 'editema.editor.navbar.layout',
+        href: 'layout',
+        id: 'layout',
+        isDisabled: false,
+        tooltip: null
+    },
+    {
         icon: 'pi-sliders-h',
         label: 'editema.editor.navbar.rules',
         id: 'rules',

@@ -16,7 +16,7 @@ import { ButtonModule } from 'primeng/button';
 import { DotMessagePipe, DotSpinnerComponent } from '@dotcms/ui';
 import { TEMP_EMPTY_CONTENTLET_TYPE } from '@dotcms/uve/internal';
 
-import { DotUveContentCopyDecisionComponent } from './dot-uve-content-copy-decision/dot-uve-content-copy-decision.component';
+import { DotUveCopyDecisionComponent } from './dot-uve-copy-decision/dot-uve-copy-decision.component';
 import { DotUveQuickEditFormComponent } from './dot-uve-quick-edit-form/dot-uve-quick-edit-form.component';
 import { ContentletField } from './types';
 
@@ -38,7 +38,7 @@ type QuickEditMode =
  * Side-panel quick-edit container. Owns mode resolution and
  * content-type loading; delegates the actual form lifecycle to
  * `<dot-uve-quick-edit-form>` and the multi-page copy prompt to
- * `<dot-uve-content-copy-decision>`.
+ * `<dot-uve-copy-decision>`.
  *
  * The component is intentionally thin: a single `$mode` computed
  * determines which child to render, and the template is a `@switch`
@@ -52,7 +52,7 @@ type QuickEditMode =
         ButtonModule,
         DotMessagePipe,
         DotSpinnerComponent,
-        DotUveContentCopyDecisionComponent,
+        DotUveCopyDecisionComponent,
         DotUveQuickEditFormComponent
     ],
     templateUrl: './dot-uve-contentlet-quick-edit.component.html',

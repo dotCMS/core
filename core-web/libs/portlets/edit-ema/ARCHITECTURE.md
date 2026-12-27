@@ -99,67 +99,25 @@ matches on `(contentlet.inode, container.identifier, container.uuid)`
 
 ## Overlays
 
-The contentlet-tools component shows more the closer the user gets to a
-contentlet. Where everything goes is worked out in `utils/content-canvas.ts`:
+The contentlet-tools component renders two overlays:
 
-- **Pointing at it** — a thin outline, the content-type label inside it, and a
-  "+" on its top and bottom edge. The whole gap to the contentlet next to it can be
-  clicked too. Hides on a `null` hover signal from the SDK (pointer moved to
-  dead space).
-- **Selected, by a click** — a thicker outline and a small bar: drag, Edit,
-  the code files it is made from, and "more". The "+" buttons stay. Persists
-  across hover changes; hides during transient layout phases.
-- **The menu** — everything that can be done, from "more" on the bar or a
-  right-click in the page. There is one `p-contextMenu`, whose items depend on
-  what opened it: the actions, the files, or what can be added.
+- **Hover overlay** — follows the pointer. Shows the content-type
+  label AND the action toolbar (drag, pencil, delete, palette, add
+  buttons). Hides on a `null` hover signal from the SDK (pointer
+  moved to dead space).
+- **Selected overlay** — pinned to the clicked contentlet. Label and
+  border, **no tools**. Persists across hover changes; hides during
+  transient layout phases.
 
-All actions work on the selected contentlet, never on the hovered one, except
-the "+" buttons, which know the contentlet they belong to. The hovered
-contentlet has no tools of its own while it is also the selected one.
-
-Contentlets only a few pixels tall, such as a divider, get an 18px place over
-the page to be pointed at and clicked.
-
-Pointing at a contentlet looks the same while a row or column is selected. The
-"+" buttons then move up or down to stay clear of that row's column headers and
-outline, which are drawn over the contentlet tools.
-
-### Rows and columns
-
-`dot-uve-layout-tools` draws a bar beside the page with a cell for each row, and
-over the selected row a strip with its column headers. The places come from
-`utils/layout-canvas.ts`. The selected row or column has arrows to move it;
-dragging rows and columns is only in Layers. Sizes there are in `px`, not `rem`,
-because they have to meet edges that are worked out in pixels.
-
-A page dotCMS renders keeps the old order until a move is saved, and the
-controls stay as they were until then.
-
-The first change to a shared layout opens a dialog with `dot-uve-copy-decision`,
-the same question content on several pages asks in the edit panel.
-
-What a layout change applies to is about the page, so it is not in the edit
-panel: `dot-uve-layout-status` shows it in the browser toolbar, with how the last
-save went. The edit panel shows the properties of the selected row or column in
-`dot-uve-layout-properties`, in one fieldset for each kind of change. Containers
-are added there and in Layers with `dot-uve-container-select`.
-
-### Gestures in the page
-
-The page says what the user did in it with `CONTENTLET_GESTURE`: a double-click
-(`edit`), a right-click or the menu key (`menu`), or the Delete key (`remove`).
-The actions handler selects the contentlet that came with it and the canvas
-calls `edit()`, `openMenu()` or `remove()` on the tools. A double-click on a
-field that is edited in place starts the inline editor instead.
-
-Headless pages bring their own `@dotcms/uve`, and versions before this message
-only report hover and the first click. On those pages everything is reached
-through the bar.
+Tools live exclusively on hover. When the user clicks pencil/palette
+in the hover toolbar, the component calls `promoteHoverToSelected()`
+first, then emits — so the side panel opens with the right contentlet
+selected.
 
 The SDK's hover tracker fires `null` on `pointermove` over dead space,
 but **not** on `pointerleave` of the iframe document — leaving the
-iframe usually means heading for a "+" in parent chrome, and hiding it
-there would yank it away mid-reach.
+iframe usually means heading for the floating toolbar in parent
+chrome, and killing the overlay there would yank it away mid-reach.
 
 ## Drag and drop
 
@@ -241,7 +199,7 @@ store is the source of truth; the iframe is a measuring instrument.
 
 - Shape: `ContentletArea` (bounds + `ActionPayload`).
 - Updated on every pointermove inside the iframe.
-- Drives the **hover overlay** (outline, label and "+" buttons).
+- Drives the **hover overlay** (border + action toolbar).
 - Cleared when the SDK signals null-hover (pointer moved to dead
   space inside the iframe) or on navigation.
 
@@ -249,10 +207,12 @@ store is the source of truth; the iframe is a measuring instrument.
 
 - Shape: `SelectedContentlet` = `{ bounds, payload }`.
 - Set by: the SDK's CONTENTLET_CLICKED event (full contentlet click
-  in the iframe), a gesture that came with a contentlet, and a click
-  on the place that stands in for a very low contentlet.
-- Drives both the **selected overlay** (outline, bar and menu,
-  anchored to `bounds`) AND the **side panel's data binding** (quick-edit form, style
+  in the iframe), and the hover toolbar's bolt (quick-edit) / palette
+  (style-editor) buttons via `promoteHoverToSelected`. **Not set by
+  the pencil button** — pencil is intentionally stateless with
+  respect to selection.
+- Drives both the **selected overlay** (border anchored to `bounds`)
+  AND the **side panel's data binding** (quick-edit form, style
   editor read `payload`). One signal, two surfaces.
 - Re-anchored on every iframe reflow by `withSelectionAnchor`'s
   `applyBoundsForSelection` — looks up by inode + container key and
@@ -264,18 +224,18 @@ store is the source of truth; the iframe is a measuring instrument.
 
 - `setSelected({ bounds, payload })` — replace the whole record.
   Used when the user picks a new contentlet (CONTENTLET_CLICKED,
-  a gesture).
+  promote-from-hover).
 - `setSelectedPayload(payload)` — patch only the payload, preserving
   bounds. Used after a save / fork where the contentlet's data
   changed but its on-screen position did not.
 
-### Opening the full editor
+### The pencil button's stateless contract
 
-"Open full editor" in the contentlet tools' menu dispatches `uveEditContentRequested` with the selected contentlet, and its container as `forkFrom`. It sends nothing for a contentlet without an inode or whose `canEdit` is explicitly `false`.
+The pencil (the full editor), and the full-edit item in the contentlet tools' menu, do NOT write to `editorSelected`. `DotUveContentletToolsComponent.editContent` reads the hovered contentlet's `ActionPayload` and dispatches `uveEditContentRequested` with the contentlet, and its container as `forkFrom`; it never calls `promoteHoverToSelected`. It sends nothing for a contentlet without an inode or whose `canEdit` is explicitly `false`.
 
 `DotUveContentEditorComponent` is the only listener. A contentlet on more than one page first asks whether to edit it on every page or a copy on this page only; a copy is made in place, the page reloads, and the copy opens. The content editor then builds one edit request with the page's context (site, language, experiment variant) and opens it in the Edit Content side panel through `@dotcms/edit-content`'s opener, which picks the editor from the content type: the new editor when it enables `CONTENT_EDITOR2_ENABLED`, the legacy editor otherwise (#38303).
 
-The full editor leaves `editorSelected` as it was.
+The full editor stays orthogonal to the selection surface: the pencil leaves `editorSelected` as it was.
 
 ### Why two, not three (history)
 
@@ -352,7 +312,7 @@ No special path — composes the cross-cutting rules and the seam.
 
 - Store: `portlet/src/lib/store/`
 - Editor screen and its regions: `portlet/src/lib/edit-ema-editor/` (see below)
-- Layout editing on the page: `portlet/src/lib/store/features/layout/` (scope, questions and saves), `dot-uve-layout-*` components and `utils/layout-*.ts`
+- Layout-tab screen: `portlet/src/lib/edit-ema-layout/`
 - Cross-screen components: `portlet/src/lib/components/`
 - Services (drag/drop, inline edit, page API, messenger, actions handler): `portlet/src/lib/services/`
 - SDK that runs inside the iframe: `libs/sdk/uve/`
@@ -368,10 +328,10 @@ Each region reads and writes `UVEStore` itself: store state for what persists, a
 |---|---|---|---|---|---|
 | Toolbar | `dot-uve-toolbar/` | Always | Mode, API link, device and social-media selector, URL-mapped content edit, live-mode date, page lock, running experiment, language, persona, workflow actions | `viewMode`, `pageParams`, `pageLanguages`, `$viewDeviceSelectorState`, `viewSocialMedia`, `workflowToggleLock` | `uveEditUrlContentMapRequested` |
 | Palette | `dot-uve-palette/` | Edit mode, while `editorCanEditContent()` | Content types, widgets, favorites and the layer tree; opens and closes itself | `editorPaletteOpen`, `pageURI`, `pageLanguageId`, `pageVariantId`, `$allowedContentTypes` | None |
-| Browser toolbar | `dot-uve-browser-toolbar/` | Always, hidden during a social-media preview | Palette and edit-panel toggles, page URL, device controls, zoom, iframe size, and what layout changes apply to | `editorPaletteOpen`, `editorEditPanelOpen`, `$viewDeviceSelectorState`, `viewZoomLevel`, `layoutScope`, `layoutSaveStatus` | None |
+| Browser toolbar | `dot-uve-browser-toolbar/` | Always, hidden during a social-media preview | Palette and edit-panel toggles, page URL, device controls, zoom, iframe size | `editorPaletteOpen`, `editorEditPanelOpen`, `$viewDeviceSelectorState`, `viewZoomLevel` | None |
 | Canvas | `dot-uve-canvas/` | Always, hidden during a social-media preview | The page's iframe and the overlays on it, messages to and from the page, drops, deletes, link clicks, sizing; reads the page's og tags into the store; the missing-language banner above the page, while the page shows in a language it has no version in | `editorSelected`, `editorContentArea`, `editorDragItem`, `editorState`, `$iframeURL`, `$viewCanvasOuterStyles`, `$viewCanvasInnerStyles`, `editorOgTags`, `viewOgTagsResults`, `$pageMissingLanguage` | `uveCreateContentRequested`, `uveTranslatePageRequested` (the banner's create button); through its contentlet tools and actions handler also `uveEditContentRequested`, `uveAddContentRequested`, `uveEditSourceRequested`, `uveEditBlockEditorFieldRequested`, `uveReorderMenuRequested`. The actions handler passes on the page's own edit, create and menu-reorder requests only while `editorCanEditContent()` |
 | SEO results | `dot-uve-seo-results/` | Always placed; shows while a social-media preview is chosen and the og tags are read | How the page looks when shared on the chosen social media | `viewSocialMedia`, `editorOgTags`, `viewOgTagsResults` | None |
-| Edit panel | `dot-uve-edit-panel/` | Edit mode | Quick edit and the style editor for the selected contentlet, or the properties of the selected row or column; opens and closes itself | `editorEditPanelOpen`, `editorEditPanelTab`, `editorSelected`, `$editorContentletEditData`, `$styleSchema`, `editorCanEditStyles` | `uveEditContentRequested`, from quick edit |
+| Edit panel | `dot-uve-edit-panel/` | Edit mode | Quick edit and the style editor for the selected contentlet; opens and closes itself | `editorEditPanelOpen`, `editorEditPanelTab`, `editorSelected`, `$editorContentletEditData`, `$styleSchema`, `editorCanEditStyles` | `uveEditContentRequested`, from quick edit |
 | Content editor | `dot-uve-content-editor/` | Always, in any mode | Every content editor, each in a side panel: the Edit Content panel through the opener (new or legacy editor, by content type), the legacy content selector and menu reorder screens, the form selector, a translation, the VTL source editor; and the block editor sidebar. Inserts what the user creates or picks, and reloads the page after a save | `pageAsset`, `pageParams`, `editorInsertContentlet`, `pageReload`; sets `editorContentEditorPlaced` while it is placed | None; it listens to every request in the group |
 
 Outside the editor, the shell (`dot-ema-shell/`) sends `uveEditContentRequested` for the page's Properties while a content editor is placed, which it reads from `editorContentEditorPlaced`: the content editor sets it when it is created and clears it when it is destroyed. On the layout, rules and experiments screens, and on a page the user cannot read (the shell then renders no router outlet), no content editor is placed, so the shell opens the page in the side panel itself, through the opener.
