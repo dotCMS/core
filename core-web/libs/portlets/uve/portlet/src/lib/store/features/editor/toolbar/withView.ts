@@ -5,12 +5,19 @@ import { computed } from '@angular/core';
 import { DotDevice, SeoMetaTagsResult } from '@dotcms/dotcms-models';
 import { DotCMSURLContentMap, UVE_MODE } from '@dotcms/types';
 
-import { DEFAULT_PERSONA, MIN_IFRAME_HEIGHT, MIN_IFRAME_WIDTH } from '../../../../shared/consts';
+import {
+    CANVAS_MARGIN,
+    CANVAS_ZOOM,
+    DEFAULT_CANVAS_PAGE_WIDTH,
+    DEFAULT_PERSONA,
+    MIN_IFRAME_HEIGHT,
+    MIN_IFRAME_WIDTH
+} from '../../../../shared/consts';
 import { EDITOR_STATE } from '../../../../shared/enums';
 import { InfoOptions } from '../../../../shared/models';
 import { getFullPageURL, getIsDefaultVariant, getOrientation } from '../../../../utils';
 import { PageComputed } from '../../../features/page/withPage';
-import { Orientation, PageType, UVEState } from '../../../models';
+import { CanvasZoom, Orientation, PageType, UVEState } from '../../../models';
 import { DeviceSelectorChange, DeviceSelectorState, PersonaSelectorProps } from '../models';
 
 /**
@@ -53,6 +60,11 @@ function getDeviceDimensions(
  *   (`computeDeviceFit`) can land below 50% on small canvases.
  * - Reset zoom to 100% (and snap iframe to canvas in responsive mode).
  * - `$viewZoomFactor` exposes the value as a 0.1–3.0 multiplier for transform: scale().
+ *
+ * **Canvas:**
+ * - While the page is edited without a device, it lies on a canvas: it keeps its own size at full
+ *   height and is scaled as a whole, so its layout does not change with the zoom or with the
+ *   panels. The zoom controls then set `viewCanvasZoom` and leave the preview's zoom alone.
  *
  * **Iframe Sizing:**
  * - User-driven width/height via `viewResizeIframe` (size inputs, presets)
@@ -152,11 +164,6 @@ export function withView() {
                 return isEditMode && isDefaultVariant;
             }),
 
-            // Zoom factor for transform: scale() — viewZoomLevel is stored as an
-            // integer percentage (10–300); display consumers read viewZoomLevel
-            // directly.
-            $viewZoomFactor: computed(() => store.viewZoomLevel() / 100),
-
             // What the device controls of both toolbars show: the device preset, the
             // social-media preview and the orientation.
             $viewDeviceSelectorState: computed<DeviceSelectorState>(() => ({
@@ -169,15 +176,85 @@ export function withView() {
             // size tracks the canvas viewport and the user can drag the resize handles.
             $viewIsResponsiveMode: computed(() => isResponsiveMode(store.viewDevice())),
 
+            // True while the page is edited on the canvas, see the feature's description.
+            $viewIsCanvas: computed(
+                () =>
+                    store.pageParams()?.mode === UVE_MODE.EDIT &&
+                    isResponsiveMode(store.viewDevice()) &&
+                    !store.viewSocialMedia()
+            )
+        })),
+        withComputed((store) => {
+            /** The room the canvas leaves for the page, without the margin around it. */
+            const $room = computed(() => ({
+                width: store.viewCanvasAvailableWidth() - CANVAS_MARGIN.LEFT - CANVAS_MARGIN.RIGHT,
+                height: store.viewCanvasAvailableHeight() - CANVAS_MARGIN.TOP - CANVAS_MARGIN.BOTTOM
+            }));
+            const $pageWidth = computed(() => store.viewPageWidth() || DEFAULT_CANVAS_PAGE_WIDTH);
+            const $fitWidth = computed(() => fitZoom($room().width / $pageWidth()));
+
+            // What the canvas shows of the page when it is fitted to its width.
+            const $viewScreenHeight = computed(() =>
+                Math.max(MIN_IFRAME_HEIGHT, Math.floor(($room().height * 100) / $fitWidth()))
+            );
+
+            /** The size of the page on the canvas, before it is scaled. */
+            const $viewPageSize = computed(() => ({
+                width: $pageWidth(),
+                height: Math.max(store.viewPageHeight(), $viewScreenHeight())
+            }));
+
+            // The zoom the page is shown at, as a whole percentage.
+            const $viewZoomPercent = computed(() => {
+                if (!store.$viewIsCanvas()) {
+                    return store.viewZoomLevel();
+                }
+
+                const zoom = store.viewCanvasZoom();
+
+                if (typeof zoom === 'number') {
+                    return zoom;
+                }
+
+                return zoom === 'width'
+                    ? $fitWidth()
+                    : Math.min($fitWidth(), fitZoom($room().height / $viewPageSize().height));
+            });
+
+            // Zoom factor for transform: scale()
+            const $viewZoomFactor = computed(() => $viewZoomPercent() / 100);
+
+            // The size of the page on screen.
+            const $viewFrameSize = computed(() => {
+                if (!store.$viewIsCanvas()) {
+                    return { width: store.viewIframeWidth(), height: store.viewIframeHeight() };
+                }
+
+                const { width, height } = $viewPageSize();
+
+                return {
+                    width: Math.round(width * $viewZoomFactor()),
+                    height: Math.round(height * $viewZoomFactor())
+                };
+            });
+
+            return {
+                $viewScreenHeight,
+                $viewPageSize,
+                $viewZoomPercent,
+                $viewZoomFactor,
+                $viewFrameSize
+            };
+        }),
+        withComputed((store) => ({
             // Canvas styles
-            // Outer is sized to the user-set on-screen dimensions and never
+            // Outside the canvas the outer is sized to the user-set on-screen dimensions and never
             // changes with zoom (so resize handles stay anchored).
             // Inner is sized to dimensions / zoom and is scaled up by the zoom
             // factor — visually fills the outer box at any zoom, but the page
             // inside the iframe sees a smaller viewport at higher zoom levels.
             $viewCanvasOuterStyles: computed(() => {
-                const width = store.viewIframeWidth();
-                const height = store.viewIframeHeight();
+                const { width, height } = store.$viewFrameSize();
                 // Before the iframe/canvas measure (initial 0×0), fall back to
                 // 100% so the resize-handles overlay and the canvas-inner have
                 // a sensible size to render against. Once the real dimensions
@@ -188,12 +265,16 @@ export function withView() {
                 };
             }),
             $viewCanvasInnerStyles: computed(() => {
-                const zoom = store.viewZoomLevel() / 100;
-                const width = store.viewIframeWidth();
-                const height = store.viewIframeHeight();
+                const zoom = store.$viewZoomFactor();
+                const { width, height } = store.$viewIsCanvas()
+                    ? store.$viewPageSize()
+                    : {
+                          width: store.viewIframeWidth() / zoom,
+                          height: store.viewIframeHeight() / zoom
+                      };
                 return {
-                    width: `${width / zoom}px`,
-                    height: `${height / zoom}px`,
+                    width: `${width}px`,
+                    height: `${height}px`,
                     transform: `scale(${zoom})`,
                     transformOrigin: 'top left'
                 };
@@ -351,8 +432,25 @@ export function withView() {
              * ResizeObserver picks up the iframe's internal reflow and pushes
              * fresh SET_BOUNDS, which re-anchors editorSelected and flips
              * state back to IDLE.
+             *
+             * On the canvas the page keeps its size, so nothing in it moves and the overlays stay.
              */
-            viewZoomSetLevel(viewZoomLevel: number): void {
+            viewZoomSetLevel(viewZoomLevel: CanvasZoom): void {
+                if (store.$viewIsCanvas()) {
+                    patchState(store, {
+                        viewCanvasZoom:
+                            typeof viewZoomLevel === 'number'
+                                ? clampCanvasZoom(viewZoomLevel)
+                                : viewZoomLevel
+                    });
+
+                    return;
+                }
+
+                if (typeof viewZoomLevel !== 'number') {
+                    return;
+                }
+
                 const clampedZoom = Math.max(10, Math.min(300, viewZoomLevel));
                 patchState(store, {
                     viewZoomLevel: clampedZoom,
@@ -363,9 +461,17 @@ export function withView() {
 
             /**
              * Reset zoom to 100% and, in responsive mode, snap the iframe back to
-             * fit the available canvas viewport. Device mode keeps its preset size.
+             * fit the available canvas viewport. Device mode keeps its preset size. On the canvas,
+             * give the page its first width again and fit it.
              */
             viewZoomReset(): void {
+                if (store.$viewIsCanvas()) {
+                    this.viewSetPageWidth(defaultPageWidth(store.viewCanvasAvailableWidth()));
+                    patchState(store, { viewCanvasZoom: 'width' });
+
+                    return;
+                }
+
                 const patch: Partial<UVEState> = {
                     viewZoomLevel: 100,
                     editorContentArea: null,
@@ -386,7 +492,30 @@ export function withView() {
              * Get formatted zoom label for display (e.g., "150%").
              */
             viewZoomLabel(): string {
-                return `${store.viewZoomLevel()}%`;
+                return `${store.$viewZoomPercent()}%`;
+            },
+
+            /** Set the width of the page on the canvas. The page then arranges itself again. */
+            viewSetPageWidth(width: number): void {
+                const viewPageWidth = Math.max(MIN_IFRAME_WIDTH, Math.round(width));
+
+                if (viewPageWidth !== store.viewPageWidth()) {
+                    patchState(store, {
+                        viewPageWidth,
+                        editorBounds: [],
+                        editorContentArea: null,
+                        editorState: EDITOR_STATE.RESIZING
+                    });
+                }
+            },
+
+            /** Set the height that shows the whole page, or 0 when it only shows by scrolling. */
+            viewSetPageHeight(height: number): void {
+                const viewPageHeight = Math.max(0, Math.ceil(height));
+
+                if (viewPageHeight !== store.viewPageHeight()) {
+                    patchState(store, { viewPageHeight });
+                }
             },
 
             /**
@@ -422,9 +551,18 @@ export function withView() {
             /**
              * User-driven resize: exit any active device preset (size-preserving)
              * and apply the new dimension in one step. Use this from the size
-             * inputs and any other UI where the user explicitly chose a size.
+             * inputs and any other UI where the user explicitly chose a size. On the canvas only
+             * the width can be chosen, as the height is the page's own.
              */
             viewResizeIframe(size: { width?: number; height?: number }): void {
+                if (store.$viewIsCanvas()) {
+                    if (size.width !== undefined) {
+                        this.viewSetPageWidth(size.width);
+                    }
+
+                    return;
+                }
+
                 this.viewExitDevicePreset();
                 this.viewSetIframeSize(size);
             },
@@ -453,7 +591,12 @@ export function withView() {
                     viewCanvasAvailableWidth: newWidth,
                     viewCanvasAvailableHeight: newHeight
                 };
-                if (canvasChanged && hadPrev) {
+                if (!store.viewPageWidth() && newWidth > 0) {
+                    // Set once, so that the panels never change the layout of the page
+                    patch.viewPageWidth = defaultPageWidth(newWidth);
+                }
+                // On the canvas the page keeps its size, so nothing in it moves
+                if (canvasChanged && hadPrev && !store.$viewIsCanvas()) {
                     patch.editorBounds = [];
                     patch.editorContentArea = null;
                     patch.editorState = EDITOR_STATE.RESIZING;
@@ -466,6 +609,23 @@ export function withView() {
 
 function clampIframeDim(value: number, min: number, max: number): number {
     return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function clampCanvasZoom(zoom: number): number {
+    return Math.min(CANVAS_ZOOM.MAX, Math.max(CANVAS_ZOOM.MIN, Math.round(zoom)));
+}
+
+/** The zoom that fits the page, rounded down so that it does fit. It never enlarges the page. */
+function fitZoom(scale: number): number {
+    return clampCanvasZoom(Math.min(100, Math.floor(scale * 100)));
+}
+
+/** The width a page gets on the canvas: the room there is, unless that is narrower than a desktop. */
+function defaultPageWidth(availableWidth: number): number {
+    return Math.max(
+        DEFAULT_CANVAS_PAGE_WIDTH,
+        Math.round(availableWidth) - CANVAS_MARGIN.LEFT - CANVAS_MARGIN.RIGHT
+    );
 }
 
 function isResponsiveMode(device: UVEState['viewDevice']): boolean {

@@ -1,4 +1,8 @@
-# Edit EMA Portlet
+# UVE Portlet
+
+> This is the page editor behind `FEATURE_FLAG_UVE_CANVAS` (off by default). It started as a copy of
+> [`edit-ema/portlet`](../../edit-ema/portlet), which loads while the flag is off, and shares its images and `edit-ema/ui`.
+> Until `edit-ema/portlet` is removed, a fix that both editors need goes in both.
 
 Universal Visual Editor (UVE) portlet for dotCMS — enables in-context editing of pages with drag-and-drop content management.
 
@@ -178,7 +182,8 @@ setViewDevice(device: DotDeviceListItem) {
 | `withFlags` | `features/flags/` | Feature flag loading and access |
 | `withPage` | `features/page/` | Page asset, history, client config |
 | `withPageApi` | `features/page-api/` | Backend interactions: load, reload, save |
-| `withLayout` | `features/layout/` | Layout/template editing |
+| `withLayout` | `features/layout/` | Shows a changed layout in the editor |
+| `withLayoutEditing` | `features/layout/` | Layout changes on the page and in Layers: which pages they apply to, questions, saving |
 | `withWorkflow` | `features/workflow/` | Workflow actions, lock management |
 | `withEditor` | `features/editor/` | Editor UI state, edit capabilities, drag/drop |
 | `withHistory` | `features/history/` | Undo/redo history for optimistic updates |

@@ -1,0 +1,39 @@
+<section
+    class="flex size-full min-h-0 flex-1 flex-col"
+    [class]="title() ? 'justify-center overflow-auto p-6' : ''"
+    [attr.aria-labelledby]="title() ? 'copy-decision-title' : null">
+    <header class="mb-5 space-y-1">
+        @if (title(); as text) {
+            <h2 id="copy-decision-title" class="m-0 text-lg font-semibold text-gray-900">
+                {{ text }}
+            </h2>
+        }
+        <p class="m-0 text-gray-500">{{ description() }}</p>
+    </header>
+    <ng-content />
+    <div class="mb-5 flex flex-col gap-3">
+        @for (choice of $choices(); track choice.mode) {
+            @let isSelected = selected() === choice.mode;
+            <button
+                (click)="chosen.emit(choice.mode)"
+                [disabled]="busy() || choice.option.disabled"
+                type="button"
+                class="flex w-full items-start gap-4 rounded-lg border-2 border-gray-300 bg-white p-4 text-left transition-colors enabled:hover:border-primary-500 disabled:cursor-not-allowed disabled:opacity-60"
+                [class.border-primary-500]="isSelected"
+                [class.bg-primary-50]="isSelected"
+                [attr.data-testid]="'copy-mode-' + choice.mode">
+                <dot-color-icon color="surface" size="sm" aria-hidden="true">
+                    <span class="material-symbols-outlined">{{ choice.icon }}</span>
+                </dot-color-icon>
+                <span class="flex min-w-0 flex-col gap-0.5">
+                    <span
+                        class="font-semibold wrap-break-word text-gray-700"
+                        [class.text-primary-700]="isSelected">
+                        {{ choice.option.title }}
+                    </span>
+                    <span class="text-sm text-gray-500">{{ choice.option.description }}</span>
+                </span>
+            </button>
+        }
+    </div>
+</section>

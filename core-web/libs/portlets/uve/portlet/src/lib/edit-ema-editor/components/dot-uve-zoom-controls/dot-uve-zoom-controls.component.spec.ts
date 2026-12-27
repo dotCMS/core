@@ -1,7 +1,9 @@
-import { Spectator, createComponentFactory } from '@openng/spectator/vitest';
+import { Spectator, createComponentFactory, mockProvider } from '@openng/spectator/vitest';
 import { Mock, vi } from 'vitest';
 
 import { signal } from '@angular/core';
+
+import { DotMessageService } from '@dotcms/data-access';
 
 import { DotUveZoomControlsComponent } from './dot-uve-zoom-controls.component';
 
@@ -9,16 +11,19 @@ import { UVEStore } from '../../../store/dot-uve.store';
 
 describe('DotUveZoomControlsComponent', () => {
     let spectator: Spectator<DotUveZoomControlsComponent>;
-    let viewZoomLevel: ReturnType<typeof signal<number>>;
+    let $viewZoomPercent: ReturnType<typeof signal<number>>;
+    let $viewIsCanvas: ReturnType<typeof signal<boolean>>;
     let viewZoomSetLevel: Mock;
 
     const createComponent = createComponentFactory({
         component: DotUveZoomControlsComponent,
         providers: [
+            mockProvider(DotMessageService, { get: vi.fn((key: string) => key) }),
             {
                 provide: UVEStore,
                 useFactory: () => ({
-                    viewZoomLevel,
+                    $viewZoomPercent,
+                    $viewIsCanvas,
                     viewZoomSetLevel
                 })
             }
@@ -27,13 +32,14 @@ describe('DotUveZoomControlsComponent', () => {
     });
 
     beforeEach(() => {
-        viewZoomLevel = signal(100);
+        $viewZoomPercent = signal(100);
+        $viewIsCanvas = signal(false);
         viewZoomSetLevel = vi.fn();
     });
 
     describe('$zoomOptions', () => {
         it('exposes the standard presets when the current zoom matches one', () => {
-            viewZoomLevel.set(150);
+            $viewZoomPercent.set(150);
             spectator = createComponent();
 
             expect(spectator.component.$zoomOptions()).toEqual([
@@ -47,7 +53,7 @@ describe('DotUveZoomControlsComponent', () => {
 
         it('appends the current zoom (sorted) when it is off-preset', () => {
             // Simulate auto-fit from a device preset like 67%.
-            viewZoomLevel.set(67);
+            $viewZoomPercent.set(67);
             spectator = createComponent();
 
             expect(spectator.component.$zoomOptions()).toEqual([
@@ -60,13 +66,24 @@ describe('DotUveZoomControlsComponent', () => {
             ]);
         });
 
+        it('lets the canvas be fitted to the page, and offers a smaller zoom', () => {
+            $viewIsCanvas.set(true);
+            spectator = createComponent();
+
+            expect(spectator.component.$zoomOptions().slice(0, 3)).toEqual([
+                { label: 'uve.zoom.fit.page', value: 'page' },
+                { label: 'uve.zoom.fit.width', value: 'width' },
+                { label: '25%', value: 25 }
+            ]);
+        });
+
         it('reacts when the zoom signal changes', () => {
-            viewZoomLevel.set(100);
+            $viewZoomPercent.set(100);
             spectator = createComponent();
 
             expect(spectator.component.$zoomOptions().some((o) => o.value === 33)).toBe(false);
 
-            viewZoomLevel.set(33);
+            $viewZoomPercent.set(33);
             expect(spectator.component.$zoomOptions().some((o) => o.value === 33)).toBe(true);
         });
     });
@@ -82,7 +99,7 @@ describe('DotUveZoomControlsComponent', () => {
 
     describe('$viewZoomLevelPct', () => {
         it('aliases the store signal directly (not multiplied)', () => {
-            viewZoomLevel.set(175);
+            $viewZoomPercent.set(175);
             spectator = createComponent();
             expect(spectator.component.$viewZoomLevelPct()).toBe(175);
         });

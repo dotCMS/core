@@ -5,7 +5,6 @@ import { ConfirmationService, MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 
 import {
-    CanDeactivateGuardService,
     DotActionUrlService,
     DotAnalyticsTrackerService,
     DotContentletLockerService,
@@ -37,7 +36,7 @@ import { DotPageApiService } from './services/dot-page-api/dot-page-api.service'
 import { editEmaGuard } from './services/guards/edit-ema.guard';
 import { UVEStore } from './store/dot-uve.store';
 
-export const dotEmaRoutes: Route[] = [
+export const dotUveRoutes: Route[] = [
     {
         path: '',
         canActivate: [editEmaGuard],
@@ -87,14 +86,6 @@ export const dotEmaRoutes: Route[] = [
                     import('./edit-ema-editor/edit-ema-editor.component').then(
                         (mod) => mod.EditEmaEditorComponent
                     )
-            },
-            {
-                path: 'layout',
-                loadComponent: () =>
-                    import('./edit-ema-layout/edit-ema-layout.component').then(
-                        (mod) => mod.EditEmaLayoutComponent
-                    ),
-                canDeactivate: [CanDeactivateGuardService]
             },
             {
                 path: 'rules/:pageId',

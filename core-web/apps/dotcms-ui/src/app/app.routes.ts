@@ -13,6 +13,7 @@ import { editContentGuard } from './api/services/guards/edit-content.guard';
 import { MenuGuardService } from './api/services/guards/menu-guard.service';
 import { PagesGuardService } from './api/services/guards/pages-guard.service';
 import { PublicAuthGuardService } from './api/services/guards/public-auth-guard.service';
+import { uveCanvasMatchGuard } from './api/services/guards/uve-canvas-match.guard';
 import { IframePortletLegacyComponent } from './view/components/_common/iframe/iframe-porlet-legacy/iframe-porlet-legacy.component';
 import { DotIframePortletLegacyResolver } from './view/components/_common/iframe/service/dot-iframe-porlet-legacy-resolver.service';
 import { DotLoginPageResolver } from './view/components/login/dot-login-page-resolver.service';
@@ -20,6 +21,19 @@ import { DotLogOutContainerComponent } from './view/components/login/dot-logout-
 import { DotLoginPageComponent } from './view/components/login/main/dot-login-page.component';
 import { MainCoreLegacyComponent } from './view/components/main-core-legacy/main-core-legacy-component';
 import { MainComponentLegacyComponent } from './view/components/main-legacy/main-legacy.component';
+
+/** What both page editors need, whichever one the feature flag loads. */
+const EDIT_PAGE_ROUTE: Route = {
+    path: 'edit-page',
+    data: {
+        reuseRoute: false
+    },
+    resolve: {
+        uveConfig: (route: ActivatedRouteSnapshot) => {
+            return inject(EmaAppConfigurationService).get(route.queryParams.url);
+        }
+    }
+};
 
 const PORTLETS_ANGULAR: Route[] = [
     {
@@ -115,15 +129,13 @@ const PORTLETS_ANGULAR: Route[] = [
             import('@portlets/dot-apps/dot-apps.routes').then((m) => m.dotAppsRoutes)
     },
     {
-        path: 'edit-page',
-        data: {
-            reuseRoute: false
-        },
-        resolve: {
-            uveConfig: (route: ActivatedRouteSnapshot) => {
-                return inject(EmaAppConfigurationService).get(route.queryParams.url);
-            }
-        },
+        ...EDIT_PAGE_ROUTE,
+        canMatch: [uveCanvasMatchGuard],
+        loadChildren: () => import('@dotcms/portlets/dot-uve').then((m) => m.dotUveRoutes)
+    },
+    {
+        // While FEATURE_FLAG_UVE_CANVAS is off
+        ...EDIT_PAGE_ROUTE,
         loadChildren: () => import('@dotcms/portlets/dot-ema').then((m) => m.dotEmaRoutes)
     },
     {

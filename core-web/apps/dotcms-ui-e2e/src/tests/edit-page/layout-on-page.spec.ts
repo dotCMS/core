@@ -1,4 +1,4 @@
-import { UveEditorPage } from '@pages';
+import { UveCanvasEditorPage } from '@pages';
 import { APIRequestContext, expect, test } from '@playwright/test';
 import { deleteContentlets } from '@requests/contentlets';
 import { createPage, getPageTemplateIdentifier, Page as PageContentlet } from '@requests/pages';
@@ -105,7 +105,8 @@ test.afterEach(async ({ request }) => {
 
 test('add a row on every page that uses the template @critical', async ({ page, request }) => {
     const [first, second] = pages;
-    const uve = new UveEditorPage(page);
+    const uve = new UveCanvasEditorPage(page);
+    await uve.turnOn();
     await uve.open(first.url);
 
     // Before, and after, the only row
@@ -139,13 +140,15 @@ test('remove a container from just one page, one save at a time @critical', asyn
         await route.continue();
     });
 
-    const uve = new UveEditorPage(page);
+    const uve = new UveCanvasEditorPage(page);
+    await uve.turnOn();
     await uve.open(first.url);
     await uve.openLayers();
     await uve.layers.getByTestId('row-toggle').click();
     await uve.layers.getByTestId('column-toggle').first().click();
     await uve.layers.getByTestId('container-remove').getByRole('button').click();
     await uve.chooseLayoutScope('page');
+    await uve.confirmLayoutDelete();
 
     // No other change can start until this one is saved.
     await expect(uve.layoutSaveStatus).toHaveText('Saving layout...');

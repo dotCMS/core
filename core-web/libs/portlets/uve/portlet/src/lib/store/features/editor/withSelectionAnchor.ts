@@ -151,8 +151,8 @@ export function withSelectionAnchor() {
                                 //     container tree.
                                 //
                                 //   DOM-sourced, per contentlet — contentlet.baseType,
-                                //     onNumberOfPages, dotStyleProperties, and vtlFiles.
-                                //     The bounds snapshot carries only
+                                //     onNumberOfPages, dotStyleProperties, and, on an older
+                                //     SDK, vtlFiles. The bounds snapshot carries only
                                 //     {identifier, title, inode, contentType, canEdit}
                                 //     (getDotCMSContentletsBound), so rebuilding from it
                                 //     DROPS the rest. Preserving them is what keeps the
@@ -163,9 +163,8 @@ export function withSelectionAnchor() {
                                 // a blanket `...previousPayload`. A blanket spread would
                                 // also pin the transient fields (`position`,
                                 // `newContentlet`, `newContentletId`) to the selection for
-                                // as long as it lives: `promoteHoverToSelected()` writes
-                                // `contentContext()`, which always stamps `position`, and
-                                // `insertContentletInContainer` branches on that field.
+                                // as long as it lives, and `insertContentletInContainer`
+                                // branches on `position`.
                                 //
                                 // `contentlet` IS merged wholesale, deliberately — every
                                 // field on it is DOM-sourced, so the snapshot's five win

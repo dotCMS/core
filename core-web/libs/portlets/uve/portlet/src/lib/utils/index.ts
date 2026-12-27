@@ -17,6 +17,8 @@ import {
     DotCMSViewAsPersona
 } from '@dotcms/types';
 
+import { canvasOf, scrollCanvasTo } from './canvas-scroll';
+
 import { EmaDragItem } from '../edit-ema-editor/components/ema-page-dropzone/types';
 import { DotPageApiParams, DotPageAssetKeys } from '../services/dot-page-api/dot-page-api.service';
 import {
@@ -1608,15 +1610,33 @@ export function scrollIframeToFragment(win: Window | null, hash: string): void {
     }
 
     const doc = win.document;
+    const frame = win.frameElement as HTMLElement | null;
+    // A page on the canvas shows whole, so the canvas scrolls instead
+    const isOnCanvas =
+        !!canvasOf(frame) && doc.documentElement.scrollHeight <= doc.documentElement.clientHeight;
     const target = id ? (doc.getElementById(id) ?? doc.getElementsByName(id)[0]) : undefined;
 
     if (target) {
-        win.scrollTo({ top: target.getBoundingClientRect().top + (win.scrollY || 0), left: 0 });
+        const { top } = target.getBoundingClientRect();
+
+        if (isOnCanvas) {
+            scrollCanvasTo(frame, top);
+
+            return;
+        }
+
+        win.scrollTo({ top: top + (win.scrollY || 0), left: 0 });
 
         return;
     }
 
     if (!id || id.toLowerCase() === 'top') {
+        if (isOnCanvas) {
+            scrollCanvasTo(frame, 0);
+
+            return;
+        }
+
         win.scrollTo({ top: 0, left: 0 });
     }
 }

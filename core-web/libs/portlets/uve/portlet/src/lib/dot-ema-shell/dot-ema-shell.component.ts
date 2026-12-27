@@ -339,10 +339,7 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
     // Component builds its own menu items locally
     protected readonly $menuItems = computed<NavigationBarItem[]>(() => {
         const page = this.uveStore.pageAsset()?.page;
-        const template = this.uveStore.pageAsset()?.template;
         const isLoading = this.uveStore.uveStatus() === UVE_STATUS.LOADING;
-        const templateDrawed = template?.drawed;
-        const isLayoutDisabled = !this.uveStore.editorCanEditLayout();
         const canSeeRulesExists = page && 'canSeeRules' in page;
         const experimentsPortletEnabled = this.$experimentsPortletEnabled();
 
@@ -352,16 +349,6 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
                 label: 'editema.editor.navbar.content',
                 href: 'content',
                 id: 'content'
-            },
-            {
-                materialIcon: 'space_dashboard',
-                label: 'editema.editor.navbar.layout',
-                href: 'layout',
-                id: 'layout',
-                isDisabled: isLayoutDisabled,
-                tooltip: templateDrawed
-                    ? null
-                    : 'editema.editor.navbar.layout.tooltip.cannot.edit.advanced.template'
             },
             {
                 materialIcon: 'fork_left',
@@ -556,7 +543,7 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
 
             // Editing the page's own properties is editing its contentlet. Where the content editor
             // is placed (the content screen, with a page the user can read) it opens it, as every
-            // other edit; everywhere else ('layout'/'rules'/'experiments') the shell opens it in
+            // other edit; everywhere else ('rules'/'experiments') the shell opens it in
             // the side panel itself (#38303). Properties itself has no permission check, as it
             // never had one.
             if (this.uveStore.editorContentEditorPlaced()) {

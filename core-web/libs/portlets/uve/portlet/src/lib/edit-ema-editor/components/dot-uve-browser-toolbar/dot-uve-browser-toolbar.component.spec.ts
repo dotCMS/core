@@ -59,6 +59,7 @@ function createUVEStoreMock() {
 
     return {
         viewMode: signal(UVE_MODE.EDIT),
+        editorCanEditLayout: signal(true),
         pageParams: signal<DotPageApiParams>(PAGE_PARAMS),
         pageAsset: signal(MOCK_RESPONSE_HEADLESS),
         editorPaletteOpen,
@@ -74,11 +75,16 @@ function createUVEStoreMock() {
         viewZoomReset: vi.fn(),
         // Read and written by the size input and the zoom controls, which talk to the store
         // themselves.
-        viewIframeWidth: signal(1200),
-        viewIframeHeight: signal(800),
+        $viewIsCanvas: signal(false),
+        $viewFrameSize: signal({ width: 1200, height: 800 }),
         viewResizeIframe: vi.fn(),
-        viewZoomLevel: signal(100),
-        viewZoomSetLevel: vi.fn()
+        $viewZoomPercent: signal(100),
+        viewZoomSetLevel: vi.fn(),
+        // Read by the layout status.
+        $layoutProps: signal({ template: { anonymous: false } }),
+        layoutScope: signal(null),
+        layoutTemplate: signal(null),
+        layoutSaveStatus: signal('idle')
     };
 }
 
@@ -332,6 +338,26 @@ describe('DotUveBrowserToolbarComponent', () => {
             spectator.detectChanges();
 
             expect(queryButton('right-sidebar-toggle')).toHaveAttribute('aria-label', 'Open panel');
+        });
+    });
+
+    describe('layout status', () => {
+        const status = () => spectator.query(byTestId('uve-layout-status'));
+
+        it('should show it to a user who can edit the layout, while they edit', () => {
+            spectator.detectChanges();
+            expect(status()).toExist();
+
+            store.viewMode.set(UVE_MODE.PREVIEW);
+            spectator.detectChanges();
+            expect(status()).not.toExist();
+        });
+
+        it('should not show it to a user who cannot edit the layout', () => {
+            store.editorCanEditLayout.set(false);
+            spectator.detectChanges();
+
+            expect(status()).not.toExist();
         });
     });
 

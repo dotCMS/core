@@ -20,7 +20,7 @@ import {
 } from '@dotcms/data-access';
 import { DEFAULT_VARIANT_ID, DotLanguage, EXPERIMENT_RETURN_PARAM } from '@dotcms/dotcms-models';
 import { withFlags } from '@dotcms/store';
-import { DotPageAssetLayoutRow, UVE_MODE } from '@dotcms/types';
+import { UVE_MODE } from '@dotcms/types';
 import { WINDOW } from '@dotcms/utils';
 
 import { withPageApi } from './withPageApi';
@@ -596,113 +596,31 @@ describe('withPageApi', () => {
         });
     });
 
-    describe('updateRows', () => {
-        const MOCK_ROWS: DotPageAssetLayoutRow[] = [
-            {
-                identifier: 1,
-                styleClass: 'row-class',
-                metadata: { name: 'Hero Section' },
-                columns: [
-                    {
-                        preview: false,
-                        containers: [{ identifier: 'container-1', uuid: '1', historyUUIDs: [] }],
-                        widthPercent: 100,
-                        width: 12,
-                        leftOffset: 1,
-                        left: 0,
-                        styleClass: 'col-class',
-                        metadata: { name: 'Main Column' }
-                    }
-                ]
-            }
-        ];
-
-        it('should include column metadata in the save payload', () => {
-            store.setPageAsset({ pageAsset: MOCK_RESPONSE_HEADLESS });
-            const layoutService = spectator.inject(DotPageLayoutService);
-
-            store.updateRows(MOCK_ROWS);
-            spectator.flushEffects();
-
-            expect(layoutService.save).toHaveBeenCalledWith(
-                expect.any(String),
-                expect.objectContaining({
-                    layout: expect.objectContaining({
-                        body: expect.objectContaining({
-                            rows: expect.arrayContaining([
-                                expect.objectContaining({
-                                    columns: expect.arrayContaining([
-                                        expect.objectContaining({
-                                            metadata: { name: 'Main Column' }
-                                        })
-                                    ])
-                                })
-                            ])
-                        })
-                    })
-                })
-            );
-        });
-
-        it('should handle columns without metadata', () => {
-            store.setPageAsset({ pageAsset: MOCK_RESPONSE_HEADLESS });
-            const layoutService = spectator.inject(DotPageLayoutService);
-
-            const rowsWithoutMetadata: DotPageAssetLayoutRow[] = [
-                {
-                    identifier: 1,
-                    columns: [
-                        {
-                            preview: false,
-                            containers: [],
-                            widthPercent: 100,
-                            width: 12,
-                            leftOffset: 1,
-                            left: 0
-                        }
-                    ]
-                }
-            ];
-
-            store.updateRows(rowsWithoutMetadata);
-            spectator.flushEffects();
-
-            expect(layoutService.save).toHaveBeenCalledWith(
-                expect.any(String),
-                expect.objectContaining({
-                    layout: expect.objectContaining({
-                        body: expect.objectContaining({
-                            rows: expect.arrayContaining([
-                                expect.objectContaining({
-                                    columns: expect.arrayContaining([
-                                        expect.objectContaining({
-                                            metadata: undefined
-                                        })
-                                    ])
-                                })
-                            ])
-                        })
-                    })
-                })
-            );
-        });
-
-        it('should tag pageAssetResponse.source as rest when reloading via REST after layout save', () => {
-            store.setPageAsset({ pageAsset: MOCK_RESPONSE_HEADLESS });
-
-            store.updateRows(MOCK_ROWS);
-            spectator.flushEffects();
+    describe('pageRefetch', () => {
+        it('should show the page again from the Page API', () => {
+            store.pageRefetch().subscribe();
 
             expect(store.pageAssetResponse()?.source).toBe('rest');
         });
 
-        it('should tag pageAssetResponse.source as graphql when reloading via GraphQL after layout save', () => {
+        it('should show the page again from the query of its site', () => {
             store.setCustomClient(graphqlRequestWithoutUrl);
-            store.setPageAsset({ pageAsset: MOCK_RESPONSE_HEADLESS });
 
-            store.updateRows(MOCK_ROWS);
-            spectator.flushEffects();
+            store.pageRefetch().subscribe();
 
+            expect(store.pageAssetResponse()?.source).toBe('graphql');
+        });
+    });
+
+    describe('pageGetWhole', () => {
+        it('should get the page from the Page API without showing it', () => {
+            store.setCustomClient(graphqlRequestWithoutUrl);
+            store.setPageAsset({ pageAsset: MOCK_RESPONSE_HEADLESS, source: 'graphql' });
+            const received = vi.fn();
+
+            store.pageGetWhole().subscribe(received);
+
+            expect(received).toHaveBeenCalledTimes(1);
             expect(store.pageAssetResponse()?.source).toBe('graphql');
         });
     });

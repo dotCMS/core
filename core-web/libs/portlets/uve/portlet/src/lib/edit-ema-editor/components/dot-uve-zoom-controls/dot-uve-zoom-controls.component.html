@@ -4,6 +4,8 @@
     styleClass="[&_.p-select-label]:!p-0"
     [options]="$zoomOptions()"
     [ngModel]="$viewZoomLevelPct()"
+    [ariaLabel]="'uve.zoom' | dm"
+    scrollHeight="20rem"
     (onChange)="onZoomChange($event.value)"
     optionLabel="label"
     optionValue="value"
@@ -17,4 +19,7 @@
         paddingX: '0',
         paddingY: '0',
         focusRing: { shadow: 'none', color: 'transparent' }
-    }" />
+    }">
+    <!-- After a fit is picked the label still shows the zoom, not the name of the fit -->
+    <ng-template #selectedItem>{{ $viewZoomLevelPct() }}%</ng-template>
+</p-select>

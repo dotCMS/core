@@ -12,12 +12,15 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { DotCopyContentService, DotHttpErrorManagerService } from '@dotcms/data-access';
-import { DotColorIconComponent, DotMessagePipe } from '@dotcms/ui';
+import { DotMessagePipe } from '@dotcms/ui';
 
 import { ContentletPayload } from '../../../../shared/models';
-import { UVEStore } from '../../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../../store/dot-uve.store';
 import { ContentletEditData } from '../../../../store/features/editor/models';
-import { CopyMode } from '../types';
+import {
+    CopyMode,
+    DotUveCopyDecisionComponent
+} from '../../dot-uve-copy-decision/dot-uve-copy-decision.component';
 
 /**
  * Asks the user "edit this contentlet on every page where it appears,
@@ -33,15 +36,15 @@ import { CopyMode } from '../types';
  * component stays focused on form lifecycle.
  */
 @Component({
-    selector: 'dot-uve-copy-decision',
+    selector: 'dot-uve-content-copy-decision',
     standalone: true,
-    imports: [DotColorIconComponent, DotMessagePipe],
-    templateUrl: './dot-uve-copy-decision.component.html',
+    imports: [DotMessagePipe, DotUveCopyDecisionComponent],
+    templateUrl: './dot-uve-content-copy-decision.component.html',
     host: { class: 'flex flex-1 min-h-0' },
     changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class DotUveCopyDecisionComponent {
-    readonly #uveStore = inject(UVEStore);
+export class DotUveContentCopyDecisionComponent {
+    readonly #uveStore = inject(UVEStore) as UVEStoreInstance;
     readonly #destroyRef = inject(DestroyRef);
     readonly #dotCopyContentService = inject(DotCopyContentService);
     readonly #dotHttpErrorManagerService = inject(DotHttpErrorManagerService);
@@ -64,7 +67,6 @@ export class DotUveCopyDecisionComponent {
 
     protected readonly $selectedCopyMode = this.#selectedCopyMode.asReadonly();
     protected readonly $isCopying = this.#isCopying.asReadonly();
-    protected readonly CopyMode = CopyMode;
 
     /** Reset selection when the user navigates to a different contentlet. */
     protected readonly $resetCopyDecisionEffect = effect(() => {
@@ -96,8 +98,14 @@ export class DotUveCopyDecisionComponent {
             return;
         }
 
-        this.#isCopying.set(true);
         const { container, contentlet } = this.data();
+
+        // Content is copied into its container, so without one there is nowhere to put the copy
+        if (!container) {
+            return;
+        }
+
+        this.#isCopying.set(true);
         const treeNode = this.#uveStore.getCurrentTreeNode(container, contentlet);
 
         this.#dotCopyContentService

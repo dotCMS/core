@@ -15,7 +15,7 @@ export interface DotTemplateDesigner {
     layout: DotLayout;
     title?: string | null;
     themeId: string;
-    /** What the change applies to. The server applies it to the page alone when it is left out. */
+    /** What the change applies to. The page alone when it is left out. */
     scope?: DotLayoutScope;
     /** Inode of the template version that was loaded. Needed to change every page. */
     templateInode?: string;
@@ -39,7 +39,7 @@ export interface DotLayoutScopeAvailability {
 }
 
 /** The template behind a page, and what a layout change on the page can apply to. */
-export interface DotLayoutScopeInfo {
+export interface DotLayoutReference {
     templateId: string;
     templateTitle: string;
     templateInode: string;
@@ -55,16 +55,4 @@ export interface DotLayoutScopeInfo {
 export interface DotLayoutContainerInstance {
     identifier: string;
     uuid: string;
-}
-
-/** Containers about to be removed from a layout, and what the change applies to. */
-export interface DotLayoutImpactRequest {
-    scope: DotLayoutScope;
-    containers: readonly DotLayoutContainerInstance[];
-}
-
-/** How many content items leave how many pages when containers are removed. */
-export interface DotLayoutImpact {
-    pages: number;
-    contents: number;
 }

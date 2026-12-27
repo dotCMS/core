@@ -5,14 +5,16 @@ import { TooltipModule } from 'primeng/tooltip';
 
 import { DotMessagePipe } from '@dotcms/ui';
 
-import { UVEStore } from '../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 import { UVE_EDIT_PANEL_TABS } from '../../../store/features/editor/models';
 import { DotUveContentletQuickEditComponent } from '../dot-uve-contentlet-quick-edit/dot-uve-contentlet-quick-edit.component';
+import { DotUveLayoutPropertiesComponent } from '../dot-uve-layout-properties/dot-uve-layout-properties.component';
 import { DotUveStyleEditorEmptyStateComponent } from '../dot-uve-palette/components/dot-uve-style-editor-empty-state/dot-uve-style-editor-empty-state.component';
 import { DotUveStyleEditorFormComponent } from '../dot-uve-palette/components/dot-uve-style-editor-form/dot-uve-style-editor-form.component';
 
 /**
- * The edit panel on the right of the editor: quick edit and, when the page allows style editing,
+ * The edit panel on the right of the editor, with the properties of what is selected. For a row or
+ * column of the layout those are its name, width and so on. For content it is quick edit and, when the page allows style editing,
  * the style editor for the selected contentlet, or the no-permission state when the user cannot
  * edit it. Reads and writes the UVE store directly; the contentlet tools open it on a tab through
  * the store.
@@ -24,6 +26,7 @@ import { DotUveStyleEditorFormComponent } from '../dot-uve-palette/components/do
         TooltipModule,
         DotMessagePipe,
         DotUveContentletQuickEditComponent,
+        DotUveLayoutPropertiesComponent,
         DotUveStyleEditorFormComponent,
         DotUveStyleEditorEmptyStateComponent
     ],
@@ -37,9 +40,13 @@ import { DotUveStyleEditorFormComponent } from '../dot-uve-palette/components/do
     }
 })
 export class DotUveEditPanelComponent {
-    protected readonly store = inject(UVEStore);
+    protected readonly store = inject(UVEStore) as UVEStoreInstance;
 
     protected readonly UVE_EDIT_PANEL_TABS = UVE_EDIT_PANEL_TABS;
+
+    protected readonly $isLayoutSelected = computed(
+        () => !!this.store.$layoutItem() && this.store.editorCanEditLayout()
+    );
 
     /** The selected contentlet's content type, which the style editor's empty state links to. */
     protected readonly $styleSchemaContentTypeVar = computed(

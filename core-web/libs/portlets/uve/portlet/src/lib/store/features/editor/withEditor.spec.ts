@@ -419,13 +419,14 @@ describe('withEditor', () => {
         // $editorProps tests removed : this computed was moved/removed during refactoring
 
         describe('$showContentletControls', () => {
-            it('should return false when contentArea is null', () => {
+            // Content too small to point at gets a place of its own from the tools
+            it('should return true when nothing is hovered or selected', () => {
                 patchStoreState(store, {
                     editorContentArea: null,
                     editorState: EDITOR_STATE.IDLE
                 });
 
-                expect(store.$showContentletControls()).toBe(false);
+                expect(store.$showContentletControls()).toBe(true);
             });
 
             it('should return false when canEditPage is false', () => {

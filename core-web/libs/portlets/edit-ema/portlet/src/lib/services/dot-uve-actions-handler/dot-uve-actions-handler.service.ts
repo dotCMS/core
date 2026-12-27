@@ -401,6 +401,8 @@ export class DotUveActionsHandlerService {
                 const { schemas } = payload;
                 uveStore.setStyleSchemas(schemas);
             },
+            // Only the editor in `libs/portlets/uve` asks the page for gestures
+            [DotCMSUVEAction.CONTENTLET_GESTURE]: () => undefined,
             [DotCMSUVEAction.NOOP]: () => {
                 /* Do Nothing because is not the origin we are expecting */
             },

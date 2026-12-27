@@ -11,11 +11,10 @@ import { catchError, map, switchMap, tap } from 'rxjs/operators';
 import {
     DotExperimentsService,
     DotLanguagesService,
-    DotPageLayoutService,
     DotWorkflowActionsFireService
 } from '@dotcms/data-access';
 import { DEFAULT_VARIANT_ID, EXPERIMENT_RETURN_PARAM } from '@dotcms/dotcms-models';
-import { DotCMSPageAsset, DotPageAssetLayoutRow } from '@dotcms/types';
+import { DotCMSPageAsset } from '@dotcms/types';
 import { WINDOW } from '@dotcms/utils';
 
 import { DotPageApiService } from '../../../services/dot-page-api/dot-page-api.service';
@@ -59,9 +58,19 @@ export interface WithPageApiMethods {
     pageLoad: RxMethod<Partial<DotPageAssetParams>>;
     pageReload: RxMethod<Partial<DotPageAssetParams> | void>;
 
+    /**
+     * Gets the current page again and shows it, through the query of its site when it has one.
+     * Emits once the page is in the store.
+     */
+    pageRefetch: () => Observable<DotCMSPageAsset>;
+    /**
+     * Gets the current page from the Page API without showing it. It has the whole layout, which
+     * the query of a site may leave out in part.
+     */
+    pageGetWhole: () => Observable<DotCMSPageAsset>;
+
     // Save methods
     editorSave: RxMethod<PageContainer[]>;
-    updateRows: RxMethod<DotPageAssetLayoutRow[]>;
     saveStyleEditor: (
         payload: SaveStylePropertiesPayload
     ) => ReturnType<DotPageApiService['saveStyleProperties']>;
@@ -153,9 +162,31 @@ export function withPageApi(deps: WithPageApiDeps) {
             const dotPageApiService = inject(DotPageApiService);
             const dotLanguagesService = inject(DotLanguagesService);
             const dotExperimentsService = inject(DotExperimentsService);
-            const dotPageLayoutService = inject(DotPageLayoutService);
             const iframeMessenger = inject(UveIframeMessengerService);
             const dotWorkflowActionsFireService = inject(DotWorkflowActionsFireService);
+
+            const refetchPage = (): Observable<DotCMSPageAsset> => {
+                const pageParams = store.pageParams();
+
+                if (!pageParams) {
+                    return EMPTY;
+                }
+
+                const request = deps.$requestWithParams();
+
+                return !request
+                    ? dotPageApiService
+                          .get(pageParams)
+                          .pipe(
+                              tap((pageAsset) => deps.setPageAsset({ pageAsset, source: 'rest' }))
+                          )
+                    : dotPageApiService.getGraphQLPage(request).pipe(
+                          tap(({ pageAsset, content }) =>
+                              deps.setPageAsset({ pageAsset, content, source: 'graphql' })
+                          ),
+                          map(({ pageAsset }) => pageAsset)
+                      );
+            };
 
             /**
              * Sends the current page asset to the headless client only when it is
@@ -528,35 +559,7 @@ export function withPageApi(deps: WithPageApiDeps) {
 
                             return dotPageApiService.save(payload).pipe(
                                 switchMap(() => {
-                                    const pageParams = store.pageParams();
-
-                                    if (!pageParams) {
-                                        return EMPTY;
-                                    }
-
-                                    const pageRequest = !deps.requestMetadata()
-                                        ? dotPageApiService.get(pageParams).pipe(
-                                              tap((pageAsset) =>
-                                                  deps.setPageAsset({
-                                                      pageAsset,
-                                                      source: 'rest'
-                                                  })
-                                              )
-                                          )
-                                        : dotPageApiService
-                                              .getGraphQLPage(deps.$requestWithParams())
-                                              .pipe(
-                                                  tap((response) =>
-                                                      deps.setPageAsset({
-                                                          pageAsset: response.pageAsset,
-                                                          content: response.content,
-                                                          source: 'graphql'
-                                                      })
-                                                  ),
-                                                  map((response) => response.pageAsset)
-                                              );
-
-                                    return pageRequest.pipe(
+                                    return refetchPage().pipe(
                                         catchError((e) => {
                                             console.error(e);
                                             patchState(store, {
@@ -585,111 +588,15 @@ export function withPageApi(deps: WithPageApiDeps) {
                     )
                 ),
 
-                /**
-                 * Save page layout (update rows)
-                 * Sets uveStatus to LOADING, saves layout, refetches page, sets to LOADED
-                 */
-                updateRows: rxMethod<DotPageAssetLayoutRow[]>(
-                    pipe(
-                        tap(() => {
-                            patchState(store, {
-                                uveStatus: UVE_STATUS.LOADING
-                            });
-                        }),
-                        switchMap((sortedRows) => {
-                            const page = deps.pageAsset()?.page;
-                            const layoutData = deps.pageAsset()?.layout;
-                            const template = deps.pageAsset()?.template;
-                            if (!layoutData) {
-                                return EMPTY;
-                            }
+                /** {@link WithPageApiMethods.pageRefetch} */
+                pageRefetch: refetchPage,
 
-                            return dotPageLayoutService
-                                .save(page.identifier, {
-                                    layout: {
-                                        ...layoutData,
-                                        body: {
-                                            ...layoutData.body,
-                                            rows: sortedRows.map((row) => {
-                                                return {
-                                                    ...row,
-                                                    columns: row.columns.map((column) => {
-                                                        return {
-                                                            leftOffset: column.leftOffset,
-                                                            styleClass: column.styleClass,
-                                                            width: column.width,
-                                                            containers: column.containers,
-                                                            metadata: column.metadata
-                                                        };
-                                                    })
-                                                };
-                                            })
-                                        }
-                                    },
-                                    themeId: template?.theme,
-                                    title: null
-                                })
-                                .pipe(
-                                    /**********************************************************************
-                                     * IMPORTANT: After saving the layout, we must re-fetch the page here  *
-                                     * to obtain the new rendered content WITH all `data-*` attributes.    *
-                                     * This is required because saveLayout API DOES NOT return the updated *
-                                     * rendered page HTML.                                                 *
-                                     **********************************************************************/
-                                    switchMap(() => {
-                                        const pageParams = store.pageParams();
+                /** {@link WithPageApiMethods.pageGetWhole} */
+                pageGetWhole: (): Observable<DotCMSPageAsset> => {
+                    const pageParams = store.pageParams();
 
-                                        if (!pageParams) {
-                                            return EMPTY;
-                                        }
-
-                                        return !deps.requestMetadata()
-                                            ? dotPageApiService.get(pageParams).pipe(
-                                                  tap((pageAsset) =>
-                                                      deps.setPageAsset({
-                                                          pageAsset,
-                                                          source: 'rest'
-                                                      })
-                                                  )
-                                              )
-                                            : dotPageApiService
-                                                  .getGraphQLPage(deps.$requestWithParams())
-                                                  .pipe(
-                                                      tap((response) =>
-                                                          deps.setPageAsset({
-                                                              pageAsset: response.pageAsset,
-                                                              content: response.content,
-                                                              source: 'graphql'
-                                                          })
-                                                      ),
-                                                      map((response) => response.pageAsset)
-                                                  );
-                                    }),
-                                    tap(
-                                        () => {
-                                            patchState(store, {
-                                                uveStatus: UVE_STATUS.LOADED
-                                            });
-                                        },
-                                        (e) => {
-                                            console.error(e);
-                                            patchState(store, {
-                                                uveStatus: UVE_STATUS.ERROR
-                                            });
-                                        }
-                                    )
-                                );
-                        }),
-                        catchError((e) => {
-                            console.error(e);
-                            patchState(store, {
-                                uveStatus: UVE_STATUS.ERROR
-                            });
-
-                            return EMPTY;
-                        })
-                    )
-                ),
+                    return pageParams ? dotPageApiService.get(pageParams) : EMPTY;
+                },
 
                 /**
                  * Saves style properties optimistically with automatic rollback on failure.

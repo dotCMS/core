@@ -20,9 +20,14 @@ export interface InfoOptions {
     actionIcon?: string;
 }
 
+/** A file that content is made from. */
 export interface VTLFile {
     inode: string;
     name: string;
+    /** The folder it is in. Pages of older servers do not say. */
+    folder?: string;
+    /** Whether the user can edit the file; `undefined`, on older pages, means it is not known. */
+    canEdit?: boolean;
 }
 
 export interface ClientData {

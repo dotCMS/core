@@ -10,6 +10,7 @@ import { withEditor } from './features/editor/withEditor';
 import { withEditorInsert } from './features/editor/withEditorInsert';
 import { withSelectionAnchor } from './features/editor/withSelectionAnchor';
 import { withLayout } from './features/layout/withLayout';
+import { WithLayoutEditingMembers, withLayoutEditing } from './features/layout/withLayoutEditing';
 import { withPage } from './features/page/withPage';
 import { WithPageApiMethods, withPageApi } from './features/page-api/withPageApi';
 import { withTrack } from './features/track/withTrack';
@@ -68,7 +69,10 @@ const initialState: UVEState = {
     viewIframeWidth: 0,
     viewIframeHeight: 0,
     viewCanvasAvailableWidth: 0,
-    viewCanvasAvailableHeight: 0
+    viewCanvasAvailableHeight: 0,
+    viewCanvasZoom: 'width',
+    viewPageWidth: 0,
+    viewPageHeight: 0
 };
 
 /**
@@ -94,6 +98,8 @@ const initialState: UVEState = {
  * 10. withEditor - Editor UI (needs PageComputed, WorkflowLockComputed, ViewComputed)
  * 11. withPageApi - Backend API (needs all above, provides pageReload)
  * 12. withEditorInsert - Inserts into a container and saves (needs editorSave from withPageApi)
+ * 13. withLayoutEditing - Changes the layout and saves it (needs updateLayout from withLayout and the
+ *     page fetches from withPageApi)
  *
  * Note: withWorkflow needs pageReload() from withPageApi (accessed via type assertion).
  * Workflow fetch runs reactively when page inode changes (withWorkflow onInit effect), not from page-api.
@@ -171,13 +177,34 @@ export const UVEStore = signalStore(
         })
     ),
     // 14. Insert into a container and save (needs editorSave from withPageApi above)
-    withEditorInsert()
+    withEditorInsert(),
+    // 15. Layout changes (needs the page fetches from withPageApi above)
+    withFeature((store) => {
+        const pageApi = store as unknown as WithPageApiMethods;
+
+        return withLayoutEditing({
+            pageAsset: () => store.pageAsset(),
+            updateLayout: (layout) => store.updateLayout(layout),
+            reloadPage: () => {
+                // A site without a query of its own reloads itself, once for each change
+                store.setPageReloadPending(false);
+
+                return pageApi.pageRefetch();
+            },
+            loadSavedPage: () => pageApi.pageGetWhole(),
+            hasSelectedContent: () => !!store.editorSelected(),
+            clearSelectedContent: () => store.resetSelected(),
+            openEditPanel: () => store.setEditPanelOpen(true)
+        });
+    })
 );
 
 /**
- * The UVE store with `withPageApi`'s methods typed. Those methods (`pageLoad`, `pageReload`,
- * `editorSave`…) reach `UVEStore`'s own type only through an index signature, as plain `Function`,
+ * The UVE store with the members of `withPageApi` and `withLayoutEditing` typed. Those members
+ * (`pageLoad`, `editorSave`, `layoutChange`…) reach `UVEStore`'s own type only through an index signature, as plain `Function`,
  * so a part of the editor that calls them injects the store as this:
  * `inject(UVEStore) as UVEStoreInstance`.
  */
-export type UVEStoreInstance = InstanceType<typeof UVEStore> & WithPageApiMethods;
+export type UVEStoreInstance = InstanceType<typeof UVEStore> &
+    WithPageApiMethods &
+    WithLayoutEditingMembers;

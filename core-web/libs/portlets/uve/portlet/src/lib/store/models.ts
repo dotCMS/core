@@ -119,8 +119,7 @@ export interface UVEState {
      * panel (quick-edit form, style editor) and the pencil dialog.
      *
      * Set by the SDK's CONTENTLET_CLICKED event (via SET_SELECTED_CONTENTLET)
-     * and by the hover toolbar's bolt / palette buttons (via
-     * `promoteHoverToSelected`). Re-anchored on every iframe reflow by
+     * and by a gesture on a contentlet, such as a right-click. Re-anchored on every iframe reflow by
      * `withSelectionAnchor.applyBoundsForSelection`. Hides — but doesn't
      * clear — during `$iframeLayoutLocked` phases.
      *
@@ -160,7 +159,18 @@ export interface UVEState {
     // in responsive mode.
     viewCanvasAvailableWidth: number;
     viewCanvasAvailableHeight: number;
+
+    // The canvas the page is edited on: the page keeps its own size and is scaled as a whole.
+    // Its zoom is a percentage, or what the page is kept fitted to.
+    viewCanvasZoom: CanvasZoom;
+    /** Width of the page on the canvas in CSS pixels; 0 until the canvas is measured. */
+    viewPageWidth: number;
+    /** Height that shows the whole page in CSS pixels; 0 while unknown or sized by the screen. */
+    viewPageHeight: number;
 }
+
+/** How the page on the canvas is scaled: a percentage, or kept fitted to its width or to all of it. */
+export type CanvasZoom = number | 'width' | 'page';
 
 /**
  * Normalized Page Domain Data

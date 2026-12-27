@@ -9,8 +9,7 @@ import { UVEStore } from '../../../store/dot-uve.store';
 
 describe('DotUveIframeSizeInputComponent', () => {
     let spectator: Spectator<DotUveIframeSizeInputComponent>;
-    let viewIframeWidth: WritableSignal<number>;
-    let viewIframeHeight: WritableSignal<number>;
+    let $viewIsCanvas: WritableSignal<boolean>;
     let viewResizeIframe: Mock;
 
     const createComponent = createComponentFactory({
@@ -19,8 +18,9 @@ describe('DotUveIframeSizeInputComponent', () => {
             {
                 provide: UVEStore,
                 useFactory: () => ({
-                    viewIframeWidth,
-                    viewIframeHeight,
+                    $viewIsCanvas,
+                    $viewFrameSize: signal({ width: 1200, height: 800 }),
+                    $viewPageSize: signal({ width: 1280, height: 3220 }),
                     viewResizeIframe
                 })
             }
@@ -35,8 +35,7 @@ describe('DotUveIframeSizeInputComponent', () => {
     };
 
     beforeEach(() => {
-        viewIframeWidth = signal(1200);
-        viewIframeHeight = signal(800);
+        $viewIsCanvas = signal(false);
         viewResizeIframe = vi.fn();
         spectator = createComponent();
         spectator.detectChanges();
@@ -45,6 +44,15 @@ describe('DotUveIframeSizeInputComponent', () => {
     it('should show the iframe width and height from the store', () => {
         expect(spectator.query(byTestId('iframe-size-width'))).toHaveValue('1200');
         expect(spectator.query(byTestId('iframe-size-height'))).toHaveValue('800');
+    });
+
+    it('should show the size of the page on the canvas, where its height cannot be chosen', () => {
+        $viewIsCanvas.set(true);
+        spectator.detectChanges();
+
+        expect(spectator.query(byTestId('iframe-size-width'))).toHaveValue('1280');
+        expect(spectator.query(byTestId('iframe-size-height'))).toHaveValue('3220');
+        expect(spectator.query(byTestId('iframe-size-height'))).toHaveAttribute('readonly');
     });
 
     it('should resize the iframe width through the store when a width is committed', () => {

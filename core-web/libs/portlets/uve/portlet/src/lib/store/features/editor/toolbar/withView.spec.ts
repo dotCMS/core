@@ -769,4 +769,93 @@ describe('withView', () => {
             });
         });
     });
+
+    describe('Canvas', () => {
+        beforeEach(() => {
+            patchStoreState(store, { pageParams: { ...pageParams, mode: UVE_MODE.EDIT } });
+            store.viewSetCanvasAvailableSize({ width: 1080, height: 864 });
+        });
+
+        it('should be on only while the page is edited, without a device or a social preview', () => {
+            expect(store.$viewIsCanvas()).toBe(true);
+
+            store.viewSetDevice(mockDotDevices[0]);
+            expect(store.$viewIsCanvas()).toBe(false);
+
+            store.viewSetSEO('facebook');
+            expect(store.$viewIsCanvas()).toBe(false);
+
+            store.viewClearDeviceAndSocialMedia();
+            patchStoreState(store, { pageParams: { ...pageParams, mode: UVE_MODE.PREVIEW } });
+            expect(store.$viewIsCanvas()).toBe(false);
+        });
+
+        it('should start fitted to the width of a desktop page', () => {
+            // 1080 less the margin of 80 leaves 1000 for a page of 1280
+            expect(store.$viewPageSize().width).toBe(1280);
+            expect(store.$viewZoomPercent()).toBe(78);
+        });
+
+        it('should scale the page as a whole, so that no zoom changes its layout', () => {
+            store.viewSetPageHeight(4000);
+
+            for (const zoom of [25, 100, 'page', 'width'] as const) {
+                store.viewZoomSetLevel(zoom);
+
+                expect(store.$viewCanvasInnerStyles()).toMatchObject({
+                    width: '1280px',
+                    height: '4000px',
+                    transform: `scale(${store.$viewZoomFactor()})`
+                });
+                expect(store.$viewCanvasOuterStyles().width).toBe(
+                    `${Math.round(1280 * store.$viewZoomFactor())}px`
+                );
+            }
+        });
+
+        it('should fit the whole page in the room there is', () => {
+            store.viewSetPageHeight(4000);
+            store.viewZoomSetLevel('page');
+
+            // 864 less the margin of 64 leaves 800
+            expect(store.$viewZoomPercent()).toBe(20);
+        });
+
+        it('should keep the layout and the overlays of the page when a panel takes room', () => {
+            const state = store.editorState();
+            store.viewSetCanvasAvailableSize({ width: 700, height: 864 });
+
+            expect(store.$viewPageSize().width).toBe(1280);
+            expect(store.editorState()).toBe(state);
+        });
+
+        it('should fill a screen with a page that is shorter', () => {
+            store.viewSetPageHeight(100);
+
+            expect(store.$viewPageSize().height).toBe(store.$viewScreenHeight());
+        });
+
+        it('should keep the zoom within its limits, apart from the one of a preview', () => {
+            store.viewZoomSetLevel(1);
+            expect(store.$viewZoomPercent()).toBe(5);
+
+            store.viewZoomSetLevel(1000);
+            expect(store.$viewZoomPercent()).toBe(300);
+            expect(store.viewZoomLevel()).toBe(100);
+        });
+
+        it('should let the user choose the width of the page but not its height, and reset both', () => {
+            store.viewResizeIframe({ height: 500 });
+            store.viewResizeIframe({ width: 1600 });
+            store.viewZoomSetLevel(50);
+            expect(store.$viewPageSize()).toEqual({
+                width: 1600,
+                height: store.$viewScreenHeight()
+            });
+
+            store.viewZoomReset();
+            expect(store.$viewPageSize().width).toBe(1280);
+            expect(store.viewCanvasZoom()).toBe('width');
+        });
+    });
 });

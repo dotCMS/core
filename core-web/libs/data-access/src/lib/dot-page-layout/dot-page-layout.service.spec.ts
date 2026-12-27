@@ -95,34 +95,19 @@ describe('DotPageLayoutService', () => {
         req.flush({ entity: {} });
     });
 
-    it('should get what each scope would affect', () => {
+    it('should get the template a layout refers to', () => {
         sessionStorage.setItem('variantName', 'variantTesting');
-        const scope = { templateTitle: 'Landing page', pageCount: 12 };
+        const reference = { templateTitle: 'Landing page', pageCount: 12 };
         let result: unknown;
 
-        dotPageLayoutService.getScope('page').subscribe((value) => (result = value));
+        dotPageLayoutService.getReference('page').subscribe((value) => (result = value));
 
-        const req = httpMock.expectOne('/api/v1/page/page/layout/scope?variantName=variantTesting');
+        const req = httpMock.expectOne(
+            '/api/v1/page/page/layout/reference?variantName=variantTesting'
+        );
         expect(req.request.method).toBe('GET');
-        req.flush({ entity: scope });
-        expect(result).toEqual(scope);
-    });
-
-    it('should get how much content a delete affects', () => {
-        sessionStorage.removeItem('variantName');
-        const request = {
-            scope: 'TEMPLATE',
-            containers: [{ identifier: 'container', uuid: '1' }]
-        } as const;
-        let result: unknown;
-
-        dotPageLayoutService.getImpact('page', request).subscribe((value) => (result = value));
-
-        const req = httpMock.expectOne('/api/v1/page/page/layout/impact?variantName=DEFAULT');
-        expect(req.request.method).toBe('POST');
-        expect(req.request.body).toEqual(request);
-        req.flush({ entity: { pages: 3, contents: 7 } });
-        expect(result).toEqual({ pages: 3, contents: 7 });
+        req.flush({ entity: reference });
+        expect(result).toEqual(reference);
     });
 
     afterEach(() => {

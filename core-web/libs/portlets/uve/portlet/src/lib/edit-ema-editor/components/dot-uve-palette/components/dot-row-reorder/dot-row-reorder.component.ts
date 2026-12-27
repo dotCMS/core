@@ -1,29 +1,41 @@
-import {
-    CdkDrag,
-    CdkDragDrop,
-    CdkDragHandle,
-    CdkDropList,
-    moveItemInArray
-} from '@angular/cdk/drag-drop';
+import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
 import {
     ChangeDetectionStrategy,
     Component,
     computed,
+    effect,
     inject,
     output,
-    signal
+    signal,
+    untracked,
+    viewChild
 } from '@angular/core';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
 
+import { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
-import { DialogModule } from 'primeng/dialog';
-import { InputTextModule } from 'primeng/inputtext';
+import { Menu, MenuModule } from 'primeng/menu';
 import { TooltipModule } from 'primeng/tooltip';
 
+import { DotMessageService } from '@dotcms/data-access';
 import { DotPageAssetLayoutColumn, DotPageAssetLayoutRow } from '@dotcms/types';
 import { DotMessagePipe } from '@dotcms/ui';
 
-import { UVEStore } from '../../../../../store/dot-uve.store';
+import { UVEStore, UVEStoreInstance } from '../../../../../store/dot-uve.store';
+import {
+    addColumn,
+    addContainer,
+    addRow,
+    canAddColumn,
+    canMoveColumn,
+    containersIn,
+    deleteColumn,
+    deleteRow,
+    LayoutTarget,
+    moveColumn,
+    moveRow,
+    removeContainer
+} from '../../../../../utils/layout-operations';
+import { DotUveContainerSelectComponent } from '../../../dot-uve-container-select/dot-uve-container-select.component';
 
 /** Payload emitted when the user selects a layout row in the palette (for editor focus). */
 export interface DotRowReorderSelectEvent {
@@ -32,11 +44,11 @@ export interface DotRowReorderSelectEvent {
 }
 
 /**
- * Palette tree for the Universal Visual Editor: reorder rows and columns via drag-and-drop,
- * expand/collapse sections, and rename rows or columns through a shared dialog.
+ * The rows and columns of the page as a tree. Every layout change is possible here without a mouse:
+ * each row and column has a menu to add, move and delete it, and to show its properties in the edit
+ * panel, as a click on it does.
  *
- * Mutations call {@link UVEStore.updateLayout} for immediate UI feedback and
- * {@link UVEStore.updateRows} to persist the row model.
+ * Changes go through the store, which asks what they apply to, shows them and saves them.
  */
 @Component({
     selector: 'dot-row-reorder',
@@ -45,12 +57,11 @@ export interface DotRowReorderSelectEvent {
         CdkDrag,
         CdkDragHandle,
         CdkDropList,
-        DialogModule,
-        ReactiveFormsModule,
-        InputTextModule,
         DotMessagePipe,
         ButtonModule,
-        TooltipModule
+        TooltipModule,
+        MenuModule,
+        DotUveContainerSelectComponent
     ],
     templateUrl: './dot-row-reorder.component.html',
     styles: [
@@ -69,18 +80,15 @@ export interface DotRowReorderSelectEvent {
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class DotRowReorderComponent {
-    protected readonly uveStore = inject(UVEStore);
+    protected readonly uveStore = inject(UVEStore) as UVEStoreInstance;
+    readonly #messages = inject(DotMessageService);
+
+    protected readonly $menu = viewChild.required<Menu>('menu');
+    protected readonly $menuItems = signal<MenuItem[]>([]);
+    protected readonly $isSaving = computed(() => this.uveStore.layoutSaveStatus() === 'saving');
 
     /** Fired when the user clicks a row label to focus that section in the editor. */
     readonly onRowSelect = output<DotRowReorderSelectEvent>();
-
-    // --- Edit dialog (row or column name) ---
-
-    readonly editRowDialogOpen = signal<boolean>(false);
-    readonly editingColumn = signal<{ rowIndex: number; columnIndex: number } | null>(null);
-    readonly rowNameControl = new FormControl<string>('', { nonNullable: true });
-
-    private readonly editingRowIndex = signal<number | null>(null);
 
     // --- Expand/collapse ---
 
@@ -90,6 +98,17 @@ export class DotRowReorderComponent {
     // --- Drag state (disables row drag while a column is dragging) ---
 
     private readonly columnDragging = signal<boolean>(false);
+
+    constructor() {
+        // A column selected on the page is only visible here in an open row
+        effect(() => {
+            const selected = this.uveStore.$layoutItem();
+
+            if (selected?.column !== undefined) {
+                untracked(() => this.expandRow(selected.row));
+            }
+        });
+    }
 
     /** Layout rows from the current page asset (empty array when none). */
     readonly rows = computed(() => {
@@ -123,76 +142,20 @@ export class DotRowReorderComponent {
         });
     }
 
-    /**
-     * Notifies the parent to select the row in the iframe/editor.
-     * @param sectionIndex 1-based index used in the DOM selector (`#section-{n}`).
-     */
-    protected selectRow(sectionIndex: number): void {
+    protected isSelected(row: number, column?: number): boolean {
+        const selected = this.uveStore.$layoutItem();
+
+        return selected?.row === row && selected.column === column;
+    }
+
+    /** Selects a row or column, and tells the parent to bring its row into view on the page. */
+    protected select(target: LayoutTarget): void {
+        this.uveStore.layoutSelect(target);
         this.onRowSelect.emit({
-            selector: `#section-${sectionIndex}`,
+            // Sections count from 1
+            selector: `#section-${target.row + 1}`,
             type: 'row'
         });
-    }
-
-    /** Opens the rename dialog for the given row. */
-    protected openEditRowDialog(rowIndex: number): void {
-        const row = this.rows()[rowIndex];
-        this.editingRowIndex.set(rowIndex);
-        this.editingColumn.set(null);
-        this.rowNameControl.setValue(this.metadataDisplayName(row?.metadata) ?? '');
-        this.editRowDialogOpen.set(true);
-    }
-
-    /** Opens the rename dialog for a column within a row. */
-    protected openEditColumnDialog(rowIndex: number, columnIndex: number): void {
-        const row = this.rows()[rowIndex];
-        const column = row?.columns?.[columnIndex];
-
-        this.editingRowIndex.set(null);
-        this.editingColumn.set({ rowIndex, columnIndex });
-        this.rowNameControl.setValue(this.metadataDisplayName(column?.metadata) ?? '');
-        this.editRowDialogOpen.set(true);
-    }
-
-    /** Resets dialog state when the dialog is closed or after a successful save. */
-    protected closeEditRowDialog(): void {
-        this.editRowDialogOpen.set(false);
-        this.editingRowIndex.set(null);
-        this.editingColumn.set(null);
-    }
-
-    /**
-     * Persists the trimmed name from the dialog to either the active column or row,
-     * then syncs layout + rows on the store (optimistic UI).
-     */
-    protected submitEditRow(): void {
-        const nextName = this.rowNameControl.value.trim();
-        const currentRows = this.rows();
-        const columnEdit = this.editingColumn();
-        const rowEditIndex = this.editingRowIndex();
-
-        if (columnEdit) {
-            const updatedRows = this.replaceColumnMetadataName(
-                currentRows,
-                columnEdit.rowIndex,
-                columnEdit.columnIndex,
-                nextName
-            );
-            if (!updatedRows) {
-                return;
-            }
-            this.persistRows(updatedRows);
-            this.closeEditRowDialog();
-            return;
-        }
-
-        if (rowEditIndex === null || !currentRows[rowEditIndex]) {
-            return;
-        }
-
-        const updatedRows = this.replaceRowMetadataName(currentRows, rowEditIndex, nextName);
-        this.persistRows(updatedRows);
-        this.closeEditRowDialog();
     }
 
     protected isRowExpanded(rowIndex: number): boolean {
@@ -234,75 +197,129 @@ export class DotRowReorderComponent {
 
     /** Handles reordering top-level layout rows. */
     protected drop(event: CdkDragDrop<DotPageAssetLayoutRow[]>): void {
-        const currentRows = this.rows();
-        const newRows = [...currentRows];
-        moveItemInArray(newRows, event.previousIndex, event.currentIndex);
-        this.persistRows(newRows);
+        if (event.previousIndex !== event.currentIndex) {
+            this.uveStore.layoutChange(
+                moveRow(this.rows(), event.previousIndex, event.currentIndex),
+                { row: event.currentIndex }
+            );
+        }
     }
 
-    /**
-     * Reorders columns within a single row and recomputes `leftOffset` from column widths.
-     * Ignores cross-list drops.
-     */
-    protected dropColumn(event: CdkDragDrop<DotPageAssetLayoutColumn[]>, rowIndex: number): void {
-        if (event.previousContainer !== event.container) {
+    /** Reorders columns within a single row. Ignores drops from another row. */
+    protected dropColumn(event: CdkDragDrop<DotPageAssetLayoutColumn[]>, row: number): void {
+        if (
+            event.previousContainer !== event.container ||
+            event.previousIndex === event.currentIndex ||
+            !this.rows()[row]?.columns
+        ) {
             return;
         }
 
-        const currentRows = this.rows();
-        const targetRow = currentRows[rowIndex];
+        const to = { row, column: event.currentIndex };
 
-        if (!targetRow?.columns) {
-            return;
-        }
-
-        const newColumns = [...targetRow.columns];
-        moveItemInArray(newColumns, event.previousIndex, event.currentIndex);
-        const updatedColumns = this.recomputeLeftOffsets(newColumns);
-
-        const newRows = currentRows.map((row, idx) =>
-            idx === rowIndex ? { ...row, columns: updatedColumns } : row
+        this.uveStore.layoutChange(
+            moveColumn(this.rows(), { row, column: event.previousIndex }, to),
+            to
         );
-
-        this.persistRows(newRows);
     }
 
-    /**
-     * After reordering columns, assigns sequential `leftOffset` values from each column's `width`.
-     */
-    private recomputeLeftOffsets(columns: DotPageAssetLayoutColumn[]): DotPageAssetLayoutColumn[] {
-        let offset = 1;
-
-        return columns.map((column) => {
-            const width = Math.max(0, column.width ?? 0);
-            const next = { ...column, leftOffset: offset };
-            offset += width;
-            return next;
-        });
+    protected addRow(index: number): void {
+        this.uveStore.layoutChange(addRow(this.rows(), index), { row: index });
     }
 
-    /**
-     * Writes rows into `pageAsset.layout` (when present) and delegates to the store row updater.
-     */
-    private optimisticUpdateRows(rows: DotPageAssetLayoutRow[]): void {
-        const layout = this.uveStore.pageAsset()?.layout;
-        if (!layout) {
-            return;
+    protected addContainer(row: number, column: number, identifier: string): void {
+        this.uveStore.layoutChange(addContainer(this.rows(), row, column, identifier));
+    }
+
+    protected removeContainer(row: number, column: number, container: number): void {
+        const removed = containersIn(this.rows(), { row, column })[container];
+
+        this.uveStore.layoutRemove(removeContainer(this.rows(), row, column, container), [removed]);
+    }
+
+    protected openRowMenu(event: Event, row: number): void {
+        const rows = this.rows();
+        const move = (to: number) => () =>
+            this.uveStore.layoutChange(moveRow(rows, row, to), { row: to });
+
+        this.$menuItems.set([
+            this.#item('properties', () => this.select({ row })),
+            this.#item(
+                'column.add',
+                () => {
+                    this.expandRow(row);
+                    this.uveStore.layoutChange(addColumn(rows, row), { row });
+                },
+                !canAddColumn(rows, row)
+            ),
+            { separator: true },
+            this.#item('row.add.above', () => this.addRow(row)),
+            this.#item('row.add.below', () => this.addRow(row + 1)),
+            this.#item('move.up', move(row - 1), row === 0),
+            this.#item('move.down', move(row + 1), row === rows.length - 1),
+            { separator: true },
+            this.#item(
+                'row.delete',
+                () =>
+                    this.uveStore.layoutRemove(
+                        deleteRow(rows, row),
+                        containersIn(rows, { row }),
+                        null
+                    ),
+                rows.length === 1
+            )
+        ]);
+        this.$menu().toggle(event);
+    }
+
+    protected openColumnMenu(event: Event, row: number, column: number): void {
+        const rows = this.rows();
+        const from = { row, column };
+        const move = (toRow: number, toColumn: number) => () => {
+            const to = { row: toRow, column: toColumn };
+
+            this.uveStore.layoutChange(moveColumn(rows, from, to), to);
+        };
+
+        this.$menuItems.set([
+            this.#item('properties', () => this.select(from)),
+            { separator: true },
+            this.#item('move.left', move(row, column - 1), column === 0),
+            this.#item(
+                'move.right',
+                move(row, column + 1),
+                column === rows[row].columns.length - 1
+            ),
+            this.#item(
+                'column.move.row.above',
+                move(row - 1, rows[row - 1]?.columns.length ?? 0),
+                !canMoveColumn(rows, from, row - 1)
+            ),
+            this.#item(
+                'column.move.row.below',
+                move(row + 1, rows[row + 1]?.columns.length ?? 0),
+                !canMoveColumn(rows, from, row + 1)
+            ),
+            { separator: true },
+            this.#item('column.delete', () =>
+                this.uveStore.layoutRemove(
+                    deleteColumn(rows, row, column),
+                    containersIn(rows, from),
+                    null
+                )
+            )
+        ]);
+        this.$menu().toggle(event);
+    }
+
+    private expandRow(row: number): void {
+        if (!this.isRowExpanded(row)) {
+            this.toggleRow(row);
         }
-
-        this.uveStore.updateLayout({
-            ...layout,
-            body: {
-                ...layout.body,
-                rows
-            }
-        });
     }
 
-    /** Applies optimistic layout patch and persists rows on the store. */
-    private persistRows(rows: DotPageAssetLayoutRow[]): void {
-        this.optimisticUpdateRows(rows);
-        this.uveStore.updateRows(rows);
+    #item(key: string, command: () => void, disabled = false): MenuItem {
+        return { label: this.#messages.get(`uve.layout.${key}`), command, disabled };
     }
 
     private metadataDisplayName(metadata: DotPageAssetLayoutRow['metadata']): string | undefined {
@@ -312,51 +329,5 @@ export class DotRowReorderComponent {
 
     private columnExpansionKey(rowIndex: number, colIndex: number): string {
         return `${rowIndex}-${colIndex}`;
-    }
-
-    /**
-     * Returns a new rows array with the column's `metadata.name` updated, or `undefined` if indices are invalid.
-     */
-    private replaceColumnMetadataName(
-        currentRows: DotPageAssetLayoutRow[],
-        rowIndex: number,
-        columnIndex: number,
-        nextName: string
-    ): DotPageAssetLayoutRow[] | undefined {
-        const row = currentRows[rowIndex];
-        const column = row?.columns?.[columnIndex];
-
-        if (!row || !column) {
-            return undefined;
-        }
-
-        return currentRows.map((r, rIdx) => {
-            if (rIdx !== rowIndex) {
-                return r;
-            }
-
-            const updatedColumns = (r.columns ?? []).map((c, cIdx) =>
-                cIdx === columnIndex
-                    ? {
-                          ...c,
-                          metadata: { ...(c.metadata ?? {}), name: nextName || undefined }
-                      }
-                    : c
-            );
-
-            return { ...r, columns: updatedColumns };
-        });
-    }
-
-    private replaceRowMetadataName(
-        currentRows: DotPageAssetLayoutRow[],
-        rowIndex: number,
-        nextName: string
-    ): DotPageAssetLayoutRow[] {
-        return currentRows.map((row, idx) =>
-            idx === rowIndex
-                ? { ...row, metadata: { ...(row.metadata ?? {}), name: nextName || undefined } }
-                : row
-        );
     }
 }

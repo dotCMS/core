@@ -7,9 +7,7 @@ import { map } from 'rxjs/operators';
 
 import {
     DotCMSResponse,
-    DotLayoutImpact,
-    DotLayoutImpactRequest,
-    DotLayoutScopeInfo,
+    DotLayoutReference,
     DotPageRender,
     DotPageRenderParameters,
     DotTemplateDesigner
@@ -52,32 +50,16 @@ export class DotPageLayoutService {
     }
 
     /**
-     * Get what a layout change on a page can apply to, and how many pages its template has
+     * Get the template a page takes its layout from, how many pages use it, and what a layout
+     * change on the page can apply to
      *
      * @param pageIdentifier the page being edited
      */
-    getScope(pageIdentifier: string): Observable<DotLayoutScopeInfo> {
+    getReference(pageIdentifier: string): Observable<DotLayoutReference> {
         return this.http
             .get<
-                DotCMSResponse<DotLayoutScopeInfo>
-            >(`/api/v1/page/${pageIdentifier}/layout/scope`, { params: this.#variantParams() })
-            .pipe(map((response) => response.entity));
-    }
-
-    /**
-     * Count the content that leaves the pages if some containers are removed. It changes nothing.
-     *
-     * @param pageIdentifier the page being edited
-     * @param request the containers, and what the change applies to
-     */
-    getImpact(
-        pageIdentifier: string,
-        request: DotLayoutImpactRequest
-    ): Observable<DotLayoutImpact> {
-        return this.http
-            .post<
-                DotCMSResponse<DotLayoutImpact>
-            >(`/api/v1/page/${pageIdentifier}/layout/impact`, request, { params: this.#variantParams() })
+                DotCMSResponse<DotLayoutReference>
+            >(`/api/v1/page/${pageIdentifier}/layout/reference`, { params: this.#variantParams() })
             .pipe(map((response) => response.entity));
     }
 

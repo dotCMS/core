@@ -54,7 +54,12 @@ export const enum FeaturedFlags {
      * Turns on the backend of the Observability (Beta) portlet. Off by default; the portlet shows
      * a notice instead of loading data until an operator turns it on and restarts dotCMS.
      */
-    FEATURE_FLAG_OBSERVABILITY_PORTLET = 'FEATURE_FLAG_OBSERVABILITY_PORTLET'
+    FEATURE_FLAG_OBSERVABILITY_PORTLET = 'FEATURE_FLAG_OBSERVABILITY_PORTLET',
+    /**
+     * Loads the page editor that changes the layout on the page itself, instead of the one with a
+     * separate Layout screen. Off by default.
+     */
+    FEATURE_FLAG_UVE_CANVAS = 'FEATURE_FLAG_UVE_CANVAS'
 }
 
 export const enum DotConfigurationVariables {
