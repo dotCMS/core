@@ -12,6 +12,6 @@ Body as today plus optional `"scope": "PAGE" | "TEMPLATE"` and `"templateInode"`
 
 Nothing is written in any non-200 case.
 
-**Scope information**: `GET /api/v1/page/{pageId}/layout/scope?variantName=` returns the scope information of `data-model.md`. Needs edit permission on the page.
+Without `scope` the save does what it did before this feature: the page gets its own layout, or its own layout changes, also when it is made in a variant that shares it.
 
-**Removal impact**: `POST /api/v1/page/{pageId}/layout/impact` with `{"scope": "...", "containers": [{"identifier": "...", "uuid": "..."}]}` returns `{"pages": n, "contents": n}`. Counts include pages the user cannot see; it never lists them.
+**Layout reference**: `GET /api/v1/page/{pageId}/layout/reference?variantName=` returns the layout reference of `data-model.md`: which template the page follows and what can be changed. Needs edit permission on the page.
