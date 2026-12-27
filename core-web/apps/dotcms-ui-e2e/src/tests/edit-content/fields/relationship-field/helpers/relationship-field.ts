@@ -244,20 +244,6 @@ export class RelationshipField {
     }
 
     /**
-     * Asserts "New Content" menu option is disabled.
-     */
-    async expectNewContentDisabled(): Promise<void> {
-        await this.addButton.click();
-
-        const newContentOption = this.page.getByRole('menuitem', { name: /New Content/ });
-        await expect(newContentOption).toBeVisible();
-        await expect(newContentOption).toBeDisabled();
-
-        // Close menu
-        await this.page.keyboard.press('Escape');
-    }
-
-    /**
      * Asserts the "+" button is enabled.
      */
     async expectAddButtonEnabled(): Promise<void> {
