@@ -138,7 +138,7 @@ An editor points at content, clicks it and finds its actions there, as in other 
 4. **Given** the same page, **When** the editor double-clicks content, **Then** its text is edited in place where that is possible, and otherwise its fields open in the edit panel.
 5. **Given** selected content, **When** the editor presses Delete, **Then** they are asked to confirm removing it. While text is being typed the key only deletes text.
 6. **Given** content built from parsed files, **When** its code button is used, **Then** one file opens directly and several are listed once each, with their folder when names repeat. A file the editor may not change is marked "View only" and opens read-only.
-7. **Given** a row or column is selected, **When** the editor points at content, **Then** it shows only its outline and name, so the two sets of controls never overlap. An empty container keeps its button to add content.
+7. **Given** a row or column is selected, **When** the editor points at content, **Then** it looks the same as with nothing selected: a thin outline, its name inside it and the "+" buttons, which stay clear of the column headers and the outline of the selected row.
 8. **Given** an action the editor cannot use, **When** the menu is open, **Then** the action is disabled and says why.
 
 ### Edge Cases
