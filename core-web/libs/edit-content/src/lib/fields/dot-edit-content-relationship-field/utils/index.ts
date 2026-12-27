@@ -146,6 +146,25 @@ export function buildRelationshipColumns(params: {
 }
 
 /**
+ * The related items a form value names, in its order.
+ *
+ * @param value - The identifiers, separated by commas, as the form holds them.
+ * @param sources - Lists to take the items from. The first list that has an item wins.
+ * @returns The items. An identifier that no list has is left out.
+ */
+export function relatedItemsOf(
+    value: string,
+    ...sources: DotCMSContentlet[][]
+): DotCMSContentlet[] {
+    const items = sources.flat();
+
+    return value
+        .split(',')
+        .map((identifier) => items.find((item) => item.identifier === identifier))
+        .filter((item): item is DotCMSContentlet => !!item);
+}
+
+/**
  * Determines if the relationship field requires a cardinality constraint check
  * in the "Select Existing Content" dialog.
  *

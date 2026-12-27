@@ -18,7 +18,7 @@ import {
     RelationshipFieldSettings,
     SelectionMode
 } from '../models/relationship.models';
-import { buildRelationshipColumns } from '../utils';
+import { buildRelationshipColumns, relatedItemsOf } from '../utils';
 
 /**
  * Rows revealed per step.
@@ -203,23 +203,32 @@ export const RelationshipFieldStore = signalStore(
                  * @param {ContentTypeRelationshipField} params.field - The relationship field.
                  * @param {DotCMSContentlet} params.contentlet - The contentlet with the related items;
                  * null in a manual translation, which keeps the items already shown.
+                 * @param {string} params.formValue - The value the form holds, when the same version of
+                 * the contentlet is loaded again: only those items are shown.
                  * @param {number} params.targetLanguageId - The language being translated into, if any.
                  * @param {DotLanguage} params.targetLanguage - That language, for the Locales column.
                  */
                 initialize: rxMethod<{
                     field: ContentTypeRelationshipField;
                     contentlet: DotCMSContentlet | null;
+                    formValue?: string | null;
                     targetLanguageId?: number;
                     targetLanguage?: DotLanguage;
                 }>(
                     pipe(
-                        switchMap(({ field, contentlet, targetLanguageId, targetLanguage }) => {
-                            const data = contentlet
+                        switchMap((params) => {
+                            const { field, contentlet, targetLanguageId, targetLanguage } = params;
+                            const shown = store.data();
+                            const saved = contentlet
                                 ? getRelationshipFromContentlet({
                                       contentlet,
                                       variable: field?.variable
                                   })
-                                : store.data();
+                                : shown;
+                            const data =
+                                params.formValue == null
+                                    ? saved
+                                    : relatedItemsOf(params.formValue, saved, shown);
 
                             const settings = readSettings(field);
 

@@ -42,9 +42,11 @@ import { AddRelationshipsComponent } from './../add-relationships/add-relationsh
 import { LanguagePipe } from '../../../../pipes/language.pipe';
 import { EDIT_CONTENT_HOST } from '../../../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../../../store/edit-content.store';
+import { getRelationshipFromContentlet } from '../../../../utils/relationshipFromContentlet';
 import { BaseControlValueAccessor } from '../../../shared/base-control-value-accesor';
 import { RELATIONSHIP_FIELD_INVALID } from '../../dot-edit-content-relationship-field.constants';
 import { TableColumnType } from '../../models/relationship.models';
+import { relatedItemsOf } from '../../utils';
 
 /**
  * Revision of the contentlet data a relationship field initialises from: the version
@@ -65,6 +67,25 @@ function relationshipRevisionOf(contentlet: DotCMSContentlet | null, variable: s
     const { identifier, inode, languageId, modDate } = contentlet;
 
     return `${identifier}|${inode}|${languageId}|${modDate}|${JSON.stringify(contentlet[variable] ?? null)}`;
+}
+
+/**
+ * What makes the edit form rebuild this field's value: a new version of the contentlet, or other
+ * related items on the same one.
+ *
+ * @param contentlet - The contentlet; null while manually translating.
+ * @param variable - The relationship field variable.
+ * @returns The version, or null without a contentlet.
+ */
+function versionOf(contentlet: DotCMSContentlet | null, variable: string): string | null {
+    if (!contentlet) {
+        return null;
+    }
+
+    const { identifier, inode, modDate } = contentlet;
+    const related = getRelationshipFromContentlet({ contentlet, variable });
+
+    return [identifier, inode, modDate, ...related.map((item) => item.identifier)].join('|');
 }
 
 @Component({
@@ -145,6 +166,12 @@ export class DotRelationshipFieldComponent
      * @type {DynamicDialogRef | null}
      */
     #dialogRef: DynamicDialogRef | null = null;
+
+    /** The value the form holds: the last one it set, or the last one this field wrote. */
+    #formValue: string | null = null;
+
+    /** The version of the contentlet the rows were loaded from; null until the first load. */
+    #loadedVersion: string | null = null;
 
     /**
      * A signal that holds the menu items for the relationship field.
@@ -283,6 +310,34 @@ export class DotRelationshipFieldComponent
      */
     ngOnInit() {
         this.initialize(this.$inputs);
+    }
+
+    /**
+     * Shows the items of a value the form sets.
+     *
+     * The edit form also resets this value without a new version of the content, when another of its
+     * fields changed on the server (a Move changes the Site or Folder field). The rows have to follow
+     * it, or the author would see one list and save another. Before the first load there is nothing
+     * to follow: the contentlet has the items.
+     */
+    override writeValue(value: string | null): void {
+        super.writeValue(value ?? '');
+        this.#formValue = value;
+
+        if (this.#loadedVersion === null || value === null) {
+            return;
+        }
+
+        const contentlet = untracked(() => this.$contentlet());
+        const variable = untracked(() => this.$field().variable);
+
+        this.store.setData(
+            relatedItemsOf(
+                value,
+                untracked(() => this.store.data()),
+                getRelationshipFromContentlet({ contentlet, variable })
+            )
+        );
     }
 
     /**
@@ -590,23 +645,33 @@ export class DotRelationshipFieldComponent
      * would delete relationships whenever that load is slow or fails (#39160).
      */
     #writeValue(): void {
-        this.onChange(this.store.formattedRelationship());
+        this.#formValue = this.store.formattedRelationship();
+        this.onChange(this.#formValue);
         this.onTouched();
     }
 
     /**
      * Initializes the store with the field and contentlet.
      *
-     * @param field - The field to initialize the store with.
-     * @param contentlet - The contentlet to initialize the store with.
+     * A new version shows its own items, and the edit form rebuilds its value from them. The same
+     * version can also load again while the form keeps unsaved changes: after a related item was
+     * saved elsewhere, or when a translation moves on to another language. Then the rows are the ones
+     * the form holds, with their details refreshed.
      */
     readonly initialize = signalMethod<{
         field: ContentTypeRelationshipField;
-        contentlet: DotCMSContentlet;
+        contentlet: DotCMSContentlet | null;
         targetLanguageId?: number;
         targetLanguage?: DotLanguage;
     }>((params) => {
-        this.store.initialize(params);
+        const version = versionOf(params.contentlet, params.field.variable);
+        const isSameVersion = version === null || version === this.#loadedVersion;
+
+        this.#loadedVersion = version ?? this.#loadedVersion ?? '';
+        this.store.initialize({
+            ...params,
+            formValue: isSameVersion ? this.#formValue : null
+        });
     });
 
     /**

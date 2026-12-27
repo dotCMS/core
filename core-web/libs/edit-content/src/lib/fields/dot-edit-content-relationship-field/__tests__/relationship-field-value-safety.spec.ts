@@ -59,10 +59,18 @@ const SECOND = createFakeContentlet({
     summary: 'Second summary'
 });
 
+const THIRD = createFakeContentlet({ identifier: 'id-3', inode: 'inode-3', title: 'Third' });
+
 const SPANISH = createFakeLanguage({ id: 2, language: 'Espanol', languageCode: 'es' });
+const FRENCH = createFakeLanguage({ id: 3, language: 'Francais', languageCode: 'fr' });
 
 const parentWith = (items: DotCMSContentlet[]): DotCMSContentlet =>
-    createFakeContentlet({ identifier: 'parent', inode: 'parent-1', [VARIABLE]: items });
+    createFakeContentlet({
+        identifier: 'parent',
+        inode: 'parent-1',
+        modDate: '2026-12-01T10:00:00Z',
+        [VARIABLE]: items
+    });
 
 @Component({
     standalone: false,
@@ -331,6 +339,96 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
         });
     });
 
+    /**
+     * The same version can come back while the author has unsaved changes: after a Move, which keeps
+     * the inode, or once a related item was saved elsewhere. The edit form keeps its value then,
+     * unless one of its own fields changed, so the rows have to follow the form. Otherwise the
+     * author sees one list and saves another.
+     */
+    describe('when the same version is loaded again over unsaved changes', () => {
+        const SECOND_SAVED = { ...SECOND, inode: 'inode-2-saved', title: 'Second, edited' };
+
+        const pick = (items: DotCMSContentlet[]) => {
+            const onClose = new Subject<DotCMSContentlet[]>();
+            spectator
+                .inject(DialogService)
+                .open.mockReturnValue({ onClose } as unknown as DynamicDialogRef);
+            chooseFromAddMenu('dot.file.relationship.field.table.existing.content');
+            onClose.next(items);
+            spectator.detectChanges();
+        };
+
+        const loadAgain = (items: DotCMSContentlet[]) => {
+            spectator.setHostInput({ contentlet: parentWith(items) });
+            spectator.detectChanges();
+        };
+
+        it('should keep a removed item out, and refresh the ones that stay', () => {
+            setup();
+            removeFirstRow();
+
+            loadAgain([FIRST, SECOND_SAVED]);
+
+            expect(rowTitles()).toEqual(['Second, edited']);
+            expect(control.value).toBe('id-2');
+        });
+
+        it('should keep an added item', () => {
+            setup();
+            pick([FIRST, SECOND, THIRD]);
+
+            loadAgain([FIRST, SECOND_SAVED]);
+
+            expect(rowTitles()).toEqual(['First', 'Second, edited', 'Third']);
+            expect(control.value).toBe('id-1,id-2,id-3');
+        });
+
+        it('should keep the order the author chose', () => {
+            setup();
+            pick([SECOND, FIRST]);
+
+            loadAgain([FIRST, SECOND_SAVED]);
+
+            expect(rowTitles()).toEqual(['Second, edited', 'First']);
+            expect(control.value).toBe('id-2,id-1');
+        });
+
+        it('should show the items the server related meanwhile', () => {
+            setup();
+            removeFirstRow();
+
+            // Other items make the edit form build its value again.
+            control = new FormControl('id-3', { nonNullable: true });
+            spectator.setHostInput({
+                formGroup: new FormGroup({ [VARIABLE]: control }),
+                contentlet: parentWith([THIRD])
+            });
+            spectator.detectChanges();
+
+            expect(rowTitles()).toEqual(['Third']);
+            expect(control.value).toBe('id-3');
+        });
+
+        it('should go back to the saved items when the edit form does', () => {
+            setup();
+            removeFirstRow();
+            expect(rowTitles()).toEqual(['Second']);
+
+            // The edit form builds new controls from the content, as when a Move changes its Site
+            // or Folder field.
+            control = new FormControl('id-1,id-2', { nonNullable: true });
+            spectator.setHostInput({
+                formGroup: new FormGroup({ [VARIABLE]: control }),
+                contentlet: parentWith([FIRST, SECOND])
+            });
+            spectator.detectChanges();
+
+            expect(rowTitles()).toEqual(['First', 'Second']);
+            expect(control.value).toBe('id-1,id-2');
+            expect(control.pristine).toBe(true);
+        });
+    });
+
     describe('when a related item is edited in its own editor', () => {
         it('should refresh its row without marking the relationship as edited', () => {
             setup();
@@ -386,6 +484,20 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
 
             expect(control.value).toBe('id-1,id-2');
             expect(rowTitles()).toEqual(['First', 'Second']);
+        });
+
+        it('should keep a removed item out when moving on to another new language', () => {
+            getContentById.mockReturnValue(new Subject());
+            setup();
+            startTranslation(parentWith([FIRST, SECOND]));
+            removeFirstRow();
+
+            // The edit form keeps its value: it was already copying the content.
+            currentLocale.set(FRENCH);
+            spectator.detectChanges();
+
+            expect(rowTitles()).toEqual(['Second']);
+            expect(control.value).toBe('id-2');
         });
 
         it('should not bring back a removed item when the translated versions arrive', () => {
