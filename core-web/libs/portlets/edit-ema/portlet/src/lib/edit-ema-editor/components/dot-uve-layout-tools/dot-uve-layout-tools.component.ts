@@ -30,6 +30,7 @@ import {
 } from '../../../utils/layout-canvas';
 import {
     addColumnAt,
+    addContainer,
     addRow,
     containersIn,
     detailsOf,
@@ -40,6 +41,7 @@ import {
     moveRow,
     resizeColumn
 } from '../../../utils/layout-operations';
+import { DotUveContainerSelectComponent } from '../dot-uve-container-select/dot-uve-container-select.component';
 
 /** Pixels the pointer moves before a press on an edge counts as a drag. */
 const DRAG_THRESHOLD = 4;
@@ -119,7 +121,13 @@ interface Drag {
  */
 @Component({
     selector: 'dot-uve-layout-tools',
-    imports: [ButtonModule, DotMessagePipe, NgTemplateOutlet, TooltipModule],
+    imports: [
+        ButtonModule,
+        DotMessagePipe,
+        DotUveContainerSelectComponent,
+        NgTemplateOutlet,
+        TooltipModule
+    ],
     templateUrl: './dot-uve-layout-tools.component.html',
     host: {
         class: 'contents',
@@ -446,6 +454,14 @@ export class DotUveLayoutToolsComponent {
     /** Adds a column before the one at `index`, or after the last one, and selects it. */
     protected addColumn(row: number, index: number): void {
         this.store.layoutChange(addColumnAt(this.$rows(), row, index), { row, column: index });
+    }
+
+    /** Adds the container the user chose to an empty column, and selects the column. */
+    protected addContainer(row: number, column: number, identifier: string): void {
+        this.store.layoutChange(addContainer(this.$rows(), row, column, identifier), {
+            row,
+            column
+        });
     }
 
     /** Drags the right edge of a column along the grid. Saves once, when it is released. */

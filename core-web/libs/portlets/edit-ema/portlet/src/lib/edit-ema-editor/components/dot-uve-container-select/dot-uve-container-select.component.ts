@@ -6,6 +6,7 @@ import {
     computed,
     ElementRef,
     inject,
+    input,
     output,
     signal,
     viewChild
@@ -54,6 +55,12 @@ export class DotUveContainerSelectComponent {
     readonly #containersService = inject(DotContainersService);
     readonly #dotMessageService = inject(DotMessageService);
     readonly #store = inject(UVEStore) as UVEStoreInstance;
+
+    /** Whether the button is over the page, where it needs an outline to stand out. */
+    readonly $isOnPage = input(false, { alias: 'onPage' });
+
+    /** Whether the button has no room for its text. */
+    readonly $isIconOnly = input(false, { alias: 'iconOnly' });
 
     /** The chosen container as a layout names it: a file container by its path. */
     readonly containerChosen = output<string>();

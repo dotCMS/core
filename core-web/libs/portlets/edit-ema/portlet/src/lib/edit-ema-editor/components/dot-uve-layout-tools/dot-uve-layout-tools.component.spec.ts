@@ -4,17 +4,21 @@ import {
     mockProvider,
     Spectator
 } from '@openng/spectator/vitest';
+import { of } from 'rxjs';
 import { vi } from 'vitest';
 
 import { signal } from '@angular/core';
 
-import { DotMessageService } from '@dotcms/data-access';
+import { Popover } from 'primeng/popover';
+
+import { DotContainersService, DotMessageService } from '@dotcms/data-access';
 import { DotPageAssetLayoutRow } from '@dotcms/types';
 
 import { DotUveLayoutToolsComponent } from './dot-uve-layout-tools.component';
 
 import { UVEStore } from '../../../store/dot-uve.store';
 import { LayoutTarget } from '../../../utils/layout-operations';
+import { DotUveContainerSelectComponent } from '../dot-uve-container-select/dot-uve-container-select.component';
 
 const box = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 
@@ -58,6 +62,7 @@ describe('DotUveLayoutToolsComponent', () => {
         component: DotUveLayoutToolsComponent,
         providers: [
             { provide: UVEStore, useValue: store },
+            mockProvider(DotContainersService, { getFiltered: vi.fn(() => of([])) }),
             mockProvider(DotMessageService, { get: vi.fn((key: string) => key) })
         ]
     });
@@ -367,12 +372,29 @@ describe('DotUveLayoutToolsComponent', () => {
             expect(buttons('layout-row-handle')[1].disabled).toBe(false);
         });
 
-        it('should select an empty column to add a container', () => {
-            spectator.click(buttons('layout-row-handle')[1]);
-            spectator.click(buttons('layout-add-container')[0]);
+        it.each([{ row: 1 }, { row: 1, column: 0 }])(
+            'should add the chosen container to an empty column, with %o selected',
+            (target) => {
+                selected.set(target);
+                spectator.detectChanges();
+                spectator.click(buttons('layout-add-container')[0]);
 
-            expect(selected()).toEqual({ row: 1, column: 0 });
-        });
+                // The list opens at the button, so the page must stay where it is
+                expect(spectator.query(Popover)?.overlayVisible).toBe(true);
+                expect(store.layoutSelect).not.toHaveBeenCalled();
+
+                spectator.triggerEventHandler(
+                    DotUveContainerSelectComponent,
+                    'containerChosen',
+                    'news'
+                );
+
+                expect(savedRows()[1].columns[0].containers).toEqual([
+                    expect.objectContaining({ identifier: 'news' })
+                ]);
+                expect(store.layoutChange.mock.lastCall?.[1]).toEqual({ row: 1, column: 0 });
+            }
+        );
 
         it('should select nothing on Escape, but not when a field uses the key', () => {
             const field = document.body.appendChild(document.createElement('input'));

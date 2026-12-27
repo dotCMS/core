@@ -284,18 +284,13 @@
                     data-testid="layout-column">
                     @if (column.isEmpty) {
                         <div class="flex size-full items-center justify-center">
-                            <p-button
-                                (onClick)="
-                                    store.layoutSelect({ row: row.index, column: column.index })
-                                "
-                                [label]="
-                                    column.box.width < 150 ? '' : ('uve.layout.container.add' | dm)
-                                "
-                                [ariaLabel]="'uve.layout.container.add' | dm"
-                                [outlined]="true"
-                                icon="pi pi-plus"
+                            <!-- Opening it does not select the column: the panel would open and move
+                                 the page away from under the list -->
+                            <dot-uve-container-select
+                                (containerChosen)="addContainer(row.index, column.index, $event)"
+                                [onPage]="true"
+                                [iconOnly]="column.box.width < 150"
                                 class="pointer-events-auto rounded-md bg-white"
-                                size="small"
                                 data-testid="layout-add-container" />
                         </div>
                     }

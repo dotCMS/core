@@ -81,6 +81,15 @@ describe('DotUveContainerSelectComponent', () => {
         expect(getFiltered).toHaveBeenCalledWith('', 100, true);
     });
 
+    it('should keep its name when there is no room for the text', () => {
+        expect(opener()).toHaveText('uve.layout.container.add');
+
+        spectator.setInput('iconOnly', true);
+
+        expect(opener()).not.toHaveText('uve.layout.container.add');
+        expect(opener()).toHaveAttribute('aria-label', 'uve.layout.container.add');
+    });
+
     it('should give the focus to the search, so that the user can type at once', () => {
         open();
         TestBed.tick();

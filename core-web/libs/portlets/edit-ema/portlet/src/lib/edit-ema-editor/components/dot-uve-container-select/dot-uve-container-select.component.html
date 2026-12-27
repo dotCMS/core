@@ -1,6 +1,8 @@
 <button
     (click)="picker.toggle($event)"
-    [text]="true"
+    [text]="!$isOnPage()"
+    [outlined]="$isOnPage()"
+    [attr.aria-label]="'uve.layout.container.add' | dm"
     #opener
     pButton
     type="button"
@@ -8,7 +10,9 @@
     aria-haspopup="dialog"
     data-testid="container-select-open">
     <span class="material-symbols-outlined text-lg! leading-none" aria-hidden="true">add</span>
-    <span pButtonLabel>{{ 'uve.layout.container.add' | dm }}</span>
+    @if (!$isIconOnly()) {
+        <span pButtonLabel>{{ 'uve.layout.container.add' | dm }}</span>
+    }
 </button>
 
 <p-popover
