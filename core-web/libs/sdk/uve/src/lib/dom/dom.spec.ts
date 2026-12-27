@@ -935,17 +935,6 @@ describe('findDotCMSVTLData', () => {
     const file = (inode: string, name: string, more = '') =>
         `<div data-dot-object="vtl-file" data-dot-inode="${inode}" data-dot-url="${name}" ${more}></div>`;
 
-    it('should list a file that is used many times once', () => {
-        const contentlet = contentletWith(
-            file('1', 'card.vtl') + file('2', 'item.vtl') + file('2', 'item.vtl')
-        );
-
-        expect(findDotCMSVTLData(contentlet)?.map(({ name }) => name)).toEqual([
-            'card.vtl',
-            'item.vtl'
-        ]);
-    });
-
     it('should tell files with the same name apart by their folder', () => {
         const contentlet = contentletWith(
             file('1', 'item.vtl', 'data-dot-path="/lifts/"') +

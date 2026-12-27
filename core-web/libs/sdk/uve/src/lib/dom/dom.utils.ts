@@ -203,8 +203,8 @@ export interface DotCMSVTLFile {
 }
 
 /**
- * Find the VTL files the content of an element is made from, each one once. A file used in a loop,
- * or by several others, is on the page once for each use.
+ * Find the VTL files the content of an element is made from. A file used in a loop, or by several
+ * others, is listed once for each use.
  *
  * @export
  * @param {HTMLElement} target - The target element to search within.
@@ -225,23 +225,17 @@ export function findDotCMSVTLData(target: HTMLElement) {
         return null;
     }
 
-    const files = new Map<string | undefined, DotCMSVTLFile>();
-
-    for (const { dataset } of Array.from(vltElements)) {
+    return Array.from(vltElements).map(({ dataset }): DotCMSVTLFile => {
         const { dotInode: inode, dotUrl: name, dotPath: folder } = dataset;
 
-        if (!files.has(inode)) {
-            files.set(inode, {
-                inode,
-                name,
-                canEdit: readCanEditFromDataset(dataset),
-                // Servers before this one do not send it
-                ...(folder && { folder })
-            });
-        }
-    }
-
-    return [...files.values()];
+        return {
+            inode,
+            name,
+            canEdit: readCanEditFromDataset(dataset),
+            // Servers before this one do not send it
+            ...(folder && { folder })
+        };
+    });
 }
 
 /**

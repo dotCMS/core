@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, Mock, vi } from 'vitest';
 import { UVEEventSubscription } from '@dotcms/types';
 import { __DOTCMS_UVE_EVENT__ } from '@dotcms/types/internal';
 
-import { onContentletClicked, onContentletGesture } from './events';
+import { areGesturesEnabled, onContentletClicked, onContentletGesture } from './events';
 
 const PAGE = `
     <div data-dot-object="container" data-dot-identifier="container-1" data-dot-uuid="1">
@@ -29,6 +29,39 @@ const mouse = (type: string, init: MouseEventInit = {}) =>
 const key = (name: string) =>
     new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true });
 
+const say = (name: string) => window.dispatchEvent(new MessageEvent('message', { data: { name } }));
+
+describe('with an editor that does not ask for gestures', () => {
+    let callback: Mock;
+    let subscriptions: UVEEventSubscription[];
+
+    beforeEach(async () => {
+        // A page that was just loaded
+        vi.resetModules();
+        const events = await import('./events');
+        document.body.innerHTML = PAGE;
+        callback = vi.fn();
+        subscriptions = [events.onContentletGesture(callback), events.onContentletClicked(vi.fn())];
+        fire('text', mouse('click', { detail: 1 }));
+    });
+
+    afterEach(() => {
+        subscriptions.forEach((subscription) => subscription.unsubscribe());
+        document.body.innerHTML = '';
+    });
+
+    it.each([
+        ['a double-click', () => fire('text', mouse('dblclick'))],
+        ['a right-click', () => fire('text', mouse('contextmenu', { button: 2 }))],
+        ['the menu key', () => fire('outside', mouse('contextmenu', { button: 0 }))],
+        ['the Delete key', () => fire('outside', key('Delete'))],
+        ['fast clicks on a link', () => fire('link', mouse('click', { detail: 2 }))]
+    ])('should leave %s to the page', (_, act) => {
+        expect(act()).toBe(true);
+        expect(callback).not.toHaveBeenCalled();
+    });
+});
+
 describe('gestures on a contentlet', () => {
     let callback: Mock;
     let subscription: UVEEventSubscription;
@@ -37,6 +70,11 @@ describe('gestures on a contentlet', () => {
         document.body.innerHTML = PAGE;
         callback = vi.fn();
         subscription = onContentletGesture(callback);
+        say(__DOTCMS_UVE_EVENT__.UVE_ENABLE_GESTURES);
+    });
+
+    it('should be known to be on once the editor asks for them', () => {
+        expect(areGesturesEnabled()).toBe(true);
     });
 
     afterEach(() => {
@@ -114,11 +152,7 @@ describe('gestures on a contentlet', () => {
 
         it('should report none after the editor cleared the selection', () => {
             fire('text', mouse('click'));
-            window.dispatchEvent(
-                new MessageEvent('message', {
-                    data: { name: __DOTCMS_UVE_EVENT__.UVE_SELECTION_CLEARED }
-                })
-            );
+            say(__DOTCMS_UVE_EVENT__.UVE_SELECTION_CLEARED);
             fire('outside', key('Delete'));
 
             expect(callback).not.toHaveBeenCalled();
@@ -133,10 +167,13 @@ describe('gestures on a contentlet', () => {
     });
 });
 
-describe('clicks on a contentlet', () => {
+describe('clicks on a contentlet, with gestures', () => {
     let subscription: UVEEventSubscription;
 
     beforeEach(() => {
+        const gestures = onContentletGesture(vi.fn());
+        say(__DOTCMS_UVE_EVENT__.UVE_ENABLE_GESTURES);
+        gestures.unsubscribe();
         document.body.innerHTML = PAGE;
         subscription = onContentletClicked(vi.fn());
         fire('text', mouse('click', { detail: 1 }));

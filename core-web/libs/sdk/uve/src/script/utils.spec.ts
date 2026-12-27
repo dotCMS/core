@@ -13,7 +13,7 @@ import {
 } from './utils';
 
 import { DOT_SECTION_ID_PREFIX } from '../internal/constants';
-import { onScrollToSection } from '../internal/events';
+import * as events from '../internal/events';
 
 describe('scrollHandler', () => {
     let postMessageSpy: MockInstance;
@@ -498,7 +498,11 @@ describe('listenBlockEditorInlineEvent', () => {
 });
 
 describe('a block editor field', () => {
-    it('should open its editor with a double-click, as one click only selects', () => {
+    it.each([
+        ['one click', false, 'click'],
+        ['a double-click when the editor handles gestures, as one click selects', true, 'dblclick']
+    ])('should open its editor with %s', (_, gestures, opens) => {
+        const enabled = vi.spyOn(events, 'areGesturesEnabled').mockReturnValue(gestures);
         Object.defineProperty(document, 'readyState', {
             configurable: true,
             get: () => 'complete'
@@ -509,15 +513,16 @@ describe('a block editor field', () => {
         listenBlockEditorInlineEvent();
         const field = document.body.firstElementChild as HTMLElement;
 
-        field.click();
+        field.dispatchEvent(new MouseEvent(gestures ? 'click' : 'dblclick'));
         expect(send).not.toHaveBeenCalled();
 
-        field.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        field.dispatchEvent(new MouseEvent(opens));
         expect(send).toHaveBeenCalledWith(
             expect.objectContaining({ action: DotCMSUVEAction.INIT_INLINE_EDITING }),
             '*'
         );
         send.mockRestore();
+        enabled.mockRestore();
         document.body.innerHTML = '';
     });
 });
@@ -634,7 +639,7 @@ describe('onScrollToSection', () => {
 
     beforeEach(() => {
         postMessageSpy = vi.spyOn(window.parent, 'postMessage').mockImplementation(vi.fn());
-        ({ unsubscribe } = onScrollToSection((payload) => {
+        ({ unsubscribe } = events.onScrollToSection((payload) => {
             window.parent.postMessage({ action: DotCMSUVEAction.SECTION_OFFSET, payload }, '*');
         }));
     });

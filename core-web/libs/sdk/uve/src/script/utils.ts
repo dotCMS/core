@@ -5,6 +5,7 @@ import {
     UVEEventType
 } from '@dotcms/types';
 
+import { areGesturesEnabled } from '../internal/events';
 import { createUVESubscription } from '../lib/core/core.utils';
 import { computeScrollIsInBottom, getNativeEventBinder } from '../lib/dom/dom.utils';
 import { setBounds } from '../lib/editor/internal';
@@ -414,8 +415,8 @@ const listenBlockEditorClick = (): void => {
         }
 
         node.classList.add('dotcms__inline-edit-field');
-        // One click selects the contentlet, two edit it
-        node.addEventListener('dblclick', () => {
+
+        const edit = () =>
             initInlineEditing('BLOCK_EDITOR', {
                 inode,
                 content,
@@ -423,6 +424,10 @@ const listenBlockEditorClick = (): void => {
                 fieldName,
                 contentType
             });
-        });
+
+        // One click edits, unless the editor handles gestures: then one click selects the
+        // contentlet and two edit it. The editor may say so after this runs.
+        node.addEventListener('click', () => !areGesturesEnabled() && edit());
+        node.addEventListener('dblclick', () => areGesturesEnabled() && edit());
     });
 };

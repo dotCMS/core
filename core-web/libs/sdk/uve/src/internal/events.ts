@@ -396,6 +396,20 @@ export function onContentletHovered(callback: UVEEventHandler) {
     };
 }
 
+/** Whether the editor asked for gestures, see `UVE_ENABLE_GESTURES`. A reload of the page resets it. */
+let gesturesEnabled = false;
+
+/**
+ * Whether the editor around the page handles gestures on a contentlet. When it does, one click only
+ * selects and a double-click edits.
+ *
+ * @returns {boolean} False until the editor says so, and always with an editor that does not know them
+ * @internal
+ */
+export function areGesturesEnabled(): boolean {
+    return gesturesEnabled;
+}
+
 /** The place and data of a contentlet, as the editor selects it. */
 function readSelection(element: HTMLElement) {
     const { x, y, width, height } = element.getBoundingClientRect();
@@ -460,7 +474,12 @@ export function onContentletClicked(callback: UVEEventHandler) {
         // edit/delete/etc actions; the contentlet's own UI should still work.
         if (inode && inode === lastSelectedInode) {
             // The second click of a double-click asks to edit, so it must not follow a link
-            if (event.detail > 1 && target.closest('a[href]') && !isTextEntry(target)) {
+            if (
+                gesturesEnabled &&
+                event.detail > 1 &&
+                target.closest('a[href]') &&
+                !isTextEntry(target)
+            ) {
                 event.preventDefault();
                 event.stopPropagation();
             }
@@ -513,7 +532,7 @@ export function onContentletClicked(callback: UVEEventHandler) {
 /**
  * Subscribes to what the user asks for a contentlet with a gesture: a double-click to edit it, a
  * right-click or the menu key for its actions, and the Delete key to remove it. None of them is
- * reported from a place where the user types.
+ * reported from a place where the user types, nor before the editor asks for them.
  *
  * @param {UVEEventHandler} callback - Receives a {@link DotCMSContentletGesture}
  * @returns {Object} Object containing unsubscribe function and event type
@@ -530,6 +549,10 @@ export function onContentletGesture(callback: UVEEventHandler<DotCMSContentletGe
     };
 
     const doubleClickCallback = (event: MouseEvent) => {
+        if (!gesturesEnabled) {
+            return;
+        }
+
         const target = event.target as HTMLElement;
         const element = contentletAt(target);
 
@@ -556,7 +579,7 @@ export function onContentletGesture(callback: UVEEventHandler<DotCMSContentletGe
     const contextMenuCallback = (event: MouseEvent) => {
         const target = event.target as HTMLElement;
 
-        if (isTextEntry(target)) {
+        if (!gesturesEnabled || isTextEntry(target)) {
             return;
         }
 
@@ -587,6 +610,7 @@ export function onContentletGesture(callback: UVEEventHandler<DotCMSContentletGe
     const keyDownCallback = (event: KeyboardEvent) => {
         // The Delete key of a Mac is Backspace
         if (
+            gesturesEnabled &&
             hasSelection &&
             (event.key === 'Delete' || event.key === 'Backspace') &&
             !isTextEntry(event.target as HTMLElement)
@@ -602,6 +626,8 @@ export function onContentletGesture(callback: UVEEventHandler<DotCMSContentletGe
     const messageCallback = (event: MessageEvent) => {
         if (event?.data?.name === __DOTCMS_UVE_EVENT__.UVE_SELECTION_CLEARED) {
             hasSelection = false;
+        } else if (event?.data?.name === __DOTCMS_UVE_EVENT__.UVE_ENABLE_GESTURES) {
+            gesturesEnabled = true;
         }
     };
 
