@@ -21,7 +21,13 @@ import { DotMessagePipe } from '@dotcms/ui';
 
 import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 import { LayoutBox, LayoutRowBounds } from '../../../utils/layout-bounds';
-import { CanvasColumn, CanvasRow, placeRows, rowEdge } from '../../../utils/layout-canvas';
+import {
+    CanvasColumn,
+    CanvasRow,
+    LAYOUT_HEADER_HEIGHT,
+    placeRows,
+    rowEdge
+} from '../../../utils/layout-canvas';
 import {
     addColumnAt,
     addRow,
@@ -40,9 +46,6 @@ const DRAG_THRESHOLD = 4;
 
 /** Where Escape has a use of its own: a field being typed in, a menu or a dialog. */
 const OWN_ESCAPE = 'input, [role="dialog"], [role="alertdialog"], [role="menu"]';
-
-/** Height of the strip with the column headers, over the top edge of its row. */
-const HEADER_HEIGHT = 29;
 
 /** The least room, in pixels, for what a header or the row bar shows. */
 const ROOM = {
@@ -129,7 +132,7 @@ interface Drag {
 export class DotUveLayoutToolsComponent {
     protected readonly store = inject(UVEStore) as UVEStoreInstance;
     readonly #dotMessageService = inject(DotMessageService);
-    protected readonly HEADER_HEIGHT = HEADER_HEIGHT;
+    protected readonly HEADER_HEIGHT = LAYOUT_HEADER_HEIGHT;
     protected readonly ADD_BUTTON = ADD_BUTTON;
     protected readonly GRID = Array.from({ length: GRID_COLUMNS }, (_, index) => index);
 
@@ -196,7 +199,7 @@ export class DotUveLayoutToolsComponent {
     );
 
     /** The row the user works on: the selected one, or the one the selected column is in. */
-    protected readonly $openRow = computed(
+    readonly $openRow = computed(
         () => this.$placedRows().find(({ index }) => index === this.$selected()?.row) ?? null
     );
 
@@ -214,7 +217,7 @@ export class DotUveLayoutToolsComponent {
             return null;
         }
 
-        const height = row.height + HEADER_HEIGHT;
+        const height = row.height + LAYOUT_HEADER_HEIGHT;
 
         if (!column) {
             const isRow = this.$selected()?.column === undefined;
@@ -224,7 +227,7 @@ export class DotUveLayoutToolsComponent {
 
         return row.grid
             ? { x: column.header.x, y: 0, width: column.header.width + 1, height }
-            : { ...column.box, y: column.box.y - row.y + HEADER_HEIGHT };
+            : { ...column.box, y: column.box.y - row.y + LAYOUT_HEADER_HEIGHT };
     });
 
     /** The cells of the bar. Each one shares a line with the next. */

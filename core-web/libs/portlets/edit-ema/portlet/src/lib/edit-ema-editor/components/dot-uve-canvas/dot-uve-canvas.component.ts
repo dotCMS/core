@@ -145,6 +145,7 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
 
     protected readonly $contentletTools =
         viewChild<DotUveContentletToolsComponent>('contentletTools');
+    protected readonly $layoutTools = viewChild<DotUveLayoutToolsComponent>('layoutTools');
 
     get iframe(): ElementRef<HTMLIFrameElement> | undefined {
         return this.iframeComponent?.iframe;

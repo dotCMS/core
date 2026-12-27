@@ -102,8 +102,8 @@ matches on `(contentlet.inode, container.identifier, container.uuid)`
 The contentlet-tools component shows more the closer the user gets to a
 contentlet. Where everything goes is worked out in `utils/content-canvas.ts`:
 
-- **Pointing at it** — an outline, the content-type label, and a "+" on its
-  top and bottom edge. The whole gap to the contentlet next to it can be
+- **Pointing at it** — a thin outline, the content-type label inside it, and a
+  "+" on its top and bottom edge. The whole gap to the contentlet next to it can be
   clicked too. Hides on a `null` hover signal from the SDK (pointer moved to
   dead space).
 - **Selected, by a click** — a thicker outline and a small bar: drag, Edit,
@@ -120,8 +120,9 @@ contentlet has no tools of its own while it is also the selected one.
 Contentlets only a few pixels tall, such as a divider, get an 18px place over
 the page to be pointed at and clicked.
 
-While a row or column is selected the layout tools own the page: hovering then
-shows only a gray outline and label, and an empty container's "Add content".
+Pointing at a contentlet looks the same while a row or column is selected. The
+"+" buttons then move up or down to stay clear of that row's column headers and
+outline, which are drawn over the contentlet tools.
 
 ### Rows and columns
 

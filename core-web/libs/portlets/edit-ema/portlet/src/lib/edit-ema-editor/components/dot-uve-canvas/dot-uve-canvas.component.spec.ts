@@ -67,6 +67,7 @@ import { PageAssetSource, PageSnapshot } from '../../../store/features/page/with
 import { WorkflowLockOptions } from '../../../store/features/workflow/withWorkflow';
 import { IframeAccessMode, PageType } from '../../../store/models';
 import { TEMPORAL_DRAG_ITEM } from '../../../utils';
+import { OpenRow } from '../../../utils/content-canvas';
 import { addContainer, addRow } from '../../../utils/layout-operations';
 import { DotUveCanvasSizingDirective } from '../../directives/dot-uve-canvas-sizing/dot-uve-canvas-sizing.directive';
 import { uveContentEditorEvents } from '../dot-uve-content-editor/dot-uve-content-editor.events';
@@ -90,6 +91,7 @@ class DotUveContentletToolsStubComponent {
     readonly contentletArea = input<ContentletArea | null>(null);
     readonly allowContentDelete = input(true);
     readonly showStyleEditorOption = input(false);
+    readonly openRow = input<OpenRow | null>(null);
     readonly deleteContent = output<ActionPayload>();
     readonly moveContent = output<ContentMove>();
     readonly edit = vi.fn();
@@ -125,6 +127,7 @@ class DotUveIframeResizeHandlesStubComponent {}
 @Component({ selector: 'dot-uve-layout-tools', template: '' })
 class DotUveLayoutToolsStubComponent {
     readonly bounds = input<unknown[]>([]);
+    readonly $openRow = signal<OpenRow | null>(null);
     readonly layoutPreview = output<DotPageAssetLayoutRow[] | null>();
 }
 
@@ -2815,6 +2818,17 @@ describe('DotUveCanvasComponent', () => {
             spectator.detectChanges();
             expect(tools()).toBeNull();
             expect(spectator.query(DotUveLayoutScopeStubComponent)).toBeNull();
+        });
+
+        it('should tell the contentlet tools which row to stay clear of', () => {
+            const openRow = { y: 100, height: 200 };
+
+            store.$showContentletControls.set(true);
+            spectator.detectChanges();
+            tools()?.$openRow.set(openRow);
+            spectator.detectChanges();
+
+            expect(spectator.query(DotUveContentletToolsStubComponent)?.openRow()).toEqual(openRow);
         });
 
         it('should not show them on a page locked by someone else', () => {

@@ -20,11 +20,9 @@
 }
 
 @if ($hoverBox(); as box) {
-    <!-- While a row or column is selected its controls are the only ones on the page, and this
-         outline is gray and inside the edges, so that it does not read as part of the selection. -->
+    <!-- The same line as around what is selected, but thinner -->
     <div
-        class="absolute border border-solid"
-        [class]="$isLayoutSelected() ? 'border-gray-600' : 'border-primary'"
+        class="absolute border border-solid border-primary"
         [style.left.px]="box.x"
         [style.top.px]="box.y"
         [style.width.px]="box.width"
@@ -49,8 +47,7 @@
 @if ($hoverName(); as name) {
     <span
         #name
-        class="absolute z-2 flex h-[20px] max-w-full items-center px-2 text-sm font-medium whitespace-nowrap text-white capitalize"
-        [class]="$isLayoutSelected() ? 'bg-gray-700' : 'bg-primary'"
+        class="absolute z-2 flex h-[20px] max-w-full items-center bg-primary px-2 text-sm font-medium whitespace-nowrap text-white capitalize"
         [style.left.px]="$nameBox()?.x"
         [style.top.px]="$nameBox()?.y"
         data-testid="bounds-hover-label">

@@ -1,6 +1,7 @@
 import { DotPageAssetLayoutRow } from '@dotcms/types';
 
 import { LayoutBox } from './layout-bounds';
+import { LAYOUT_HEADER_HEIGHT } from './layout-canvas';
 import { LayoutColumnPosition } from './layout-operations';
 
 import { Container } from '../edit-ema-editor/components/ema-page-dropzone/types';
@@ -9,7 +10,7 @@ import { ActionPayload, ClientData, VTLFile } from '../shared/models';
 /** Height of the bar over the selected content. */
 export const CONTENT_BAR_HEIGHT = 28;
 
-/** Height of the name over the content under the pointer. */
+/** Height of the name of the content under the pointer. */
 export const CONTENT_NAME_HEIGHT = 20;
 
 /** Half the size of an add button, which is centered on its place. */
@@ -17,6 +18,12 @@ const ADD_RADIUS = 11;
 
 /** The least distance between the two add buttons of the same content, so that they do not touch. */
 const ADD_DISTANCE = 25;
+
+/** Content lower than this has no room for its name and its add buttons. */
+const ROOM_FOR_NAME = 48;
+
+/** The least distance between the center of an add button and the lines of the selected row. */
+const LINE_DISTANCE = ADD_RADIUS + 2;
 
 /** Pixels two pieces of content may overlap by and still count as one under the other. */
 const TOLERANCE = 1;
@@ -31,6 +38,9 @@ export interface PlacedContent {
     before: LayoutBox | null;
     after: LayoutBox | null;
 }
+
+/** The row the layout controls are on, in pixels of the canvas. Its headers are over its top edge. */
+export type OpenRow = Pick<LayoutBox, 'y' | 'height'>;
 
 /** Where an add button and all that goes with it is drawn, in pixels of the canvas. */
 export interface ContentInsert {
@@ -116,18 +126,21 @@ export function placeContent(
 
 /**
  * Places the two add buttons of a piece of content: in the middle of its top and bottom edges, on
- * the line of its outline. Both step aside for the bar and the name, so that they stay in one line.
+ * the line of its outline. Both step aside for the bar and the name, so that they stay in one line,
+ * and up or down for the headers and the outline of the row the user works on.
  *
  * @param content the content, in pixels of the page
  * @param zoom how much the page is scaled, 1 for its own size
  * @param frame the size the page is shown at; the buttons stay on it
  * @param taken what the buttons may not be drawn over, in pixels of the canvas
+ * @param openRow the row the user works on, or has selected a column of
  */
 export function placeInserts(
     { box, container, index, before, after }: PlacedContent,
     zoom: number,
     frame: { width: number; height: number },
-    taken: LayoutBox[] = []
+    taken: LayoutBox[] = [],
+    openRow: OpenRow | null = null
 ): ContentInsert[] {
     const top = box.y * zoom;
     const bottom = (box.y + box.height) * zoom;
@@ -136,9 +149,10 @@ export function placeInserts(
     // The outline is two pixels wide, around the content
     const lines = [Math.round(top) - 1, Math.round(bottom) + 1];
     const spread = Math.max(ADD_DISTANCE - (lines[1] - lines[0]), 0) / 2;
-    const [first, last] = [lines[0] - spread, lines[1] + spread].map((y) =>
+    const edges = [lines[0] - spread, lines[1] + spread].map((y) =>
         Math.round(Math.min(Math.max(y, -ADD_RADIUS), frame.height + ADD_RADIUS))
     );
+    const [first, last] = edges.map((y) => clearOfRow(y, (top + bottom) / 2, openRow));
     const middle = (box.x + box.width / 2) * zoom;
     const x = Math.round(
         Math.max(...[first, last].map((y) => asideOf(middle, y, frame.width, taken)))
@@ -146,6 +160,7 @@ export function placeInserts(
 
     const insert = (
         position: ContentInsert['position'],
+        x: number,
         y: number,
         [start, end]: [number, number],
         line: number
@@ -163,10 +178,42 @@ export function placeInserts(
         line
     });
 
+    // The row may leave no room for one button under the other. Then they are next to each other
+    const beside =
+        x + ADD_DISTANCE + ADD_RADIUS > frame.width ? x - ADD_DISTANCE : x + ADD_DISTANCE;
+
     return [
-        insert('before', first, [above, top], lines[0]),
-        insert('after', last, [bottom, below], lines[1])
+        insert('before', x, first, [above, top], first === edges[0] ? lines[0] : first),
+        insert(
+            'after',
+            last - first < ADD_DISTANCE ? beside : x,
+            last,
+            [bottom, below],
+            last === edges[1] ? lines[1] : last
+        )
     ];
+}
+
+/**
+ * Moves the center of a button off the headers and the outline of the row the user works on, to the
+ * side its content is on.
+ *
+ * @param middle the middle of the content
+ */
+function clearOfRow(y: number, middle: number, row: OpenRow | null): number {
+    if (!row) {
+        return y;
+    }
+
+    const end = row.y + row.height;
+
+    if (middle < row.y) {
+        return Math.min(y, row.y - LAYOUT_HEADER_HEIGHT - LINE_DISTANCE);
+    }
+
+    return middle < end
+        ? Math.max(Math.min(y, end - LINE_DISTANCE - 1), row.y + LINE_DISTANCE)
+        : Math.max(y, end + LINE_DISTANCE);
 }
 
 /** Moves the center of a button to the right of whatever it would be drawn over. */
@@ -190,22 +237,36 @@ function overlaps(a: LayoutBox, b: LayoutBox): boolean {
 }
 
 /**
- * Where the name of the content under the pointer starts: over its top edge, inside it when the top
- * is not in view, and under it when the bar of the selected content is in the way.
+ * Where the name of the content under the pointer starts: inside its top edge, or under it when it is
+ * too low or the bar of the selected content is in the way.
  *
  * @param box the content, in pixels of the canvas
  * @param width how wide the name is
  * @param bar the bar of the selected content, if there is one
+ * @param openRow the row the user works on, whose headers would cover a name under the row before it
  */
-export function placeName(box: LayoutBox, width: number, bar: LayoutBox | null): LayoutBox {
+export function placeName(
+    box: LayoutBox,
+    width: number,
+    bar: LayoutBox | null,
+    openRow: OpenRow | null = null
+): LayoutBox {
     const name = {
         x: Math.max(box.x, 0),
-        y: box.y < 0 ? 0 : box.y - CONTENT_NAME_HEIGHT,
+        y: Math.max(box.y, 0),
         width,
         height: CONTENT_NAME_HEIGHT
     };
 
-    return bar && overlaps(name, bar) ? { ...name, y: box.y + box.height } : name;
+    const under = box.y + box.height;
+    const isUnderHeaders =
+        !!openRow &&
+        under < openRow.y &&
+        under + CONTENT_NAME_HEIGHT > openRow.y - LAYOUT_HEADER_HEIGHT;
+
+    return (box.height < ROOM_FOR_NAME && !isUnderHeaders) || (bar && overlaps(name, bar))
+        ? { ...name, y: under }
+        : name;
 }
 
 /**

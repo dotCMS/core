@@ -34,6 +34,7 @@ import {
     CONTENT_NAME_HEIGHT,
     ContentInsert,
     isSameContent,
+    OpenRow,
     placeContent,
     placeInserts,
     placeName
@@ -81,8 +82,7 @@ const OWN_DELETE =
  * The tools for the content of the page, which show more the closer the user gets. Pointing at
  * content shows its outline, its name and where content can be added around it. A click selects it
  * and shows a small bar, whose menu has everything that can be done. The same menu opens with a
- * right-click. Only one thing has tools at a time: none of this shows while a row or column is
- * selected, except the outline.
+ * right-click. Pointing at content looks and works the same while a row or column is selected.
  */
 @Component({
     selector: 'dot-uve-contentlet-tools',
@@ -114,6 +114,9 @@ export class DotUveContentletToolsComponent {
 
     /** Whether the selected content has styles to edit. */
     readonly showStyleEditorOption = input<boolean>(false);
+
+    /** The row the layout controls are on. What goes around the content stays clear of them. */
+    readonly openRow = input<OpenRow | null>(null);
 
     /** Asks to remove content. The parent confirms it with the user. */
     readonly deleteContent = output<ActionPayload>();
@@ -201,14 +204,7 @@ export class DotUveContentletToolsComponent {
     protected readonly $nameBox = computed((): LayoutBox | null => {
         const box = this.$hoverBox();
 
-        if (!box) {
-            return null;
-        }
-
-        // Over the edge it would be on the headers of the selected row
-        return this.$isLayoutSelected()
-            ? { ...box, y: Math.max(box.y, 0) }
-            : placeName(box, this.#widths().name, this.#barBox());
+        return box && placeName(box, this.#widths().name, this.#barBox(), this.openRow());
     });
 
     /**
@@ -216,10 +212,6 @@ export class DotUveContentletToolsComponent {
      * The gap between those two belongs to the selected one.
      */
     protected readonly $inserts = computed((): OwnedInsert[] => {
-        if (this.$isLayoutSelected()) {
-            return [];
-        }
-
         const selected = this.#selected();
         const hovered = this.$isEmptyContainer() ? null : this.#hovered();
         const taken = [
@@ -236,7 +228,8 @@ export class DotUveContentletToolsComponent {
                       placeContent(box, payload, this.#store.editorBounds()),
                       this.#store.$viewZoomFactor(),
                       this.#store.$viewFrameSize(),
-                      taken
+                      taken,
+                      this.openRow()
                   ).map((insert) => ({ ...insert, owner, payload }))
                 : [];
         const own = around('selected', selected?.bounds, selected?.payload);

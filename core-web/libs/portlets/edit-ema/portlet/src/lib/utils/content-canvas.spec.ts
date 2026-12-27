@@ -4,6 +4,7 @@ import {
     codeFilesOf,
     columnOf,
     isSameContent,
+    OpenRow,
     PlacedContent,
     placeContent,
     placeInserts,
@@ -132,13 +133,71 @@ describe('content canvas', () => {
 
             expect([before.x, after.x]).toEqual([365, 365]);
         });
+
+        describe('with a row the user works on', () => {
+            // The content is from 200 to 300; the headers are the 29 pixels over the row
+            const ysOf = (openRow: OpenRow, height = 100) =>
+                placeInserts(
+                    placed({ box: { x: 100, y: 200, width: 400, height } }),
+                    1,
+                    FRAME,
+                    [],
+                    openRow
+                ).map(({ y }) => y);
+
+            it('should go under its headers and over its bottom line for content that fills it', () => {
+                expect(ysOf({ y: 200, height: 100 })).toEqual([213, 286]);
+            });
+
+            it('should go over its headers for content of the row before it', () => {
+                expect(ysOf({ y: 300, height: 100 })).toEqual([199, 258]);
+            });
+
+            it('should go under its bottom line for content of the row after it', () => {
+                expect(ysOf({ y: 100, height: 100 })).toEqual([213, 301]);
+            });
+
+            it('should stay on the edges of content away from its lines', () => {
+                expect(ysOf({ y: 100, height: 400 })).toEqual([199, 301]);
+            });
+
+            it('should draw the line of the new content through a button that moved', () => {
+                const [before] = placeInserts(placed(), 1, FRAME, [], { y: 200, height: 400 });
+
+                expect([before.y, before.line]).toEqual([213, 213]);
+            });
+
+            it('should put the buttons next to each other in a low row', () => {
+                const box = { x: 100, y: 200, width: 400, height: 20 };
+                const row = { y: 200, height: 20 };
+                const [before, after] = placeInserts(placed({ box }), 1, FRAME, [], row);
+                const [first, last] = placeInserts(
+                    placed({ box: { ...box, x: FRAME.width - 40, width: 40 } }),
+                    1,
+                    FRAME,
+                    [],
+                    row
+                );
+
+                expect(after.x - before.x).toBe(25);
+                expect(last.x - first.x).toBe(-25);
+            });
+        });
     });
 
     describe('placeName', () => {
         const box = { x: 100, y: 200, width: 400, height: 100 };
 
-        it('should be over the content', () => {
-            expect(placeName(box, 80, null)).toEqual({ x: 100, y: 180, width: 80, height: 20 });
+        it('should be inside the outline', () => {
+            expect(placeName(box, 80, null)).toEqual({ x: 100, y: 200, width: 80, height: 20 });
+        });
+
+        it('should go under low content, unless the headers of a row are there', () => {
+            const low = { ...box, height: 30 };
+
+            expect(placeName(low, 80, null).y).toBe(230);
+            expect(placeName(low, 80, null, { y: 260, height: 100 }).y).toBe(200);
+            expect(placeName(low, 80, null, { y: 200, height: 100 }).y).toBe(230);
         });
 
         it('should stay in view when the top of the content does not', () => {
@@ -146,7 +205,7 @@ describe('content canvas', () => {
         });
 
         it('should go under the content when the bar of the selected one is in the way', () => {
-            const bar = { x: 100, y: 172, width: 200, height: 28 };
+            const bar = { x: 100, y: 190, width: 200, height: 28 };
 
             expect(placeName(box, 80, bar).y).toBe(300);
         });

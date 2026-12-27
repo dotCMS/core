@@ -3,6 +3,9 @@ import { DotPageAssetLayoutRow } from '@dotcms/types';
 import { LayoutBox, LayoutRowBounds } from './layout-bounds';
 import { canAddColumnAt, GRID_COLUMNS, spaceBefore } from './layout-operations';
 
+/** Height of the strip with the column headers, over the top edge of the row the user works on. */
+export const LAYOUT_HEADER_HEIGHT = 29;
+
 /**
  * A stretch of the page's width, in whole pixels of the canvas. Both of its ends are the pixel a line
  * is drawn on, so what is next to each other shares one line.

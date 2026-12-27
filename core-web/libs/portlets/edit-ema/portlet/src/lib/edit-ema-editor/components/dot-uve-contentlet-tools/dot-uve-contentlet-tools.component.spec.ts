@@ -613,25 +613,59 @@ describe('DotUveContentletToolsComponent', () => {
             point(SECOND);
         });
 
-        it('should show only the outline and the name, in gray and under the layout controls', () => {
-            expect(element('bounds-hover')).toHaveClass('border-gray-600');
-            expect(element('bounds-hover-label')).toHaveText('secondType');
-            expect(element('add-content-before')).toBeNull();
+        it('should look the same as without one, but under the layout controls', () => {
+            const shown = () => [
+                element('bounds-hover')?.className,
+                element('bounds-hover-label')?.className,
+                boxOf('bounds-hover'),
+                element('bounds-hover-label')?.style.top,
+                element('add-content-before')?.outerHTML,
+                element('add-content-after')?.outerHTML
+            ];
+            const withRow = shown();
+
+            expect(element('add-content-before')).not.toBeNull();
             expect(spectator.element).toHaveClass('z-0');
+
+            store.$layoutItem.set(null);
+            spectator.detectChanges();
+
+            expect(shown()).toEqual(withRow);
+            expect(spectator.element).toHaveClass('z-10');
+        });
+
+        it('should keep the buttons off the headers of its columns', () => {
+            const top = () =>
+                (
+                    element('add-content-before')?.querySelector(
+                        '[data-testid="add-content-button"]'
+                    ) as HTMLElement
+                ).style.top;
+            const before = top();
+
+            spectator.setInput('openRow', { y: 320, height: 400 });
+            spectator.detectChanges();
+
+            expect(before).toBe('19px');
+            expect(top()).toBe('33px');
+        });
+
+        it('should add content next to the one under the pointer', () => {
+            press('add-content-after');
+            choose('content');
+
+            expect(requests()).toEqual([
+                uveContentEditorEvents.uveAddContentRequested({
+                    type: 'content',
+                    into: { ...SECOND.payload, position: 'after' }
+                })
+            ]);
         });
 
         it('should still offer to add content to an empty container', () => {
             point(EMPTY);
 
             expect(element('add-to-empty-container')).not.toBeNull();
-        });
-
-        it('should bring the rest back once it is not', () => {
-            store.$layoutItem.set(null);
-            spectator.detectChanges();
-
-            expect(element('add-content-before')).not.toBeNull();
-            expect(spectator.element).toHaveClass('z-10');
         });
     });
 });
