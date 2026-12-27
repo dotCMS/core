@@ -20,7 +20,6 @@ import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { MenuModule } from 'primeng/menu';
 import { TableModule, TableRowReorderEvent } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
-import { TooltipModule } from 'primeng/tooltip';
 
 import { filter } from 'rxjs/operators';
 
@@ -44,7 +43,7 @@ import { LanguagePipe } from '../../../../pipes/language.pipe';
 import { EDIT_CONTENT_HOST } from '../../../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../../../store/edit-content.store';
 import { BaseControlValueAccessor } from '../../../shared/base-control-value-accesor';
-import { RELATIONSHIP_FIELD_LOAD_ERROR } from '../../dot-edit-content-relationship-field.constants';
+import { RELATIONSHIP_FIELD_INVALID } from '../../dot-edit-content-relationship-field.constants';
 import { TableColumnType } from '../../models/relationship.models';
 
 /**
@@ -75,7 +74,6 @@ function relationshipRevisionOf(contentlet: DotCMSContentlet | null, variable: s
         TagModule,
         ButtonModule,
         MenuModule,
-        TooltipModule,
         DotMessagePipe,
         DotContentletStatusBadgeComponent,
         DotContentThumbnailComponent,
@@ -154,7 +152,6 @@ export class DotRelationshipFieldComponent
      */
     $menuItems = computed<MenuItem[]>(() => {
         const isDisabledCreateNewContent = this.store.isDisabledCreateNewContent();
-        const isNewEditorEnabled = this.store.isNewEditorEnabled();
 
         return [
             {
@@ -169,8 +166,7 @@ export class DotRelationshipFieldComponent
             },
             {
                 label: this.#dotMessageService.get('dot.file.relationship.field.table.new.content'),
-                disabled:
-                    isDisabledCreateNewContent || this.$isAddDisabled() || !isNewEditorEnabled,
+                disabled: isDisabledCreateNewContent || this.$isAddDisabled(),
                 command: () => {
                     this.showCreateNewContentDialog();
                 }
@@ -260,23 +256,16 @@ export class DotRelationshipFieldComponent
     $canNavigate = computed(() => !this.$isDisabled());
 
     /**
-     * Whether the author can't add related content: the field is disabled, or the related content
-     * type, which both ways of adding need, is not loaded. Removing and reordering don't wait.
+     * Whether the author can't add related content: the field is disabled, or its definition does
+     * not say what it relates.
      */
     protected readonly $isAddDisabled = computed(
-        () => this.$isDisabled() || !this.store.contentType()
+        () => this.$isDisabled() || !this.store.contentTypeId()
     );
 
-    /** Why the "+" button is disabled while the related content type loads; empty otherwise. */
-    protected readonly $addTooltip = computed(() =>
-        this.store.isLoadingContentType()
-            ? this.#dotMessageService.get('dot.file.relationship.field.add.loading')
-            : ''
-    );
-
-    /** Shown under the field when the related content type could not be loaded. */
+    /** Shown under the field when its definition does not say what it relates. */
     readonly $loadError = computed(() =>
-        this.store.hasContentTypeError() ? RELATIONSHIP_FIELD_LOAD_ERROR : null
+        this.store.isInvalid() ? RELATIONSHIP_FIELD_INVALID : null
     );
 
     /** The column kinds the template switches on. */
@@ -442,12 +431,12 @@ export class DotRelationshipFieldComponent
             return;
         }
 
-        const contentType = this.store.contentType();
+        const contentTypeId = this.store.contentTypeId();
         const relationships = this.store.relationships();
 
         // Without the related content type or the relationship descriptor there is nothing to
         // pick against.
-        if (!contentType?.id || !relationships) {
+        if (!contentTypeId || !relationships) {
             return;
         }
 
@@ -486,8 +475,8 @@ export class DotRelationshipFieldComponent
             contentStyle: { height: '100%', overflow: 'hidden', padding: '0' },
             maskStyleClass: 'p-dialog-mask-dynamic p-dialog-relationship-field',
             data: {
-                contentTypeId: contentType.id,
-                contentTypeName: contentType.name,
+                // No `contentTypeName`: the field does not know it, so the title is generic (#39164).
+                contentTypeId,
                 selectionMode: this.store.selectionMode(),
                 // The contentlets, not their ids. The dialog seeds its selection from these and
                 // never rebuilds it from a search response, so an already-related item the search
@@ -566,23 +555,19 @@ export class DotRelationshipFieldComponent
      * panel this editor is in); the field only places what it saves, on every save
      * ({@link upsertRelatedItem}).
      *
-     * The menu item that calls this stays disabled for a related type on the legacy editor.
+     * The host also picks the editor, new or legacy, and titles the panel after the type.
      */
     showCreateNewContentDialog(): void {
-        const contentType = this.store.contentType();
+        const contentTypeId = this.store.contentTypeId();
         const relationships = this.store.relationships();
-        if (this.$isAddDisabled() || !contentType || !relationships) {
+        if (this.$isAddDisabled() || !contentTypeId || !relationships) {
             return;
         }
 
         this.#host.openContent({
             request: {
                 mode: 'new',
-                contentType: contentType.variable,
-                title: this.#dotMessageService.get(
-                    'contenttypes.content.create.contenttype',
-                    contentType.name
-                ),
+                contentType: contentTypeId,
                 relationship: {
                     parentContentletId: this.$contentlet()?.inode,
                     relationshipName: this.$field()?.variable,

@@ -1,11 +1,4 @@
-import {
-    DotCMSClazz,
-    DotCMSContentlet,
-    DotCMSContentType,
-    DotCMSContentTypeField,
-    DotCMSClazzes,
-    FeaturedFlags
-} from '@dotcms/dotcms-models';
+import { DotCMSContentlet, DotCMSContentTypeField } from '@dotcms/dotcms-models';
 
 import {
     DEFAULT_RELATIONSHIP_COLUMNS,
@@ -98,48 +91,10 @@ export const extractShowFields = (field: DotCMSContentTypeField | null): string[
 };
 
 /**
- * Get the type of a field.
- *
- * @param fieldName - The name of the field.
- * @param dataColumns - The data columns.
- * @returns The type of the field.
- */
-export const getTypeField = (
-    fieldName: string,
-    dataColumns: DotCMSContentTypeField[]
-): TableColumnType => {
-    const isSpecialField = SPECIAL_FIELDS[fieldName];
-
-    if (isSpecialField) {
-        return isSpecialField;
-    }
-
-    if (dataColumns.length > 0) {
-        const field = dataColumns.find((field) => field.variable === fieldName);
-        return field && isImageField(field.clazz) ? TableColumnType.IMAGE : TableColumnType.TEXT;
-    }
-
-    return TableColumnType.TEXT;
-};
-
-/**
- * Check if a field is an image field.
- *
- * @param clazz - The class of the field.
- * @returns True if the field is an image field, false otherwise.
- */
-export const isImageField = (clazz: DotCMSClazz): boolean => {
-    return (
-        clazz === DotCMSClazzes.IMAGE ||
-        clazz === DotCMSClazzes.FILE ||
-        clazz === DotCMSClazzes.BINARY
-    );
-};
-
-/**
- * Whether a field of a related item holds a file, going by what the server sends for it: a set
- * image or file field is an object with the file's `mimeType`; a set binary field is a path, next
- * to a `<field>ContentAsset` property.
+ * Whether a field of a related item holds a file, going by what the server sends for it. A set
+ * binary field is a path, next to a `<field>ContentAsset` property. A set image or file field is an
+ * object with the file's `mimeType`, or, in an item just picked, only an identifier: then the item
+ * says so just for its title image. Any other image of that item reads as text until the save.
  *
  * @param item - The related item.
  * @param nameField - The variable of the field.
@@ -149,6 +104,7 @@ const holdsFile = (item: DotCMSContentlet, nameField: string): boolean => {
     const value: unknown = item[nameField];
 
     return (
+        item.titleImage === nameField ||
         `${nameField}ContentAsset` in item ||
         (typeof value === 'object' && value !== null && 'mimeType' in value)
     );
@@ -156,50 +112,34 @@ const holdsFile = (item: DotCMSContentlet, nameField: string): boolean => {
 
 /**
  * Builds the table columns of a relationship field: the ones its `showFields` variable lists, or
- * the default ones. The related content type says which columns are images; until it is loaded the
- * related items' own values do, so the table never waits for it.
+ * the default ones. The related items' own values say which columns are images, so the related
+ * content type, which can be very large, is never requested.
  *
  * @param params.field - The relationship field.
- * @param params.contentType - The related content type, or null while it is not loaded.
  * @param params.data - The related items.
  * @returns The columns to render.
  */
 export function buildRelationshipColumns(params: {
     field: DotCMSContentTypeField | null;
-    contentType: DotCMSContentType | null;
     data: DotCMSContentlet[];
 }): TableColumn[] {
-    const { field, contentType, data } = params;
+    const { field, data } = params;
     const showFields = extractShowFields(field);
 
     if (!showFields?.length) {
         return DEFAULT_RELATIONSHIP_COLUMNS;
     }
 
-    return showFields.map((nameField) => {
-        const type = getTypeField(nameField, contentType?.fields ?? []);
-        const isUntypedFile =
-            !contentType &&
-            type === TableColumnType.TEXT &&
-            data.some((item) => holdsFile(item, nameField));
-
-        return {
-            nameField,
-            header: getFieldHeader(nameField),
-            type: isUntypedFile ? TableColumnType.IMAGE : type
-        };
-    });
+    return showFields.map((nameField) => ({
+        nameField,
+        header: getFieldHeader(nameField),
+        type:
+            SPECIAL_FIELDS[nameField] ??
+            (data.some((item) => holdsFile(item, nameField))
+                ? TableColumnType.IMAGE
+                : TableColumnType.TEXT)
+    }));
 }
-
-/**
- * Check if the new editor is enabled for a content type.
- *
- * @param contentType - The content type to check.
- * @returns True if the new editor is enabled, false otherwise.
- */
-export const isNewEditorEnabled = (contentType: DotCMSContentType): boolean => {
-    return contentType.metadata?.[FeaturedFlags.FEATURE_FLAG_CONTENT_EDITOR2_ENABLED] === true;
-};
 
 /**
  * Determines if the relationship field requires a cardinality constraint check

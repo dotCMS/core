@@ -10,18 +10,11 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 
 import {
-    DotContentTypeService,
     DotCurrentUserService,
     DotHttpErrorManagerService,
     DotMessageService
 } from '@dotcms/data-access';
-import {
-    DotCMSClazzes,
-    DotCMSContentlet,
-    DotCMSContentType,
-    DotCMSContentTypeField,
-    FeaturedFlags
-} from '@dotcms/dotcms-models';
+import { DotCMSContentlet, DotCMSContentTypeField } from '@dotcms/dotcms-models';
 import { createFakeContentlet, createFakeRelationshipField } from '@dotcms/utils-testing';
 
 import { DotRelationshipFieldComponent } from './components/dot-relationship-field/dot-relationship-field.component';
@@ -60,30 +53,6 @@ const mockContentlet = createFakeContentlet({
     [RELATIONSHIP_FIELD_MOCK.variable]: mockRelationships
 });
 
-const mockContentType: DotCMSContentType = {
-    id: 'test-content-type',
-    name: 'Test Content Type',
-    variable: 'testContentType',
-    baseType: 'CONTENT',
-    clazz: DotCMSClazzes.SIMPLE_CONTENT_TYPE,
-    defaultType: false,
-    fields: [],
-    fixed: false,
-    folder: '',
-    host: '',
-    iDate: 0,
-    layout: [],
-    modDate: 0,
-    multilingualable: false,
-    nEntries: 0,
-    system: false,
-    versionable: false,
-    workflows: [],
-    metadata: {
-        [FeaturedFlags.FEATURE_FLAG_CONTENT_EDITOR2_ENABLED]: true
-    }
-};
-
 @Component({
     standalone: false,
     selector: 'dot-custom-host',
@@ -121,18 +90,7 @@ describe('DotEditContentRelationshipFieldComponent', () => {
         providers: [
             provideHttpClient(),
             provideHttpClientTesting(),
-            mockProvider(DotMessageService, {
-                // The create-new title is now i18n: `get('contenttypes.content.create.contenttype', name)`.
-                // Resolve that key to keep the header assertion meaningful; other keys stay generic.
-                get: vi.fn((key: string, ...args: string[]) =>
-                    key === 'contenttypes.content.create.contenttype'
-                        ? `Create ${args[0] ?? ''}`
-                        : 'Mock Message'
-                )
-            }),
-            mockProvider(DotContentTypeService, {
-                getContentType: vi.fn().mockReturnValue(of(mockContentType))
-            }),
+            mockProvider(DotMessageService, { get: vi.fn().mockReturnValue('Mock Message') }),
             mockProvider(DotHttpErrorManagerService, {
                 handle: vi.fn()
             }),
@@ -373,7 +331,7 @@ describe('DotEditContentRelationshipFieldComponent', () => {
         describe('Create New Content', () => {
             let openSpy: MockInstance;
 
-            beforeEach(async () => {
+            beforeEach(() => {
                 spectator.detectChanges();
                 // Initialize store with many-to-many cardinality (1) to allow multiple items
 
@@ -391,11 +349,6 @@ describe('DotEditContentRelationshipFieldComponent', () => {
                     contentlet: createFakeContentlet({})
                 });
                 store.setData([]);
-                // Flush effects to ensure async operations complete
-                spectator.flushEffects();
-
-                // Wait for the content type to load
-                await new Promise((resolve) => setTimeout(resolve, 0));
                 spectator.flushEffects();
 
                 openSpy = vi.spyOn(dialogService, 'open');
@@ -404,7 +357,6 @@ describe('DotEditContentRelationshipFieldComponent', () => {
             it('should ask the host to create the related type, joined to this relationship', () => {
                 const fieldComponent = spectator.query(DotRelationshipFieldComponent);
                 expect(fieldComponent.$isDisabled()).toBe(false);
-                expect(store.contentType()).toEqual(mockContentType);
 
                 fieldComponent?.showCreateNewContentDialog();
                 spectator.flushEffects();
@@ -414,8 +366,7 @@ describe('DotEditContentRelationshipFieldComponent', () => {
                     expect.objectContaining({
                         request: expect.objectContaining({
                             mode: 'new',
-                            contentType: 'testContentType',
-                            title: 'Create Test Content Type',
+                            contentType: 'test-content-type',
                             relationship: expect.objectContaining({
                                 relationshipName: 'relationshipField',
                                 isParent: true
@@ -440,8 +391,7 @@ describe('DotEditContentRelationshipFieldComponent', () => {
             });
 
             it('should not ask the host when content type is not available', () => {
-                // Mock the store's contentType method to return null
-                vi.spyOn(store, 'contentType').mockReturnValue(null);
+                vi.spyOn(store, 'contentTypeId').mockReturnValue(null);
 
                 const fieldComponent = spectator.query(DotRelationshipFieldComponent);
 
@@ -618,9 +568,6 @@ describe('DotEditContentRelationshipFieldComponent', () => {
         provideHttpClientTesting(),
         mockProvider(DotMessageService, {
             get: vi.fn().mockReturnValue('Mock Message')
-        }),
-        mockProvider(DotContentTypeService, {
-            getContentType: vi.fn().mockReturnValue(of(mockContentType))
         }),
         mockProvider(DotHttpErrorManagerService, {
             handle: vi.fn()

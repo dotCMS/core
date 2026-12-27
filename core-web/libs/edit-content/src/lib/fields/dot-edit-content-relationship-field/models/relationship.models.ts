@@ -101,7 +101,7 @@ export interface TableColumn {
  * `ContentTypeRelationshipField.relationships` is required by the type but arrives as raw HTTP
  * JSON, so `RelationshipFieldService.prepareField` validates it and publishes this instead.
  * Consumers read it from the store rather than reaching back into the field, which is what makes
- * the non-optional access safe: without a usable descriptor the related content type is never loaded.
+ * the non-optional access safe: without a usable descriptor nothing can be added to the field.
  */
 export interface RelationshipDescriptor {
     cardinality: number;
@@ -112,6 +112,7 @@ export interface RelationshipDescriptor {
  * What a relationship field's own definition says about it, without any request.
  */
 export interface RelationshipFieldSettings {
+    /** The related content type, by the variable the field names it with. */
     contentTypeId: string;
     relationships: RelationshipDescriptor;
     selectionMode: SelectionMode;

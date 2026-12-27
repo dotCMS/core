@@ -5,12 +5,11 @@ import { describe, expect, vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 
 import {
-    DotContentTypeService,
     DotFieldService,
     DotHttpErrorManagerService,
     DotPropertiesService
 } from '@dotcms/data-access';
-import { ComponentStatus, DotLanguage, FeaturedFlags } from '@dotcms/dotcms-models';
+import { DotLanguage } from '@dotcms/dotcms-models';
 import { createFakeContentlet, createFakeRelationshipField } from '@dotcms/utils-testing';
 
 import { RelationshipFieldService } from './relationship-field.service';
@@ -46,21 +45,10 @@ describe('RelationshipFieldStore', () => {
         variable: 'relationship_field'
     });
 
-    const mockContentType = {
-        id: 'test-content-type',
-        name: 'Test Content Type',
-        metadata: {
-            [FeaturedFlags.FEATURE_FLAG_CONTENT_EDITOR2_ENABLED]: true
-        }
-    };
-
     const createStoreService = createServiceFactory({
         service: RelationshipFieldStore,
         providers: [
             RelationshipFieldService,
-            mockProvider(DotContentTypeService, {
-                getContentType: vi.fn().mockReturnValue(of(mockContentType))
-            }),
             mockProvider(DotFieldService),
             mockProvider(DotHttpErrorManagerService, {
                 handle: vi.fn()
@@ -98,7 +86,7 @@ describe('RelationshipFieldStore', () => {
     describe('Initial State', () => {
         it('should have correct initial state', () => {
             expect(store.data()).toEqual([]);
-            expect(store.status()).toBe(ComponentStatus.INIT);
+            expect(store.isInvalid()).toBe(false);
             expect(store.selectionMode()).toBeNull();
             expect(store.showingAll()).toBe(false);
         });
@@ -145,29 +133,21 @@ describe('RelationshipFieldStore', () => {
                 expect(store.data()).toBeDefined();
             });
 
-            it('should load content type when initialized', () => {
-                const dotContentTypeService = spectator.inject(DotContentTypeService);
-
-                const mockField = createFakeRelationshipField({
-                    variable: 'relationship_field',
-                    relationships: {
-                        cardinality: 0,
-                        isParentField: true,
-                        velocityVar: 'test-content-type'
-                    }
-                });
-
+            it('should name the related content type from the field itself', () => {
                 store.initialize({
-                    field: mockField,
+                    field: createFakeRelationshipField({
+                        variable: 'relationship_field',
+                        relationships: {
+                            cardinality: 0,
+                            isParentField: true,
+                            velocityVar: 'Related.relationship_field'
+                        }
+                    }),
                     contentlet: mockContentlet
                 });
 
-                expect(dotContentTypeService.getContentType).toHaveBeenCalledWith(
-                    'test-content-type'
-                );
-                expect(store.status()).toBe(ComponentStatus.LOADED);
-                expect(store.contentType()).toEqual(mockContentType);
-                expect(store.isNewEditorEnabled()).toBe(true);
+                expect(store.contentTypeId()).toBe('Related');
+                expect(store.isInvalid()).toBe(false);
             });
         });
 
@@ -572,7 +552,7 @@ describe('RelationshipFieldStore', () => {
                     contentlet: mockContentlet
                 });
 
-                expect(store.status()).toBe(ComponentStatus.ERROR);
+                expect(store.isInvalid()).toBe(true);
             });
         });
     });
@@ -727,20 +707,9 @@ describe('RelationshipFieldStore', () => {
 describe('RelationshipFieldStore - Instance Isolation', () => {
     afterEach(() => TestBed.resetTestingModule());
 
-    const mockContentType = {
-        id: 'test-content-type',
-        name: 'Test Content Type',
-        metadata: {
-            [FeaturedFlags.FEATURE_FLAG_CONTENT_EDITOR2_ENABLED]: true
-        }
-    };
-
     const storeProviders = [
         RelationshipFieldStore,
         RelationshipFieldService,
-        mockProvider(DotContentTypeService, {
-            getContentType: vi.fn().mockReturnValue(of(mockContentType))
-        }),
         mockProvider(DotFieldService),
         mockProvider(DotHttpErrorManagerService, {
             handle: vi.fn()

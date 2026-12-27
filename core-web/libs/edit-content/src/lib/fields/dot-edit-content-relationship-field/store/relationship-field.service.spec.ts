@@ -1,7 +1,6 @@
-import { SpectatorService, createServiceFactory, mockProvider } from '@openng/spectator/vitest';
+import { SpectatorService, createServiceFactory } from '@openng/spectator/vitest';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { DotContentTypeService } from '@dotcms/data-access';
 import { createFakeRelationshipField } from '@dotcms/utils-testing';
 
 import { RelationshipFieldService } from './relationship-field.service';
@@ -16,10 +15,7 @@ describe('RelationshipFieldService', () => {
     let spectator: SpectatorService<RelationshipFieldService>;
     let service: RelationshipFieldService;
 
-    const createService = createServiceFactory({
-        service: RelationshipFieldService,
-        providers: [mockProvider(DotContentTypeService)]
-    });
+    const createService = createServiceFactory(RelationshipFieldService);
 
     beforeEach(() => {
         spectator = createService();

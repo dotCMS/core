@@ -136,14 +136,12 @@ describe('DotRelationshipFieldComponent', () => {
 
             showThumbnail: vi.fn().mockReturnValue(false),
             isDisabledCreateNewContent: vi.fn().mockReturnValue(false),
-            isNewEditorEnabled: vi.fn().mockReturnValue(true),
             selectionMode: vi.fn().mockReturnValue('multiple'),
             // Published by `prepareField` once it has validated the field's raw `relationships`.
             relationships: vi.fn().mockReturnValue({ cardinality: 0, isParentField: true }),
-            contentType: vi.fn().mockReturnValue({ id: 'ct-1' }),
+            contentTypeId: vi.fn().mockReturnValue('RelatedType'),
             formattedRelationship: vi.fn().mockReturnValue('id-1'),
-            isLoadingContentType: vi.fn().mockReturnValue(false),
-            hasContentTypeError: vi.fn().mockReturnValue(false),
+            isInvalid: vi.fn().mockReturnValue(false),
             initialize: vi.fn(),
             setData: vi.fn(),
             refreshItem: vi.fn(),
@@ -430,15 +428,12 @@ describe('DotRelationshipFieldComponent', () => {
      * same content refresh it.
      */
     describe('create new (asks the host to create related content)', () => {
-        const RELATED_TYPE = { id: 'ct-1', variable: 'RelatedType', name: 'Related Type' };
-
         /** The related list, as the store holds it: `setData` and `refreshItem` change it. */
         let rows: DotCMSContentlet[];
 
         beforeEach(() => {
             rows = [buildItem()];
             setup({
-                contentType: vi.fn().mockReturnValue(RELATED_TYPE),
                 data: vi.fn(() => rows),
                 setData: vi.fn((items: DotCMSContentlet[]) => (rows = items)),
                 refreshItem: vi.fn(
@@ -470,7 +465,6 @@ describe('DotRelationshipFieldComponent', () => {
                     request: {
                         mode: 'new',
                         contentType: 'RelatedType',
-                        title: 'contenttypes.content.create.contenttype',
                         relationship: {
                             parentContentletId: 'inode-1',
                             relationshipName: 'relationshipField',
@@ -529,14 +523,6 @@ describe('DotRelationshipFieldComponent', () => {
             expect(rows.filter((row) => row.identifier === 'created-id')).toEqual([
                 expect.objectContaining({ title: 'Renamed' })
             ]);
-        });
-    });
-
-    describe('create new for a related type on the legacy editor', () => {
-        beforeEach(() => setup({ isNewEditorEnabled: vi.fn().mockReturnValue(false) }));
-
-        it('stays disabled', () => {
-            expect(spectator.component.$menuItems()[1].disabled).toBe(true);
         });
     });
 
@@ -811,27 +797,6 @@ describe('DotRelationshipFieldComponent', () => {
      * They matter because the dialog is being replaced wholesale, and "the add button still opens
      * something" is an easy thing to keep while losing the guard in front of it.
      */
-    describe('the picker title', () => {
-        /** The dialog is titled "Select {type}", so it needs the target type's name. */
-        it('hands the picker the target content type name', () => {
-            setup({ contentType: vi.fn().mockReturnValue({ id: 'ct-1', name: 'Activity' }) });
-            const dialogService = spectator.inject(DialogService);
-            (dialogService.open as Mock).mockClear();
-
-            spectator.component.showExistingContentDialog();
-
-            expect(dialogService.open).toHaveBeenCalledWith(
-                expect.anything(),
-                expect.objectContaining({
-                    data: expect.objectContaining({
-                        contentTypeId: 'ct-1',
-                        contentTypeName: 'Activity'
-                    })
-                })
-            );
-        });
-    });
-
     describe('the picker language', () => {
         const pickerLanguageId = () => {
             const dialogService = spectator.inject(DialogService);

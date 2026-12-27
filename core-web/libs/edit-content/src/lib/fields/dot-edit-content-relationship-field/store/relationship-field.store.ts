@@ -1,19 +1,12 @@
-import { tapResponse } from '@ngrx/operators';
 import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
-import { EMPTY, forkJoin, merge, Observable, of, pipe } from 'rxjs';
+import { EMPTY, forkJoin, Observable, of, pipe } from 'rxjs';
 
 import { computed, inject } from '@angular/core';
 
 import { catchError, map, switchMap, tap } from 'rxjs/operators';
 
-import {
-    ComponentStatus,
-    DotCMSContentlet,
-    DotCMSContentType,
-    ContentTypeRelationshipField,
-    DotLanguage
-} from '@dotcms/dotcms-models';
+import { DotCMSContentlet, ContentTypeRelationshipField, DotLanguage } from '@dotcms/dotcms-models';
 
 import { RelationshipFieldService } from './relationship-field.service';
 
@@ -25,7 +18,7 @@ import {
     RelationshipFieldSettings,
     SelectionMode
 } from '../models/relationship.models';
-import { buildRelationshipColumns, isNewEditorEnabled } from '../utils';
+import { buildRelationshipColumns } from '../utils';
 
 /**
  * Rows revealed per step.
@@ -37,8 +30,6 @@ export const RELATED_PAGE_SIZE = 40;
 
 export interface RelationshipFieldState {
     data: DotCMSContentlet[];
-    /** Status of the related content type, the only thing the field waits for. */
-    status: ComponentStatus;
     field: ContentTypeRelationshipField | null;
     /**
      * The validated relationship settings, published by `RelationshipFieldService.prepareField`.
@@ -47,7 +38,8 @@ export interface RelationshipFieldState {
      */
     relationships: RelationshipDescriptor | null;
     selectionMode: SelectionMode | null;
-    contentType: DotCMSContentType | null;
+    /** The related content type, as the field names it. Null when the definition is not usable. */
+    contentTypeId: string | null;
     staticColumns: number;
     /**
      * Whether the list is showing every related item or only the first {@link RELATED_PAGE_SIZE}.
@@ -65,11 +57,10 @@ export interface RelationshipFieldState {
 
 const initialState: RelationshipFieldState = {
     data: [],
-    status: ComponentStatus.INIT,
     field: null,
     relationships: null,
     selectionMode: null,
-    contentType: null,
+    contentTypeId: null,
     staticColumns: STATIC_COLUMNS,
     showingAll: false
 };
@@ -96,24 +87,15 @@ export const RelationshipFieldStore = signalStore(
          * Below that there is nothing to expand and nothing to collapse.
          */
         $canToggleAll: computed(() => state.data().length > RELATED_PAGE_SIZE),
-        /** The table's data columns; image columns are recognised before the content type loads. */
+        /** The table's data columns. */
         columns: computed(() =>
             buildRelationshipColumns({
                 field: state.field(),
-                contentType: state.contentType(),
                 data: state.data()
             })
         ),
-        /** Whether the related content type uses the new editor; false until it is loaded. */
-        isNewEditorEnabled: computed(() => {
-            const contentType = state.contentType();
-
-            return contentType !== null && isNewEditorEnabled(contentType);
-        }),
-        /** Whether the related content type is being requested. */
-        isLoadingContentType: computed(() => state.status() === ComponentStatus.LOADING),
-        /** Whether the related content type could not be loaded. */
-        hasContentTypeError: computed(() => state.status() === ComponentStatus.ERROR),
+        /** Whether the field's definition does not say what it relates, so nothing can be added. */
+        isInvalid: computed(() => state.field() !== null && state.contentTypeId() === null),
         /**
          * Checks if the create new content button is disabled based on the selection mode and the number of items.
          * @returns {boolean} True if the button is disabled, false otherwise.
@@ -153,7 +135,7 @@ export const RelationshipFieldStore = signalStore(
             relationshipFieldService = inject(RelationshipFieldService),
             dotEditContentService = inject(DotEditContentService)
         ) => {
-            /** Reads the field's settings; null, with an error status, when they are not usable. */
+            /** Reads the field's settings; null when they are not usable. */
             const readSettings = (
                 field: ContentTypeRelationshipField
             ): RelationshipFieldSettings | null => {
@@ -164,52 +146,6 @@ export const RelationshipFieldStore = signalStore(
 
                     return null;
                 }
-            };
-
-            /** Loads the related content type, unless the field already has it. */
-            const loadContentType = (
-                field: ContentTypeRelationshipField
-            ): Observable<DotCMSContentType> => {
-                const settings = readSettings(field);
-
-                if (!settings) {
-                    patchState(store, {
-                        relationships: null,
-                        selectionMode: null,
-                        contentType: null,
-                        status: ComponentStatus.ERROR
-                    });
-
-                    return EMPTY;
-                }
-
-                const { contentTypeId, relationships, selectionMode } = settings;
-                const loaded = store.contentType();
-                const isLoaded =
-                    loaded !== null && [loaded.id, loaded.variable].includes(contentTypeId);
-
-                patchState(store, {
-                    relationships,
-                    selectionMode,
-                    contentType: isLoaded ? loaded : null,
-                    status: isLoaded ? ComponentStatus.LOADED : ComponentStatus.LOADING
-                });
-
-                if (isLoaded) {
-                    return EMPTY;
-                }
-
-                return relationshipFieldService.loadContentType(contentTypeId).pipe(
-                    tapResponse({
-                        next: (contentType) =>
-                            patchState(store, { contentType, status: ComponentStatus.LOADED }),
-                        // Shown under the field, which stays usable: no global error message.
-                        error: (error) => {
-                            console.error('Relationship field: content type not loaded', error);
-                            patchState(store, { status: ComponentStatus.ERROR });
-                        }
-                    })
-                );
             };
 
             /**
@@ -260,8 +196,8 @@ export const RelationshipFieldStore = signalStore(
                 },
                 /**
                  * Initializes the field. The related items are shown at once, from the contentlet;
-                 * the related content type and, in a new translation, the items' translated versions
-                 * load in the background and never change which items are related.
+                 * in a new translation, the items' translated versions load in the background and never
+                 * change which items are related.
                  *
                  * @param {object} params - The initialization parameters.
                  * @param {ContentTypeRelationshipField} params.field - The relationship field.
@@ -285,12 +221,17 @@ export const RelationshipFieldStore = signalStore(
                                   })
                                 : store.data();
 
-                            patchState(store, { field, data });
+                            const settings = readSettings(field);
 
-                            return merge(
-                                loadContentType(field),
-                                loadTranslations(data, targetLanguageId, targetLanguage)
-                            );
+                            patchState(store, {
+                                field,
+                                data,
+                                contentTypeId: settings?.contentTypeId ?? null,
+                                relationships: settings?.relationships ?? null,
+                                selectionMode: settings?.selectionMode ?? null
+                            });
+
+                            return loadTranslations(data, targetLanguageId, targetLanguage);
                         })
                     )
                 ),

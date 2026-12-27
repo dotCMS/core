@@ -1,29 +1,21 @@
 import { byTestId, createHostFactory, mockProvider, SpectatorHost } from '@openng/spectator/vitest';
-import { defer, Observable, of, Subject } from 'rxjs';
+import { NEVER, Observable, Subject } from 'rxjs';
 import { vi } from 'vitest';
 
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
-import { DialogService } from 'primeng/dynamicdialog';
+import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { Menu } from 'primeng/menu';
 
 import {
     DotContentTypeService,
-    DotFieldService,
     DotHttpErrorManagerService,
     DotMessageService
 } from '@dotcms/data-access';
-import {
-    ContentTypeRelationshipField,
-    DotCMSContentlet,
-    DotCMSContentType,
-    DotLanguage
-} from '@dotcms/dotcms-models';
+import { ContentTypeRelationshipField, DotCMSContentlet, DotLanguage } from '@dotcms/dotcms-models';
 import {
     createFakeContentlet,
-    createFakeContentType,
-    createFakeImageField,
     createFakeLanguage,
     createFakeRelationshipField
 } from '@dotcms/utils-testing';
@@ -92,9 +84,6 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
     let spectator: SpectatorHost<DotEditContentRelationshipFieldComponent, HostFormComponent>;
     let control: FormControl<string>;
 
-    /** One pending answer per content type request, answered by the test. */
-    let contentTypeRequests: Subject<DotCMSContentType>[];
-
     const isCopyingLocale = signal(false);
     const currentLocale = signal<DotLanguage | null>(null);
     const openContent = vi.fn();
@@ -107,18 +96,11 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
         detectChanges: false,
         providers: [
             mockProvider(DotMessageService, { get: vi.fn((key: string) => key) }),
+            // Never answers: whatever the field does must work without the related content type.
             mockProvider(DotContentTypeService, {
-                // Cold, like the real request: each subscription, a retry included, is a new one.
-                getContentType: vi.fn(() =>
-                    defer(() => {
-                        const request = new Subject<DotCMSContentType>();
-                        contentTypeRequests.push(request);
-
-                        return request;
-                    })
-                )
+                getContentType: vi.fn(() => NEVER),
+                filterContentTypes: vi.fn(() => NEVER)
             }),
-            mockProvider(DotFieldService, { getFields: vi.fn(() => of([])) }),
             mockProvider(DotHttpErrorManagerService),
             mockProvider(DotEditContentService, { getContentById }),
             mockProvider(DialogService),
@@ -156,28 +138,6 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
         spectator.detectChanges();
     };
 
-    const contentTypeLoads = (overrides: Partial<DotCMSContentType> = {}) => {
-        const request = contentTypeRequests.at(-1);
-        request?.next(
-            createFakeContentType({ id: 'related-id', variable: 'Related', ...overrides })
-        );
-        request?.complete();
-        spectator.detectChanges();
-    };
-
-    /** Fails the pending request and leaves time for a delayed retry to start. */
-    const requestFails = () => {
-        contentTypeRequests.at(-1)?.error(new HttpErrorResponse({ status: 500 }));
-        vi.advanceTimersByTime(10_000);
-        spectator.detectChanges();
-    };
-
-    /** The first request and its one retry fail. */
-    const contentTypeFails = () => {
-        requestFails();
-        requestFails();
-    };
-
     const rowTitles = () =>
         spectator
             .queryAll(byTestId('relationship-navigate-link'))
@@ -185,6 +145,21 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
 
     const addButton = () =>
         spectator.query(byTestId('relationship-add-button'))?.querySelector('button');
+
+    /** Opens the "+" menu and clicks one of its entries. */
+    const chooseFromAddMenu = (label: string) => {
+        spectator.query(Menu)?.show({ currentTarget: addButton() } as unknown as Event);
+        spectator.detectChanges();
+        const entry = Array.from(
+            document.querySelectorAll<HTMLElement>(
+                '.p-menu-item:not(.p-disabled) .p-menu-item-link'
+            )
+        ).find((link) => link.textContent?.includes(label));
+
+        expect(entry, `the menu offers "${label}"`).toBeTruthy();
+        spectator.click(entry as HTMLElement);
+        spectator.detectChanges();
+    };
 
     const removeFirstRow = () => {
         const button = spectator
@@ -197,17 +172,13 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
     };
 
     beforeEach(() => {
-        vi.useFakeTimers();
-        contentTypeRequests = [];
         isCopyingLocale.set(false);
         currentLocale.set(null);
         getContentById.mockReset();
         openContent.mockReset();
     });
 
-    afterEach(() => vi.useRealTimers());
-
-    describe('while the related content type loads', () => {
+    describe('when the field opens', () => {
         it('should keep the saved identifiers in the form', () => {
             setup();
 
@@ -215,13 +186,13 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
             expect(control.pristine).toBe(true);
         });
 
-        it('should already show the related items', () => {
+        it('should show the related items', () => {
             setup();
 
             expect(rowTitles()).toEqual(['First', 'Second']);
         });
 
-        it('should already show the values of the configured showFields', () => {
+        it('should show the values of the configured showFields', () => {
             setup({ field: fieldShowing('title,summary') });
 
             const rows = spectator.queryAll(byTestId('relationship-row'));
@@ -231,11 +202,13 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
             expect(rows[1]).toContainText('Second summary');
         });
 
-        // What the server sends for a set field of a related item.
+        // What the server sends for a set field: with the content, or in the picker's results. The
+        // picker sends an image field as a bare identifier, and names it in `titleImage`.
         it.each([
             ['image', { hero: { identifier: 'hero-1', name: 'a.png', mimeType: 'image/png' } }],
-            ['binary', { hero: '/dA/id-1/hero/a.png', heroContentAsset: 'id-1/hero' }]
-        ])('should already show an %s column as a thumbnail, from the value itself', (_, hero) => {
+            ['binary', { hero: '/dA/id-1/hero/a.png', heroContentAsset: 'id-1/hero' }],
+            ['image just picked', { hero: 'hero-1', titleImage: 'hero' }]
+        ])('should show a column holding an %s as a thumbnail', (_, hero) => {
             setup({
                 items: [{ ...FIRST, hasTitleImage: false, ...hero } as DotCMSContentlet],
                 field: fieldShowing('title,hero')
@@ -246,48 +219,97 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
             expect(row, 'the related item has its row').toBeTruthy();
             expect(row).not.toContainText('[object Object]');
             expect(row).not.toContainText('/dA/');
+            expect(row).not.toContainText('hero-1');
             expect(row?.querySelector('[data-testid="contentlet-thumbnail"]')).toBeTruthy();
         });
 
-        it('should say why the "+" button is disabled', () => {
+        it('should not request the related content type', () => {
             setup();
 
-            spectator
-                .query(byTestId('relationship-add-button'))
-                ?.dispatchEvent(new MouseEvent('mouseenter'));
-            vi.advanceTimersByTime(1_000);
-            spectator.detectChanges();
+            const contentTypes = spectator.inject(DotContentTypeService);
 
-            expect(document.querySelector('.p-tooltip')?.textContent).toContain(
-                'dot.file.relationship.field.add.loading'
-            );
+            expect(contentTypes.getContentType).not.toHaveBeenCalled();
+            expect(contentTypes.filterContentTypes).not.toHaveBeenCalled();
         });
+    });
 
-        it('should keep the "+" button disabled until the content type arrives', () => {
+    describe('adding related content', () => {
+        it('should offer the "+" button at once', () => {
             setup();
-            expect(addButton()?.disabled).toBe(true);
 
-            contentTypeLoads();
             expect(addButton()?.disabled).toBe(false);
         });
 
-        it('should not bring back an item the author removed when the content type arrives', () => {
+        it('should open the picker on the type the field names', () => {
             setup();
 
-            removeFirstRow();
-            expect(control.value).toBe('id-2');
+            chooseFromAddMenu('dot.file.relationship.field.table.existing.content');
 
-            contentTypeLoads();
+            expect(spectator.inject(DialogService).open).toHaveBeenCalledWith(
+                expect.anything(),
+                expect.objectContaining({
+                    data: expect.objectContaining({
+                        contentTypeId: 'Related',
+                        selected: [FIRST, SECOND]
+                    })
+                })
+            );
+        });
+
+        it('should write the items the author picked', () => {
+            const onClose = new Subject<DotCMSContentlet[]>();
+            setup();
+            spectator
+                .inject(DialogService)
+                .open.mockReturnValue({ onClose } as unknown as DynamicDialogRef);
+
+            chooseFromAddMenu('dot.file.relationship.field.table.existing.content');
+            onClose.next([SECOND]);
+            spectator.detectChanges();
+
             expect(control.value).toBe('id-2');
+            expect(control.dirty).toBe(true);
             expect(rowTitles()).toEqual(['Second']);
+        });
+
+        // The host picks the editor, new or legacy, from the type.
+        it('should ask the host to create content of the type the field names', () => {
+            setup();
+
+            chooseFromAddMenu('dot.file.relationship.field.table.new.content');
+
+            expect(openContent).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    request: expect.objectContaining({ mode: 'new', contentType: 'Related' }),
+                    source: 'relationship'
+                })
+            );
+        });
+    });
+
+    describe("when the field's definition does not say what it relates", () => {
+        const UNUSABLE = {
+            ...FIELD,
+            relationships: null
+        } as unknown as ContentTypeRelationshipField;
+
+        it('should say so in the field, keep the related items and not let the author add', () => {
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            setup({ field: UNUSABLE });
+
+            expect(spectator.query(byTestId('field-load-error'))).toBeTruthy();
+            expect(addButton()?.disabled).toBe(true);
+            expect(rowTitles()).toEqual(['First', 'Second']);
+            expect(control.value).toBe('id-1,id-2');
         });
     });
 
     describe('content with nothing related', () => {
-        it('should show the empty message while the content type loads', () => {
+        it('should show the empty message and offer to relate content', () => {
             setup({ items: [] });
 
             expect(spectator.query(byTestId('relationship-field-empty'))).toBeTruthy();
+            expect(spectator.query(byTestId('relationship-empty-relate-link'))).toBeTruthy();
             expect(control.value).toBe('');
             expect(control.pristine).toBe(true);
         });
@@ -296,7 +318,6 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
     describe('when the content is saved or reloaded', () => {
         it('should show the new version at once, without writing to the form', () => {
             setup();
-            contentTypeLoads();
 
             spectator.setHostInput({
                 contentlet: { ...parentWith([SECOND]), inode: 'parent-2' }
@@ -313,7 +334,6 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
     describe('when a related item is edited in its own editor', () => {
         it('should refresh its row without marking the relationship as edited', () => {
             setup();
-            contentTypeLoads();
 
             spectator.click(byTestId('relationship-navigate-link'));
             const [{ onSaved }] = openContent.mock.calls[0];
@@ -326,90 +346,9 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
         });
     });
 
-    describe('once the related content type loaded', () => {
-        it('should take the column types from it, without asking for the fields', () => {
-            // An item related from the picker holds the image's identifier, not an object.
-            setup({
-                items: [{ ...FIRST, hasTitleImage: false, hero: 'hero-1' } as DotCMSContentlet],
-                field: fieldShowing('title,hero')
-            });
-            contentTypeLoads({
-                fields: [createFakeImageField({ variable: 'hero' })]
-            });
-
-            expect(
-                spectator
-                    .query(byTestId('relationship-row'))
-                    ?.querySelector('[data-testid="contentlet-thumbnail"]')
-            ).toBeTruthy();
-            expect(spectator.inject(DotFieldService).getFields).not.toHaveBeenCalled();
-        });
-    });
-
-    describe('when the related content type request fails', () => {
-        it('should retry once before showing an error', () => {
-            setup();
-
-            requestFails();
-            expect(contentTypeRequests).toHaveLength(2);
-            expect(spectator.query(byTestId('field-load-error'))).toBeNull();
-
-            requestFails();
-            expect(contentTypeRequests).toHaveLength(2);
-            expect(spectator.query(byTestId('field-load-error'))).toBeTruthy();
-        });
-
-        it('should recover without an error when a retry works', () => {
-            setup();
-
-            requestFails();
-            expect(contentTypeRequests).toHaveLength(2);
-            contentTypeLoads();
-
-            expect(spectator.query(byTestId('field-load-error'))).toBeNull();
-            expect(addButton()?.disabled).toBe(false);
-        });
-
-        it('should report the failure only in the field, and keep "+" disabled', () => {
-            setup();
-            contentTypeFails();
-
-            expect(spectator.query(byTestId('field-load-error'))).toBeTruthy();
-            expect(spectator.inject(DotHttpErrorManagerService).handle).not.toHaveBeenCalled();
-            expect(addButton()?.disabled).toBe(true);
-        });
-
-        it('should keep the saved identifiers and the related items', () => {
-            setup();
-            contentTypeFails();
-
-            expect(control.value).toBe('id-1,id-2');
-            expect(rowTitles()).toEqual(['First', 'Second']);
-        });
-
-        it('should still let the author remove an item', () => {
-            setup();
-            contentTypeFails();
-
-            removeFirstRow();
-
-            expect(control.value).toBe('id-2');
-            expect(control.dirty).toBe(true);
-        });
-
-        it('should not offer to relate content when nothing is related', () => {
-            setup({ items: [] });
-            contentTypeFails();
-
-            expect(spectator.query(byTestId('field-load-error'))).toBeTruthy();
-            expect(spectator.query(byTestId('relationship-empty-relate-link'))).toBeNull();
-        });
-    });
-
     describe('removing every item on purpose', () => {
         it('should empty the value and mark it as edited', () => {
             setup();
-            contentTypeLoads();
 
             removeFirstRow();
             removeFirstRow();
@@ -428,22 +367,11 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
             spectator.detectChanges();
         };
 
-        it('should keep the relationships when translating before the content type loaded', () => {
+        it('should keep the relationships when translating by hand', () => {
             getContentById.mockReturnValue(new Subject());
             setup();
 
             // A manual translation has no contentlet: the field keeps what it was showing.
-            startTranslation(null);
-
-            expect(control.value).toBe('id-1,id-2');
-            expect(rowTitles()).toEqual(['First', 'Second']);
-        });
-
-        it('should keep the relationships when translating after the content type failed', () => {
-            getContentById.mockReturnValue(new Subject());
-            setup();
-            contentTypeFails();
-
             startTranslation(null);
 
             expect(control.value).toBe('id-1,id-2');
@@ -467,9 +395,7 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
             };
             getContentById.mockImplementation(({ id }) => versions[id]);
             setup();
-            contentTypeLoads();
             startTranslation(null);
-            contentTypeLoads();
 
             removeFirstRow();
             versions['id-1'].next({ ...FIRST, title: 'Primero' });
