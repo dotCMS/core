@@ -1,5 +1,6 @@
 package com.dotcms.rest.api.v1.scheduler;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -435,6 +436,64 @@ public class SchedulerJobResourceTest {
                     form(jobName, LISTED));
 
             assertEquals(LISTED, SchedulerJobResource.storedJavaClass(jobName));
+        } finally {
+            purge(jobName, SchedulerJobResource.USER_JOB_GROUP);
+        }
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#updateJob}
+     * Given: a job stored with settings the form does not have: requests recovery and a job
+     * listener
+     * Expected: saving it from the form keeps those settings
+     */
+    @Test
+    public void test_updateJob_shouldKeepSettingsTheFormDoesNotHave() throws Exception {
+        final String jobName = "scheduler-job-" + UUID.randomUUID();
+        try {
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(), form(jobName, LISTED));
+            final JobDetail stored = QuartzUtils.getScheduler()
+                    .getJobDetail(jobName, SchedulerJobResource.USER_JOB_GROUP);
+            stored.setRequestsRecovery(true);
+            stored.addJobListener("scheduler-test-listener");
+            QuartzUtils.getScheduler().addJob(stored, true);
+
+            resource.updateJob(requestFor(admin), new MockHttpResponse().response(), jobName,
+                    form(jobName, LISTED));
+
+            final JobDetail updated = QuartzUtils.getScheduler()
+                    .getJobDetail(jobName, SchedulerJobResource.USER_JOB_GROUP);
+            assertTrue(updated.requestsRecovery());
+            assertArrayEquals(new String[] {"scheduler-test-listener"}, updated.getJobListenerNames());
+        } finally {
+            remove(jobName);
+        }
+    }
+
+    /**
+     * Method to test: {@link SchedulerJobResource#updateJob}
+     * Given: a job that requests recovery, has a job listener and whose class no longer exists
+     * Expected: repairing it from the form keeps the recovery setting and the listener
+     */
+    @Test
+    public void test_updateJob_jobWithMissingClass_shouldKeepRequestsRecovery() throws Exception {
+        final String jobName = "scheduler-job-" + UUID.randomUUID();
+        try {
+            resource.createJob(requestFor(admin), new MockHttpResponse().response(), form(jobName, LISTED));
+            final JobDetail stored = QuartzUtils.getScheduler()
+                    .getJobDetail(jobName, SchedulerJobResource.USER_JOB_GROUP);
+            stored.setRequestsRecovery(true);
+            stored.addJobListener("scheduler-test-listener");
+            QuartzUtils.getScheduler().addJob(stored, true);
+            storeMissingClass(jobName, SchedulerJobResource.USER_JOB_GROUP);
+
+            resource.updateJob(requestFor(admin), new MockHttpResponse().response(), jobName,
+                    form(jobName, LISTED));
+
+            final JobDetail repaired = QuartzUtils.getScheduler()
+                    .getJobDetail(jobName, SchedulerJobResource.USER_JOB_GROUP);
+            assertTrue(repaired.requestsRecovery());
+            assertArrayEquals(new String[] {"scheduler-test-listener"}, repaired.getJobListenerNames());
         } finally {
             purge(jobName, SchedulerJobResource.USER_JOB_GROUP);
         }
@@ -1272,6 +1331,8 @@ public class SchedulerJobResourceTest {
             new DotConnect().setSQL("DELETE FROM qrtz_excl_simple_triggers WHERE trigger_name = ? AND trigger_group = ?")
                     .addParam(trigger).addParam(jobGroup).loadResult();
             new DotConnect().setSQL("DELETE FROM qrtz_excl_triggers WHERE job_name = ? AND job_group = ?")
+                    .addParam(jobName).addParam(jobGroup).loadResult();
+            new DotConnect().setSQL("DELETE FROM qrtz_excl_job_listeners WHERE job_name = ? AND job_group = ?")
                     .addParam(jobName).addParam(jobGroup).loadResult();
             new DotConnect().setSQL("DELETE FROM qrtz_excl_job_details WHERE job_name = ? AND job_group = ?")
                     .addParam(jobName).addParam(jobGroup).loadResult();

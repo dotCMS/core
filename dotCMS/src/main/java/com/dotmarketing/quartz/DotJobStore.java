@@ -11,6 +11,8 @@ import com.microsoft.sqlserver.jdbc.ISQLServerConnection;
 import com.rainerhahnekamp.sneakythrow.Sneaky;
 import java.io.IOException;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import javax.sql.DataSource;
 import org.quartz.JobDetail;
@@ -65,9 +67,10 @@ public class DotJobStore extends JobStoreCMT {
 
 	/**
 	 * Saves an existing job with new settings and replaces its trigger, or adds the trigger when the
-	 * job has none, in one transaction. A trigger that cannot be stored (for example one whose cron
-	 * expression is longer than its column) leaves the job as it was instead of keeping the new
-	 * settings with the old schedule. The scheduler is told about the new schedule once the
+	 * job has none, in one transaction. An update-only save keeps the stored job's
+	 * requests-recovery setting and job listeners. A trigger that cannot be stored (for example one
+	 * whose cron expression is longer than its column) leaves the job as it was instead of keeping the
+	 * new settings with the old schedule. The scheduler is told about the new schedule once the
 	 * transaction commits.
 	 *
 	 * @param job        the job to save, replacing the stored one of the same name and group
@@ -87,6 +90,7 @@ public class DotJobStore extends JobStoreCMT {
 				// Quartz's delete does not hold its lock for the whole delete, and storeJob inserts a
 				// missing job, so update the row directly: the database orders this UPDATE and the
 				// delete's DELETE of the same row, and an UPDATE that finds no row saves nothing
+				keepStoredSettings(conn, job);
 				if (updateJobDetail(conn, job) == 0) {
 					throw new JobNotFoundException(job.getName(), job.getGroup());
 				}
@@ -142,6 +146,36 @@ public class DotJobStore extends JobStoreCMT {
 				throw new JobPersistenceException("Couldn't remove job: " + e.getMessage(), e);
 			}
 		});
+	}
+
+	/**
+	 * Copies onto the job the stored settings that a caller saving over it does not supply: its
+	 * requests-recovery setting and its job listeners. They are read from the tables
+	 * directly because Quartz's job lookup loads the stored class, which may no longer exist. The job
+	 * is left as it was when it has no stored row.
+	 *
+	 * @param conn the store's connection for the current transaction
+	 * @param job  the job about to replace the stored one of the same name and group
+	 * @throws JobPersistenceException when the stored settings cannot be read
+	 */
+	private void keepStoredSettings(final Connection conn, final JobDetail job) throws JobPersistenceException {
+		final String sql = "SELECT requests_recovery FROM " + tablePrefix
+				+ "job_details WHERE job_name = ? AND job_group = ?";
+		try (PreparedStatement statement = conn.prepareStatement(sql)) {
+			statement.setString(1, job.getName());
+			statement.setString(2, job.getGroup());
+			try (ResultSet row = statement.executeQuery()) {
+				if (!row.next()) {
+					return;
+				}
+				job.setRequestsRecovery(row.getBoolean("requests_recovery"));
+			}
+			for (final String listener : getDelegate().selectJobListeners(conn, job.getName(), job.getGroup())) {
+				job.addJobListener(listener);
+			}
+		} catch (final SQLException e) {
+			throw new JobPersistenceException("Couldn't read the stored job: " + e.getMessage(), e);
+		}
 	}
 
 	/**

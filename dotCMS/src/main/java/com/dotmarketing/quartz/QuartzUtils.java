@@ -497,7 +497,8 @@ public class QuartzUtils {
 	 * Schedules the given job as {@link #scheduleTask(ScheduledTask)} does, limited by the mode.
 	 * In {@link SaveMode#CREATE_ONLY} the job and its trigger are stored in one insert-only call. In
 	 * {@link SaveMode#UPDATE_ONLY} the job's stored row is updated, never inserted, in the
-	 * transaction that also replaces its trigger. When a delete running at the same time removes
+	 * transaction that also replaces its trigger; the stored requests-recovery setting and job
+	 * listeners are kept. When a delete running at the same time removes
 	 * the row first, nothing is saved; when this save gets in first,
 	 * {@link #removeJobAndTriggers(String, String)} waits for it to commit and then removes the job
 	 * with its new trigger.
@@ -530,8 +531,8 @@ public class QuartzUtils {
 
 		if (mode == SaveMode.UPDATE_ONLY) {
 			// Not read from the store first: that loads the stored class, which no longer exists for a
-			// broken job, and the new settings replace everything it holds. The store's UPDATE finds
-			// no row when the job is missing.
+			// broken job. The store keeps the settings the caller does not supply, and its UPDATE
+			// finds no row when the job is missing.
 			jobDetail = new JobDetail(jobName, jobGroup, Class.forName(job.getJavaClassName()));
 		} else if (mode == SaveMode.CREATE_ONLY || (jobDetail = scheduler.getJobDetail(jobName, jobGroup)) == null) {
 			jobDetail = new JobDetail(jobName, jobGroup, Class.forName(job.getJavaClassName()));
