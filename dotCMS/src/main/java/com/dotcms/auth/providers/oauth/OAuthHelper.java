@@ -668,7 +668,8 @@ public class OAuthHelper {
      * <p>The id_token's groups claim is added only when userinfo has none and no groups URL is
      * configured. That keeps the order userinfo claim, groups URL, id_token claim: a site that
      * already fetches groups from a URL may also receive a groups claim in its id_token with
-     * different values (ids instead of names, for example), and must keep using the URL.
+     * different values (ids instead of names, for example), and must keep using the URL. An
+     * explicit null in userinfo counts as absent, as it does for the email and names.
      *
      * <p>The groups endpoint's {@code {email}} placeholder must resolve to the address dotCMS
      * actually assigned the user — via {@code emailClaim} and the {@code EMAIL_CLAIMS}

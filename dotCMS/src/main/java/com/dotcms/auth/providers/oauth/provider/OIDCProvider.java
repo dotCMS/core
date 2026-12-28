@@ -543,12 +543,19 @@ public class OIDCProvider implements OAuthProvider {
      * claim is absent. The caller adds the id_token's groups claim to {@code userInfo} only when
      * userinfo has none and no groups URL is configured, so the overall order is userinfo claim,
      * groups URL, id_token claim.
+     *
+     * <p>A claim sent as a plain string is one group: AD FS, among others, sends a list only when
+     * the user has several.
      */
     @Override
     public Collection<String> getGroups(final String accessToken, final Map<String, Object> userInfo) {
         // Prefer the claim from userinfo if configured
         if (UtilMethods.isSet(groupsClaim) && userInfo != null && userInfo.containsKey(groupsClaim)) {
-            return OAuthGroupsFetcher.toStringList(userInfo.get(groupsClaim));
+            final Object groups = userInfo.get(groupsClaim);
+            if (groups instanceof String group && UtilMethods.isSet(group)) {
+                return List.of(group);
+            }
+            return OAuthGroupsFetcher.toStringList(groups);
         }
         // Fall back to a separate groups endpoint if configured (Google Workspace, GitHub —
         // IdPs that cannot emit groups in claims). Failures propagate — the caller must be

@@ -203,10 +203,62 @@ class OAuthHelperGroupSecurityTest {
         verify(roles.api, never()).loadRoleByKey(anyString());
     }
 
+    /** AD FS sends a user's only group as a plain string instead of a list. */
+    @Test
+    void singleStringGroupFromIdToken_mapsToRole() throws Exception {
+        final Role editorRole = role("dotcms-editor");
+        final RoleApiMocks roles = roleApiMocks(editorRole);
+
+        runOidcLogin(roles, Map.of(), Map.of("sub", "subject-1"),
+                Map.of("sub", "subject-1", "groups", "editors"));
+
+        verify(roles.api).addRoleToUser(eq(editorRole), any(User.class));
+    }
+
+    /** A plain string from userinfo is one group too, and it is not split on separators. */
+    @Test
+    void singleStringGroupFromUserInfo_mapsToRole_withoutSplitting() throws Exception {
+        final Role editorRole = role("dotcms-editor");
+        final RoleApiMocks roles = roleApiMocks(editorRole);
+        final Map<String, Object> idToken = Map.of("sub", "subject-1");
+
+        runOidcLogin(roles, Map.of(), Map.of("sub", "subject-1", "groups", "editors"), idToken);
+        verify(roles.api).addRoleToUser(eq(editorRole), any(User.class));
+
+        final RoleApiMocks unsplit = roleApiMocks(editorRole);
+        runOidcLogin(unsplit, Map.of(), Map.of("sub", "subject-1", "groups", "editors,authors"), idToken);
+        verify(unsplit.api, never()).loadRoleByKey(anyString());
+    }
+
+    /** A blank string names no group, even when unmapped group names are allowed through. */
+    @Test
+    void blankStringGroup_mapsToNothing() throws Exception {
+        final RoleApiMocks roles = roleApiMocks(role("dotcms-editor"));
+
+        runOidcLogin(roles, Map.of("allowUnmappedGroups", "true"), Map.of("sub", "subject-1"),
+                Map.of("sub", "subject-1", "groups", "  "));
+
+        verify(roles.api, never()).loadRoleByKey(anyString());
+    }
+
+    /** An explicit null in userinfo counts as a missing claim, so the ID token groups are used. */
+    @Test
+    void nullGroupsInUserInfo_fallBackToIdToken() throws Exception {
+        final Role editorRole = role("dotcms-editor");
+        final RoleApiMocks roles = roleApiMocks(editorRole);
+        final Map<String, Object> userInfo = new HashMap<>(Map.of("sub", "subject-1"));
+        userInfo.put("groups", null);
+
+        runOidcLogin(roles, Map.of(), userInfo,
+                Map.of("sub", "subject-1", "groups", List.of("editors")));
+
+        verify(roles.api).addRoleToUser(eq(editorRole), any(User.class));
+    }
+
     /**
      * A configured groups URL is used ahead of the ID token groups. The URL asks for an email the
-     * user does not have, so taking the URL path shows up as that error without a network call. The literal address
-     * keeps the config's host check from needing DNS.
+     * user does not have, so taking the URL path shows up as that error without a network call.
+     * The literal address keeps the config's host check from needing DNS.
      */
     @Test
     void groupsUrl_isUsedAheadOfIdTokenGroups() throws Exception {
