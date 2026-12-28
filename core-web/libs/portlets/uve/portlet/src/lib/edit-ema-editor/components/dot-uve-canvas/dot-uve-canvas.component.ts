@@ -197,9 +197,7 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
         const dragItem = this.uveStore.editorDragItem();
 
         const showDropzone =
-            canEditPage &&
-            state === EDITOR_STATE.DRAGGING &&
-            this.uveStore.layoutSaveStatus() !== 'saving';
+            canEditPage && state === EDITOR_STATE.DRAGGING && !this.uveStore.$layoutIsBusy();
 
         return showDropzone
             ? {
@@ -288,7 +286,7 @@ export class DotUveCanvasComponent implements AfterViewInit, OnDestroy {
         const state = this.uveStore.editorState();
         const dragIsActive = state === EDITOR_STATE.DRAGGING || state === EDITOR_STATE.SCROLL_DRAG;
         // A layout save ends in a new render of the page, which would drop what the user starts on it
-        const isSavingLayout = this.uveStore.layoutSaveStatus() === 'saving';
+        const isSavingLayout = this.uveStore.$layoutIsBusy();
 
         return dragIsActive || isSavingLayout ? 'none' : 'auto';
     });

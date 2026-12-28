@@ -322,7 +322,7 @@ function createUVEStoreMock() {
         $lockOptions: signal<WorkflowLockOptions | null>(UNLOCKED),
         editorCanEditContent: signal(true),
         editorCanEditLayout: signal(false),
-        layoutSaveStatus: signal('idle'),
+        $layoutIsBusy: signal(false),
         $iframeLayoutLocked: signal(false),
         editorState,
         $editorIsInDraggingState: computed(() => editorState() === EDITOR_STATE.DRAGGING),
@@ -2928,7 +2928,7 @@ describe('DotUveCanvasComponent', () => {
         });
 
         it('should not let the user reach the page while a layout change is saved', () => {
-            store.layoutSaveStatus.set('saving');
+            store.$layoutIsBusy.set(true);
             spectator.detectChanges();
 
             expect(pageFrame().style.pointerEvents).toBe('none');

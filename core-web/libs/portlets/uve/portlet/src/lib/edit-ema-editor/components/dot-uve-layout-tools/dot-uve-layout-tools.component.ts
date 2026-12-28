@@ -152,7 +152,7 @@ export class DotUveLayoutToolsComponent {
 
     protected readonly $layer = viewChild<ElementRef<HTMLElement>>('layer');
 
-    protected readonly $isSaving = computed(() => this.store.layoutSaveStatus() === 'saving');
+    protected readonly $isSaving = this.store.$layoutIsBusy;
 
     /**
      * The layout as the page shows it. A page dotCMS renders keeps the old order until a move is

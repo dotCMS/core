@@ -150,6 +150,18 @@ describe('gestures on a contentlet', () => {
             expect(callback).not.toHaveBeenCalled();
         });
 
+        it('should keep keys to the text being typed in a web component', () => {
+            const field = document.createElement('input');
+            element('outside').attachShadow({ mode: 'open' }).append(field);
+
+            fire('text', mouse('click'));
+            field.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, composed: true })
+            );
+
+            expect(callback).not.toHaveBeenCalled();
+        });
+
         it('should report none after the editor cleared the selection', () => {
             fire('text', mouse('click'));
             say(__DOTCMS_UVE_EVENT__.UVE_SELECTION_CLEARED);

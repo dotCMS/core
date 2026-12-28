@@ -35,6 +35,7 @@ describe('DotUveLayoutSettingsComponent', () => {
         layoutScopeQuestion: signal<unknown>(null),
         layoutDeleteQuestion: signal<unknown>(null),
         layoutSaveStatus: signal<string>('idle'),
+        $layoutIsBusy: (): boolean => store.layoutSaveStatus() === 'saving',
         layoutChangeSettings: vi.fn(),
         layoutLoadSettings: vi.fn()
     };

@@ -49,6 +49,7 @@ describe('DotUveSharedTemplateComponent', () => {
         layoutTemplatePicker: signal(false),
         layoutTemplateUndo: signal<{ templateId: string; title: string } | null>(null),
         layoutSaveStatus: signal('idle'),
+        $layoutIsBusy: (): boolean => store.layoutSaveStatus() === 'saving',
         layoutCancelTemplate: vi.fn(),
         layoutUseTemplate: vi.fn(),
         layoutUndoTemplate: vi.fn(),

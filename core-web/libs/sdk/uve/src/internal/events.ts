@@ -437,6 +437,14 @@ function isTextEntry(element: Element | null | undefined): boolean {
     );
 }
 
+/** Whether an event comes from a place where the user types, also inside a web component. */
+function isFromTextEntry(event: Event): boolean {
+    // From outside a web component the target of an event is the component, not the field in it
+    return [event.target, event.composedPath()[0]].some((element) =>
+        isTextEntry(element as Element | null | undefined)
+    );
+}
+
 /**
  * Subscribes to contentlet click events in the UVE editor.
  *
@@ -478,7 +486,7 @@ export function onContentletClicked(callback: UVEEventHandler) {
                 gesturesEnabled &&
                 event.detail > 1 &&
                 target.closest('a[href]') &&
-                !isTextEntry(target)
+                !isFromTextEntry(event)
             ) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -557,7 +565,7 @@ export function onContentletGesture(callback: UVEEventHandler<DotCMSContentletGe
         const element = contentletAt(target);
 
         // A block editor field opens its own editor
-        if (!element || isTextEntry(target) || target.closest('[data-block-editor-content]')) {
+        if (!element || isFromTextEntry(event) || target.closest('[data-block-editor-content]')) {
             return;
         }
 
@@ -579,7 +587,7 @@ export function onContentletGesture(callback: UVEEventHandler<DotCMSContentletGe
     const contextMenuCallback = (event: MouseEvent) => {
         const target = event.target as HTMLElement;
 
-        if (!gesturesEnabled || isTextEntry(target)) {
+        if (!gesturesEnabled || isFromTextEntry(event)) {
             return;
         }
 
@@ -613,7 +621,7 @@ export function onContentletGesture(callback: UVEEventHandler<DotCMSContentletGe
             gesturesEnabled &&
             hasSelection &&
             (event.key === 'Delete' || event.key === 'Backspace') &&
-            !isTextEntry(event.target as HTMLElement)
+            !isFromTextEntry(event)
         ) {
             callback({ type: 'remove' });
         }

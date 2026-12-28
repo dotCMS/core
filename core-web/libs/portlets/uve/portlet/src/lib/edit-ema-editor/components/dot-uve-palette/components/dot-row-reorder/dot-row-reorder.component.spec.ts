@@ -130,7 +130,7 @@ describe('DotRowReorderComponent', () => {
                         layoutSelect: vi.fn(),
                         layoutChange: vi.fn(),
                         layoutRemove: vi.fn(),
-                        layoutSaveStatus: signal('idle')
+                        $layoutIsBusy: signal(false)
                     }
                 }
             ]

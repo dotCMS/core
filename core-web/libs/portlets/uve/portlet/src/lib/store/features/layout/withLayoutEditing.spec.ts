@@ -321,6 +321,135 @@ describe('withLayoutEditing', () => {
         });
     });
 
+    describe('a change that was saved, on a page that could not be reloaded', () => {
+        const failToReload = () => {
+            pageAsset.set(pageWith({ anonymous: true }));
+            reloadPage.mockReturnValueOnce(throwError(() => new Error('reload')) as never);
+            store.layoutChange(rowsNamed('changed'));
+        };
+
+        it('should keep the change on screen and not say that it failed', () => {
+            failToReload();
+
+            expect(shownRows()).toBe('changed');
+            expect(store.layoutSaveStatus()).toBe('unloaded');
+            expect(store.layoutUndone()).toBe(0);
+        });
+
+        it('should only reload the page when the user tries again', () => {
+            failToReload();
+            reloadPage.mockReturnValueOnce(throwError(() => new Error('reload')) as never);
+            store.layoutRetry();
+            expect(store.layoutSaveStatus()).toBe('unloaded');
+
+            store.layoutRetry();
+            expect(store.layoutSaveStatus()).toBe('saved');
+            expect(service.save).toHaveBeenCalledTimes(1);
+        });
+
+        it('should hold further changes until the page is there, as containers have new numbers', () => {
+            failToReload();
+            expect(store.$layoutIsBusy()).toBe(true);
+
+            store.layoutChange(rowsNamed('ignored'));
+            store.layoutEdit(() => rowsNamed('waited'));
+            expect(service.save).toHaveBeenCalledTimes(1);
+
+            store.layoutRetry();
+            expect(service.save).toHaveBeenCalledTimes(2);
+            expect(shownRows()).toBe('waited');
+        });
+    });
+
+    describe('leaving the page while a change is on its way', () => {
+        const goTo = (id: string) => {
+            pageAsset.set(pageWith({ id, rows: `rows of ${id}` }));
+            spectator.flushEffects();
+        };
+
+        it('should not save the rows of the next page on the one before it', () => {
+            const whole = new Subject<DotCMSPageAsset>();
+            loadSavedPage.mockReturnValueOnce(whole as never);
+            pageAsset.set({ ...pageWith({ anonymous: true }), source: 'graphql' } as never);
+            store.layoutChangeSettings({ header: false });
+
+            goTo('next');
+            whole.next(pageWith({ anonymous: true }));
+
+            expect(service.save).not.toHaveBeenCalled();
+            expect(shownRows()).toBe('rows of next');
+        });
+
+        it('should save nothing when the whole page that comes is another one', () => {
+            loadSavedPage.mockReturnValueOnce(of(pageWith({ id: 'next', anonymous: true })));
+            pageAsset.set({ ...pageWith({ anonymous: true }), source: 'graphql' } as never);
+            store.layoutChangeSettings({ header: false });
+
+            expect(service.save).not.toHaveBeenCalled();
+        });
+
+        it('should not ask on the next page what the change applies to', () => {
+            const reference = new Subject<typeof REFERENCE>();
+            service.getReference = vi.fn(() => reference);
+            store.layoutChange(rowsNamed('changed'));
+
+            goTo('next');
+            reference.next(REFERENCE);
+
+            expect(store.layoutScopeQuestion()).toBeNull();
+        });
+
+        it('should not bring the page before it back with a late reload', () => {
+            const reload = new Subject<undefined>();
+            reloadPage.mockReturnValueOnce(reload as never);
+            pageAsset.set(pageWith({ anonymous: true }));
+            store.layoutChange(rowsNamed('changed'));
+            expect(reload.observed).toBe(true);
+
+            goTo('next');
+
+            expect(reload.observed).toBe(false);
+            expect(store.layoutSaveStatus()).toBe('idle');
+        });
+
+        it('should stop a late reload when only the language changes, and still say it was saved', () => {
+            const reload = new Subject<undefined>();
+            reloadPage.mockReturnValueOnce(reload as never);
+            pageAsset.set(pageWith({ anonymous: true }));
+            store.layoutChange(rowsNamed('changed'));
+
+            pageAsset.update(
+                (asset) =>
+                    ({
+                        ...asset,
+                        viewAs: { ...asset.viewAs, language: { id: 99 } }
+                    }) as DotCMSPageAsset
+            );
+            spectator.flushEffects();
+
+            expect(reload.observed).toBe(false);
+            expect(store.layoutSaveStatus()).toBe('saved');
+        });
+
+        it('should finish a save that was sent, and let the next page be changed meanwhile', () => {
+            const first = new Subject();
+            service.save = vi.fn(() => first);
+            pageAsset.set(pageWith({ anonymous: true }));
+            store.layoutChange(rowsNamed('changed'));
+
+            goTo('next');
+            expect(first.observed).toBe(true);
+
+            store.layoutChange(rowsNamed('other'));
+            expect(store.layoutScopeQuestion()).toEqual(REFERENCE);
+
+            first.next({});
+            first.complete();
+            expect(reloadPage).not.toHaveBeenCalled();
+            expect(store.layoutScopeQuestion()).toEqual(REFERENCE);
+        });
+    });
+
     describe('deleting something that may hold content', () => {
         const removed = [{ identifier: 'container', uuid: '1' }];
 

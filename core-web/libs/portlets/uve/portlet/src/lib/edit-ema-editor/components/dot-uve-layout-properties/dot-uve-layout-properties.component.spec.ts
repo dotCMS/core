@@ -49,6 +49,7 @@ describe('DotUveLayoutPropertiesComponent', () => {
     let spectator: Spectator<DotUveLayoutPropertiesComponent>;
 
     const page = (rows = ROWS) => ({
+        page: { identifier: 'page' },
         layout: { body: { rows } },
         containers: { main: { container: { title: 'Main' } } }
     });
@@ -56,6 +57,7 @@ describe('DotUveLayoutPropertiesComponent', () => {
         pageAsset: signal(page()),
         $layoutItem: signal<LayoutTarget | null>(null),
         layoutSaveStatus: signal('idle'),
+        $layoutIsBusy: (): boolean => store.layoutSaveStatus() === 'saving',
         layoutUndone: signal(0),
         layoutChange: vi.fn(),
         layoutEdit: vi.fn(),
@@ -240,6 +242,18 @@ describe('DotUveLayoutPropertiesComponent', () => {
         spectator.blur(field('name'));
 
         expect(store.layoutEdit.mock.lastCall?.[0](ROWS)).toBe(ROWS);
+    });
+
+    it('should not change the next page with a width typed right before leaving', () => {
+        open({ row: 0, column: 0 });
+        step('width', 7);
+
+        store.pageAsset.set({ ...page(), page: { identifier: 'next' } });
+        store.$layoutItem.set(null);
+        spectator.detectChanges();
+        vi.advanceTimersByTime(1000);
+
+        expect(store.layoutEdit).not.toHaveBeenCalled();
     });
 
     it('should save the steps of a width once', () => {

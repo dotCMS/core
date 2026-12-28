@@ -81,7 +81,7 @@ export class DotUveSharedTemplateComponent {
     });
 
     protected readonly $canConfirm = computed(
-        () => !!this.$chosen() && this.store.layoutSaveStatus() !== 'saving'
+        () => !!this.$chosen() && !this.store.$layoutIsBusy()
     );
 
     /** What had the focus before the dialog opened. */

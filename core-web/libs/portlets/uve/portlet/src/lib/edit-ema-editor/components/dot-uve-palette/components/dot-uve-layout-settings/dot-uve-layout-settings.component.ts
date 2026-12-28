@@ -41,7 +41,7 @@ export class DotUveLayoutSettingsComponent {
     protected readonly store = inject(UVEStore) as UVEStoreInstance;
     readonly #messages = inject(DotMessageService);
 
-    protected readonly $isSaving = computed(() => this.store.layoutSaveStatus() === 'saving');
+    protected readonly $isSaving = this.store.$layoutIsBusy;
     protected readonly $isHeadless = computed(() => this.store.pageType() === PageType.HEADLESS);
 
     /** Whether a change waits for an answer, or is being saved. */

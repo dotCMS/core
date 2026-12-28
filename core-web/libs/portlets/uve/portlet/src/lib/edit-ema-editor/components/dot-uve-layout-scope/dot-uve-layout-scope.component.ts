@@ -31,11 +31,13 @@ import {
 export class DotUveLayoutScopeComponent {
     protected readonly store = inject(UVEStore) as UVEStoreInstance;
 
-    /** The message of a save that did not go through, or `null` when there is none. */
+    /** The message of a change that went wrong, or `null` when there is none. */
     protected readonly $errorMessage = computed(() => {
         const status = this.store.layoutSaveStatus();
 
-        return status === 'failed' || status === 'stale' ? `uve.layout.save.${status}` : null;
+        return ['failed', 'stale', 'unloaded'].includes(status)
+            ? `uve.layout.save.${status}`
+            : null;
     });
 
     /** Ends the key of the text that says how many other pages use the template. */
@@ -45,7 +47,9 @@ export class DotUveLayoutScopeComponent {
         return others > 1 ? '' : others === 1 ? '.one' : '.none';
     });
 
-    protected readonly $canRetry = computed(() => this.store.layoutSaveStatus() === 'failed');
+    protected readonly $canRetry = computed(() =>
+        ['failed', 'unloaded'].includes(this.store.layoutSaveStatus())
+    );
 
     protected readonly $deleteMessage = computed(() =>
         this.store.layoutDeleteQuestion() === 'TEMPLATE'

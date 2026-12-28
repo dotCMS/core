@@ -9,13 +9,21 @@ import {
     withMethods,
     withState
 } from '@ngrx/signals';
-import { EMPTY, Observable, of, throwError, Subscription } from 'rxjs';
+import { defer, EMPTY, Observable, of, throwError, Subscription } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, effect, inject, untracked } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 
-import { catchError, finalize, switchMap, tap } from 'rxjs/operators';
+import {
+    catchError,
+    defaultIfEmpty,
+    filter,
+    finalize,
+    switchMap,
+    takeUntil,
+    tap
+} from 'rxjs/operators';
 
 import { DotPageLayoutService } from '@dotcms/data-access';
 import {
@@ -35,8 +43,11 @@ import {
 import { hasTarget, LayoutTarget } from '../../../utils/layout-operations';
 import { PageAssetSource } from '../page/withPage';
 
-/** How the last layout change went. `stale`: someone else changed the layout first. */
-export type LayoutSaveStatus = 'idle' | 'saving' | 'saved' | 'failed' | 'stale';
+/**
+ * How the last layout change went. `stale`: someone else changed the layout first. `unloaded`: it was
+ * saved, but the page could not be loaded again, so the editor still has the page from before.
+ */
+export type LayoutSaveStatus = 'idle' | 'saving' | 'saved' | 'failed' | 'stale' | 'unloaded';
 
 /** What is needed to give a page back the template it had. */
 export interface LayoutTemplateUndo {
@@ -122,8 +133,12 @@ const initialState: LayoutEditingState = {
 const HTTP_CONFLICT = 409;
 
 /** Tells pages apart, and the versions of a page in each experiment variant. */
-const pageKey = (asset: DotCMSPageAsset | null) =>
+export const pageKey = (asset: DotCMSPageAsset | null) =>
     asset?.page && `${asset.page.identifier}#${asset.viewAs?.variantId ?? ''}`;
+
+/** Also tells the languages of a page apart. They share its layout, but not what the page shows. */
+const shownKey = (asset: DotCMSPageAsset | null) =>
+    asset?.page && `${pageKey(asset)}#${asset.viewAs?.language?.id ?? ''}`;
 
 const conflict = () => new HttpErrorResponse({ status: HTTP_CONFLICT });
 
@@ -174,8 +189,12 @@ const toSavedRows = (rows: DotPageAssetLayoutRow[], saved: DotPageAssetLayoutRow
  *
  * Before the first change on a page with a shared template, it asks whether changes apply to that
  * page or to every page on the template. It also asks before a delete that takes out containers, as
- * they can hold content that this page does not show, such as that of a persona. A change shows at once, and goes back if it cannot be saved. No other change
- * starts until the current one is saved; changes to properties wait for it.
+ * they can hold content that this page does not show, such as that of a persona. A change shows at
+ * once, and goes back if it cannot be saved. No other change starts until the current one is saved and
+ * the page is loaded again; changes to properties wait for it.
+ *
+ * A change belongs to the page it was made on. When the user leaves that page, a save that was sent
+ * goes on, and all else about the change stops.
  *
  * It also holds which row or column is selected, for the page, Layers and the edit panel.
  */
@@ -190,6 +209,13 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
 
                 return selected && hasTarget(rows, selected) ? selected : null;
             }),
+            /**
+             * Whether the layout cannot be changed for now. After a save the containers have other
+             * numbers, so a change to the page from before it could misplace their content.
+             */
+            $layoutIsBusy: computed(() =>
+                ['saving', 'unloaded'].includes(store.layoutSaveStatus())
+            ),
             /** The theme, header, footer and sidebar of the page. */
             $layoutSettings: computed<LayoutSettings>(() => {
                 const shown = deps.pageAsset();
@@ -208,7 +234,10 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
             const destroyRef = inject(DestroyRef);
 
             let pending: LayoutOperation | null = null;
-            let isBusy = false;
+            /** Marks the step that runs now; the steps of a page the user left do not count. */
+            let running: object | null = null;
+            /** Loads the page again after a save, when that failed the first time. */
+            let loadAgain: (() => Observable<unknown>) | null = null;
             /** Changes to properties that wait for the current change. */
             let waiting: LayoutEdit[] = [];
             let settingsLoad: Subscription | null = null;
@@ -216,6 +245,18 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
 
             /** Whether the user is still on the page a change was made on. */
             const isOn = (page: string) => pageKey(deps.pageAsset()) === page;
+
+            const shown$ = toObservable(computed(() => shownKey(deps.pageAsset())));
+
+            /** Reads something for the page on screen, and stops when another one takes its place. */
+            const whileShown = <T>(read: () => Observable<T>): Observable<T> =>
+                defer(() => {
+                    const key = shownKey(deps.pageAsset());
+
+                    return read().pipe(
+                        takeUntil(shown$.pipe(filter((shown) => !!shown && shown !== key)))
+                    );
+                });
 
             const hasOwnLayout = () => !!deps.pageAsset()?.template?.anonymous;
 
@@ -248,18 +289,60 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                 return EMPTY;
             };
 
-            /** Runs one step at a time, and stops with the page the user leaves. */
+            /** Runs one step at a time. */
             const run = (step: Observable<unknown>) => {
-                isBusy = true;
+                const own = {};
+
+                running = own;
                 step.pipe(
                     catchError(fail),
                     finalize(() => {
-                        isBusy = false;
-                        startWaiting();
+                        if (running === own) {
+                            running = null;
+                            startWaiting();
+                        }
                     }),
                     takeUntilDestroyed(destroyRef)
                 ).subscribe();
             };
+
+            /**
+             * Gets the page from `deps.loadSavedPage`. The address may already name the next page
+             * while this one still shows, and then there is nothing left to save here.
+             */
+            const savedPage = (shown: DotCMSPageAsset) =>
+                whileShown(() => deps.loadSavedPage()).pipe(
+                    filter(({ page }) => page?.identifier === shown.page.identifier)
+                );
+
+            /**
+             * Loads the page again after a save, and then changes the state. The change is saved
+             * whatever happens here, so a failure is not one of the change.
+             */
+            const showSaved = (
+                page: string,
+                state: Partial<LayoutEditingState>
+            ): Observable<unknown> =>
+                whileShown(() => deps.reloadPage()).pipe(
+                    // It stops without an answer when the user goes to another language
+                    defaultIfEmpty(undefined),
+                    tap(() => {
+                        if (isOn(page)) {
+                            loadAgain = null;
+                            patchState(store, state);
+                        }
+                    }),
+                    catchError((error) => {
+                        console.error(error);
+
+                        if (isOn(page)) {
+                            loadAgain = () => showSaved(page, state);
+                            patchState(store, { layoutSaveStatus: 'unloaded' });
+                        }
+
+                        return EMPTY;
+                    })
+                );
 
             /**
              * Gets the page with everything a save needs. The query a site sends for its page leaves
@@ -276,15 +359,13 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                     return of(shown);
                 }
 
-                return deps
-                    .loadSavedPage()
-                    .pipe(
-                        switchMap((saved) =>
-                            outlineOf(saved.layout) === outlineOf(shown.layout)
-                                ? of(saved)
-                                : throwError(conflict)
-                        )
-                    );
+                return savedPage(shown).pipe(
+                    switchMap((saved) =>
+                        outlineOf(saved.layout) === outlineOf(shown.layout)
+                            ? of(saved)
+                            : throwError(conflict)
+                    )
+                );
             };
 
             const save = ({ rows, settings, selected }: LayoutOperation, scope: DotLayoutScope) =>
@@ -293,7 +374,7 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                         const shown = deps.pageAsset()?.layout as DotCMSLayout;
                         const { themeId, ...layoutSettings } = settings ?? {};
                         const nextRows = rows ?? shown.body.rows;
-                        const page = pageKey(whole) as string;
+                        const page = pageKey(deps.pageAsset()) as string;
                         const wasSelected = store.layoutSelected();
 
                         // Undoing the choice of a template would now lose this change
@@ -343,13 +424,13 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                                     }
                                     pending = null;
 
-                                    return deps.reloadPage();
+                                    return showSaved(page, {
+                                        layoutSaveStatus: 'saved',
+                                        layoutSavedPage: null
+                                    });
                                 })
                             );
-                    }),
-                    tap(() =>
-                        patchState(store, { layoutSaveStatus: 'saved', layoutSavedPage: null })
-                    )
+                    })
                 );
 
             /**
@@ -368,7 +449,7 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                 patchState(store, { layoutSaveStatus: 'saving' });
 
                 // The query of a site may leave out which version of the page this is
-                return (shown.source === 'graphql' ? deps.loadSavedPage() : of(shown)).pipe(
+                return (shown.source === 'graphql' ? savedPage(shown) : of(shown)).pipe(
                     switchMap(({ page: saved, template }) =>
                         layoutService.setTemplate(saved, id).pipe(
                             switchMap(() => {
@@ -377,10 +458,7 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                                 }
                                 pending = null;
 
-                                return deps.reloadPage();
-                            }),
-                            tap(() =>
-                                patchState(store, {
+                                return showSaved(page, {
                                     // "Saved" would read as a change to the shared template
                                     layoutSaveStatus: 'idle',
                                     layoutSavedPage: null,
@@ -391,8 +469,8 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                                     layoutTemplateUndo: undo
                                         ? { templateId: template.identifier as string, title: undo }
                                         : null
-                                })
-                            )
+                                });
+                            })
                         )
                     )
                 );
@@ -412,7 +490,7 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                 }
 
                 if (!scope) {
-                    return layoutService.getReference(pageId).pipe(
+                    return whileShown(() => layoutService.getReference(pageId)).pipe(
                         tap((layoutScopeQuestion: DotLayoutReference) => {
                             patchState(store, { layoutScopeQuestion });
                         })
@@ -429,7 +507,10 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
             };
 
             const isBlocked = () =>
-                isBusy || !!store.layoutScopeQuestion() || !!store.layoutDeleteQuestion();
+                !!running ||
+                !!loadAgain ||
+                !!store.layoutScopeQuestion() ||
+                !!store.layoutDeleteQuestion();
 
             const start = (operation: LayoutOperation) => {
                 if (isBlocked()) {
@@ -635,9 +716,14 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                 /** Stops offering to undo the choice of a template. */
                 layoutForgetTemplate: () => patchState(store, { layoutTemplateUndo: null }),
 
-                /** Tries the change that failed once more. */
+                /** Tries what failed once more: the change, or only the load of the page after it. */
                 layoutRetry: () => {
-                    if (pending) {
+                    if (loadAgain) {
+                        if (!running) {
+                            patchState(store, { layoutSaveStatus: 'saving' });
+                            run(loadAgain());
+                        }
+                    } else if (pending) {
                         start(pending);
                     }
                 },
@@ -646,6 +732,8 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                 layoutReset: () => {
                     pending = null;
                     waiting = [];
+                    running = null;
+                    loadAgain = null;
                     patchState(store, initialState);
                 }
             };

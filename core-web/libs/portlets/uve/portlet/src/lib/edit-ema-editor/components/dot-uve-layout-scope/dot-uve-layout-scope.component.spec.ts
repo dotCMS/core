@@ -193,6 +193,16 @@ describe('DotUveLayoutScopeComponent', () => {
             expect(store.layoutRetry).toHaveBeenCalledTimes(1);
         });
 
+        it('should say that the change was saved when only the page did not reload', () => {
+            store.layoutSaveStatus.set('unloaded');
+            spectator.detectChanges();
+
+            expect(inPage('layout-save-error')).toHaveText('uve.layout.save.unloaded');
+            spectator.click(buttonIn('layout-save-retry'));
+
+            expect(store.layoutRetry).toHaveBeenCalledTimes(1);
+        });
+
         it('should explain a template changed by someone else, without a retry', () => {
             store.layoutSaveStatus.set('stale');
             spectator.detectChanges();

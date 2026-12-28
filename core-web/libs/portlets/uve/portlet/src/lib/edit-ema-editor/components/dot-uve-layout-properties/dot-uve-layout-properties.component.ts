@@ -33,6 +33,7 @@ import { DotMessagePipe } from '@dotcms/ui';
 import { isEqual } from '@dotcms/utils';
 
 import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
+import { pageKey } from '../../../store/features/layout/withLayoutEditing';
 import {
     addColumn,
     addContainer,
@@ -231,7 +232,7 @@ export class DotUveLayoutPropertiesComponent {
     });
 
     protected readonly $item = this.#store.$layoutItem;
-    protected readonly $isSaving = computed(() => this.#store.layoutSaveStatus() === 'saving');
+    protected readonly $isSaving = this.#store.$layoutIsBusy;
 
     protected readonly $column = computed(() => {
         const item = this.$item();
@@ -693,9 +694,16 @@ export class DotUveLayoutPropertiesComponent {
         this.#stopWaiting();
 
         if (item) {
+            const page = pageKey(this.#store.pageAsset());
+
             this.#waiting = {
                 property,
-                save: () => this.#edit(item, { [property]: value }),
+                save: () => {
+                    // The next page can have a row or column in the same place
+                    if (pageKey(this.#store.pageAsset()) === page) {
+                        this.#edit(item, { [property]: value });
+                    }
+                },
                 timer: delay ? setTimeout(() => this.saveWaiting(), delay) : undefined
             };
         }

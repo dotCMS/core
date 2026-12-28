@@ -85,7 +85,7 @@ export class DotRowReorderComponent {
 
     protected readonly $menu = viewChild.required<Menu>('menu');
     protected readonly $menuItems = signal<MenuItem[]>([]);
-    protected readonly $isSaving = computed(() => this.uveStore.layoutSaveStatus() === 'saving');
+    protected readonly $isSaving = this.uveStore.$layoutIsBusy;
 
     /** Fired when the user clicks a row label to focus that section in the editor. */
     readonly onRowSelect = output<DotRowReorderSelectEvent>();

@@ -52,6 +52,7 @@ describe('DotUveLayoutToolsComponent', () => {
         pageAsset: signal({ layout: { body: { rows: ROWS } } }),
         editorCanEditLayout: signal(true),
         layoutSaveStatus: signal<string>('idle'),
+        $layoutIsBusy: (): boolean => store.layoutSaveStatus() === 'saving',
         layoutChange: vi.fn(),
         editorContentArea: signal(null),
         $viewZoomFactor: signal(1),
