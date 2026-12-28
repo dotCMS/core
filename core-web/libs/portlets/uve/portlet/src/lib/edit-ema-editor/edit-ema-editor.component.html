@@ -21,8 +21,9 @@
     </ng-template>
 
     <ng-template #panel>
+        <!-- Isolated, so that nothing in it, such as its toolbar, lies over the edges of the panels -->
         <div
-            class="relative grid h-full min-h-0 min-w-0 grid-rows-[min-content_1fr] bg-gray-100"
+            class="relative isolate grid h-full min-h-0 min-w-0 grid-rows-[min-content_1fr] bg-gray-100"
             data-testId="editor-content">
             <dot-uve-browser-toolbar data-testid="uve-browser-toolbar" />
             <!-- Hidden rather than removed during a social-media preview, which takes its place, so
