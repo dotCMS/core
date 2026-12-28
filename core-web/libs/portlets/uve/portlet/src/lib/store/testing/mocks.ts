@@ -1,3 +1,4 @@
+import { DEFAULT_CANVAS_PAGE_WIDTH } from '../../shared/consts';
 import { EDITOR_STATE, UVE_STATUS } from '../../shared/enums';
 import { UVE_EDIT_PANEL_TABS } from '../features/editor/models';
 import { IframeAccessMode, Orientation, PageType, UVEState } from '../models';
@@ -42,7 +43,7 @@ export const BASE_UVE_STATE: UVEState = {
     viewCanvasAvailableWidth: 0,
     viewCanvasAvailableHeight: 0,
     viewCanvasZoom: 'width',
-    viewPageWidth: 0,
+    viewPageWidth: DEFAULT_CANVAS_PAGE_WIDTH,
     viewPageHeight: 0
 };
 

@@ -80,8 +80,11 @@ export const MIN_IFRAME_HEIGHT = 400;
 
 export const DEFAULT_VIEW_ZOOM_LEVEL = 100;
 
-/** The least width a page gets on the canvas, so that it shows its layout for wide screens. */
-export const DEFAULT_CANVAS_PAGE_WIDTH = 1280;
+/**
+ * The width a page gets on the canvas, whatever the size of the screen and of the panels, so that
+ * everyone edits the same layout. It is wide enough for the layouts that sites have for desktops.
+ */
+export const DEFAULT_CANVAS_PAGE_WIDTH = 1440;
 
 /**
  * Room around the page on the canvas, in pixels. The row bar takes 45 of those on the left, and the

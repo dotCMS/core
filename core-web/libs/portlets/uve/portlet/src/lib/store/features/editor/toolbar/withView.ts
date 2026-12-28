@@ -190,8 +190,7 @@ export function withView() {
                 width: store.viewCanvasAvailableWidth() - CANVAS_MARGIN.LEFT - CANVAS_MARGIN.RIGHT,
                 height: store.viewCanvasAvailableHeight() - CANVAS_MARGIN.TOP - CANVAS_MARGIN.BOTTOM
             }));
-            const $pageWidth = computed(() => store.viewPageWidth() || DEFAULT_CANVAS_PAGE_WIDTH);
-            const $fitWidth = computed(() => fitZoom($room().width / $pageWidth()));
+            const $fitWidth = computed(() => fitZoom($room().width / store.viewPageWidth()));
 
             // What the canvas shows of the page when it is fitted to its width.
             const $viewScreenHeight = computed(() =>
@@ -200,7 +199,7 @@ export function withView() {
 
             /** The size of the page on the canvas, before it is scaled. */
             const $viewPageSize = computed(() => ({
-                width: $pageWidth(),
+                width: store.viewPageWidth(),
                 height: Math.max(store.viewPageHeight(), $viewScreenHeight())
             }));
 
@@ -466,7 +465,7 @@ export function withView() {
              */
             viewZoomReset(): void {
                 if (store.$viewIsCanvas()) {
-                    this.viewSetPageWidth(defaultPageWidth(store.viewCanvasAvailableWidth()));
+                    this.viewSetPageWidth(DEFAULT_CANVAS_PAGE_WIDTH);
                     patchState(store, { viewCanvasZoom: 'width' });
 
                     return;
@@ -591,10 +590,6 @@ export function withView() {
                     viewCanvasAvailableWidth: newWidth,
                     viewCanvasAvailableHeight: newHeight
                 };
-                if (!store.viewPageWidth() && newWidth > 0) {
-                    // Set once, so that the panels never change the layout of the page
-                    patch.viewPageWidth = defaultPageWidth(newWidth);
-                }
                 // On the canvas the page keeps its size, so nothing in it moves
                 if (canvasChanged && hadPrev && !store.$viewIsCanvas()) {
                     patch.editorBounds = [];
@@ -618,14 +613,6 @@ function clampCanvasZoom(zoom: number): number {
 /** The zoom that fits the page, rounded down so that it does fit. It never enlarges the page. */
 function fitZoom(scale: number): number {
     return clampCanvasZoom(Math.min(100, Math.floor(scale * 100)));
-}
-
-/** The width a page gets on the canvas: the room there is, unless that is narrower than a desktop. */
-function defaultPageWidth(availableWidth: number): number {
-    return Math.max(
-        DEFAULT_CANVAS_PAGE_WIDTH,
-        Math.round(availableWidth) - CANVAS_MARGIN.LEFT - CANVAS_MARGIN.RIGHT
-    );
 }
 
 function isResponsiveMode(device: UVEState['viewDevice']): boolean {

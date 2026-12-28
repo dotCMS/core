@@ -18,7 +18,12 @@ import { withUve } from './features/uve/withUve';
 import { withWorkflow } from './features/workflow/withWorkflow';
 import { IframeAccessMode, Orientation, PageType, UVEState } from './models';
 
-import { DEFAULT_DEVICE, DEFAULT_VIEW_ZOOM_LEVEL, UVE_FEATURE_FLAGS } from '../shared/consts';
+import {
+    DEFAULT_CANVAS_PAGE_WIDTH,
+    DEFAULT_DEVICE,
+    DEFAULT_VIEW_ZOOM_LEVEL,
+    UVE_FEATURE_FLAGS
+} from '../shared/consts';
 import { EDITOR_STATE, UVE_STATUS } from '../shared/enums';
 
 // Some properties can be computed
@@ -71,7 +76,7 @@ const initialState: UVEState = {
     viewCanvasAvailableWidth: 0,
     viewCanvasAvailableHeight: 0,
     viewCanvasZoom: 'width',
-    viewPageWidth: 0,
+    viewPageWidth: DEFAULT_CANVAS_PAGE_WIDTH,
     viewPageHeight: 0
 };
 

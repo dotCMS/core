@@ -163,7 +163,7 @@ export interface UVEState {
     // The canvas the page is edited on: the page keeps its own size and is scaled as a whole.
     // Its zoom is a percentage, or what the page is kept fitted to.
     viewCanvasZoom: CanvasZoom;
-    /** Width of the page on the canvas in CSS pixels; 0 until the canvas is measured. */
+    /** Width of the page on the canvas in CSS pixels. Only the user changes it. */
     viewPageWidth: number;
     /** Height that shows the whole page in CSS pixels; 0 while unknown or sized by the screen. */
     viewPageHeight: number;

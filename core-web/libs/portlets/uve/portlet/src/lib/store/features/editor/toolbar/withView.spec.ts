@@ -791,9 +791,17 @@ describe('withView', () => {
         });
 
         it('should start fitted to the width of a desktop page', () => {
-            // 1080 less the margin of 80 leaves 1000 for a page of 1280
-            expect(store.$viewPageSize().width).toBe(1280);
-            expect(store.$viewZoomPercent()).toBe(78);
+            // 1080 less the margin of 80 leaves 1000 for a page of 1440
+            expect(store.$viewPageSize().width).toBe(1440);
+            expect(store.$viewZoomPercent()).toBe(69);
+        });
+
+        it('should give the page the same width on a big screen, without enlarging it', () => {
+            store.viewSetCanvasAvailableSize({ width: 2400, height: 1200 });
+            store.viewZoomReset();
+
+            expect(store.$viewPageSize().width).toBe(1440);
+            expect(store.$viewFrameSize().width).toBe(1440);
         });
 
         it('should scale the page as a whole, so that no zoom changes its layout', () => {
@@ -803,12 +811,12 @@ describe('withView', () => {
                 store.viewZoomSetLevel(zoom);
 
                 expect(store.$viewCanvasInnerStyles()).toMatchObject({
-                    width: '1280px',
+                    width: '1440px',
                     height: '4000px',
                     transform: `scale(${store.$viewZoomFactor()})`
                 });
                 expect(store.$viewCanvasOuterStyles().width).toBe(
-                    `${Math.round(1280 * store.$viewZoomFactor())}px`
+                    `${Math.round(1440 * store.$viewZoomFactor())}px`
                 );
             }
         });
@@ -825,7 +833,7 @@ describe('withView', () => {
             const state = store.editorState();
             store.viewSetCanvasAvailableSize({ width: 700, height: 864 });
 
-            expect(store.$viewPageSize().width).toBe(1280);
+            expect(store.$viewPageSize().width).toBe(1440);
             expect(store.editorState()).toBe(state);
         });
 
@@ -854,7 +862,7 @@ describe('withView', () => {
             });
 
             store.viewZoomReset();
-            expect(store.$viewPageSize().width).toBe(1280);
+            expect(store.$viewPageSize().width).toBe(1440);
             expect(store.viewCanvasZoom()).toBe('width');
         });
     });
