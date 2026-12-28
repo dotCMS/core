@@ -725,8 +725,7 @@ public class BundleResourceTest {
      * Given: a back-end user whose only publishing tool is Publishing Queue (Beta)
      * When:  they download, generate or upload a bundle, as the Beta screen does
      * Should: get past the tool check, like the Publishing Queue endpoints let them (FR-046): an
-     *         unknown bundle answers 404 and an empty asynchronous upload is accepted. The
-     *         synchronous upload stays on the legacy Publishing Queue, so it refuses them.
+     *         unknown bundle answers 404, and an empty upload is accepted.
      */
     @Test
     public void test_bundleFileEndpoints_publishingQueueBetaUser_passTheToolCheck() throws Exception {
@@ -740,8 +739,7 @@ public class BundleResourceTest {
             return true;
         }, arg -> true), new GenerateBundleForm.Builder().bundleId(unknownId).build());
         assertEquals(List.of(404), generated);
-        // the synchronous upload stays on the legacy Publishing Queue
-        assertThrows(SecurityException.class, () -> bundleResource.uploadBundleSync(request, response, emptyUpload()));
+        assertEquals(200, bundleResource.uploadBundleSync(request, response, emptyUpload()).getStatus());
         bundleResource.uploadBundleAsync(request, response, new MockAsyncResponse(arg -> true, arg -> true),
                 emptyUpload());
     }
@@ -1073,25 +1071,9 @@ public class BundleResourceTest {
     }
 
     /**
-     * Given: a back-end user who has only the new Publishing Queue portlet
-     * When:  they post an upload to the synchronous upload endpoint
-     * Then:  the request is refused, as before the new portlet existed: uploads need the legacy
-     *        Publishing Queue portlet
-     */
-    @Test
-    public void test_uploadBundleSync_newPublishingQueueOnly_isRejected() throws Exception {
-        final User user = newUserWithPortlet(PortletID.PUBLISHING_QUEUE_BETA);
-        final FormDataMultiPart multipart = mock(FormDataMultiPart.class);
-        when(multipart.getBodyParts()).thenReturn(list());
-
-        assertThrows(SecurityException.class, () -> bundleResource.uploadBundleSync(
-                mockRequestFor(user), response, multipart));
-    }
-
-    /**
      * Given: a back-end user with neither Publishing Queue portlet
      * When:  they post an upload to the synchronous upload endpoint
-     * Then:  the request is refused because the legacy Publishing Queue portlet is required
+     * Then:  the request is refused because a Publishing Queue portlet, legacy or Beta, is required
      */
     @Test
     public void test_uploadBundleSync_userWithoutPublishingQueue_isRejected() throws Exception {

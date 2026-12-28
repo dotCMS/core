@@ -120,7 +120,6 @@ public class BundleResource {
     /**
      * The tools that give access to the bundle file endpoints: the legacy Publishing Queue or
      * Publishing Queue (Beta), whose screen downloads, generates and uploads bundles too (FR-046).
-     * The synchronous upload, {@code /sync}, stays on the legacy Publishing Queue only.
      */
     private static final String[] PUBLISHING_QUEUE_PORTLETS = {
             PortletID.PUBLISHING_QUEUE.toString(), PortletID.PUBLISHING_QUEUE_BETA.toString()};
@@ -1172,8 +1171,8 @@ public class BundleResource {
 
     /**
      * Receives a bundle file and processes it right away. The caller needs access to the
-     * legacy publishing queue portlet; if the bundle carries plugins the caller also needs access
-     * to the plugins portlet. The file name must be a plain bundle id followed by
+     * Publishing Queue, through either the legacy or the Beta portlet; if the bundle carries
+     * plugins the caller also needs access to the plugins portlet. The file name must be a plain bundle id followed by
      * {@code .tar.gz}, or the request is answered with 400. A file named after a bundle that exists
      * here is refused with 403 unless the caller owns that bundle or is a CMS Administrator,
      * whether or not the bundle has been sent, before anything is written.
@@ -1203,7 +1202,7 @@ public class BundleResource {
         final InitDataObject initData = new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
                 .requiredFrontendUser(false)
-                .requiredPortlet(PortletID.PUBLISHING_QUEUE.toString())
+                .requiredPortlet(PUBLISHING_QUEUE_PORTLETS)
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)
                 .requireLicense(true)
@@ -1257,8 +1256,8 @@ public class BundleResource {
 
     /**
      * Receives a bundle file and processes it in the background. The caller needs access to the
-     * legacy publishing queue portlet; if the bundle carries plugins the caller also needs access
-     * to the plugins portlet. The file name must be a plain bundle id followed by
+     * Publishing Queue, through either the legacy or the Beta portlet; if the bundle carries
+     * plugins the caller also needs access to the plugins portlet. The file name must be a plain bundle id followed by
      * {@code .tar.gz}, or the request is answered with 400. A file named after a bundle that
      * exists here is refused with 403 unless the caller owns that bundle or is a CMS
      * Administrator, whether or not the bundle has been sent, before anything is written.
