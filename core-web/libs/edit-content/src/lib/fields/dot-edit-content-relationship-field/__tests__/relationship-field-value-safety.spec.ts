@@ -1,5 +1,5 @@
 import { byTestId, createHostFactory, mockProvider, SpectatorHost } from '@openng/spectator/vitest';
-import { NEVER, Observable, Subject } from 'rxjs';
+import { NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 
 import { Component, signal } from '@angular/core';
@@ -309,6 +309,98 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
             expect(addButton()?.disabled).toBe(true);
             expect(rowTitles()).toEqual(['First', 'Second']);
             expect(control.value).toBe('id-1,id-2');
+        });
+    });
+
+    // A custom field can set this value through its API, and name content the list does not have.
+    describe('when another field relates content the list does not have', () => {
+        const NEW_VALUE = 'id-3,id-2';
+
+        const relateFromAnotherField = (value = NEW_VALUE) => {
+            control.setValue(value);
+            spectator.detectChanges();
+        };
+
+        it('should load it and show it in its place, without writing to the form', () => {
+            getContentById.mockReturnValue(of(THIRD));
+            setup();
+            relateFromAnotherField();
+            spectator.detectChanges();
+
+            expect(rowTitles()).toEqual(['Third', 'Second']);
+            expect(control.value).toBe(NEW_VALUE);
+
+            removeFirstRow();
+
+            expect(control.value).toBe('id-2');
+        });
+
+        it('should keep it when the author edits the list before it loads', () => {
+            const response = new Subject<DotCMSContentlet>();
+            getContentById.mockReturnValue(response);
+            setup();
+            relateFromAnotherField();
+
+            expect(rowTitles()).toEqual(['Second']);
+
+            removeFirstRow();
+
+            expect(control.value).toBe('id-3');
+
+            response.next(THIRD);
+            response.complete();
+            spectator.detectChanges();
+
+            expect(rowTitles()).toEqual(['Third']);
+            expect(control.value).toBe('id-3');
+        });
+
+        it('should keep it when it can not be loaded, and not ask for it again', () => {
+            getContentById.mockReturnValue(throwError(() => new Error('403')));
+            setup();
+            relateFromAnotherField();
+            spectator.detectChanges();
+            const requests = getContentById.mock.calls.length;
+
+            removeFirstRow();
+
+            expect(control.value).toBe('id-3');
+            expect(getContentById).toHaveBeenCalledTimes(requests);
+        });
+
+        it('should replace it when the relationship allows one item and the author picks another', () => {
+            const onClose = new Subject<DotCMSContentlet[]>();
+            getContentById.mockReturnValue(throwError(() => new Error('403')));
+            setup({
+                items: [],
+                field: {
+                    ...FIELD,
+                    relationships: { cardinality: 2, isParentField: true, velocityVar: 'Related' }
+                }
+            });
+            spectator
+                .inject(DialogService)
+                .open.mockReturnValue({ onClose } as unknown as DynamicDialogRef);
+            relateFromAnotherField('id-3');
+
+            chooseFromAddMenu('dot.file.relationship.field.table.existing.content');
+            onClose.next([SECOND]);
+            spectator.detectChanges();
+
+            expect(control.value).toBe('id-2');
+        });
+
+        it('should not load the items of a new version, which brings its own', () => {
+            setup();
+            control = new FormControl('id-3', { nonNullable: true });
+            spectator.setHostInput({
+                formGroup: new FormGroup({ [VARIABLE]: control }),
+                contentlet: { ...parentWith([THIRD]), inode: 'parent-2' }
+            });
+            spectator.detectChanges();
+
+            expect(rowTitles()).toEqual(['Third']);
+            expect(getContentById).not.toHaveBeenCalled();
         });
     });
 

@@ -1,4 +1,6 @@
 import { signalMethod } from '@ngrx/signals';
+import { rxMethod } from '@ngrx/signals/rxjs-interop';
+import { EMPTY, forkJoin, Observable, of, pipe } from 'rxjs';
 
 import {
     ChangeDetectionStrategy,
@@ -7,8 +9,10 @@ import {
     DestroyRef,
     forwardRef,
     inject,
+    Injector,
     input,
     OnInit,
+    signal,
     untracked
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -21,7 +25,7 @@ import { MenuModule } from 'primeng/menu';
 import { TableModule, TableRowReorderEvent } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 
-import { filter } from 'rxjs/operators';
+import { catchError, filter, map, switchMap, tap } from 'rxjs/operators';
 
 import { DotMessageService } from '@dotcms/data-access';
 import {
@@ -40,13 +44,14 @@ import { RelationshipFieldStore } from './../../store/relationship-field.store';
 import { AddRelationshipsComponent } from './../add-relationships/add-relationships.component';
 
 import { LanguagePipe } from '../../../../pipes/language.pipe';
+import { DotEditContentService } from '../../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../../../store/edit-content.store';
 import { getRelationshipFromContentlet } from '../../../../utils/relationshipFromContentlet';
 import { BaseControlValueAccessor } from '../../../shared/base-control-value-accesor';
 import { RELATIONSHIP_FIELD_INVALID } from '../../dot-edit-content-relationship-field.constants';
 import { TableColumnType } from '../../models/relationship.models';
-import { relatedItemsOf } from '../../utils';
+import { relatedItemsOf, unseenIdsOf } from '../../utils';
 
 /**
  * Revision of the contentlet data a relationship field initialises from: the version
@@ -160,6 +165,10 @@ export class DotRelationshipFieldComponent
      */
     readonly #dialogService = inject(DialogService);
 
+    readonly #dotEditContentService = inject(DotEditContentService);
+
+    readonly #injector = inject(Injector);
+
     /**
      * Reference to the dynamic dialog. It can be null if no dialog is currently open.
      *
@@ -169,6 +178,12 @@ export class DotRelationshipFieldComponent
 
     /** The value the form holds: the last one it set, or the last one this field wrote. */
     #formValue: string | null = null;
+
+    /** Content the form's value names and the list does not have: still loading, or failed to. */
+    #unseenIds: string[] = [];
+
+    /** The content to load. Apart from `#unseenIds`, so what failed is not asked for again. */
+    readonly #$idsToLoad = signal<string[]>([]);
 
     /** The version of the contentlet the rows were loaded from; null until the first load. */
     #loadedVersion: string | null = null;
@@ -252,7 +267,7 @@ export class DotRelationshipFieldComponent
             field: this.$field(),
             contentlet,
             targetLanguageId: locale?.id,
-            targetLanguage: locale
+            targetLanguage: locale ?? undefined
         };
     });
 
@@ -310,6 +325,8 @@ export class DotRelationshipFieldComponent
      */
     ngOnInit() {
         this.initialize(this.$inputs);
+        // After the line above: a new version brings its own items, so there is nothing to load.
+        this.#loadUnseen(this.#$idsToLoad, { injector: this.#injector });
     }
 
     /**
@@ -338,6 +355,7 @@ export class DotRelationshipFieldComponent
                 getRelationshipFromContentlet({ contentlet, variable })
             )
         );
+        this.#trackUnseen(untracked(() => this.store.data()));
     }
 
     /**
@@ -645,7 +663,7 @@ export class DotRelationshipFieldComponent
      * would delete relationships whenever that load is slow or fails (#39160).
      */
     #writeValue(): void {
-        this.#formValue = this.store.formattedRelationship();
+        this.#formValue = this.#valueOf(this.store.data());
         this.onChange(this.#formValue);
         this.onTouched();
     }
@@ -672,7 +690,63 @@ export class DotRelationshipFieldComponent
             ...params,
             formValue: isSameVersion ? this.#formValue : null
         });
+        this.#formValue = isSameVersion ? this.#formValue : this.store.formattedRelationship();
+        this.#trackUnseen(this.store.data());
     });
+
+    /**
+     * Loads the content the form's value names and the list does not have, and shows it in its place.
+     * Another field can set such a value (`DotCustomFieldApi`).
+     *
+     * Content that can't be loaded gets no row, but stays in the value: see `#valueOf`.
+     */
+    readonly #loadUnseen = rxMethod<string[]>(
+        pipe(
+            switchMap((ids) =>
+                ids.length ? forkJoin(ids.map((id) => this.#loadRelated(id))) : EMPTY
+            ),
+            tap((loaded) => {
+                const value = this.#formValue ?? '';
+                const items = relatedItemsOf(
+                    value,
+                    this.store.data(),
+                    loaded.filter((item): item is DotCMSContentlet => !!item)
+                );
+
+                this.store.setData(items);
+                this.#unseenIds = unseenIdsOf(value, items);
+            })
+        )
+    );
+
+    /** Loads one content in the editor's language or, without that version, in any; null if it fails. */
+    #loadRelated(id: string): Observable<DotCMSContentlet | null> {
+        const languageId = this.#editContentStore.currentLocale()?.id;
+
+        return this.#dotEditContentService.getContentById({ id, languageId }).pipe(
+            catchError(() => this.#dotEditContentService.getContentById({ id })),
+            map((item) => this.#withResolvedLanguage(item)),
+            catchError(() => of(null))
+        );
+    }
+
+    /** Notes which content of the form's value the list does not have, and asks to load it. */
+    #trackUnseen(items: DotCMSContentlet[]): void {
+        this.#unseenIds = unseenIdsOf(this.#formValue ?? '', items);
+        this.#$idsToLoad.set(this.#unseenIds);
+    }
+
+    /**
+     * The form value for a list: its items, then the content it could not show, so an edit never
+     * removes what the author can't see. An item takes its place when only one is allowed.
+     */
+    #valueOf(items: DotCMSContentlet[]): string {
+        if (this.store.selectionMode() === 'single' && items.length) {
+            this.#unseenIds = [];
+        }
+
+        return [...items.map(({ identifier }) => identifier), ...this.#unseenIds].join(',');
+    }
 
     /**
      * Whether the current content type has a Host-Folder field.

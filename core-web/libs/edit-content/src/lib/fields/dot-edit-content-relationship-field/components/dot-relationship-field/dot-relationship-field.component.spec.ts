@@ -25,6 +25,7 @@ import {
 import { DotRelationshipFieldComponent } from './dot-relationship-field.component';
 
 import { DotOpenContentEvent } from '../../../../models/dot-open-content-event.model';
+import { DotEditContentService } from '../../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../../../store/edit-content.store';
 import { TableColumn } from '../../models/relationship.models';
@@ -172,6 +173,7 @@ describe('DotRelationshipFieldComponent', () => {
             provideHttpClient(),
             provideHttpClientTesting(),
             mockProvider(DotMessageService, messageServiceMock),
+            mockProvider(DotEditContentService),
             mockProvider(DotEditContentStore, {
                 // BaseWrapperField gates required errors on this.
                 hasAttemptedSubmit: vi.fn().mockReturnValue(false),

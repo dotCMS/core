@@ -165,6 +165,19 @@ export function relatedItemsOf(
 }
 
 /**
+ * The identifiers a form value names that a list does not have.
+ *
+ * @param value - The identifiers, separated by commas, as the form holds them.
+ * @param items - The list.
+ * @returns The identifiers, in the value's order.
+ */
+export function unseenIdsOf(value: string, items: DotCMSContentlet[]): string[] {
+    return value
+        .split(',')
+        .filter((id) => id && !items.some(({ identifier }) => identifier === id));
+}
+
+/**
  * Determines if the relationship field requires a cardinality constraint check
  * in the "Select Existing Content" dialog.
  *
