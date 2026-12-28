@@ -199,18 +199,19 @@ export class DotUveLayoutPropertiesComponent {
         }
     ] as const;
 
-    /** A group is only a line with its name on it, as the panel has no room for a box around each. */
+    /** A group has no box, as the panel has no room for one: a line over it and its name set it apart. */
     protected readonly GROUP_TOKENS = {
         root: { padding: '0', borderRadius: '0' },
-        legend: { padding: '0 8px 0 0', borderColor: 'transparent', background: 'transparent' },
-        content: { padding: '6px 0 0' }
+        legend: { padding: '0', background: 'transparent' },
+        content: { padding: '8px 0 0 8px' }
     };
 
-    /** The legend already names the group, and PrimeNG's region inside it has no name. */
-    protected readonly GROUP_PARTS = {
-        contentContainer: { role: null, 'aria-labelledby': null },
-        // In line with the labels, past its own border
-        legend: { class: '-ml-px' }
+    protected readonly GROUPS = {
+        columns: this.#groupParts('uve.layout.settings.columns'),
+        containers: this.#groupParts('uve.layout.settings.containers'),
+        size: this.#groupParts('uve.layout.settings.size'),
+        position: this.#groupParts('uve.layout.settings.position'),
+        styles: this.#groupParts('uve.layout.settings.styles')
     };
 
     /** PrimeNG gives the list of chosen classes no name. */
@@ -626,6 +627,17 @@ export class DotUveLayoutPropertiesComponent {
         if (row !== this.$column()?.row) {
             this.#moveColumn({ row, column: this.#rows()[row].columns.length });
         }
+    }
+
+    #groupParts(label: string) {
+        return {
+            // Otherwise the button in the header would be part of the name
+            root: { 'aria-label': this.#dotMessageService.get(label) },
+            // The fieldset names the group, and PrimeNG's region inside it has no name
+            contentContainer: { role: null, 'aria-labelledby': null },
+            // The button ends where the fields do
+            legend: { class: 'flex! w-full items-center justify-between border-0! min-h-7' }
+        };
     }
 
     #countOf(items: number): string {

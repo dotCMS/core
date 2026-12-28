@@ -1,46 +1,45 @@
-<dot-uve-toolbar class="col-[1/4]" data-testid="uve-toolbar" />
+<dot-uve-toolbar data-testid="uve-toolbar" />
 
-@if ($showPalette()) {
-    <dot-uve-palette class="col-[1/2] row-[2/-1]" data-testId="palette" />
-}
+<!-- The Splitter always has three panels, and a side panel that is closed has no width: it takes
+     its panels only once, and the page in the canvas must not load again. -->
+<p-splitter
+    (onResizeStart)="startResize()"
+    (onResizeEnd)="endResize()"
+    (dblclick)="resetWidth($event)"
+    [gutterSize]="0"
+    [step]="16"
+    [pt]="SPLITTER_PARTS"
+    [class.resizing]="$widthsBefore()"
+    [class.palette-closed]="!$isPaletteOpen()"
+    [class.edit-panel-closed]="!$isEditPanelOpen()"
+    class="panels"
+    data-testid="panels">
+    <ng-template #panel>
+        @if ($showPalette()) {
+            <dot-uve-palette data-testId="palette" />
+        }
+    </ng-template>
 
-<div
-    class="relative col-[2/3] row-[2/-1] grid h-full min-h-0 min-w-0 grid-rows-[min-content_1fr] bg-gray-100"
-    data-testId="editor-content">
-    <dot-uve-browser-toolbar data-testid="uve-browser-toolbar" />
-    <!-- Hidden rather than removed during a social-media preview, which takes its place, so the page
-         in the canvas is not loaded again on return. -->
-    <dot-uve-canvas [class.hidden!]="!!uveStore.viewSocialMedia()" data-testid="uve-canvas" />
-    <dot-uve-seo-results data-testid="uve-seo-results" />
-</div>
+    <ng-template #panel>
+        <div
+            class="relative grid h-full min-h-0 min-w-0 grid-rows-[min-content_1fr] bg-gray-100"
+            data-testId="editor-content">
+            <dot-uve-browser-toolbar data-testid="uve-browser-toolbar" />
+            <!-- Hidden rather than removed during a social-media preview, which takes its place, so
+                 the page in the canvas is not loaded again on return. -->
+            <dot-uve-canvas
+                [class.hidden!]="!!uveStore.viewSocialMedia()"
+                data-testid="uve-canvas" />
+            <dot-uve-seo-results data-testid="uve-seo-results" />
+        </div>
+    </ng-template>
 
-@if (uveStore.viewMode() === UVE_MODE.EDIT) {
-    <dot-uve-edit-panel class="col-[3/-1] row-[2/-1]" data-testid="uve-edit-panel" />
-}
-
-<!-- The edges of the panels lie over the middle column, as the panels clip what is in them -->
-@if ($showPalette() && uveStore.editorPaletteOpen()) {
-    <dot-uve-panel-resizer
-        (widthCommitted)="saveWidth(PALETTE_WIDTH_KEY, $event)"
-        (dragging)="$isResizing.set($event)"
-        [(width)]="$paletteWidth"
-        [limits]="PALETTE_WIDTH"
-        [attr.aria-label]="'uve.palette.resize' | dm"
-        class="col-[2/3] row-[2/-1] -ml-[5px] justify-self-start"
-        side="left"
-        data-testid="palette-resizer" />
-}
-@if (uveStore.viewMode() === UVE_MODE.EDIT && uveStore.editorEditPanelOpen()) {
-    <dot-uve-panel-resizer
-        (widthCommitted)="saveWidth(EDIT_PANEL_WIDTH_KEY, $event)"
-        (dragging)="$isResizing.set($event)"
-        [(width)]="$editPanelWidth"
-        [limits]="EDIT_PANEL_WIDTH"
-        [attr.aria-label]="'uve.edit-panel.resize' | dm"
-        class="col-[2/3] row-[2/-1] -mr-[5px] justify-self-end"
-        side="right"
-        data-testid="edit-panel-resizer" />
-}
+    <ng-template #panel>
+        @if (uveStore.viewMode() === UVE_MODE.EDIT) {
+            <dot-uve-edit-panel data-testid="uve-edit-panel" />
+        }
+    </ng-template>
+</p-splitter>
 
 <!-- Opens every content editor, in any mode and on any page: the Edit Content side panel, the
      legacy screens, the form selector, the VTL source editor and the block editor sidebar. -->

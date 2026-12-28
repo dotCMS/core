@@ -33,11 +33,7 @@ import { DotUveStyleEditorFormComponent } from '../dot-uve-palette/components/do
     templateUrl: './dot-uve-edit-panel.component.html',
     styleUrl: './dot-uve-edit-panel.component.scss',
     host: {
-        class: 'block overflow-hidden border-gray-200 transition-[width] duration-150 ease-[ease-in-out] group-data-[resizing=true]/editor:transition-none',
-        // Narrows to nothing while the panel is closed, as its body slides out.
-        '[class.w-(--uve-edit-panel-width)]': 'store.editorEditPanelOpen()',
-        '[class.border-l]': 'store.editorEditPanelOpen()',
-        '[class.w-0]': '!store.editorEditPanelOpen()'
+        class: 'block h-full overflow-hidden border-l border-gray-200'
     }
 })
 export class DotUveEditPanelComponent {

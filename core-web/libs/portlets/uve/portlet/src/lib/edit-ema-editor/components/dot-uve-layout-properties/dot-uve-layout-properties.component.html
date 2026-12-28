@@ -2,7 +2,7 @@
     [model]="$path()"
     [dt]="{ padding: '0', background: 'transparent' }"
     id="layout-properties-title"
-    class="block px-3 pt-2"
+    class="block px-4 pt-3"
     data-testid="layout-properties-title">
     <ng-template #item let-part>
         @if (part.command) {
@@ -28,10 +28,10 @@
 <form
     (submit)="$event.preventDefault(); saveWaiting()"
     aria-labelledby="layout-properties-title"
-    class="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-3 pt-3 pb-4 text-color"
+    class="flex min-h-0 flex-1 flex-col overflow-auto text-color"
     data-testid="layout-properties-form">
     <!-- Fields are pairs of a label and its control in `FIELDS`, one grid for each group. -->
-    <div [class]="FIELDS">
+    <div [class]="FIELDS" class="py-4 pr-4 pl-6">
         <label for="layout-properties-name">{{ 'uve.layout.settings.name' | dm }}</label>
         <input
             #name
@@ -52,100 +52,98 @@
         <p-fieldset
             [legend]="'uve.layout.settings.containers' | dm"
             [dt]="GROUP_TOKENS"
-            [pt]="GROUP_PARTS"
-            styleClass="border-0! border-t!"
+            [pt]="GROUPS.containers"
+            styleClass="border-0!"
+            class="block border-t border-gray-200 p-4"
             data-testid="layout-properties-group-containers">
-            <div class="flex flex-col items-start gap-2">
-                @if ($containers().length) {
-                    <ol
-                        class="m-0 w-full list-none divide-y divide-gray-200 rounded-md border border-solid border-(--p-inputtext-border-color) p-0"
-                        [attr.aria-label]="'uve.layout.settings.containers' | dm"
-                        role="list"
-                        data-testid="layout-properties-containers">
-                        <!-- By place, so that a container that moves keeps the focus in its row -->
-                        @for (container of $containers(); track $index; let place = $index) {
-                            <li
-                                class="flex items-center gap-2 py-px pr-px pl-2"
-                                data-testid="layout-properties-container">
-                                <div
-                                    class="flex min-w-0 flex-1 items-baseline gap-2"
-                                    [title]="container.content">
-                                    <span class="truncate font-medium">{{ container.title }}</span>
-                                    <span
-                                        class="min-w-0 flex-1 truncate text-gray-600"
-                                        data-testid="layout-properties-container-content">
-                                        {{ container.summary }}
-                                    </span>
-                                </div>
-                                <div class="flex">
-                                    @if ($containers().length > 1) {
-                                        @for (step of STEPS; track step.by) {
-                                            <!-- `aria-disabled`, as the button keeps the focus when its
+            <ng-template #header>
+                <dot-uve-container-select
+                    (containerChosen)="add($event)"
+                    [iconOnly]="true"
+                    data-testid="layout-properties-add-container" />
+            </ng-template>
+            @if ($containers().length) {
+                <ol
+                    class="m-0 grid list-none gap-1 p-0"
+                    [attr.aria-label]="'uve.layout.settings.containers' | dm"
+                    role="list"
+                    data-testid="layout-properties-containers">
+                    <!-- By place, so that a container that moves keeps the focus in its row -->
+                    @for (container of $containers(); track $index; let place = $index) {
+                        <li
+                            class="flex items-center gap-2 rounded-md bg-(--p-inputtext-background) p-px pl-2"
+                            data-testid="layout-properties-container">
+                            <div
+                                class="flex min-w-0 flex-1 items-baseline gap-2"
+                                [title]="container.content">
+                                <span class="truncate font-medium">{{ container.title }}</span>
+                                <span
+                                    class="min-w-0 flex-1 truncate text-gray-600"
+                                    data-testid="layout-properties-container-content">
+                                    {{ container.summary }}
+                                </span>
+                            </div>
+                            <div class="flex">
+                                @if ($containers().length > 1) {
+                                    @for (step of STEPS; track step.by) {
+                                        <!-- `aria-disabled`, as the button keeps the focus when its
                                                  container gets to the end -->
-                                            <button
-                                                #move
-                                                (click)="moveContainerBy(place, step.by)"
-                                                [text]="true"
-                                                [attr.aria-disabled]="
-                                                    !$containers()[place + step.by]
-                                                "
-                                                [attr.aria-label]="
-                                                    step.label | dm: [container.title]
-                                                "
-                                                [attr.data-testid]="step.testId"
-                                                pButton
-                                                type="button"
-                                                severity="secondary"
-                                                size="small"
-                                                class="size-7 justify-center p-0! aria-disabled:cursor-default aria-disabled:opacity-40">
-                                                <span
-                                                    class="material-symbols-outlined text-lg! leading-none"
-                                                    aria-hidden="true">
-                                                    {{ step.icon }}
-                                                </span>
-                                            </button>
-                                        }
-                                    }
-                                    <p-button
-                                        (onClick)="remove(place)"
-                                        [disabled]="$isSaving()"
-                                        [ariaLabel]="
-                                            'uve.layout.container.remove' | dm: [container.title]
-                                        "
-                                        [text]="true"
-                                        severity="secondary"
-                                        size="small"
-                                        styleClass="size-7 p-0! hover:text-red-600!"
-                                        data-testid="layout-properties-remove-container">
-                                        <ng-template #icon>
+                                        <button
+                                            #move
+                                            (click)="moveContainerBy(place, step.by)"
+                                            [text]="true"
+                                            [attr.aria-disabled]="!$containers()[place + step.by]"
+                                            [attr.aria-label]="step.label | dm: [container.title]"
+                                            [attr.data-testid]="step.testId"
+                                            pButton
+                                            type="button"
+                                            severity="secondary"
+                                            size="small"
+                                            class="size-7 justify-center p-0! aria-disabled:cursor-default aria-disabled:opacity-40">
                                             <span
                                                 class="material-symbols-outlined text-lg! leading-none"
                                                 aria-hidden="true">
-                                                delete
+                                                {{ step.icon }}
                                             </span>
-                                        </ng-template>
-                                    </p-button>
-                                </div>
-                            </li>
-                        }
-                    </ol>
-                } @else {
-                    <p class="m-0 text-gray-600">
-                        {{ 'uve.layout.settings.containers.empty' | dm }}
-                    </p>
-                }
-                <dot-uve-container-select
-                    (containerChosen)="add($event)"
-                    class="-ml-[9px]"
-                    data-testid="layout-properties-add-container" />
-            </div>
+                                        </button>
+                                    }
+                                }
+                                <p-button
+                                    (onClick)="remove(place)"
+                                    [disabled]="$isSaving()"
+                                    [ariaLabel]="
+                                        'uve.layout.container.remove' | dm: [container.title]
+                                    "
+                                    [text]="true"
+                                    severity="secondary"
+                                    size="small"
+                                    styleClass="size-7 p-0! hover:text-red-600!"
+                                    data-testid="layout-properties-remove-container">
+                                    <ng-template #icon>
+                                        <span
+                                            class="material-symbols-outlined text-lg! leading-none"
+                                            aria-hidden="true">
+                                            delete
+                                        </span>
+                                    </ng-template>
+                                </p-button>
+                            </div>
+                        </li>
+                    }
+                </ol>
+            } @else {
+                <p class="m-0 text-gray-600">
+                    {{ 'uve.layout.settings.containers.empty' | dm }}
+                </p>
+            }
         </p-fieldset>
 
         <p-fieldset
             [legend]="'uve.layout.settings.size' | dm"
             [dt]="GROUP_TOKENS"
-            [pt]="GROUP_PARTS"
-            styleClass="border-0! border-t!"
+            [pt]="GROUPS.size"
+            styleClass="border-0!"
+            class="block border-t border-gray-200 p-4"
             data-testid="layout-properties-group-size">
             <div [class]="FIELDS">
                 @for (size of SIZES; track size.name) {
@@ -161,8 +159,8 @@
                         [max]="max"
                         [suffix]="UNIT"
                         [showButtons]="true"
-                        [decrementButtonClass]="value === size.min ? 'opacity-40' : ''"
-                        [incrementButtonClass]="value === max ? 'opacity-40' : ''"
+                        [decrementButtonClass]="value === size.min ? 'text-gray-400!' : ''"
+                        [incrementButtonClass]="value === max ? 'text-gray-400!' : ''"
                         [inputId]="id"
                         [attr.data-testid]="id"
                         size="small"
@@ -191,42 +189,17 @@
         <p-fieldset
             [legend]="'uve.layout.settings.columns' | dm"
             [dt]="GROUP_TOKENS"
-            [pt]="GROUP_PARTS"
-            styleClass="border-0! border-t!"
+            [pt]="GROUPS.columns"
+            styleClass="border-0!"
+            class="block border-t border-gray-200 p-4"
             data-testid="layout-properties-group-columns">
-            <div class="flex flex-col items-start gap-2">
-                <!-- The columns in their order and size, with the empty space between them -->
-                <ol class="m-0 grid w-full list-none grid-cols-12 gap-[3px] p-0" role="list">
-                    @for (column of $columns(); track $index; let place = $index) {
-                        @let number = (place + 1).toString();
-                        <li
-                            class="grid"
-                            [style.grid-column]="column.left + ' / span ' + column.width">
-                            <button
-                                (click)="selectColumn(place)"
-                                [pTooltip]="'uve.layout.column' | dm: [number]"
-                                [outlined]="true"
-                                pButton
-                                type="button"
-                                tooltipPosition="top"
-                                size="small"
-                                class="min-w-0 justify-center px-0!"
-                                data-testid="layout-properties-column">
-                                <span class="sr-only">
-                                    {{ 'uve.layout.column.select' | dm: [number] }}
-                                </span>
-                                {{ column.width }}
-                            </button>
-                        </li>
-                    }
-                </ol>
+            <ng-template #header>
                 <p-button
                     (onClick)="addColumn()"
                     [disabled]="$isSaving() || !$canAddColumn()"
-                    [label]="'uve.layout.column.add' | dm"
+                    [ariaLabel]="'uve.layout.column.add' | dm"
                     [text]="true"
                     size="small"
-                    class="-ml-[9px]"
                     data-testid="layout-properties-add-column">
                     <ng-template #icon>
                         <span
@@ -236,20 +209,44 @@
                         </span>
                     </ng-template>
                 </p-button>
-            </div>
+            </ng-template>
+            <!-- The columns in their order and size, with the empty space between them -->
+            <ol class="m-0 grid w-full list-none grid-cols-12 gap-[3px] p-0" role="list">
+                @for (column of $columns(); track $index; let place = $index) {
+                    @let number = (place + 1).toString();
+                    <li class="grid" [style.grid-column]="column.left + ' / span ' + column.width">
+                        <button
+                            (click)="selectColumn(place)"
+                            [pTooltip]="'uve.layout.column' | dm: [number]"
+                            pButton
+                            type="button"
+                            severity="secondary"
+                            tooltipPosition="top"
+                            size="small"
+                            class="min-w-0 justify-center px-0!"
+                            data-testid="layout-properties-column">
+                            <span class="sr-only">
+                                {{ 'uve.layout.column.select' | dm: [number] }}
+                            </span>
+                            {{ column.width }}
+                        </button>
+                    </li>
+                }
+            </ol>
         </p-fieldset>
     }
 
     <p-fieldset
         [legend]="'uve.layout.settings.position' | dm"
         [dt]="GROUP_TOKENS"
-        [pt]="GROUP_PARTS"
-        styleClass="border-0! border-t!"
+        [pt]="GROUPS.position"
+        styleClass="border-0!"
+        class="block border-t border-gray-200 p-4"
         data-testid="layout-properties-group-position">
         <div [class]="FIELDS">
             <label for="layout-properties-place">{{ 'uve.layout.settings.order' | dm }}</label>
             <div
-                class="flex items-center rounded-md border border-solid border-(--p-inputtext-border-color)"
+                class="flex items-center rounded-md bg-(--p-inputtext-background)"
                 data-testid="layout-properties-move">
                 @for (move of $moves(); track move.label; let isFirst = $first) {
                     <!-- `aria-disabled`, as the button keeps the focus when it gets to the end -->
@@ -264,7 +261,7 @@
                         tooltipPosition="top"
                         severity="secondary"
                         size="small"
-                        class="h-[27.5px] w-7 justify-center p-0! aria-disabled:cursor-default aria-disabled:opacity-40">
+                        class="h-[29.5px] w-7 justify-center p-0! aria-disabled:cursor-default aria-disabled:opacity-40">
                         <span
                             class="material-symbols-outlined text-lg! leading-none"
                             aria-hidden="true">
@@ -274,7 +271,7 @@
                     @if (isFirst) {
                         <output
                             id="layout-properties-place"
-                            class="flex-1 self-baseline text-center leading-[27.5px]"
+                            class="flex-1 self-baseline text-center leading-[29.5px]"
                             data-testid="layout-properties-place">
                             {{ 'uve.layout.settings.place' | dm: $place() }}
                         </output>
@@ -306,8 +303,9 @@
     <p-fieldset
         [legend]="'uve.layout.settings.styles' | dm"
         [dt]="GROUP_TOKENS"
-        [pt]="GROUP_PARTS"
-        styleClass="border-0! border-t!"
+        [pt]="GROUPS.styles"
+        styleClass="border-0!"
+        class="block border-t border-gray-200 p-4"
         data-testid="layout-properties-group-styles">
         <div [class]="FIELDS">
             <label id="layout-properties-classes-label" for="layout-properties-classes">
@@ -336,19 +334,21 @@
         </div>
     </p-fieldset>
 
-    <p-button
-        (onClick)="deleteItem()"
-        [disabled]="$isSaving() || !$canDelete()"
-        [label]="($column() ? 'uve.layout.column.delete' : 'uve.layout.row.delete') | dm"
-        [text]="true"
-        severity="danger"
-        size="small"
-        class="-ml-[9px]"
-        data-testid="layout-properties-delete">
-        <ng-template #icon>
-            <span class="material-symbols-outlined text-lg! leading-none" aria-hidden="true">
-                delete
-            </span>
-        </ng-template>
-    </p-button>
+    <div class="border-t border-gray-200 px-4 py-3">
+        <p-button
+            (onClick)="deleteItem()"
+            [disabled]="$isSaving() || !$canDelete()"
+            [label]="($column() ? 'uve.layout.column.delete' : 'uve.layout.row.delete') | dm"
+            [text]="true"
+            severity="danger"
+            size="small"
+            class="-ml-[9px]"
+            data-testid="layout-properties-delete">
+            <ng-template #icon>
+                <span class="material-symbols-outlined text-lg! leading-none" aria-hidden="true">
+                    delete
+                </span>
+            </ng-template>
+        </p-button>
+    </div>
 </form>

@@ -1,6 +1,7 @@
-<!-- Slides out while the palette is closed, as the host narrows to nothing. -->
+<!-- Keeps its width and slides out while the editor closes the palette. While the user drags the
+     edge, it is as wide as the palette. -->
 <div
-    class="relative h-full min-h-0 w-(--uve-palette-width) min-w-(--uve-palette-width) transition-transform duration-300 ease-[ease-in-out]"
+    class="relative h-full min-h-0 w-(--uve-palette-body) transition-transform duration-300 ease-[ease-in-out] in-[.resizing]:w-full"
     [class.translate-x-0]="uveStore.editorPaletteOpen()"
     [class.-translate-x-full]="!uveStore.editorPaletteOpen()"
     data-testid="palette-panel">

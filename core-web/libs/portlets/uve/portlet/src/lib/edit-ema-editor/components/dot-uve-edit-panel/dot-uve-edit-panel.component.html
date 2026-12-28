@@ -1,8 +1,9 @@
 @let activeTab = store.editorEditPanelTab();
 
-<!-- Slides out while the panel is closed, as the host narrows to nothing. -->
+<!-- Keeps its width and slides out while the editor closes the panel. While the user drags the edge,
+     it is as wide as the panel. -->
 <div
-    class="h-full w-(--uve-edit-panel-width) min-w-(--uve-edit-panel-width) transition-transform duration-150 ease-[ease-in-out]"
+    class="h-full w-(--uve-edit-panel-body) transition-transform duration-150 ease-[ease-in-out] in-[.resizing]:w-full"
     [class.translate-x-full]="!store.editorEditPanelOpen()"
     data-testid="edit-panel-body">
     @if ($isLayoutSelected()) {

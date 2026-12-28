@@ -47,10 +47,7 @@ interface TabHeaderConfig {
     templateUrl: './dot-uve-palette.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
     host: {
-        class: 'block overflow-hidden border-r border-gray-200 transition-[width] duration-300 ease-[ease-in-out] group-data-[resizing=true]/editor:transition-none',
-        // Narrows to nothing while the palette is closed, as its panel slides out.
-        '[class.w-(--uve-palette-width)]': 'uveStore.editorPaletteOpen()',
-        '[class.w-0]': '!uveStore.editorPaletteOpen()'
+        class: 'block h-full overflow-hidden border-r border-gray-200'
     }
 })
 export class DotUvePaletteComponent {

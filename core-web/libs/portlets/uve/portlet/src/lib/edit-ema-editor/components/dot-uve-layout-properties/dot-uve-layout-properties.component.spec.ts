@@ -133,6 +133,27 @@ describe('DotUveLayoutPropertiesComponent', () => {
         expect(groups()).toEqual(['containers', 'size', 'position', 'styles']);
     });
 
+    it('should add to a group from its header, without the button in the name of the group', () => {
+        const group = (name: string) => byTestId(`layout-properties-group-${name}`);
+        const inHeader = (name: string, button: string) =>
+            spectator.query(group(name))?.querySelector(`legend [data-testid="${button}"]`);
+        const nameOf = (name: string) =>
+            spectator.query(group(name))?.querySelector('fieldset')?.getAttribute('aria-label');
+
+        open({ row: 0 });
+        expect(
+            inHeader('columns', 'layout-properties-add-column')
+                ?.querySelector('button')
+                ?.getAttribute('aria-label')
+        ).toBe('uve.layout.column.add');
+        expect(nameOf('columns')).toBe('uve.layout.settings.columns');
+
+        store.$layoutItem.set({ row: 0, column: 0 });
+        spectator.detectChanges();
+        expect(inHeader('containers', 'layout-properties-add-container')).toBeTruthy();
+        expect(nameOf('containers')).toBe('uve.layout.settings.containers');
+    });
+
     describe('the title', () => {
         const title = () => spectator.query(byTestId('layout-properties-current'));
         const rowLink = () => spectator.query('[data-testid="layout-properties-to-row"] button');

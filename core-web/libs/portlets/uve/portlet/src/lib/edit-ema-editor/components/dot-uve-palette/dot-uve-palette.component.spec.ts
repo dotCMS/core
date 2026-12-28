@@ -147,18 +147,14 @@ describe('DotUvePaletteComponent', () => {
     });
 
     describe('Open state', () => {
-        it('should show at full width while the store holds the palette open', () => {
-            expect(spectator.element).toHaveClass('w-(--uve-palette-width)');
-            expect(spectator.element).not.toHaveClass('w-0');
+        it('should show its panel while the store holds the palette open', () => {
             expect(spectator.query(byTestId('palette-panel'))).not.toHaveClass('-translate-x-full');
         });
 
-        it('should narrow to nothing and slide its panel out while the store holds the palette closed', () => {
+        it('should slide its panel out while the store holds the palette closed', () => {
             mockUVEStore.editorPaletteOpen.set(false);
             spectator.detectChanges();
 
-            expect(spectator.element).toHaveClass('w-0');
-            expect(spectator.element).not.toHaveClass('w-(--uve-palette-width)');
             expect(spectator.query(byTestId('palette-panel'))).toHaveClass('-translate-x-full');
         });
 
@@ -169,7 +165,6 @@ describe('DotUvePaletteComponent', () => {
             mockUVEStore.editorPaletteOpen.set(true);
             spectator.detectChanges();
 
-            expect(spectator.element).toHaveClass('w-(--uve-palette-width)');
             expect(spectator.query(byTestId('palette-panel'))).not.toHaveClass('-translate-x-full');
         });
     });

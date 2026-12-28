@@ -101,7 +101,10 @@ export interface PanelWidth {
 }
 
 export const PALETTE_WIDTH = { MIN: 220, DEFAULT: 260, MAX: 480 } as const;
-export const EDIT_PANEL_WIDTH = { MIN: 240, DEFAULT: 280, MAX: 480 } as const;
+export const EDIT_PANEL_WIDTH = { MIN: 260, DEFAULT: 300, MAX: 480 } as const;
+
+/** The part of the window one side panel may take, so that the page always keeps some room. */
+export const SIDE_PANEL_MAX = '35vw';
 
 export const PALETTE_WIDTH_KEY = 'uve.palette.width';
 export const EDIT_PANEL_WIDTH_KEY = 'uve.edit-panel.width';

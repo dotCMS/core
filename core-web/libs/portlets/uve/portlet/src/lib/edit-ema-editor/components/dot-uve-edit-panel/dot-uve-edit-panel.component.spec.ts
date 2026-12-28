@@ -143,23 +143,17 @@ describe('DotUveEditPanelComponent', () => {
     describe('Open state', () => {
         const body = () => spectator.query(byTestId('edit-panel-body'));
 
-        it('should show at full width, with a border on its left, while the store holds the panel open', () => {
+        it('should show its body while the store holds the panel open', () => {
             spectator.detectChanges();
 
-            expect(spectator.element).toHaveClass('w-(--uve-edit-panel-width)');
-            expect(spectator.element).toHaveClass('border-l');
-            expect(spectator.element).not.toHaveClass('w-0');
             expect(body()).toBeTruthy();
             expect(body()).not.toHaveClass('translate-x-full');
         });
 
-        it('should narrow to nothing and slide its body out while the store holds the panel closed', () => {
+        it('should slide its body out while the store holds the panel closed', () => {
             store.editorEditPanelOpen.set(false);
             spectator.detectChanges();
 
-            expect(spectator.element).toHaveClass('w-0');
-            expect(spectator.element).not.toHaveClass('w-(--uve-edit-panel-width)');
-            expect(spectator.element).not.toHaveClass('border-l');
             expect(body()).toHaveClass('translate-x-full');
         });
 
@@ -170,8 +164,6 @@ describe('DotUveEditPanelComponent', () => {
             store.editorEditPanelOpen.set(true);
             spectator.detectChanges();
 
-            expect(spectator.element).toHaveClass('w-(--uve-edit-panel-width)');
-            expect(spectator.element).toHaveClass('border-l');
             expect(body()).toBeTruthy();
             expect(body()).not.toHaveClass('translate-x-full');
         });

@@ -5,6 +5,7 @@ import { Component, computed, signal } from '@angular/core';
 
 import { ConfirmationService } from 'primeng/api';
 
+import { DotMessageService } from '@dotcms/data-access';
 import { UVE_MODE } from '@dotcms/types';
 
 import { DotUveBrowserToolbarComponent } from './components/dot-uve-browser-toolbar/dot-uve-browser-toolbar.component';
@@ -114,7 +115,11 @@ describe('EditEmaEditorComponent', () => {
         ],
         // The regions ask through the confirm dialog, so it needs the service; the editor itself
         // reads only the store.
-        providers: [ConfirmationService, { provide: UVEStore, useFactory: () => store }],
+        providers: [
+            ConfirmationService,
+            { provide: DotMessageService, useValue: { get: (key: string) => key } },
+            { provide: UVEStore, useFactory: () => store }
+        ],
         detectChanges: false
     });
 
@@ -125,31 +130,105 @@ describe('EditEmaEditorComponent', () => {
     });
 
     describe('width of the panels', () => {
-        const widthOf = (panel: string) =>
-            (spectator.element as HTMLElement).style.getPropertyValue(`--uve-${panel}-width`);
+        const style = (name: string) =>
+            (spectator.element as HTMLElement).style.getPropertyValue(`--uve-${name}`);
+        const parts = (name: string) =>
+            spectator.queryAll<HTMLElement>(`[data-testid="panels"] > .p-splitter${name}`);
+        const handles = () => parts('-gutter > .p-splitter-gutter-handle');
+        /** Lays the panels out, which the test's DOM does not do. */
+        const layOut = (...widths: number[]) => {
+            const setWidth = (element: Element | null, offsetWidth: number) =>
+                Object.defineProperty(element, 'offsetWidth', {
+                    value: offsetWidth,
+                    configurable: true
+                });
 
-        it('should start with the widths the user chose the last time', () => {
+            setWidth(spectator.query(byTestId('panels')), 1000);
+            parts('panel').forEach((panel, index) => setWidth(panel, widths[index]));
+        };
+
+        beforeEach(() => spectator.detectChanges());
+
+        it('should keep the width the user drags a panel to, and only of that panel', () => {
+            expect(style('palette-width')).toBe('min(260px, 35vw)');
+            expect(style('edit-panel-width')).toBe('min(300px, 35vw)');
+
+            // The window is too small for the width of the palette
+            layOut(240, 460, 300);
+            spectator.dispatchMouseEvent(handles()[1], 'mousedown', 700);
+            layOut(240, 410, 350);
+            spectator.dispatchMouseEvent(document, 'mouseup');
             spectator.detectChanges();
-            expect(widthOf('palette')).toBe('min(260px, 35vw)');
-            expect(widthOf('edit-panel')).toBe('min(280px, 35vw)');
 
-            spectator.dispatchKeyboardEvent(byTestId('edit-panel-resizer'), 'keydown', 'ArrowLeft');
-            spectator.dispatchKeyboardEvent(byTestId('palette-resizer'), 'keydown', 'ArrowLeft');
+            expect(style('palette-width')).toBe('min(260px, 35vw)');
+            expect(style('edit-panel-width')).toBe('min(350px, 35vw)');
+
             spectator.fixture.destroy();
             spectator = createComponent();
             spectator.detectChanges();
 
-            expect(widthOf('palette')).toBe('min(244px, 35vw)');
-            expect(widthOf('edit-panel')).toBe('min(296px, 35vw)');
+            expect(style('palette-width')).toBe('min(260px, 35vw)');
+            expect(style('edit-panel-width')).toBe('min(350px, 35vw)');
         });
 
-        it('should only have an edge to drag on a panel that is open', () => {
+        it('should start a drag with the panels as wide as they are', () => {
+            layOut(260, 440, 300);
+            spectator.dispatchMouseEvent(handles()[0], 'mousedown', 260);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('panels'))).toHaveClass('resizing');
+            expect(parts('panel').map((panel) => panel.style.flexBasis)).toEqual([
+                'calc(26% - 0px)',
+                'calc(44% - 0px)',
+                'calc(30% - 0px)'
+            ]);
+            spectator.dispatchMouseEvent(document, 'mouseup');
+        });
+
+        it('should change nothing when a key other than an arrow is released on an edge', () => {
+            layOut(200, 500, 300);
+            spectator.dispatchKeyboardEvent(handles()[0], 'keyup', 'Tab');
+            spectator.detectChanges();
+
+            expect(style('palette-width')).toBe('min(260px, 35vw)');
+        });
+
+        it('should give a panel its first width back on a double click on its edge', () => {
+            layOut(260, 440, 300);
+            spectator.dispatchMouseEvent(handles()[0], 'mousedown', 260);
+            layOut(400, 300, 300);
+            spectator.dispatchMouseEvent(document, 'mouseup');
+            spectator.detectChanges();
+            expect(style('palette-width')).toBe('min(400px, 35vw)');
+
+            spectator.dispatchMouseEvent(handles()[0], 'dblclick');
+            spectator.detectChanges();
+            expect(style('palette-width')).toBe('min(260px, 35vw)');
+        });
+
+        it('should name the edges and tell the width of their panels', () => {
+            expect(handles().map((handle) => handle.getAttribute('aria-label'))).toEqual([
+                'uve.palette.resize',
+                'uve.edit-panel.resize'
+            ]);
+            expect(handles().map((handle) => handle.getAttribute('aria-valuetext'))).toEqual([
+                '260px',
+                '300px'
+            ]);
+        });
+
+        it('should give a closed panel no width, and keep the canvas', () => {
+            const canvas = spectator.query(byTestId('uve-canvas'));
+
             store.editorPaletteOpen.set(false);
             store.editorEditPanelOpen.set(false);
             spectator.detectChanges();
 
-            expect(spectator.query(byTestId('palette-resizer'))).toBeNull();
-            expect(spectator.query(byTestId('edit-panel-resizer'))).toBeNull();
+            expect(style('palette-width')).toBe('0px');
+            expect(style('edit-panel-width')).toBe('0px');
+            expect(spectator.query(byTestId('panels'))).toHaveClass('palette-closed');
+            expect(spectator.query(byTestId('panels'))).toHaveClass('edit-panel-closed');
+            expect(spectator.query(byTestId('uve-canvas'))).toBe(canvas);
         });
     });
 

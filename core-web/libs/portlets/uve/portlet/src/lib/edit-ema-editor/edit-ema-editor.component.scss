@@ -1,0 +1,87 @@
+// The side panels keep their width in pixels, while PrimeNG's Splitter sizes its panels in
+// percentages. So it sizes them only while the user drags an edge, and at rest they have the width
+// that the editor keeps in `--uve-palette-width` and `--uve-edit-panel-width`.
+.panels {
+    min-height: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+
+    ::ng-deep {
+        > .p-splitterpanel {
+            flex: 0 0 auto;
+            min-width: 0;
+
+            // The page gets the room that the side panels leave
+            &:nth-child(3) {
+                flex: 1 1 0 !important;
+            }
+        }
+
+        // An edge takes no room of its own: what the user takes hold of lies over both its sides
+        > .p-splitter-gutter {
+            position: relative;
+            z-index: 10;
+            background: transparent;
+
+            > .p-splitter-gutter-handle {
+                position: absolute;
+                inset-block: 0;
+                left: -4px;
+                width: 9px !important;
+                height: auto;
+                background: linear-gradient(var(--p-primary-color) 0 0) center / 3px 100% no-repeat;
+                border-radius: 0;
+                box-shadow: none;
+                opacity: 0;
+                outline: none;
+                transition: opacity 150ms;
+                touch-action: none;
+
+                &:hover,
+                &:focus-visible {
+                    opacity: 1;
+                }
+            }
+
+            &.p-splitter-gutter-resizing > .p-splitter-gutter-handle {
+                opacity: 1;
+            }
+        }
+    }
+
+    &:not(.resizing) ::ng-deep {
+        > .p-splitterpanel:first-child {
+            flex-basis: var(--uve-palette-width) !important;
+            transition: flex-basis 300ms ease-in-out;
+        }
+
+        > .p-splitterpanel:last-child {
+            flex-basis: var(--uve-edit-panel-width) !important;
+            transition: flex-basis 150ms ease-in-out;
+        }
+    }
+
+    &.resizing ::ng-deep {
+        > .p-splitterpanel:first-child {
+            min-width: var(--uve-palette-min);
+            max-width: var(--uve-palette-max);
+        }
+
+        > .p-splitterpanel:last-child {
+            min-width: var(--uve-edit-panel-min);
+            max-width: var(--uve-edit-panel-max);
+        }
+
+        // The page's frame would take the pointer, and the drag would stop there
+        iframe {
+            pointer-events: none;
+        }
+    }
+
+    // A closed panel has no edge to drag
+    &.palette-closed ::ng-deep > .p-splitter-gutter:nth-child(2),
+    &.edit-panel-closed ::ng-deep > .p-splitter-gutter:nth-child(4) {
+        display: none;
+    }
+}
