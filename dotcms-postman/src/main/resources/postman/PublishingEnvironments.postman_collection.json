@@ -666,7 +666,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('refused', () => pm.response.to.have.status(400));",
-                  "pm.test('with the key required message', () => pm.expect(pm.response.json().message).to.eql('A key is required for this endpoint.'));"
+                  "pm.test('with a message saying the token is required', () => pm.expect(pm.response.json().message).to.eql('An authorization token is required for a dotCMS receiver'));"
                 ]
               }
             }
