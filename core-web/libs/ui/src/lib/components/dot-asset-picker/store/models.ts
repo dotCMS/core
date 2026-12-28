@@ -14,8 +14,7 @@ import {
  * Two shapes matter today (AssetPicker 6/7 builds them):
  * - **File field**: `{ site, languageId, allowedBaseTypes: [DOTASSET, FILEASSET] }` — nothing
  *   pre-selected.
- * - **Image field**: the same, plus `baseTypes: [DOTASSET, FILEASSET]` pre-selected and
- *   `mimeTypes: ['image/*']`.
+ * - **Image field**: the same, plus `mimeTypes: ['image/*']`.
  */
 /**
  * The browse capabilities a host can opt into.

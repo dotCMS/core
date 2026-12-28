@@ -1,103 +1,70 @@
-import {
-    LAST_ASSET_PATH_KEY,
-    readLastAssetLocation,
-    writeLastAssetLocation
-} from './last-asset-path';
+import { DOT_STORAGE, setDotStorageContext } from '@dotcms/data-access';
+
+import { readLastAssetLocation, writeLastAssetLocation } from './last-asset-path';
 
 const LOCATION = { siteId: 'site-1', hostname: 'demo.dotcms.com', path: '/images/' };
+const OTHER_LOCATION = { siteId: 'site-2', hostname: 'blog.dotcms.com', path: '/docs/' };
+
+const STORAGE_KEY = `dotcms:u=user-1:${DOT_STORAGE.assetPicker.lastLocation.path}`;
 
 describe('last asset location', () => {
-    beforeEach(() => window.localStorage.clear());
-
-    describe('readLastAssetLocation', () => {
-        it('should be undefined before anything is stored', () => {
-            expect(readLastAssetLocation()).toBeUndefined();
-        });
-
-        it('should read back what was written', () => {
-            writeLastAssetLocation(LOCATION);
-
-            expect(readLastAssetLocation()).toEqual(LOCATION);
-        });
-
-        it('should fall back to undefined on an unparseable payload', () => {
-            window.localStorage.setItem(LAST_ASSET_PATH_KEY, '{not json');
-
-            expect(readLastAssetLocation()).toBeUndefined();
-        });
-
-        it('should not corrupt a path that starts with digits', () => {
-            // Guards the reason we use readJson over DotLocalstorageService, whose getItem runs a
-            // parseInt that would turn this into the number 2024.
-            writeLastAssetLocation({ ...LOCATION, path: '/2024-campaign/' });
-
-            expect(readLastAssetLocation()?.path).toBe('/2024-campaign/');
-        });
-
-        it('should read a legacy bare-path payload as a site-less path', () => {
-            // Written before the picker went multi-site. The caller applies it to whatever site it
-            // is opening on, which is what it used to mean.
-            window.localStorage.setItem(LAST_ASSET_PATH_KEY, '"/images/"');
-
-            expect(readLastAssetLocation()).toEqual({ siteId: '', hostname: '', path: '/images/' });
-        });
-
-        it('should ignore a stored location that lost its site', () => {
-            // `/images/` on its own is ambiguous once every site is browsable.
-            window.localStorage.setItem(LAST_ASSET_PATH_KEY, JSON.stringify({ path: '/images/' }));
-
-            expect(readLastAssetLocation()).toBeUndefined();
-        });
+    beforeEach(() => {
+        window.localStorage.clear();
+        window.sessionStorage.clear();
+        setDotStorageContext({ userId: 'user-1', loginAs: false });
     });
 
-    describe('writeLastAssetLocation', () => {
-        it('should store under the single global key', () => {
-            writeLastAssetLocation(LOCATION);
+    afterEach(() => {
+        window.sessionStorage.clear();
+        setDotStorageContext({ userId: null, loginAs: false });
+    });
 
-            expect(window.localStorage.getItem(LAST_ASSET_PATH_KEY)).toBe(JSON.stringify(LOCATION));
-        });
+    it('should be undefined before anything is stored', () => {
+        expect(readLastAssetLocation()).toBeUndefined();
+    });
 
-        it('should overwrite the previous value under the same key', () => {
-            // The "global, not per-field" contract: a second pick replaces the first rather than
-            // being filed somewhere else.
-            writeLastAssetLocation(LOCATION);
-            writeLastAssetLocation({
-                siteId: 'site-2',
-                hostname: 'blog.dotcms.com',
-                path: '/docs/'
-            });
+    it('should read back what was written', () => {
+        writeLastAssetLocation(LOCATION);
 
-            expect(readLastAssetLocation()).toEqual({
-                siteId: 'site-2',
-                hostname: 'blog.dotcms.com',
-                path: '/docs/'
-            });
-        });
+        expect(readLastAssetLocation()).toEqual(LOCATION);
+    });
 
-        it('should keep a site with no path — that means the site root', () => {
-            writeLastAssetLocation({ siteId: 'site-1', hostname: 'demo.dotcms.com' });
+    it('should last only as long as the browser tab', () => {
+        writeLastAssetLocation(LOCATION);
 
-            expect(readLastAssetLocation()).toEqual({
-                siteId: 'site-1',
-                hostname: 'demo.dotcms.com'
-            });
-        });
+        expect(window.sessionStorage.getItem(STORAGE_KEY)).not.toBeNull();
+        expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+    });
 
-        it('should clear the key when the location has no site', () => {
-            writeLastAssetLocation(LOCATION);
+    it('should ignore a location an earlier version left in localStorage', () => {
+        // It outlived the instance it came from, so the picker opened on a site that did not exist.
+        window.localStorage.setItem('dotcms.asset-picker.lastPath', JSON.stringify(LOCATION));
 
-            writeLastAssetLocation({ siteId: '', hostname: '', path: '/images/' });
+        expect(readLastAssetLocation()).toBeUndefined();
+    });
 
-            expect(window.localStorage.getItem(LAST_ASSET_PATH_KEY)).toBeNull();
-            expect(readLastAssetLocation()).toBeUndefined();
-        });
+    it('should replace the previous location, whichever field it came from', () => {
+        writeLastAssetLocation(LOCATION);
+        writeLastAssetLocation(OTHER_LOCATION);
 
-        it('should clear the key when given undefined', () => {
-            writeLastAssetLocation(LOCATION);
+        expect(readLastAssetLocation()).toEqual(OTHER_LOCATION);
+    });
 
-            writeLastAssetLocation(undefined);
+    it('should keep a site with no path, which means the site root', () => {
+        writeLastAssetLocation({ siteId: 'site-1', hostname: 'demo.dotcms.com' });
 
-            expect(readLastAssetLocation()).toBeUndefined();
-        });
+        expect(readLastAssetLocation()).toEqual({ siteId: 'site-1', hostname: 'demo.dotcms.com' });
+    });
+
+    it.each([
+        ['undefined', undefined],
+        ['a location with no site', { siteId: '', hostname: '', path: '/images/' }]
+    ])('should forget the location when given %s', (_, location) => {
+        writeLastAssetLocation(LOCATION);
+
+        writeLastAssetLocation(location);
+
+        expect(readLastAssetLocation()).toBeUndefined();
+        expect(window.sessionStorage.getItem(STORAGE_KEY)).toBeNull();
     });
 });

@@ -231,17 +231,17 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
          * a testid-only assertion passes against a misspelled selector and the failure only shows
          * up as an NG8001 at build time. That is exactly what happened here once.
          */
-        it('offers the site/folder and Locale chips when no content language is given', () => {
+        it('offers the site/folder and Locale chips', () => {
             expect(spectator.query(AddRelationshipsSiteChipComponent)).toBeTruthy();
             expect(spectator.query(DotLanguageFilterChipComponent)).toBeTruthy();
         });
 
-        it('lists only the language of the content being edited, with no Locale chip', () => {
+        /** Related content can be in another language, so the content's own is only the start. */
+        it('starts on the language of the content being edited and lets the editor change it', () => {
             input = { ...input, contentletContext: { languageId: 2 } };
             mountWith(withResults);
 
-            expect(spectator.query(AddRelationshipsSiteChipComponent)).toBeTruthy();
-            expect(spectator.query(DotLanguageFilterChipComponent)).toBeNull();
+            expect(spectator.query(DotLanguageFilterChipComponent)).toBeTruthy();
             expect(searchMock).toHaveBeenLastCalledWith(
                 expect.objectContaining({ language: ['2'] })
             );
@@ -254,16 +254,6 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
          */
         it('does NOT offer the content-type chip', () => {
             expect(spectator.query(byTestId('add-relationships-content-type-chip'))).toBeNull();
-        });
-
-        /**
-         * The bar's button returns the dialog to the locale and site it opened with; it never
-         * empties anything, so "Clear all" would promise a state this dialog does not have.
-         */
-        it('labels the reset button for what it does', () => {
-            expect(spectator.query(DotFilterBarComponent)?.$clearAllLabel()).toBe(
-                'dot.relationship.add.dialog.reset.filters'
-            );
         });
     });
 
