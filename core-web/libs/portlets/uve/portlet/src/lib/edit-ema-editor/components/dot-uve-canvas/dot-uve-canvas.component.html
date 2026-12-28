@@ -131,9 +131,11 @@
 
                 <!-- Drawn over the page but not scaled with it, so the controls are the same size at
                      any zoom. Clipped at the top and bottom, where content of a page that scrolls in
-                     its frame leaves it, with room for the controls on the edges of the page. -->
-                <div class="pointer-events-none absolute inset-x-0 -inset-y-[30px] overflow-y-clip">
-                    <div class="absolute inset-x-0 inset-y-[30px]">
+                     its frame leaves it, with room for the controls on the edges of the page. The
+                     button in an empty last row needs the most, and the canvas scrolls to it. -->
+                <div
+                    class="pointer-events-none absolute inset-x-0 -top-[30px] -bottom-[48px] overflow-y-clip">
+                    <div class="absolute inset-x-0 top-[30px] bottom-[48px]">
                         @if ($showLayoutTools()) {
                             <dot-uve-layout-tools
                                 (layoutPreview)="previewLayout($event)"

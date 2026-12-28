@@ -283,7 +283,9 @@
                     [attr.data-selected]="isColumnSelected(column.index)"
                     data-testid="layout-column">
                     @if (column.isEmpty) {
-                        <div class="flex size-full items-center justify-center">
+                        <!-- A row without containers has almost no height in the page. This keeps the
+                             button under the column header, and whole. -->
+                        <div class="flex size-full min-h-[45px] items-center justify-center">
                             <!-- Opening it does not select the column: the panel would open and move
                                  the page away from under the list -->
                             <dot-uve-container-select
