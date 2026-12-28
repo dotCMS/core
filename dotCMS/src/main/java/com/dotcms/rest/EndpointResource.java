@@ -5,17 +5,22 @@ import com.dotcms.enterprise.license.LicenseLevel;
 import com.dotcms.enterprise.publishing.staticpublishing.AWSS3Publisher;
 import com.dotcms.enterprise.publishing.staticpublishing.StaticPublisher;
 import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
+import com.dotcms.publisher.endpoint.bean.impl.PushPublishingEndPoint;
 import com.dotcms.publisher.endpoint.business.PublishingEndPointAPI;
 import com.dotcms.publisher.environment.bean.Environment;
+import com.dotcms.publisher.pusher.PushPublisher;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.api.v1.environment.EndpointSecretProperties;
 import com.dotcms.rest.api.v1.environment.EndpointStatusService;
+import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ForbiddenException;
+import com.google.common.annotations.VisibleForTesting;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
 import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.exception.PublishingEndPointValidationException;
 import com.dotmarketing.util.Logger;
@@ -32,8 +37,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.apache.commons.lang.StringEscapeUtils;
+import org.apache.commons.lang.StringUtils;
 import org.glassfish.jersey.server.JSONP;
 
+import java.io.IOException;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.DELETE;
@@ -249,7 +256,8 @@ public class EndpointResource {
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											IllegalArgumentException.class)),
-							description = "If the endpoint already exits"),
+							description = "If the endpoint already exists, the address is empty, a dotCMS receiver has no "
+									+ "authorization token, the environment does not exist, or the endpoint's own validation refuses it"),
 			})
 	@POST
 	@JSONP
@@ -257,7 +265,7 @@ public class EndpointResource {
 	@Produces({MediaType.APPLICATION_JSON, "application/javascript"})
 	public final ResponseEntityEndpointView create(@Context final HttpServletRequest httpServletRequest,
 								 @Context final HttpServletResponse httpServletResponse,
-								 final EndpointForm endpointForm) throws DotDataException, DotSecurityException, PublishingEndPointValidationException {
+								 final EndpointForm endpointForm) throws DotDataException, DotSecurityException {
 
 		final User modUser = new WebResource.InitBuilder(webResource)
 				.requiredBackendUser(true)
@@ -287,6 +295,8 @@ public class EndpointResource {
 			final String protocol = endpointForm.getProtocol();
 			checkLicenseAllows(protocol);
 			final PublishingEndPoint endpoint = publisherEndPointAPI.createEndPoint(protocol);
+			checkReceiverSettings(endpoint, endpointForm,
+					UtilMethods.isSet(StringUtils.trim(endpointForm.getAuthorizationToken())));
 			endpoint.setServerName(new StringBuilder(endpointName));
 			endpoint.setAddress(endpointForm.getAddress());
 			endpoint.setPort(endpointForm.getPort());
@@ -298,7 +308,7 @@ public class EndpointResource {
 			endpoint.setSending(endpointForm.isSending());
 			endpoint.setGroupId(endpointForm.getEnvironmentId());
 
-			endpoint.validatePublishingEndPoint();
+			validate(endpoint, modUser);
 
 			//Save the endpoint.
 			publisherEndPointAPI.saveEndPoint(endpoint);
@@ -350,7 +360,9 @@ public class EndpointResource {
 							content = @Content(mediaType = "application/json",
 									schema = @Schema(implementation =
 											IllegalArgumentException.class)),
-							description = "If an endpoint with the name already exists, or no token is sent while the endpoint type changes"),
+							description = "If another endpoint has that name, no token is sent while the endpoint type changes, "
+									+ "the address is empty, a dotCMS receiver is left with no authorization token, the "
+									+ "environment does not exist, or the endpoint's own validation refuses it"),
 			})
 	@PUT
 	@Path("/{id}")
@@ -360,7 +372,7 @@ public class EndpointResource {
 	public final ResponseEntityEndpointView update(@Context final HttpServletRequest httpServletRequest,
 													  @Context final HttpServletResponse httpServletResponse,
 													  @PathParam("id") final String id,
-													  final EndpointForm endpointForm) throws DotDataException, DotSecurityException, PublishingEndPointValidationException {
+													  final EndpointForm endpointForm) throws DotDataException, DotSecurityException {
 
 		final User modUser = new WebResource.InitBuilder(webResource)
 				.requiredBackendUser(true)
@@ -395,12 +407,12 @@ public class EndpointResource {
 	 * @return the saved endpoint
 	 * @throws DotDataException                      if the endpoint cannot be read or saved
 	 * @throws DotSecurityException                  if the user may not save it
-	 * @throws PublishingEndPointValidationException if the endpoint's settings are refused
+	 * @throws BadRequestException                   if the endpoint's settings are refused
 	 */
 	private ResponseEntityEndpointView updateEndpoint(final HttpServletRequest httpServletRequest,
 														 final String id,
 														 final EndpointForm endpointForm,
-														 final User modUser) throws DotDataException, DotSecurityException, PublishingEndPointValidationException {
+														 final User modUser) throws DotDataException, DotSecurityException {
 
 		final PublishingEndPointAPI publishingEndPointAPI = APILocator.getPublisherEndPointAPI();
 		final String endpointName = endpointForm.getName();
@@ -431,8 +443,10 @@ public class EndpointResource {
 		endpoint.setEnabled(endpointForm.isEnabled());
 		endpoint.setSending(endpointForm.isSending());
 		endpoint.setGroupId(endpointForm.getEnvironmentId());
+		// A blank token keeps the stored key, so only a receiver left with no key is refused
+		checkReceiverSettings(endpoint, endpointForm, hasStoredKey(endpoint));
 
-		endpoint.validatePublishingEndPoint();
+		validate(endpoint, modUser);
 
 		//Update the endpoint.
 		publishingEndPointAPI.updateEndPoint(endpoint);
@@ -494,6 +508,77 @@ public class EndpointResource {
 		if ((AWSS3Publisher.PROTOCOL_AWS_S3.equals(kind) || StaticPublisher.PROTOCOL_STATIC.equals(kind))
 				&& LicenseUtil.getLevel() < LicenseLevel.PLATFORM.level) {
 			throw new ForbiddenException("A Platform license is required for " + kind + " endpoints");
+		}
+	}
+
+	/**
+	 * Checks an endpoint's token and environment before anything is saved. A dotCMS receiver, an
+	 * endpoint we push to over http or https, needs an authorization token: AWS S3 and static
+	 * endpoints keep their settings in the token field and are checked by their own validation.
+	 * Every endpoint we push to must belong to an existing environment. An allowed sender may have
+	 * no environment, as the old Publishing Environments screen saves it, but one it names must
+	 * exist.
+	 *
+	 * @param endpoint     the endpoint created for the requested protocol
+	 * @param endpointForm the values sent by the caller
+	 * @param hasToken     whether the endpoint will have an authorization token: the one sent, or
+	 *                     on an update the stored one a blank token keeps
+	 * @throws IllegalArgumentException (400) if a receiver has no token, or the environment does
+	 *                                  not exist
+	 */
+	private static void checkReceiverSettings(final PublishingEndPoint endpoint,
+											  final EndpointForm endpointForm,
+											  final boolean hasToken) throws DotDataException {
+
+		if (endpointForm.isSending() && !UtilMethods.isSet(StringUtils.trim(endpointForm.getEnvironmentId()))) {
+			return;
+		}
+		if (!endpointForm.isSending() && endpoint instanceof PushPublishingEndPoint && !hasToken) {
+			throw new IllegalArgumentException("An authorization token is required for a dotCMS receiver");
+		}
+		if (null == APILocator.getEnvironmentAPI().findEnvironmentById(endpointForm.getEnvironmentId())) {
+			throw new IllegalArgumentException(
+					"Environment " + endpointForm.getEnvironmentId() + " does not exist");
+		}
+	}
+
+	/**
+	 * Whether the key an update stores is a usable token. An empty stored text is none, and so is
+	 * an encrypted empty token, which an endpoint created before receivers needed a token may hold.
+	 * A key that cannot be decrypted counts as stored, as the endpoint status check treats it.
+	 *
+	 * @param endpoint the endpoint about to be saved, with the key it will store
+	 * @return {@code false} when the endpoint would be left with no token
+	 */
+	private static boolean hasStoredKey(final PublishingEndPoint endpoint) {
+		if (endpoint.getAuthKey() == null || !UtilMethods.isSet(endpoint.getAuthKey().toString())) {
+			return false;
+		}
+		try {
+			return PushPublisher.retriveEndpointKey(endpoint)
+					.map(StringUtils::trim).filter(UtilMethods::isSet).isPresent();
+		} catch (final IOException | DotRuntimeException e) {
+			Logger.debug(EndpointResource.class, () -> "Could not read the stored key of endpoint "
+					+ endpoint.getId() + ": " + e.getMessage());
+			return true;
+		}
+	}
+
+	/**
+	 * Runs the endpoint's own validation and turns a refusal into a 400 whose message is
+	 * translated for the given {@link User}. The validation exception carries only message keys,
+	 * which the generic exception mapper cannot turn into a response.
+	 *
+	 * @param endpoint the endpoint about to be saved
+	 * @param user     the {@link User} making the change, for the message language
+	 * @throws BadRequestException if the endpoint's settings are refused
+	 */
+	@VisibleForTesting
+	static void validate(final PublishingEndPoint endpoint, final User user) {
+		try {
+			endpoint.validatePublishingEndPoint();
+		} catch (final PublishingEndPointValidationException e) {
+			throw new BadRequestException(e, e.getMessage(user));
 		}
 	}
 

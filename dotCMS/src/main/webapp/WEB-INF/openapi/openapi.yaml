@@ -1146,7 +1146,8 @@ paths:
             application/json:
               schema:
                 type: string
-          description: If the environment already exits
+          description: "If the name is empty or blank, or another environment already\
+            \ has it"
         "403":
           content:
             application/json:
@@ -1231,7 +1232,8 @@ paths:
             application/json:
               schema:
                 type: string
-          description: If the environment already exits
+          description: "If the name is empty or blank, or another environment already\
+            \ has it"
         "403":
           content:
             application/json:
@@ -3947,6 +3949,9 @@ paths:
           description: Invalid user
         "403":
           description: Forbidden
+        "404":
+          description: "The receiving server could not be reached (unknown host, connection\
+            \ refused or no route to it)"
         "415":
           description: Unsupported Media Type
         "500":
@@ -11008,7 +11013,9 @@ paths:
             application/json:
               schema:
                 type: string
-          description: If the endpoint already exits
+          description: "If the endpoint already exists, the address is empty, a dotCMS\
+            \ receiver has no authorization token, the environment does not exist,\
+            \ or the endpoint's own validation refuses it"
         "403":
           content:
             application/json:
@@ -11133,8 +11140,10 @@ paths:
             application/json:
               schema:
                 type: string
-          description: "If an endpoint with the name already exists, or no token is\
-            \ sent while the endpoint type changes"
+          description: "If another endpoint has that name, no token is sent while\
+            \ the endpoint type changes, the address is empty, a dotCMS receiver is\
+            \ left with no authorization token, the environment does not exist, or\
+            \ the endpoint's own validation refuses it"
         "403":
           content:
             application/json:
@@ -17068,8 +17077,9 @@ paths:
   /v1/publishing/push/{bundleId}:
     post:
       description: "Queues an existing bundle for publishing to specified environments.\
-        \ The bundle must exist and have assets already added. Supports publish, expire,\
-        \ and publishexpire operations with ISO 8601 date/time format."
+        \ The bundle must exist, have assets already added and not have been pushed\
+        \ yet (409 otherwise). Supports publish, expire, and publishexpire operations\
+        \ with ISO 8601 date/time format."
       operationId: pushBundle
       parameters:
       - description: Bundle identifier
@@ -17098,7 +17108,7 @@ paths:
           content:
             application/json: {}
           description: "Invalid request (missing required fields, invalid operation,\
-            \ invalid date format)"
+            \ invalid date format, unknown filterKey)"
         "401":
           content:
             application/json: {}
@@ -17112,6 +17122,11 @@ paths:
           content:
             application/json: {}
           description: Bundle or environment not found
+        "409":
+          content:
+            application/json: {}
+          description: Bundle has already been pushed (it is Scheduled or has a publishing
+            status)
       summary: Push bundle to environments
       tags:
       - Publishing

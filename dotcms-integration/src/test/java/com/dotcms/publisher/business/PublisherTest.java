@@ -42,9 +42,13 @@ import com.dotmarketing.portlets.htmlpageasset.model.HTMLPageAsset;
 import com.dotmarketing.portlets.languagesmanager.model.Language;
 import com.dotmarketing.portlets.templates.model.Template;
 import com.dotmarketing.portlets.structure.model.Relationship;
+import com.dotmarketing.portlets.rules.RuleDataGen;
+import com.dotmarketing.portlets.rules.model.Rule;
+import com.dotmarketing.portlets.workflows.business.WorkflowAPI;
 import com.dotmarketing.quartz.QuartzUtils;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
+import com.dotmarketing.util.UUIDGenerator;
 import com.dotmarketing.util.UtilMethods;
 import com.google.common.collect.ImmutableMap;
 import com.liferay.portal.model.User;
@@ -54,6 +58,7 @@ import com.tngtech.java.junit.dataprovider.DataProviderRunner;
 import java.io.IOException;
 import java.util.*;
 
+import org.apache.felix.framework.OSGIUtil;
 import org.jetbrains.annotations.NotNull;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
@@ -800,6 +805,159 @@ public class PublisherTest extends IntegrationTestBase {
     private static int bundlesNamed(final String name) {
         return new DotConnect().setSQL("select count(*) as total from publishing_bundle where name = ?")
                 .addParam(name).getInt("total");
+    }
+
+    /**
+     * Method to test: {@link PublisherAPI#addContentsToPublish(List, String, Date, User, DeliveryStrategy, boolean)}
+     * Given Scenario: an admin retries, in all-or-nothing mode, a bundle holding a folder and an
+     * id that no longer matches any asset, as when an asset is deleted after being added
+     * ExpectedResult: the missing id is skipped without an error, and the folder is queued
+     */
+    @Test
+    public void addingAllOrNothing_withAnAssetThatNoLongerExists_queuesTheRest() throws Exception {
+        final User admin = APILocator.getUserAPI().loadByUserByEmail("admin@dotcms.com",
+                APILocator.systemUser(), false);
+        final Folder folder = PublisherTestUtil.createFolder("allOrNothingMissing" + System.currentTimeMillis());
+        final Bundle bundle = bundleWithoutEnvironment(admin);
+        try {
+            final Map<String, Object> response = PublisherAPI.getInstance().addContentsToPublish(
+                    List.of(folder.getIdentifier(), UUIDGenerator.generateUuid()), bundle.getId(),
+                    farFuture(), admin, DeliveryStrategy.ALL_ENDPOINTS, true);
+
+            assertEquals(0, response.get("errors"));
+            assertEquals(List.of(folder.getIdentifier()), queuedAssets(bundle.getId()));
+        } finally {
+            APILocator.getBundleAPI().deleteBundleAndDependencies(bundle.getId(), APILocator.systemUser());
+            APILocator.getFolderAPI().delete(folder, APILocator.systemUser(), false);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherAPI#addContentsToPublish(List, String, Date, User, DeliveryStrategy, boolean)}
+     * Given Scenario: a limited user adds, in all-or-nothing mode, a folder they may publish and a
+     * rule they may not use, whose lookup fails with a permission error
+     * ExpectedResult: the rule is reported, not skipped, and neither asset is queued
+     */
+    @Test
+    public void addingAllOrNothing_withAnAssetWhoseLookupFails_queuesNone() throws Exception {
+        final User limitedUser = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Folder folder = folderPublishableBy(limitedUser, "allOrNothingLookupFails");
+        final RuleDataGen ruleDataGen = new RuleDataGen();
+        final Rule rule = ruleDataGen.nextPersisted();
+        final Bundle bundle = bundleWithoutEnvironment(limitedUser);
+        try {
+            final Map<String, Object> response = PublisherAPI.getInstance().addContentsToPublish(
+                    List.of(folder.getIdentifier(), rule.getId()), bundle.getId(), farFuture(),
+                    limitedUser, DeliveryStrategy.ALL_ENDPOINTS, true);
+
+            assertEquals(1, response.get("errors"));
+            assertTrue("Nothing of the bundle should be queued, got " + queuedAssets(bundle.getId()),
+                    queuedAssets(bundle.getId()).isEmpty());
+        } finally {
+            ruleDataGen.remove(rule);
+            removeTestData(bundle, limitedUser, folder);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherAPI#addContentsToPublish(List, String, Date, User, DeliveryStrategy, boolean)}
+     * Given Scenario: a limited user adds, in all-or-nothing mode, a folder they may publish and an
+     * id that matches no asset
+     * ExpectedResult: the missing id is skipped without an error, and the folder is queued
+     */
+    @Test
+    public void addingAllOrNothing_asLimitedUser_withAnAssetThatNoLongerExists_queuesTheRest() throws Exception {
+        final User limitedUser = new UserDataGen().roles(TestUserUtils.getBackendRole()).nextPersisted();
+        final Folder folder = folderPublishableBy(limitedUser, "allOrNothingMissingLimited");
+        final Bundle bundle = bundleWithoutEnvironment(limitedUser);
+        try {
+            final Map<String, Object> response = PublisherAPI.getInstance().addContentsToPublish(
+                    List.of(folder.getIdentifier(), UUIDGenerator.generateUuid()), bundle.getId(),
+                    farFuture(), limitedUser, DeliveryStrategy.ALL_ENDPOINTS, true);
+
+            assertEquals(0, response.get("errors"));
+            assertEquals(List.of(folder.getIdentifier()), queuedAssets(bundle.getId()));
+        } finally {
+            removeTestData(bundle, limitedUser, folder);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherAPI#addContentsToPublish(List, String, Date, User, DeliveryStrategy, boolean)}
+     * Given Scenario: an admin adds, asset by asset, a folder, a {@code user_} id that names no
+     * user and a {@code .jar} id that names no deployed plugin
+     * ExpectedResult: both unknown ids are reported and only the folder is queued
+     */
+    @Test
+    public void addingPerAsset_withUnknownUserAndPlugin_reportsThemAndQueuesTheRest() throws Exception {
+        final User admin = APILocator.getUserAPI().loadByUserByEmail("admin@dotcms.com",
+                APILocator.systemUser(), false);
+        final Folder folder = PublisherTestUtil.createFolder("unknownUserAndPlugin" + System.currentTimeMillis());
+        final Bundle bundle = bundleWithoutEnvironment(admin);
+        try {
+            final Map<String, Object> response = PublisherAPI.getInstance().addContentsToPublish(
+                    List.of(folder.getIdentifier(), "user_" + UUIDGenerator.generateUuid(),
+                            "missing-" + UUIDGenerator.generateUuid() + ".jar"),
+                    bundle.getId(), farFuture(), admin, DeliveryStrategy.ALL_ENDPOINTS, false);
+
+            assertEquals(2, response.get("errors"));
+            assertEquals(List.of(folder.getIdentifier()), queuedAssets(bundle.getId()));
+        } finally {
+            APILocator.getBundleAPI().deleteBundleAndDependencies(bundle.getId(), APILocator.systemUser());
+            APILocator.getFolderAPI().delete(folder, APILocator.systemUser(), false);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherAPI#addContentsToPublish(List, String, Date, User, DeliveryStrategy, boolean)}
+     * Given Scenario: an admin adds an existing user and a jar present in the OSGi deploy folder
+     * ExpectedResult: no error, and both are queued
+     */
+    @Test
+    public void addingPerAsset_withExistingUserAndPlugin_queuesBoth() throws Exception {
+        final User admin = APILocator.getUserAPI().loadByUserByEmail("admin@dotcms.com",
+                APILocator.systemUser(), false);
+        final User user = new UserDataGen().nextPersisted();
+        final File deployFolder = new File(OSGIUtil.getInstance().getFelixDeployPath());
+        deployFolder.mkdirs();
+        final File jar = new File(deployFolder, "publisher-test-" + UUIDGenerator.generateUuid() + ".jar");
+        assertTrue("Sanity: the jar could be created in " + deployFolder, jar.createNewFile());
+        final Bundle bundle = bundleWithoutEnvironment(admin);
+        try {
+            final String userId = "user_" + user.getUserId();
+            final Map<String, Object> response = PublisherAPI.getInstance().addContentsToPublish(
+                    List.of(userId, jar.getName()), bundle.getId(), farFuture(), admin,
+                    DeliveryStrategy.ALL_ENDPOINTS, false);
+
+            assertEquals(0, response.get("errors"));
+            assertEquals(Set.of(userId, jar.getName()), new HashSet<>(queuedAssets(bundle.getId())));
+        } finally {
+            jar.delete();
+            APILocator.getBundleAPI().deleteBundleAndDependencies(bundle.getId(), APILocator.systemUser());
+            UserDataGen.remove(user);
+        }
+    }
+
+    /**
+     * Method to test: {@link PublisherAPI#addContentsToPublish(List, String, Date, User, DeliveryStrategy, boolean)}
+     * Given Scenario: an admin adds the system workflow scheme
+     * ExpectedResult: no error, and the scheme is queued
+     */
+    @Test
+    public void addingPerAsset_withAWorkflowScheme_queuesIt() throws Exception {
+        final User admin = APILocator.getUserAPI().loadByUserByEmail("admin@dotcms.com",
+                APILocator.systemUser(), false);
+        final Bundle bundle = bundleWithoutEnvironment(admin);
+        try {
+            final Map<String, Object> response = PublisherAPI.getInstance().addContentsToPublish(
+                    List.of(WorkflowAPI.SYSTEM_WORKFLOW_ID), bundle.getId(), farFuture(), admin,
+                    DeliveryStrategy.ALL_ENDPOINTS, false);
+
+            assertEquals(0, response.get("errors"));
+            assertEquals(List.of(WorkflowAPI.SYSTEM_WORKFLOW_ID), queuedAssets(bundle.getId()));
+        } finally {
+            APILocator.getBundleAPI().deleteBundleAndDependencies(bundle.getId(), APILocator.systemUser());
+        }
     }
 
     /** A new folder the given user may publish (Read, Edit and Publish on it). */

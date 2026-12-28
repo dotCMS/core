@@ -364,17 +364,28 @@ public class PublisherTestUtil {
      */
     public static Bundle publishedFolderBundle(final String bundleName, final User owner,
             final Environment environment) throws Exception {
-        final Bundle bundle = createBundle(bundleName, owner, environment);
-        final String bundleId = bundle.getId();
-
         // Folders are simpler to bundle than contentlets
         final Folder folder = new FolderDataGen().site(new SiteDataGen().nextPersisted())
                 .nextPersisted();
+        return publishedBundle(bundleName, owner, environment, folder.getInode(),
+                PusheableAsset.FOLDER);
+    }
+
+    /**
+     * Like {@link #publishedFolderBundle(String, User, Environment)}, but publishes the given
+     * asset, as it is queued (a user is {@code user_<userId>}), so that the bundle has a manifest
+     * and can be retried.
+     */
+    public static Bundle publishedBundle(final String bundleName, final User owner,
+            final Environment environment, final String assetId, final PusheableAsset assetType)
+            throws Exception {
+        final Bundle bundle = createBundle(bundleName, owner, environment);
+        final String bundleId = bundle.getId();
 
         // Audit history, required before publishing
         final PublishAuditHistory historyPojo = new PublishAuditHistory();
         final Map<String, String> assetsAsMap = new HashMap<>();
-        assetsAsMap.put(folder.getInode(), PusheableAsset.FOLDER.getType());
+        assetsAsMap.put(assetId, assetType.getType());
         historyPojo.setAssets(assetsAsMap);
         final PublishAuditStatus auditStatus = new PublishAuditStatus(bundleId);
         auditStatus.setStatusPojo(historyPojo);
@@ -383,11 +394,11 @@ public class PublisherTestUtil {
         final PublishQueueElement queueElement = new PublishQueueElement();
         queueElement.setId(1);
         queueElement.setOperation(1);
-        queueElement.setAsset(folder.getInode());
+        queueElement.setAsset(assetId);
         queueElement.setEnteredDate(new Date());
         queueElement.setPublishDate(new Date());
         queueElement.setBundleId(bundleId);
-        queueElement.setType(PusheableAsset.FOLDER.getType());
+        queueElement.setType(assetType.getType());
 
         final PushPublisherConfig publisherConfig = new PushPublisherConfig();
         publisherConfig.setId(bundleId);
