@@ -19,6 +19,7 @@ import {
     createHealth,
     createLoggingChange,
     createLogProfile,
+    createMetrics,
     createNodeConfirmation
 } from '../../testing/observability.mocks';
 import { ObservabilityStore } from '../observability.store';
@@ -64,6 +65,7 @@ describe('withLogging', () => {
                     getHealth: vi.fn().mockReturnValue(of(createHealth())),
                     rerunHealth: vi.fn(),
                     getAudit: vi.fn().mockReturnValue(of(createAudit())),
+                    getMetrics: vi.fn().mockReturnValue(of(createMetrics())),
                     getActiveChanges: vi
                         .fn()
                         .mockReturnValue(of({ changes: [], generatedAt: NOW.toISOString() })),

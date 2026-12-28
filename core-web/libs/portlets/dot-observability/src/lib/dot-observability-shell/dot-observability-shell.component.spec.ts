@@ -85,7 +85,9 @@ describe('DotObservabilityShellComponent', () => {
         providers: [
             provideHttpClient(),
             provideHttpClientTesting(),
+            provideNoopAnimations(),
             mockProvider(DotHttpErrorManagerService),
+            mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useValue: new MockDotMessageService(messages) }
         ]
     });
