@@ -267,6 +267,28 @@ public class Identifier implements UUIDable,Serializable,Permissionable,Categori
 		return true;
 	}
 
+    /**
+     * Return a separate {@link Identifier} so an uncommitted schedule never changes the cached one.
+     *
+     * @param publishDate when to publish, or null to clear the date
+     * @param expireDate when to expire, or null to clear the date
+     * @return a copy with the requested schedule
+     */
+    public Identifier withSchedule(final Date publishDate, final Date expireDate) {
+        final Identifier copy = new Identifier(id);
+        copy.assetName = assetName;
+        copy.assetType = assetType;
+        copy.parentPath = parentPath;
+        copy.hostId = hostId;
+        copy.sysPublishDate = publishDate;
+        copy.sysExpireDate = expireDate;
+        copy.owner = owner;
+        copy.createDate = createDate;
+        copy.assetSubType = assetSubType;
+        copy.baseType = baseType;
+        return copy;
+    }
+
     public Date getSysPublishDate() {
         return sysPublishDate;
     }
