@@ -39,6 +39,7 @@ import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Permissionable;
 import com.dotmarketing.business.Role;
+import com.dotmarketing.business.UserAPI;
 import com.dotmarketing.portlets.folders.model.Folder;
 import com.dotmarketing.util.json.JSONObject;
 import com.dotmarketing.exception.DotDataException;
@@ -144,7 +145,8 @@ public class AjaxDirectorServletIntegrationTest {
         // first test case RemotePublishAjaxAction.addToBundle
         final AjaxDirectorServletTestCase remotePublishAjaxActionAddToBundle = new AjaxDirectorServletTestCase();
 
-        final String assetIdentifier = "71bf1747-56b9-41ca-a3fa-1fc7b8471dba";
+        // an asset that exists: an id that matches no asset is reported, not queued
+        final String assetIdentifier = "user_" + UserAPI.SYSTEM_USER_ID;
         final String bundleName = "testingBundle";
 
         remotePublishAjaxActionAddToBundle.setRequestJSON("{\n"
@@ -164,7 +166,7 @@ public class AjaxDirectorServletIntegrationTest {
 
                 final boolean anyMatch = foundElements.stream().anyMatch(
                         (element) -> element.getAsset()
-                                .equals("71bf1747-56b9-41ca-a3fa-1fc7b8471dba"));
+                                .equals(assetIdentifier));
 
                 assertTrue("Asset added to the Bundle", anyMatch);
             } catch(DotDataException | DotPublisherException e) {

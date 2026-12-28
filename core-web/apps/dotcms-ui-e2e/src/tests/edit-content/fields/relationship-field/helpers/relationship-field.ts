@@ -34,13 +34,10 @@ export class RelationshipField {
     }
 
     /**
-     * Body rows for related content only, excluding the empty-state row and the loading
-     * skeleton rows, so a count or a title read waits for the real rows.
+     * Body rows for related content only, excluding the empty-state row.
      */
     private dataRows(): Locator {
-        return this.table.locator(
-            'tbody tr:not(:has([data-testid="relationship-field-empty"])):not([data-testid="relationship-skeleton-row"])'
-        );
+        return this.table.locator('tbody tr:not(:has([data-testid="relationship-field-empty"]))');
     }
 
     // ─── Menu Actions ────────────────────────────────────────────────
@@ -241,20 +238,6 @@ export class RelationshipField {
         const existingOption = this.page.getByRole('menuitem', { name: 'Existing Content' });
         await expect(existingOption).toBeVisible();
         await expect(existingOption).toBeDisabled();
-
-        // Close menu
-        await this.page.keyboard.press('Escape');
-    }
-
-    /**
-     * Asserts "New Content" menu option is disabled.
-     */
-    async expectNewContentDisabled(): Promise<void> {
-        await this.addButton.click();
-
-        const newContentOption = this.page.getByRole('menuitem', { name: /New Content/ });
-        await expect(newContentOption).toBeVisible();
-        await expect(newContentOption).toBeDisabled();
 
         // Close menu
         await this.page.keyboard.press('Escape');

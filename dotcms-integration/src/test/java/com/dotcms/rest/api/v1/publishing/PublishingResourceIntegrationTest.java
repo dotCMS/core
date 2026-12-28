@@ -8,6 +8,7 @@ import com.dotcms.datagen.FilterDescriptorDataGen;
 import com.dotcms.datagen.FolderDataGen;
 import com.dotcms.datagen.LayoutDataGen;
 import com.dotcms.datagen.SiteDataGen;
+import com.dotcms.datagen.TemplateDataGen;
 import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
 import com.dotcms.mock.request.MockAttributeRequest;
@@ -15,6 +16,7 @@ import com.dotcms.mock.request.MockHeaderRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.mock.response.MockHttpResponse;
+import com.dotcms.publisher.ajax.RemotePublishAjaxAction;
 import com.dotcms.publisher.bundle.bean.Bundle;
 import com.dotcms.publisher.business.DotPublisherException;
 import com.dotcms.publisher.business.PublishAuditAPI;
@@ -29,6 +31,9 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Layout;
 import com.dotmarketing.util.PortletID;
 import com.dotmarketing.common.db.DotConnect;
+import com.dotmarketing.db.DbConnectionFactory;
+import com.dotmarketing.portlets.folders.model.Folder;
+import com.dotmarketing.portlets.templates.model.Template;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.beans.Permission;
@@ -78,7 +83,13 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 import static org.awaitility.Awaitility.await;
 import static org.junit.Assert.*;
@@ -921,6 +932,23 @@ public class PublishingResourceIntegrationTest {
     }
 
     /**
+     * Given: a New bundle (never pushed: queue rows without a publish date, no audit row)
+     * When: GET /v1/publishing/{bundleId} is called
+     * Then: 404, as on the previous release, so the response contract stays the same; the Publishing
+     *       Queue opens a New bundle's Set up dialog instead of its details
+     */
+    @Test(expected = NotFoundException.class)
+    public void test_getDetails_newBundle_isNotFound() throws Exception {
+        final String bundleId = createBundleForPush("new-detail-bundle");
+        final var contentType = new ContentTypeDataGen().nextPersisted();
+        PublisherAPI.getInstance().saveBundleAssets(List.of(
+                new ContentletDataGen(contentType).nextPersisted().getIdentifier()),
+                bundleId, adminUser);
+
+        publishingResource.getPublishingJobDetails(mockAuthenticatedRequest(), response, bundleId);
+    }
+
+    /**
      * Given: a scheduled bundle
      * When: DELETE /v1/publishing/{bundleId} is called
      * Then: the bundle is canceled (its publishing_queue rows are removed) and it disappears
@@ -1444,6 +1472,125 @@ public class PublishingResourceIntegrationTest {
                     mockAuthenticatedRequest(user), response, form);
 
             assertEquals(1, result.getEntity().size());
+            assertFalse("The retry should fail", result.getEntity().get(0).success());
+            assertTrue("Nothing should be added to the queue", PublisherAPI.getInstance()
+                    .getQueueElementsByBundleId(bundleId).isEmpty());
+            assertFalse("The bundle's force flag should be left as it was",
+                    APILocator.getBundleAPI().getBundleById(bundleId).isForcePush());
+            assertEquals("The bundle's number of tries should be left as it was", 2,
+                    PublishAuditHistory.getObjectFromString(publishAuditAPI
+                            .getPublishAuditStatus(bundleId).getStatusPojo().getSerialized())
+                            .getNumTries());
+        } finally {
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Given: a published bundle that pushed a user, whose manifest lists the user by its bare id
+     * When:  an admin retries the bundle
+     * Then:  the retry succeeds and the user is queued again under its {@code user_} id
+     */
+    @Test
+    public void test_retryBundles_bundleWithAUser_queuesTheUserAgain() throws Exception {
+        final User pushedUser = new UserDataGen().nextPersisted();
+        final String userAssetId = "user_" + pushedUser.getUserId();
+        final Environment environment = PublisherTestUtil.createEnvironment(adminUser);
+        createdEnvironmentIds.add(environment.getId());
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        Bundle bundle = null;
+        try {
+            bundle = PublisherTestUtil.publishedBundle("retry-user_" + System.currentTimeMillis(),
+                    adminUser, environment, userAssetId, PusheableAsset.USER);
+            final String bundleId = bundle.getId();
+            createdBundleIds.add(bundleId);
+            publishAuditAPI.updatePublishAuditStatus(bundleId, Status.SUCCESS, new PublishAuditHistory());
+
+            final ResponseEntityRetryBundlesView result = publishingResource.retryBundles(
+                    mockAuthenticatedRequest(), response, RetryBundlesForm.builder()
+                            .bundleIds(List.of(bundleId))
+                            .forcePush(false)
+                            .deliveryStrategy(DeliveryStrategy.ALL_ENDPOINTS)
+                            .build());
+
+            assertTrue("The retry should succeed: " + result.getEntity().get(0).message(),
+                    result.getEntity().get(0).success());
+            assertEquals(List.of(userAssetId), PublisherAPI.getInstance()
+                    .getQueueElementsByBundleId(bundleId).stream()
+                    .map(PublishQueueElement::getAsset).collect(Collectors.toList()));
+        } finally {
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+            UserDataGen.remove(pushedUser);
+        }
+    }
+
+    /**
+     * Given: a published bundle that pushed all categories, whose manifest lists that entry with
+     *        no id
+     * When:  an admin retries the bundle
+     * Then:  the retry succeeds and all categories are queued again under their {@code CAT} id
+     */
+    @Test
+    public void test_retryBundles_bundleWithAllCategories_queuesThemAgain() throws Exception {
+        final String allCategoriesId = RemotePublishAjaxAction.ADD_ALL_CATEGORIES_TO_BUNDLE_KEY;
+        final Environment environment = PublisherTestUtil.createEnvironment(adminUser);
+        createdEnvironmentIds.add(environment.getId());
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        Bundle bundle = null;
+        try {
+            bundle = PublisherTestUtil.publishedBundle("retry-categories_" + System.currentTimeMillis(),
+                    adminUser, environment, allCategoriesId, PusheableAsset.CATEGORY);
+            final String bundleId = bundle.getId();
+            createdBundleIds.add(bundleId);
+            publishAuditAPI.updatePublishAuditStatus(bundleId, Status.SUCCESS, new PublishAuditHistory());
+
+            final ResponseEntityRetryBundlesView result = publishingResource.retryBundles(
+                    mockAuthenticatedRequest(), response, RetryBundlesForm.builder()
+                            .bundleIds(List.of(bundleId))
+                            .forcePush(false)
+                            .deliveryStrategy(DeliveryStrategy.ALL_ENDPOINTS)
+                            .build());
+
+            assertTrue("The retry should succeed: " + result.getEntity().get(0).message(),
+                    result.getEntity().get(0).success());
+            assertEquals(List.of(allCategoriesId), PublisherAPI.getInstance()
+                    .getQueueElementsByBundleId(bundleId).stream()
+                    .map(PublishQueueElement::getAsset).collect(Collectors.toList()));
+        } finally {
+            PublisherTestUtil.cleanBundleEndpointEnv(bundle, endpoint, environment);
+        }
+    }
+
+    /**
+     * Given: a published bundle whose only asset, a folder, has been deleted since
+     * When:  an admin retries the bundle
+     * Then:  the retry fails, nothing is added to the queue, and the bundle's force flag and its
+     *        number of tries are left as they were
+     */
+    @Test
+    public void test_retryBundles_everyAssetDeleted_failsAndChangesNothing() throws Exception {
+        final Folder folder = new FolderDataGen().site(new SiteDataGen().nextPersisted()).nextPersisted();
+        final Environment environment = PublisherTestUtil.createEnvironment(adminUser);
+        createdEnvironmentIds.add(environment.getId());
+        final PublishingEndPoint endpoint = PublisherTestUtil.createEndpoint(environment);
+        Bundle bundle = null;
+        try {
+            bundle = PublisherTestUtil.publishedBundle("retry-all-deleted_" + System.currentTimeMillis(),
+                    adminUser, environment, folder.getInode(), PusheableAsset.FOLDER);
+            final String bundleId = bundle.getId();
+            createdBundleIds.add(bundleId);
+            final PublishAuditHistory history = new PublishAuditHistory();
+            history.setNumTries(2);
+            publishAuditAPI.updatePublishAuditStatus(bundleId, Status.SUCCESS, history);
+            APILocator.getFolderAPI().delete(folder, APILocator.systemUser(), false);
+
+            final ResponseEntityRetryBundlesView result = publishingResource.retryBundles(
+                    mockAuthenticatedRequest(), response, RetryBundlesForm.builder()
+                            .bundleIds(List.of(bundleId))
+                            .forcePush(false)
+                            .deliveryStrategy(DeliveryStrategy.ALL_ENDPOINTS)
+                            .build());
+
             assertFalse("The retry should fail", result.getEntity().get(0).success());
             assertTrue("Nothing should be added to the queue", PublisherAPI.getInstance()
                     .getQueueElementsByBundleId(bundleId).isEmpty());
@@ -2222,6 +2369,44 @@ public class PublishingResourceIntegrationTest {
     }
 
     /**
+     * Given: a bundle holding a folder and a template, and the template deleted since it was added.
+     *        Deleting a template leaves its row in the bundle, unlike a folder or a content item
+     * When:  it is sent with the "publishexpire" operation
+     * Then:  the request fails and the bundle is left as it was, since the template would be
+     *        published without being scheduled for expiration if it came back
+     */
+    @Test
+    public void test_pushBundle_publishExpireWithADeletedAsset_failsAndChangesNothing() throws Exception {
+        final Environment env = createEnvironmentWithPermission("push-deleted-env");
+        final FilterDescriptor filter = createFilter("push-deleted-filter");
+        final String bundleId = createBundleForPush("push-deleted-bundle");
+        final Folder kept = new FolderDataGen().site(new SiteDataGen().nextPersisted()).nextPersisted();
+        final Template deleted = new TemplateDataGen().nextPersisted();
+        PublisherAPI.getInstance().saveBundleAssets(List.of(kept.getInode(), deleted.getIdentifier()),
+                bundleId, adminUser);
+        APILocator.getTemplateAPI().unpublishTemplate(deleted, adminUser, false);
+        APILocator.getTemplateAPI().archive(deleted, adminUser, false);
+        TemplateDataGen.remove(deleted);
+        assertEquals("Both assets should still be in the bundle", 2,
+                PublisherAPI.getInstance().getQueueElementsByBundleId(bundleId).size());
+        final Bundle before = APILocator.getBundleAPI().getBundleById(bundleId);
+        final PushBundleForm form = new PushBundleForm("publishexpire",
+                formatISO8601(Instant.now().plusSeconds(3600)),
+                formatISO8601(Instant.now().plusSeconds(7200)),
+                List.of(env.getId()), filter.getKey());
+
+        assertThrows(Exception.class, () -> publishingResource.pushBundle(
+                mockAuthenticatedRequest(), response, bundleId, form));
+
+        assertTrue("The bundle should target no environment", APILocator.getEnvironmentAPI()
+                .findEnvironmentsByBundleId(bundleId).isEmpty());
+        final Bundle bundle = APILocator.getBundleAPI().getBundleById(bundleId);
+        assertEquals("The bundle's publish date should be left as it was",
+                before.getPublishDate(), bundle.getPublishDate());
+        assertEquals("No expire bundle should be created", 1, countBundlesNamed(before.getName()));
+    }
+
+    /**
      * Given: Valid bundle, environment, and filter exist
      * When: pushBundle called with "expire" operation
      * Then: Bundle is queued for unpublishing and result returned
@@ -2551,12 +2736,13 @@ public class PublishingResourceIntegrationTest {
     /**
      * Given: Non-existent filter key
      * When: pushBundle called
-     * Then: Operation succeeds with default filter (API falls back to default)
+     * Then: 400 naming the key, and the bundle keeps no filter, dates, environments or queue rows
      */
     @Test
-    public void test_pushBundle_nonexistentFilter_usesDefault() throws Exception {
+    public void test_pushBundle_nonexistentFilter_returns400AndBundleUnchanged() throws Exception {
         final Environment env = createEnvironmentWithPermission("push-badfilt-env");
         final String bundleId = createBundleForPush("push-badfilt-bundle");
+        final String filterKeyBefore = APILocator.getBundleAPI().getBundleById(bundleId).getFilterKey();
 
         final PushBundleForm form = new PushBundleForm(
                 "publish",
@@ -2566,12 +2752,113 @@ public class PublishingResourceIntegrationTest {
                 "nonexistent-filter-key-12345.yml"
         );
 
-        // API falls back to default filter when key not found
-        final ResponseEntityPushBundleResultView result = publishingResource.pushBundle(
-                mockAuthenticatedRequest(), response, bundleId, form);
+        final BadRequestException error = assertThrows(BadRequestException.class,
+                () -> publishingResource.pushBundle(mockAuthenticatedRequest(), response, bundleId, form));
 
-        assertNotNull("Should succeed with default filter", result);
-        assertEquals("filterKey should be as requested", "nonexistent-filter-key-12345.yml", result.getEntity().filterKey());
+        final String message = error.getResponse().getEntity() + " "
+                + error.getResponse().getHeaderString("error-message");
+        assertTrue(message, message.contains("nonexistent-filter-key-12345.yml"));
+
+        final Bundle bundle = APILocator.getBundleAPI().getBundleById(bundleId);
+        assertEquals("The unknown filter key must not be saved", filterKeyBefore, bundle.getFilterKey());
+        assertNull("The bundle must not get a publish date", bundle.getPublishDate());
+        assertTrue("No environment may be attached",
+                APILocator.getEnvironmentAPI().findEnvironmentsByBundleId(bundleId).isEmpty());
+    }
+
+    /**
+     * Given: a bundle with assets that was already pushed with Publish &amp; Expire (Scheduled)
+     * When: pushBundle is called again for it
+     * Then: 409, and it keeps one environment row and one expire bundle
+     */
+    @Test
+    public void test_pushBundle_alreadyScheduled_returns409AndNothingChanges() throws Exception {
+        final Environment env = createEnvironmentWithPermission("push-twice-env");
+        final FilterDescriptor filter = createFilter("push-twice-filter");
+        final String bundleId = createBundleForPush("push-twice-bundle");
+        final String bundleName = APILocator.getBundleAPI().getBundleById(bundleId).getName();
+        final var contentType = new ContentTypeDataGen().nextPersisted();
+        PublisherAPI.getInstance().saveBundleAssets(
+                List.of(new ContentletDataGen(contentType).nextPersisted().getIdentifier()),
+                bundleId, adminUser);
+
+        final PushBundleForm form = new PushBundleForm(
+                "publishexpire",
+                formatISO8601(Instant.now().plusSeconds(3600)),
+                formatISO8601(Instant.now().plusSeconds(7200)),
+                List.of(env.getId()),
+                filter.getKey());
+        publishingResource.pushBundle(mockAuthenticatedRequest(), response, bundleId, form);
+        trackBundlesNamed(bundleName);
+
+        assertEquals("Sanity: one environment after the first push",
+                1, APILocator.getEnvironmentAPI().findEnvironmentsByBundleId(bundleId).size());
+        assertEquals("Sanity: the bundle plus one expire bundle", 2, countBundlesNamed(bundleName));
+
+        assertThrows(ConflictException.class,
+                () -> publishingResource.pushBundle(mockAuthenticatedRequest(), response, bundleId, form));
+        trackBundlesNamed(bundleName);
+
+        assertEquals("The environment must not be listed twice",
+                1, APILocator.getEnvironmentAPI().findEnvironmentsByBundleId(bundleId).size());
+        assertEquals("No second expire bundle may be created", 2, countBundlesNamed(bundleName));
+    }
+
+    /**
+     * Given: New bundles, each with one asset
+     * When: two Publish &amp; Expire pushes of the same bundle arrive at the same time
+     * Then: one push succeeds and the other gets 409, so the environment is attached once and only
+     *       one expire bundle is created. Several bundles are pushed to make the race likely.
+     */
+    @Test
+    public void test_pushBundle_concurrentPushes_onlyOneSucceeds() throws Exception {
+        final Environment env = createEnvironmentWithPermission("push-race-env");
+        final FilterDescriptor filter = createFilter("push-race-filter");
+        final var contentType = new ContentTypeDataGen().nextPersisted();
+        final ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            for (int i = 0; i < 5; i++) {
+                final String bundleId = createBundleForPush("push-race-bundle-" + i);
+                final String bundleName = APILocator.getBundleAPI().getBundleById(bundleId).getName();
+                PublisherAPI.getInstance().saveBundleAssets(
+                        List.of(new ContentletDataGen(contentType).nextPersisted().getIdentifier()),
+                        bundleId, adminUser);
+                final PushBundleForm form = new PushBundleForm(
+                        "publishexpire",
+                        formatISO8601(Instant.now().plusSeconds(3600)),
+                        formatISO8601(Instant.now().plusSeconds(7200)),
+                        List.of(env.getId()),
+                        filter.getKey());
+
+                final CyclicBarrier start = new CyclicBarrier(2);
+                final Callable<String> push = () -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    try {
+                        publishingResource.pushBundle(mockAuthenticatedRequest(), response, bundleId, form);
+                        return "pushed";
+                    } catch (final ConflictException e) {
+                        return "conflict";
+                    } finally {
+                        DbConnectionFactory.closeSilently();
+                    }
+                };
+                final List<Future<String>> outcomes = executor.invokeAll(List.of(push, push));
+                final List<String> results = new ArrayList<>();
+                for (final Future<String> outcome : outcomes) {
+                    results.add(outcome.get(60, TimeUnit.SECONDS));
+                }
+                trackBundlesNamed(bundleName);
+
+                results.sort(String::compareTo);
+                assertEquals("Exactly one push of bundle " + i + " should succeed",
+                        List.of("conflict", "pushed"), results);
+                assertEquals("The environment must be attached once to bundle " + i,
+                        1, APILocator.getEnvironmentAPI().findEnvironmentsByBundleId(bundleId).size());
+                assertEquals("Bundle " + i + " should have one expire bundle", 2, countBundlesNamed(bundleName));
+            }
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     /**
@@ -3322,16 +3609,45 @@ public class PublishingResourceIntegrationTest {
     }
 
     /**
-     * Creates a bundle for push testing (without audit status).
+     * Creates a New bundle for push testing: no publish or expire date and no audit status, as
+     * {@code POST /v1/bundles/assets} creates it. {@link BundleDataGen} stamps a publish date,
+     * which would make the bundle look pushed already.
      */
     private String createBundleForPush(final String bundleName) throws DotDataException {
-        final Bundle bundle = new BundleDataGen()
-                .name(bundleName + "_" + System.currentTimeMillis())
-                .owner(adminUser)
-                .nextPersisted();
+        final Bundle bundle = new Bundle(bundleName + "_" + System.currentTimeMillis(),
+                null, null, adminUser.getUserId());
+        APILocator.getBundleAPI().saveBundle(bundle);
 
         createdBundleIds.add(bundle.getId());
         return bundle.getId();
+    }
+
+    /**
+     * Counts the bundles with the given name. A Publish &amp; Expire push creates a second bundle,
+     * for the expire, with the same name as the one pushed.
+     */
+    private int countBundlesNamed(final String bundleName) throws DotDataException {
+        return new DotConnect()
+                .setSQL("SELECT COUNT(*) AS total FROM publishing_bundle WHERE name = ?")
+                .addParam(bundleName)
+                .getInt("total");
+    }
+
+    /**
+     * Adds every bundle with the given name to the cleanup list, so expire bundles created by a
+     * push are deleted too.
+     */
+    private void trackBundlesNamed(final String bundleName) throws DotDataException {
+        new DotConnect()
+                .setSQL("SELECT id FROM publishing_bundle WHERE name = ?")
+                .addParam(bundleName)
+                .loadObjectResults()
+                .forEach(row -> {
+                    final String id = (String) row.get("id");
+                    if (!createdBundleIds.contains(id)) {
+                        createdBundleIds.add(id);
+                    }
+                });
     }
 
     /**

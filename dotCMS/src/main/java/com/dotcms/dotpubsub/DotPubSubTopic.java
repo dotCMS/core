@@ -58,7 +58,7 @@ public interface DotPubSubTopic extends EventSubscriber<DotPubSubEvent>, KeyFilt
     @Override
     default void notify(DotPubSubEvent event) {
         incrementReceivedCounters(event);
-        Logger.debug(this.getClass(), () -> "got event:" + event);
+        Logger.debug(this.getClass(), () -> "got event:" + event.summary());
     }
 
 }
