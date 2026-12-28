@@ -8,6 +8,7 @@ import com.dotcms.datagen.FilterDescriptorDataGen;
 import com.dotcms.datagen.FolderDataGen;
 import com.dotcms.datagen.LayoutDataGen;
 import com.dotcms.datagen.SiteDataGen;
+import com.dotcms.datagen.TemplateDataGen;
 import com.dotcms.datagen.TestUserUtils;
 import com.dotcms.datagen.UserDataGen;
 import com.dotcms.mock.request.MockAttributeRequest;
@@ -32,6 +33,7 @@ import com.dotmarketing.util.PortletID;
 import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.db.DbConnectionFactory;
 import com.dotmarketing.portlets.folders.model.Folder;
+import com.dotmarketing.portlets.templates.model.Template;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.business.Role;
@@ -1003,6 +1005,7 @@ public class PublishingResourceIntegrationTest {
 
         assertEquals(bundle.getId(), detail.bundleId());
         assertNull("A New bundle has no status", detail.status());
+        assertEquals("createdBy is the owner's name", user.getFullName(), detail.createdBy());
     }
 
     /**
@@ -2423,6 +2426,44 @@ public class PublishingResourceIntegrationTest {
                 before.getPublishDate(), bundle.getPublishDate());
         assertEquals("The bundle's expire date should be left as it was",
                 before.getExpireDate(), bundle.getExpireDate());
+    }
+
+    /**
+     * Given: a bundle holding a folder and a template, and the template deleted since it was added.
+     *        Deleting a template leaves its row in the bundle, unlike a folder or a content item
+     * When:  it is sent with the "publishexpire" operation
+     * Then:  the request fails and the bundle is left as it was, since the template would be
+     *        published without being scheduled for expiration if it came back
+     */
+    @Test
+    public void test_pushBundle_publishExpireWithADeletedAsset_failsAndChangesNothing() throws Exception {
+        final Environment env = createEnvironmentWithPermission("push-deleted-env");
+        final FilterDescriptor filter = createFilter("push-deleted-filter");
+        final String bundleId = createBundleForPush("push-deleted-bundle");
+        final Folder kept = new FolderDataGen().site(new SiteDataGen().nextPersisted()).nextPersisted();
+        final Template deleted = new TemplateDataGen().nextPersisted();
+        PublisherAPI.getInstance().saveBundleAssets(List.of(kept.getInode(), deleted.getIdentifier()),
+                bundleId, adminUser);
+        APILocator.getTemplateAPI().unpublishTemplate(deleted, adminUser, false);
+        APILocator.getTemplateAPI().archive(deleted, adminUser, false);
+        TemplateDataGen.remove(deleted);
+        assertEquals("Both assets should still be in the bundle", 2,
+                PublisherAPI.getInstance().getQueueElementsByBundleId(bundleId).size());
+        final Bundle before = APILocator.getBundleAPI().getBundleById(bundleId);
+        final PushBundleForm form = new PushBundleForm("publishexpire",
+                formatISO8601(Instant.now().plusSeconds(3600)),
+                formatISO8601(Instant.now().plusSeconds(7200)),
+                List.of(env.getId()), filter.getKey());
+
+        assertThrows(Exception.class, () -> publishingResource.pushBundle(
+                mockAuthenticatedRequest(), response, bundleId, form));
+
+        assertTrue("The bundle should target no environment", APILocator.getEnvironmentAPI()
+                .findEnvironmentsByBundleId(bundleId).isEmpty());
+        final Bundle bundle = APILocator.getBundleAPI().getBundleById(bundleId);
+        assertEquals("The bundle's publish date should be left as it was",
+                before.getPublishDate(), bundle.getPublishDate());
+        assertEquals("No expire bundle should be created", 1, countBundlesNamed(before.getName()));
     }
 
     /**

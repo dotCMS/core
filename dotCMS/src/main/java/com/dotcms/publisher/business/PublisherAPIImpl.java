@@ -368,8 +368,10 @@ public class PublisherAPIImpl extends PublisherAPI{
                           // No asset of any pusheable type has this id. In all-or-nothing mode
                           // (retry, Publish & Expire) an id that every lookup found missing is
                           // skipped, since the asset was deleted after it was added to the bundle
-                          // and must not block the rest. An id whose lookup failed, and any id in
-                          // the other mode, is reported. Neither queues a row with an empty type
+                          // and must not block the rest of a retry; Publish & Expire refuses the
+                          // operation once it sees an asset was skipped. An id whose lookup failed,
+                          // and any id in the other mode, is reported. Neither queues a row with an
+                          // empty type
                           if ( allOrNothing && !lookupFailed ) {
                               Logger.debug( this, () -> "Skipping " + identifier + " in bundle " + bundleId
                                       + ": it no longer matches any asset" );
@@ -1427,14 +1429,15 @@ public class PublisherAPIImpl extends PublisherAPI{
 	 * Schedules the bundle's assets to be published on the publish date and, in a new bundle sent
 	 * to the same environments, to be removed on the expire date. The assets are added to the
 	 * expiry bundle as the given user, all of them or none: when the user may not add any one of
-	 * them, nothing of the operation is kept. Both bundles are recorded as pushed by that user.
+	 * them, or one has been deleted since it was added to the bundle, nothing of the operation is
+	 * kept. Both bundles are recorded as pushed by that user.
 	 *
 	 * @param bundleId    the bundle to publish
 	 * @param publishDate when the assets are published
 	 * @param expireDate  when the assets are removed again
 	 * @param user        the user sending the bundle
-	 * @throws DotPublisherException when the assets could not be scheduled, or the user may not add
-	 *                               one of them to the expiry bundle
+	 * @throws DotPublisherException when the assets could not be scheduled, the user may not add
+	 *                               one of them to the expiry bundle, or one no longer exists
 	 */
 	@WrapInTransaction
 	@Override
@@ -1474,6 +1477,13 @@ public class PublisherAPIImpl extends PublisherAPI{
 	            throw new DotPublisherException(String.format(
 	                    "Bundle '%s' was not sent: %d of its assets could not be scheduled for expiration",
 	                    bundleId, (Integer) errors));
+	        }
+	        // all-or-nothing skips an asset deleted since it was added; it would still be published,
+	        // and with no expiry if it came back, so the operation is refused instead
+	        final int skipped = ids.size() - getQueueElementsByBundleId(deleteBundle.getId()).size();
+	        if (skipped > 0) {
+	            throw new DotPublisherException(String.format(
+	                    "Bundle '%s' was not sent: %d of its assets no longer exist", bundleId, skipped));
 	        }
 		} catch (DotDataException e) {
 			throw new DotPublisherException(e);

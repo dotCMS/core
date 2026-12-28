@@ -893,27 +893,28 @@ public class PublishingResource {
                 checkNotPushedYet(lockedBundle);
 
                 // 8. Update bundle with settings. The filter's own key is saved, since the lookup ignores case.
-                bundle.setForcePush(forcePush);
-                bundle.setFilterKey(filter.getKey());
-                bundle.setPushedBy(user.getUserId());
-                bundleAPI.get().saveBundleEnvironments(bundle, validEnvs);
+                // The copy read under the lock is saved, so a change committed before it is kept.
+                lockedBundle.setForcePush(forcePush);
+                lockedBundle.setFilterKey(filter.getKey());
+                lockedBundle.setPushedBy(user.getUserId());
+                bundleAPI.get().saveBundleEnvironments(lockedBundle, validEnvs);
 
                 // 9. Execute operation based on type (dates already parsed in step 4)
                 switch (operation) {
                     case "publish":
-                        bundle.setPublishDate(publishOn);
-                        bundleAPI.get().updateBundle(bundle);
+                        lockedBundle.setPublishDate(publishOn);
+                        bundleAPI.get().updateBundle(lockedBundle);
                         publisherQueueAPI.get().publishBundleAssets(bundleId, publishOn);
                         break;
                     case "expire":
-                        bundle.setExpireDate(expireOn);
-                        bundleAPI.get().updateBundle(bundle);
+                        lockedBundle.setExpireDate(expireOn);
+                        bundleAPI.get().updateBundle(lockedBundle);
                         publisherQueueAPI.get().unpublishBundleAssets(bundleId, expireOn);
                         break;
                     case "publishexpire":
-                        bundle.setPublishDate(publishOn);
-                        bundle.setExpireDate(expireOn);
-                        bundleAPI.get().updateBundle(bundle);
+                        lockedBundle.setPublishDate(publishOn);
+                        lockedBundle.setExpireDate(expireOn);
+                        bundleAPI.get().updateBundle(lockedBundle);
                         publisherQueueAPI.get().publishAndExpireBundleAssets(bundleId, publishOn, expireOn, user);
                         break;
                     default:

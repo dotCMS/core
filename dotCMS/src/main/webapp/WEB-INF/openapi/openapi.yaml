@@ -11013,8 +11013,8 @@ paths:
               schema:
                 type: string
           description: "If the endpoint already exists, the address is empty, a dotCMS\
-            \ receiver has no authorization token or an unknown environment, or the\
-            \ endpoint's own validation refuses it"
+            \ receiver has no authorization token, the environment does not exist,\
+            \ or the endpoint's own validation refuses it"
         "403":
           content:
             application/json:
@@ -11141,8 +11141,8 @@ paths:
                 type: string
           description: "If another endpoint has that name, no token is sent while\
             \ the endpoint type changes, the address is empty, a dotCMS receiver is\
-            \ left with no authorization token or has an unknown environment, or the\
-            \ endpoint's own validation refuses it"
+            \ left with no authorization token, the environment does not exist, or\
+            \ the endpoint's own validation refuses it"
         "403":
           content:
             application/json:

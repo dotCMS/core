@@ -254,7 +254,7 @@ public class EndpointResource {
 									schema = @Schema(implementation =
 											IllegalArgumentException.class)),
 							description = "If the endpoint already exists, the address is empty, a dotCMS receiver has no "
-									+ "authorization token or an unknown environment, or the endpoint's own validation refuses it"),
+									+ "authorization token, the environment does not exist, or the endpoint's own validation refuses it"),
 			})
 	@POST
 	@JSONP
@@ -358,8 +358,8 @@ public class EndpointResource {
 									schema = @Schema(implementation =
 											IllegalArgumentException.class)),
 							description = "If another endpoint has that name, no token is sent while the endpoint type changes, "
-									+ "the address is empty, a dotCMS receiver is left with no authorization token or has an "
-									+ "unknown environment, or the endpoint's own validation refuses it"),
+									+ "the address is empty, a dotCMS receiver is left with no authorization token, the "
+									+ "environment does not exist, or the endpoint's own validation refuses it"),
 			})
 	@PUT
 	@Path("/{id}")
@@ -441,7 +441,8 @@ public class EndpointResource {
 		endpoint.setSending(endpointForm.isSending());
 		endpoint.setGroupId(endpointForm.getEnvironmentId());
 		// A blank token keeps the stored key, so only a receiver left with no key is refused
-		checkReceiverSettings(endpoint, endpointForm, UtilMethods.isSet(endpoint.getAuthKey()));
+		checkReceiverSettings(endpoint, endpointForm,
+				endpoint.getAuthKey() != null && UtilMethods.isSet(endpoint.getAuthKey().toString()));
 
 		validate(endpoint, modUser);
 
@@ -509,25 +510,28 @@ public class EndpointResource {
 	}
 
 	/**
-	 * Checks the settings a dotCMS receiver needs before anything is saved. A receiver is an
-	 * endpoint we push to (not an allowed sender) over http or https: AWS S3 and static endpoints
-	 * keep their settings in the token field and are checked by their own validation. A receiver
-	 * needs an authorization token and must belong to an existing environment.
+	 * Checks an endpoint's token and environment before anything is saved. A dotCMS receiver, an
+	 * endpoint we push to over http or https, needs an authorization token: AWS S3 and static
+	 * endpoints keep their settings in the token field and are checked by their own validation.
+	 * Every endpoint we push to must belong to an existing environment. An allowed sender may have
+	 * no environment, as the old Publishing Environments screen saves it, but one it names must
+	 * exist.
 	 *
 	 * @param endpoint     the endpoint created for the requested protocol
 	 * @param endpointForm the values sent by the caller
 	 * @param hasToken     whether the endpoint will have an authorization token: the one sent, or
 	 *                     on an update the stored one a blank token keeps
-	 * @throws IllegalArgumentException (400) if there is no token or the environment does not exist
+	 * @throws IllegalArgumentException (400) if a receiver has no token, or the environment does
+	 *                                  not exist
 	 */
 	private static void checkReceiverSettings(final PublishingEndPoint endpoint,
 											  final EndpointForm endpointForm,
 											  final boolean hasToken) throws DotDataException {
 
-		if (endpointForm.isSending()) {
+		if (endpointForm.isSending() && !UtilMethods.isSet(StringUtils.trim(endpointForm.getEnvironmentId()))) {
 			return;
 		}
-		if (endpoint instanceof PushPublishingEndPoint && !hasToken) {
+		if (!endpointForm.isSending() && endpoint instanceof PushPublishingEndPoint && !hasToken) {
 			throw new IllegalArgumentException("An authorization token is required for a dotCMS receiver");
 		}
 		if (null == APILocator.getEnvironmentAPI().findEnvironmentById(endpointForm.getEnvironmentId())) {

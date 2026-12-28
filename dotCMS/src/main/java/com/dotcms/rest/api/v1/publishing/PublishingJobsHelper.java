@@ -616,11 +616,12 @@ public class PublishingJobsHelper {
      * @throws DotPublisherException if the bundle's queued assets cannot be read. It is not
      *                               swallowed, since an empty list would show a Scheduled bundle
      *                               as an empty New one
-     * @throws DotDataException      if the user's roles cannot be read
+     * @throws DotDataException      if the bundle or the user's roles cannot be read. A failed
+     *                               bundle lookup is not taken for a missing bundle
      */
     public PublishingJobDetailView toQueuedJobDetailView(final String bundleId, final User user)
             throws DotPublisherException, DotDataException {
-        final Bundle bundle = getBundleSafely(bundleId);
+        final Bundle bundle = bundleAPI.getBundleById(bundleId);
         if (bundle == null) {
             return null;
         }
@@ -679,7 +680,8 @@ public class PublishingJobsHelper {
     }
 
     /**
-     * Builds the detail of a bundle that has not been pushed yet (New) from its queue rows.
+     * Builds the detail of a bundle that has not been pushed yet (New) from its queue rows. It names
+     * who created it; nobody has pushed it yet.
      */
     private PublishingJobDetailView toUnsentJobDetailView(final Bundle bundle,
             final List<PublishQueueElement> elements) {
@@ -696,6 +698,7 @@ public class PublishingJobsHelper {
                 .filterName(resolveFilterName(bundle))
                 .filterKey(bundle.getFilterKey())
                 .assetCount(elements.size())
+                .createdBy(new UserNames().nameOf(bundle.getOwner()))
                 .environments(buildConfiguredEnvironmentDetails(bundle.getId()))
                 .timestamps(TimestampsView.builder()
                         .createDate(firstQueued)
