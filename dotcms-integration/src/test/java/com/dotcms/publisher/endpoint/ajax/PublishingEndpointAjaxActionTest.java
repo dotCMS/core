@@ -28,8 +28,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -222,6 +224,29 @@ public class PublishingEndpointAjaxActionTest extends IntegrationTestBase {
                 existing.getGroupId(), existing.getId()), responseWithWriter());
 
         assertEquals("original-secret", storedKey(existing.getId()));
+    }
+
+    /**
+     * Method to test: {@link PublishingEndpointAjaxAction#editEndpoint}
+     * When: an administrator switches off a stored push publishing endpoint that has no key, and
+     *       then tries to switch it back on, still without a key
+     * Should: save it switched off, and leave it that way.
+     */
+    @Test
+    public void test_editEndpoint_withoutKey_canOnlyBeDisabled() throws Exception {
+        final PushPublishingEndPoint existing = existingEndpoint("");
+        assertTrue(existing.isEnabled());
+        final HttpServletRequest request = endpointRequest(
+                existing.getServerName().toString(), "", existing.getGroupId(), existing.getId());
+
+        // an unchecked box is not sent
+        when(request.getParameter("enabled")).thenReturn(null);
+        action(adminUser).editEndpoint(request, responseWithWriter());
+        assertFalse(APILocator.getPublisherEndPointAPI().findEndPointById(existing.getId()).isEnabled());
+
+        when(request.getParameter("enabled")).thenReturn("true");
+        action(adminUser).editEndpoint(request, responseWithWriter());
+        assertFalse(APILocator.getPublisherEndPointAPI().findEndPointById(existing.getId()).isEnabled());
     }
 
     private static User backendUserWithLayout(final Layout layout) throws Exception {

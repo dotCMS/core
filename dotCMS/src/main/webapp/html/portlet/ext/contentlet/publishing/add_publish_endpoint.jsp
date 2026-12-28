@@ -61,9 +61,10 @@
 			dijit.byId("port").setAttribute('required',false);
 		}
 
-		// Push publishing endpoints need a key; the static and AWS S3 types have their own checks.
+		// Enabled push publishing endpoints need a key; the static and AWS S3 types have their own checks.
 		var protocol = dijit.byId("protocol") ? dijit.byId("protocol").get("value") : currentProtocol;
-		if (protocol !== "awss3" && protocol !== "static"
+		if (dijit.byId("publisher_endpoint").get("checked")
+				&& protocol !== "awss3" && protocol !== "static"
 				&& dijit.byId("authKey").get("value").trim().length == 0) {
 			alert("<%= UtilMethods.escapeDoubleQuotes(LanguageUtil.get(pageContext, "publisher_Endpoint_authKey_required")) %>");
 			return;

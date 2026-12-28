@@ -13,6 +13,7 @@ import com.dotcms.rest.exception.ForbiddenException;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
+import com.dotmarketing.exception.PublishingEndPointValidationException;
 import com.liferay.portal.model.User;
 import com.liferay.portal.util.WebKeys;
 import org.junit.AfterClass;
@@ -230,6 +231,26 @@ public class EndpointResourceTest {
         update(endpoint, null, true);
         assertTrue(APILocator.getPublisherEndPointAPI().findEndPointById(endpoint.getId()).isEnabled());
         assertEquals(STORED_KEY, storedKey(endpoint));
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}
+     * Given: a stored push publishing endpoint without a usable key: an empty one, or the path of a
+     *        key file that does not exist
+     * When:  it is switched off, and then back on, without sending a token
+     * Should: save it switched off, since a push skips it, and refuse to switch it back on.
+     */
+    @Test
+    public void test_update_endpointWithoutUsableKey_canOnlyBeDisabled() throws Exception {
+        for (final String key : List.of("", "/no/such/directory/endpoint.key")) {
+            final PublishingEndPoint endpoint = newEndpoint("http", key);
+
+            update(endpoint, null, false);
+            assertFalse(APILocator.getPublisherEndPointAPI().findEndPointById(endpoint.getId()).isEnabled());
+
+            assertThrows(PublishingEndPointValidationException.class, () -> update(endpoint, null, true));
+            assertFalse(APILocator.getPublisherEndPointAPI().findEndPointById(endpoint.getId()).isEnabled());
+        }
     }
 
     /**

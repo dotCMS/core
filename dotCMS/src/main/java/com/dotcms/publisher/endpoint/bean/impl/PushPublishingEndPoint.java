@@ -17,14 +17,19 @@ public class PushPublishingEndPoint extends PublishingEndPoint {
     }// getPublisher.
 
     /**
-     * Requires a key: the receiver checks every request against it, so an endpoint without one
-     * cannot be used. The key is resolved the same way push publishing resolves it at run time, so
-     * a key made only of spaces, or a key file that is missing, unreadable or blank, counts as none.
+     * Requires a key on an enabled endpoint: the receiver checks every request against it, so an
+     * endpoint without one cannot be used. A disabled endpoint is not used, so it is accepted
+     * without a key, and an administrator can switch off one whose key is missing. The key is
+     * resolved the same way push publishing resolves it at run time, so a key made only of spaces,
+     * or a key file that is missing, unreadable or blank, counts as none.
      *
-     * @throws PublishingEndPointValidationException the endpoint has no usable key
+     * @throws PublishingEndPointValidationException the endpoint is enabled and has no usable key
      */
     @Override
     public void validatePublishingEndPoint() throws PublishingEndPointValidationException {
+        if (!isEnabled()) {
+            return;
+        }
         try {
             if (getAuthKey() != null && !UtilMethods.isEmpty(getAuthKey().toString())
                     && PushPublisher.retriveEndpointKey(this).isPresent()) {
