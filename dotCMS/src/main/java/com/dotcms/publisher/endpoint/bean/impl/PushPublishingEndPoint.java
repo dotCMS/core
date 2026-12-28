@@ -38,7 +38,7 @@ public class PushPublishingEndPoint extends PublishingEndPoint {
         } catch (final IOException e) {
             // an unreadable key file is no key
         }
-        throw new PublishingEndPointValidationException("publisher_Endpoint_authKey_required");
+        throw new PublishingEndPointValidationException("publisher_Endpoint_key_required");
     }// validatePublishingEndPoint.
 
 }

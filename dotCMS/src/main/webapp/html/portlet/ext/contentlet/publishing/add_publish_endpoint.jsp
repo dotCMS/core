@@ -66,7 +66,7 @@
 		if (dijit.byId("publisher_endpoint").get("checked")
 				&& protocol !== "awss3" && protocol !== "static"
 				&& dijit.byId("authKey").get("value").trim().length == 0) {
-			alert("<%= UtilMethods.escapeDoubleQuotes(LanguageUtil.get(pageContext, "publisher_Endpoint_authKey_required")) %>");
+			alert("<%= UtilMethods.escapeDoubleQuotes(LanguageUtil.get(pageContext, "publisher_Endpoint_key_required")) %>");
 			return;
 		}
 

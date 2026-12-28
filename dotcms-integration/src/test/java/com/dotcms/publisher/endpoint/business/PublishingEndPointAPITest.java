@@ -252,7 +252,7 @@ public class PublishingEndPointAPITest extends IntegrationTestBase{
 				endPoint.validatePublishingEndPoint();
 				fail("A push publishing endpoint without a key must not validate");
 			} catch (PublishingEndPointValidationException e) {
-				assertEquals(List.of("publisher_Endpoint_authKey_required"), e.getI18nmessages());
+				assertEquals(List.of("publisher_Endpoint_key_required"), e.getI18nmessages());
 			}
 		}
 	}
@@ -287,7 +287,7 @@ public class PublishingEndPointAPITest extends IntegrationTestBase{
 				endPoint.validatePublishingEndPoint();
 				fail("A push publishing endpoint whose key file gives no key must not validate: " + path);
 			} catch (PublishingEndPointValidationException e) {
-				assertEquals(List.of("publisher_Endpoint_authKey_required"), e.getI18nmessages());
+				assertEquals(List.of("publisher_Endpoint_key_required"), e.getI18nmessages());
 			}
 		}
 	}
