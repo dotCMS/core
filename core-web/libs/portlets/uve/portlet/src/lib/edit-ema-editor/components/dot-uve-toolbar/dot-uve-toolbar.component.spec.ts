@@ -562,6 +562,37 @@ describe('DotUveToolbarComponent', () => {
             vi.clearAllMocks();
         });
 
+        describe('while the page loads', () => {
+            /** The controls that say or need something of the page. */
+            const PAGE_CONTROLS = [
+                'uve-toolbar-editor-mode-selector',
+                'uve-toolbar-language-selector',
+                'uve-toolbar-persona-selector'
+            ];
+            const loaded = pageSnapshotSignal();
+
+            afterEach(() => pageSnapshotSignal.set(loaded));
+
+            it('should keep the room of the controls that need the page', () => {
+                pageSnapshotSignal.set(null as unknown as typeof loaded);
+                spectator.detectChanges();
+
+                expect(spectator.query(byTestId('uve-toolbar-loading-start'))).toBeTruthy();
+                expect(spectator.query(byTestId('uve-toolbar-loading-end'))).toBeTruthy();
+                expect(spectator.query('dot-ema-bookmarks')).toBeNull();
+                PAGE_CONTROLS.forEach((id) => expect(spectator.query(byTestId(id))).toBeNull());
+            });
+
+            it('should show them once the page is there', () => {
+                spectator.detectChanges();
+
+                expect(spectator.query(byTestId('uve-toolbar-loading-start'))).toBeNull();
+                expect(spectator.query(byTestId('uve-toolbar-loading-end'))).toBeNull();
+                expect(spectator.query('dot-ema-bookmarks')).toBeTruthy();
+                PAGE_CONTROLS.forEach((id) => expect(spectator.query(byTestId(id))).toBeTruthy());
+            });
+        });
+
         it('should have a dot-uve-workflow-actions component', () => {
             const workflowActions = spectator.query(DotUveWorkflowActionsComponent);
             expect(workflowActions).toBeTruthy();

@@ -27,11 +27,6 @@ const EDIT_PAGE_ROUTE: Route = {
     path: 'edit-page',
     data: {
         reuseRoute: false
-    },
-    resolve: {
-        uveConfig: (route: ActivatedRouteSnapshot) => {
-            return inject(EmaAppConfigurationService).get(route.queryParams['url']);
-        }
     }
 };
 
@@ -136,6 +131,12 @@ const PORTLETS_ANGULAR: Route[] = [
     {
         // While FEATURE_FLAG_UVE_CANVAS is off
         ...EDIT_PAGE_ROUTE,
+        // The other editor asks for it itself, so that it shows before the answer comes
+        resolve: {
+            uveConfig: (route: ActivatedRouteSnapshot) => {
+                return inject(EmaAppConfigurationService).get(route.queryParams['url']);
+            }
+        },
         loadChildren: () => import('@dotcms/portlets/dot-ema').then((m) => m.dotEmaRoutes)
     },
     {

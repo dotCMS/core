@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, computed, inject } from '@angular/core';
 
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 
@@ -45,6 +45,16 @@ export class EditEmaEditorComponent implements OnInit {
     protected readonly uveStore = inject(UVEStore);
 
     protected readonly UVE_MODE = UVE_MODE;
+
+    /**
+     * Until the page arrives nobody knows whether the user may edit it. Most can, so the palette
+     * keeps its room meanwhile, and the canvas does not change size when the page comes.
+     */
+    protected readonly $showPalette = computed(
+        () =>
+            this.uveStore.editorCanEditContent() ||
+            (!this.uveStore.pageAsset() && this.uveStore.viewMode() === UVE_MODE.EDIT)
+    );
 
     ngOnInit(): void {
         // The store outlives the editor, so only the editor knows when it is created again.

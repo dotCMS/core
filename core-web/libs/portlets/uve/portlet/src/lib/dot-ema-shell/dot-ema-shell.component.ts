@@ -28,7 +28,12 @@ import { ToastModule } from 'primeng/toast';
 
 import { filter } from 'rxjs/operators';
 
-import { DotContentEditor, DotMessageService } from '@dotcms/data-access';
+import {
+    DotContentEditor,
+    DotMessageService,
+    EmaAppConfiguration,
+    EmaAppConfigurationService
+} from '@dotcms/data-access';
 import { SiteService } from '@dotcms/dotcms-js';
 import {
     DEFAULT_VARIANT_ID,
@@ -148,6 +153,14 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
     readonly #location = inject(Location);
     readonly #globalStore = inject(GlobalStore);
     readonly #opener = inject(DotEditContentOpenerService);
+    readonly #appConfiguration = inject(EmaAppConfigurationService);
+
+    /**
+     * The app that renders the site's pages, when it is a headless one: where the page is shown
+     * from. Null for a site that dotCMS renders.
+     */
+    readonly #$siteApp = signal<EmaAppConfiguration | null>(null);
+
     readonly #injector = inject(Injector);
     readonly #contentEditor = injectDispatch(uveContentEditorEvents);
     protected readonly experimentsPanel = inject(DotExperimentsPanelStore);
@@ -424,6 +437,23 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
     });
 
     /**
+     * Whether the screen of the route shows. The editor is made to show without its page, and
+     * fills in when it comes. The other screens read the page as they open, so they wait for it.
+     */
+    protected readonly $showScreen = computed<boolean>(() => {
+        // The screens read the params, which wait for the address of the site's app
+        if (!this.uveStore.pageParams()) {
+            return false;
+        }
+
+        if (this.uveStore.pageAsset()) {
+            return this.$canRead();
+        }
+
+        return !this.uveStore.pageErrorCode() && this.#isEditorScreen();
+    });
+
+    /**
      * Handle the update of the page params
      * When the page params change, we update the location
      *
@@ -432,11 +462,7 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
     readonly $updateQueryParamsEffect = effect(() => {
         const params = this.uveStore.pageFriendlyParams();
 
-        const { data } = this.#activatedRoute.snapshot;
-
-        const baseClientHost = data?.['uveConfig']?.url;
-
-        const cleanedParams = normalizeQueryParams(params, baseClientHost);
+        const cleanedParams = normalizeQueryParams(params, this.#$siteApp()?.url);
 
         this.#updateLocation(cleanedParams);
     });
@@ -453,8 +479,7 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
         if (!page || !this.uveStore.pageParams()) return;
 
         const params = this.uveStore.pageFriendlyParams();
-        const baseClientHost = this.#activatedRoute.snapshot.data?.['uveConfig']?.url;
-        const cleanedParams = normalizeQueryParams(params, baseClientHost);
+        const cleanedParams = normalizeQueryParams(params, this.#$siteApp()?.url);
         const urlTree = this.#router.createUrlTree([], {
             queryParams: crumbQueryParams(cleanedParams, this.uveStore.pageParams())
         });
@@ -488,6 +513,25 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
     }
 
     ngOnInit(): void {
+        // Here and not in a resolver, which would keep the whole screen blank until it answers
+        this.#appConfiguration
+            .get(this.#activatedRoute.snapshot.queryParams['url'])
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe((siteApp) => {
+                this.#$siteApp.set(siteApp);
+                this.#loadPage();
+            });
+
+        this.#siteService.switchSite$
+            .pipe(
+                filter((site) => site?.identifier !== this.uveStore.pageAsset()?.site?.identifier),
+                takeUntilDestroyed(this.destroyRef)
+            )
+            .subscribe(() => this.#router.navigate(['/pages']));
+    }
+
+    /** Loads the page the address names, unless the store holds it already. */
+    #loadPage(): void {
         const params = this.#getPageParams();
         const viewParams = this.#getViewParams(params.mode);
 
@@ -509,13 +553,11 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
         if (!hasPageData || !paramsMatch) {
             this.#pageApi.pageLoad(params);
         }
+    }
 
-        this.#siteService.switchSite$
-            .pipe(
-                filter((site) => site?.identifier !== this.uveStore.pageAsset()?.site?.identifier),
-                takeUntilDestroyed(this.destroyRef)
-            )
-            .subscribe(() => this.#router.navigate(['/pages']));
+    /** Whether the route opens the editor, and not the rules or the experiments of the page. */
+    #isEditorScreen(): boolean {
+        return this.#activatedRoute.snapshot.firstChild?.routeConfig?.path === 'content';
     }
 
     ngOnDestroy(): void {
@@ -733,9 +775,9 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
      * @memberof DotEmaShellComponent
      */
     #getPageParams(): DotPageAssetParams {
-        const { queryParams, data } = this.#activatedRoute.snapshot;
-        const uveConfig = data?.['uveConfig'];
-        const allowedDevURLs = uveConfig?.options?.allowedDevURLs;
+        const { queryParams } = this.#activatedRoute.snapshot;
+        const siteApp = this.#$siteApp();
+        const allowedDevURLs = siteApp?.options?.allowedDevURLs;
 
         // Clone queryParams to avoid mutation errors
         const params = { ...queryParams };
@@ -748,8 +790,8 @@ export class DotEmaShellComponent implements OnInit, OnDestroy {
             delete params['clientHost'];
         }
 
-        if (uveConfig?.url && !validHost) {
-            params['clientHost'] = uveConfig.url;
+        if (siteApp?.url && !validHost) {
+            params['clientHost'] = siteApp.url;
         }
 
         // If the editor mode is not valid, set it to edit mode

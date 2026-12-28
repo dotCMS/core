@@ -17,6 +17,7 @@ import { ConfirmationService, MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { ChipModule } from 'primeng/chip';
 import { DatePickerModule } from 'primeng/datepicker';
+import { SkeletonModule } from 'primeng/skeleton';
 import { SplitButtonModule } from 'primeng/splitbutton';
 import { ToolbarModule } from 'primeng/toolbar';
 import { TooltipModule } from 'primeng/tooltip';
@@ -74,6 +75,7 @@ import { uveContentEditorEvents } from '../dot-uve-content-editor/dot-uve-conten
         ChipModule,
         ToolbarModule,
         TooltipModule,
+        SkeletonModule,
         SplitButtonModule,
         DotMessagePipe,
         DotEditorModeSelectorComponent,
@@ -140,6 +142,9 @@ export class DotUveToolbarComponent {
         editor: { bookmarksUrl: this.$bookmarksUrl() },
         currentLanguage: this.$currentLanguage()
     }));
+
+    /** Several controls say or need something of the page; their places are kept until it arrives. */
+    protected readonly $isPageLoaded = computed(() => !!this.#store.pageAsset());
 
     readonly $showWorkflowActions = this.#store.$showWorkflowsActions;
     readonly $mode = this.#store.viewMode;

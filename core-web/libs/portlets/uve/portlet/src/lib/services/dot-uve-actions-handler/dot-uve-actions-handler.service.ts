@@ -372,9 +372,13 @@ export class DotUveActionsHandlerService {
                     return;
                 }
 
-                const pageParams = convertClientParamsToPageParams(params);
+                // A page dotCMS renders announces itself from the very answer the editor just
+                // loaded, so asking again would only render the same page twice. An app may need
+                // its own query, or other params.
+                if (uveStore.pageType() !== PageType.TRADITIONAL || query || params) {
+                    uveStore.pageReload(convertClientParamsToPageParams(params)!);
+                }
 
-                uveStore.pageReload(pageParams!);
                 uveStore.setIsClientReady(true);
             },
             /**

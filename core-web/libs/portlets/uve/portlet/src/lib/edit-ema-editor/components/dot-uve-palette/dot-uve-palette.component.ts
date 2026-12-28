@@ -2,6 +2,7 @@ import { patchState, signalState } from '@ngrx/signals';
 
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
+import { SkeletonModule } from 'primeng/skeleton';
 import { TabsModule } from 'primeng/tabs';
 import { TooltipModule } from 'primeng/tooltip';
 
@@ -35,6 +36,7 @@ interface TabHeaderConfig {
 @Component({
     selector: 'dot-uve-palette',
     imports: [
+        SkeletonModule,
         TabsModule,
         TooltipModule,
         DotMessagePipe,
@@ -90,6 +92,8 @@ export class DotUvePaletteComponent {
     };
 
     protected readonly TABS_MAP = UVE_PALETTE_TABS;
+    /** Enough cards to fill the panel while the page loads. */
+    protected readonly LOADING_CARDS = Array.from({ length: 12 }, (_, index) => index);
     protected readonly DotUVEPaletteListTypes = DotUVEPaletteListTypes;
 
     /**

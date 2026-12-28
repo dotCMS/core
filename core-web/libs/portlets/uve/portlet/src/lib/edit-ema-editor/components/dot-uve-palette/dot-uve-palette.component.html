@@ -21,11 +21,25 @@
                 </p-tab>
             }
         </p-tablist>
-        <p-tabpanels class="min-h-0 flex-1 overflow-hidden">
+        @if (!uveStore.pageAsset()) {
+            <!-- What can be added depends on the page. The same places as the list takes. -->
+            <div
+                class="flex min-h-0 flex-1 flex-col overflow-hidden px-4"
+                aria-hidden="true"
+                data-testid="palette-loading">
+                <div class="py-4"><p-skeleton height="2.75rem" /></div>
+                <div class="grid auto-rows-[7.5rem] grid-cols-2 gap-2">
+                    @for (card of LOADING_CARDS; track card) {
+                        <p-skeleton height="100%" />
+                    }
+                </div>
+            </div>
+        }
+        <p-tabpanels class="min-h-0 flex-1 overflow-hidden" [class.hidden]="!uveStore.pageAsset()">
             <p-tabpanel [value]="TABS_MAP.CONTENT_TYPES" class="h-full min-h-0 overflow-hidden">
                 <!-- Without this constrain, primeng is instanciating the component even if the tab is not active.
                 creating triple renders and triple requests to the server. -->
-                @if ($activeTab() === TABS_MAP.CONTENT_TYPES) {
+                @if (uveStore.pageAsset() && $activeTab() === TABS_MAP.CONTENT_TYPES) {
                     <dot-uve-palette-list
                         [listType]="DotUVEPaletteListTypes.CONTENT"
                         [languageId]="$languageId()"
@@ -34,7 +48,7 @@
                 }
             </p-tabpanel>
             <p-tabpanel [value]="TABS_MAP.WIDGETS" class="h-full min-h-0 overflow-hidden">
-                @if ($activeTab() === TABS_MAP.WIDGETS) {
+                @if (uveStore.pageAsset() && $activeTab() === TABS_MAP.WIDGETS) {
                     <dot-uve-palette-list
                         [listType]="DotUVEPaletteListTypes.WIDGET"
                         [languageId]="$languageId()"
@@ -43,7 +57,7 @@
                 }
             </p-tabpanel>
             <p-tabpanel [value]="TABS_MAP.FAVORITES" class="h-full min-h-0 overflow-hidden">
-                @if ($activeTab() === TABS_MAP.FAVORITES) {
+                @if (uveStore.pageAsset() && $activeTab() === TABS_MAP.FAVORITES) {
                     <dot-uve-palette-list
                         [listType]="DotUVEPaletteListTypes.FAVORITES"
                         [languageId]="$languageId()"

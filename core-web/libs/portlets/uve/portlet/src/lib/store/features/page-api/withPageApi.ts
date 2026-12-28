@@ -1,6 +1,6 @@
 import { patchState, signalStoreFeature, type, withMethods } from '@ngrx/signals';
 import { RxMethod, rxMethod } from '@ngrx/signals/rxjs-interop';
-import { EMPTY, forkJoin, Observable, of, pipe, throwError } from 'rxjs';
+import { EMPTY, forkJoin, merge, Observable, of, pipe, throwError } from 'rxjs';
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Signal } from '@angular/core';
@@ -13,7 +13,12 @@ import {
     DotLanguagesService,
     DotWorkflowActionsFireService
 } from '@dotcms/data-access';
-import { DEFAULT_VARIANT_ID, EXPERIMENT_RETURN_PARAM } from '@dotcms/dotcms-models';
+import {
+    DEFAULT_VARIANT_ID,
+    DotExperiment,
+    DotLanguage,
+    EXPERIMENT_RETURN_PARAM
+} from '@dotcms/dotcms-models';
 import { DotCMSPageAsset } from '@dotcms/types';
 import { WINDOW } from '@dotcms/utils';
 
@@ -329,6 +334,7 @@ export function withPageApi(deps: WithPageApiDeps) {
                             deps.markPageLoading();
                             patchState(store, {
                                 uveStatus: UVE_STATUS.LOADING,
+                                pageErrorCode: null,
                                 pageParams,
                                 // Selection belongs to the page being left.
                                 // Clear both the active contentlet (drives
@@ -387,14 +393,77 @@ export function withPageApi(deps: WithPageApiDeps) {
                                 switchMap((pageAsset) => {
                                     const experimentId =
                                         pageParams?.experimentId ?? pageAsset?.runningExperimentId;
+                                    const languages$ = dotLanguagesService.getLanguagesUsedPage(
+                                        pageAsset?.page?.identifier
+                                    );
+                                    // The first page has no list to replace, and until it has one
+                                    // `$pageMissingLanguage` counts its language as unknown, so it
+                                    // shows without waiting for the list. A later page waits, or
+                                    // the banner would read the list of the page before it.
+                                    const isFirstPage = !store.pageLanguages().length;
+
+                                    const show = (
+                                        experiment: DotExperiment | undefined,
+                                        languages: DotLanguage[]
+                                    ) => {
+                                        const payload =
+                                            graphQLContent !== undefined
+                                                ? {
+                                                      pageAsset,
+                                                      content: graphQLContent,
+                                                      source: 'graphql' as const
+                                                  }
+                                                : { pageAsset, source: 'rest' as const };
+
+                                        // Both writes land in the same synchronous call.
+                                        // Angular batches them before flushing effects, so
+                                        // `$pageMissingLanguage` (the canvas's banner) always
+                                        // reads a consistent state.
+                                        // uveCurrentUser is synced reactively from GlobalStore in withUve onInit effect
+                                        patchState(store, {
+                                            pageExperiment: experiment,
+                                            pageLanguages: languages,
+                                            pageType: pageParams.clientHost
+                                                ? PageType.HEADLESS
+                                                : PageType.TRADITIONAL,
+                                            iframeAccessMode: getIframeAccessMode(
+                                                pageParams.clientHost,
+                                                dotWindow.location.origin
+                                            ),
+                                            uveStatus: UVE_STATUS.LOADED
+                                        });
+                                        deps.setPageAsset(payload);
+                                        deps.addHistory(payload);
+                                    };
+
+                                    // Answers at once when the page has no experiment
+                                    const experiment$ = dotExperimentsService.getById(experimentId);
+
+                                    if (isFirstPage) {
+                                        return merge(
+                                            experiment$.pipe(
+                                                tap((experiment) =>
+                                                    show(experiment, store.pageLanguages())
+                                                )
+                                            ),
+                                            languages$.pipe(
+                                                tap((pageLanguages) =>
+                                                    patchState(store, { pageLanguages })
+                                                ),
+                                                // The page works without the list, which every
+                                                // load asks for again
+                                                catchError((err: HttpErrorResponse) => {
+                                                    console.error('Error UVEStore', err);
+
+                                                    return EMPTY;
+                                                })
+                                            )
+                                        );
+                                    }
 
                                     return forkJoin({
-                                        experiment: dotExperimentsService.getById(
-                                            experimentId ?? DEFAULT_VARIANT_ID
-                                        ),
-                                        languages: dotLanguagesService.getLanguagesUsedPage(
-                                            pageAsset?.page?.identifier
-                                        )
+                                        experiment: experiment$,
+                                        languages: languages$
                                     }).pipe(
                                         catchError((err: HttpErrorResponse) => {
                                             const errorStatus = err.status;
@@ -407,36 +476,9 @@ export function withPageApi(deps: WithPageApiDeps) {
 
                                             return EMPTY;
                                         }),
-                                        tap(({ experiment, languages }) => {
-                                            const payload =
-                                                graphQLContent !== undefined
-                                                    ? {
-                                                          pageAsset,
-                                                          content: graphQLContent,
-                                                          source: 'graphql' as const
-                                                      }
-                                                    : { pageAsset, source: 'rest' as const };
-
-                                            // Both writes land in the same synchronous tap.
-                                            // Angular batches them before flushing effects, so
-                                            // `$pageMissingLanguage` (the canvas's banner) always
-                                            // reads a consistent state.
-                                            // uveCurrentUser is synced reactively from GlobalStore in withUve onInit effect
-                                            patchState(store, {
-                                                pageExperiment: experiment,
-                                                pageLanguages: languages,
-                                                pageType: pageParams.clientHost
-                                                    ? PageType.HEADLESS
-                                                    : PageType.TRADITIONAL,
-                                                iframeAccessMode: getIframeAccessMode(
-                                                    pageParams.clientHost,
-                                                    dotWindow.location.origin
-                                                ),
-                                                uveStatus: UVE_STATUS.LOADED
-                                            });
-                                            deps.setPageAsset(payload);
-                                            deps.addHistory(payload);
-                                        })
+                                        tap(({ experiment, languages }) =>
+                                            show(experiment, languages)
+                                        )
                                     );
                                 })
                             );

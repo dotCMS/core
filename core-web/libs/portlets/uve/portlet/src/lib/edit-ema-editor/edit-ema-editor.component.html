@@ -1,6 +1,6 @@
 <dot-uve-toolbar class="col-[1/4]" data-testid="uve-toolbar" />
 
-@if (uveStore.editorCanEditContent()) {
+@if ($showPalette()) {
     <dot-uve-palette class="col-[1/2] row-[2/-1]" data-testId="palette" />
 }
 

@@ -111,7 +111,7 @@ describe('DotUvePaletteComponent', () => {
         // editor is now a computed that reflects mockActiveContentlet automatically
         mockActiveContentlet.set(null);
         mockUVEStore.editorPaletteOpen.set(true);
-        mockUVEStore.pageAsset.set(null);
+        mockUVEStore.pageAsset.set({ template: { drawed: true } });
 
         spectator = createComponent({
             providers: [
@@ -130,6 +130,20 @@ describe('DotUvePaletteComponent', () => {
         const outputs = reflectComponentType(DotUvePaletteComponent)?.outputs ?? [];
 
         expect(outputs.map(({ propName }) => propName)).not.toContain('onNodeSelect');
+    });
+
+    it('should not list content types until it knows the page they are for', () => {
+        mockUVEStore.pageAsset.set(null);
+        spectator.detectChanges();
+
+        expect(spectator.query(DotUvePaletteListComponent)).toBeNull();
+        expect(spectator.query(byTestId('palette-loading'))).toBeTruthy();
+
+        mockUVEStore.pageAsset.set({ template: { drawed: true } });
+        spectator.detectChanges();
+
+        expect(spectator.query(DotUvePaletteListComponent)).toBeTruthy();
+        expect(spectator.query(byTestId('palette-loading'))).toBeNull();
     });
 
     describe('Open state', () => {

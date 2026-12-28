@@ -53,6 +53,7 @@ function createUVEStoreMock() {
     const editorEditPanelTab = signal(UVE_EDIT_PANEL_TABS.QUICK_EDIT);
 
     return {
+        pageAsset: signal<object | null>({}),
         viewMode,
         editorHasAccessToEditMode,
         editorCanEditContent: computed(
@@ -139,6 +140,14 @@ describe('EditEmaEditorComponent', () => {
             spectator.detectChanges();
 
             expect(spectator.query(byTestId('palette'))).toBeNull();
+        });
+
+        it('should keep the room of the palette while the page loads', () => {
+            store.pageAsset.set(null);
+            store.editorHasAccessToEditMode.set(false);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('palette'))).toBeTruthy();
         });
 
         it('should keep the edit panel when the user cannot edit the page', () => {

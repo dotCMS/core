@@ -18,7 +18,12 @@ import {
     DotPropertiesService,
     DotWorkflowActionsFireService
 } from '@dotcms/data-access';
-import { DEFAULT_VARIANT_ID, DotLanguage, EXPERIMENT_RETURN_PARAM } from '@dotcms/dotcms-models';
+import {
+    DEFAULT_VARIANT_ID,
+    DotExperiment,
+    DotLanguage,
+    EXPERIMENT_RETURN_PARAM
+} from '@dotcms/dotcms-models';
 import { withFlags } from '@dotcms/store';
 import { UVE_MODE } from '@dotcms/types';
 import { WINDOW } from '@dotcms/utils';
@@ -593,6 +598,96 @@ describe('withPageApi', () => {
             store.pageLoad({ language_id: '1' });
 
             expect(store.editorSelected()).toBeNull();
+        });
+    });
+
+    describe('pageLoad – what the page waits for', () => {
+        const LANGUAGES = [
+            { id: 1, language: 'English', languageCode: 'en', translated: true }
+        ] as DotLanguage[];
+
+        // The spies replace methods of mocks that every test shares
+        afterEach(() => {
+            vi.spyOn(spectator.inject(DotLanguagesService), 'getLanguagesUsedPage').mockReturnValue(
+                of([])
+            );
+            vi.spyOn(spectator.inject(DotExperimentsService), 'getById').mockReturnValue(
+                of(undefined)
+            );
+        });
+
+        /** Holds the page's languages back until the test sends them. */
+        const holdLanguages = () => {
+            const languages = new Subject<DotLanguage[]>();
+            vi.spyOn(spectator.inject(DotLanguagesService), 'getLanguagesUsedPage').mockReturnValue(
+                languages
+            );
+
+            return languages;
+        };
+
+        it('should show the first page before its languages arrive', () => {
+            const languages = holdLanguages();
+
+            store.pageLoad({ url: '/first' });
+            spectator.flushEffects();
+
+            expect(store.uveStatus()).toBe(UVE_STATUS.LOADED);
+            expect(store.pageAsset()?.page).toBeTruthy();
+            expect(store.$pageMissingLanguage()).toBeNull();
+
+            languages.next(LANGUAGES);
+            languages.complete();
+
+            expect(store.pageLanguages()).toEqual(LANGUAGES);
+        });
+
+        it('should show the first page when its languages cannot be read', () => {
+            const languages = holdLanguages();
+
+            store.pageLoad({ url: '/first' });
+            languages.error({ status: 500 });
+            spectator.flushEffects();
+
+            expect(store.uveStatus()).toBe(UVE_STATUS.LOADED);
+            expect(store.pageAsset()?.page).toBeTruthy();
+        });
+
+        it('should show the first page and its experiment together', () => {
+            const experiment = new Subject<DotExperiment>();
+            vi.spyOn(spectator.inject(DotExperimentsService), 'getById').mockReturnValue(
+                experiment
+            );
+
+            store.pageLoad({ url: '/first', experimentId: 'exp-1' });
+            expect(store.pageAsset()).toBeNull();
+
+            experiment.next({ id: 'exp-1' } as DotExperiment);
+            experiment.complete();
+
+            expect(store.pageAsset()?.page).toBeTruthy();
+            expect(store.pageExperiment()?.id).toBe('exp-1');
+        });
+
+        it('should show another page together with its languages', () => {
+            patchState(store as unknown as WritableStateSource<UVEState>, {
+                pageLanguages: LANGUAGES
+            });
+            const languages = holdLanguages();
+
+            store.pageLoad({ url: '/second' });
+            expect(store.uveStatus()).toBe(UVE_STATUS.LOADING);
+
+            languages.next(LANGUAGES);
+            languages.complete();
+
+            expect(store.uveStatus()).toBe(UVE_STATUS.LOADED);
+        });
+
+        it('should not ask for an experiment when the page has none', () => {
+            store.pageLoad({ url: '/first' });
+
+            expect(spectator.inject(DotExperimentsService).getById).toHaveBeenCalledWith(undefined);
         });
     });
 

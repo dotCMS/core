@@ -1095,6 +1095,14 @@ describe('DotUveIframeComponent', () => {
             component.iframe = { nativeElement: mockIframe } as any;
         });
 
+        it('should leave the iframe empty until the page arrives', () => {
+            pageRenderSignal.set(undefined as unknown as string);
+
+            component.onIframeLoad();
+
+            expect(mockIframe.hasAttribute('srcdoc')).toBe(false);
+        });
+
         it('should set srcdoc to content on the first call', () => {
             component.onIframeLoad();
             expect(mockIframe.srcdoc).toBe(mockPageRender);

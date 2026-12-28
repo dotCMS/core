@@ -57,7 +57,7 @@
 }
 
 <div class="dot-ema-shell__body">
-    @if ($canRead()) {
+    @if ($showScreen()) {
         <router-outlet />
     } @else {
         @if ($errorDisplay()?.code === 401) {

@@ -179,7 +179,13 @@ export class DotUveIframeComponent {
      */
     onIframeLoad(): void {
         if (this.uveStore.pageType() !== PageType.HEADLESS) {
-            this.insertPageContent(this.$pageRender() as string, this.$enableInlineEdit());
+            const pageRender = this.$pageRender();
+
+            // The empty iframe loads too, before the page arrives. The effect writes the page.
+            if (pageRender !== undefined) {
+                this.insertPageContent(pageRender, this.$enableInlineEdit());
+            }
+
             this.setSeoData();
             this.restoreScroll();
         }

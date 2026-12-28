@@ -63,6 +63,7 @@ import {
     DotExperimentsService,
     DotLanguagesService,
     DotMessageService,
+    EmaAppConfigurationService,
     DotPageLayoutService,
     DotPropertiesService,
     DotSiteService,
@@ -294,6 +295,7 @@ describe('DotEmaShellComponent', () => {
                     })
                 }
             },
+            mockProvider(EmaAppConfigurationService),
             { provide: SiteService, useClass: SiteServiceMock },
             {
                 provide: DotContentletLockerService,
@@ -475,6 +477,11 @@ describe('DotEmaShellComponent', () => {
         location = spectator.inject(Location, true);
         activatedRoute = spectator.inject(ActivatedRoute, true);
         dotPageApiService = spectator.inject(DotPageApiService, true);
+
+        // Answers with what the test put in the route's `uveConfig`
+        spectator
+            .inject(EmaAppConfigurationService)
+            .get.mockImplementation(() => of(activatedRoute.snapshot.data?.['uveConfig'] ?? null));
     });
 
     describe('with queryParams', () => {
@@ -855,7 +862,8 @@ describe('DotEmaShellComponent', () => {
                     })
                 );
 
-                pageApi().pageLoad(params);
+                // Opens the shell again, on this address
+                spectator.component.ngOnInit();
                 spectator.detectChanges();
 
                 expect(spyLocation).toHaveBeenCalledWith(
@@ -888,7 +896,8 @@ describe('DotEmaShellComponent', () => {
                     })
                 );
 
-                pageApi().pageLoad(params);
+                // Opens the shell again, on this address
+                spectator.component.ngOnInit();
                 spectator.detectChanges();
 
                 expect(spyLocation).toHaveBeenCalledWith(
@@ -918,7 +927,8 @@ describe('DotEmaShellComponent', () => {
                     })
                 );
 
-                pageApi().pageLoad(params);
+                // Opens the shell again, on this address
+                spectator.component.ngOnInit();
                 spectator.detectChanges();
 
                 // Should treat these as the same URL and not include clientHost
@@ -1428,6 +1438,88 @@ describe('DotEmaShellComponent', () => {
                     })
                 );
             });
+        });
+    });
+
+    describe('while the page loads', () => {
+        /** Opens the shell on one of its screens, with the page still to come. */
+        const openScreen = (path: string) => {
+            const page = new Subject<typeof MOCK_RESPONSE_HEADLESS>();
+            vi.spyOn(dotPageApiService, 'get').mockReturnValue(page);
+            overrideRouteSnapshot(activatedRoute, {
+                ...createRouteSnapshot({ queryParams: INITIAL_PAGE_PARAMS, data: {} }),
+                firstChild: { routeConfig: { path } }
+            });
+
+            return page;
+        };
+
+        it('should show the editor before the page arrives', () => {
+            openScreen('content');
+            spectator.detectChanges();
+
+            expect(spectator.query('router-outlet')).toBeTruthy();
+        });
+
+        it.each(['rules/:pageId', 'experiments'])(
+            'should hold the %s screen until the page arrives',
+            (path) => {
+                const page = openScreen(path);
+                spectator.detectChanges();
+                expect(spectator.query('router-outlet')).toBeNull();
+
+                page.next(MOCK_RESPONSE_HEADLESS);
+                spectator.detectChanges();
+                expect(spectator.query('router-outlet')).toBeTruthy();
+            }
+        );
+
+        it('should take the editor away when the page cannot be read', () => {
+            const page = openScreen('content');
+            spectator.detectChanges();
+
+            page.next({
+                ...MOCK_RESPONSE_HEADLESS,
+                page: { ...MOCK_RESPONSE_HEADLESS.page, canRead: false }
+            });
+            spectator.detectChanges();
+
+            expect(spectator.query('router-outlet')).toBeNull();
+        });
+
+        it('should show the error in place of the editor when the page does not load', () => {
+            const page = openScreen('content');
+            spectator.detectChanges();
+
+            page.error({ status: 404 });
+            spectator.detectChanges();
+
+            expect(spectator.query('router-outlet')).toBeNull();
+            expect(spectator.query('dot-info-page')).toBeTruthy();
+        });
+
+        it('should wait for the address of a headless site before it asks for the page', () => {
+            const config = new Subject<{ url: string } | null>();
+            const pageLoadSpy = vi.spyOn(pageApi(), 'pageLoad');
+            openScreen('content');
+            spectator
+                .inject(EmaAppConfigurationService)
+                .get.mockReturnValue(
+                    config as unknown as ReturnType<EmaAppConfigurationService['get']>
+                );
+            spectator.detectChanges();
+
+            expect(spectator.query(EditEmaNavigationBarComponent)).toBeTruthy();
+            expect(spectator.query('router-outlet')).toBeNull();
+            expect(pageLoadSpy).not.toHaveBeenCalled();
+
+            config.next({ url: 'http://localhost:3000' });
+            spectator.detectChanges();
+
+            expect(pageLoadSpy).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ clientHost: 'http://localhost:3000' })
+            );
+            expect(spectator.query('router-outlet')).toBeTruthy();
         });
     });
 

@@ -816,8 +816,9 @@ describe('DotUveActionsHandlerService – CLIENT_READY', () => {
         ]
     });
 
-    const buildClientReadyStore = (isClientReady: boolean) => ({
+    const buildClientReadyStore = (isClientReady: boolean, pageType = PageType.HEADLESS) => ({
         ...buildMockStore(),
+        pageType: signal(pageType),
         isClientReady: vi.fn().mockReturnValue(isClientReady),
         setCustomClient: vi.fn(),
         setIsClientReady: vi.fn()
@@ -858,6 +859,29 @@ describe('DotUveActionsHandlerService – CLIENT_READY', () => {
         });
         expect(mockStore.pageReload).toHaveBeenCalled();
         expect(mockStore.setIsClientReady).toHaveBeenCalledWith(true);
+    });
+
+    it('should not load a page dotCMS renders a second time', () => {
+        const mockStore = buildClientReadyStore(false, PageType.TRADITIONAL);
+
+        service.handleAction(
+            { action: DotCMSUVEAction.CLIENT_READY, payload: undefined },
+            buildDeps(mockStore)
+        );
+
+        expect(mockStore.pageReload).not.toHaveBeenCalled();
+        expect(mockStore.setIsClientReady).toHaveBeenCalledWith(true);
+    });
+
+    it('should load the page again when its client asks for other params', () => {
+        const mockStore = buildClientReadyStore(false, PageType.TRADITIONAL);
+
+        service.handleAction(
+            { action: DotCMSUVEAction.CLIENT_READY, payload: { params: { depth: '2' } } },
+            buildDeps(mockStore)
+        );
+
+        expect(mockStore.pageReload).toHaveBeenCalledWith(expect.objectContaining({ depth: '2' }));
     });
 
     it.each([false, true])(
