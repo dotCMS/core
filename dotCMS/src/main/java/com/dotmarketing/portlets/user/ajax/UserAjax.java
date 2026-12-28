@@ -2,12 +2,10 @@ package com.dotmarketing.portlets.user.ajax;
 
 import static com.dotmarketing.business.ajax.DwrUtil.*;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import javax.servlet.http.HttpServletRequest;
 import com.dotcms.api.system.user.UserServiceFactory;
 import com.dotcms.repackage.org.directwebremoting.WebContext;
@@ -15,7 +13,6 @@ import com.dotcms.repackage.org.directwebremoting.WebContextFactory;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.PermissionAPI;
-import com.dotmarketing.business.Role;
 import com.dotmarketing.business.RoleAPI;
 import com.dotmarketing.business.UserAPI;
 import com.dotmarketing.business.web.UserWebAPI;
@@ -167,129 +164,6 @@ public class UserAjax {
 	}
 
 	/**
-	 * 
-	 * @param assetInode
-	 * @param permission
-	 * @param params
-	 * @return
-	 * @throws Exception
-	 */
-	public List getUsersList2(String assetInode, String permission, Map<String, String> params) throws Exception {
-
-		//auth
-		User modUser = getLoggedInUser();
-		int start = 0;
-		if(params.containsKey("start"))
-			start = Integer.parseInt((String)params.get("start"));
-
-		int limit = -1;
-		if(params.containsKey("limit"))
-			limit = Integer.parseInt((String)params.get("limit"));
-
-		String query = "";
-		if(params.containsKey("query"))
-			query = (String) params.get("query");
-
-		Map<String, Object> results;
-
-		if ( (UtilMethods.isSet(assetInode) && !assetInode.equals("0")) && (UtilMethods.isSet(permission) && !permission.equals("0")) ) {
-			results = processUserListWithPermissionOnInode(assetInode, permission, query, start, limit);
-		} else {
-			results = processUserList(query, start, limit);
-		}
-
-		return (List) results.get("data");
-	}
-
-	/**
-	 * 
-	 * @param assetInode
-	 * @param permission
-	 * @param query
-	 * @param start
-	 * @param limit
-	 * @return
-	 */
-	private Map<String, Object> processUserListWithPermissionOnInode(String assetInode, String permission, String query, int start, int limit) {
-
-		Map<String, Object> results;
-
-		try {
-			int permissionType = Integer.parseInt(permission);
-			String inode = assetInode;
-			results = new UsersListTemplate(inode, permissionType, query, start, limit) {
-
-				PermissionAPI perAPI = APILocator.getPermissionAPI();
-
-				@Override
-				public int getUserCount() {
-					return perAPI.getUserCount(inode, permissionType, filter);
-				}
-
-				@Override
-				public List<User> getUsers() {
-					return perAPI.getUsers(inode, permissionType, filter, start, limit);
-				}
-			}.perform();
-		}
-		catch(NumberFormatException nfe) {
-			Logger.warn(UserAjax.class, String.format("::getUsersList -> Invalid parameters inode(%s) permission(%s).", assetInode, permission));
-			results = new HashMap<>(0);
-		}
-
-		return results;
-	}
-
-	/**
-	 * Returns a {@link Map} containing a list of dotCMS {@link User}
-	 * objects based on the specified search criteria.
-	 * 
-	 * @param query
-	 *            - The string or characters that are part of the first
-	 *            name, last name, or e-mail of the user.
-	 * @param start
-	 *            - For pagination purposes. Lower range of the set to
-	 *            include in the query result.
-	 * @param limit
-	 *            - For pagination purposes. Upper range of the set to
-	 *            include in the query result.
-	 * @return A Map containing the user list and additional query
-	 *         information.
-	 */
-	private Map<String, Object> processUserList(String query, int start, int limit) {
-
-		Map<String, Object> results = new UsersListTemplate("", 0, query, start, limit)
-		{
-				UserAPI userAPI = APILocator.getUserAPI();
-
-				@Override
-				public int getUserCount() {
-					try {
-						return Long.valueOf(userAPI.getCountUsersByNameOrEmailOrUserID(filter, false)).intValue();
-					} catch (DotDataException e) {
-						Logger.error(this, e.getMessage(), e);
-						return 0;
-					}
-				}
-
-				@Override
-				public List<User> getUsers() {
-					try {
-						int page = (start/limit)+1;
-						int pageSize = limit;
-						return userAPI.getUsersByNameOrEmailOrUserID(filter, page, pageSize,false);
-					} catch (DotDataException e) {
-						Logger.error(this, e.getMessage(), e);
-						return new ArrayList<>();
-					}
-				}
-		}
-		.perform();
-
-		return results;
-	}
-
-	/**
 	 * Tells whether a user holds at least one of the given roles, on behalf of the logged-in user.
 	 * Legacy DWR entry point kept as a delegate: the rule lives in
 	 * {@link RoleAPI#doesUserHaveRoles(String, List, User)}, which lets any user check their own
@@ -307,131 +181,6 @@ public class UserAjax {
 	}
 
 
-
-	// Helper classes. They implement the template method design pattern.
-
-	/**
-	 * This inner class is used to process the information related to
-	 * internal queries that ultimately generate a final useful result for
-	 * the services using this functionality.
-	 * 
-	 * @author root
-	 * @version 1.0
-	 * @since Mar 22, 2012
-	 *
-	 */
-	private abstract class UsersListTemplate {
-
-		protected String inode;
-		protected int permissionType;
-		protected String filter;
-		protected int start;
-		protected int limit;
-
-		/**
-		 * Returns the official count of {@link User} objects that make up
-		 * the user list.
-		 * 
-		 * @return The number of users in the list.
-		 */
-		public abstract int getUserCount();
-
-		/**
-		 * Returns the list of {@link User} objects that will be returned
-		 * according the the specified filtering criteria.
-		 * 
-		 * @return The user list.
-		 */
-		public abstract List<User> getUsers();
-
-		/**
-		 * Creates an instance of this class.
-		 * 
-		 * @param inode
-		 *            - The Inode of a given asset in order to get the list
-		 *            of users that have access to it.
-		 * @param permissionType
-		 *            - The permission type that users with access to the
-		 *            asset Inode must have.
-		 * @param filter
-		 *            - The string or characters that are part of the first
-		 *            name, last name, or e-mail of the user.
-		 * @param start
-		 *            - For pagination purposes. Lower range of the set to
-		 *            include in the query result.
-		 * @param limit
-		 *            - For pagination purposes. Upper range of the set to
-		 *            include in the query result.
-		 */
-		public UsersListTemplate(String inode, int permissionType, String filter, int start, int limit) {
-			this.inode = inode;
-			this.permissionType = permissionType;
-			this.filter = filter;
-			this.start = start;
-			this.limit = limit;
-		}
-
-		/**
-		 * Executes this filtering template based on the specified search
-		 * criteria.
-		 * 
-		 * @return A {@link Map} with the result of the filtering query.
-		 */
-		public Map<String, Object> perform() {
-
-			ArrayList<Map<String, String>> list = null;						// Keeps a list of users
-			Map<String, Object> results = new HashMap<>(2);	// Keeps the objects in container needed by the Ajax proxy (client-side)
-			int totalItemCount = 0;											// Keeps the grand total of items
-																			// (No. of users)
-			List<User> users = null;
-			int realUserCount = 0;
-
-			// Step 1. Retrieve users, beginning from "start" parameter, up to a number of "limit" items, filtered by "filter" parameter.
-			try {
-
-				totalItemCount = getUserCount();
-				if( start < totalItemCount ) {
-					users = getUsers();
-					realUserCount = users.size();
-				}
-
-			// Step 2. Assemble all of this information into an appropriate container to the view
-				if( users != null ) {
-
-					int pageSize = realUserCount;
-					list = new ArrayList<>(pageSize);
-
-					for( User aUser : users ) {
-						Map<String, String> aRecord = new HashMap<>();
-						String fullName = aUser.getFullName();
-						fullName = (UtilMethods.isSet(fullName) ? fullName : " ");
-						String emailAddress = aUser.getEmailAddress();
-						emailAddress = (UtilMethods.isSet(emailAddress) ? emailAddress : " ");
-						aRecord.put("id", aUser.getUserId());
-						aRecord.put("type", USER_TYPE_VALUE);
-						aRecord.put("name", fullName);
-						aRecord.put("emailaddress",emailAddress);
-						list.add(aRecord);
-					}
-				}
-				// No users retrieved. So create an empty list.
-				else {
-					list = new ArrayList<>(0);
-				} //end if
-			}
-			catch(Exception ex) {
-	    		Logger.warn(UserAjax.class, "::processUsersList -> Could not process list of users.");
-				list = new ArrayList<>(0);
-			}
-
-			results.put("data", list);
-			results.put("total", totalItemCount);
-
-			return results;
-
-		}
-
-	}
 
 	/** UserAPI getAnonymousUser() wrapper use to validate anonymous on the UI
 	 * @return Anonymous user
