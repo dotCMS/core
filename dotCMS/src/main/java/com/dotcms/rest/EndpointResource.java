@@ -8,6 +8,7 @@ import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
 import com.dotcms.publisher.endpoint.bean.impl.PushPublishingEndPoint;
 import com.dotcms.publisher.endpoint.business.PublishingEndPointAPI;
 import com.dotcms.publisher.environment.bean.Environment;
+import com.dotcms.publisher.pusher.PushPublisher;
 import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.api.v1.environment.EndpointSecretProperties;
 import com.dotcms.rest.api.v1.environment.EndpointStatusService;
@@ -19,6 +20,7 @@ import com.dotmarketing.business.Role;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
 import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotDataException;
+import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.exception.PublishingEndPointValidationException;
 import com.dotmarketing.util.Logger;
@@ -38,6 +40,7 @@ import org.apache.commons.lang.StringEscapeUtils;
 import org.apache.commons.lang.StringUtils;
 import org.glassfish.jersey.server.JSONP;
 
+import java.io.IOException;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.DELETE;
@@ -441,8 +444,7 @@ public class EndpointResource {
 		endpoint.setSending(endpointForm.isSending());
 		endpoint.setGroupId(endpointForm.getEnvironmentId());
 		// A blank token keeps the stored key, so only a receiver left with no key is refused
-		checkReceiverSettings(endpoint, endpointForm,
-				endpoint.getAuthKey() != null && UtilMethods.isSet(endpoint.getAuthKey().toString()));
+		checkReceiverSettings(endpoint, endpointForm, hasStoredKey(endpoint));
 
 		validate(endpoint, modUser);
 
@@ -537,6 +539,28 @@ public class EndpointResource {
 		if (null == APILocator.getEnvironmentAPI().findEnvironmentById(endpointForm.getEnvironmentId())) {
 			throw new IllegalArgumentException(
 					"Environment " + endpointForm.getEnvironmentId() + " does not exist");
+		}
+	}
+
+	/**
+	 * Whether the key an update stores is a usable token. An empty stored text is none, and so is
+	 * an encrypted empty token, which an endpoint created before receivers needed a token may hold.
+	 * A key that cannot be decrypted counts as stored, as the endpoint status check treats it.
+	 *
+	 * @param endpoint the endpoint about to be saved, with the key it will store
+	 * @return {@code false} when the endpoint would be left with no token
+	 */
+	private static boolean hasStoredKey(final PublishingEndPoint endpoint) {
+		if (endpoint.getAuthKey() == null || !UtilMethods.isSet(endpoint.getAuthKey().toString())) {
+			return false;
+		}
+		try {
+			return PushPublisher.retriveEndpointKey(endpoint)
+					.map(StringUtils::trim).filter(UtilMethods::isSet).isPresent();
+		} catch (final IOException | DotRuntimeException e) {
+			Logger.debug(EndpointResource.class, () -> "Could not read the stored key of endpoint "
+					+ endpoint.getId() + ": " + e.getMessage());
+			return true;
 		}
 	}
 

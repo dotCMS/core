@@ -304,6 +304,20 @@ public class EndpointResourceTest {
     }
 
     /**
+     * Method to Test: {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}
+     * Given: a dotCMS receiver whose stored key is an empty token, encrypted, as one created with
+     *        an empty token before receivers needed one
+     * When:  it is updated with a blank authorization token
+     * Should: refuse the update, since the stored key decrypts to nothing.
+     */
+    @Test
+    public void test_update_receiverWithEncryptedEmptyKey_blankToken_isRefused() throws Exception {
+        final PublishingEndPoint endpoint = newEndpoint("http", "");
+
+        assertThrows(IllegalArgumentException.class, () -> update(endpoint, "   ", true));
+    }
+
+    /**
      * Method to Test: {@link EndpointResource#create(HttpServletRequest, HttpServletResponse, EndpointForm)}
      * Given: an allowed sender whose environment id matches no environment
      * When:  it is created
