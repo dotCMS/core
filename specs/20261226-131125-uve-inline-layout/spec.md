@@ -16,6 +16,8 @@ Today the Universal Visual Editor (UVE) has a separate **Layout** screen: an abs
 
 The first time an editor changes the layout of a page that uses a shared template, they choose: **just this page**, or **every page that uses this template**.
 
+The screen says only "template", since "layout" and "template" name the same thing to an editor. There, "Just this page" reads "Create a template for this page only", "Every page" reads "Edit the template for all *N* pages", and a page's own layout reads "Template for this page only". This document keeps its shorter names.
+
 All of this is a new version of the page editor, behind a feature flag that is off by default (2026-12-27). With the flag off, people get today's editor, with its Layout screen. When the flag is retired, today's editor and its Layout screen are deleted.
 
 Three things were added after editors tried the first version (2026-12-26): the page lies on a canvas that can be zoomed out to see it whole, the edit panel shows the properties of whatever is selected, and the content tools are redesigned so content, rows and columns follow the same rules.
@@ -147,7 +149,7 @@ An editor points at content, clicks it and finds its actions there, as in other 
 
 ### Edge Cases
 
-- **The page already has its own layout**: there is no choice to offer. The editor sees that the page has its own layout, and changes apply to this page. To follow a shared template again they pick one in page properties, as today.
+- **The page already has its own layout**: there is no choice to offer. The editor sees that the page has its own layout, and changes apply to this page. To follow a shared template again they pick one from the name over the page (FR-012a), or in page properties, as today.
 - **Hand-coded (advanced) template**: there are no rows or columns to edit. No layout controls appear, and Layers keeps its current explanation.
 - **System template**: it cannot be changed, so only "Just this page" is offered.
 - **No enterprise license**: the server sends the editor no layout, as today, so no layout controls appear.
@@ -204,6 +206,7 @@ An editor points at content, clicks it and finds its actions there, as in other 
 - **FR-010**: Before the first layout change on a page with a shared template is saved, the editor MUST ask whether it applies to this page or to every page using the template. Cancelling MUST save nothing. The question MUST be a dialog that reuses the choice shown for shared content, and MUST appear at the first change, not when a row or column is selected. This covers changes made in Layers, which today detach the page silently.
 - **FR-011**: The choice MUST show the template name and the number of pages using it, counting pages the user cannot see.
 - **FR-012**: The choice MUST last until the editor leaves the page and stay visible. It MUST NOT carry over to another page. An editor MUST be able to switch from "Every page" to "Just this page". Once a "Just this page" change is saved the page no longer follows the template, so the reverse switch is not offered.
+- **FR-012a**: On a page with its own layout, the editor MUST be able to choose a shared template for it again. Before anything changes they MUST be warned that content can end up in other columns, with the names of the items the chosen template has no place for, or told that this is not known for a hand-coded template. Only the draft changes, hidden content is kept, and the editor MUST be able to undo the choice until they close the message, make another layout change or leave the page. The option MUST NOT show on a page that follows a shared template.
 - **FR-013**: "Every page" MUST require permission to edit and to publish the template, enforced by the server and not only by the interface.
 - **FR-014**: "Just this page" MUST keep today's permission rule: edit permission on the page.
 - **FR-015**: An option that is unavailable MUST be shown disabled with its reason.
@@ -305,7 +308,7 @@ Two alternatives were rejected:
 
 - Rendering sidebars in the SDKs (#33228).
 - Editing hand-coded templates.
-- Returning a page to its former template with one click, or saving a page's layout as a new shared template.
+- Returning a page to its former template with one click (the editor picks a template instead, FR-012a), or saving a page's layout as a new shared template.
 - Undoing layout changes.
 - A manual-save mode for layout changes (#36165).
 - Touch devices.
