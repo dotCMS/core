@@ -538,6 +538,12 @@ public class OIDCProvider implements OAuthProvider {
         }
     }
 
+    /**
+     * Returns the user's groups from the configured groups claim, or from the groups URL when the
+     * claim is absent. The caller adds the id_token's groups claim to {@code userInfo} only when
+     * userinfo has none and no groups URL is configured, so the overall order is userinfo claim,
+     * groups URL, id_token claim.
+     */
     @Override
     public Collection<String> getGroups(final String accessToken, final Map<String, Object> userInfo) {
         // Prefer the claim from userinfo if configured

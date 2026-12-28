@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import com.dotcms.auth.providers.oauth.OAuthHelper.BuildRolesStrategy;
 import com.dotcms.auth.providers.oauth.provider.OAuthProvider;
+import com.dotcms.enterprise.PasswordFactoryProxy;
 import com.dotcms.security.apps.Secret;
 import com.dotcms.security.apps.Type;
 import com.dotmarketing.business.APILocator;
@@ -382,6 +383,144 @@ class OAuthHelperProfileSyncTest {
     @Test
     void trustEmailWithoutVerifiedClaim_defaultsToOff() throws Exception {
         assertFalse(ssoConfig(Map.of()).trustEmailWithoutVerifiedClaim);
+    }
+
+    /** AD FS sends only the subject from userinfo, so the new user is built from the ID token. */
+    @Test
+    void newUser_readsProfileFromIdToken_whenUserInfoHasOnlySubject() throws Exception {
+        final User created = provision(Map.of("sub", "subject-1"), idTokenProfile(), ssoConfig(Map.of()),
+                "token@example.com");
+
+        verify(created).setFirstName("TokenFirst");
+        verify(created).setLastName("TokenLast");
+    }
+
+    /** Userinfo wins for every claim it carries, even under a different default name than the token uses. */
+    @Test
+    void newUser_prefersUserInfo_whenIdTokenDisagrees() throws Exception {
+        final User created = provision(Map.of(
+                "sub", "subject-1",
+                "email_address", "userinfo@example.com",
+                "givenname", "InfoFirst",
+                "surname", "InfoLast"), idTokenProfile(), ssoConfig(Map.of()), "userinfo@example.com");
+
+        verify(created).setFirstName("InfoFirst");
+        verify(created).setLastName("InfoLast");
+    }
+
+    /** The fallback is per claim: a partial userinfo response is completed from the ID token. */
+    @Test
+    void newUser_fillsOnlyMissingClaimsFromIdToken() throws Exception {
+        final User created = provision(Map.of("sub", "subject-1", "given_name", "InfoFirst"),
+                idTokenProfile(), ssoConfig(Map.of()), "token@example.com");
+
+        verify(created).setFirstName("InfoFirst");
+        verify(created).setLastName("TokenLast");
+    }
+
+    /** Configured claim names are looked up in the ID token ahead of the default names. */
+    @Test
+    void newUser_appliesConfiguredClaimNamesToIdToken() throws Exception {
+        final Map<String, Object> idToken = new HashMap<>(idTokenProfile());
+        idToken.put("upn", "upn@example.com");
+        idToken.put("custom_first", "CustomFirst");
+        idToken.put("custom_last", "CustomLast");
+
+        final User created = provision(Map.of("sub", "subject-1"), idToken, ssoConfig(Map.of(
+                OAuthAppConfig.KEY_EMAIL_CLAIM, "upn",
+                OAuthAppConfig.KEY_FIRST_NAME_CLAIM, "custom_first",
+                OAuthAppConfig.KEY_LAST_NAME_CLAIM, "custom_last")), "upn@example.com");
+
+        verify(created).setFirstName("CustomFirst");
+        verify(created).setLastName("CustomLast");
+    }
+
+    /** Plain OAuth 2.0 has no ID token, so missing claims still give the placeholder profile. */
+    @Test
+    void newUser_keepsPlaceholders_whenThereIsNoIdToken() throws Exception {
+        final User created = provision(Map.of("sub", "subject-1"), null, ssoConfig(Map.of()), null);
+
+        verify(created).setFirstName("unknown");
+        verify(created).setLastName("unknown");
+    }
+
+    /** A user created as "unknown unknown" before the fallback existed is corrected at the next login. */
+    @Test
+    void existingUser_updatesNamesFromIdToken_whenUserInfoHasOnlySubject() throws Exception {
+        final UserAPI userAPI = mock(UserAPI.class);
+        final User existing = mock(User.class);
+        when(existing.getUserId()).thenReturn("user-1");
+        when(existing.getFirstName()).thenReturn("unknown");
+        when(existing.getLastName()).thenReturn("unknown");
+        when(existing.isActive()).thenReturn(true);
+        when(userAPI.loadUserById(Mockito.anyString())).thenReturn(existing);
+
+        resolve(userAPI, Map.of("sub", "subject-1"), idTokenProfile(), ssoConfig(Map.of()));
+
+        verify(existing).setFirstName("TokenFirst");
+        verify(existing).setLastName("TokenLast");
+    }
+
+    /** An email found only in the ID token still needs {@code email_verified} or the opt-in to link. */
+    @Test
+    void emailFromIdToken_followsTheSameLinkingRules() throws Exception {
+        final Map<String, Object> userInfo = Map.of("sub", "idp-subject-1");
+
+        final EmailLink verified = tryLink(userInfo, emailClaims(true), config(false));
+        assertSame(verified.existing, verified.resolved);
+
+        final EmailLink trusted = tryLink(userInfo, emailClaims(null), config(true));
+        assertSame(trusted.existing, trusted.resolved);
+
+        final EmailLink untrusted = tryLink(userInfo, emailClaims(null), config(false));
+        assertNull(untrusted.resolved);
+        assertRefusal(untrusted, "sent no email_verified claim");
+    }
+
+    private static Map<String, Object> idTokenProfile() {
+        return Map.of(
+                "sub", "subject-1",
+                "email", "token@example.com",
+                "given_name", "TokenFirst",
+                "family_name", "TokenLast");
+    }
+
+    /**
+     * Provisions an identity that matches no user, and checks the email the account was created
+     * with. Returns the created user so the caller can check its name.
+     */
+    private static User provision(final Map<String, Object> userInfo,
+                                  final Map<String, Object> verifiedClaims,
+                                  final OAuthAppConfig config,
+                                  final String expectedEmail) throws Exception {
+        final UserAPI userAPI = mock(UserAPI.class);
+        final User created = mock(User.class);
+        when(created.getUserId()).thenReturn("new-user");
+        when(created.isActive()).thenReturn(true);
+        when(userAPI.createUser(Mockito.anyString(), Mockito.any())).thenReturn(created);
+
+        resolve(userAPI, userInfo, verifiedClaims, config);
+
+        verify(userAPI).createUser(Mockito.anyString(), eq(expectedEmail));
+        return created;
+    }
+
+    /** Runs {@code resolveOrProvisionUser} against the given user API with role changes turned off. */
+    private static void resolve(final UserAPI userAPI,
+                                final Map<String, Object> userInfo,
+                                final Map<String, Object> verifiedClaims,
+                                final OAuthAppConfig config) throws Exception {
+        try (MockedStatic<APILocator> api = Mockito.mockStatic(APILocator.class);
+             MockedStatic<Config> cfg = Mockito.mockStatic(Config.class);
+             MockedStatic<PasswordFactoryProxy> passwords = Mockito.mockStatic(PasswordFactoryProxy.class)) {
+            api.when(APILocator::getUserAPI).thenReturn(userAPI);
+            api.when(APILocator::systemUser).thenReturn(mock(User.class));
+            cfg.when(() -> Config.getIntProperty("dotcms.user.id.maxlength", 100)).thenReturn(100);
+            cfg.when(() -> Config.getStringProperty(ROLE_STRATEGY_PROP, BuildRolesStrategy.ALL.name()))
+                    .thenReturn(BuildRolesStrategy.NONE.name());
+
+            new OAuthHelper().resolveOrProvisionUser(provider(), null, userInfo, verifiedClaims, config, true);
+        }
     }
 
     private static Map<String, Object> emailClaims(final Object emailVerified) {

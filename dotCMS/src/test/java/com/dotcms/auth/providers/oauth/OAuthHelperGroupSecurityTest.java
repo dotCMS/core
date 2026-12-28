@@ -2,6 +2,8 @@ package com.dotcms.auth.providers.oauth;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -12,18 +14,22 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.dotcms.auth.providers.oauth.provider.OAuthProvider;
+import com.dotcms.auth.providers.oauth.provider.OIDCProvider;
 import com.dotcms.security.apps.Secret;
 import com.dotcms.security.apps.Type;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Role;
 import com.dotmarketing.business.RoleAPI;
 import com.dotmarketing.business.UserAPI;
+import com.dotmarketing.exception.DotRuntimeException;
 import com.dotmarketing.util.Config;
 import com.liferay.portal.model.User;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -148,7 +154,105 @@ class OAuthHelperGroupSecurityTest {
         assertEquals("subject-1", context.getValue().get("sub"), "original claims must be preserved");
     }
 
+    /** AD FS sends only the subject from userinfo; its groups arrive in the ID token. */
+    @Test
+    void groupsFromIdToken_mapToRoles_whenUserInfoHasOnlySubject() throws Exception {
+        final Role editorRole = role("dotcms-editor");
+        final Role adminRole = role(ADMIN_ROLE_KEY);
+        final RoleApiMocks roles = roleApiMocks(editorRole, adminRole);
+
+        runOidcLogin(roles, Map.of(), Map.of("sub", "subject-1"),
+                Map.of("sub", "subject-1", "groups", List.of("editors", ADMIN_ROLE_KEY)));
+
+        verify(roles.api).addRoleToUser(eq(editorRole), any(User.class));
+        // The mapping rules are the same as for userinfo: an unmapped group grants nothing.
+        verify(roles.api, never()).loadRoleByKey(ADMIN_ROLE_KEY);
+    }
+
+    /** The role key filter also applies to groups that came from the ID token. */
+    @Test
+    void groupsFromIdToken_areSubjectToGroupFilterPattern() throws Exception {
+        final RoleApiMocks roles = roleApiMocks(role("dotcms-editor"));
+
+        runOidcLogin(roles, Map.of("groupFilterPattern", "^other-"), Map.of("sub", "subject-1"),
+                Map.of("sub", "subject-1", "groups", List.of("editors")));
+
+        verify(roles.api, never()).loadRoleByKey(anyString());
+    }
+
+    /** A configured groups claim name is used for the ID token too. */
+    @Test
+    void groupsFromIdToken_useConfiguredClaimName() throws Exception {
+        final Role editorRole = role("dotcms-editor");
+        final RoleApiMocks roles = roleApiMocks(editorRole);
+
+        runOidcLogin(roles, Map.of("groupsClaim", "memberOf"), Map.of("sub", "subject-1"),
+                Map.of("sub", "subject-1", "memberOf", List.of("editors")));
+
+        verify(roles.api).addRoleToUser(eq(editorRole), any(User.class));
+    }
+
+    /** An empty userinfo claim means "no groups", so the ID token must not add any. */
+    @Test
+    void groupsFromUserInfo_winOverIdToken_evenWhenEmpty() throws Exception {
+        final RoleApiMocks roles = roleApiMocks(role("dotcms-editor"));
+
+        runOidcLogin(roles, Map.of(), Map.of("sub", "subject-1", "groups", List.of()),
+                Map.of("sub", "subject-1", "groups", List.of("editors")));
+
+        verify(roles.api, never()).loadRoleByKey(anyString());
+    }
+
+    /**
+     * A configured groups URL is used ahead of the ID token groups. The URL asks for an email the
+     * user does not have, so taking the URL path shows up as that error without a network call. The literal address
+     * keeps the config's host check from needing DNS.
+     */
+    @Test
+    void groupsUrl_isUsedAheadOfIdTokenGroups() throws Exception {
+        final RoleApiMocks roles = roleApiMocks(role("dotcms-editor"));
+
+        final DotRuntimeException thrown = assertThrows(DotRuntimeException.class, () ->
+                runOidcLogin(roles, Map.of("groupsUrl", "https://203.0.113.10/groups?user={email}"),
+                        Map.of("sub", "subject-1"),
+                        Map.of("sub", "subject-1", "groups", List.of("editors"))));
+
+        assertTrue(thrown.getMessage().contains("groupsUrl contains {email}"), thrown.getMessage());
+        verify(roles.api, never()).loadRoleByKey(anyString());
+    }
+
     // ---------- harness ----------
+
+    /**
+     * Logs in through the real {@link OIDCProvider#getGroups}, with "editors" mapped to the
+     * dotcms-editor role. {@code overrides} adds to or replaces the default configuration.
+     */
+    private static void runOidcLogin(final RoleApiMocks roles,
+                                     final Map<String, String> overrides,
+                                     final Map<String, Object> userInfo,
+                                     final Map<String, Object> verifiedClaims) throws Exception {
+        final Map<String, String> values = new HashMap<>(Map.of(
+                "buildRolesStrategy", "ALL",
+                "groupsClaim", "groups",
+                "groupMappings", "[{\"idpGroup\":\"editors\",\"dotcmsRole\":\"dotcms-editor\"}]"));
+        values.putAll(overrides);
+        final OAuthAppConfig config = ssoConfig(values);
+
+        // The constructor fetches the discovery document, so set only the fields getGroups needs.
+        final OIDCProvider provider = mock(OIDCProvider.class);
+        setField(provider, "groupsClaim", config.groupsClaim);
+        setField(provider, "groupsUrl", config.groupsUrl);
+        when(provider.getGroups(any(), any())).thenCallRealMethod();
+
+        login(roles, config, provider, userInfo, verifiedClaims, null);
+    }
+
+    private static void setField(final OIDCProvider provider, final String name, final String value)
+            throws Exception {
+        final Field field = OIDCProvider.class.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(provider, value);
+    }
 
     private static final class RoleApiMocks {
         final RoleAPI api;
@@ -189,10 +293,21 @@ class OAuthHelperGroupSecurityTest {
                                              final Collection<String> providerGroups,
                                              final Map<String, Object> userInfo,
                                              final String resolvedUserEmail) throws Exception {
-        final OAuthHelper helper = new OAuthHelper();
         final OAuthProvider provider = mock(OAuthProvider.class);
-        when(provider.getProviderType()).thenReturn("OIDC");
         when(provider.getGroups(any(), any())).thenReturn(new LinkedHashSet<>(providerGroups));
+        login(roles, config, provider, userInfo, null, resolvedUserEmail);
+        return provider;
+    }
+
+    /** Logs in an existing user through the given provider, mocking only users, roles and config. */
+    private static void login(final RoleApiMocks roles,
+                              final OAuthAppConfig config,
+                              final OAuthProvider provider,
+                              final Map<String, Object> userInfo,
+                              final Map<String, Object> verifiedClaims,
+                              final String resolvedUserEmail) throws Exception {
+        final OAuthHelper helper = new OAuthHelper();
+        when(provider.getProviderType()).thenReturn("OIDC");
 
         final UserAPI userAPI = mock(UserAPI.class);
         final User systemUser = mock(User.class);
@@ -213,10 +328,9 @@ class OAuthHelperGroupSecurityTest {
             cfg.when(() -> Config.getStringProperty(ROLE_STRATEGY_PROP, "ALL")).thenReturn("ALL");
 
             final User resolved = helper.resolveOrProvisionUser(
-                    provider, "access-token", userInfo, config, true);
+                    provider, "access-token", userInfo, verifiedClaims, config, true);
             assertSame(user, resolved);
         }
-        return provider;
     }
 
     /** Build a real SSO {@link OAuthAppConfig} via its private secrets constructor. */
