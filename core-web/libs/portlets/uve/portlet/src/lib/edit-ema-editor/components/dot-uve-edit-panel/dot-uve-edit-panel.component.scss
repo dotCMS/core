@@ -1,0 +1,5 @@
+@use "../compact-form-tokens" as *;
+
+:host {
+    @include compact-form-tokens;
+}

@@ -1,0 +1,30 @@
+// Forms as dense as those of the side panels of other visual editors. PrimeNG's small size is made
+// smaller through its design tokens, so this reaches the controls with `size="small"` inside the
+// panel, and not their lists, which are attached to the body. A control is 30px high.
+@mixin compact-form-tokens {
+    $font-size: 13px;
+    $padding-x: 8px;
+    $padding-y: 4px;
+
+    font-size: $font-size;
+    line-height: 1.5;
+
+    @each $control in inputtext, textarea, select, multiselect, button {
+        --p-#{$control}-sm-font-size: #{$font-size};
+        --p-#{$control}-sm-padding-x: #{$padding-x};
+        --p-#{$control}-sm-padding-y: #{$padding-y};
+    }
+
+    // These two have no padding of their own for the small size
+    --p-form-field-sm-font-size: #{$font-size};
+    --p-autocomplete-padding-x: #{$padding-x};
+    --p-autocomplete-padding-y: #{$padding-y};
+    --p-inputnumber-button-width: 28px;
+
+    --p-select-dropdown-width: 28px;
+    --p-multiselect-dropdown-width: 28px;
+    --p-button-sm-icon-only-width: 28px;
+    --p-button-gap: 4px;
+    --p-chip-padding-x: 6px;
+    --p-chip-gap: 4px;
+}

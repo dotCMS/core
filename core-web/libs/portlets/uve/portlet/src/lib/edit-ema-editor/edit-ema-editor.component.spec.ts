@@ -60,6 +60,8 @@ function createUVEStoreMock() {
             () => editorHasAccessToEditMode() && viewMode() === UVE_MODE.EDIT
         ),
         viewSocialMedia: signal<string | null>(null),
+        editorPaletteOpen: signal(true),
+        editorEditPanelOpen: signal(true),
         editorEditPanelTab,
         editorSetEditPanelTab: vi.fn((tab: UVE_EDIT_PANEL_TABS) => editorEditPanelTab.set(tab))
     };
@@ -118,7 +120,37 @@ describe('EditEmaEditorComponent', () => {
 
     beforeEach(() => {
         store = createUVEStoreMock();
+        localStorage.clear();
         spectator = createComponent();
+    });
+
+    describe('width of the panels', () => {
+        const widthOf = (panel: string) =>
+            (spectator.element as HTMLElement).style.getPropertyValue(`--uve-${panel}-width`);
+
+        it('should start with the widths the user chose the last time', () => {
+            spectator.detectChanges();
+            expect(widthOf('palette')).toBe('min(260px, 35vw)');
+            expect(widthOf('edit-panel')).toBe('min(280px, 35vw)');
+
+            spectator.dispatchKeyboardEvent(byTestId('edit-panel-resizer'), 'keydown', 'ArrowLeft');
+            spectator.dispatchKeyboardEvent(byTestId('palette-resizer'), 'keydown', 'ArrowLeft');
+            spectator.fixture.destroy();
+            spectator = createComponent();
+            spectator.detectChanges();
+
+            expect(widthOf('palette')).toBe('min(244px, 35vw)');
+            expect(widthOf('edit-panel')).toBe('min(296px, 35vw)');
+        });
+
+        it('should only have an edge to drag on a panel that is open', () => {
+            store.editorPaletteOpen.set(false);
+            store.editorEditPanelOpen.set(false);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('palette-resizer'))).toBeNull();
+            expect(spectator.query(byTestId('edit-panel-resizer'))).toBeNull();
+        });
     });
 
     describe('in edit mode', () => {

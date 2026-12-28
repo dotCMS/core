@@ -5,7 +5,7 @@
 }
 
 <div
-    class="relative col-[2/3] grid h-full min-h-0 min-w-0 grid-rows-[min-content_1fr] bg-gray-100"
+    class="relative col-[2/3] row-[2/-1] grid h-full min-h-0 min-w-0 grid-rows-[min-content_1fr] bg-gray-100"
     data-testId="editor-content">
     <dot-uve-browser-toolbar data-testid="uve-browser-toolbar" />
     <!-- Hidden rather than removed during a social-media preview, which takes its place, so the page
@@ -16,6 +16,30 @@
 
 @if (uveStore.viewMode() === UVE_MODE.EDIT) {
     <dot-uve-edit-panel class="col-[3/-1] row-[2/-1]" data-testid="uve-edit-panel" />
+}
+
+<!-- The edges of the panels lie over the middle column, as the panels clip what is in them -->
+@if ($showPalette() && uveStore.editorPaletteOpen()) {
+    <dot-uve-panel-resizer
+        (widthCommitted)="saveWidth(PALETTE_WIDTH_KEY, $event)"
+        (dragging)="$isResizing.set($event)"
+        [(width)]="$paletteWidth"
+        [limits]="PALETTE_WIDTH"
+        [attr.aria-label]="'uve.palette.resize' | dm"
+        class="col-[2/3] row-[2/-1] -ml-[5px] justify-self-start"
+        side="left"
+        data-testid="palette-resizer" />
+}
+@if (uveStore.viewMode() === UVE_MODE.EDIT && uveStore.editorEditPanelOpen()) {
+    <dot-uve-panel-resizer
+        (widthCommitted)="saveWidth(EDIT_PANEL_WIDTH_KEY, $event)"
+        (dragging)="$isResizing.set($event)"
+        [(width)]="$editPanelWidth"
+        [limits]="EDIT_PANEL_WIDTH"
+        [attr.aria-label]="'uve.edit-panel.resize' | dm"
+        class="col-[2/3] row-[2/-1] -mr-[5px] justify-self-end"
+        side="right"
+        data-testid="edit-panel-resizer" />
 }
 
 <!-- Opens every content editor, in any mode and on any page: the Edit Content side panel, the

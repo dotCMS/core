@@ -175,7 +175,7 @@ export class DotUveLayoutPropertiesComponent {
 
     /** The layout of a group's fields: each label stands on the first line of its control. */
     protected readonly FIELDS =
-        'grid grid-cols-[96px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2';
+        'grid grid-cols-[84px_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1.5';
 
     /** The fields with a number of grid columns. */
     protected readonly SIZES = [
@@ -199,16 +199,18 @@ export class DotUveLayoutPropertiesComponent {
         }
     ] as const;
 
-    /** Tighter than the theme, as the panel is narrow. */
+    /** A group is only a line with its name on it, as the panel has no room for a box around each. */
     protected readonly GROUP_TOKENS = {
-        root: { padding: '0 14px 14px' },
-        legend: { padding: '0 6px', borderColor: 'transparent', background: 'transparent' },
+        root: { padding: '0', borderRadius: '0' },
+        legend: { padding: '0 8px 0 0', borderColor: 'transparent', background: 'transparent' },
         content: { padding: '6px 0 0' }
     };
 
     /** The legend already names the group, and PrimeNG's region inside it has no name. */
     protected readonly GROUP_PARTS = {
-        contentContainer: { role: null, 'aria-labelledby': null }
+        contentContainer: { role: null, 'aria-labelledby': null },
+        // In line with the labels, past its own border
+        legend: { class: '-ml-px' }
     };
 
     /** PrimeNG gives the list of chosen classes no name. */

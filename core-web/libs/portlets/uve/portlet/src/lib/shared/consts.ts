@@ -93,6 +93,19 @@ export const DEFAULT_CANVAS_PAGE_WIDTH = 1440;
  */
 export const CANVAS_MARGIN = { TOP: 58, RIGHT: 24, BOTTOM: 24, LEFT: 56 } as const;
 
+/** How wide a side panel of the editor can be, in pixels. */
+export interface PanelWidth {
+    MIN: number;
+    DEFAULT: number;
+    MAX: number;
+}
+
+export const PALETTE_WIDTH = { MIN: 220, DEFAULT: 260, MAX: 480 } as const;
+export const EDIT_PANEL_WIDTH = { MIN: 240, DEFAULT: 280, MAX: 480 } as const;
+
+export const PALETTE_WIDTH_KEY = 'uve.palette.width';
+export const EDIT_PANEL_WIDTH_KEY = 'uve.edit-panel.width';
+
 /** The zoom limits of the canvas. A long page needs a lower one than a device to fit whole. */
 export const CANVAS_ZOOM = { MIN: 5, MAX: 300 } as const;
 

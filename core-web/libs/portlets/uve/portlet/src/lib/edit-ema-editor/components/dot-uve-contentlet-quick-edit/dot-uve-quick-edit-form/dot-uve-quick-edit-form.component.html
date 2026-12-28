@@ -7,7 +7,7 @@
 @if (form) {
     <form
         [formGroup]="form"
-        class="form flex min-h-0 w-full flex-1 flex-col overflow-auto px-6 pt-3 pb-6"
+        class="form flex min-h-0 w-full flex-1 flex-col overflow-auto px-3 pt-2 pb-4"
         [attr.inert]="loading() ? '' : null"
         tabindex="0">
         @if (data().contentlet?.inode) {
@@ -33,6 +33,7 @@
                             <input
                                 class="w-full"
                                 pInputText
+                                pSize="small"
                                 [id]="field.variable"
                                 [formControlName]="field.variable"
                                 [readonly]="field.readOnly" />
@@ -74,6 +75,7 @@
                         }
                         @case (DotCMSClazzes.SELECT) {
                             <p-select
+                                size="small"
                                 [formControlName]="field.variable"
                                 [inputId]="field.variable"
                                 [options]="field.options"
@@ -102,6 +104,7 @@
                         }
                         @case (DotCMSClazzes.MULTI_SELECT) {
                             <p-multiSelect
+                                size="small"
                                 [formControlName]="field.variable"
                                 [inputId]="field.variable"
                                 [options]="field.options"
@@ -149,13 +152,15 @@
             }
         </div>
     </form>
-    <div class="flex shrink-0 justify-between border-t border-gray-300 p-4">
+    <div class="flex shrink-0 justify-between border-t border-gray-300 px-3 py-2">
         <p-button
             [outlined]="true"
+            size="small"
             [label]="'Cancel' | dm"
             data-testid="cancel-button"
             (onClick)="cancel()" />
         <p-button
+            size="small"
             [label]="'uve.quick-edit.save' | dm"
             data-testid="save-button"
             (onClick)="save()" />
