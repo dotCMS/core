@@ -705,7 +705,7 @@ export class DotRelationshipFieldComponent
             switchMap((ids) =>
                 ids.length ? forkJoin(ids.map((id) => this.#loadRelated(id))) : EMPTY
             ),
-            tap((loaded) => {
+            tap((loaded: (DotCMSContentlet | null)[]) => {
                 const value = this.#formValue ?? '';
                 const items = relatedItemsOf(
                     value,
@@ -741,9 +741,9 @@ export class DotRelationshipFieldComponent
      * removes what the author can't see. An item takes its place when only one is allowed.
      */
     #valueOf(items: DotCMSContentlet[]): string {
-        if (this.store.selectionMode() === 'single' && items.length) {
-            this.#unseenIds = [];
-        }
+        const isReplaced = this.store.selectionMode() === 'single' && items.length > 0;
+
+        this.#unseenIds = isReplaced ? [] : unseenIdsOf(this.#unseenIds.join(','), items);
 
         return [...items.map(({ identifier }) => identifier), ...this.#unseenIds].join(',');
     }

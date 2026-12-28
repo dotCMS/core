@@ -355,6 +355,31 @@ describe('Relationship field: the saved value survives its loads (#39160)', () =
             expect(control.value).toBe('id-3');
         });
 
+        it('should write it once when the author picks it before it loads, and let them remove it', () => {
+            const onClose = new Subject<DotCMSContentlet[]>();
+            const response = new Subject<DotCMSContentlet>();
+            getContentById.mockReturnValue(response);
+            setup();
+            spectator
+                .inject(DialogService)
+                .open.mockReturnValue({ onClose } as unknown as DynamicDialogRef);
+            relateFromAnotherField();
+
+            chooseFromAddMenu('dot.file.relationship.field.table.existing.content');
+            onClose.next([THIRD, SECOND]);
+            spectator.detectChanges();
+
+            expect(control.value).toBe('id-3,id-2');
+
+            removeFirstRow();
+            response.next(THIRD);
+            response.complete();
+            spectator.detectChanges();
+
+            expect(control.value).toBe('id-2');
+            expect(rowTitles()).toEqual(['Second']);
+        });
+
         it('should keep it when it can not be loaded, and not ask for it again', () => {
             getContentById.mockReturnValue(throwError(() => new Error('403')));
             setup();
