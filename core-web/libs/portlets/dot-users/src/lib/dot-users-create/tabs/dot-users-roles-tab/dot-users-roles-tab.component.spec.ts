@@ -478,6 +478,24 @@ describe('DotUsersRolesTabComponent', () => {
             expect(spectator.component['$grantedCount']()).toBe(3);
         });
 
+        it('keeps a ticked grant the Granted filter hides', () => {
+            let emitted: string[] | undefined;
+            spectator.component.grantedChange.subscribe((ids) => (emitted = ids));
+            spectator.setInput('initialGrantedIds', ['1', '6', '11']);
+            const grantedNode = (id: string) =>
+                spectator.component['$grantedTreeNodes']().find((node) => node.key === id)!;
+
+            spectator.component['onGrantedTreeSelectionChange']([grantedNode('6')]);
+            spectator.component['onGrantedFilter']('Root A');
+            spectator.component['onGrantedTreeSelectionChange']([grantedNode('1')]);
+
+            expect([...spectator.component['$selectedGranted']()].sort()).toEqual(['1', '6']);
+
+            spectator.component['revoke']();
+
+            expect(emitted).toEqual(['11']);
+        });
+
         it('revoking a parent brings back the branch the user only held through it', () => {
             let emitted: string[] | undefined;
             spectator.component.grantedChange.subscribe((ids) => (emitted = ids));

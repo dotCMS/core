@@ -560,13 +560,21 @@ export class DotUsersRolesTabComponent {
      * PrimeNG `(selectionChange)` handler for the granted-side tree.
      * Only direct grants are selectable, top-level or nested, so only they
      * reach `$selectedGranted`; the filter is defensive.
+     *
+     * The emitted array only holds rows the Granted filter shows, so
+     * ticked grants the filter hides are carried over.
      */
     protected onGrantedTreeSelectionChange(selection: TreeNode | TreeNode[] | null): void {
         const nodes = Array.isArray(selection) ? selection : selection ? [selection] : [];
         const granted = new Set(this.$granted());
-        this.$selectedGranted.set(
-            nodes.map((node) => node.key ?? '').filter((key) => !!key && granted.has(key))
+        const visible = new Set(
+            flattenTreeNodes(this.$grantedTreeNodes()).map((node) => node.key ?? '')
         );
+        const hidden = this.$selectedGranted().filter((id) => !visible.has(id));
+        this.$selectedGranted.set([
+            ...hidden,
+            ...nodes.map((node) => node.key ?? '').filter((key) => !!key && granted.has(key))
+        ]);
     }
 
     /**
