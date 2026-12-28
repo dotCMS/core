@@ -176,7 +176,7 @@ export class FileField {
 
     async closeImportDialogViaX() {
         const dialog = this.page.getByRole('dialog');
-        await dialog.getByRole('button', { name: 'Close' }).click();
+        await dialog.getByLabel('Close', { exact: true }).click();
         await expect(dialog).toBeHidden({ timeout: 10000 });
     }
 
