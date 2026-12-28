@@ -29,7 +29,8 @@ function clearFalseStyles(styles: HostStyles): void {
  * `false`. Angular 22 warns about it (NG0318) on each change detection, for every one on the screen.
  * This makes them `null`, as PrimeNG 22 does, so remove it with the upgrade to PrimeNG 22.
  *
- * @returns Providers for the application's config
+ * @returns Providers for the application's config or for a route. It works on the styles that all
+ *   instances share, so from then on it covers the whole page.
  */
 export function providePrimeNGStylesFix(): EnvironmentProviders {
     return makeEnvironmentProviders([

@@ -11,7 +11,7 @@ import {
     withRouterConfig
 } from '@angular/router';
 
-import { provideDotCMSTheme, providePrimeNGStylesFix } from '@dotcms/ui';
+import { provideDotCMSTheme } from '@dotcms/ui';
 
 import { appRoutes } from './app.routes';
 import { NGFACES_MODULES } from './modules';
@@ -28,7 +28,6 @@ export const appConfig: ApplicationConfig = {
         // Core Angular providers
         provideAnimations(),
         provideDotCMSTheme(),
-        providePrimeNGStylesFix(),
         // Angular's default backend, which since v22 is `FetchBackend`.
         //
         // Upload progress is not available on it: fetch has no equivalent of `xhr.upload`, so

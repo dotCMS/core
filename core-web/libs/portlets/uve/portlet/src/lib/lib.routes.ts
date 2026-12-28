@@ -24,7 +24,11 @@ import {
     DotExperimentsConfigResolver,
     DotExperimentsPanelStore
 } from '@dotcms/portlets/dot-experiments/data-access';
-import { DotEnterpriseLicenseResolver, DotPushPublishEnvironmentsResolver } from '@dotcms/ui';
+import {
+    DotEnterpriseLicenseResolver,
+    DotPushPublishEnvironmentsResolver,
+    providePrimeNGStylesFix
+} from '@dotcms/ui';
 import { WINDOW } from '@dotcms/utils';
 
 import { DotEmaShellComponent } from './dot-ema-shell/dot-ema-shell.component';
@@ -38,6 +42,8 @@ export const dotUveRoutes: Route[] = [
         canActivate: [editEmaGuard],
         component: DotEmaShellComponent,
         providers: [
+            // Here, and not for the whole admin, so that it is behind the editor's feature flag
+            providePrimeNGStylesFix(),
             // UVEStore and its direct dependencies (needed for store to persist across child routes)
             UVEStore,
             /**
