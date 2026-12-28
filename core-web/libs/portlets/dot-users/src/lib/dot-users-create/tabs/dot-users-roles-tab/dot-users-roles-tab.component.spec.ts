@@ -427,10 +427,13 @@ describe('DotUsersRolesTabComponent', () => {
         it('ticking a grant never selects a direct grant nested under it', () => {
             spectator.setInput('initialGrantedIds', ['1', '3']);
             spectator.detectChanges();
-            const [, grantedTree] = spectator.queryAll(Tree);
+            const rootA = spectator.query(
+                '[data-testid="users-roles-granted-body"] .p-tree-node-content'
+            ) as HTMLElement;
 
-            expect(grantedTree.propagateSelectionUp).toBe(false);
-            expect(grantedTree.propagateSelectionDown).toBe(false);
+            spectator.click(rootA);
+
+            expect(spectator.component['$selectedGranted']()).toEqual(['1']);
         });
 
         it('shows the ancestor path of a grant that sits under ungranted roles', () => {

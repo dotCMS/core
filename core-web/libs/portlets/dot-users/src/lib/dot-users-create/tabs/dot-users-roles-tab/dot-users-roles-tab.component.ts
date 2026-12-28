@@ -563,9 +563,9 @@ export class DotUsersRolesTabComponent {
      */
     protected onGrantedTreeSelectionChange(selection: TreeNode | TreeNode[] | null): void {
         const nodes = Array.isArray(selection) ? selection : selection ? [selection] : [];
-        const direct = new Set(this.$granted());
+        const granted = new Set(this.$granted());
         this.$selectedGranted.set(
-            nodes.map((node) => node.key ?? '').filter((key) => !!key && direct.has(key))
+            nodes.map((node) => node.key ?? '').filter((key) => !!key && granted.has(key))
         );
     }
 

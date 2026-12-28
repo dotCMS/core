@@ -153,8 +153,8 @@
                 <ng-template let-node pTemplate="default">
                     @let path = $grantedPaths().get(node.key);
                     @if (path) {
-                        <span class="text-slate-500" data-testid="users-roles-granted-path">
-                            {{ path }} ›&nbsp;
+                        <span class="mr-1 text-slate-500" data-testid="users-roles-granted-path">
+                            {{ path }} ›
                         </span>
                     }
                     <span>{{ node.label }}</span>
