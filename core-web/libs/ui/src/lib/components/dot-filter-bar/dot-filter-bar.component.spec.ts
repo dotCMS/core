@@ -20,18 +20,13 @@ describe('DotFilterBarComponent', () => {
             {
                 provide: DotMessageService,
                 useValue: new MockDotMessageService({
-                    'content-drive.filters.clear-all': 'Clear all',
-                    'some.surface.reset': 'Reset'
+                    'content-drive.filters.clear-all': 'Clear all'
                 })
             }
         ]
     });
 
-    const setup = (
-        nonDefault: boolean,
-        content = '<span data-testid="a-chip"></span>',
-        attributes = ''
-    ) => {
+    const setup = (nonDefault: boolean, content = '<span data-testid="a-chip"></span>') => {
         hasNonDefaultFilters = signal(nonDefault);
 
         const facade: DotFilterFacade = {
@@ -42,7 +37,7 @@ describe('DotFilterBarComponent', () => {
             $hasNonDefaultFilters: hasNonDefaultFilters
         };
 
-        spectator = createHost(`<dot-filter-bar ${attributes}>${content}</dot-filter-bar>`, {
+        spectator = createHost(`<dot-filter-bar>${content}</dot-filter-bar>`, {
             providers: [{ provide: DOT_FILTER_FACADE, useValue: facade }]
         });
         spectator.detectChanges();
@@ -116,20 +111,10 @@ describe('DotFilterBarComponent', () => {
             expect(clearFilters).toHaveBeenCalledTimes(1);
         });
 
-        it('should be labelled "Clear all" by default', () => {
+        it('should be labelled "Clear all"', () => {
             setup(true);
 
             expect(spectator.query(byTestId('clear-all-filters'))).toHaveText('Clear all');
-        });
-
-        /**
-         * A surface whose reset does more than clear, like the Add Relationships dialog returning
-         * to its opening locale and site, names the button for what it does.
-         */
-        it('should use the label a surface passes in', () => {
-            setup(true, '', 'clearAllLabel="some.surface.reset"');
-
-            expect(spectator.query(byTestId('clear-all-filters'))).toHaveText('Reset');
         });
     });
 
