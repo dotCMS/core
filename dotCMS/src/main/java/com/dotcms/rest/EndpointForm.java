@@ -1,6 +1,7 @@
 package com.dotcms.rest;
 
 import javax.validation.constraints.NotNull;
+import org.hibernate.validator.constraints.NotBlank;
 import com.dotcms.rest.api.Validated;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -20,6 +21,7 @@ public class EndpointForm  extends Validated implements java.io.Serializable {
     private final String protocol;
 
     @NotNull
+    @NotBlank
     @JsonProperty("address")
     private final String address;
 
