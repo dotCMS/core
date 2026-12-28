@@ -658,7 +658,7 @@
           }
         },
         {
-          "name": "An enabled endpoint with no key is refused",
+          "name": "A dotCMS receiver with no key is refused",
           "event": [
             {
               "listen": "test",

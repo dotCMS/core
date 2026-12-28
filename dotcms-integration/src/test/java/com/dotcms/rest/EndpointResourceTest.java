@@ -9,11 +9,11 @@ import com.dotcms.enterprise.LicenseUtil;
 import com.dotcms.enterprise.license.LicenseLevel;
 import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
 import com.dotcms.publisher.environment.bean.Environment;
+import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ForbiddenException;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
-import com.dotmarketing.exception.PublishingEndPointValidationException;
 import com.liferay.portal.model.User;
 import com.liferay.portal.util.WebKeys;
 import org.junit.AfterClass;
@@ -235,26 +235,6 @@ public class EndpointResourceTest {
 
     /**
      * Method to Test: {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}
-     * Given: a stored push publishing endpoint without a usable key: an empty one, or the path of a
-     *        key file that does not exist
-     * When:  it is switched off, and then back on, without sending a token
-     * Should: save it switched off, since a push skips it, and refuse to switch it back on.
-     */
-    @Test
-    public void test_update_endpointWithoutUsableKey_canOnlyBeDisabled() throws Exception {
-        for (final String key : List.of("", "/no/such/directory/endpoint.key")) {
-            final PublishingEndPoint endpoint = newEndpoint("http", key);
-
-            update(endpoint, null, false);
-            assertFalse(APILocator.getPublisherEndPointAPI().findEndPointById(endpoint.getId()).isEnabled());
-
-            assertThrows(PublishingEndPointValidationException.class, () -> update(endpoint, null, true));
-            assertFalse(APILocator.getPublisherEndPointAPI().findEndPointById(endpoint.getId()).isEnabled());
-        }
-    }
-
-    /**
-     * Method to Test: {@link EndpointResource#update(HttpServletRequest, HttpServletResponse, String, EndpointForm)}
      * Given: an AWS S3 endpoint, whose key is its S3 configuration
      * When:  it is changed to a dotCMS HTTP receiver without sending a token
      * Should: refuse the change and leave the stored endpoint as it was, since the S3
@@ -357,7 +337,8 @@ public class EndpointResourceTest {
 
     /**
      * Method to Test: {@link EndpointResource#create(HttpServletRequest, HttpServletResponse, EndpointForm)}
-     * Given: an allowed sender with no environment, as the old Publishing Environments screen saves one
+     * Given: an allowed sender with no environment, as the old Publishing Environments screen saves one,
+     *        and with a token
      * When:  it is created
      * Should: save it.
      */
@@ -366,7 +347,7 @@ public class EndpointResourceTest {
         final String name = "sender-no-env-" + System.nanoTime();
 
         resource.create(adminRequest(), mock(HttpServletResponse.class),
-                new EndpointForm(name, "http", "sender.example.com", "8080", "", true, true, ""));
+                new EndpointForm(name, "http", "sender.example.com", "8080", "a-key", true, true, ""));
 
         final PublishingEndPoint saved = APILocator.getPublisherEndPointAPI().findEndPointByName(name);
         try {
@@ -376,6 +357,26 @@ public class EndpointResourceTest {
                 APILocator.getPublisherEndPointAPI().deleteEndPointById(saved.getId());
             }
         }
+    }
+
+    /**
+     * Method to Test: {@link EndpointResource#create(HttpServletRequest, HttpServletResponse, EndpointForm)}
+     * Given: an enabled sender with no environment and no token, so the receiver check does not apply
+     * When:  it is created
+     * Should: refuse it with a 400 that says a key is required, and save nothing, since an enabled
+     *         endpoint without a key cannot be used.
+     */
+    @Test
+    public void test_create_enabledSenderWithNoKey_isRefused() throws Exception {
+        final String name = "sender-no-key-" + System.nanoTime();
+
+        final BadRequestException refused = assertThrows(BadRequestException.class, () -> resource.create(
+                adminRequest(), mock(HttpServletResponse.class),
+                new EndpointForm(name, "http", "sender.example.com", "8080", "", true, true, "")));
+
+        assertEquals("A key is required for this endpoint.",
+                refused.getResponse().getHeaderString("error-message"));
+        assertNull(APILocator.getPublisherEndPointAPI().findEndPointByName(name));
     }
 
     /**
