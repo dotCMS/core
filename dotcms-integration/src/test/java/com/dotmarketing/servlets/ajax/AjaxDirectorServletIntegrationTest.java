@@ -17,6 +17,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.dotcms.datagen.EnvironmentDataGen;
+import com.dotcms.datagen.FilterDescriptorDataGen;
 import com.dotcms.datagen.FolderDataGen;
 import com.dotcms.datagen.LayoutDataGen;
 import com.dotcms.datagen.RoleDataGen;
@@ -100,10 +101,19 @@ public class AjaxDirectorServletIntegrationTest {
     private static final List<Role> CREATED_ROLES = new ArrayList<>();
     private static final List<Layout> CREATED_LAYOUTS = new ArrayList<>();
 
+    /**
+     * Starts the web app environment and makes sure a default push publishing filter is loaded.
+     * The publish and push commands these tests send name no filter, so the action uses the
+     * default one. Loading the shipped filters can fail when the test environment starts, which
+     * leaves none for every class in that JVM.
+     */
     @BeforeClass
     public static void prepare() throws Exception {
         //Setting web app environment
         IntegrationTestInitService.getInstance().init();
+        if (APILocator.getPublisherAPI().getFilterDescriptorByKey(null) == null) {
+            new FilterDescriptorDataGen().clearFilterList(false).nextPersisted();
+        }
     }
 
     /**
