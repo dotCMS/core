@@ -201,8 +201,11 @@
                                     </span>
                                 </ng-template>
                             </p-button>
+                            <!-- Out of the flex flow: a flex item would add a gap after the menu button
+                                 and push it off the column of the row menu buttons. It shows in the body. -->
                             <p-menu
                                 #environmentMenu
+                                class="absolute"
                                 [model]="$environmentMenuItems()"
                                 [popup]="true"
                                 appendTo="body"
@@ -540,7 +543,8 @@
     Layers stacked on the dialog. Each is a PrimeNG dialog that does not close itself on Escape or
     a click on its mask: the component does both, so only the topmost layer closes and focus goes
     back to what opened it (FR-026). Its header X closes it as Cancel does. Its mask covers only
-    the dialog below, so it takes that dialog's rounded corners.
+    the dialog below, so it takes that dialog's rounded corners, and it reaches 1px past that
+    dialog's padding box so the dialog's border is dimmed too instead of standing out.
 -->
 @if ($environmentForm()) {
     <p-dialog
@@ -548,7 +552,7 @@
             root: { 'data-testid': 'pe-env-form-dialog' },
             mask: { 'data-testid': 'pe-env-form-mask' }
         }"
-        maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
+        maskStyleClass="-inset-px! h-[calc(100%+2px)]! w-[calc(100%+2px)]! rounded-[var(--p-dialog-border-radius)]"
         [visible]="true"
         [modal]="true"
         [draggable]="false"
@@ -573,7 +577,7 @@
             header: { 'data-testid': 'pe-endpoint-form-header' },
             pcCloseButton: { root: { 'data-testid': 'pe-endpoint-form-close' } }
         }"
-        maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
+        maskStyleClass="-inset-px! h-[calc(100%+2px)]! w-[calc(100%+2px)]! rounded-[var(--p-dialog-border-radius)]"
         [visible]="true"
         [modal]="true"
         [draggable]="false"
@@ -606,7 +610,7 @@
 }
 @if (store.conflicts(); as open) {
     <p-dialog
-        maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
+        maskStyleClass="-inset-px! h-[calc(100%+2px)]! w-[calc(100%+2px)]! rounded-[var(--p-dialog-border-radius)]"
         [visible]="true"
         [modal]="true"
         [draggable]="false"
@@ -675,7 +679,7 @@
 @if ($confirm(); as confirm) {
     <p-dialog
         [pt]="{ root: { 'data-testid': 'pe-confirm-dialog' } }"
-        maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
+        maskStyleClass="-inset-px! h-[calc(100%+2px)]! w-[calc(100%+2px)]! rounded-[var(--p-dialog-border-radius)]"
         [visible]="true"
         [modal]="true"
         [draggable]="false"
@@ -705,7 +709,7 @@
 @if ($discardOpen()) {
     <p-dialog
         [pt]="{ root: { 'data-testid': 'pe-discard-dialog' } }"
-        maskStyleClass="rounded-[var(--p-dialog-border-radius)]"
+        maskStyleClass="-inset-px! h-[calc(100%+2px)]! w-[calc(100%+2px)]! rounded-[var(--p-dialog-border-radius)]"
         [visible]="true"
         [modal]="true"
         [draggable]="false"
