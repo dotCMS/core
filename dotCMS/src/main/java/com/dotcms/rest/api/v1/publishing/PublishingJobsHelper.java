@@ -592,57 +592,34 @@ public class PublishingJobsHelper {
     }
 
     /**
-     * Builds a detail view for a bundle that has no audit row yet. Returns {@code null} when the
-     * bundle does not exist, or when it is New and the user is neither its owner nor a CMS
-     * Administrator, as the list of unsent bundles does not show them another user's bundle
-     * either, so the caller can answer 404.
+     * Builds a detail view for a SCHEDULED bundle: one that has been pushed with a publish date
+     * but has no audit row yet, because the cron has not picked it up. Only queue rows with a
+     * publish date count, as in the list query. Its status is SCHEDULED while the date is ahead
+     * and BUNDLE_REQUESTED once it is due. The configured target environments and endpoints are
+     * listed with a null per-endpoint status, since nothing has been attempted yet.
      *
-     * <p>The queue is read once and both cases come from that one read, so a push landing in
-     * between cannot show a scheduled bundle as New:</p>
-     * <ul>
-     *   <li>Scheduled: it was pushed with a publish date and the cron has not picked it up. Only
-     *   queue rows with a publish date count, as in the list query. Its status is SCHEDULED while
-     *   the date is ahead and BUNDLE_REQUESTED once it is due. The configured target environments
-     *   and endpoints are listed with a null per-endpoint status, since nothing has been
-     *   attempted yet.</li>
-     *   <li>New: it has not been pushed, so none of its queued assets has a publish date. It has
-     *   no status, and its create date is the moment its first asset was queued, or null when it
-     *   has no assets, since the bundle table keeps no creation date.</li>
-     * </ul>
+     * <p>Returns {@code null} when the bundle does not exist or is not scheduled (a bundle that
+     * has not been pushed yet), so the caller can answer 404.</p>
      *
      * @param bundleId the bundle identifier
-     * @param user     the user asking for the detail
-     * @return the detail view, or null if there is no such bundle or the user may not see it
+     * @return a SCHEDULED or BUNDLE_REQUESTED detail view, or null
      * @throws DotPublisherException if the bundle's queued assets cannot be read. It is not
-     *                               swallowed, since an empty list would show a Scheduled bundle
-     *                               as an empty New one
-     * @throws DotDataException      if the bundle or the user's roles cannot be read. A failed
-     *                               bundle lookup is not taken for a missing bundle
+     *                               swallowed, since an empty list would hide a Scheduled bundle
+     * @throws DotDataException      if the bundle cannot be read. A failed lookup is not taken for
+     *                               a missing bundle
      */
-    public PublishingJobDetailView toQueuedJobDetailView(final String bundleId, final User user)
+    public PublishingJobDetailView toScheduledJobDetailView(final String bundleId)
             throws DotPublisherException, DotDataException {
         final Bundle bundle = bundleAPI.getBundleById(bundleId);
         if (bundle == null) {
             return null;
         }
         // The queue/audit API, distinct from the filter-lookup publisherAPI field
-        final List<PublishQueueElement> elements = com.dotcms.publisher.business.PublisherAPI
-                .getInstance().getQueueElementsByBundleId(bundleId);
-        final List<PublishQueueElement> scheduledElements = elements.stream()
+        final List<PublishQueueElement> scheduledElements = com.dotcms.publisher.business.PublisherAPI
+                .getInstance().getQueueElementsByBundleId(bundleId).stream()
                 .filter(element -> element.getPublishDate() != null)
                 .collect(Collectors.toList());
-        if (!scheduledElements.isEmpty()) {
-            return toScheduledJobDetailView(bundle, scheduledElements);
-        }
-        return isOwnerOrAdmin(bundle, user) ? toUnsentJobDetailView(bundle, elements) : null;
-    }
-
-    /**
-     * Whether the user owns the bundle or is a CMS Administrator, the rule the list of unsent
-     * bundles and the bundle changes apply.
-     */
-    private static boolean isOwnerOrAdmin(final Bundle bundle, final User user) throws DotDataException {
-        return user.getUserId().equals(bundle.getOwner()) || APILocator.getUserAPI().isCMSAdmin(user);
+        return scheduledElements.isEmpty() ? null : toScheduledJobDetailView(bundle, scheduledElements);
     }
 
     /**
@@ -676,34 +653,6 @@ public class PublishingJobsHelper {
                 .pushedBy(names.nameOf(bundle.getPushedBy()))
                 .createdBy(names.nameOf(bundle.getOwner()))
                 .direction(PublishingDirection.SENT)
-                .build();
-    }
-
-    /**
-     * Builds the detail of a bundle that has not been pushed yet (New) from its queue rows. It names
-     * who created it; nobody has pushed it yet.
-     */
-    private PublishingJobDetailView toUnsentJobDetailView(final Bundle bundle,
-            final List<PublishQueueElement> elements) {
-        final Instant firstQueued = elements.stream()
-                .map(PublishQueueElement::getEnteredDate)
-                .filter(java.util.Objects::nonNull)
-                .min(Date::compareTo)
-                .map(Date::toInstant)
-                .orElse(null);
-
-        return PublishingJobDetailView.builder()
-                .bundleId(bundle.getId())
-                .bundleName(bundle.getName())
-                .filterName(resolveFilterName(bundle))
-                .filterKey(bundle.getFilterKey())
-                .assetCount(elements.size())
-                .createdBy(new UserNames().nameOf(bundle.getOwner()))
-                .environments(buildConfiguredEnvironmentDetails(bundle.getId()))
-                .timestamps(TimestampsView.builder()
-                        .createDate(firstQueued)
-                        .build())
-                .numTries(0)
                 .build();
     }
 

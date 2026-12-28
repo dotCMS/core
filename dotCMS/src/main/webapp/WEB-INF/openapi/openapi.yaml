@@ -16856,9 +16856,7 @@ paths:
     get:
       description: "Returns detailed status, environments, endpoints, and timestamps\
         \ for a specific publishing bundle. Includes per-endpoint success/failure\
-        \ status with error messages and stack traces for failed endpoints. A bundle\
-        \ that has not been pushed yet is returned with a null status, and only to\
-        \ its owner or a CMS Administrator."
+        \ status with error messages and stack traces for failed endpoints."
       operationId: getPublishingJobDetails
       parameters:
       - description: Bundle identifier
@@ -16891,9 +16889,7 @@ paths:
         "404":
           content:
             application/json: {}
-          description: "Bundle not found in either the publishing audit history or\
-            \ the bundle table, or a bundle not pushed yet that the user neither owns\
-            \ nor administers"
+          description: Bundle not found
       summary: Get publishing job details
       tags:
       - Publishing
@@ -35812,8 +35808,7 @@ components:
           example: 2026-03-15T14:30:00Z
         status:
           type: string
-          description: Current publishing status; null for a bundle that has not been
-            pushed yet
+          description: Current publishing status
           enum:
           - BUNDLE_REQUESTED
           - BUNDLING
@@ -35835,7 +35830,6 @@ components:
           - FAILED_INTEGRITY_CHECK
           - SCHEDULED
           example: SUCCESS
-          nullable: true
         timestamps:
           $ref: "#/components/schemas/TimestampsView"
       required:
@@ -35843,6 +35837,7 @@ components:
       - bundleId
       - environments
       - numTries
+      - status
       - timestamps
     PublishingJobView:
       type: object
@@ -43746,11 +43741,8 @@ components:
         createDate:
           type: string
           format: date-time
-          description: "When the audit record was created (ISO 8601 format). For a\
-            \ bundle that has not been pushed yet, when its first asset was added;\
-            \ null when it has no assets"
+          description: When the audit record was created (ISO 8601 format)
           example: 2026-01-15T10:29:55Z
-          nullable: true
         publishEnd:
           type: string
           format: date-time
@@ -43766,6 +43758,8 @@ components:
           format: date-time
           description: When the status was last updated (ISO 8601 format)
           example: 2026-01-15T10:31:22Z
+      required:
+      - createDate
     ToolCallView:
       type: object
       properties:

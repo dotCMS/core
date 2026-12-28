@@ -338,12 +338,9 @@ public class PublishingResource {
      * Returns detailed status, endpoints, and timestamps for a specific publishing bundle.
      *
      * <p>This endpoint provides complete environment/endpoint breakdown with individual
-     * success/failure status, error messages, and stack traces for failed endpoints. A bundle
-     * that has not been pushed yet (New) is returned with a null status.</p>
+     * success/failure status, error messages, and stack traces for failed endpoints.</p>
      *
-     * <p>The caller needs the {@code publishing-queue} or {@code publishing-queue-beta} portlet. A
-     * New bundle is shown only to its owner and to CMS Administrators; anyone else gets 404, as
-     * the list of unsent bundles does not show it to them either.</p>
+     * <p>The caller needs the {@code publishing-queue} or {@code publishing-queue-beta} portlet.</p>
      *
      * @param request   The HTTP request
      * @param response  The HTTP response
@@ -354,9 +351,7 @@ public class PublishingResource {
             summary = "Get publishing job details",
             description = "Returns detailed status, environments, endpoints, and timestamps " +
                     "for a specific publishing bundle. Includes per-endpoint success/failure " +
-                    "status with error messages and stack traces for failed endpoints. A bundle that " +
-                    "has not been pushed yet is returned with a null status, and only to its owner " +
-                    "or a CMS Administrator."
+                    "status with error messages and stack traces for failed endpoints."
     )
     @ApiResponses(value = {
             @ApiResponse(
@@ -384,8 +379,7 @@ public class PublishingResource {
             ),
             @ApiResponse(
                     responseCode = "404",
-                    description = "Bundle not found in either the publishing audit history or the bundle table, " +
-                            "or a bundle not pushed yet that the user neither owns nor administers",
+                    description = "Bundle not found",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON)
             )
     })
@@ -405,14 +399,13 @@ public class PublishingResource {
             @PathParam("bundleId") final String bundleId) throws DotPublisherException, DotDataException {
 
         // Initialize request context and authenticate user
-        final User user = new WebResource.InitBuilder(webResource)
+        new WebResource.InitBuilder(webResource)
                 .requiredBackendUser(true)
                 .requiredPortlet(PUBLISHING_QUEUE_PORTLETS.toArray(String[]::new))
                 .requiredFrontendUser(false)
                 .requestAndResponse(request, response)
                 .rejectWhenNoUser(true)
-                .init()
-                .getUser();
+                .init();
 
         // Validate bundleId
         validateBundleId(bundleId);
@@ -423,16 +416,14 @@ public class PublishingResource {
 
         // No audit row may mean the bundle is queued but not yet picked up by the cron: SCHEDULED if
         // its publish date is still ahead, BUNDLE_REQUESTED if it is already due (#37449). Build a
-        // synthetic detail from the queue/bundle tables. A bundle that is not scheduled either has
-        // not been pushed yet (New) and gets a detail with no status, shown only to its owner or a
-        // CMS Administrator, the users DELETE lets remove it. 404 when there is no bundle, or for
-        // anyone else's New bundle.
+        // synthetic detail from the queue/bundle tables before giving up with 404.
         if (auditStatus == null) {
-            final PublishingJobDetailView detail = publishingJobsHelper.toQueuedJobDetailView(bundleId, user);
-            if (detail == null) {
+            final PublishingJobDetailView scheduledDetail =
+                    publishingJobsHelper.toScheduledJobDetailView(bundleId);
+            if (scheduledDetail == null) {
                 throw new NotFoundException(String.format("Bundle not found: %s", bundleId));
             }
-            return new ResponseEntityPublishingJobDetailView(detail);
+            return new ResponseEntityPublishingJobDetailView(scheduledDetail);
         }
 
         // Transform to detailed view

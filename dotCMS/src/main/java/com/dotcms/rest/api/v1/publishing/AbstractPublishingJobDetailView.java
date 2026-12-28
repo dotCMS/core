@@ -49,16 +49,15 @@ public interface AbstractPublishingJobDetailView {
     String bundleName();
 
     /**
-     * Current publishing status, or {@code null} for a bundle that has not been pushed yet (New).
+     * Current publishing status.
      *
-     * @return Status enum value, or null for a New bundle
+     * @return Status enum value
      */
     @Schema(
-            description = "Current publishing status; null for a bundle that has not been pushed yet",
+            description = "Current publishing status",
             example = "SUCCESS",
-            nullable = true
+            requiredMode = Schema.RequiredMode.REQUIRED
     )
-    @Nullable
     PublishAuditStatus.Status status();
 
     /**

@@ -931,81 +931,18 @@ public class PublishingResourceIntegrationTest {
     /**
      * Given: a New bundle (never pushed: queue rows without a publish date, no audit row)
      * When: GET /v1/publishing/{bundleId} is called
-     * Then: a draft detail is returned, with no status and the date its first asset was queued
+     * Then: 404, as on the previous release, so the response contract stays the same; the Publishing
+     *       Queue opens a New bundle's Set up dialog instead of its details
      */
-    @Test
-    public void test_getDetails_newBundle_returnsDraftDetail() throws Exception {
+    @Test(expected = NotFoundException.class)
+    public void test_getDetails_newBundle_isNotFound() throws Exception {
         final String bundleId = createBundleForPush("new-detail-bundle");
         final var contentType = new ContentTypeDataGen().nextPersisted();
         PublisherAPI.getInstance().saveBundleAssets(List.of(
-                new ContentletDataGen(contentType).nextPersisted().getIdentifier(),
                 new ContentletDataGen(contentType).nextPersisted().getIdentifier()),
                 bundleId, adminUser);
 
-        final PublishingJobDetailView detail = publishingResource.getPublishingJobDetails(
-                mockAuthenticatedRequest(), response, bundleId).getEntity();
-
-        assertEquals(bundleId, detail.bundleId());
-        assertNull("A New bundle has no status", detail.status());
-        assertEquals("Asset count from queue", 2, detail.assetCount());
-        assertNull("A New bundle is not scheduled", detail.scheduledPublishDate());
-        assertNotNull("createDate is the date the first asset was queued",
-                detail.timestamps().createDate());
-        assertTrue("A New bundle has no environments yet", detail.environments().isEmpty());
-    }
-
-    /**
-     * Given: a New bundle with no assets
-     * When: GET /v1/publishing/{bundleId} is called
-     * Then: a draft detail is returned, with no status and no create date
-     */
-    @Test
-    public void test_getDetails_newEmptyBundle_returnsDraftDetail() throws Exception {
-        final String bundleId = createBundleForPush("new-empty-detail-bundle");
-
-        final PublishingJobDetailView detail = publishingResource.getPublishingJobDetails(
-                mockAuthenticatedRequest(), response, bundleId).getEntity();
-
-        assertEquals(bundleId, detail.bundleId());
-        assertNull("A New bundle has no status", detail.status());
-        assertEquals(0, detail.assetCount());
-        assertNull("Nothing was queued, so there is no create date", detail.timestamps().createDate());
-    }
-
-    /**
-     * Given: an admin's New bundle, and a user with the Publishing Queue portlet who is neither
-     *        its owner nor a CMS Administrator
-     * When:  that user calls GET /v1/publishing/{bundleId}
-     * Then:  404, as the list of unsent bundles does not show them another user's bundle either
-     */
-    @Test(expected = NotFoundException.class)
-    public void test_getPublishingJob_unsentBundleOfAnotherUser_isNotFound() throws Exception {
-        final User user = createBackendUserWithPortlets("publishing-queue");
-        final String bundleId = createBundleForPush("new-detail-other-owner");
-
-        publishingResource.getPublishingJobDetails(mockAuthenticatedRequest(user), response, bundleId);
-    }
-
-    /**
-     * Given: a New bundle owned by a user with the Publishing Queue portlet who is not a CMS
-     *        Administrator
-     * When:  its owner calls GET /v1/publishing/{bundleId}
-     * Then:  the draft detail is returned
-     */
-    @Test
-    public void test_getPublishingJob_unsentBundle_ownerSeesIt() throws Exception {
-        final User user = createBackendUserWithPortlets("publishing-queue");
-        final Bundle bundle = new Bundle("new-detail-own_" + System.currentTimeMillis(),
-                null, null, user.getUserId());
-        APILocator.getBundleAPI().saveBundle(bundle);
-        createdBundleIds.add(bundle.getId());
-
-        final PublishingJobDetailView detail = publishingResource.getPublishingJobDetails(
-                mockAuthenticatedRequest(user), response, bundle.getId()).getEntity();
-
-        assertEquals(bundle.getId(), detail.bundleId());
-        assertNull("A New bundle has no status", detail.status());
-        assertEquals("createdBy is the owner's name", user.getFullName(), detail.createdBy());
+        publishingResource.getPublishingJobDetails(mockAuthenticatedRequest(), response, bundleId);
     }
 
     /**
