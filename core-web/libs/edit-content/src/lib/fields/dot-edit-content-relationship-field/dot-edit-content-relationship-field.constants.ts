@@ -38,5 +38,11 @@ export const SPECIAL_FIELDS: Record<string, TableColumnType | undefined> = {
 
 export const STATIC_COLUMNS = 2;
 
+/**
+ * Related items shown before the author asks for all of them. The Key/Value field and the
+ * site/folder selector use the same number.
+ */
+export const RELATED_PAGE_SIZE = 40;
+
 /** Shown under the field when its definition does not say what it relates. */
 export const RELATIONSHIP_FIELD_INVALID = 'dot.edit.content.field.relationship.invalid';
