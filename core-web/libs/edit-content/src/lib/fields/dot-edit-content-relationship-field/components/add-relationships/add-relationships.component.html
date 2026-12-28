@@ -53,9 +53,7 @@
                  filters are absent because the design does not show them. -->
             <dot-filter-bar>
                 <dot-add-relationships-site-chip />
-                @if ($showLanguageFilter()) {
-                    <dot-language-filter-chip data-testid="add-relationships-locale-chip" />
-                }
+                <dot-language-filter-chip data-testid="add-relationships-locale-chip" />
             </dot-filter-bar>
 
             @if (errorMessage) {

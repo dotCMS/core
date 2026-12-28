@@ -89,8 +89,8 @@ export interface AddRelationshipsInput {
     /**
      * Language and site of the content being edited.
      *
-     * The site is a starting point the editor can change. The language is a restriction: the dialog
-     * lists only that language and offers no Locale chip.
+     * A starting point the editor can change, never a restriction: the edit screen shows related
+     * content in another language when it has no version in this one.
      */
     contentletContext?: ContentletContext;
 }
