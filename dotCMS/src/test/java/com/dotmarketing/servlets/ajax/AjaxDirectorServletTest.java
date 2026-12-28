@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import com.dotcms.UnitTestBase;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.exception.SecurityException;
+import com.liferay.util.StringPool;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.StringReader;
@@ -41,7 +42,7 @@ public class AjaxDirectorServletTest extends UnitTestBase {
         final HttpServletRequest request = request();
         final HttpServletResponse response = mock(HttpServletResponse.class);
         final WebResource webResource = mock(WebResource.class);
-        when(webResource.init(PATH, true, request, true, null))
+        when(webResource.init(StringPool.BLANK, true, request, true, null))
                 .thenThrow(new IllegalStateException("Unexpected initialization failure"));
 
         new AjaxDirectorServlet(webResource).service(request, response);
@@ -55,7 +56,7 @@ public class AjaxDirectorServletTest extends UnitTestBase {
         final HttpServletRequest request = request();
         final HttpServletResponse response = mock(HttpServletResponse.class);
         final WebResource webResource = mock(WebResource.class);
-        when(webResource.init(PATH, true, request, true, null))
+        when(webResource.init(StringPool.BLANK, true, request, true, null))
                 .thenThrow(new SecurityException("Denied authentication", status));
 
         new AjaxDirectorServlet(webResource).service(request, response);
