@@ -343,6 +343,9 @@ public class PublisherAPIImpl extends PublisherAPI{
 									  type = PusheableAsset.EXPERIMENT.getType();
 								  }
                               } catch ( Exception ex ) {
+                                  // a type found before the failure, such as a content type whose
+                                  // Publish check threw, is dropped so the id is reported, not queued
+                                  type = "";
                                   lookupFailed = true;
                                   Logger.debug(this, () -> "Id " + identifier + " did not match the inode lookups: " + ex.getMessage());
                               }
