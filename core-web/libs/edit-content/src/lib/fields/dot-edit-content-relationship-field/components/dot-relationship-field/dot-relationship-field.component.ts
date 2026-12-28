@@ -307,10 +307,12 @@ export class DotRelationshipFieldComponent
     /**
      * The rows to render: always the first ones of the list, so a row's index on screen is its
      * index in the list, and a drag can move any item next to any other.
+     *
+     * Always a copy: PrimeNG moves the dragged row inside the array it is given.
      */
     protected readonly $visibleItems = computed(() =>
         this.$state.showingAll()
-            ? this.$state.data()
+            ? [...this.$state.data()]
             : this.$state.data().slice(0, RELATED_PAGE_SIZE)
     );
 
@@ -646,12 +648,12 @@ export class DotRelationshipFieldComponent
     /**
      * Persists row order after a PrimeNG table row reorder.
      *
-     * `[value]` is bound to a computed slice, so PrimeNG mutates that transient array in place via
+     * `[value]` is bound to a copy, so PrimeNG mutates that transient array in place via
      * `ObjectUtils.reorderArray` and leaves the full list untouched. The reorder is therefore
      * applied to a copy of the whole list and persisted back.
      *
      * The indices need no translation: the rendered rows are a **prefix** of the data, so a row's
-     * index in the slice is its index in the list.
+     * index on screen is its index in the list.
      */
     onRowReorder(event: TableRowReorderEvent) {
         const dragIndex = event?.dragIndex;

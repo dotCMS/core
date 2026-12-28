@@ -13,6 +13,7 @@ import { signal } from '@angular/core';
 
 import { DialogService } from 'primeng/dynamicdialog';
 import { Menu } from 'primeng/menu';
+import { Table } from 'primeng/table';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { ContentTypeRelationshipField, DotCMSContentlet, DotLanguage } from '@dotcms/dotcms-models';
@@ -1161,6 +1162,29 @@ describe('DotRelationshipFieldComponent', () => {
                 expect(rowTitles().slice(0, 2)).toEqual(['Item 91', 'Item 1']);
                 expect(onChange.mock.lastCall?.[0].split(',')).toHaveLength(TOTAL);
             });
+        });
+
+        /**
+         * PrimeNG moves the row inside the array it was given before it emits, so this drops a row
+         * through the table itself: triggering only the event would miss a second move.
+         */
+        it('moves an item once when the whole list is shown', () => {
+            const items = buildItems(TOTAL);
+            const [first, second, third, ...rest] = items;
+            setup({ items });
+            clickToggle();
+
+            const table = spectator.query(Table) as Table;
+            const row = spectator.query(byTestId('relationship-row')) as HTMLElement;
+            table.draggedRowIndex = 0;
+            table.droppedRowIndex = 3;
+            table.onRowDrop(new Event('drop') as DragEvent, row);
+            spectator.detectChanges();
+
+            expect(onChange).toHaveBeenCalledExactlyOnceWith(
+                [second, third, first, ...rest].map(({ identifier }) => identifier).join(',')
+            );
+            expect(rowTitles().slice(0, 3)).toEqual(['Item 2', 'Item 3', 'Item 1']);
         });
 
         it('leaves the withheld items in place when a visible one is moved', () => {
