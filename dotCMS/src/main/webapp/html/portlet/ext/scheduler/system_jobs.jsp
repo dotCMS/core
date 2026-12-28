@@ -16,6 +16,7 @@
 <%@ page import="com.dotmarketing.util.UtilMethods" %>
 <%@ page import="com.dotmarketing.beans.Host" %>
 <%@ page import="com.dotmarketing.business.web.WebAPILocator"%>
+<%@page import="com.liferay.util.Xss"%>
 <%
 	java.util.Hashtable params2 = new java.util.Hashtable ();
 	params2.put("struts_action", new String [] {"/ext/scheduler/view_schedulers"} );
@@ -23,7 +24,7 @@
 	
 	String referrer2 = com.dotmarketing.util.PortletURLUtil.getRenderURL(request, WindowState.MAXIMIZED.toString(), params2);
 	// Both delete endpoints need a CMS Administrator for the jobs listed here
-	final boolean canDeleteSystemJobs = APILocator.getUserAPI().isCMSAdmin(user);
+	final boolean canDeleteSystemJobs = APILocator.getUserAPI().isCMSAdmin(com.liferay.portal.util.PortalUtil.getUser(request));
 %>
 <%@ include file="/html/common/uservalidation.jsp"%>
 <script type="text/javascript">
