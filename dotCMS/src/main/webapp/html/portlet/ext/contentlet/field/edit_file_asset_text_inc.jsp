@@ -25,7 +25,7 @@
 	// editable binary fields on the same content never share an editor, an upload or a file name.
 	var aceEditor<%=textEditorVar%>;
 	var changed<%=textEditorVar%> = false;
-	// The field's value when the text was last edited: a file picked or removed in the uploader
+	// The field's value when the text was first edited: a file picked or removed in the uploader
 	// afterwards changes it, and then that choice is kept over the edited text.
 	var editedValue<%=textEditorVar%> = null;
 
@@ -35,7 +35,9 @@
 		aceEditor<%=textEditorVar%>.getSession().setMode("ace/mode/"+parser);
 		aceEditor<%=textEditorVar%>.clearSelection();
 		aceEditor<%=textEditorVar%>.on("change", function(){
-			editedValue<%=textEditorVar%> = dijit.byId('<%=textEditorVar%>').fileNameField.value;
+			if (!changed<%=textEditorVar%>) {
+				editedValue<%=textEditorVar%> = dijit.byId('<%=textEditorVar%>').fileNameField.value;
+			}
 			changed<%=textEditorVar%> = true;
 		});
 	}
@@ -94,10 +96,11 @@
 
 		var message = "Error! Upload failed";
 		var xhr = new XMLHttpRequest();
-		xhr.open("POST", "/api/v1/temp?maxFileLength=" + uploader.maxFileLength, false);
-		xhr.send(formData);
 		var answer = null;
 		try {
+			// A synchronous send throws when the server can not be reached
+			xhr.open("POST", "/api/v1/temp?maxFileLength=" + uploader.maxFileLength, false);
+			xhr.send(formData);
 			answer = JSON.parse(xhr.responseText);
 		} catch (e) {
 			console.error("Unexpected upload response", xhr.status);
