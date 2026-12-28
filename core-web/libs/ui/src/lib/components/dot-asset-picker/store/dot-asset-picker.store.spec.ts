@@ -116,6 +116,12 @@ describe('DotAssetPickerStore', () => {
     let folderService: SpyObject<DotFolderService>;
     let siteService: SpyObject<DotSiteService>;
 
+    /** Makes `name` exist at the site root: the picker leaves a folder the tree cannot find. */
+    const withRootFolder = (name: string) =>
+        folderService.searchFolders.mockReturnValue(
+            of({ ...EMPTY_FOLDERS, folders: [createFakeFolderSearchView({ name, path: '/' })] })
+        );
+
     // Deliberately NO provideRouter / RouterTestingModule here — see the "no router" describe below.
     const createService = createServiceFactory({
         service: DotAssetPickerStore,
@@ -180,6 +186,7 @@ describe('DotAssetPickerStore', () => {
         });
 
         it('should address the configured folder when one is given', () => {
+            withRootFolder('images');
             store.initPicker({ ...FILE_FIELD_CONFIG, path: '/images/' });
 
             expect(store.$request().assetPath).toBe('//dotcms.com/images/');
@@ -344,6 +351,7 @@ describe('DotAssetPickerStore', () => {
         });
 
         it('should not read a path from anywhere but its own configuration', () => {
+            withRootFolder('docs');
             store.initPicker({ ...FILE_FIELD_CONFIG, path: '/docs/' });
 
             expect(store.path()).toBe('/docs/');
@@ -1312,6 +1320,51 @@ describe('DotAssetPickerStore', () => {
                     // Reopening somewhere sensible is the correct outcome, not a failure to report.
                     expect(store.requestError()).toBeNull();
                     expect(store.foldersStatus()).toBe(ComponentStatus.LOADED);
+                });
+            });
+
+            describe('when the remembered folder is gone', () => {
+                const images = createFakeFolderSearchView({ name: 'images', path: '/' });
+                const openOn = (path: string) => {
+                    writeLastAssetLocation({
+                        siteId: REMEMBERED.identifier,
+                        hostname: REMEMBERED.hostname,
+                        path
+                    });
+                    store.initPicker({ ...FILE_FIELD_CONFIG, browseSite: REMEMBERED, path });
+                };
+
+                beforeEach(() => {
+                    folderService.searchFolders.mockImplementation(({ path }) =>
+                        of(path === '/' ? { ...EMPTY_FOLDERS, folders: [images] } : EMPTY_FOLDERS)
+                    );
+                });
+
+                it('should list the closest folder that still exists, the one highlighted', () => {
+                    openOn('/images/gone/');
+
+                    expect(store.selectedNode()?.data?.path).toBe('/images/');
+                    expect(store.$request().assetPath).toBe(`//${REMEMBERED.hostname}/images/`);
+                });
+
+                it('should list the site root when no part of the path exists', () => {
+                    openOn('/gone/');
+
+                    expect(store.path()).toBeUndefined();
+                    expect(store.$request().assetPath).toBe(`//${REMEMBERED.hostname}/`);
+                });
+
+                it('should remember the folder it opened on instead', () => {
+                    openOn('/images/gone/');
+
+                    expect(readLastAssetLocation()?.path).toBe('/images/');
+                });
+
+                it('should leave a folder that still exists alone', () => {
+                    openOn('/images/');
+
+                    expect(store.path()).toBe('/images/');
+                    expect(readLastAssetLocation()?.path).toBe('/images/');
                 });
             });
 

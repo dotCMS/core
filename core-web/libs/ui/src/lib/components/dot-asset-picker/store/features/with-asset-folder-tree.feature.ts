@@ -34,6 +34,7 @@ import {
     stripLoadMore,
     withLoadMore
 } from '../../../dot-folder-tree/site-tree.utils';
+import { readLastAssetLocation, writeLastAssetLocation } from '../../last-asset-path';
 import { ASSET_PICKER_ERROR_KEYS, MIN_TREE_SEARCH_LENGTH } from '../constants';
 import { DotAssetPickerFolderTreeState, DotAssetPickerSite, DotAssetPickerState } from '../models';
 
@@ -55,6 +56,9 @@ const initialState: DotAssetPickerFolderTreeState = {
  * and uploads are pointed.
  */
 type TreeLoadResult = { folders: TreeNodeItem[]; selectedNode?: TreeNodeItem | null };
+
+/** One form for a folder path, whichever way its slashes were written. */
+const toFolderPath = (path = ''): string => path.split('/').filter(Boolean).join('/');
 
 /**
  * The one tree root: the browsed site, wearing folder icons and rendered as `All` by the sidebar.
@@ -296,6 +300,34 @@ export function withAssetFolderTree() {
             );
 
             /**
+             * Moves the list to `node` when the folder it was opened on no longer exists. The tree
+             * stops at the closest folder that does, but searching the missing one is a 404.
+             *
+             * The remembered location is corrected too, or the next opening would fail again.
+             */
+            const leaveMissingFolder = (
+                site: DotAssetPickerSite,
+                path: string | undefined,
+                node: TreeNodeItem | null | undefined
+            ): void => {
+                const found = node?.data?.type === 'folder' ? node.data.path : undefined;
+                // The editor may have moved while the tree was loading: that choice wins.
+                const isStillThere = store.path() === path;
+
+                if (!path || !isStillThere || toFolderPath(found) === toFolderPath(path)) {
+                    return;
+                }
+
+                patchState(store, { path: found });
+
+                const remembered = readLastAssetLocation();
+
+                if (remembered?.siteId === site.identifier && remembered.path === path) {
+                    writeLastAssetLocation({ ...remembered, path: found });
+                }
+            };
+
+            /**
              * Loads the tree for `site`, falling back to the site the editor is actually on when a
              * *remembered* site turns out to be unreachable.
              *
@@ -324,7 +356,7 @@ export function withAssetFolderTree() {
                 hydrateBrowsingSite(site, path, browsingService)
                     .pipe(
                         take(1),
-                        tap(({ folders, selectedNode }) =>
+                        tap(({ folders, selectedNode }) => {
                             patchState(store, {
                                 folders,
                                 // Spread only when the loader actually decided on a node.
@@ -334,8 +366,9 @@ export function withAssetFolderTree() {
                                 // `TreeLoadResult` says must not happen.
                                 ...(selectedNode !== undefined ? { selectedNode } : {}),
                                 foldersStatus: ComponentStatus.LOADED
-                            })
-                        ),
+                            });
+                            leaveMissingFolder(site, path, selectedNode);
+                        }),
                         catchError(() => {
                             const entrySite = store.config()?.site;
                             const canFallBack =

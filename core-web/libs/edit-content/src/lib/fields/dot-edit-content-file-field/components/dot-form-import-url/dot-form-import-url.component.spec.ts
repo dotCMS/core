@@ -207,13 +207,23 @@ describe('DotFormImportUrlComponent', () => {
     });
 
     describe('cancelUpload', () => {
-        it('should be labelled Close, since there is nothing to cancel', () => {
+        it('should be labelled Close when no import is running', () => {
             spectator.inject(DotMessageService).get.mockImplementation((key: string) => key);
             spectator.detectChanges();
 
             const button = spectator.query(byTestId('cancel-button'))?.querySelector('button');
 
             expect(button).toHaveText('Close');
+        });
+
+        it('should be labelled Cancel while an import runs, since it stops it', () => {
+            spectator.inject(DotMessageService).get.mockImplementation((key: string) => key);
+            patchState(store, { status: ComponentStatus.LOADING });
+            spectator.detectChanges();
+
+            const button = spectator.query(byTestId('cancel-button'))?.querySelector('button');
+
+            expect(button).toHaveText('dot.common.cancel');
         });
 
         it('should call abort on the abort controller and close the dialog', () => {
