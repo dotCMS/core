@@ -885,7 +885,12 @@ public class PublishingResource {
         try {
             LocalTransaction.wrapReturn(() -> {
                 lockBundle(bundleId);
-                checkNotPushedYet(bundleAPI.get().getBundleById(bundleId));
+                // a delete may have removed the bundle since it was first read
+                final Bundle lockedBundle = bundleAPI.get().getBundleById(bundleId);
+                if (lockedBundle == null) {
+                    throw new NotFoundException(String.format("Bundle not found: %s", bundleId));
+                }
+                checkNotPushedYet(lockedBundle);
 
                 // 8. Update bundle with settings. The filter's own key is saved, since the lookup ignores case.
                 bundle.setForcePush(forcePush);
