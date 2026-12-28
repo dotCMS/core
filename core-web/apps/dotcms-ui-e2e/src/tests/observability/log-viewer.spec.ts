@@ -99,6 +99,11 @@ test.describe('Observability Log viewer', () => {
         await openLogs(page, '?level=ERROR&follow=false');
         await expect(observability.logRows.first()).toBeVisible();
 
+        // The attribute must stay empty so that the server names the file. Chromium also keeps a
+        // request from a download link away from page.route, so take it off to reach the mock.
+        await expect(observability.logDownload).toHaveAttribute('download', '');
+        await observability.logDownload.evaluate((link) => link.removeAttribute('download'));
+
         const [download] = await Promise.all([
             page.waitForEvent('download'),
             observability.logDownload.click()
