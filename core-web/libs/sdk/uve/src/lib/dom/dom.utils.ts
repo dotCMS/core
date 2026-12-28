@@ -225,17 +225,15 @@ export function findDotCMSVTLData(target: HTMLElement) {
         return null;
     }
 
-    return Array.from(vltElements).map(({ dataset }): DotCMSVTLFile => {
-        const { dotInode: inode, dotUrl: name, dotPath: folder } = dataset;
-
-        return {
-            inode,
-            name,
-            canEdit: readCanEditFromDataset(dataset),
+    return Array.from(vltElements).map(
+        ({ dataset }): DotCMSVTLFile => ({
+            inode: dataset['dotInode'],
+            name: dataset['dotUrl'],
             // Servers before this one do not send it
-            ...(folder && { folder })
-        };
-    });
+            folder: dataset['dotPath'],
+            canEdit: readCanEditFromDataset(dataset)
+        })
+    );
 }
 
 /**

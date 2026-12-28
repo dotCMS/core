@@ -413,6 +413,7 @@ export function areGesturesEnabled(): boolean {
 /** The place and data of a contentlet, as the editor selects it. */
 function readSelection(element: HTMLElement) {
     const { x, y, width, height } = element.getBoundingClientRect();
+    const { dotContainer } = element.dataset;
 
     return {
         x,
@@ -421,8 +422,8 @@ function readSelection(element: HTMLElement) {
         height,
         payload: {
             // A headless contentlet carries its container; otherwise it is the one around it
-            container: element.dataset?.['dotContainer']
-                ? JSON.parse(element.dataset?.['dotContainer'])
+            container: dotContainer
+                ? JSON.parse(dotContainer)
                 : getClosestDotCMSContainerData(element),
             contentlet: readContentletDataset(element),
             vtlFiles: findDotCMSVTLData(element)
@@ -430,19 +431,18 @@ function readSelection(element: HTMLElement) {
     };
 }
 
-/** Whether the user types in this element, so that clicks and keys on it are the text's own. */
-function isTextEntry(element: Element | null | undefined): boolean {
-    return !!element?.closest?.(
-        'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [id^="mceu_"]'
-    );
-}
-
-/** Whether an event comes from a place where the user types, also inside a web component. */
+/**
+ * Whether an event comes from a place where the user types, so that clicks and keys on it are the
+ * text's own. The path of an event also goes through the web components the place is in.
+ */
 function isFromTextEntry(event: Event): boolean {
-    // From outside a web component the target of an event is the component, not the field in it
-    return [event.target, event.composedPath()[0]].some((element) =>
-        isTextEntry(element as Element | null | undefined)
-    );
+    return event
+        .composedPath()
+        .some((node) =>
+            (node as Partial<Element>).matches?.(
+                'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [id^="mceu_"]'
+            )
+        );
 }
 
 /**
@@ -553,7 +553,7 @@ export function onContentletGesture(callback: UVEEventHandler<DotCMSContentletGe
     const contentletAt = (target: HTMLElement) => {
         const element = findDotCMSElement(target);
 
-        return element?.dataset?.['dotObject'] === 'contentlet' ? element : null;
+        return element?.dataset['dotObject'] === 'contentlet' ? element : null;
     };
 
     const doubleClickCallback = (event: MouseEvent) => {
@@ -585,34 +585,28 @@ export function onContentletGesture(callback: UVEEventHandler<DotCMSContentletGe
     };
 
     const contextMenuCallback = (event: MouseEvent) => {
-        const target = event.target as HTMLElement;
-
         if (!gesturesEnabled || isFromTextEntry(event)) {
             return;
         }
 
         // The menu key fires the same event, on the focused element, without the right button.
         // On a Mac a click with Ctrl does too, but that is a right-click.
-        if (event.button !== 2 && !event.ctrlKey) {
-            if (hasSelection) {
-                event.preventDefault();
-                callback({ type: 'menu' });
-            }
+        const isPointer = event.button === 2 || event.ctrlKey;
+        const element = isPointer && contentletAt(event.target as HTMLElement);
 
+        if (!element && (isPointer || !hasSelection)) {
             return;
         }
 
-        const element = contentletAt(target);
-
-        if (element) {
-            hasSelection = true;
-            event.preventDefault();
-            callback({
-                type: 'menu',
+        hasSelection = true;
+        event.preventDefault();
+        callback({
+            type: 'menu',
+            ...(element && {
                 point: { x: event.clientX, y: event.clientY },
                 contentlet: readSelection(element)
-            });
-        }
+            })
+        });
     };
 
     const keyDownCallback = (event: KeyboardEvent) => {
@@ -642,20 +636,18 @@ export function onContentletGesture(callback: UVEEventHandler<DotCMSContentletGe
     // A fresh node on each iframe rewrite, as for clicks. See getNativeEventBinder.
     const root = document.documentElement;
     const nativeWindow = getNativeEventBinder(window);
-    root.addEventListener('click', clickCallback, { capture: true });
-    root.addEventListener('dblclick', doubleClickCallback, { capture: true });
-    root.addEventListener('contextmenu', contextMenuCallback, { capture: true });
-    root.addEventListener('keydown', keyDownCallback);
-    nativeWindow.addEventListener('message', messageCallback);
+    const toggle = (method: 'addEventListener' | 'removeEventListener') => {
+        root[method]('click', clickCallback as EventListener, { capture: true });
+        root[method]('dblclick', doubleClickCallback as EventListener, { capture: true });
+        root[method]('contextmenu', contextMenuCallback as EventListener, { capture: true });
+        root[method]('keydown', keyDownCallback as EventListener);
+        nativeWindow[method]('message', messageCallback as EventListener);
+    };
+
+    toggle('addEventListener');
 
     return {
-        unsubscribe: () => {
-            root.removeEventListener('click', clickCallback, { capture: true });
-            root.removeEventListener('dblclick', doubleClickCallback, { capture: true });
-            root.removeEventListener('contextmenu', contextMenuCallback, { capture: true });
-            root.removeEventListener('keydown', keyDownCallback);
-            nativeWindow.removeEventListener('message', messageCallback);
-        },
+        unsubscribe: () => toggle('removeEventListener'),
         event: UVEEventType.CONTENTLET_GESTURE
     };
 }
