@@ -116,6 +116,15 @@ public final class DotPubSubEvent implements Serializable {
         }
     });
 
+    /**
+     * Describes the event by its type, topic and origin, without its message or other payload values, for DEBUG lines.
+     *
+     * @return the type, topic and origin
+     */
+    public String summary() {
+        return "type=" + getType() + ", topic=" + getTopic() + ", origin=" + getOrigin();
+    }
+
     @Override
     public String toString() {
 

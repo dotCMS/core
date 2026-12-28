@@ -95,6 +95,9 @@ public class ApiTokenResource implements Serializable {
     static final String REMOTE_TIMEOUT_MESSAGE =
             "The receiving server didn't respond. Check the address, port and protocol.";
 
+    static final String REMOTE_UNREACHABLE_MESSAGE =
+            "The receiving server could not be reached. Check the address, port and protocol.";
+
     private final ApiTokenAPI tokenApi;
     private final WebResource webResource;
 
@@ -629,6 +632,8 @@ public class ApiTokenResource implements Serializable {
                     @ApiResponse(responseCode = "403", description = "Forbidden"),
                     @ApiResponse(responseCode = "415", description = "Unsupported Media Type"),
                     @ApiResponse(responseCode = "500", description = "Unexpected server error"),
+                    @ApiResponse(responseCode = "404", description = "The receiving server could not be reached "
+                            + "(unknown host, connection refused or no route to it)"),
                     @ApiResponse(responseCode = "504", description = "The receiving server didn't accept the "
                             + "connection or didn't answer in time")
             }
@@ -746,16 +751,15 @@ public class ApiTokenResource implements Serializable {
                                 "remote-token-timeout", REMOTE_TIMEOUT_MESSAGE))))
                         .build();
             }
-            if (e.getCause() != null &&
-                    (e.getCause().getClass() == UnknownHostException.class ||
-                    e.getCause().getClass() == NoRouteToHostException.class ||
-                    e.getCause().getClass() == ConnectException.class ||
-                    e.getCause().getClass() == IllegalStateException.class)) {
-                Logger.error(ApiTokenResource.class, String.format("Invalid server URL: %s", remoteURL));
-                return Response.status(Response.Status.NOT_FOUND).build();
-            } else {
-                throw e;
+            if (isUnreachable(e)) {
+                Logger.warn(ApiTokenResource.class,
+                        String.format("Remote host %s could not be reached: %s", remoteURL, e.getMessage()));
+                return Response.status(Response.Status.NOT_FOUND)
+                        .entity(new ResponseEntityView<>(List.of(new ErrorEntity(
+                                "remote-host-unreachable", REMOTE_UNREACHABLE_MESSAGE))))
+                        .build();
             }
+            throw e;
         } finally {
             closeQuietly(loginResponse);
             closeQuietly(tokenResponse);
@@ -774,6 +778,29 @@ public class ApiTokenResource implements Serializable {
     private static boolean isTimeout(final ProcessingException e) {
         for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
             if (cause instanceof InterruptedIOException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Tells whether a remote call failed because the receiver could not be reached at all: its
+     * name did not resolve, nothing accepted the connection, or there was no route to it. The
+     * network exception may be wrapped at any depth. An {@link IllegalStateException} directly
+     * under the client failure is counted too, as it always has been.
+     *
+     * @param e the failure raised by the client
+     * @return {@code true} if the receiver could not be reached
+     */
+    private static boolean isUnreachable(final ProcessingException e) {
+        if (e.getCause() instanceof IllegalStateException) {
+            return true;
+        }
+        for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+            if (cause instanceof UnknownHostException
+                    || cause instanceof NoRouteToHostException
+                    || cause instanceof ConnectException) {
                 return true;
             }
         }

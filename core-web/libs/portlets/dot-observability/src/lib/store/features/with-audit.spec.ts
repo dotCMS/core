@@ -52,7 +52,10 @@ describe('withAudit', () => {
                     getHealth: vi.fn().mockReturnValue(of(createHealth())),
                     rerunHealth: vi.fn().mockReturnValue(of(createHealth())),
                     getAudit,
-                    getMetrics: vi.fn().mockReturnValue(of(createMetrics()))
+                    getMetrics: vi.fn().mockReturnValue(of(createMetrics())),
+                    getActiveChanges: vi
+                        .fn()
+                        .mockReturnValue(of({ changes: [], generatedAt: null }))
                 })
             ]
         });

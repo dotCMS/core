@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -296,6 +297,94 @@ public class DefaultBackEndLoginRequiredWebInterceptorTest extends UnitTestBase 
 
         webInterceptorDelegate.destroy();
         assertTrue("Wrong login decisions: " + wrongDecisions, wrongDecisions.isEmpty());
+    }
+
+    /**
+     * Each row is {raw request URI, servlet path, path info, redirected to the back-end login}.
+     * Only a dispatched path of exactly {@code /c} or {@code /c/}, the bare back-end entry point,
+     * is redirected; every other protected path keeps the 401 page.
+     */
+    private static final Object[][] ENTRY_POINT_VARIANTS = {
+            {"/c", "/c", null, true},
+            {"/c/", "/c", "/", true},
+            {"/c/portal/layout", "/c", "/portal/layout", false},
+            {"/c//portal/layout", "/c", "/portal/layout", false},
+            {"/c/portal_public/login", "/c", "/portal_public/login", false},
+            {"/C", "/C", null, false},
+            {"/dotAdmin/c/", "/dotAdmin/c", "/", false},
+            {"/dwr", "/dwr", null, false},
+            {IMAGE_TOOLS_JSP, IMAGE_TOOLS_JSP, null, false},
+    };
+
+    /**
+     * Method to test: {@link DefaultBackEndLoginRequiredWebInterceptor#intercept}
+     * Given scenario: anonymous requests whose dispatched path is, or is not, the bare {@code /c}
+     * entry point
+     * Expected result: the bare entry point is redirected to {@code /dotAdmin/} with no 401, and
+     * every other protected path gets the 401 page with no redirect
+     */
+    @Test
+    public void intercept_redirects_only_bare_entry_point_to_login() throws Exception {
+
+        final UserWebAPI userWebAPI = mock(UserWebAPI.class);
+        when(userWebAPI.isLoggedToBackend(any())).thenReturn(false);
+        final DefaultBackEndLoginRequiredWebInterceptor interceptor =
+                new DefaultBackEndLoginRequiredWebInterceptor(userWebAPI);
+        interceptor.init();
+
+        final List<String> wrongDecisions = new ArrayList<>();
+        for (final Object[] row : ENTRY_POINT_VARIANTS) {
+            final HttpServletRequest request = mock(HttpServletRequest.class, Mockito.withSettings().lenient());
+            final HttpServletResponse response = mock(HttpServletResponse.class, Mockito.withSettings().lenient());
+            when(request.getRequestURI()).thenReturn((String) row[0]);
+            when(request.getServletPath()).thenReturn((String) row[1]);
+            when(request.getPathInfo()).thenReturn((String) row[2]);
+            when(request.getContextPath()).thenReturn("");
+            when(response.getWriter()).thenReturn(mock(PrintWriter.class));
+
+            if (Result.SKIP_NO_CHAIN != interceptor.intercept(request, response)) {
+                wrongDecisions.add(row[0] + " was let through");
+                continue;
+            }
+            try {
+                if ((Boolean) row[3]) {
+                    verify(response).sendRedirect("/dotAdmin/");
+                    verify(response, never()).setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                } else {
+                    verify(response).setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    verify(response, never()).sendRedirect(anyString());
+                }
+            } catch (final AssertionError e) {
+                wrongDecisions.add(row[0] + ((Boolean) row[3] ? " was not redirected" : " was redirected"));
+            }
+        }
+
+        interceptor.destroy();
+        assertTrue("Wrong entry point decisions: " + wrongDecisions, wrongDecisions.isEmpty());
+    }
+
+    /**
+     * Method to test: {@link DefaultBackEndLoginRequiredWebInterceptor#intercept}
+     * Given scenario: a user logged in to the back end requests the bare {@code /c} entry point
+     * Expected result: the request continues untouched, with no redirect and no 401
+     */
+    @Test
+    public void intercept_loggedIn_bare_entry_point_passes_through() throws Exception {
+
+        final HttpServletRequest request = mock(HttpServletRequest.class, Mockito.withSettings().lenient());
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        final UserWebAPI userWebAPI = mock(UserWebAPI.class);
+        when(request.getRequestURI()).thenReturn("/c");
+        when(request.getServletPath()).thenReturn("/c");
+        when(userWebAPI.isLoggedToBackend(request)).thenReturn(true);
+
+        final DefaultBackEndLoginRequiredWebInterceptor interceptor =
+                new DefaultBackEndLoginRequiredWebInterceptor(userWebAPI);
+        interceptor.init();
+
+        assertEquals(Result.NEXT, interceptor.intercept(request, response));
+        verify(response, never()).sendRedirect(anyString());
+        verify(response, never()).setStatus(anyInt());
     }
 
     /**

@@ -49,17 +49,22 @@ import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.liferay.portal.model.User;
 import com.liferay.portal.util.WebKeys;
+import org.apache.felix.framework.OSGIUtil;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import io.vavr.control.Try;
 import java.util.UUID;
+
+import com.dotmarketing.util.UUIDGenerator;
 
 import static org.junit.Assert.*;
 
@@ -270,6 +275,29 @@ public class BundleManagementResourceIntegrationTest {
                 view.errors().isEmpty());
         assertTrue("Error should mention permission denial",
                 view.errors().get(0).contains("does not have Publish Permission"));
+    }
+
+    /**
+     * Given: An existing contentlet and an id that matches no asset
+     * When: Both are added to a bundle
+     * Then: The unknown id is reported in the errors list and only the contentlet is queued
+     */
+    @Test
+    public void test_addAssets_unknownAssetId_reportedInErrorsAndNotQueued() throws Exception {
+        final Contentlet contentlet = createContentlet();
+        final Bundle bundle = createBundle("unknown-asset-test-" + System.currentTimeMillis());
+        final String unknownId = UUIDGenerator.generateUuid();
+
+        final AddAssetsToBundleForm form = new AddAssetsToBundleForm(
+                bundle.getId(), null, List.of(contentlet.getIdentifier(), unknownId));
+
+        final AddAssetsToBundleView view = resource.addAssetsToBundle(
+                mockAuthRequest(), mockResponse, form).getEntity();
+
+        assertEquals("One error, for the unknown id", 1, view.errors().size());
+        assertTrue(view.errors().get(0), view.errors().get(0).contains(unknownId));
+        assertEquals("Only the existing contentlet is queued",
+                List.of(contentlet.getIdentifier()), queuedAssets(bundle.getId()));
     }
 
     /**
@@ -849,7 +877,12 @@ public class BundleManagementResourceIntegrationTest {
      */
     @Test
     public void test_addAssets_pluginWithoutPluginsTool_reportsErrorAndAddsNothing() throws Exception {
-        assertAssetRefused(newBackendUser(), "sample-plugin-" + System.currentTimeMillis() + ".jar");
+        final File jar = deployPluginJar();
+        try {
+            assertAssetRefused(newBackendUser(), jar.getName());
+        } finally {
+            jar.delete();
+        }
     }
 
     /**
@@ -859,8 +892,24 @@ public class BundleManagementResourceIntegrationTest {
      */
     @Test
     public void test_addAssets_pluginWithPluginsTool_isAdded() throws Exception {
-        assertAssetAdded(newBackendUserWithTool(PortletID.DYNAMIC_PLUGINS.toString()),
-                "sample-plugin-" + System.currentTimeMillis() + ".jar");
+        final File jar = deployPluginJar();
+        try {
+            assertAssetAdded(newBackendUserWithTool(PortletID.DYNAMIC_PLUGINS.toString()), jar.getName());
+        } finally {
+            jar.delete();
+        }
+    }
+
+    /**
+     * Creates an empty jar in the OSGi deploy folder, where a plugin must be for it to be added
+     * to a bundle. The caller deletes it.
+     */
+    private static File deployPluginJar() throws IOException {
+        final File deployFolder = new File(OSGIUtil.getInstance().getFelixDeployPath());
+        deployFolder.mkdirs();
+        final File jar = new File(deployFolder, "sample-plugin-" + System.currentTimeMillis() + ".jar");
+        assertTrue("Sanity: the jar could be created in " + deployFolder, jar.createNewFile());
+        return jar;
     }
 
     /**
