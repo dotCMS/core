@@ -7,6 +7,7 @@ import {
 import { vi } from 'vitest';
 
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { provideRouter } from '@angular/router';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
@@ -31,6 +32,7 @@ describe('DotObservabilityLoggingComponent', () => {
         component: DotObservabilityLoggingComponent,
         detectChanges: false,
         providers: [
+            provideRouter([]),
             provideNoopAnimations(),
             mockProvider(LoginService, { currentUserLanguageId: 'en_US' }),
             { provide: DotMessageService, useFactory: createObservabilityMessageService }

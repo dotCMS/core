@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
 
 import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
@@ -9,6 +10,7 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
 import { ObservabilityLoggingChange } from '../../models/observability.models';
+import { logViewerLink } from '../../sections/log-viewer/log-viewer-query-params';
 import { ObservabilityStore } from '../../store/observability.store';
 import { changeLabel, injectTickingNow, remainingText } from '../../utils/logging-text';
 import { userLocale } from '../../utils/user-locale';
@@ -18,14 +20,15 @@ const WHEN_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle
 
 /**
  * The notice above the sections: one row per active logging change with its area, who made it,
- * the time remaining on the server clock (or "Until restart") and a turn-off button. Turning off
+ * the time remaining on the server clock (or "Until restart"), a link to the Log viewer on the
+ * names the change covers since it began, and a turn-off button. Turning off
  * someone else's change, or one whose creator is not recorded, asks first, through the shell's
  * confirm dialog. The countdown is never in a live region; the shell announces only turning on,
  * turning off and five minutes left.
  */
 @Component({
     selector: 'dot-observability-logging-banner',
-    imports: [ButtonModule, DotMessagePipe, DotObservabilityTimeComponent],
+    imports: [ButtonModule, DotMessagePipe, DotObservabilityTimeComponent, RouterLink],
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
         @if (loadFailed()) {
@@ -71,6 +74,18 @@ const WHEN_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle
                                 </span>
                             }
                             <span data-testid="logging-banner-remaining">{{ row.remaining }}</span>
+                            <a
+                                pButton
+                                size="small"
+                                [text]="true"
+                                [routerLink]="row.link.commands"
+                                [queryParams]="row.link.queryParams"
+                                [attr.aria-label]="
+                                    'observability.logging.view-output.label' | dm: [row.label]
+                                "
+                                data-testid="logging-banner-view-output">
+                                {{ 'observability.logging.view-output' | dm }}
+                            </a>
                             <button
                                 pButton
                                 type="button"
@@ -109,7 +124,8 @@ export class DotObservabilityLoggingBannerComponent {
         return this.store.loggingActive().map((change) => ({
             change,
             label: changeLabel(this.#messages, change),
-            remaining: remainingText(this.#messages, change.endsAt, serverNow)
+            remaining: remainingText(this.#messages, change.endsAt, serverNow),
+            link: logViewerLink({ names: change.names, from: change.createdAt })
         }));
     });
 
