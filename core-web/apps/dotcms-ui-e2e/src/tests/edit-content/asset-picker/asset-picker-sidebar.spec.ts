@@ -38,16 +38,7 @@ test.describe('AssetPicker sidebar — site selector', () => {
     let otherSiteId: string;
     let otherSiteHost: string;
 
-    test.beforeEach(async ({ apiHelpers, testSuffix, adminPage }) => {
-        // The picker reopens on the globally remembered location. This suite creates and deletes
-        // sites, so without clearing it a test opens on a site a previous test destroyed and the
-        // tree comes back empty — an order-dependent failure that has nothing to do with what the
-        // test is asserting. (Surviving a *deleted* remembered site is FR-006's job, covered by its
-        // own story; this is about keeping these tests independent of each other.)
-        await adminPage.addInitScript(() =>
-            window.localStorage.removeItem('dotcms.asset-picker.lastPath')
-        );
-
+    test.beforeEach(async ({ apiHelpers, testSuffix }) => {
         const contentType = await apiHelpers.createContentType(
             apiHelpers.assetPickerPayload(testSuffix)
         );

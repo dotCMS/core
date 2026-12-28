@@ -207,6 +207,15 @@ describe('DotFormImportUrlComponent', () => {
     });
 
     describe('cancelUpload', () => {
+        it('should be labelled Close, since there is nothing to cancel', () => {
+            spectator.inject(DotMessageService).get.mockImplementation((key: string) => key);
+            spectator.detectChanges();
+
+            const button = spectator.query(byTestId('cancel-button'))?.querySelector('button');
+
+            expect(button).toHaveText('Close');
+        });
+
         it('should call abort on the abort controller and close the dialog', () => {
             spectator.component.cancelUpload();
             expect(dialogRef.close).toHaveBeenCalled();

@@ -1,5 +1,6 @@
 import {
     DEFAULT_PALETTE_SORT,
+    DotAssetPickerLocation,
     DotBundle,
     DotCMSContentType,
     DotDriveRunRecord,
@@ -184,12 +185,41 @@ const asBundle: Check<DotBundle> = (raw) =>
         ? (raw as unknown as DotBundle)
         : undefined;
 
+/** Accepts an AssetPicker location: a site's id and hostname, with an optional folder path. */
+const asAssetPickerLocation: Check<DotAssetPickerLocation> = (raw) => {
+    if (!isPlainObject(raw)) {
+        return undefined;
+    }
+
+    const { siteId, hostname, path } = raw;
+
+    if (typeof siteId !== 'string' || !siteId || typeof hostname !== 'string' || !hostname) {
+        return undefined;
+    }
+
+    if (path === undefined) {
+        return { siteId, hostname };
+    }
+
+    return typeof path === 'string' ? { siteId, hostname, path } : undefined;
+};
+
 /**
  * Every value core-web keeps in browser storage. To store a new value, add an entry here and
  * read it with `dotStorage`, `injectStored` or `withStoredState`. A value that is no longer
  * declared is deleted from users' browsers on the next app load.
  */
 export const DOT_STORAGE = defineDotStorage({
+    assetPicker: {
+        /**
+         * The site and folder the AssetPicker reopens on, shared by every field. Kept for the
+         * browser tab only: a location that outlives the session can name a site that no longer
+         * exists.
+         */
+        lastLocation: preference<DotAssetPickerLocation | null>(null, asAssetPickerLocation, {
+            area: 'session'
+        })
+    },
     contentDrive: {
         /**
          * Background runs the user started whose outcome this browser has not shown yet, by job

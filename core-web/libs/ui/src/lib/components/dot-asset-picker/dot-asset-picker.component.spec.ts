@@ -197,7 +197,7 @@ describe('DotAssetPickerComponent', () => {
                 useValue: new MockDotMessageService({
                     'dot.asset.picker.confirm': 'Select',
                     'dot.asset.picker.confirm.required': 'Select a file to continue.',
-                    'dot.common.dialog.reject': 'Cancel',
+                    Close: 'Close',
                     'dot.asset.picker.upload.rejected': "Can't upload this file",
                     'dot.asset.picker.upload.rejected.detail': 'Only {0} can be uploaded here.',
                     'dot.asset.picker.upload.types.image': 'images',
@@ -214,7 +214,7 @@ describe('DotAssetPickerComponent', () => {
         spectator.query(byTestId(testId))?.querySelector('button') as HTMLButtonElement;
 
     beforeEach(() => {
-        window.localStorage.clear();
+        writeLastAssetLocation(undefined);
         store = createMockStore();
 
         // Swap the real SignalStore (and its HTTP deps) for a plain spy object.
@@ -531,6 +531,10 @@ describe('DotAssetPickerComponent', () => {
     });
 
     describe('cancel', () => {
+        it('should be labelled Close, since there is nothing to cancel', () => {
+            expect(button('asset-picker-cancel')).toHaveText('Close');
+        });
+
         it('should close with no result', () => {
             spectator.click(button('asset-picker-cancel'));
 
@@ -938,7 +942,7 @@ describe('DotAssetPickerComponent — opened without dialog data', () => {
     });
 
     beforeEach(() => {
-        window.localStorage.clear();
+        writeLastAssetLocation(undefined);
         store = createMockStore();
         TestBed.overrideComponent(DotAssetPickerComponent, {
             set: {
@@ -981,7 +985,7 @@ describe('DotAssetPickerComponent — full screen', () => {
     });
 
     beforeEach(() => {
-        window.localStorage.clear();
+        writeLastAssetLocation(undefined);
         store = createMockStore();
 
         // The `.p-dialog` element. `DialogService` sizes it inline, which is why full screen has to

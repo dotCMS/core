@@ -39,6 +39,7 @@ import {
 
 import { USER_SEARCHABLE_PREFIX } from '../../dot-filter-bar/chips/dot-field-filter/constants';
 import { resolveSiteId } from '../../dot-folder-tree/site-tree.utils';
+import { writeLastAssetLocation } from '../last-asset-path';
 
 const initialState: DotAssetPickerState = {
     config: null,
@@ -124,6 +125,23 @@ export const DotAssetPickerStore = signalStore(
             pages: [DEFAULT_ASSET_PICKER_PAGE]
         });
 
+        /**
+         * Remembers the site and folder being browsed, for the next time any picker opens. Called
+         * only where the editor chooses a location, so an asset search widening to the whole site
+         * does not count as one.
+         */
+        const rememberLocation = (): void => {
+            const site = store.browsingSite();
+
+            if (site) {
+                writeLastAssetLocation({
+                    siteId: site.identifier,
+                    hostname: site.hostname,
+                    path: store.path()
+                });
+            }
+        };
+
         return {
             /**
              * Configures the picker and kicks off the folder tree. Replaces Content Drive's
@@ -202,6 +220,7 @@ export const DotAssetPickerStore = signalStore(
                     path: data.type === 'site' ? undefined : data.path || undefined,
                     ...resetPaging()
                 });
+                rememberLocation();
             },
 
             /**
@@ -230,6 +249,7 @@ export const DotAssetPickerStore = signalStore(
                     searchHasMore: false,
                     ...resetPaging()
                 });
+                rememberLocation();
 
                 store.loadFolders();
             },
@@ -256,6 +276,7 @@ export const DotAssetPickerStore = signalStore(
                     path: data.path || undefined,
                     ...resetPaging()
                 });
+                rememberLocation();
             },
 
             patchFilters: (filters: DotAssetPickerFilters): void => {

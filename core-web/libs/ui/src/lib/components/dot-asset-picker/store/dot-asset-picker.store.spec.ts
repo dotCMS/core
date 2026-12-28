@@ -28,6 +28,8 @@ import { ASSET_PICKER_ERROR_KEYS, DEFAULT_ASSET_PICKER_PAGINATION } from './cons
 import { DotAssetPickerStore } from './dot-asset-picker.store';
 import { DotAssetPickerConfig } from './models';
 
+import { readLastAssetLocation, writeLastAssetLocation } from '../last-asset-path';
+
 const SITE: DotSite = {
     identifier: 'site-1',
     hostname: 'dotcms.com',
@@ -85,12 +87,11 @@ const FILE_FIELD_CONFIG: DotAssetPickerConfig = {
     allowedBaseTypes: ASSET_BASE_TYPES
 };
 
-/** What the Image field hands the store: the same boundary, pre-selected, plus a silent mime. */
+/** What the Image field hands the store: the same boundary, plus a silent mime. */
 const IMAGE_FIELD_CONFIG: DotAssetPickerConfig = {
     site: SITE,
     languageId: '1',
     allowedBaseTypes: ASSET_BASE_TYPES,
-    baseTypes: ASSET_BASE_TYPES,
     mimeTypes: ['image/*']
 };
 
@@ -144,6 +145,7 @@ describe('DotAssetPickerStore', () => {
         contentDriveService.search.mockReturnValue(of(EMPTY_RESPONSE));
         folderService.searchFolders.mockReturnValue(of(EMPTY_FOLDERS));
         siteService.getSites.mockReturnValue(of(SITES_RESPONSE));
+        writeLastAssetLocation(undefined);
     });
 
     afterEach(() => vi.clearAllMocks());
@@ -1470,6 +1472,82 @@ describe('DotAssetPickerStore', () => {
             });
         });
 
+        describe('remembering where the editor browsed (#36514)', () => {
+            const imagesFolder = {
+                key: 'f1',
+                label: `${SITE.hostname}/images/`,
+                data: {
+                    type: 'folder' as const,
+                    id: 'folder-1',
+                    hostname: SITE.hostname,
+                    path: '/images/'
+                }
+            } as TreeNodeItem;
+
+            beforeEach(() => store.initPicker(FILE_FIELD_CONFIG));
+
+            it('should remember nothing until the editor moves', () => {
+                expect(readLastAssetLocation()).toBeUndefined();
+            });
+
+            it('should remember a folder picked in the tree', () => {
+                store.folders()[0].children = [imagesFolder];
+
+                store.selectNode(imagesFolder);
+
+                expect(readLastAssetLocation()).toEqual({
+                    siteId: SITE.identifier,
+                    hostname: SITE.hostname,
+                    path: '/images/'
+                });
+            });
+
+            it('should remember going back to the site root', () => {
+                store.folders()[0].children = [imagesFolder];
+                store.selectNode(imagesFolder);
+
+                store.selectNode(store.folders()[0]);
+
+                const remembered = readLastAssetLocation();
+                expect(remembered?.siteId).toBe(SITE.identifier);
+                expect(remembered?.path).toBeUndefined();
+            });
+
+            it('should remember a folder picked from the search results', () => {
+                store.selectSearchResult(imagesFolder);
+
+                expect(readLastAssetLocation()?.path).toBe('/images/');
+            });
+
+            it('should remember a change of site', () => {
+                store.setBrowsingSite({
+                    identifier: OTHER_SITE.identifier,
+                    hostname: OTHER_SITE.hostname
+                });
+
+                const remembered = readLastAssetLocation();
+                expect(remembered?.siteId).toBe(OTHER_SITE.identifier);
+                expect(remembered?.path).toBeUndefined();
+            });
+
+            it('should keep the remembered folder when an asset search widens to the site', () => {
+                // Searching drops the folder scope, but the editor did not choose another folder.
+                store.selectSearchResult(imagesFolder);
+
+                store.setSearch('logo');
+
+                expect(readLastAssetLocation()?.path).toBe('/images/');
+            });
+
+            it('should not remember the search term or any other filter', () => {
+                store.patchFilters({ title: 'logo', status: ['LOCKED'] });
+
+                store.initPicker(FILE_FIELD_CONFIG);
+
+                expect(store.filters()).toEqual({ languageId: ['1'] });
+            });
+        });
+
         describe('load more', () => {
             it('should ignore a sites-level sentinel — there is no sites level left to page', () => {
                 store.initPicker(FILE_FIELD_CONFIG);
@@ -1513,7 +1591,7 @@ describe('DotAssetPickerStore', () => {
         });
 
         it('should restore the seeded base types rather than dropping them', () => {
-            store.initPicker(IMAGE_FIELD_CONFIG);
+            store.initPicker({ ...IMAGE_FIELD_CONFIG, baseTypes: ASSET_BASE_TYPES });
             store.patchFilters({ contentType: ['fileAsset'] });
 
             store.clearFilters();

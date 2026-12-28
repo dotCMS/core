@@ -1,61 +1,32 @@
-import { readJson, removeKey, writeJson } from '@dotcms/data-access';
+import { DOT_STORAGE, dotStorage } from '@dotcms/data-access';
+import { DotAssetPickerLocation } from '@dotcms/dotcms-models';
 
 /**
- * The folder the AssetPicker reopens on.
- *
- * Deliberately **one key for the whole system**, not one per field: picking an image in one field
- * and then opening a different field should land you where you just were (epic #36702).
+ * Deliberately **one value for the whole system**, not one per field: browsing to a folder in one
+ * field and then opening a different field should land you where you just were (epic #36702).
  */
-export const LAST_ASSET_PATH_KEY = 'dotcms.asset-picker.lastPath';
+const LAST_LOCATION = DOT_STORAGE.assetPicker.lastLocation;
 
 /**
- * Where the picker last left off.
+ * Reads where the picker was last browsing in this browser tab.
  *
- * The site is part of it, not just the path: the picker browses every site, so `/images/` on its own
- * is ambiguous and would send the next open to a folder of the same name on a different site — or to
- * one that does not exist there at all.
+ * @returns The location, or `undefined` when the picker should open on the current site.
  */
-export interface DotAssetPickerLocation {
-    /** Site identifier — needed to scope the folder search that expands the branch. */
-    siteId: string;
-    hostname: string;
-    /** Folder path within the site. Absent means the site root. */
-    path?: string;
-}
-
-/** Payload written before the picker went multi-site: a bare folder path. */
-type StoredLocation = DotAssetPickerLocation | string;
+export const readLastAssetLocation = (): DotAssetPickerLocation | undefined =>
+    dotStorage.get(LAST_LOCATION) ?? undefined;
 
 /**
- * Remembered location, or `undefined` when nothing has been picked yet.
+ * Remembers where the picker is browsing, until the browser tab is closed.
  *
- * A legacy bare-path payload is read as "this path, site unknown" rather than discarded — the caller
- * then applies it to whichever site it is opening on, which is what it used to mean.
- */
-export const readLastAssetLocation = (): DotAssetPickerLocation | undefined => {
-    const stored = readJson<StoredLocation | null>(LAST_ASSET_PATH_KEY, null);
-
-    if (!stored) {
-        return undefined;
-    }
-
-    if (typeof stored === 'string') {
-        return { siteId: '', hostname: '', path: stored };
-    }
-
-    return stored.siteId && stored.hostname ? stored : undefined;
-};
-
-/**
- * Remembers where an asset was picked from. Writing a location with no site clears the key rather
- * than storing something the next open could not act on.
+ * @param location The location. Without a site it is forgotten instead, since the next open could
+ * not act on it.
  */
 export const writeLastAssetLocation = (location: DotAssetPickerLocation | undefined): void => {
     if (!location?.siteId || !location.hostname) {
-        removeKey(LAST_ASSET_PATH_KEY);
+        dotStorage.remove(LAST_LOCATION);
 
         return;
     }
 
-    writeJson(LAST_ASSET_PATH_KEY, location);
+    dotStorage.set(LAST_LOCATION, location);
 };
