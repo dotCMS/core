@@ -1,24 +1,14 @@
 import { of, Subject, timer } from 'rxjs';
 
-import {
-    afterRenderEffect,
-    Component,
-    computed,
-    effect,
-    ElementRef,
-    inject,
-    signal,
-    untracked,
-    viewChild
-} from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 
 import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
-import { ListboxModule } from 'primeng/listbox';
 import { MessageModule } from 'primeng/message';
+import { SelectModule } from 'primeng/select';
 import { ToastModule } from 'primeng/toast';
 
 import { catchError, switchMap } from 'rxjs/operators';
@@ -33,7 +23,7 @@ import { contentWithoutPlace } from '../../../utils/page-template';
 /** Milliseconds without typing before the server is searched. */
 const SEARCH_DELAY = 300;
 
-/** The most items the warning names, so that the buttons stay in sight. */
+/** The most items the warning names at first, so that it stays quick to read. */
 const MAX_NAMED = 5;
 
 /** Tells the message with "Undo" from the other messages of the editor. */
@@ -50,7 +40,7 @@ const TOAST_KEY = 'uve-shared-template';
         DialogModule,
         DotMessagePipe,
         FormsModule,
-        ListboxModule,
+        SelectModule,
         MessageModule,
         ToastModule
     ],
@@ -64,15 +54,15 @@ export class DotUveSharedTemplateComponent {
 
     protected readonly toastKey = TOAST_KEY;
 
-    /** The list, once the first templates are here. */
-    protected readonly $list = viewChild('list', { read: ElementRef<HTMLElement> });
-
     readonly #searches = new Subject<string>();
 
     /** Every template found since the dialog opened; `null` until the first ones are here. */
     protected readonly $templates = signal<DotTemplate[] | null>(null);
 
     protected readonly $chosen = signal<DotTemplate | null>(null);
+
+    /** Whether the warning names all the hidden content, and not only the first items. */
+    protected readonly $isListWhole = signal(false);
 
     /** The content the chosen template hides, or `null` when that cannot be told. */
     protected readonly $hidden = computed(() => {
@@ -84,7 +74,7 @@ export class DotUveSharedTemplateComponent {
         return (
             titles && {
                 count: titles.length,
-                named: titles.slice(0, MAX_NAMED).join(', '),
+                titles: this.$isListWhole() ? titles : titles.slice(0, MAX_NAMED),
                 more: Math.max(0, titles.length - MAX_NAMED)
             }
         );
@@ -98,9 +88,6 @@ export class DotUveSharedTemplateComponent {
     #opener: Element | null = null;
 
     constructor() {
-        // The list can be here before the dialog is open, or after
-        afterRenderEffect(() => this.focusSearch());
-
         effect(() => {
             if (this.store.layoutTemplatePicker()) {
                 untracked(() => this.#start());
@@ -142,11 +129,6 @@ export class DotUveSharedTemplateComponent {
             .subscribe((templates) => this.#keep(templates));
     }
 
-    /** Lets the user type at once. */
-    protected focusSearch(): void {
-        this.$list()?.nativeElement.querySelector('input')?.focus({ preventScroll: true });
-    }
-
     /** Looks for templates on the server, as the list may not have all of them. */
     protected search(text: string): void {
         this.#searches.next(text.trim());
@@ -174,6 +156,7 @@ export class DotUveSharedTemplateComponent {
     #start(): void {
         this.#opener = document.activeElement;
         this.$chosen.set(null);
+        this.$isListWhole.set(false);
         this.$templates.set(null);
         this.search('');
     }

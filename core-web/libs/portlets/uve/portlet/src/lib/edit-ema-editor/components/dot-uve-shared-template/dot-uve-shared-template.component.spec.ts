@@ -10,7 +10,7 @@ import { vi } from 'vitest';
 import { signal } from '@angular/core';
 
 import { MessageService } from 'primeng/api';
-import { Dialog } from 'primeng/dialog';
+import { Select } from 'primeng/select';
 
 import { DotMessageService, DotPageLayoutService } from '@dotcms/data-access';
 import { DotTemplate } from '@dotcms/dotcms-models';
@@ -78,9 +78,14 @@ describe('DotUveSharedTemplateComponent', () => {
         spectator.detectChanges();
     };
     const choose = (value: DotTemplate | null) => {
-        spectator.triggerEventHandler('p-listbox', 'ngModelChange', value);
+        spectator.triggerEventHandler('p-select', 'ngModelChange', value);
         spectator.detectChanges();
     };
+    const select = () => spectator.query(Select, { root: true }) as Select;
+    const listed = () =>
+        [...inPage('shared-template-hidden-items').querySelectorAll('li')].map((item) =>
+            item.textContent?.trim()
+        );
     const setItems = (titles: string[]) =>
         store.pageAsset.set({
             containers: {
@@ -107,15 +112,7 @@ describe('DotUveSharedTemplateComponent', () => {
         open();
 
         expect(findTemplates).toHaveBeenCalledExactlyOnceWith('');
-        expect(inPage('shared-template-list')).toHaveText('Wide');
-        expect(inPage('shared-template-list')).toHaveText('site.com');
-    });
-
-    it('should give the focus to the search, so that the user can type at once', () => {
-        open();
-        spectator.triggerEventHandler(Dialog, 'onShow', undefined as never);
-
-        expect(document.activeElement?.getAttribute('role')).toBe('searchbox');
+        expect(select().options).toEqual([CODE, NARROW, WIDE]);
     });
 
     it('should say that no template was found when the list cannot be loaded', () => {
@@ -124,7 +121,8 @@ describe('DotUveSharedTemplateComponent', () => {
 
         open();
 
-        expect(inPage('shared-template-list')).toHaveText('uve.layout.template.find.none');
+        expect(select().loading).toBe(false);
+        expect(select().emptyMessage).toBe('uve.layout.template.find.none');
     });
 
     it('should change nothing until a template is chosen and confirmed', () => {
@@ -146,23 +144,36 @@ describe('DotUveSharedTemplateComponent', () => {
         open();
         choose(WIDE);
 
-        expect(inPage('shared-template-warning')).toHaveText('uve.layout.template.warning');
+        expect(inPage('shared-template-warning')).toHaveText('uve.layout.template.moved');
         expect(inPage('shared-template-hidden')).toBeNull();
     });
 
-    it('should name the content that the template hides', () => {
+    it('should count and list the content that the template hides', () => {
         open();
         choose(NARROW);
-        expect(inPage('shared-template-hidden')).toHaveText(
-            'uve.layout.template.hidden.one Narrow'
-        );
-        expect(inPage('shared-template-hidden')).toHaveText('News');
 
+        expect(inPage('shared-template-hidden')).toHaveText('uve.layout.template.hidden.one 1');
+        expect(listed()).toEqual(['News']);
+        expect(inPage('shared-template-hidden-more')).toBeNull();
+        expect(inPage('shared-template-warning')).toHaveText('uve.layout.template.moved.other');
+    });
+
+    it('should list only the first items until the user asks for all of them', () => {
         setItems(['A', 'B', 'C', 'D', 'E', 'F', 'G']);
-        spectator.detectChanges();
-        expect(inPage('shared-template-hidden')).toHaveText('uve.layout.template.hidden Narrow');
-        expect(inPage('shared-template-hidden')).toHaveText('A, B, C, D, E');
-        expect(inPage('shared-template-hidden')).toHaveText('uve.layout.template.hidden.more 2');
+        open();
+        choose(NARROW);
+        const more = () => inPage('shared-template-hidden-more');
+
+        expect(inPage('shared-template-hidden')).toHaveText('uve.layout.template.hidden 7');
+        expect(listed()).toEqual(['A', 'B', 'C', 'D', 'E']);
+        expect(more()).toHaveText('uve.layout.template.hidden.more 2');
+
+        spectator.click(more());
+        expect(listed()).toHaveLength(7);
+        expect(more()).toHaveText('uve.layout.template.hidden.less');
+
+        spectator.click(more());
+        expect(listed()).toHaveLength(5);
     });
 
     it('should say when it cannot tell what a template hides', () => {
