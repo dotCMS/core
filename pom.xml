@@ -25,6 +25,7 @@
         <module>build-parent</module>
         <module>dotCMS</module>
         <module>tools/dotcms-cli</module>
+        <module>tools/javadoc-doclet</module>
         <module>dotcms-integration</module>
         <module>dotcms-postman</module>
         <module>reports</module>
