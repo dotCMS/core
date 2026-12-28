@@ -694,13 +694,11 @@
         <ng-template #footer>
             <p-button
                 [label]="'publishing-environments.cancel' | dm"
-                [outlined]="true"
-                severity="secondary"
+                [text]="true"
                 (onClick)="cancelConfirm()"
                 [pt]="{ root: { 'data-testid': 'pe-confirm-cancel' } }" />
             <p-button
                 [label]="confirm.acceptKey | dm"
-                severity="danger"
                 (onClick)="acceptConfirm()"
                 [pt]="{ root: { 'data-testid': 'pe-confirm-accept' } }" />
         </ng-template>
