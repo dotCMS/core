@@ -11,6 +11,7 @@ import { signal } from '@angular/core';
 import { ConfirmationService } from 'primeng/api';
 import { ContextMenu } from 'primeng/contextmenu';
 import { Menu } from 'primeng/menu';
+import { Table } from 'primeng/table';
 import { Tooltip } from 'primeng/tooltip';
 
 /* eslint-disable @nx/enforce-module-boundaries */
@@ -479,6 +480,12 @@ describe('DotPublishingQueueTableComponent', () => {
             spectator.component.onLazyLoad({ first: 10, rows: 10 }); // page 2 with same size
             expect(store.setBundlesPage).toHaveBeenCalledWith(2);
             expect(store.setRowsPerPage).not.toHaveBeenCalled();
+        });
+
+        // As in dot-users and Content Drive: the table wraps its paginator in a scroll
+        // container, which would clip the Rows per page list when it opens inline.
+        it('opens the Rows per page list in the body, so it is not clipped', () => {
+            expect((spectator.query(Table) as Table).paginatorDropdownAppendTo).toBe('body');
         });
 
         describe('with only New rows listed (FR-006)', () => {

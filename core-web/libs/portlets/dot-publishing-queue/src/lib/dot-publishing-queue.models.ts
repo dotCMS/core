@@ -42,5 +42,8 @@ export interface DotSetupBundleDialogData {
 export interface DotSetupBundleAssetsState {
     assets: BundleAssetView[];
     status: ComponentStatus;
-    page: number;
+    /** Index of the first item on the page shown, as the table's paginator counts it. */
+    first: number;
+    /** How many items a page shows. */
+    rows: number;
 }
