@@ -102,6 +102,28 @@ describe('DotUveLayoutToolsComponent', () => {
         expect(spectator.queryAll(byTestId('layout-row'))).toHaveLength(1);
     });
 
+    it('should point out an empty row that is too low to see, until it is selected', () => {
+        const emptyRows = () => spectator.queryAll<HTMLElement>(byTestId('layout-empty-row'));
+        expect(emptyRows()).toHaveLength(0);
+
+        spectator.setInput('bounds', [
+            BOUNDS[0],
+            { bounds: box(0, 100, 1200, 2), columns: [box(0, 100, 1200, 2)] }
+        ] as never);
+        expect(emptyRows()).toHaveLength(1);
+        expect(emptyRows()[0].style.top).toBe('100px');
+
+        spectator.click(buttons('layout-empty-row')[0]);
+        expect(store.layoutSelect).toHaveBeenCalledWith({ row: 1, column: 0 });
+        expect(emptyRows()).toHaveLength(0);
+    });
+
+    it('should point out an empty row the page does not report', () => {
+        spectator.setInput('bounds', [BOUNDS[0], null] as never);
+
+        expect(spectator.queryAll(byTestId('layout-empty-row'))).toHaveLength(1);
+    });
+
     it('should show the columns of the row the user works on, and of no other', () => {
         expect(spectator.queryAll(byTestId('layout-column'))).toHaveLength(0);
 

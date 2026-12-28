@@ -344,14 +344,20 @@ export class DotUveLayoutToolsComponent {
         return y === null ? null : { y };
     });
 
-    /** Rows without any container that the page does not report, with where they come in it. */
+    /**
+     * Rows without any container that there is nothing to see of, with where they come in the page:
+     * it either does not report them, or gives them too little height for the row bar to show. One
+     * the page does report has the controls of its place while it is selected.
+     */
     protected readonly $emptyRows = computed(() =>
         this.$rows().flatMap((_, index) => {
             const y = this.#gapAt(index);
+            const place = this.#shown().bounds[index]?.bounds;
+            const isUnseen =
+                !place ||
+                (place.height * this.#zoom() < ROOM.ROW_NUMBER && this.$selected()?.row !== index);
 
-            return !this.#shown().bounds[index] &&
-                y !== null &&
-                !containersIn(this.$rows(), { row: index }).length
+            return isUnseen && y !== null && !containersIn(this.$rows(), { row: index }).length
                 ? [{ index, y }]
                 : [];
         })
