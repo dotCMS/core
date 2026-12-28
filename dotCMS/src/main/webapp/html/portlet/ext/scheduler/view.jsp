@@ -9,9 +9,36 @@
 	params.put("struts_action", new String [] {"/ext/scheduler/view_schedulers"} );
 
 	String referrer = com.dotmarketing.util.PortletURLUtil.getRenderURL(request, com.dotcms.repackage.javax.portlet.WindowState.MAXIMIZED.toString(), params);
+	// Every job class on the Scheduler's list needs a CMS Administrator, so only they may delete jobs
+	final boolean canDeleteJobs = com.dotmarketing.business.APILocator.getUserAPI().isCMSAdmin(user);
 %>
 
 <script language="javascript">
+// showDotCMSErrorMessage writes its text as HTML, so server text is escaped first
+const asPlainText = (text) => new Option(String(text)).innerHTML;
+
+	// Deletes a user job through the scheduler REST endpoint, one at a time, then shows the list again
+	let deletingJob = false;
+	function deleteJob(jobName) {
+		if (deletingJob || !confirm('<%= UtilMethods.escapeSingleQuotes(LanguageUtil.get(pageContext, "message.Scheduler.confirm.delete")) %>')) {
+			return;
+		}
+		deletingJob = true;
+		fetch('/api/v1/scheduler/jobs?' + new URLSearchParams({jobName}), {
+			method: 'DELETE'
+		}).then(async (response) => {
+			if (response.ok) {
+				self.location = '<%= referrer %>';
+				return;
+			}
+			const body = await response.json().catch(() => ({}));
+			deletingJob = false;
+			showDotCMSErrorMessage(asPlainText((body.errors && body.errors.length) ? body.errors[0].message : response.statusText));
+		}).catch((error) => {
+			deletingJob = false;
+			showDotCMSErrorMessage(asPlainText(error));
+		});
+	}
 
 	function displayProperties(id) {
 		if (id == "user_jobs") {
@@ -108,14 +135,11 @@
 					<span class="editIcon"></span>
 				</a>
 				
-				<a href="<portlet:actionURL windowState="<%= WindowState.MAXIMIZED.toString() %>">
-				<portlet:param name="struts_action" value="/ext/scheduler/edit_scheduler" />
-				<portlet:param name="name" value="<%= scheduler.getJobName() %>" />
-				<portlet:param name="group" value="<%= scheduler.getJobGroup() %>" />
-				<portlet:param name="<%= Constants.CMD %>" value="<%= Constants.DELETE %>" />
-				<portlet:param name="referrer" value="<%= referrer %>" /></portlet:actionURL>">
+				<% if (canDeleteJobs) { %>
+				<a href="#" data-job-name="<%= Xss.encodeForHTMLAttribute(scheduler.getJobName()) %>" onclick="deleteJob(this.dataset.jobName); return false;">
 					<span class="deleteIcon"></span>
 				</a>
+				<% } %>
 				
 			</td>
 			
