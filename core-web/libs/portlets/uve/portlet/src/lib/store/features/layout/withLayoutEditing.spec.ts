@@ -67,7 +67,7 @@ describe('withLayoutEditing', () => {
 
     let spectator: SpectatorService<InstanceType<typeof TestStore>>;
     let store: InstanceType<typeof TestStore>;
-    let service: { [K in 'save' | 'getReference']: ReturnType<typeof vi.fn> };
+    let service: { [K in 'save' | 'getReference' | 'setTemplate']: ReturnType<typeof vi.fn> };
 
     const createService = createServiceFactory({
         service: TestStore,
@@ -85,6 +85,7 @@ describe('withLayoutEditing', () => {
         service = spectator.inject(DotPageLayoutService) as unknown as typeof service;
         service.getReference = vi.fn(() => of(REFERENCE));
         service.save = vi.fn(() => of({}));
+        service.setTemplate = vi.fn(() => of(undefined));
         spectator.flushEffects();
     });
 
@@ -553,6 +554,147 @@ describe('withLayoutEditing', () => {
 
             expect(store.layoutUndone()).toBe(1);
             expect(shownRows()).toBe('saved');
+        });
+    });
+
+    describe('using a shared template again', () => {
+        const SHARED = { identifier: 'shared', title: 'Landing page' };
+        const own = () => {
+            const asset = pageWith({ anonymous: true });
+
+            return {
+                ...asset,
+                page: { ...asset.page, inode: 'page-inode' },
+                template: { ...asset.template, identifier: 'own' }
+            } as DotCMSPageAsset;
+        };
+
+        beforeEach(() => {
+            pageAsset.set(own());
+            reloadPage.mockImplementation(() => {
+                pageAsset.update((asset) => ({
+                    ...asset,
+                    template: { ...asset.template, identifier: 'shared', anonymous: false }
+                }));
+
+                return of(undefined);
+            });
+        });
+
+        afterEach(() => reloadPage.mockImplementation(() => of(undefined)));
+
+        it('should open and close the list of templates', () => {
+            store.layoutPickTemplate();
+            expect(store.layoutTemplatePicker()).toBe(true);
+
+            store.layoutCancelTemplate();
+            expect(store.layoutTemplatePicker()).toBe(false);
+            expect(service.setTemplate).not.toHaveBeenCalled();
+        });
+
+        it('should set it on the page, reload the page, and offer to undo it', () => {
+            store.layoutPickTemplate();
+            store.layoutUseTemplate(SHARED);
+
+            expect(service.setTemplate).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ identifier: 'page', inode: 'page-inode' }),
+                'shared'
+            );
+            expect(service.save).not.toHaveBeenCalled();
+            expect(reloadPage).toHaveBeenCalledTimes(1);
+            expect(store.layoutTemplatePicker()).toBe(false);
+            expect(store.layoutSaveStatus()).toBe('idle');
+            expect(store.layoutTemplateUndo()).toEqual({
+                templateId: 'own',
+                title: 'Landing page'
+            });
+        });
+
+        it('should ask again what the next change applies to, as the template is shared', () => {
+            pageAsset.set(pageWith());
+            store.layoutLoadTemplate();
+            store.layoutChooseScope('PAGE');
+            pageAsset.set(own());
+            store.layoutSelect({ row: 0 });
+
+            store.layoutUseTemplate(SHARED);
+
+            expect(store.layoutScope()).toBeNull();
+            expect(store.layoutTemplate()).toBeNull();
+            expect(store.layoutSelected()).toBeNull();
+
+            store.layoutChange(rowsNamed('changed'));
+            expect(store.layoutScopeQuestion()).toEqual(REFERENCE);
+        });
+
+        it('should put back the template the page had, once', () => {
+            store.layoutUseTemplate(SHARED);
+            store.layoutUndoTemplate();
+
+            expect(service.setTemplate).toHaveBeenLastCalledWith(
+                expect.objectContaining({ identifier: 'page' }),
+                'own'
+            );
+            expect(store.layoutTemplateUndo()).toBeNull();
+
+            store.layoutUndoTemplate();
+            expect(service.setTemplate).toHaveBeenCalledTimes(2);
+        });
+
+        it('should keep the template when it fails, and try the same one again', () => {
+            vi.spyOn(console, 'error').mockImplementationOnce(() => undefined);
+            service.setTemplate.mockReturnValueOnce(throwError(() => new Error('failed')));
+            store.layoutUseTemplate(SHARED);
+
+            expect(store.layoutSaveStatus()).toBe('failed');
+            expect(store.layoutTemplateUndo()).toBeNull();
+            expect(reloadPage).not.toHaveBeenCalled();
+
+            store.layoutRetry();
+            expect(service.setTemplate).toHaveBeenLastCalledWith(expect.anything(), 'shared');
+            expect(store.layoutSaveStatus()).toBe('idle');
+        });
+
+        it('should still offer to undo when putting it back fails', () => {
+            vi.spyOn(console, 'error').mockImplementationOnce(() => undefined);
+            store.layoutUseTemplate(SHARED);
+            service.setTemplate.mockReturnValueOnce(throwError(() => new Error('failed')));
+            store.layoutUndoTemplate();
+
+            expect(store.layoutTemplateUndo()).toEqual({
+                templateId: 'own',
+                title: 'Landing page'
+            });
+        });
+
+        it('should not offer to undo after another change, or on another page', () => {
+            store.layoutUseTemplate(SHARED);
+            store.layoutChange(rowsNamed('changed'));
+            store.layoutChooseScope('TEMPLATE');
+            expect(store.layoutTemplateUndo()).toBeNull();
+
+            pageAsset.set(own());
+            store.layoutUseTemplate(SHARED);
+            expect(store.layoutTemplateUndo()).not.toBeNull();
+            pageAsset.set(pageWith({ id: 'other-page' }));
+            spectator.flushEffects();
+            expect(store.layoutTemplateUndo()).toBeNull();
+        });
+
+        it('should get the page whole when the query of its site leaves out part of it', () => {
+            pageAsset.set({
+                ...pageWith({ anonymous: true }),
+                source: 'graphql'
+            } as DotCMSPageAsset);
+            loadSavedPage.mockReturnValueOnce(of(own()));
+
+            store.layoutUseTemplate(SHARED);
+
+            expect(service.setTemplate).toHaveBeenCalledWith(
+                expect.objectContaining({ inode: 'page-inode' }),
+                'shared'
+            );
+            expect(store.layoutTemplateUndo()?.templateId).toBe('own');
         });
     });
 });

@@ -32,7 +32,8 @@ describe('DotUveLayoutStatusComponent', () => {
         $layoutProps: signal({ template: { anonymous: false } }),
         $layoutItem: signal<{ row: number } | null>(null),
         layoutLoadTemplate: vi.fn(),
-        layoutChooseScope: vi.fn()
+        layoutChooseScope: vi.fn(),
+        layoutPickTemplate: vi.fn()
     };
 
     const createComponent = createComponentFactory({
@@ -101,8 +102,8 @@ describe('DotUveLayoutStatusComponent', () => {
     });
 
     it.each([
-        [null, 'uve.layout.scope.active.ask.description Landing page'],
-        ['TEMPLATE' as const, 'uve.layout.scope.active.template.description Landing page']
+        [null, 'uve.layout.scope.active.ask.description Landing page 24'],
+        ['TEMPLATE' as const, 'uve.layout.scope.active.template.description Landing page 24']
     ])('should explain it and offer just this page, with the choice %s', (scope, text) => {
         store.layoutScope.set(scope);
         spectator.detectChanges();
@@ -120,19 +121,31 @@ describe('DotUveLayoutStatusComponent', () => {
             'the user cannot change the template',
             () => store.layoutTemplate.set({ ...TEMPLATE, everyPage: { available: false } })
         ]
-    ])('should say that changes reach only this page when %s', (_case, arrange) => {
+    ])('should still name the template the page follows when %s', (_case, arrange) => {
         arrange();
         spectator.detectChanges();
         open();
 
-        expect(label()).toHaveText('uve.layout.scope.active.own');
+        expect(label()).toHaveText('Landing page');
+        expect(label()).toHaveText('uve.layout.scope.active.template 24');
         expect(inPage('layout-applies-to-details')).toHaveText(
             'uve.layout.scope.active.page.description'
         );
         expect(inPage('layout-scope-switch')).toBeNull();
+        expect(inPage('layout-template-use')).toBeNull();
     });
 
-    it('should say when the page has its own layout, without a switch or a request', () => {
+    it('should offer a shared template when the page has its own', () => {
+        store.$layoutProps.set({ template: { anonymous: true } });
+        spectator.detectChanges();
+        open();
+
+        spectator.click(inPage('layout-template-use').querySelector('button') as HTMLElement);
+
+        expect(store.layoutPickTemplate).toHaveBeenCalledTimes(1);
+    });
+
+    it('should say when the page has its own template, without a switch or a request', () => {
         store.layoutTemplate.set(null);
         store.$layoutProps.set({ template: { anonymous: true } });
         spectator.detectChanges();

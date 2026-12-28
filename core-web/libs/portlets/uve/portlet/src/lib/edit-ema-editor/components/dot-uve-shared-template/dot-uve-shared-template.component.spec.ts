@@ -1,0 +1,220 @@
+import {
+    byTestId,
+    createComponentFactory,
+    mockProvider,
+    Spectator
+} from '@openng/spectator/vitest';
+import { of, throwError } from 'rxjs';
+import { vi } from 'vitest';
+
+import { signal } from '@angular/core';
+
+import { MessageService } from 'primeng/api';
+import { Dialog } from 'primeng/dialog';
+
+import { DotMessageService, DotPageLayoutService } from '@dotcms/data-access';
+import { DotTemplate } from '@dotcms/dotcms-models';
+
+import { DotUveSharedTemplateComponent } from './dot-uve-shared-template.component';
+
+import { UVEStore } from '../../../store/dot-uve.store';
+
+const template = (identifier: string, title: string, uuids: string[] | null) =>
+    ({
+        identifier,
+        title,
+        hostName: 'site.com',
+        layout: uuids && {
+            body: {
+                rows: [
+                    {
+                        columns: [
+                            { containers: uuids.map((uuid) => ({ identifier: 'one', uuid })) }
+                        ]
+                    }
+                ]
+            }
+        }
+    }) as unknown as DotTemplate;
+
+const WIDE = template('wide', 'Wide', ['1', '2']);
+const NARROW = template('narrow', 'Narrow', ['1']);
+const CODE = template('code', 'Code', null);
+
+describe('DotUveSharedTemplateComponent', () => {
+    let spectator: Spectator<DotUveSharedTemplateComponent>;
+
+    const store = {
+        pageAsset: signal({}),
+        layoutTemplatePicker: signal(false),
+        layoutTemplateUndo: signal<{ templateId: string; title: string } | null>(null),
+        layoutSaveStatus: signal('idle'),
+        layoutCancelTemplate: vi.fn(),
+        layoutUseTemplate: vi.fn(),
+        layoutUndoTemplate: vi.fn(),
+        layoutForgetTemplate: vi.fn()
+    };
+    const findTemplates = vi.fn();
+
+    const createComponent = createComponentFactory({
+        component: DotUveSharedTemplateComponent,
+        providers: [
+            MessageService,
+            { provide: UVEStore, useValue: store },
+            mockProvider(DotPageLayoutService, { findTemplates }),
+            mockProvider(DotMessageService, {
+                get: vi.fn((key: string, ...args: string[]) => [key, ...args].join(' '))
+            })
+        ]
+    });
+
+    /** The dialog and the toast are attached to the body, outside the component. */
+    const inPage = (id: string) => spectator.query(byTestId(id), { root: true }) as HTMLElement;
+    const confirm = () =>
+        inPage('shared-template-confirm').querySelector('button') as HTMLButtonElement;
+    const open = () => {
+        store.layoutTemplatePicker.set(true);
+        spectator.detectChanges();
+        spectator.detectChanges();
+    };
+    const choose = (value: DotTemplate | null) => {
+        spectator.triggerEventHandler('p-listbox', 'ngModelChange', value);
+        spectator.detectChanges();
+    };
+    const setItems = (titles: string[]) =>
+        store.pageAsset.set({
+            containers: {
+                one: {
+                    container: { identifier: 'one' },
+                    contentlets: { 'uuid-2': titles.map((title) => ({ title })) }
+                }
+            }
+        });
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        store.layoutTemplatePicker.set(false);
+        store.layoutTemplateUndo.set(null);
+        store.layoutSaveStatus.set('idle');
+        setItems(['News']);
+        findTemplates.mockReturnValue(of([WIDE, NARROW, CODE]));
+        spectator = createComponent();
+    });
+
+    it('should get the templates only when it opens', () => {
+        expect(findTemplates).not.toHaveBeenCalled();
+
+        open();
+
+        expect(findTemplates).toHaveBeenCalledExactlyOnceWith('');
+        expect(inPage('shared-template-list')).toHaveText('Wide');
+        expect(inPage('shared-template-list')).toHaveText('site.com');
+    });
+
+    it('should give the focus to the search, so that the user can type at once', () => {
+        open();
+        spectator.triggerEventHandler(Dialog, 'onShow', undefined as never);
+
+        expect(document.activeElement?.getAttribute('role')).toBe('searchbox');
+    });
+
+    it('should say that no template was found when the list cannot be loaded', () => {
+        vi.spyOn(console, 'error').mockImplementationOnce(() => undefined);
+        findTemplates.mockReturnValue(throwError(() => new Error('failed')));
+
+        open();
+
+        expect(inPage('shared-template-list')).toHaveText('uve.layout.template.find.none');
+    });
+
+    it('should change nothing until a template is chosen and confirmed', () => {
+        open();
+        expect(confirm()).toBeDisabled();
+        expect(inPage('shared-template-warning')).toBeNull();
+
+        choose(WIDE);
+        expect(store.layoutUseTemplate).not.toHaveBeenCalled();
+
+        spectator.click(confirm());
+        expect(store.layoutUseTemplate).toHaveBeenCalledExactlyOnceWith({
+            identifier: 'wide',
+            title: 'Wide'
+        });
+    });
+
+    it('should warn that content can move, and name none when all of it has a place', () => {
+        open();
+        choose(WIDE);
+
+        expect(inPage('shared-template-warning')).toHaveText('uve.layout.template.warning');
+        expect(inPage('shared-template-hidden')).toBeNull();
+    });
+
+    it('should name the content that the template hides', () => {
+        open();
+        choose(NARROW);
+        expect(inPage('shared-template-hidden')).toHaveText(
+            'uve.layout.template.hidden.one Narrow'
+        );
+        expect(inPage('shared-template-hidden')).toHaveText('News');
+
+        setItems(['A', 'B', 'C', 'D', 'E', 'F', 'G']);
+        spectator.detectChanges();
+        expect(inPage('shared-template-hidden')).toHaveText('uve.layout.template.hidden Narrow');
+        expect(inPage('shared-template-hidden')).toHaveText('A, B, C, D, E');
+        expect(inPage('shared-template-hidden')).toHaveText('uve.layout.template.hidden.more 2');
+    });
+
+    it('should say when it cannot tell what a template hides', () => {
+        open();
+        choose(CODE);
+
+        expect(inPage('shared-template-hidden')).toHaveText('uve.layout.template.hidden.unknown');
+    });
+
+    it('should have nothing chosen when it opens again', () => {
+        open();
+        choose(WIDE);
+        store.layoutTemplatePicker.set(false);
+        spectator.detectChanges();
+
+        open();
+
+        expect(confirm()).toBeDisabled();
+    });
+
+    it('should wait for a change that is being saved', () => {
+        store.layoutSaveStatus.set('saving');
+        open();
+        choose(WIDE);
+
+        expect(confirm()).toBeDisabled();
+    });
+
+    it('should close without a change', () => {
+        open();
+        spectator.click(
+            inPage('shared-template-cancel').querySelector('button') as HTMLButtonElement
+        );
+
+        expect(store.layoutCancelTemplate).toHaveBeenCalled();
+        expect(store.layoutUseTemplate).not.toHaveBeenCalled();
+    });
+
+    it('should offer to undo the change, until it is no longer possible', () => {
+        store.layoutTemplateUndo.set({ templateId: 'own', title: 'Wide' });
+        spectator.detectChanges();
+        spectator.detectChanges();
+
+        expect(inPage('shared-template-done')).toHaveText('uve.layout.template.done Wide');
+        spectator.click(
+            inPage('shared-template-undo').querySelector('button') as HTMLButtonElement
+        );
+        expect(store.layoutUndoTemplate).toHaveBeenCalledTimes(1);
+
+        const clear = vi.spyOn(spectator.inject(MessageService), 'clear');
+        store.layoutTemplateUndo.set(null);
+        spectator.detectChanges();
+        expect(clear).toHaveBeenCalled();
+    });
+});

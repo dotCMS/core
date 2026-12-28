@@ -38,6 +38,13 @@ export class DotUveLayoutScopeComponent {
         return status === 'failed' || status === 'stale' ? `uve.layout.save.${status}` : null;
     });
 
+    /** Ends the key of the text that says how many other pages use the template. */
+    protected readonly $others = computed(() => {
+        const others = (this.store.layoutScopeQuestion()?.pageCount ?? 0) - 1;
+
+        return others > 1 ? '' : others === 1 ? '.one' : '.none';
+    });
+
     protected readonly $canRetry = computed(() => this.store.layoutSaveStatus() === 'failed');
 
     protected readonly $deleteMessage = computed(() =>

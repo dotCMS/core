@@ -38,6 +38,13 @@ import { PageAssetSource } from '../page/withPage';
 /** How the last layout change went. `stale`: someone else changed the layout first. */
 export type LayoutSaveStatus = 'idle' | 'saving' | 'saved' | 'failed' | 'stale';
 
+/** What is needed to give a page back the template it had. */
+export interface LayoutTemplateUndo {
+    templateId: string;
+    /** The name of the template the page uses now. */
+    title: string;
+}
+
 /** The parts of a layout around its rows. */
 export interface LayoutSettings {
     themeId?: string;
@@ -55,6 +62,10 @@ export interface LayoutEditingState {
     layoutTemplate: DotLayoutReference | null;
     /** What a delete applies to, while the user is asked to confirm it. */
     layoutDeleteQuestion: DotLayoutScope | null;
+    /** Whether the user is choosing a shared template for a page that has its own. */
+    layoutTemplatePicker: boolean;
+    /** The template the page had, right after the user chose another one for it. */
+    layoutTemplateUndo: LayoutTemplateUndo | null;
     layoutSaveStatus: LayoutSaveStatus;
     /** The saved page, for one whose own query leaves out part of the layout. */
     layoutSavedPage: DotCMSPageAsset | null;
@@ -84,6 +95,8 @@ export interface WithLayoutEditingDeps {
 interface LayoutOperation {
     rows?: DotPageAssetLayoutRow[];
     settings?: LayoutSettings;
+    /** Another template for the page, instead of a change to the one it has. */
+    template?: { id: string; undo: LayoutTemplateUndo['title'] | null };
     /** The containers it takes out of the layout. */
     removed: readonly DotLayoutContainerInstance[];
     /** What is selected once the change shows; left out when it moves nothing. */
@@ -98,6 +111,8 @@ const initialState: LayoutEditingState = {
     layoutScopeQuestion: null,
     layoutTemplate: null,
     layoutDeleteQuestion: null,
+    layoutTemplatePicker: false,
+    layoutTemplateUndo: null,
     layoutSaveStatus: 'idle',
     layoutSavedPage: null,
     layoutSelected: null,
@@ -281,7 +296,8 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                         const page = pageKey(whole) as string;
                         const wasSelected = store.layoutSelected();
 
-                        patchState(store, { layoutSaveStatus: 'saving' });
+                        // Undoing the choice of a template would now lose this change
+                        patchState(store, { layoutSaveStatus: 'saving', layoutTemplateUndo: null });
                         deps.updateLayout({
                             ...shown,
                             ...layoutSettings,
@@ -336,6 +352,52 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                     )
                 );
 
+            /**
+             * Gives the page another template. `undo` is the name of that template when the user can
+             * go back to the one the page has now.
+             */
+            const saveTemplate = ({ id, undo }: NonNullable<LayoutOperation['template']>) => {
+                const shown = deps.pageAsset();
+
+                if (!shown) {
+                    return EMPTY;
+                }
+
+                const page = pageKey(shown) as string;
+
+                patchState(store, { layoutSaveStatus: 'saving' });
+
+                // The query of a site may leave out which version of the page this is
+                return (shown.source === 'graphql' ? deps.loadSavedPage() : of(shown)).pipe(
+                    switchMap(({ page: saved, template }) =>
+                        layoutService.setTemplate(saved, id).pipe(
+                            switchMap(() => {
+                                if (!isOn(page)) {
+                                    return EMPTY;
+                                }
+                                pending = null;
+
+                                return deps.reloadPage();
+                            }),
+                            tap(() =>
+                                patchState(store, {
+                                    // "Saved" would read as a change to the shared template
+                                    layoutSaveStatus: 'idle',
+                                    layoutSavedPage: null,
+                                    // What the user chose was about the template before this one
+                                    layoutScope: null,
+                                    layoutTemplate: null,
+                                    layoutSelected: null,
+                                    layoutTemplateUndo: undo
+                                        ? { templateId: template.identifier as string, title: undo }
+                                        : null
+                                })
+                            )
+                        )
+                    )
+                );
+            };
+
             /** Takes a change through the questions it needs, up to the save. */
             const proceed = (operation: LayoutOperation): Observable<unknown> => {
                 const pageId = deps.pageAsset()?.page?.identifier;
@@ -343,6 +405,10 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
 
                 if (!pageId) {
                     return EMPTY;
+                }
+
+                if (operation.template) {
+                    return saveTemplate(operation.template);
                 }
 
                 if (!scope) {
@@ -535,6 +601,39 @@ export function withLayoutEditing(deps: WithLayoutEditingDeps) {
                     patchState(store, { layoutDeleteQuestion: null });
                     undo();
                 },
+
+                /** Lets the user choose a shared template for a page that has its own. */
+                layoutPickTemplate: () => patchState(store, { layoutTemplatePicker: true }),
+
+                /** Closes the list of templates without a change. */
+                layoutCancelTemplate: () => patchState(store, { layoutTemplatePicker: false }),
+
+                /**
+                 * Makes the page use a shared template instead of its own. The page shows its
+                 * content in the containers the new template has; the rest is hidden, not deleted.
+                 */
+                layoutUseTemplate: ({
+                    identifier,
+                    title
+                }: {
+                    identifier: string;
+                    title: string;
+                }) => {
+                    patchState(store, { layoutTemplatePicker: false });
+                    start({ template: { id: identifier, undo: title }, removed: [] });
+                },
+
+                /** Gives the page back the template it had, with all of its content in place. */
+                layoutUndoTemplate: () => {
+                    const undone = store.layoutTemplateUndo();
+
+                    if (undone) {
+                        start({ template: { id: undone.templateId, undo: null }, removed: [] });
+                    }
+                },
+
+                /** Stops offering to undo the choice of a template. */
+                layoutForgetTemplate: () => patchState(store, { layoutTemplateUndo: null }),
 
                 /** Tries the change that failed once more. */
                 layoutRetry: () => {

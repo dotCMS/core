@@ -102,6 +102,7 @@ import { DotUveLayoutToolsComponent } from '../dot-uve-layout-tools/dot-uve-layo
 import { DotUveLockOverlayComponent } from '../dot-uve-lock-overlay/dot-uve-lock-overlay.component';
 import { DotUveMissingLanguageBannerComponent } from '../dot-uve-missing-language-banner/dot-uve-missing-language-banner.component';
 import { DotUvePageVersionNotFoundComponent } from '../dot-uve-page-version-not-found/dot-uve-page-version-not-found.component';
+import { DotUveSharedTemplateComponent } from '../dot-uve-shared-template/dot-uve-shared-template.component';
 import { EmaPageDropzoneComponent } from '../ema-page-dropzone/ema-page-dropzone.component';
 import { Container, EmaDragItem, EmaDropTarget } from '../ema-page-dropzone/types';
 
@@ -128,6 +129,7 @@ const SCROLL_SETTLE_MS = 150;
         DotUveContentletToolsComponent,
         EmaPageDropzoneComponent,
         DotUveLayoutScopeComponent,
+        DotUveSharedTemplateComponent,
         DotUveLayoutStatusComponent,
         DotUveLayoutToolsComponent,
         DotUveLockOverlayComponent,

@@ -3,8 +3,10 @@ import {
     Component,
     computed,
     effect,
+    ElementRef,
     inject,
-    untracked
+    untracked,
+    viewChild
 } from '@angular/core';
 
 import { ButtonModule } from 'primeng/button';
@@ -15,7 +17,7 @@ import { DotMessagePipe } from '@dotcms/ui';
 import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 
 /**
- * Names whose layout the page on the canvas has, and says how the last change to it was saved. It is
+ * Names the template of the page on the canvas, and says how the last change to it was saved. It is
  * about the page and not about the row or column that is selected, so it is over the page, as design
  * tools name a frame.
  */
@@ -30,6 +32,8 @@ import { UVEStore, UVEStoreInstance } from '../../../store/dot-uve.store';
 export class DotUveLayoutStatusComponent {
     protected readonly store = inject(UVEStore) as UVEStoreInstance;
 
+    protected readonly $label = viewChild('label', { read: ElementRef<HTMLElement> });
+
     readonly #$hasOwnLayout = computed(() => !!this.store.$layoutProps().template?.anonymous);
     readonly #$pageId = computed(() => this.store.pageAsset()?.page?.identifier);
 
@@ -37,6 +41,7 @@ export class DotUveLayoutStatusComponent {
     protected readonly $appliesTo = computed(() => {
         if (this.#$hasOwnLayout()) {
             return {
+                isOwn: true,
                 isEveryPage: false,
                 description: 'uve.layout.scope.active.own.description'
             };
@@ -45,30 +50,30 @@ export class DotUveLayoutStatusComponent {
         const template = this.store.layoutTemplate();
         const scope = this.store.layoutScope();
 
-        if (!template && !scope) {
+        if (!template) {
             return null;
         }
 
-        // The layout is still the shared one, but no change will reach the other pages
-        if (scope === 'PAGE' || !template?.everyPage.available) {
-            return {
-                isEveryPage: false,
-                description: 'uve.layout.scope.active.page.description'
-            };
-        }
+        const isOnePage = template.pageCount === 1;
+        // Until its first change, the page still has the shared template
+        const isEveryPage = scope !== 'PAGE' && template.everyPage.available;
 
         return {
-            isEveryPage: true,
-            description: scope
-                ? 'uve.layout.scope.active.template.description'
-                : 'uve.layout.scope.active.ask.description',
+            isOwn: false,
+            isEveryPage,
+            description: !isEveryPage
+                ? 'uve.layout.scope.active.page.description'
+                : scope
+                  ? 'uve.layout.scope.active.template.description'
+                  : isOnePage
+                    ? 'uve.layout.scope.active.ask.description.one'
+                    : 'uve.layout.scope.active.ask.description',
             template: template.templateTitle,
             pages: `${template.pageCount}`,
-            pagesLabel:
-                template.pageCount === 1
-                    ? 'uve.layout.scope.active.template.one'
-                    : 'uve.layout.scope.active.template',
-            canSwitch: template.page.available
+            pagesLabel: isOnePage
+                ? 'uve.layout.scope.active.template.one'
+                : 'uve.layout.scope.active.template',
+            canSwitch: isEveryPage && template.page.available
         };
     });
 
@@ -91,5 +96,10 @@ export class DotUveLayoutStatusComponent {
                 untracked(() => this.store.layoutLoadTemplate());
             }
         });
+    }
+
+    /** Moves the focus off a button that goes away once it is used. */
+    protected focusLabel(): void {
+        this.$label()?.nativeElement.querySelector('button')?.focus();
     }
 }

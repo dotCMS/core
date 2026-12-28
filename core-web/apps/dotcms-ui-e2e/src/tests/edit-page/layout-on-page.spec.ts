@@ -113,7 +113,7 @@ test('add a row on every page that uses the template @critical', async ({ page, 
     await expect(uve.addRowButtons).toHaveCount(2, { timeout: 20_000 });
     await uve.addRowButtons.last().click();
     await uve.chooseLayoutScope('template');
-    await expect(uve.layoutSaveStatus).toHaveText('Layout saved', { timeout: 20_000 });
+    await expect(uve.layoutSaveStatus).toHaveText('Template saved', { timeout: 20_000 });
 
     expect(await savedContainers(request, first)).toEqual([[1, 1], [0]]);
     expect(await savedContainers(request, second)).toEqual([[1, 1], [0]]);
@@ -151,10 +151,10 @@ test('remove a container from just one page, one save at a time @critical', asyn
     await uve.confirmLayoutDelete();
 
     // No other change can start until this one is saved.
-    await expect(uve.layoutSaveStatus).toHaveText('Saving layout...');
+    await expect(uve.layoutSaveStatus).toHaveText('Saving template...');
     await expect(uve.layers.getByTestId('add-row').getByRole('button')).toBeDisabled();
     releaseSave();
-    await expect(uve.layoutSaveStatus).toHaveText('Layout saved', { timeout: 20_000 });
+    await expect(uve.layoutSaveStatus).toHaveText('Template saved', { timeout: 20_000 });
     await expect(uve.layers.getByTestId('add-row').getByRole('button')).toBeEnabled();
     expect(saves).toBe(1);
 

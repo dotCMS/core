@@ -39,10 +39,13 @@
         <div class="flex flex-col" data-testid="layout-scope-question">
             <dot-uve-copy-decision
                 (chosen)="choose($event)"
-                [description]="'uve.layout.scope.description' | dm"
+                [description]="
+                    'uve.layout.scope.description' + $others()
+                        | dm: [question.templateTitle, (question.pageCount - 1).toString()]
+                "
                 [allPages]="{
                     title:
-                        'uve.layout.scope.template'
+                        'uve.layout.scope.template' + (question.pageCount === 1 ? '.one' : '')
                         | dm: [question.templateTitle, question.pageCount.toString()],
                     description:
                         (question.everyPage.available
@@ -57,7 +60,7 @@
                         (question.page.available
                             ? 'uve.layout.scope.page.hint'
                             : 'uve.layout.scope.reason.' + question.page.reason
-                        ) | dm,
+                        ) | dm: [question.templateTitle],
                     disabled: !question.page.available
                 }">
                 @if (question.templateHasDraft && question.everyPage.available) {

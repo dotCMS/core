@@ -70,11 +70,25 @@ describe('DotUveLayoutScopeComponent', () => {
             expect(inPage('layout-scope-question')).toBeNull();
         });
 
+        it.each([
+            [1, 'uve.layout.scope.description.none', 'uve.layout.scope.template.one'],
+            [2, 'uve.layout.scope.description.one', 'uve.layout.scope.template']
+        ])('should read well for a template on %i pages', (pageCount, description, choice) => {
+            ask({ ...QUESTION, pageCount });
+
+            expect(inPage('layout-scope-question')).toHaveText(`${description} Landing page`);
+            expect(inPage('copy-mode-all-pages')).toHaveText(`${choice} Landing page`);
+        });
+
         it('should name the template and the number of pages, and say it goes live', () => {
             ask();
 
-            expect(inPage('copy-mode-all-pages')).toHaveText('Landing page');
-            expect(inPage('copy-mode-all-pages')).toHaveText('12');
+            expect(inPage('layout-scope-question')).toHaveText(
+                'uve.layout.scope.description Landing page 11'
+            );
+            expect(inPage('copy-mode-all-pages')).toHaveText(
+                'uve.layout.scope.template Landing page 12'
+            );
             expect(inPage('copy-mode-all-pages')).toHaveText('uve.layout.scope.template.live');
         });
 

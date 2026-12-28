@@ -1,0 +1,115 @@
+<p-dialog
+    (visibleChange)="store.layoutCancelTemplate()"
+    (onShow)="focusSearch()"
+    (onHide)="restoreFocus()"
+    [visible]="store.layoutTemplatePicker()"
+    [header]="'uve.layout.template.use' | dm"
+    [modal]="true"
+    [closable]="true"
+    [closeOnEscape]="true"
+    [draggable]="false"
+    [resizable]="false"
+    [focusOnShow]="false"
+    [style]="{ width: '34rem' }"
+    appendTo="body">
+    @if (store.layoutTemplatePicker()) {
+        @let chosen = $chosen();
+        @let hidden = $hidden();
+        <div class="flex flex-col gap-4">
+            <p class="m-0">{{ 'uve.layout.template.description' | dm }}</p>
+
+            @if ($templates(); as templates) {
+                <p-listbox
+                    (onFilter)="search($event.filter ?? '')"
+                    [(ngModel)]="$chosen"
+                    [options]="templates"
+                    [filter]="true"
+                    [filterPlaceHolder]="'uve.layout.template.find' | dm"
+                    [ariaFilterLabel]="'uve.layout.template.find' | dm"
+                    [emptyFilterMessage]="'uve.layout.template.find.none' | dm"
+                    [emptyMessage]="'uve.layout.template.find.none' | dm"
+                    [ariaLabel]="'uve.layout.template.list' | dm"
+                    [checkmark]="true"
+                    [listStyle]="{ 'max-height': '240px' }"
+                    #list
+                    dataKey="identifier"
+                    filterBy="title,hostName"
+                    optionLabel="title"
+                    data-testid="shared-template-list">
+                    <ng-template #item let-template>
+                        <span class="flex min-w-0 flex-1 items-baseline justify-between gap-3">
+                            <span class="min-w-0 truncate">{{ template.title }}</span>
+                            <span class="flex-none text-sm text-gray-600">
+                                {{ template.hostName }}
+                            </span>
+                        </span>
+                    </ng-template>
+                </p-listbox>
+            } @else {
+                <p class="m-0 text-sm text-gray-600" role="status">
+                    {{ 'uve.layout.template.find.loading' | dm }}
+                </p>
+            }
+
+            @if (chosen) {
+                <p-message severity="warn" class="block" data-testid="shared-template-warning">
+                    <div class="flex flex-col gap-1 text-sm text-gray-900">
+                        <strong>{{ 'uve.layout.template.warning.title' | dm }}</strong>
+                        <p class="m-0">{{ 'uve.layout.template.warning' | dm }}</p>
+                        @if (!hidden) {
+                            <p class="m-0" data-testid="shared-template-hidden">
+                                {{ 'uve.layout.template.hidden.unknown' | dm: [chosen.title] }}
+                            </p>
+                        } @else if (hidden.count) {
+                            <p class="m-0" data-testid="shared-template-hidden">
+                                {{
+                                    (hidden.count === 1
+                                        ? 'uve.layout.template.hidden.one'
+                                        : 'uve.layout.template.hidden'
+                                    ) | dm: [chosen.title]
+                                }}
+                                <strong>{{ hidden.named }}</strong>
+                                @if (hidden.more) {
+                                    {{
+                                        'uve.layout.template.hidden.more'
+                                            | dm: [hidden.more.toString()]
+                                    }}
+                                }
+                            </p>
+                        }
+                    </div>
+                </p-message>
+            }
+
+            <div class="flex justify-end gap-2">
+                <p-button
+                    (onClick)="store.layoutCancelTemplate()"
+                    [label]="'uve.layout.cancel' | dm"
+                    [outlined]="true"
+                    data-testid="shared-template-cancel" />
+                <p-button
+                    (onClick)="confirm()"
+                    [label]="'uve.layout.template.confirm' | dm"
+                    [disabled]="!$canConfirm()"
+                    data-testid="shared-template-confirm" />
+            </div>
+        </div>
+    }
+</p-dialog>
+
+<p-toast (onClose)="store.layoutForgetTemplate()" [key]="toastKey" position="bottom-center">
+    <ng-template #message let-message>
+        <div class="flex flex-1 items-center gap-3" data-testid="shared-template-done">
+            <span class="min-w-0 flex-1 wrap-break-word text-gray-900">
+                {{ 'uve.layout.template.done' | dm: [message.summary] }}
+            </span>
+            <p-button
+                (onClick)="store.layoutUndoTemplate()"
+                [label]="'uve.layout.template.undo' | dm"
+                [outlined]="true"
+                class="flex-none"
+                size="small"
+                data-testid="shared-template-undo" />
+        </div>
+    </ng-template>
+</p-toast>

@@ -113,4 +113,37 @@ describe('DotPageLayoutService', () => {
     afterEach(() => {
         httpMock.verify();
     });
+
+    it('should set the template of a page, in the variant being edited', () => {
+        let isDone = false;
+        vi.spyOn(TestBed.inject(DotSessionStorageService), 'getVariationId').mockReturnValue(
+            'summer'
+        );
+
+        dotPageLayoutService
+            .setTemplate({ identifier: 'page', inode: 'page-inode' }, 'template')
+            .subscribe(() => (isDone = true));
+
+        const req = httpMock.expectOne(
+            '/api/v1/workflow/actions/default/fire/EDIT?variantName=summer&inode=page-inode&indexPolicy=WAIT_FOR'
+        );
+        expect(req.request.method).toBe('PUT');
+        expect(req.request.body).toEqual({
+            contentlet: { identifier: 'page', inode: 'page-inode', template: 'template' }
+        });
+        req.flush({ entity: {} });
+        expect(isDone).toBe(true);
+    });
+
+    it('should find templates by title', () => {
+        let found: unknown;
+
+        dotPageLayoutService.findTemplates('a & b').subscribe((templates) => (found = templates));
+
+        const req = httpMock.expectOne(({ url }) => url === '/api/v1/templates');
+        expect(req.request.params.get('filter')).toBe('a & b');
+        expect(req.request.params.get('per_page')).toBe('100');
+        req.flush({ entity: [{ identifier: 'template' }] });
+        expect(found).toEqual([{ identifier: 'template' }]);
+    });
 });

@@ -20,6 +20,9 @@
     @if ($showLayoutTools()) {
         <dot-uve-layout-scope data-testid="layout-scope" />
     }
+    <!-- Apart from the tools, as a page has none of them once it uses a template made in code, and
+         the user can still undo that -->
+    <dot-uve-shared-template data-testid="shared-template" />
     @let missingLanguage = uveStore.$pageMissingLanguage();
     @if (missingLanguage) {
         <!-- Outside the viewport, which the iframe is sized from, so it never takes the page's

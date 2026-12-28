@@ -10,10 +10,14 @@ import {
     DotLayoutReference,
     DotPageRender,
     DotPageRenderParameters,
+    DotTemplate,
     DotTemplateDesigner
 } from '@dotcms/dotcms-models';
 
 import { DotSessionStorageService } from '../dot-session-storage/dot-session-storage.service';
+
+/** The most templates one search gets. The user finds the others by name. */
+const MAX_TEMPLATES = 100;
 
 /**
  * Provide util methods interact with layout API
@@ -60,6 +64,45 @@ export class DotPageLayoutService {
             .get<
                 DotCMSResponse<DotLayoutReference>
             >(`/api/v1/page/${pageIdentifier}/layout/reference`, { params: this.#variantParams() })
+            .pipe(map((response) => response.entity));
+    }
+
+    /**
+     * Set the template a page uses, in a new working version of the page. The live page keeps its
+     * template until the page is published.
+     *
+     * @param page the page being edited, by its working version
+     * @param templateId the template to use from now on
+     */
+    setTemplate(
+        { identifier, inode }: { identifier: string; inode: string },
+        templateId: string
+    ): Observable<void> {
+        const params = this.#variantParams().set('inode', inode).set('indexPolicy', 'WAIT_FOR');
+
+        return this.http
+            .put(
+                '/api/v1/workflow/actions/default/fire/EDIT',
+                { contentlet: { identifier, inode, template: templateId } },
+                { params }
+            )
+            .pipe(map(() => undefined));
+    }
+
+    /**
+     * Find shared templates by title. A template that belongs to one page is never among them.
+     *
+     * @param title part of the title, or nothing to get the first templates
+     */
+    findTemplates(title: string): Observable<DotTemplate[]> {
+        const params = new HttpParams()
+            .set('per_page', MAX_TEMPLATES)
+            .set('orderby', 'title')
+            .set('direction', 'ASC')
+            .set('filter', title);
+
+        return this.http
+            .get<DotCMSResponse<DotTemplate[]>>('/api/v1/templates', { params })
             .pipe(map((response) => response.entity));
     }
 

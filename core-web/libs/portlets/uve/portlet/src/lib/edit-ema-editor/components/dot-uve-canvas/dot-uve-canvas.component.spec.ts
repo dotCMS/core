@@ -83,6 +83,7 @@ import { DotUveLayoutToolsComponent } from '../dot-uve-layout-tools/dot-uve-layo
 import { DotUveLockOverlayComponent } from '../dot-uve-lock-overlay/dot-uve-lock-overlay.component';
 import { DotUveMissingLanguageBannerComponent } from '../dot-uve-missing-language-banner/dot-uve-missing-language-banner.component';
 import { DotUvePageVersionNotFoundComponent } from '../dot-uve-page-version-not-found/dot-uve-page-version-not-found.component';
+import { DotUveSharedTemplateComponent } from '../dot-uve-shared-template/dot-uve-shared-template.component';
 import { EmaPageDropzoneComponent } from '../ema-page-dropzone/ema-page-dropzone.component';
 import { Container, ContentletArea, EmaDragItem, EmaDropTarget } from '../ema-page-dropzone/types';
 
@@ -134,6 +135,9 @@ class DotUveLayoutToolsStubComponent {
 }
 
 /** The scope choice has its own spec; here it only needs to show. */
+@Component({ selector: 'dot-uve-shared-template', template: '' })
+class DotUveSharedTemplateStubComponent {}
+
 @Component({ selector: 'dot-uve-layout-scope', template: '' })
 class DotUveLayoutScopeStubComponent {}
 
@@ -457,6 +461,7 @@ describe('DotUveCanvasComponent', () => {
                             DotUveContentletToolsComponent,
                             EmaPageDropzoneComponent,
                             DotUveLayoutScopeComponent,
+                            DotUveSharedTemplateComponent,
                             DotUveLayoutStatusComponent,
                             DotUveLayoutToolsComponent,
                             DotUveLockOverlayComponent,
@@ -470,6 +475,7 @@ describe('DotUveCanvasComponent', () => {
                             DotUveContentletToolsStubComponent,
                             EmaPageDropzoneStubComponent,
                             DotUveLayoutScopeStubComponent,
+                            DotUveSharedTemplateStubComponent,
                             DotUveLayoutStatusStubComponent,
                             DotUveLayoutToolsStubComponent,
                             DotUveLockOverlayStubComponent,
