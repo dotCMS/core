@@ -7,6 +7,8 @@ import { map, take, tap } from 'rxjs/operators';
 import { LoginService } from '@dotcms/dotcms-js';
 import { DotLoginInformation } from '@dotcms/dotcms-models';
 
+import { PASSWORD_RULES } from '../password-rules';
+
 export const LOGIN_LABELS = [
     'email-address',
     'user-id',
@@ -25,6 +27,9 @@ export const LOGIN_LABELS = [
     'cancel',
     'an-email-with-instructions-will-be-sent',
     'reset-password',
+    ...PASSWORD_RULES.map(({ key }) => key),
+    'reset-password.rule.met',
+    'reset-password.rule.required',
     'enter-password',
     're-enter-password',
     'change-password',

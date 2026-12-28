@@ -98,6 +98,13 @@ export const FormFileEditorStore = signalStore(
                 });
             },
             /**
+             * Removes the last upload error, so its message and the name input's invalid
+             * style go away.
+             */
+            clearError() {
+                patchState(store, { error: null });
+            },
+            /**
              * Re-detects the language metadata from the current file name.
              *
              * Monaco resolves languages from its registry, which only exists once the
@@ -187,7 +194,7 @@ export const FormFileEditorStore = signalStore(
                 content: string;
             }>(
                 pipe(
-                    tap(() => patchState(store, { status: ComponentStatus.LOADING })),
+                    tap(() => patchState(store, { status: ComponentStatus.LOADING, error: null })),
                     switchMap(({ name, content }) => {
                         const { mimeType: type } = store.file();
                         const uploadType = store.uploadType();

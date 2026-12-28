@@ -1412,8 +1412,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InferenceErrorView"
-          description: Too many streamed completions are already in flight on this
-            node
+          description: "The caller's per-user AI request rate or running-request cap\
+            \ was reached, or too many streamed completions are already in flight\
+            \ on this node; the Retry-After header gives the seconds to wait"
         "502":
           content:
             application/json:
@@ -1479,6 +1480,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/InferenceErrorView"
           description: The requested model is not configured for the resolved site
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InferenceErrorView"
+          description: The caller's per-user AI request rate or running-request cap
+            was reached; the Retry-After header gives the seconds to wait
         "502":
           content:
             application/json:
@@ -1527,7 +1535,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InferenceErrorView"
-          description: "Malformed request, or one asking for something unsupported"
+          description: "Malformed request, or one asking for something unsupported,\
+            \ including more images (n) than the per-user AI request rate allows in\
+            \ a minute"
         "401":
           content:
             application/json:
@@ -1546,6 +1556,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/InferenceErrorView"
           description: The requested model is not configured for the resolved site
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InferenceErrorView"
+          description: The caller's per-user AI request rate or running-request cap
+            was reached; the Retry-After header gives the seconds to wait
         "502":
           content:
             application/json:
@@ -3052,6 +3069,10 @@ paths:
           description: Bad request - Missing or invalid prompt
         "401":
           description: Unauthorized - User not authenticated
+        "429":
+          description: "Too many requests - the per-user AI request rate or running-request\
+            \ cap was reached, or, for a streamed answer, this node's ceiling of concurrent\
+            \ streams; the Retry-After header gives the seconds to wait"
         "500":
           description: Internal server error
       summary: Generate AI completions from content
@@ -3138,6 +3159,10 @@ paths:
           description: Bad request - Missing or invalid prompt
         "401":
           description: Unauthorized - User not authenticated
+        "429":
+          description: "Too many requests - the per-user AI request rate or running-request\
+            \ cap was reached, or, for a streamed answer, this node's ceiling of concurrent\
+            \ streams; the Retry-After header gives the seconds to wait"
         "500":
           description: Internal server error
       summary: Generate AI completions from raw prompt
@@ -3926,6 +3951,9 @@ paths:
           description: Unsupported Media Type
         "500":
           description: Unexpected server error
+        "504":
+          description: The receiving server didn't accept the connection or didn't
+            answer in time
       summary: Generates a remote API token
       tags:
       - API Token
@@ -6862,9 +6890,10 @@ paths:
   /v1/content/_canlock/{inodeOrIdentifier}:
     get:
       description: "Checks if the contentlet specified by its inode or identifier\
-        \ can be locked by the current user, and whether it is locked. When locked,\
-        \ the response includes lockedOn; lockedBy (user id) and lockedByName (full\
-        \ name) are included for back-end users only."
+        \ can be locked by the current user, whether it is locked, and whether the\
+        \ current user can publish it (canPublish). When locked, the response includes\
+        \ lockedOn; lockedBy (user id) and lockedByName (full name) are included for\
+        \ back-end users only."
       operationId: canLockContent
       parameters:
       - description: Contentlet inode or identifier
@@ -10642,7 +10671,7 @@ paths:
         "401":
           description: "id_token failed validation (signature, iss, aud, exp, or nonce)"
         "403":
-          description: Resolved dotCMS user exists but is not active
+          description: "Origin, user or admin-site login policy forbids the exchange"
         "404":
           description: Exchange endpoint not found
         "503":
@@ -10918,6 +10947,27 @@ paths:
           description: default response
       tags:
       - Apps
+  /v1/environments:
+    get:
+      description: "Every environment, with push mode, who can send to it and the\
+        \ endpoints this server sends to; endpoint keys are never returned. For CMS\
+        \ Admins and users with the Configuration tool; requires a Professional license."
+      operationId: listEnvironments
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityEnvironmentsListingView"
+          description: Every environment.
+        "401":
+          description: No authenticated backend user.
+        "403":
+          description: "The user is neither a CMS Admin nor has the Configuration\
+            \ tool, or the license is below Professional."
+      summary: Lists every push-publishing environment for management
+      tags:
+      - Environment
   /v1/environments/endpoints:
     get:
       operationId: getEndpoints
@@ -10951,7 +11001,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ResponseEntityEndpointView"
-          description: If creation is successfully.
+          description: "If creation is successfully. When an AWS S3 endpoint is saved\
+            \ but its connection check fails, messages carries a short warning."
         "400":
           content:
             application/json:
@@ -10963,8 +11014,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ForbiddenException"
-          description: "If the user is not an admin or access to the configuration\
-            \ layout or does have permission, it will return a 403."
+          description: "If the user is not an admin and has no access to the Configuration\
+            \ portlet, or the endpoint type (AWS S3 or static) needs a Platform license\
+            \ the server does not have."
       summary: Creates an endpoint
       tags:
       - Environment
@@ -11053,6 +11105,9 @@ paths:
       tags:
       - Environment
     put:
+      description: "A null or blank authorizationToken keeps the stored key while\
+        \ the endpoint keeps its kind (a dotCMS receiver, AWS S3 or static); changing\
+        \ the kind requires a token. Any other value replaces it."
       operationId: update
       parameters:
       - in: path
@@ -11071,21 +11126,101 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ResponseEntityEndpointView"
-          description: If update is success.
+          description: "If update is success. When an AWS S3 endpoint is saved but\
+            \ its connection check fails, messages carries a short warning."
         "400":
           content:
             application/json:
               schema:
                 type: string
-          description: If the environment already exits
+          description: "If an endpoint with the name already exists, or no token is\
+            \ sent while the endpoint type changes"
         "403":
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ForbiddenException"
-          description: "If the user is not an admin or access to the configuration\
-            \ layout or does have permission, it will return a 403."
+          description: "If the user is not an admin and has no access to the Configuration\
+            \ portlet, or the endpoint type (AWS S3 or static) needs a Platform license\
+            \ the server does not have."
       summary: Updates an endpoint
+      tags:
+      - Environment
+  /v1/environments/{environmentId}/endpoints/_status:
+    get:
+      description: "Asks each dotCMS receiver of the environment, at the same time,\
+        \ whether it accepts the endpoint's key, with a read that changes nothing\
+        \ on the receiver. Results are kept for PUSH_PUBLISH_STATUS_CHECK_CACHE_SECONDS\
+        \ (default 30). A new address saved on an endpoint is not called until PUSH_PUBLISH_STATUS_CHECK_MIN_INTERVAL_SECONDS\
+        \ (default 10) after the endpoint's last call, and reports NOT_AVAILABLE until\
+        \ then. Each check waits at most PUSH_PUBLISH_STATUS_CHECK_TIMEOUT_MS (default\
+        \ 5000). Static endpoints report NOT_APPLICABLE and disabled ones DISABLED,\
+        \ without a call. For CMS Admins and users with the Configuration tool; requires\
+        \ a Professional license."
+      operationId: endpointStatus
+      parameters:
+      - description: Environment id
+        in: path
+        name: environmentId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityEndpointStatusView"
+          description: The status of each endpoint.
+        "401":
+          description: No authenticated backend user.
+        "403":
+          description: "The user is neither a CMS Admin nor has the Configuration\
+            \ tool, or the license is below Professional."
+        "404":
+          description: The environment does not exist.
+      summary: Checks whether the endpoints of an environment can receive pushes
+      tags:
+      - Environment
+  /v1/environments/{environmentId}/endpoints/{endpointId}/_status:
+    get:
+      description: "Asks the endpoint's dotCMS receiver whether it accepts the endpoint's\
+        \ key, with a read that changes nothing on the receiver. Same check, limits\
+        \ and kept results as the status of every endpoint of the environment, for\
+        \ a single endpoint, so a slow receiver delays only its own answer. A Static\
+        \ endpoint reports NOT_APPLICABLE and a disabled one DISABLED, without a call.\
+        \ For CMS Admins and users with the Configuration tool; requires a Professional\
+        \ license."
+      operationId: oneEndpointStatus
+      parameters:
+      - description: Environment id
+        in: path
+        name: environmentId
+        required: true
+        schema:
+          type: string
+      - description: Endpoint id
+        in: path
+        name: endpointId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityOneEndpointStatusView"
+          description: The status of the endpoint.
+        "401":
+          description: No authenticated backend user.
+        "403":
+          description: "The user is neither a CMS Admin nor has the Configuration\
+            \ tool, or the license is below Professional."
+        "404":
+          description: "The environment does not exist, or the endpoint is not one\
+            \ of its endpoints."
+      summary: Checks whether one endpoint of an environment can receive pushes
       tags:
       - Environment
   /v1/esindex:
@@ -14376,6 +14511,30 @@ paths:
           description: default response
       tags:
       - Notifications
+  /v1/observability/audit:
+    get:
+      description: "Returns how many audit events the node that answers has written,\
+        \ dropped and failed to write since it started. availability is AVAILABLE\
+        \ when the stream is on, SWITCHED_OFF when it is off, NOT_IN_THIS_VERSION\
+        \ when the audit stream is not part of this release and NOT_REPORTED when\
+        \ the counts could not be read; the counts are null for the last two. Requires\
+        \ the CMS Administrator role."
+      operationId: getObservabilityAudit
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityAuditStreamView"
+          description: The audit stream's status
+        "401":
+          description: "Not signed in, or not a CMS Administrator"
+        "404":
+          description: "The Observability feature is turned off (FEATURE_FLAG_OBSERVABILITY_PORTLET,\
+            \ off by default)"
+      summary: Get this node's audit stream counts
+      tags:
+      - Observability
   /v1/observability/health:
     get:
       description: "Returns every health check of the node that answers, with its\
@@ -14421,6 +14580,30 @@ paths:
           description: "The Observability feature is turned off (FEATURE_FLAG_OBSERVABILITY_PORTLET,\
             \ off by default)"
       summary: Run every health check of this node once
+      tags:
+      - Observability
+  /v1/observability/metrics:
+    get:
+      description: "Returns the key figures of the node that answers, each with its\
+        \ unit, the period it covers and a state. Figures over the last minute state\
+        \ their real interval; a figure that cannot be read has a state other than\
+        \ OK and a null value, never 0. When metrics collection is switched off, only\
+        \ the figures from health checks are listed. Runs no health check. Requires\
+        \ the CMS Administrator role."
+      operationId: getObservabilityMetrics
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityMetricsView"
+          description: The node's figures
+        "401":
+          description: "Not signed in, or not a CMS Administrator"
+        "404":
+          description: "The Observability feature is turned off (FEATURE_FLAG_OBSERVABILITY_PORTLET,\
+            \ off by default)"
+      summary: Get this node's key metrics
       tags:
       - Observability
   /v1/osgi:
@@ -17297,7 +17480,9 @@ paths:
       - Roles
   /v1/roles/users/{userIdOrEmail}:
     get:
-      description: Loads the user roles
+      description: Loads the roles a user holds. By default the list includes the
+        roles inherited from a parent role; pass includeImplicitRoles=false to get
+        only the roles assigned to the user directly.
       operationId: loadUserRoles
       parameters:
       - description: User id or email
@@ -17307,6 +17492,13 @@ paths:
         schema:
           type: string
           default: "true"
+      - description: Whether to include the roles the user inherits from a parent
+          role. Pass false for only the roles assigned to the user directly.
+        in: query
+        name: includeImplicitRoles
+        schema:
+          type: boolean
+          default: true
       responses:
         "200":
           content:
@@ -27212,6 +27404,54 @@ components:
         comment:
           type: string
           description: Free-form comment recorded against the workflow task.
+    AuditStreamView:
+      type: object
+      description: "The audit stream's written, dropped and failed counts since the\
+        \ node started, or why there are none"
+      properties:
+        availability:
+          type: string
+          description: AVAILABLE when the stream is on; SWITCHED_OFF when it is off
+            on this node; NOT_IN_THIS_VERSION when the audit stream is not part of
+            this release; NOT_REPORTED when the counts could not be read
+          enum:
+          - AVAILABLE
+          - SWITCHED_OFF
+          - NOT_IN_THIS_VERSION
+          - NOT_REPORTED
+        dropped:
+          type: integer
+          format: int64
+          description: Events dropped since the node started; null unless AVAILABLE
+            or SWITCHED_OFF
+          example: 0
+          nullable: true
+        failed:
+          type: integer
+          format: int64
+          description: Events that could not be written since the node started; null
+            unless AVAILABLE or SWITCHED_OFF
+          example: 3
+          nullable: true
+        generatedAt:
+          type: string
+          format: date-time
+          description: When this answer was built (ISO-8601)
+        node:
+          $ref: "#/components/schemas/NodeView"
+        since:
+          type: string
+          format: date-time
+          description: When counting started (ISO-8601); null unless AVAILABLE or
+            SWITCHED_OFF
+          nullable: true
+        written:
+          type: integer
+          format: int64
+          description: Events written since the node started; null unless AVAILABLE
+            or SWITCHED_OFF
+          example: 18342
+          nullable: true
     AuthenticationForm:
       type: object
       properties:
@@ -30533,6 +30773,79 @@ components:
       - name
       - port
       - protocol
+    EndpointManagementView:
+      type: object
+      description: A push-publishing endpoint for management; its key is never returned
+      properties:
+        address:
+          type: string
+          description: Receiver address
+        enabled:
+          type: boolean
+          description: Whether the endpoint is enabled
+        hasKey:
+          type: boolean
+          description: Whether a key or key file is stored; the key itself is never
+            returned
+        id:
+          type: string
+          description: Endpoint id
+        name:
+          type: string
+          description: "Endpoint name, unique on the server"
+        port:
+          type: string
+          description: Receiver port
+        properties:
+          type: string
+          description: "key=value configuration of awss3/static endpoints, secret\
+            \ values masked; null otherwise"
+        protocol:
+          type: string
+          description: Protocol
+          enum:
+          - http
+          - https
+          - awss3
+          - static
+      required:
+      - address
+      - enabled
+      - hasKey
+      - id
+      - name
+      - port
+      - protocol
+    EndpointStatusView:
+      type: object
+      description: Outcome of the status check of a push-publishing endpoint
+      properties:
+        checkedAt:
+          type: string
+          description: ISO-8601 time the receiver was asked; null when it was not
+        endpointId:
+          type: string
+          description: Endpoint id
+        reason:
+          type: string
+          description: Why the check failed; null unless status is FAILED
+          enum:
+          - UNREACHABLE
+          - TOKEN_INVALID
+          - TOKEN_EXPIRED
+          - NO_KEY
+        status:
+          type: string
+          description: Outcome of the check
+          enum:
+          - SUCCESS
+          - FAILED
+          - NOT_AVAILABLE
+          - NOT_APPLICABLE
+          - DISABLED
+      required:
+      - endpointId
+      - status
     Environment:
       type: object
       properties:
@@ -30590,6 +30903,54 @@ components:
       required:
       - name
       - pushMode
+    EnvironmentManagementView:
+      type: object
+      description: A push-publishing environment for management
+      properties:
+        endpoints:
+          type: array
+          description: Endpoints this server sends to; receiving endpoints excluded
+          items:
+            $ref: "#/components/schemas/EndpointManagementView"
+        id:
+          type: string
+          description: Environment id
+        name:
+          type: string
+          description: "Environment name, unique on the server"
+        pushMode:
+          type: string
+          description: Push mode
+          enum:
+          - PUSH_TO_ONE
+          - PUSH_TO_ALL
+        whoCanSend:
+          type: array
+          description: Users and roles allowed to send to the environment
+          items:
+            $ref: "#/components/schemas/WhoCanSendView"
+      required:
+      - endpoints
+      - id
+      - name
+      - pushMode
+      - whoCanSend
+    EnvironmentsListingView:
+      type: object
+      description: "Every push-publishing environment, for management"
+      properties:
+        canRequestToken:
+          type: boolean
+          description: Whether the current user may request a token from a receiving
+            server
+        environments:
+          type: array
+          description: "Every environment, ordered by name"
+          items:
+            $ref: "#/components/schemas/EnvironmentManagementView"
+      required:
+      - canRequestToken
+      - environments
     ErrorDetail:
       type: object
       properties:
@@ -34153,6 +34514,8 @@ components:
           type: string
         currentLanguage:
           $ref: "#/components/schemas/LanguageView"
+        defaultPasswordPolicy:
+          type: boolean
         languages:
           type: array
           items:
@@ -34232,6 +34595,93 @@ components:
           - EXIT_RATE
           - BOUNCE_RATE
           - URL_PARAMETER
+    MetricView:
+      type: object
+      description: "One figure of the node, or a marker that it is not reported"
+      properties:
+        asOf:
+          type: string
+          format: date-time
+          description: When the health check behind an AS_OF_CHECK figure last ran
+          nullable: true
+        headline:
+          type: boolean
+          description: Whether the figure is a headline figure shown on the Overview
+        intervalSeconds:
+          type: integer
+          format: int32
+          description: "Real interval in seconds for LAST_INTERVAL figures, normally\
+            \ 60 to 65"
+          example: 62
+          nullable: true
+        key:
+          type: string
+          description: Metric key
+          example: http.requests.perMinute
+        period:
+          type: string
+          description: Period the value covers
+          enum:
+          - CURRENT
+          - LAST_INTERVAL
+          - SINCE_START
+          - AS_OF_CHECK
+        state:
+          type: string
+          description: "OK, or why there is no value"
+          enum:
+          - OK
+          - NOT_REPORTED
+          - NOT_ENOUGH_DATA
+          - NO_TRAFFIC
+          - NOT_APPLICABLE
+        text:
+          type: string
+          description: "The named state for unit STATE, for example GREEN; null otherwise"
+          nullable: true
+        unit:
+          type: string
+          description: Unit of the value
+          enum:
+          - COUNT
+          - PER_MINUTE
+          - PERCENT
+          - MILLISECONDS
+          - BYTES
+          - STATE
+        value:
+          type: number
+          format: double
+          description: "The value; null unless state is OK, never 0 in place of a\
+            \ missing value"
+          example: 604.2
+          nullable: true
+    MetricsView:
+      type: object
+      description: The node's key figures
+      properties:
+        collection:
+          type: string
+          description: Whether metrics collection is switched on; when SWITCHED_OFF
+            only the figures from health checks are listed
+          enum:
+          - ENABLED
+          - SWITCHED_OFF
+        configurationManaged:
+          type: boolean
+          description: "Whether the installation's configuration is managed, so the\
+            \ administrator should contact dotCMS support to switch collection on"
+        generatedAt:
+          type: string
+          format: date-time
+          description: "When the answer was built, server time"
+        metrics:
+          type: array
+          description: "The figures, in display order"
+          items:
+            $ref: "#/components/schemas/MetricView"
+        node:
+          $ref: "#/components/schemas/NodeView"
     ModelListView:
       type: object
       description: Model listing in the OpenAI-compatible shape
@@ -35286,6 +35736,20 @@ components:
           type: string
           description: Human-readable bundle name
           example: bundle-testName
+        createdBy:
+          type: string
+          description: "Full name of who created the bundle, or of who uploaded it\
+            \ by hand; null for a bundle received from another server or when the\
+            \ user no longer exists"
+          example: John Doe
+        direction:
+          type: string
+          description: "SENT when this server sent the bundle, RECEIVED when it was\
+            \ received from another server or uploaded by hand; null when the publishing\
+            \ history cannot be read"
+          enum:
+          - SENT
+          - RECEIVED
         environments:
           type: array
           description: Environments with their endpoints and status details
@@ -35312,6 +35776,16 @@ components:
           format: int32
           description: Number of publish attempts
           example: 1
+        originHost:
+          type: string
+          description: Host a received bundle came from; null for sent bundles and
+            bundles uploaded by hand
+          example: staging.example.com
+        pushedBy:
+          type: string
+          description: Full name of who last pushed or retried the bundle; null when
+            not recorded or the user no longer exists
+          example: Jane Doe
         scheduledPublishDate:
           type: string
           format: date-time
@@ -35384,6 +35858,20 @@ components:
           format: date-time
           description: Bundle creation timestamp in ISO 8601 format
           example: 2026-01-15T10:29:55Z
+        createdBy:
+          type: string
+          description: "Full name of who created the bundle, or of who uploaded it\
+            \ by hand; null for a bundle received from another server or when the\
+            \ user no longer exists"
+          example: John Doe
+        direction:
+          type: string
+          description: "SENT when this server sent the bundle, RECEIVED when it was\
+            \ received from another server or uploaded by hand; null when the publishing\
+            \ history cannot be read"
+          enum:
+          - SENT
+          - RECEIVED
         environmentCount:
           type: integer
           format: int32
@@ -35402,6 +35890,16 @@ components:
           format: int32
           description: Number of publish attempts
           example: 1
+        originHost:
+          type: string
+          description: Host a received bundle came from; null for sent bundles and
+            bundles uploaded by hand
+          example: staging.example.com
+        pushedBy:
+          type: string
+          description: Full name of who last pushed or retried the bundle; null when
+            not recorded or the user no longer exists
+          example: Jane Doe
         scheduledPublishDate:
           type: string
           format: date-time
@@ -36066,6 +36564,29 @@ components:
           type: object
           additionalProperties:
             type: object
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityAuditStreamView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/AuditStreamView"
         errors:
           type: array
           items:
@@ -36946,6 +37467,31 @@ components:
           type: array
           items:
             type: string
+    ResponseEntityEndpointStatusView:
+      type: object
+      properties:
+        entity:
+          type: array
+          items:
+            $ref: "#/components/schemas/EndpointStatusView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
     ResponseEntityEndpointView:
       type: object
       properties:
@@ -36999,6 +37545,29 @@ components:
       properties:
         entity:
           $ref: "#/components/schemas/Environment"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityEnvironmentsListingView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/EnvironmentsListingView"
         errors:
           type: array
           items:
@@ -37935,6 +38504,29 @@ components:
           type: array
           items:
             type: string
+    ResponseEntityMetricsView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/MetricsView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
     ResponseEntityMulitreeView:
       type: object
       properties:
@@ -37988,6 +38580,29 @@ components:
       properties:
         entity:
           $ref: "#/components/schemas/ObservabilityHealthView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityOneEndpointStatusView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/EndpointStatusView"
         errors:
           type: array
           items:
@@ -44573,6 +45188,26 @@ components:
             type: string
     WebAssetView:
       type: object
+    WhoCanSendView:
+      type: object
+      description: A user or role allowed to send bundles to an environment
+      properties:
+        id:
+          type: string
+          description: Role id; a user is represented by their user role
+        name:
+          type: string
+          description: "Role name, or the user's name for a user role"
+        type:
+          type: string
+          description: USER or ROLE
+          enum:
+          - USER
+          - ROLE
+      required:
+      - id
+      - name
+      - type
     WidgetContentType:
       type: object
       allOf:

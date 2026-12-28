@@ -12,6 +12,7 @@ import com.dotcms.util.security.Encryptor;
 import com.dotcms.util.security.EncryptorFactory;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.LoginAsSession;
+import com.dotmarketing.exception.DotDataException;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.util.concurrent.Striped;
 import com.dotmarketing.util.Config;
@@ -90,6 +91,10 @@ public class DefaultAutoLoginWebInterceptor implements WebInterceptor {
     /**
      * Logs the request in from the login token cookie when there is no logged-in user yet, and
      * renews a session login token cookie that is due for renewal when there is one.
+     *
+     * @param request request carrying the login cookie
+     * @param response response that may receive a replacement cookie
+     * @return how the interceptor chain should continue
      */
     @Override
     public Result intercept(final HttpServletRequest request, final HttpServletResponse response) {
@@ -113,22 +118,19 @@ public class DefaultAutoLoginWebInterceptor implements WebInterceptor {
             return Result.NEXT;
         }
 
-        // if a "remember me" token expires later than the allowed EXPIRY date, reset it
-        // maybe someone updated the configured MAX_AGE_DAYS. A session login token has its own
-        // lifetime and stays a session cookie.
-        if(!isSessionLoginToken(token.get()) && token.get().getExpiresDate().after(Date.from(Instant.now().plus(LoginServiceAPI.JWT_TOKEN_MAX_AGE_DAYS.get(), ChronoUnit.DAYS)))) {
-            // refresh the token
+        if (!this.loginServiceAPI.doCookieLogin(token.get().getSubject(), request, response)) {
+            CookieUtil.deleteCookie(request, response, CookieKeys.JWT_ACCESS_TOKEN);
+            return Result.NEXT;
+        }
+
+        // Shorten a persistent token only after login has passed the admin-site policy.
+        if (!isSessionLoginToken(token.get()) && token.get().getExpiresDate().after(
+                Date.from(Instant.now().plus(LoginServiceAPI.JWT_TOKEN_MAX_AGE_DAYS.get(), ChronoUnit.DAYS)))) {
             this.loginServiceAPI.doRememberMe(request, response, user.get(), true);
         }
 
-        if (this.loginServiceAPI.doCookieLogin(token.get().getSubject(), request, response)) {
-            this.scheduleRenewalOfSessionLoginToken(request, token.get());
-            return this.renewSessionLoginTokenIfDue(request, response);
-        }
-
-        // user is null because token is expired
-        CookieUtil.deleteCookie(request, response, CookieKeys.JWT_ACCESS_TOKEN);
-        return Result.NEXT;
+        this.scheduleRenewalOfSessionLoginToken(request, token.get());
+        return this.renewSessionLoginTokenIfDue(request, response);
 
 
     } // intercept.
@@ -230,8 +232,11 @@ public class DefaultAutoLoginWebInterceptor implements WebInterceptor {
 
     /**
      * Renews a due session login token, or drops the renewal when it cannot happen. Runs under
-     * the session's renewal lock.
+     * the session's renewal lock. A policy denial leaves renewal due for a later eligible request.
      *
+     * @param request request carrying the login cookie
+     * @param response response that may receive a replacement cookie
+     * @param session session whose renewal is due
      * @return {@code true} when the response was marked as not to be stored and a new cookie was
      *         issued on it
      */
@@ -242,17 +247,22 @@ public class DefaultAutoLoginWebInterceptor implements WebInterceptor {
         final Cookie loginCookie = UtilMethods.getCookie(request.getCookies(), CookieKeys.REMEMBER_ME_COOKIE.get());
         final String sessionUserId = sessionUserId(session);
         final LoginTokenOwner cookieOwner;
+        final boolean matchesSession;
         try {
             cookieOwner = null == loginCookie ? null
                     : this.jsonWebTokenUtils.getLoginTokenOwner(loginCookie.getValue(), request.getRemoteAddr())
                             .orElse(null);
-        } catch (final RuntimeException e) {
-            Logger.warnAndDebug(DefaultAutoLoginWebInterceptor.class, String.format("Could not load the owner of the login cookie for user '%s'; "
-                    + "the session login token renewal is kept for the next request", sessionUserId), e);
+            matchesSession = cookieOwner != null && sessionUserId != null
+                    && sessionUserId.equals(cookieOwner.user().getUserId());
+            if (matchesSession && !APILocator.getAdminSiteAPI().isBackendLoginAllowed(cookieOwner.user(), request)) {
+                return false;
+            }
+        } catch (final DotDataException | RuntimeException e) {
+            Logger.warnAndDebug(DefaultAutoLoginWebInterceptor.class,
+                    "Could not verify the login cookie owner; renewal deferred", e);
             return false;
         }
-        if (null != cookieOwner && null != sessionUserId
-                && cookieOwner.user().getUserId().equals(sessionUserId)) {
+        if (matchesSession) {
             try {
                 // Set before the endpoint runs: a page rendered in live mode (a GraphQL GET, for
                 // example) only sets its max-age when no Cache-Control header is present, so a

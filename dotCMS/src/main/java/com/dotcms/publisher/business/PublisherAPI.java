@@ -1,6 +1,7 @@
 package com.dotcms.publisher.business;
 
 import com.dotcms.business.WrapInTransaction;
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -138,6 +139,42 @@ public abstract class PublisherAPI {
 	 *             An error occurred when adding a pusheable asset to the queue.
 	 */
 	public abstract Map<String, Object> addContentsToUnpublish(List<String> identifiers, String bundleId, Date unpublishDate, User user, DeliveryStrategy deliveryStrategy) throws DotPublisherException;
+
+	/**
+	 * Registers the given pusheable assets into a bundle <b>for publishing</b>, like
+	 * {@link #addContentsToPublish(List, String, Date, User, DeliveryStrategy)}. With
+	 * {@code allOrNothing}, every asset is checked first and none is added when the user may not
+	 * add any one of them; this is what re-sending an existing bundle needs, so that it is never
+	 * sent in part.
+	 *
+	 * @param identifiers      the pusheable assets to include in the bundle
+	 * @param bundleId         the ID of the bundle
+	 * @param publishDate      when the bundle is pushed
+	 * @param user             the user performing this action
+	 * @param deliveryStrategy send the bundle to all end-points, or to the failed ones only
+	 * @param allOrNothing     add every asset or none of them
+	 * @return a summary {@link Map}: error messages, error count, bundle id and total assets
+	 * @throws DotPublisherException an error occurred when adding an asset to the queue
+	 */
+	public abstract Map<String, Object> addContentsToPublish(List<String> identifiers, String bundleId, Date publishDate, User user, DeliveryStrategy deliveryStrategy, boolean allOrNothing) throws DotPublisherException;
+
+	/**
+	 * Registers the given pusheable assets into a bundle <b>for un-publishing</b>, like
+	 * {@link #addContentsToUnpublish(List, String, Date, User, DeliveryStrategy)}. With
+	 * {@code allOrNothing}, every asset is checked first and none is added when the user may not
+	 * add any one of them; this is what re-sending an existing bundle needs, so that it is never
+	 * sent in part.
+	 *
+	 * @param identifiers      the pusheable assets to include in the bundle
+	 * @param bundleId         the ID of the bundle
+	 * @param unpublishDate    when the bundle is pushed
+	 * @param user             the user performing this action
+	 * @param deliveryStrategy send the bundle to all end-points, or to the failed ones only
+	 * @param allOrNothing     add every asset or none of them
+	 * @return a summary {@link Map}: error messages, error count, bundle id and total assets
+	 * @throws DotPublisherException an error occurred when adding an asset to the queue
+	 */
+	public abstract Map<String, Object> addContentsToUnpublish(List<String> identifiers, String bundleId, Date unpublishDate, User user, DeliveryStrategy deliveryStrategy, boolean allOrNothing) throws DotPublisherException;
 
 	/**
 	 * Persists the relationship between a List of assets and the bundle that
@@ -280,7 +317,7 @@ public abstract class PublisherAPI {
 	/**
 	 * Returns a paginated page of the "scheduled" tier (see {@link #countScheduledBundleIds(String)}),
 	 * one row per bundle ordered by publish date ascending. Each row map contains the keys:
-	 * {@code bundle_id}, {@code bundle_name}, {@code filter_key}, {@code publish_date},
+	 * {@code bundle_id}, {@code bundle_name}, {@code filter_key}, {@code owner}, {@code pushed_by}, {@code publish_date},
 	 * {@code entered_date}, {@code asset_count} and {@code environment_count}.
 	 *
 	 * @param limit  max rows for the page
@@ -327,6 +364,19 @@ public abstract class PublisherAPI {
 	 * @throws DotPublisherException
 	 */
 	public abstract Integer countQueueElementsGroupByBundleId() throws DotPublisherException;
+
+	/**
+	 * Counts the assets queued in each of the given bundles, in one query per batch of
+	 * bundle ids rather than one per bundle. For an unsent bundle these are the same rows
+	 * {@link #getQueueElementsByBundleId(String)} returns.
+	 *
+	 * @param bundleIds the bundles to count; {@code null} or empty returns an empty map
+	 * @return the number of queued assets per bundle id. A bundle with no queued assets is
+	 *         absent from the map rather than mapped to zero.
+	 * @throws DotPublisherException if the count query fails
+	 */
+	public abstract Map<String, Integer> countQueueElementsByBundleIds(Collection<String> bundleIds)
+			throws DotPublisherException;
 
 	/**
 	 * Get queue element by asset

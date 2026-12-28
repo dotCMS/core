@@ -4,9 +4,17 @@ import {
     SpectatorHttp,
     SpyObject
 } from '@openng/spectator/vitest';
-import { firstValueFrom, of } from 'rxjs';
+import { firstValueFrom, of, throwError } from 'rxjs';
 
-import { DotContentletService, DotUploadFileService, DotUploadService } from '@dotcms/data-access';
+import { HttpErrorResponse, HttpParams } from '@angular/common/http';
+
+import {
+    DotContentletService,
+    DotLanguagesService,
+    DotUploadFileService,
+    DotUploadService
+} from '@dotcms/data-access';
+import { DotLanguage } from '@dotcms/dotcms-models';
 import { createFakeContentlet } from '@dotcms/utils-testing';
 
 import { DotFileFieldUploadService, UploadFileProps } from './upload-file.service';
@@ -24,7 +32,8 @@ describe('DotFileFieldUploadService', () => {
         providers: [
             mockProvider(DotUploadFileService),
             mockProvider(DotContentletService),
-            mockProvider(DotUploadService)
+            mockProvider(DotUploadService),
+            mockProvider(DotLanguagesService)
         ]
     });
 
@@ -402,6 +411,67 @@ describe('DotFileFieldUploadService', () => {
                 expect(dotContentletService.getContentletByInodeWithContent).toHaveBeenCalledWith(
                     'test-identifier'
                 );
+            });
+        });
+
+        describe('in the language of the content', () => {
+            const ASSET = createFakeContentlet({ identifier: 'asset-id' });
+            const notFound = () => throwError(() => new HttpErrorResponse({ status: 404 }));
+            /** The language of each request, in order. */
+            const requestedLanguages = () =>
+                dotContentletService.getContentletByInodeWithContent.mock.calls.map(([, params]) =>
+                    (params as HttpParams)?.get('language')
+                );
+
+            beforeEach(() => {
+                dotContentletService.getContentletByInodeWithContent.mockReset();
+                spectator
+                    .inject(DotLanguagesService)
+                    .getDefault.mockReturnValue(of({ id: 1 } as DotLanguage));
+            });
+
+            it('should ask for the version in that language', async () => {
+                dotContentletService.getContentletByInodeWithContent.mockReturnValue(of(ASSET));
+
+                const result = await firstValueFrom(
+                    spectator.service.getContentById('asset-id', '2')
+                );
+
+                expect(result).toBe(ASSET);
+                expect(requestedLanguages()).toEqual(['2']);
+            });
+
+            it('should fall back to the default language when it has no such version', async () => {
+                dotContentletService.getContentletByInodeWithContent
+                    .mockReturnValueOnce(notFound())
+                    .mockReturnValueOnce(of(ASSET));
+
+                const result = await firstValueFrom(
+                    spectator.service.getContentById('asset-id', '2')
+                );
+
+                expect(result).toBe(ASSET);
+                expect(requestedLanguages()).toEqual(['2', '1']);
+            });
+
+            it('should not ask twice when the content is in the default language', async () => {
+                dotContentletService.getContentletByInodeWithContent.mockReturnValue(notFound());
+
+                await expect(
+                    firstValueFrom(spectator.service.getContentById('asset-id', '1'))
+                ).rejects.toMatchObject({ status: 404 });
+                expect(requestedLanguages()).toEqual(['1']);
+            });
+
+            it('should not fall back on any other error', async () => {
+                dotContentletService.getContentletByInodeWithContent.mockReturnValue(
+                    throwError(() => new HttpErrorResponse({ status: 500 }))
+                );
+
+                await expect(
+                    firstValueFrom(spectator.service.getContentById('asset-id', '2'))
+                ).rejects.toMatchObject({ status: 500 });
+                expect(requestedLanguages()).toEqual(['2']);
             });
         });
     });

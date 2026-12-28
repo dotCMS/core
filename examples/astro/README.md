@@ -182,13 +182,15 @@ cp .env.local.example .env.local
 
 Then set each variable in the `.env.local` file:
 
-- `NEXT_PUBLIC_DOTCMS_HOST`: The URL of your dotCMS site.
-- `NEXT_PUBLIC_DOTCMS_AUTH_TOKEN`: The API Key you created in Step 2B.
-- `NEXT_PUBLIC_DOTCMS_SITE_ID`: The site key of the site you want to use.
+- `PUBLIC_DOTCMS_HOST`: The URL of your dotCMS site.
+- `PUBLIC_DOTCMS_AUTH_TOKEN`: The API Key you created in Step 2B.
+- `PUBLIC_DOTCMS_SITE_ID`: The site key of the site you want to use.
 
 The site ID variable refers to the site that will be used to pull content into your Astro app. dotCMS is a multi-site CMS, meaning a single instance can manage multiple websites; the site ID specifies which site's content should be pulled into your Astro app. If left empty or given an incorrect value, content will be pulled from the default site configured in dotCMS.
 
 You can find the values for this variable — site keys or identifiers both work, though keys are simpler and more recommended — under System > Sites. Learn more about [dotCMS Multi-Site management here](https://dev.dotcms.com/docs/multi-site-management#multi-site-management).
+
+> **Deploying?** Set these variables in your hosting provider before building. The example reads them at build time, so rebuild after changing them.
 
 ### Step 4: Run the Application
 
@@ -337,9 +339,9 @@ Here's how the client is configured:
 import { createDotCMSClient } from "@dotcms/client";
 
 export const dotCMSClient = createDotCMSClient({
-  dotcmsUrl: process.env.NEXT_PUBLIC_DOTCMS_HOST,
-  authToken: process.env.NEXT_PUBLIC_DOTCMS_AUTH_TOKEN,
-  siteId: process.env.NEXT_PUBLIC_DOTCMS_SITE_ID,
+  dotcmsUrl: import.meta.env.PUBLIC_DOTCMS_HOST,
+  authToken: import.meta.env.PUBLIC_DOTCMS_AUTH_TOKEN,
+  siteId: import.meta.env.PUBLIC_DOTCMS_SITE_ID,
   requestOptions: {
     cache: "no-cache",
   },

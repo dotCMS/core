@@ -112,6 +112,11 @@ export interface EditContentState {
     // User state
     /** The logged-in user; `null` until `loadCurrentUser` answers, or when it fails. */
     currentUser: DotCurrentUser | null;
+    /**
+     * Whether the user can open the Rules portlet. `null` until asked; asked once, when a content
+     * type that offers rules through its overrides is shown.
+     */
+    canAccessRules: boolean | null;
 
     // UI state
     /** UI preferences saved in sessionStorage on every change (see `withUI`). */
@@ -142,6 +147,16 @@ export interface EditContentState {
      * answered, so an unchecked lock is never mistaken for a denied one (see `isReadOnly`).
      */
     canLock: boolean | null;
+    /**
+     * Whether the user may publish the current contentlet, from the same `_canlock` answer.
+     * `null` until it has answered, or when the backend does not say.
+     */
+    canPublish: boolean | null;
+    /**
+     * Whether the user may publish new content of the current type. `null` until known; asked
+     * only for a type with its own actions (see `getContentTypeOverrides`).
+     */
+    canPublishNew: boolean | null;
 
     // Form state
     /** Values, saved baseline and edited fields of the form; the source of truth for dirty. */
@@ -286,6 +301,7 @@ export const initialRootState: EditContentState = {
 
     // User state
     currentUser: null,
+    canAccessRules: null,
 
     // UI state
     uiState: {
@@ -309,6 +325,8 @@ export const initialRootState: EditContentState = {
     // Lock state
     lockStatus: ComponentStatus.IDLE,
     canLock: null,
+    canPublish: null,
+    canPublishNew: null,
 
     // Form state
     form: { values: {}, baseline: {}, editedFields: {}, itemKey: null },
@@ -385,6 +403,7 @@ export const DotEditContentStore = signalStore(
             props: type<{
                 isLoaded: Signal<boolean>;
                 getResetWorkflowAction: Signal<DotCMSWorkflowAction | undefined>;
+                getActions: Signal<DotCMSWorkflowAction[]>;
             }>(),
             methods: type<{ openSidebarTemporarily(): void }>()
         },

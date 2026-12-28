@@ -205,6 +205,14 @@ public class OAuthWebInterceptor implements WebInterceptor {
 
     // ---------- callback ----------
 
+    /**
+     * Validates the provider response and redirects using the session left by login.
+     *
+     * @param request OAuth callback request
+     * @param response receives the redirect or access denial
+     * @return the result that stops further request processing
+     * @throws IOException if the response cannot be sent
+     */
     private Result handleCallback(final HttpServletRequest request,
                                   final HttpServletResponse response) throws IOException {
 
@@ -314,13 +322,16 @@ public class OAuthWebInterceptor implements WebInterceptor {
 
             oauthHelper.login(request, response, provider, accessToken, user);
 
+            // Login can invalidate the original session and copy its attributes to a new one.
             final HttpSession postLoginSession = request.getSession(false);
-            if (postLoginSession != null && UtilMethods.isSet(idToken)) {
-                postLoginSession.setAttribute(OAuthConstants.SESSION_ID_TOKEN, idToken);
+            String originalUri = null;
+            if (postLoginSession != null) {
+                originalUri = (String) postLoginSession.getAttribute(OAuthConstants.SESSION_ORIGINAL_REQUEST);
+                postLoginSession.removeAttribute(OAuthConstants.SESSION_ORIGINAL_REQUEST);
+                if (UtilMethods.isSet(idToken)) {
+                    postLoginSession.setAttribute(OAuthConstants.SESSION_ID_TOKEN, idToken);
+                }
             }
-
-            final String originalUri = (String) session.getAttribute(OAuthConstants.SESSION_ORIGINAL_REQUEST);
-            session.removeAttribute(OAuthConstants.SESSION_ORIGINAL_REQUEST);
 
             final String fallback = user.isBackendUser() ? "/dotAdmin/" : "/";
             final String redirectTo = sanitizeRedirect(originalUri, fallback);

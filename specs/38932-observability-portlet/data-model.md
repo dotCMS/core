@@ -249,16 +249,16 @@ Keys and sources (FR-011; headline keys marked H):
 
 | Key | Source | Period |
 |---|---|---|
-| `db.connections.active` (H), `db.connections.max`, `db.connections.waiting` | Sum over pools of the Hikari active, maximum-pool-size and awaiting-threads gauges | CURRENT |
+| `db.connections.active` (H), `db.connections.max`, `db.connections.waiting` | The Hikari active, maximum-pool-size and awaiting-threads gauges of the application's main pool, the one `DbConnectionFactory.getDataSource()` returns; other pools, such as a disk cache's, are left out, and the figures are not reported when the main pool is not known | CURRENT |
 | `http.requests.perMinute` (H) | Change in requests started, scaled to one minute | LAST_INTERVAL |
 | `http.errors.serverShare` (H), `http.errors.clientShare` | Change in 5xx (or 4xx) responses over change in completed responses | LAST_INTERVAL; NO_TRAFFIC when no responses completed |
 | `http.requests.inProgress` | Active requests gauge | CURRENT |
 | `http.responseTime.averageMs` (H) | Change in total tracked duration over change in completed responses | LAST_INTERVAL |
 | `sessions.active` | Sum over hosts and contexts of active Tomcat sessions | CURRENT |
-| `memory.heap.usedBytes` (H), `memory.heap.availableBytes` | Heap used; available is the sum of non-negative heap maximums minus used | CURRENT |
+| `memory.heap.usedBytes` (H), `memory.heap.availableBytes` | Heap used; available is the JVM-wide heap maximum minus used, not reported when the JVM defines no maximum | CURRENT |
 | `gc.timePercent` | Change in total GC pause over the interval, times 100 | LAST_INTERVAL |
 | `search.reachable`, `search.clusterState` (H) | The search health check's last result | AS_OF_CHECK |
-| `cache.hitRatePercent` | Change in hits over change in hits plus loads | LAST_INTERVAL |
+| `cache.hitRatePercent` | Change in in-memory cache hits over change in lookups (hits plus misses), both counted in `CaffineCache.get` since start, so a miss that a later cache tier answers still counts as a miss | LAST_INTERVAL |
 | `cache.invalidations.dropped`, `cache.invalidations.failed` | The cache transport check's data; NOT_APPLICABLE with no transport | SINCE_START |
 
 A counter that went down between samples gives NOT_REPORTED for that interval. When metrics collection is off, the
@@ -267,13 +267,26 @@ available: `search.reachable`, `search.clusterState`, `cache.invalidations.dropp
 `cache.invalidations.failed`.
 
 Sampler state: a ring of 13 samples taken every 5 seconds, each `{nanos, at, values}` where `values` maps each counter
-(requests started; responses 2xx, 3xx, 4xx, 5xx and other; total duration; total GC pause; cache hits; cache loads) to
-a reading or empty. Lost on restart, so a just-started node shows "not enough data yet" until its second reading.
+(requests started; responses 2xx, 3xx, 4xx, 5xx and other; total duration; total GC pause; cache lookup hits; cache lookup misses) to
+a reading or empty. Every counter is an in-memory value: the cache counters come from the providers' lookup counts,
+never from their region statistics, which count disk cache rows and scan Redis keys (FR-014). Lost on restart, so a just-started node shows "not enough data yet" until its second reading.
 
 ### 2.7 Audit stream counts
 
-`AuditStreamCounts {written, dropped, failed, since}` from an `AuditStreamCountsSource` CDI bean. Availability:
-`AVAILABLE` (bean present), `NOT_IN_THIS_VERSION` (no bean), `NOT_REPORTED` (the bean threw) (FR-037).
+`AuditStreamCounts {enabled, written, dropped, failed, since}` from an `AuditStreamCountsSource` CDI bean, whose one
+method `counts()` the audit events feature (dotCMS/core#38764) implements and which never throws, also when the stream
+is off. `enabled` says whether the stream is switched on; the counts are since the node started.
+
+Availability (FR-037):
+
+- `AVAILABLE`: a bean is present and reports `enabled` true.
+- `SWITCHED_OFF`: a bean is present and reports `enabled` false, so a stream turned off is not shown as zero events
+  with nothing wrong. The counts are passed on as the bean reports them.
+- `NOT_IN_THIS_VERSION`: no bean implements the interface. The portlet ships no default bean, because a second bean of
+  the same type would make the lookup ambiguous once the audit feature adds its own.
+- `NOT_REPORTED`: the lookup failed, the bean threw, or it answered with no counts.
+
+For every availability other than `AVAILABLE` and `SWITCHED_OFF`, the counts and `since` are null, never 0.
 
 ### 2.8 Log entry
 

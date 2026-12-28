@@ -1,7 +1,9 @@
 import { Route } from '@angular/router';
 
 import { DotObservabilityShellComponent } from './dot-observability-shell/dot-observability-shell.component';
+import { DotObservabilityAuditComponent } from './sections/audit/audit.component';
 import { DotObservabilityHealthComponent } from './sections/health/health.component';
+import { DotObservabilityMetricsComponent } from './sections/metrics/metrics.component';
 import { DotObservabilityOverviewComponent } from './sections/overview/overview.component';
 
 /** The shell at the portlet root, with one child route per section in the fixed order. */
@@ -12,7 +14,9 @@ export const dotObservabilityRoutes: Route[] = [
         children: [
             { path: '', redirectTo: 'overview', pathMatch: 'full' },
             { path: 'overview', component: DotObservabilityOverviewComponent },
-            { path: 'health', component: DotObservabilityHealthComponent }
+            { path: 'health', component: DotObservabilityHealthComponent },
+            { path: 'metrics', component: DotObservabilityMetricsComponent },
+            { path: 'audit', component: DotObservabilityAuditComponent }
         ]
     }
 ];

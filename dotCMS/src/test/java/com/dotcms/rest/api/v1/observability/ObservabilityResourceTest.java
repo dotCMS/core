@@ -20,7 +20,9 @@ import com.dotcms.health.model.HealthStatus;
 import com.dotcms.health.service.HealthStateManager;
 import com.dotcms.observability.NodeIdentity;
 import com.dotcms.observability.ObservabilityFeature;
+import com.dotcms.observability.audit.ObservabilityAuditService;
 import com.dotcms.observability.health.ObservabilityHealthService;
+import com.dotcms.observability.metrics.ObservabilityMetricsService;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.api.v1.DotObjectMapperProvider;
@@ -29,8 +31,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.liferay.portal.model.User;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.ws.rs.NotFoundException;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -84,7 +88,8 @@ public class ObservabilityResourceTest {
                 .build());
         healthService = spy(new ObservabilityHealthService(manager));
 
-        resource = new ObservabilityResource(webResource, healthService, nodeIdentity);
+        resource = new ObservabilityResource(webResource, healthService, mock(ObservabilityMetricsService.class),
+                new ObservabilityAuditService(Optional::empty), nodeIdentity);
         request = mock(HttpServletRequest.class);
         response = mock(HttpServletResponse.class);
     }
@@ -132,6 +137,28 @@ public class ObservabilityResourceTest {
         assertThrows(NotFoundException.class, () -> resource.rerunHealth(request, response));
 
         verifyNoInteractions(webResource, manager);
+    }
+
+    /**
+     * Given Scenario: the feature flag is off, and the resource is built the way the server builds it.
+     * Expected Result: reading the audit stream counts answers 404 before the caller is looked at, and the counts
+     * source is never looked up.
+     */
+    @Test
+    public void testGetAudit_WhenFeatureIsOff_ShouldAnswerNotFoundBeforeAnyWork() {
+        ObservabilityFeature.setEnabledForTesting(false);
+        final AtomicBoolean sourceLookedUp = new AtomicBoolean(false);
+        final ObservabilityResource offResource = new ObservabilityResource(webResource, healthService,
+                mock(ObservabilityMetricsService.class), new ObservabilityAuditService(() -> {
+                    sourceLookedUp.set(true);
+                    return Optional.empty();
+                }), mock(NodeIdentity.class));
+
+        assertThrows(NotFoundException.class, () -> offResource.getAudit(request, response));
+        assertThrows(NotFoundException.class, () -> new ObservabilityResource().getAudit(request, response));
+
+        assertFalse(sourceLookedUp.get());
+        verifyNoInteractions(webResource);
     }
 
     /**

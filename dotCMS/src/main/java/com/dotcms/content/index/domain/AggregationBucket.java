@@ -33,13 +33,21 @@ import javax.annotation.Nullable;
  *                        hand to templates ({@link #withLegacyKeyAsString()}): it makes
  *                        {@code $json.generate} print the bucket as Elasticsearch's did
  *                        ({@link #toJSONOverride()}). Kept out of the neutral JSON.
+ * @param numericKey      the key as the number the engine sent, when {@code key} holds something
+ *                        else: a {@code terms} bucket on a date field keeps the formatted date in
+ *                        {@code key} (what Elasticsearch's {@code getKeyAsString()} gave), while
+ *                        Elasticsearch's own bucket answered {@code getKey()} with epoch-millis. Only
+ *                        the legacy view reads it, so {@code esSearch} prints the number in every
+ *                        phase (#39107). {@code null} when the engine sent no number. Kept out of the
+ *                        neutral JSON.
  */
 public record AggregationBucket(
         String key,
         long docCount,
         Map<String, Aggregation> subAggregations,
         @com.fasterxml.jackson.annotation.JsonIgnore @Nullable String formattedKey,
-        @com.fasterxml.jackson.annotation.JsonIgnore boolean legacyKeyAsString) implements JSONOverride {
+        @com.fasterxml.jackson.annotation.JsonIgnore boolean legacyKeyAsString,
+        @com.fasterxml.jackson.annotation.JsonIgnore @Nullable String numericKey) implements JSONOverride {
 
     /**
      * Canonical constructor. {@code subAggregations} defaults to an empty map when {@code null}
@@ -59,7 +67,23 @@ public record AggregationBucket(
      */
     public AggregationBucket(final String key, final long docCount,
             final Map<String, Aggregation> subAggregations) {
-        this(key, docCount, subAggregations, null, false);
+        this(key, docCount, subAggregations, null, false, null);
+    }
+
+    /**
+     * The constructor as it was before the numeric key was kept, so code compiled against it keeps
+     * working: no numeric key.
+     *
+     * @param key               the bucket key
+     * @param docCount          the number of documents in the bucket
+     * @param subAggregations   the nested sub-aggregations
+     * @param formattedKey      the key as the engine formatted it, or {@code null}
+     * @param legacyKeyAsString whether this is the {@code esSearch}/{@code esRaw} legacy view
+     */
+    public AggregationBucket(final String key, final long docCount,
+            final Map<String, Aggregation> subAggregations, @Nullable final String formattedKey,
+            final boolean legacyKeyAsString) {
+        this(key, docCount, subAggregations, formattedKey, legacyKeyAsString, null);
     }
 
     /**
@@ -71,7 +95,8 @@ public record AggregationBucket(
      */
     public AggregationBucket withLegacyKeyAsString() {
         return new AggregationBucket(key, docCount,
-                AggregationMap.legacyOf(Aggregation.withLegacyBucketKeys(subAggregations)), formattedKey, true);
+                AggregationMap.legacyOf(Aggregation.withLegacyBucketKeys(subAggregations)), formattedKey, true,
+                numericKey);
     }
 
     /**
@@ -90,9 +115,10 @@ public record AggregationBucket(
             return this;
         }
         final Map<String, Object> shape = new LinkedHashMap<>();
-        shape.put("key", getKey());
+        final Number rawNumber = numericKeyAsNumber();
+        shape.put("key", rawNumber != null ? rawNumber : getKey());
         shape.put("keyAsString", getKeyAsString());
-        final Number keyAsNumber = getKeyAsNumber();
+        final Number keyAsNumber = rawNumber != null ? rawNumber : getKeyAsNumber();
         if (keyAsNumber != null && formattedKey == null) {
             shape.put("keyAsNumber", keyAsNumber);
         }
@@ -105,8 +131,46 @@ public record AggregationBucket(
     // Legacy / Velocity-friendly getters (mirror the ES Terms.Bucket API shape)
     // -------------------------------------------------------------------------
 
+    /**
+     * The key, mirroring {@code Bucket#getKey()}. In the legacy view of a bucket whose key is not the
+     * number the engine sent (a {@code terms} bucket on a date field), it is that number, as
+     * Elasticsearch's own bucket answered; otherwise it is {@link #key()}.
+     *
+     * @return the bucket key
+     */
     public String getKey() {
-        return key();
+        return legacyKeyAsString() && numericKey() != null ? numericKey() : key();
+    }
+
+    /** @return {@link #numericKey()} as a {@link Number}, or {@code null} when there is none */
+    @Nullable
+    private Number numericKeyAsNumber() {
+        return numericKey() == null ? null : parseNumber(numericKey());
+    }
+
+    /**
+     * Parses a bucket key as the narrowest {@link Number} that holds it exactly: a {@link Long}, a
+     * {@link java.math.BigInteger} for an integer beyond {@code Long.MAX_VALUE} (an
+     * {@code unsigned_long} field), or a {@link Double} for a decimal key (a {@code double} field).
+     *
+     * @param text the key text
+     * @return the number, or {@code null} when the text is not a number
+     */
+    @Nullable
+    private static Number parseNumber(final String text) {
+        try {
+            return Long.valueOf(text);
+        } catch (final NumberFormatException notLong) {
+            try {
+                return new java.math.BigInteger(text);
+            } catch (final NumberFormatException notInteger) {
+                try {
+                    return Double.valueOf(text);
+                } catch (final NumberFormatException notNumber) {
+                    return null;
+                }
+            }
+        }
     }
 
     /**
@@ -124,21 +188,20 @@ public record AggregationBucket(
     }
 
     /**
-     * The key parsed as a {@link Number}, mirroring {@code Terms.Bucket#getKeyAsNumber()}.
-     * Returns {@code null} when the key is not numeric (so {@code $!{bucket.getKeyAsNumber()}}
-     * renders empty rather than throwing).
+     * The key as a {@link Number}, mirroring {@code Terms.Bucket#getKeyAsNumber()}. In the legacy view
+     * of a bucket that kept the engine's number ({@link #numericKey()}), it is that number, as
+     * Elasticsearch's own bucket answered (epoch-millis for a terms bucket on a date field);
+     * otherwise {@link #key()} parsed as a number. Returns {@code null} when the key is not numeric
+     * (so {@code $!{bucket.getKeyAsNumber()}} renders empty rather than throwing).
+     *
+     * @return the numeric key, or {@code null}
      */
     @Nullable
     public Number getKeyAsNumber() {
-        try {
-            return Long.valueOf(key());
-        } catch (final NumberFormatException longMiss) {
-            try {
-                return Double.valueOf(key());
-            } catch (final NumberFormatException doubleMiss) {
-                return null;
-            }
+        if (legacyKeyAsString() && numericKey() != null) {
+            return numericKeyAsNumber();
         }
+        return parseNumber(key());
     }
 
     public long getDocCount() {
@@ -158,11 +221,21 @@ public record AggregationBucket(
     // ES factories
     // -------------------------------------------------------------------------
 
-    /** Creates a bucket from an Elasticsearch terms bucket, including its sub-aggregations. */
+    /**
+     * Creates a bucket from an Elasticsearch terms bucket, including its sub-aggregations. The key is
+     * the text Elasticsearch formatted ({@code getKeyAsString()}); when the bucket's key is a number
+     * (a terms aggregation on a long or date field), the number is kept as {@code numericKey} for
+     * the {@code esSearch} legacy view.
+     *
+     * @param esBucket the Elasticsearch terms bucket
+     * @return the neutral bucket
+     */
     public static AggregationBucket from(
             final org.elasticsearch.search.aggregations.bucket.terms.Terms.Bucket esBucket) {
+        final Object rawKey = esBucket.getKey();
         return builder()
                 .key(esBucket.getKeyAsString())
+                .numericKey(rawKey instanceof Number ? String.valueOf(rawKey) : null)
                 .docCount(esBucket.getDocCount())
                 .subAggregations(Aggregation.from(esBucket.getAggregations()))
                 .build();
@@ -216,11 +289,32 @@ public record AggregationBucket(
                 .build();
     }
 
-    /** Creates a bucket from an OpenSearch long-terms bucket, including its sub-aggregations. */
+    /**
+     * Creates a bucket from an OpenSearch long-terms bucket (a terms aggregation on a long or date
+     * field), including its sub-aggregations. Since opensearch-java 3.x the key is a
+     * {@code LongTermsBucketKey} union, a signed {@code Long} or, for an {@code unsigned_long} field,
+     * the number as text; it has no {@code toString()} of its own, so it is unwrapped here (#39107).
+     * The key matches {@link #from(org.elasticsearch.search.aggregations.bucket.terms.Terms.Bucket)}:
+     * the text OpenSearch formatted when it sent one (a date field), otherwise the number, which is
+     * also kept as {@code numericKey} for the {@code esSearch} legacy view.
+     *
+     * @param osBucket the OpenSearch long-terms bucket
+     * @return the neutral bucket
+     */
     public static AggregationBucket fromOS(
             final org.opensearch.client.opensearch._types.aggregations.LongTermsBucket osBucket) {
+        // The key is a union, not a value, and it has no toString(): String.valueOf(osKey) would print
+        // "LongTermsBucketKey@<hash>". It holds the number in one of two forms, and isSigned() says
+        // which: signed() is a Long, for every long or date field (epoch-millis); unsigned() is the
+        // number as a String, for an unsigned_long field whose values can exceed Long.MAX_VALUE.
+        final org.opensearch.client.opensearch._types.aggregations.LongTermsBucketKey osKey = osBucket.key();
+        final String number = osKey.isSigned() ? String.valueOf(osKey.signed()) : osKey.unsigned();
+        // Same key as the Elasticsearch terms factory (getKeyAsString()): OpenSearch sends key_as_string
+        // only for a date field, with the formatted date; any other field keys by the number itself.
+        // The number is also kept apart so the esSearch legacy view can print it as Elasticsearch did.
         return builder()
-                .key(String.valueOf(osBucket.key()))
+                .key(osBucket.keyAsString() != null ? osBucket.keyAsString() : number)
+                .numericKey(number)
                 .docCount(osBucket.docCount())
                 .subAggregations(Aggregation.fromOS(osBucket.aggregations()))
                 .build();
@@ -281,6 +375,7 @@ public record AggregationBucket(
         private long docCount;
         private Map<String, Aggregation> subAggregations = Collections.emptyMap();
         private String formattedKey;
+        private String numericKey;
 
         public Builder key(final String key) {
             this.key = key;
@@ -309,8 +404,20 @@ public record AggregationBucket(
             return this;
         }
 
+        /**
+         * Sets the key as the number the engine sent; see {@link AggregationBucket#numericKey()}.
+         *
+         * @param numericKey the numeric key, or {@code null} when the engine sent none
+         * @return this builder
+         */
+        public Builder numericKey(@Nullable final String numericKey) {
+            this.numericKey = numericKey;
+            return this;
+        }
+
+        /** @return the bucket built from the values set on this builder */
         public AggregationBucket build() {
-            return new AggregationBucket(key, docCount, subAggregations, formattedKey, false);
+            return new AggregationBucket(key, docCount, subAggregations, formattedKey, false, numericKey);
         }
     }
 }

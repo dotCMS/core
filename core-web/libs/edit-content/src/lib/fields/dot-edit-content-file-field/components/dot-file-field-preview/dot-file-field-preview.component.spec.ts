@@ -9,6 +9,7 @@ import { of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
+import { By } from '@angular/platform-browser';
 
 import { ConfirmationService } from 'primeng/api';
 import { Dialog } from 'primeng/dialog';
@@ -22,6 +23,11 @@ import { NEW_FILE_MOCK, TEMP_FILE_MOCK, NEW_FILE_EDITABLE_MOCK } from '../../../
 
 describe('DotFileFieldPreviewComponent', () => {
     let spectator: Spectator<DotFileFieldPreviewComponent>;
+
+    // The file info dialog. Queried by test id: the remove ConfirmDialog renders a Dialog too.
+    const infoDialog = () =>
+        spectator.debugElement.query(By.css('[data-testid="file-info-dialog"]'))
+            ?.componentInstance as Dialog;
     let dotResourceLinksService: SpyObject<DotResourceLinksService>;
 
     const createComponent = createComponentFactory({
@@ -60,6 +66,56 @@ describe('DotFileFieldPreviewComponent', () => {
         it('should be created', () => {
             spectator.detectChanges();
             expect(spectator.component).toBeTruthy();
+        });
+
+        describe('Remove', () => {
+            const clickRemove = (): void => {
+                const button = spectator
+                    .query(byTestId('remove-button'))
+                    ?.querySelector<HTMLButtonElement>('button');
+
+                if (!button) {
+                    throw new Error('The remove button was not rendered');
+                }
+
+                spectator.click(button);
+            };
+
+            // A centered dialog has no anchor to position, so it cannot push the page past the
+            // window as the ConfirmPopup did near the bottom of the screen (#38965).
+            it('should confirm in a dialog, not a popup anchored to the button', () => {
+                spectator.detectChanges();
+
+                expect(spectator.query('p-confirmdialog')).toExist();
+                expect(spectator.query('p-confirmpopup')).toBeNull();
+            });
+
+            it('should ask with PrimeNG danger and secondary buttons', () => {
+                const confirmationService = spectator.inject(ConfirmationService, true);
+                const confirmSpy = vi.spyOn(confirmationService, 'confirm');
+                spectator.detectChanges();
+
+                clickRemove();
+
+                expect(confirmSpy).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        acceptButtonProps: expect.objectContaining({ severity: 'danger' }),
+                        rejectButtonProps: expect.objectContaining({ severity: 'secondary' })
+                    })
+                );
+            });
+
+            it('should remove the file once the user accepts', () => {
+                const confirmationService = spectator.inject(ConfirmationService, true);
+                const confirmSpy = vi.spyOn(confirmationService, 'confirm');
+                const removeSpy = vi.spyOn(spectator.component.removeFile, 'emit');
+                spectator.detectChanges();
+
+                clickRemove();
+                confirmSpy.mock.calls[0][0].accept?.();
+
+                expect(removeSpy).toHaveBeenCalled();
+            });
         });
 
         it('should show download button for temp preview file', () => {
@@ -173,7 +229,7 @@ describe('DotFileFieldPreviewComponent', () => {
 
             const infoBtnElement = spectator.query(byTestId('info-btn'));
 
-            const dialogComponent = spectator.query(Dialog);
+            const dialogComponent = infoDialog();
 
             spectator.click(infoBtnElement);
             expect(dialogComponent.visible).toBeTruthy();
@@ -184,7 +240,7 @@ describe('DotFileFieldPreviewComponent', () => {
 
             const infoBtnElement = spectator.query(byTestId('info-btn-responsive'));
 
-            const dialogComponent = spectator.query(Dialog);
+            const dialogComponent = infoDialog();
 
             spectator.click(infoBtnElement);
             expect(dialogComponent.visible).toBeTruthy();
@@ -227,6 +283,31 @@ describe('DotFileFieldPreviewComponent', () => {
 
             expect(links.length).toBe(4);
             expect(copyBtns.length).toBe(3);
+        });
+
+        it('should label the file info dialog button Close and close the dialog on click', () => {
+            spectator.detectChanges();
+
+            const infoButton = spectator.query(byTestId('info-btn'))?.querySelector('button');
+            if (!infoButton) {
+                throw new Error('info button not rendered');
+            }
+            spectator.click(infoButton);
+            spectator.detectChanges();
+
+            const closeBtn = spectator.query(byTestId('dialog-close'), { root: true });
+
+            expect(closeBtn).toHaveText('Close');
+            expect(closeBtn).not.toHaveText('Cancel');
+
+            const closeButton = closeBtn?.querySelector('button');
+            if (!closeButton) {
+                throw new Error('Close button not rendered');
+            }
+            spectator.click(closeButton);
+            spectator.detectChanges();
+
+            expect(infoDialog()?.visible).toBe(false);
         });
     });
 
@@ -320,7 +401,7 @@ describe('DotFileFieldPreviewComponent', () => {
         it('should not open dialog when clicking disabled info button', () => {
             const infoBtnComponent = spectator.query(byTestId('info-btn'));
             const actualButton = infoBtnComponent.querySelector('button') as HTMLButtonElement;
-            const dialogComponent = spectator.query(Dialog);
+            const dialogComponent = infoDialog();
 
             // Verify button is actually disabled
             expect(actualButton.disabled).toBe(true);
@@ -337,7 +418,7 @@ describe('DotFileFieldPreviewComponent', () => {
             const actualButton = infoResponsiveBtnComponent?.querySelector(
                 'button'
             ) as HTMLButtonElement;
-            const dialogComponent = spectator.query(Dialog);
+            const dialogComponent = infoDialog();
 
             // Verify button is actually disabled
             expect(actualButton?.disabled).toBe(true);

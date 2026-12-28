@@ -6,7 +6,11 @@ import { of, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { fakeAsync, tick } from '@angular/core/testing';
 
-import { DotCurrentUserService, DotHttpErrorManagerService } from '@dotcms/data-access';
+import {
+    DotContentTypeService,
+    DotCurrentUserService,
+    DotHttpErrorManagerService
+} from '@dotcms/data-access';
 import { CurrentUserDataMock } from '@dotcms/utils-testing';
 
 import { withUser } from './user.feature';
@@ -21,7 +25,7 @@ describe('UserFeature', () => {
 
     const createStore = createServiceFactory({
         service: signalStore(withState({ ...initialRootState }), withUser()),
-        mocks: [DotCurrentUserService, DotHttpErrorManagerService]
+        mocks: [DotContentTypeService, DotCurrentUserService, DotHttpErrorManagerService]
     });
 
     beforeEach(() => {

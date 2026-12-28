@@ -93,6 +93,14 @@ export class AddRelationshipsComponent implements OnInit {
     );
 
     /**
+     * Whether the editor may choose the language. Not when the dialog was opened for content in a
+     * given language: the list is then limited to it. Content Drive's filter gives none.
+     */
+    protected readonly $showLanguageFilter = computed(
+        () => !this.#dialogConfig.data?.contentletContext?.languageId
+    );
+
+    /**
      * Dialog title. A picker is titled "Select …" after what it picks — the target content type
      * when the caller knows it, otherwise the generic "Select Content". It no longer repeats the
      * footer's "Add Relationships" button.

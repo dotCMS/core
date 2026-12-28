@@ -131,6 +131,14 @@ target/dist/dotserver/tomcat-${tomcat.version}/
 └── pyroscope/                   # Pyroscope profiling agent (optional)
 ```
 
+Docker builds and production builds (`-Pprod` or `-Dprod=true`) precompile JSPs during
+`prepare-package`. Jasper adds servlet mappings to a staged copy of `WEB-INF/web.xml`.
+The WAR and Docker image use the same mappings and compiled classes. Static fragments and
+legacy exceptions listed in `dotCMS/src/main/jspc-excludes.txt` are not compiled separately.
+
+For local JSP editing, use `-Djspc.skip=true` when building the image or run with
+`-Pmap-dev-paths`. Non-production builds with `-Ddocker.skip` already skip precompilation.
+
 #### 2. Component Integration
 **Core Components**:
 - **WAR File**: Main application (exploded)

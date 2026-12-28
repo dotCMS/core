@@ -178,6 +178,42 @@ public class PushNowActionletTest extends BaseWorkflowIntegrationTest {
     }
 
     /**
+     * Method to Test: {@link PushNowActionlet#executeAction}
+     * Given: a workflow action with the Push Now sub-action
+     * When:  a user fires it on a contentlet
+     * Should: save the bundle with that user recorded as its pusher (#38074).
+     */
+    @Test
+    public void test_PushNowActionlet_BundleRecordsWorkflowUserAsPusher()
+            throws DotSecurityException, DotDataException, IllegalAccessException, AlreadyExistException, InstantiationException {
+        createTestContentType();
+        final String filterKey = "testPushedByFilterKey.yml" + System.currentTimeMillis();
+        createFilterDescriptor(filterKey, false);
+        final Environment environment = createEnvironment("TestPushedByEnvironment_" + System.currentTimeMillis());
+        createWorkflowWithPushNowActionlet(environment.getName(), filterKey, false);
+
+        final Contentlet cont = new Contentlet();
+        cont.setContentTypeId(type.id());
+        cont.setOwner(APILocator.systemUser().toString());
+        cont.setModDate(new Date());
+        cont.setLanguageId(1);
+        cont.setStringProperty("title", "Test Pushed By");
+        cont.setStringProperty("txt", "Test Pushed By Text");
+        cont.setIndexPolicy(IndexPolicy.WAIT_FOR);
+        cont.setBoolProperty(Contentlet.IS_TEST_MODE, true);
+        final Contentlet contentlet = contentletAPI.checkin(cont, adminUser, false);
+        contentlet.setActionId(schemeStepActionResult.getAction().getId());
+
+        final WorkflowProcessor processor = workflowAPI.fireWorkflowPreCheckin(contentlet, adminUser);
+        workflowAPI.fireWorkflowPostCheckin(processor);
+
+        final Bundle bundleCreated = FactoryLocator.getBundleFactory()
+                .findSentBundles(adminUser.getUserId(), 1, 0).stream().findFirst().get();
+        Assert.assertEquals(adminUser.getUserId(),
+                APILocator.getBundleAPI().getBundleById(bundleCreated.getId()).getPushedBy());
+    }
+
+    /**
      * This test is for the getParameters method.
      * In the Filter Param should come all the possible filters that the user have to select,
      * and the defaultValue should be a filter set as default = true.

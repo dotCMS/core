@@ -373,8 +373,20 @@
 							"listen": "test",
 							"script": {
 								"exec": [
-									"pm.test(\"Status code should be 404\", function () {",
-									"    pm.response.to.have.status(404);",
+									"// Host \"123\" resolves to 0.0.0.123, which never accepts the connection. The server gives up",
+									"// after its connect timeout (apitoken.remote.connect-timeout.ms, 5 s) instead of waiting for",
+									"// the OS timeout, which took minutes.",
+									"pm.test(\"Status code should be 504\", function () {",
+									"    pm.response.to.have.status(504);",
+									"});",
+									"",
+									"pm.test(\"Error says the receiving server didn't respond\", function () {",
+									"    pm.expect(pm.response.json().errors[0].message)",
+									"        .to.eql(\"The receiving server didn't respond. Check the address, port and protocol.\");",
+									"});",
+									"",
+									"pm.test(\"Gives up near the connect timeout\", function () {",
+									"    pm.expect(pm.response.responseTime).to.be.below(15000);",
 									"});",
 									""
 								],

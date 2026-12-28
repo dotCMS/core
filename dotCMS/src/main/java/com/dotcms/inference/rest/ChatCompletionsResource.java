@@ -1,13 +1,14 @@
 package com.dotcms.inference.rest;
 
 import com.dotcms.ai.client.langchain4j.InferenceAIClient;
+import com.dotcms.ai.ratelimit.AiRequestLimits;
+import com.dotcms.ai.ratelimit.Permit;
 import com.dotcms.ai.client.langchain4j.ProviderConfig;
 import com.dotcms.ai.rest.AiHostResolver;
 import com.dotcms.ai.rest.ResolvedAiContext;
 import com.dotcms.cost.RequestCost;
 import com.dotcms.cost.RequestPrices.Price;
 import com.dotcms.inference.model.InferenceError;
-import com.dotcms.inference.model.InferenceLimits;
 import com.dotcms.inference.model.InferenceRequest;
 import com.dotcms.inference.model.InferenceResponse;
 import com.dotcms.inference.model.InferenceStreamEvent;
@@ -55,7 +56,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
@@ -111,21 +111,6 @@ public class ChatCompletionsResource {
     private static final String SITE_HEADER = "X-dotCMS-Site";
 
     /** Prefix the completion id carries, as standard clients expect. */
-    /** The header a standard client reads to learn how long to wait before retrying. */
-    private static final String RETRY_AFTER_HEADER = "Retry-After";
-
-    /**
-     * How long to tell a caller to wait when this node is at its streaming ceiling.
-     *
-     * <p>Five seconds, which is a judgement rather than a measurement: a streamed completion runs
-     * for seconds to minutes, so no single number is right for every deployment. It is chosen to be
-     * long enough that a refused client does not immediately return and re-refuse — turning one
-     * ceiling into a retry storm that keeps the node at capacity — and short enough that capacity
-     * freed a moment later does not sit idle. It is not a configurable limit because it is not a
-     * limit: the ceiling itself is configurable, and this only says how long to wait for it.</p>
-     */
-    private static final int CAPACITY_RETRY_AFTER_SECONDS = 5;
-
     private static final String COMPLETION_ID_PREFIX = "chatcmpl-";
 
     /** What a caller is told when the provider failed; never the provider's own words. */
@@ -136,15 +121,6 @@ public class ChatCompletionsResource {
     private static final int MAX_ECHOED_MODEL_LENGTH = 120;
 
     private static final ObjectMapper MAPPER = DotObjectMapperProvider.createDefaultMapper();
-
-    /**
-     * Streams in flight on this node. A streamed completion parks a request thread for the whole
-     * generation rather than for one round trip, so concurrency — not request rate — is the scarce
-     * resource this family has to bound. Counted rather than held as a fixed-permit semaphore so
-     * that an operator raising {@link InferenceLimits#MAX_CONCURRENT_STREAMS_KEY} takes effect
-     * without a restart.
-     */
-    private static final AtomicInteger ACTIVE_STREAMS = new AtomicInteger();
 
     /**
      * Runs one chat completion, streamed or whole.
@@ -191,7 +167,9 @@ public class ChatCompletionsResource {
                     content = @Content(mediaType = MediaType.APPLICATION_JSON,
                             schema = @Schema(implementation = InferenceErrorView.class))),
             @ApiResponse(responseCode = "429",
-                    description = "Too many streamed completions are already in flight on this node",
+                    description = "The caller's per-user AI request rate or running-request "
+                            + "cap was reached, or too many streamed completions are already in "
+                            + "flight on this node; the Retry-After header gives the seconds to wait",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON,
                             schema = @Schema(implementation = InferenceErrorView.class))),
             @ApiResponse(responseCode = "502",
@@ -280,23 +258,43 @@ public class ChatCompletionsResource {
         // site on refusals and on streams that broke after they began, not only on the happy path.
         request.setAttribute(InferenceRequestAttributes.RESOLVED_SITE_ID, context.servingSiteId());
 
-        final Response modelRefusal = refuseUnconfiguredModel(context, requestView);
-        if (modelRefusal != null) {
-            return modelRefusal;
+        // The per-user limits and, for a stream, the node stream ceiling. Checked once the caller
+        // and the serving site are known and before anything that could reach the provider; a
+        // stream's slot is claimed here because once the body starts a refusal can no longer be
+        // expressed as a status.
+        final boolean stream = requestView != null && Boolean.TRUE.equals(requestView.stream());
+        final AiRequestLimits.Admission admission =
+                AiRequestLimits.get().checkInference(request, user, 1, stream);
+        if (admission.refused()) {
+            return admission.refusal();
         }
 
-        final InferenceRequest inferenceRequest;
+        boolean streamOwnsPermit = false;
         try {
-            inferenceRequest = ChatCompletionMapper.toInferenceRequest(requestView);
-        } catch (final IllegalArgumentException e) {
-            // The mapper's messages are dotCMS's own and name the offending field, so they are
-            // safe to return verbatim; nothing from a provider has been read at this point.
-            return errorResponse(InferenceError.invalidRequest(e.getMessage(), null));
-        }
+            final Response modelRefusal = refuseUnconfiguredModel(context, requestView);
+            if (modelRefusal != null) {
+                return modelRefusal;
+            }
 
-        return inferenceRequest.stream()
-                ? streamCompletion(context, inferenceRequest)
-                : completeWhole(context, inferenceRequest);
+            final InferenceRequest inferenceRequest;
+            try {
+                inferenceRequest = ChatCompletionMapper.toInferenceRequest(requestView);
+            } catch (final IllegalArgumentException e) {
+                // The mapper's messages are dotCMS's own and name the offending field, so they are
+                // safe to return verbatim; nothing from a provider has been read at this point.
+                return errorResponse(InferenceError.invalidRequest(e.getMessage(), null));
+            }
+
+            if (inferenceRequest.stream()) {
+                streamOwnsPermit = true;
+                return streamCompletion(context, inferenceRequest, admission.permit());
+            }
+            return completeWhole(context, inferenceRequest);
+        } finally {
+            if (!streamOwnsPermit) {
+                admission.permit().close();
+            }
+        }
     }
 
     /**
@@ -328,34 +326,18 @@ public class ChatCompletionsResource {
      *
      * <p>The entity is a {@link StreamingOutput} rather than an already-written body: the frames
      * have to reach the caller as the model produces them, which is the only thing that makes
-     * streaming worth its cost in held threads. That held thread is also why the concurrency
-     * ceiling is claimed here, before the response is returned — once the container starts writing
-     * the body, a refusal can no longer be expressed as a status.</p>
+     * streaming worth its cost in held threads. The node stream slot and the user's running slot
+     * were claimed by the caller before this was called, and are given back when the stream
+     * ends.</p>
      *
      * @param context          the caller, the serving site and its configuration
      * @param inferenceRequest the completion to run
-     * @return the event stream, or a 429 refusal when the node is already at its ceiling
+     * @param permit           the limit slots this stream holds, given back when it ends
+     * @return the event stream
      */
     private Response streamCompletion(final ResolvedAiContext context,
-                                      final InferenceRequest inferenceRequest) {
-
-        final int maxConcurrentStreams = InferenceLimits.current().maxConcurrentStreams();
-        if (ACTIVE_STREAMS.incrementAndGet() > maxConcurrentStreams) {
-            ACTIVE_STREAMS.decrementAndGet();
-            Logger.warn(this, "Refusing a streamed completion: the node is already serving its "
-                    + "ceiling of " + maxConcurrentStreams + " concurrent streams");
-            // Carries Retry-After because this refusal is dotCMS's own: the wait is until a
-            // stream on this node finishes, not until some provider decides to let us back in.
-            // "Retry shortly" in the message is prose a client cannot act on; the header is the
-            // same instruction in the form every standard client already honours.
-            return errorResponse(new InferenceError(
-                    "rate_limit_error",
-                    "This node is already serving its ceiling of " + maxConcurrentStreams
-                            + " concurrent streamed completions; retry shortly",
-                    null,
-                    429),
-                    CAPACITY_RETRY_AFTER_SECONDS);
-        }
+                                      final InferenceRequest inferenceRequest,
+                                      final Permit permit) {
 
         // Fixed for the whole stream: a client correlates the chunks it stitches together by the
         // completion id, so re-deriving any of these per event would break the correlation.
@@ -375,8 +357,9 @@ public class ChatCompletionsResource {
                 writer.close();
             } finally {
                 // In a finally so a stream that failed, or a caller that walked away mid-answer,
-                // gives its slot back instead of leaking it for the life of the node.
-                ACTIVE_STREAMS.decrementAndGet();
+                // gives its slots back instead of leaking them for the life of the node. A stream
+                // the container never writes is covered by AiPermitRequestListener.
+                permit.close();
             }
         };
 
@@ -488,26 +471,6 @@ public class ChatCompletionsResource {
         return Response.status(error.httpStatus())
                 .entity(InferenceErrorView.of(error))
                 .type(MediaType.APPLICATION_JSON)
-                .build();
-    }
-
-    /**
-     * Renders a refusal that tells the caller when to come back.
-     *
-     * <p>Only for refusals whose duration dotCMS actually knows — its own capacity ceilings. An
-     * upstream rate limit is not one of those: the provider knows how long it wants to be left
-     * alone and says so in a header the provider abstraction discards before dotCMS sees it, and
-     * inventing a number there would be a guess presented to the client as an instruction.</p>
-     *
-     * @param error             the refusal
-     * @param retryAfterSeconds how long the caller should wait before trying again
-     * @return the refusal, carrying {@code Retry-After}
-     */
-    private static Response errorResponse(final InferenceError error, final int retryAfterSeconds) {
-        return Response.status(error.httpStatus())
-                .entity(InferenceErrorView.of(error))
-                .type(MediaType.APPLICATION_JSON)
-                .header(RETRY_AFTER_HEADER, retryAfterSeconds)
                 .build();
     }
 

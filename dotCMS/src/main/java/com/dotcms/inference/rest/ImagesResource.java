@@ -2,6 +2,7 @@ package com.dotcms.inference.rest;
 
 import com.dotcms.ai.client.langchain4j.InferenceAIClient;
 import com.dotcms.ai.client.langchain4j.LangChain4jAIClient;
+import com.dotcms.ai.ratelimit.AiRequestLimits;
 import com.dotcms.ai.rest.AiHostResolver;
 import com.dotcms.ai.rest.ResolvedAiContext;
 import com.dotcms.cost.RequestCost;
@@ -149,7 +150,9 @@ public class ImagesResource {
                     content = @Content(mediaType = MediaType.APPLICATION_JSON,
                             schema = @Schema(implementation = ImageGenerationView.class))),
             @ApiResponse(responseCode = "400",
-                    description = "Malformed request, or one asking for something unsupported",
+                    description = "Malformed request, or one asking for something unsupported, "
+                            + "including more images (n) than the per-user AI request rate allows "
+                            + "in a minute",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON,
                             schema = @Schema(implementation = InferenceErrorView.class))),
             @ApiResponse(responseCode = "401",
@@ -162,6 +165,11 @@ public class ImagesResource {
                             schema = @Schema(implementation = InferenceErrorView.class))),
             @ApiResponse(responseCode = "404",
                     description = "The requested model is not configured for the resolved site",
+                    content = @Content(mediaType = MediaType.APPLICATION_JSON,
+                            schema = @Schema(implementation = InferenceErrorView.class))),
+            @ApiResponse(responseCode = "429",
+                    description = "The caller's per-user AI request rate or running-request cap "
+                            + "was reached; the Retry-After header gives the seconds to wait",
                     content = @Content(mediaType = MediaType.APPLICATION_JSON,
                             schema = @Schema(implementation = InferenceErrorView.class))),
             @ApiResponse(responseCode = "502",
@@ -235,6 +243,38 @@ public class ImagesResource {
         // on refusals as well as on the happy path.
         request.setAttribute(InferenceRequestAttributes.RESOLVED_SITE_ID, context.servingSiteId());
 
+        // The per-user limits, once the caller and the serving site are known and before anything
+        // that could reach the provider. Images are priced per image, so the request uses one unit
+        // of the user's budget per image it asks for. A count the validation below refuses is
+        // charged as what could at most have been served — one unit below one image, the
+        // per-request image ceiling above it — so a typo in n cannot drain the whole budget.
+        final Integer requested = requestView == null ? null : requestView.n();
+        final int units = requested == null || requested < DEFAULT_IMAGE_COUNT
+                ? DEFAULT_IMAGE_COUNT
+                : Math.max(DEFAULT_IMAGE_COUNT,
+                        Math.min(requested, InferenceLimits.current().maxImagesPerRequest()));
+        final AiRequestLimits.Admission admission =
+                AiRequestLimits.get().checkInference(request, user, units, false);
+        if (admission.refused()) {
+            return admission.refusal();
+        }
+
+        try {
+            return generateChecked(context, requestView);
+        } finally {
+            admission.permit().close();
+        }
+    }
+
+    /**
+     * Validates the request and generates the images, once it has passed the limits.
+     *
+     * @param context     the caller, the serving site and its configuration
+     * @param requestView the inbound payload
+     * @return the images, or a refusal
+     */
+    private Response generateChecked(final ResolvedAiContext context,
+                                     final ImageGenerationRequestView requestView) {
         final Response modelRefusal = refuseUnconfiguredModel(context, requestView);
         if (modelRefusal != null) {
             return modelRefusal;

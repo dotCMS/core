@@ -11,6 +11,7 @@
             autocomplete="off"
             formControlName="url"
             pInputText
+            [invalid]="!!store.error()"
             placeholder="https://www.dotcms.com/image.png"
             aria-label="URL input field"
             data-testid="url-input" />
@@ -41,7 +42,7 @@
                 [label]="'dot.common.import' | dm"
                 [icon]="'pi pi-download'"
                 [loading]="store.isLoading()"
-                [disabled]="store.isLoading()"
+                [disabled]="!$canImport()"
                 type="submit"
                 aria-label="Import button"
                 data-testid="import-button" />

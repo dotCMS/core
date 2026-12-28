@@ -7,9 +7,15 @@ import { map } from 'rxjs/operators';
 
 import { DotCMSResponse } from '@dotcms/dotcms-models';
 
-import { ObservabilityHealth } from '../models/observability.models';
+import {
+    ObservabilityAuditStream,
+    ObservabilityHealth,
+    ObservabilityMetrics
+} from '../models/observability.models';
 
 const HEALTH_URL = '/api/v1/observability/health';
+const AUDIT_URL = '/api/v1/observability/audit';
+const METRICS_URL = '/api/v1/observability/metrics';
 
 /** Calls `/api/v1/observability/*`. Errors reach the caller unchanged. */
 @Injectable({ providedIn: 'root' })
@@ -27,6 +33,20 @@ export class DotObservabilityService {
     rerunHealth(): Observable<ObservabilityHealth> {
         return this.#http
             .post<DotCMSResponse<ObservabilityHealth>>(`${HEALTH_URL}/rerun`, null)
+            .pipe(map((response) => response.entity));
+    }
+
+    /** Reads the audit stream's counts since the node started. */
+    getAudit(): Observable<ObservabilityAuditStream> {
+        return this.#http
+            .get<DotCMSResponse<ObservabilityAuditStream>>(AUDIT_URL)
+            .pipe(map((response) => response.entity));
+    }
+
+    /** Reads the node's latest figures. */
+    getMetrics(): Observable<ObservabilityMetrics> {
+        return this.#http
+            .get<DotCMSResponse<ObservabilityMetrics>>(METRICS_URL)
             .pipe(map((response) => response.entity));
     }
 }

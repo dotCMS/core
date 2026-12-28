@@ -33,13 +33,17 @@
                 data-testid="users-roles-available-filter" />
         </div>
         <!--
-            PrimeNG `<p-tree>` in checkbox selection mode: partial /
-            fully-selected propagation is built in, so the shell no
-            longer has to hand-roll indeterminate state. `[selection]`
-            drives the visual state; `(selectionChange)` funnels back
-            into `$selectedAvailable` (leaf ids) so the existing
-            grant() code path is untouched. `[emptyMessage]` renders
-            the same "no matches" copy the custom implementation used.
+            PrimeNG `<p-tree>` in checkbox selection mode.
+            `[selection]` drives the visual state; `(selectionChange)`
+            funnels back into `$selectedAvailable` (role ids) for
+            grant(). `[emptyMessage]` renders the same "no matches" copy
+            the custom implementation used.
+
+            Each checkbox grants only its own role, so selection doesn't
+            propagate either way. Ticking a parent grants the parent; the
+            user inherits everything under it, which `$availableSelection`
+            shows as checked, disabled rows. Ticking every child never
+            grants the parent, which holds more than its children do.
 
             `flex-1 min-h-0` on the wrapping section + host class
             `contents` here means the tree owns the leftover height
@@ -51,7 +55,9 @@
         <p-tree
             [value]="$availableTreeNodes()"
             selectionMode="checkbox"
-            [selection]="$selectedTreeNodes()"
+            [selection]="$availableSelection()"
+            [propagateSelectionUp]="false"
+            [propagateSelectionDown]="false"
             (selectionChange)="onTreeSelectionChange($event)"
             (onNodeExpand)="onNodeExpand($event)"
             (onNodeCollapse)="onNodeCollapse($event)"
@@ -108,11 +114,12 @@
         </div>
         <!--
             Granted side mirrors the available side: same `<p-tree>` in
-            checkbox mode, flat forest (no parents), so the PrimeNG
-            theme paints identical row padding, hover and selection
-            colours on both panels. Selection funnels back to
-            `$selectedGranted` (id source of truth) so `revoke()` and
-            all existing tests keep working.
+            checkbox mode, so the PrimeNG theme paints identical row
+            padding, hover and selection colours on both panels. One
+            row per direct grant, with the roles it brings through
+            inheritance nested under it as disabled rows. Selection
+            funnels back to `$selectedGranted` (id source of truth) for
+            `revoke()`.
 
             The truly-empty case swaps the tree for the app-wide
             `<dot-empty-container>` instead of the tree's plain

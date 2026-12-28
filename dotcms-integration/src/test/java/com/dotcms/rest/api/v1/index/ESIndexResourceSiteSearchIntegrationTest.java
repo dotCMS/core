@@ -11,6 +11,7 @@ import com.dotcms.cdi.CDIUtils;
 import com.dotcms.content.elasticsearch.util.RestHighLevelClientProvider;
 import com.dotcms.content.index.IndexConfigHelper.MigrationPhase;
 import com.dotcms.content.index.IndexTag;
+import com.dotcms.content.index.opensearch.OSClientProvider;
 import com.dotcms.content.index.opensearch.OSIndexAPIImpl;
 import com.dotcms.datagen.LayoutDataGen;
 import com.dotcms.datagen.RoleDataGen;
@@ -44,6 +45,8 @@ import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.opensearch.client.opensearch._types.OpenSearchException;
+import org.opensearch.client.opensearch.cat.indices.IndicesRecord;
 
 /**
  * Integration tests for the site-search indices handled by {@link ESIndexResource}: an
@@ -193,9 +196,9 @@ public class ESIndexResourceSiteSearchIntegrationTest {
      * Reads the state of an index straight from the search engine that serves reads in the current
      * migration phase: Elasticsearch in phases 0 and 1, OpenSearch in phases 2 and 3. Reading
      * Elasticsearch unconditionally breaks in phase 3, where the index exists only in OpenSearch.
-     * {@link SiteSearchAPI} and the phase-aware {@code IndexAPI} cannot be used for this: on
-     * Elasticsearch their list of closed indices only covers content indices, and on OpenSearch the
-     * router looks up the logical name while the closed indices carry the {@code .os} tag.
+     * {@link SiteSearchAPI}, the phase-aware {@code IndexAPI} and the per-engine index APIs cannot
+     * be used for this: their lists of closed indices only cover content (working and live)
+     * indices, so a site-search index never shows up as closed in them.
      *
      * @param indexName the site-search index name
      * @return {@code open} or {@code close}, or an empty string when the index does not exist
@@ -208,20 +211,30 @@ public class ESIndexResourceSiteSearchIntegrationTest {
     }
 
     /**
-     * Reads the state of an index from OpenSearch, through the OpenSearch index API, whose list of
-     * closed indices covers every index of this cluster, site-search indices included. On OpenSearch
-     * the index carries the {@code .os} tag, so the logical name is tagged before the lookup.
+     * Reads the state of an index from OpenSearch, through {@code _cat/indices} on the client the
+     * OpenSearch index API uses, the counterpart of {@link #elasticsearchState(String)}. On
+     * OpenSearch the index carries the {@code .os} tag, so the logical name is tagged and then
+     * prefixed with the cluster id before the lookup.
      *
      * @param indexName the site-search index name
      * @return {@code open} or {@code close}, or an empty string when the index does not exist
      */
-    private static String openSearchState(final String indexName) {
+    private static String openSearchState(final String indexName) throws Exception {
         final OSIndexAPIImpl openSearch = CDIUtils.getBeanThrows(OSIndexAPIImpl.class);
-        final String taggedName = IndexTag.OS.tag(indexName);
-        if (openSearch.isIndexClosed(taggedName)) {
-            return "close";
+        final String physicalName = openSearch.getNameWithClusterIDPrefix(IndexTag.OS.tag(indexName));
+        try {
+            return CDIUtils.getBeanThrows(OSClientProvider.class).getClient().cat()
+                    .indices(request -> request.index(physicalName))
+                    .valueBody().stream()
+                    .map(IndicesRecord::status)
+                    .findFirst()
+                    .orElse("");
+        } catch (final OpenSearchException e) {
+            if (e.status() == 404) {
+                return "";
+            }
+            throw e;
         }
-        return openSearch.indexExists(taggedName) ? "open" : "";
     }
 
     /**

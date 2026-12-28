@@ -58,6 +58,7 @@
                                 data-testid="asset-picker-list"
                                 [showActions]="false"
                                 [titleOpensItem]="false"
+                                [wrapLabels]="true"
                                 [items]="store.items()"
                                 [loading]="$loading()"
                                 [totalItems]="store.$totalRecords()"
@@ -77,6 +78,16 @@
     </dot-dialog-content>
 
     <dot-dialog-footer data-testid="asset-picker-footer">
+        <!-- First and `mr-auto`: the footer aligns its children to the end, so this is what puts the
+             error on the left and keeps the buttons where they were. -->
+        @if ($selectionRequired()) {
+            <small
+                class="mr-auto text-sm text-red-500"
+                role="alert"
+                data-testid="asset-picker-selection-required">
+                {{ 'dot.asset.picker.confirm.required' | dm }}
+            </small>
+        }
         <p-button
             data-testid="asset-picker-cancel"
             [label]="'dot.common.dialog.reject' | dm"
@@ -87,7 +98,6 @@
             data-testid="asset-picker-confirm"
             [label]="'dot.asset.picker.confirm' | dm"
             severity="primary"
-            [disabled]="!store.selectedAsset()"
             (click)="confirm()" />
     </dot-dialog-footer>
 </dot-dialog>

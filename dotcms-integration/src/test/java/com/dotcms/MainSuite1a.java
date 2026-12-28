@@ -57,6 +57,7 @@ import org.junit.runners.Suite.SuiteClasses;
 
         StartEndScheduledExperimentsJobTest.class,
         RulesAPIImplIntegrationTest.class,
+        com.dotcms.rest.api.v1.environment.EnvironmentsResourceTest.class,
         ExperimentAPIImpIntegrationTest.class,
         ExperimentResultsQueryFactoryIntegrationTest.class,
         ExperimentsResourceIntegrationTest.class,

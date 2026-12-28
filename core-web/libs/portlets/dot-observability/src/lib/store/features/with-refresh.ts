@@ -17,29 +17,65 @@ export const OBSERVABILITY_REFRESH_MS = 30_000;
 /** The sections that show health, and so need the health area loaded. */
 const HEALTH_SECTIONS: readonly ObservabilitySectionId[] = ['overview', 'health'];
 
+/** The sections that show figures, and so need the metrics area loaded. */
+const METRICS_SECTIONS: readonly ObservabilitySectionId[] = ['overview', 'metrics'];
+
+/** The sections that show the audit stream's counts, and so need the audit area loaded. */
+const AUDIT_SECTIONS: readonly ObservabilitySectionId[] = ['overview', 'audit'];
+
 /**
  * Keeps the areas the active section shows up to date: one read when access is granted, one
- * every 30 seconds while the tab is visible, one when the tab becomes visible again, and one
- * on Refresh. A refresh only reads; it never re-runs the checks.
+ * when the user switches section, one every 30 seconds while the tab is visible, one when the
+ * tab becomes visible again, and one on Refresh. A refresh only reads; it never re-runs the
+ * health checks.
  */
 export function withRefresh() {
     return signalStoreFeature(
         {
             props: type<{ canLoad: Signal<boolean> }>(),
-            methods: type<{ loadHealth: () => void }>()
+            methods: type<{
+                loadHealth: () => void;
+                loadMetrics: () => void;
+                loadAudit: () => void;
+            }>()
         },
         withState<{ activeSection: ObservabilitySectionId }>({ activeSection: 'overview' }),
-        withMethods((store) => ({
-            setActiveSection(activeSection: ObservabilitySectionId): void {
-                patchState(store, { activeSection });
-            },
+        withMethods((store) => {
             /** Reads the areas the active section shows, once. Does nothing before access is granted. */
-            refresh(): void {
-                if (store.canLoad() && HEALTH_SECTIONS.includes(store.activeSection())) {
+            const refresh = (): void => {
+                if (!store.canLoad()) {
+                    return;
+                }
+
+                if (HEALTH_SECTIONS.includes(store.activeSection())) {
                     store.loadHealth();
                 }
-            }
-        })),
+
+                if (METRICS_SECTIONS.includes(store.activeSection())) {
+                    store.loadMetrics();
+                }
+
+                if (AUDIT_SECTIONS.includes(store.activeSection())) {
+                    store.loadAudit();
+                }
+            };
+
+            return {
+                /**
+                 * Records the section on screen and, when it changed, reads what it shows, so data
+                 * from the last visit is not left on screen until the next timed refresh.
+                 */
+                setActiveSection(activeSection: ObservabilitySectionId): void {
+                    if (activeSection === store.activeSection()) {
+                        return;
+                    }
+
+                    patchState(store, { activeSection });
+                    refresh();
+                },
+                refresh
+            };
+        }),
         withHooks({
             onInit(store) {
                 const document = inject(DOCUMENT);

@@ -72,7 +72,7 @@ export interface DotAssetPickerEntryOptions {
      */
     title?: string;
 
-    /** Language of the contentlet being edited, pre-selected as the locale filter. */
+    /** Language of the content being edited. The picker is limited to it and offers no Locale chip. */
     languageId?: string;
 
     /**

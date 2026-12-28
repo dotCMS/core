@@ -154,6 +154,12 @@ export class DotAssetPickerToolbarComponent implements OnDestroy {
     );
 
     /**
+     * Whether the editor may choose the language. Not when the picker was opened for content in a
+     * given language: the list is then limited to it.
+     */
+    protected readonly $showLanguageFilter = computed(() => !this.store.config()?.languageId);
+
+    /**
      * The field-filter chips on screen, in the order the editor added them.
      *
      * Each variable is resolved against the metadata the "More" overflow published, so a chip

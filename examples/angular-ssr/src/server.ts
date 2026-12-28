@@ -40,7 +40,7 @@ const getClient = () => {
   }
 
   return createDotCMSClient({
-    dotcmsUrl: process.env['DOTCMS_URL'] || 'https://demo.dotcms.com',
+    dotcmsUrl: process.env['DOTCMS_HOST'] || 'https://demo.dotcms.com',
     authToken,
     siteId: process.env['DOTCMS_SITE_ID'] || 'YOUR_SITE_ID',
     logLevel: process.env['NODE_ENV'] === 'production' ? 'default' : 'verbose',

@@ -42,7 +42,7 @@ test.describe('Query Tool opens results in the side panel', () => {
         });
         identifier = contentlet.identifier;
         // The legacy editor opens content read-only unless the user holds its lock.
-        await lockContentlet(request, identifier);
+        await lockContentlet(request, identifier, contentlet.languageId);
     });
 
     test.afterEach(async ({ request }) => {

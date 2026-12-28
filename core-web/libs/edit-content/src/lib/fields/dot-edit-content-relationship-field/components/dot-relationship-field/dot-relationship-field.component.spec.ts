@@ -34,7 +34,7 @@ import { TableColumn } from '../../models/relationship.models';
 import { RelationshipFieldService } from '../../store/relationship-field.service';
 import { RelationshipFieldStore } from '../../store/relationship-field.store';
 
-// Renders as "English (en)" via LanguagePipe, matching the chip-text assertions.
+// Renders as "English (en-us)" via LanguagePipe, the same label the Add Relationships picker shows.
 const ENGLISH_LANGUAGE = createFakeLanguage({
     id: 1,
     language: 'English',
@@ -311,6 +311,11 @@ describe('DotRelationshipFieldComponent', () => {
             const localeTag = spectator.query(byTestId('relationship-locale-tag'));
             expect(localeTag).toBeTruthy();
             expect(localeTag.textContent).toContain('English');
+        });
+
+        it('should label the locale with its name and full ISO code, as the picker does', () => {
+            const localeTag = spectator.query(byTestId('relationship-locale-tag'));
+            expect(localeTag?.textContent?.trim()).toBe('English (en-us)');
         });
     });
 
@@ -1061,6 +1066,40 @@ describe('DotRelationshipFieldComponent', () => {
                     })
                 })
             );
+        });
+    });
+
+    describe('the picker language', () => {
+        const pickerLanguageId = () => {
+            const dialogService = spectator.inject(DialogService);
+            (dialogService.open as Mock).mockClear();
+
+            spectator.component.showExistingContentDialog();
+
+            return (dialogService.open as Mock).mock.calls[0][1].data.contentletContext.languageId;
+        };
+
+        beforeEach(() => {
+            setup({ contentType: vi.fn().mockReturnValue({ id: 'ct-1', name: 'Activity' }) });
+            spectator.setInput('contentlet', buildItem({ languageId: ENGLISH_LANGUAGE.id }));
+        });
+
+        afterEach(() => {
+            const editStore = spectator.inject(DotEditContentStore);
+            (editStore.currentLocale as unknown as Mock).mockReturnValue(null);
+            (editStore.isCopyingLocale as unknown as Mock).mockReturnValue(false);
+        });
+
+        it('uses the language of the contentlet', () => {
+            expect(pickerLanguageId()).toBe(ENGLISH_LANGUAGE.id);
+        });
+
+        it('uses the new language while a translation still holds the source contentlet', () => {
+            const editStore = spectator.inject(DotEditContentStore);
+            (editStore.currentLocale as unknown as Mock).mockReturnValue(SPANISH_LANGUAGE);
+            (editStore.isCopyingLocale as unknown as Mock).mockReturnValue(true);
+
+            expect(pickerLanguageId()).toBe(SPANISH_LANGUAGE.id);
         });
     });
 

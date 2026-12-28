@@ -251,7 +251,77 @@ describe('DotEditContentSidebarComponent', () => {
         });
     });
 
+    // Sites take no part in workflows, are not multilingual and cannot be commented on (#39145).
+    describe('Site', () => {
+        beforeEach(fakeAsync(() => {
+            spectator
+                .inject(DotContentTypeService)
+                .getContentTypeWithRender.mockReturnValue(
+                    of({ ...CONTENT_TYPE_MOCK, variable: 'Host' })
+                );
+            spectator
+                .inject(DotEditContentService)
+                .getContentById.mockReturnValue(
+                    of(createFakeContentlet({ inode: '123', contentType: 'Host', archived: false }))
+                );
+            const workflowActionsService = spectator.inject(DotWorkflowsActionsService);
+            workflowActionsService.getByInode.mockReturnValue(of([]));
+            workflowActionsService.getWorkFlowActions.mockReturnValue(
+                of(MOCK_SINGLE_WORKFLOW_ACTIONS)
+            );
+
+            store.initializeExistingContent({ inode: '123', depth: DotContentletDepths.TWO });
+            tick();
+            spectator.detectChanges();
+        }));
+
+        it('should show Save and Save / Activate, and emit the one clicked', () => {
+            const emitted: DotCMSWorkflowAction[] = [];
+            spectator.component.workflowActionFired.subscribe((action) => emitted.push(action));
+
+            expect(spectator.query(byTestId('action-button-EDIT'))).toBeTruthy();
+            const publishButton = spectator
+                .query(byTestId('action-button-PUBLISH'))
+                ?.querySelector('button');
+            expect(publishButton).toBeTruthy();
+            spectator.click(publishButton as HTMLButtonElement);
+
+            expect(emitted.map(({ id }) => id)).toEqual(['PUBLISH']);
+        });
+
+        it('should hide the workflow and locales sections and the Comments tab', () => {
+            expect(spectator.query(byTestId('sidebar-workflow-selector'))).toBeNull();
+            expect(spectator.query(byTestId('workflow'))).toBeNull();
+            expect(spectator.query(byTestId('sidebar-section-locales'))).toBeNull();
+            expect(spectator.query(byTestId('sidebar-tab-comments'))).toBeNull();
+            expect(spectator.query(byTestId('activities'))).toBeNull();
+        });
+
+        it('should show no divider under Details, the last section', () => {
+            expect(spectator.query(byTestId('sidebar-section-details'))).toHaveClass(
+                '[&_.dot-section]:border-b-0'
+            );
+        });
+
+        it('should keep the lock button and the History tab', () => {
+            expect(spectator.query(byTestId('sidebar-lock-button'))).toBeTruthy();
+            expect(spectator.query(byTestId('sidebar-tab-history'))).toBeTruthy();
+        });
+    });
+
     describe('Initial Render', () => {
+        it('should keep the divider between Details and the section below it', () => {
+            const details = spectator.query(byTestId('sidebar-section-details'));
+
+            expect(details).toBeTruthy();
+            expect(details).not.toHaveClass('[&_.dot-section]:border-b-0');
+        });
+
+        it('should show the locales section and the Comments tab', () => {
+            expect(spectator.query(byTestId('sidebar-section-locales'))).toBeTruthy();
+            expect(spectator.query(byTestId('sidebar-tab-comments'))).toBeTruthy();
+        });
+
         it('should create the component', () => {
             expect(spectator.component).toBeTruthy();
         });

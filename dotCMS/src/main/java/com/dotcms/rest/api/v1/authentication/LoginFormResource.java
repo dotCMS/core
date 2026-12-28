@@ -29,6 +29,7 @@ import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.languagesmanager.business.LanguageAPI;
 import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.Company;
+import com.liferay.portal.pwd.PwdToolkitUtil;
 import com.liferay.portal.util.ReleaseInfo;
 import com.liferay.util.LocaleUtil;
 
@@ -84,6 +85,7 @@ public class LoginFormResource implements Serializable {
         this.webResource     = webResource;
     }
 
+    /** Returns the public login settings and the requested labels in the user's locale. */
     @Operation(
         summary = "Get login form configuration",
         description = "Retrieves login form configuration including company details, available languages, and localized messages"
@@ -154,6 +156,7 @@ public class LoginFormResource implements Serializable {
                         CompanyBasicInfoForm.backgroundImageToShow(defaultCompany.getHomeURL()), ""))
                 .logo(this.companyAPI.getLogoPath(defaultCompany))
                 .authorizationType(defaultCompany.getAuthType())
+                .defaultPasswordPolicy(PwdToolkitUtil.usesDefaultPolicy())
                 .currentLanguage(new LanguageView(userLocale.getLanguage(), userLocale.getCountry(),
                             userLocale.getDisplayName(userLocale)))
                 .companyEmail("@" + defaultCompany.getMx());

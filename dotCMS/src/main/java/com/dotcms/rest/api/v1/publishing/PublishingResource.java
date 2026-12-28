@@ -25,6 +25,7 @@ import com.dotcms.rest.exception.BadRequestException;
 import com.dotcms.rest.exception.ConflictException;
 import com.dotcms.rest.exception.NotFoundException;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.db.LocalTransaction;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.DateUtil;
 import com.dotmarketing.util.Logger;
@@ -288,11 +289,13 @@ public class PublishingResource {
         // Contiguous-tier paging: the future block occupies [0, futureTotal), the due block
         // [futureTotal, scheduledTotal), the audit block follows. Exact offset math, no interleaving.
         final List<PublishingJobView> jobs = new ArrayList<>();
+        // Each user is named once per page, however many of its rows they pushed or created.
+        final PublishingJobsHelper.UserNames names = new PublishingJobsHelper.UserNames();
 
         if (wantsFuture && offset < futureTotal) {
             final int futureLimit = Math.min(perPage, futureTotal - offset);
             queueAPI.getScheduledBundleIds(futureLimit, offset, filter, QueuedTier.FUTURE).stream()
-                    .map(publishingJobsHelper::toScheduledJobView)
+                    .map(row -> publishingJobsHelper.toScheduledJobView(row, names))
                     .forEach(jobs::add);
         }
 
@@ -301,7 +304,7 @@ public class PublishingResource {
             final int dueLimit = Math.min(perPage - jobs.size(), dueTotal - dueOffset);
             if (dueLimit > 0) {
                 queueAPI.getScheduledBundleIds(dueLimit, dueOffset, filter, QueuedTier.DUE).stream()
-                        .map(publishingJobsHelper::toScheduledJobView)
+                        .map(row -> publishingJobsHelper.toScheduledJobView(row, names))
                         .forEach(jobs::add);
             }
         }
@@ -312,7 +315,7 @@ public class PublishingResource {
             publishAuditAPI.get().getPublishAuditStatus(
                             remaining, auditOffset, PublishingJobsHelper.ASSET_PREVIEW_LIMIT,
                             filter, auditStatusList).stream()
-                    .map(publishingJobsHelper::toPublishingJobView)
+                    .map(auditStatus -> publishingJobsHelper.toPublishingJobView(auditStatus, names))
                     .forEach(jobs::add);
         }
 
@@ -849,33 +852,47 @@ public class PublishingResource {
         final boolean forcePush = (boolean) filter.getFilters()
                 .getOrDefault(FilterDescriptor.FORCE_PUSH_KEY, false);
 
-        // 8. Update bundle with settings
-        bundle.setForcePush(forcePush);
-        bundle.setFilterKey(form.getFilterKey());
-        bundleAPI.get().saveBundleEnvironments(bundle, validEnvs);
+        // 8 and 9 run in one transaction: when the operation is refused (an asset the user may
+        // not schedule for expiration), the bundle's environments and dates stay as they were
+        final Date publishOn = publishDate;
+        final Date expireOn = expireDate;
+        try {
+            LocalTransaction.wrapReturn(() -> {
+                // 8. Update bundle with settings
+                bundle.setForcePush(forcePush);
+                bundle.setFilterKey(form.getFilterKey());
+                bundle.setPushedBy(user.getUserId());
+                bundleAPI.get().saveBundleEnvironments(bundle, validEnvs);
 
-        // 9. Execute operation based on type (dates already parsed in step 4)
-        switch (operation) {
-            case "publish":
-                bundle.setPublishDate(publishDate);
-                bundleAPI.get().updateBundle(bundle);
-                publisherQueueAPI.get().publishBundleAssets(bundleId, publishDate);
-                break;
-            case "expire":
-                bundle.setExpireDate(expireDate);
-                bundleAPI.get().updateBundle(bundle);
-                publisherQueueAPI.get().unpublishBundleAssets(bundleId, expireDate);
-                break;
-            case "publishexpire":
-                bundle.setPublishDate(publishDate);
-                bundle.setExpireDate(expireDate);
-                bundleAPI.get().updateBundle(bundle);
-                publisherQueueAPI.get().publishAndExpireBundleAssets(bundleId, publishDate, expireDate, user);
-                break;
-            default:
-                throw new BadRequestException(String.format(
-                        "Invalid operation: '%s'. Valid values: publish, expire, publishexpire",
-                        form.getOperation()));
+                // 9. Execute operation based on type (dates already parsed in step 4)
+                switch (operation) {
+                    case "publish":
+                        bundle.setPublishDate(publishOn);
+                        bundleAPI.get().updateBundle(bundle);
+                        publisherQueueAPI.get().publishBundleAssets(bundleId, publishOn);
+                        break;
+                    case "expire":
+                        bundle.setExpireDate(expireOn);
+                        bundleAPI.get().updateBundle(bundle);
+                        publisherQueueAPI.get().unpublishBundleAssets(bundleId, expireOn);
+                        break;
+                    case "publishexpire":
+                        bundle.setPublishDate(publishOn);
+                        bundle.setExpireDate(expireOn);
+                        bundleAPI.get().updateBundle(bundle);
+                        publisherQueueAPI.get().publishAndExpireBundleAssets(bundleId, publishOn, expireOn, user);
+                        break;
+                    default:
+                        throw new BadRequestException(String.format(
+                                "Invalid operation: '%s'. Valid values: publish, expire, publishexpire",
+                                form.getOperation()));
+                }
+                return null;
+            });
+        } catch (final DotDataException | DotPublisherException | RuntimeException e) {
+            throw e;
+        } catch (final Exception e) {
+            throw new DotDataException(e.getMessage(), e);
         }
 
         // 10. Fire publisher queue immediately (2-second delay for responsive UX)

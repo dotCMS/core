@@ -7,6 +7,7 @@ import static com.liferay.util.HttpHeaders.EXPIRES;
 
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.exception.SecurityException;
+import com.dotcms.security.ContentSecurityPolicyUtil;
 import com.dotcms.storage.FileMetadataAPI;
 import com.dotcms.storage.model.Metadata;
 import com.dotmarketing.util.UUIDUtil;
@@ -488,6 +489,8 @@ public class BinaryExporterServlet extends HttpServlet {
 			resp.setHeader("Content-Length", String.valueOf(_fileLength));
 
 			resp.setContentType(mimeType);
+			// Set before any branch below, so Range and multipart answers carry it as well
+			ContentSecurityPolicyUtil.addFileAssetHeader(resp, mimeType);
 
 			if (req.getParameter("dotcms_force_download") != null || req.getParameter("force_download") != null) {
 

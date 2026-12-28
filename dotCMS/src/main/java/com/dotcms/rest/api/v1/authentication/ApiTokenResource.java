@@ -5,6 +5,7 @@ import com.dotcms.auth.providers.jwt.factories.ApiTokenAPI;
 import com.google.common.annotations.VisibleForTesting;
 import com.dotcms.repackage.org.apache.commons.httpclient.HttpStatus;
 import com.dotcms.repackage.org.apache.commons.net.util.SubnetUtils;
+import com.dotcms.rest.ErrorEntity;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.ResponseEntityMapView;
@@ -58,6 +59,7 @@ import javax.ws.rs.core.Context;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.NewCookie;
 import javax.ws.rs.core.Response;
+import java.io.InterruptedIOException;
 import java.io.Serializable;
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
@@ -83,6 +85,15 @@ import static java.util.Collections.EMPTY_MAP;
 @Tag(name = "API Token")
 
 public class ApiTokenResource implements Serializable {
+
+    /** Milliseconds to wait for the receiver to accept the connection when requesting a remote token. */
+    static final String REMOTE_CONNECT_TIMEOUT_PROPERTY = "apitoken.remote.connect-timeout.ms";
+
+    /** Milliseconds to wait for the receiver to answer once connected when requesting a remote token. */
+    static final String REMOTE_READ_TIMEOUT_PROPERTY = "apitoken.remote.read-timeout.ms";
+
+    static final String REMOTE_TIMEOUT_MESSAGE =
+            "The receiving server didn't respond. Check the address, port and protocol.";
 
     private final ApiTokenAPI tokenApi;
     private final WebResource webResource;
@@ -530,6 +541,11 @@ public class ApiTokenResource implements Serializable {
      * The remote status and body are passed through unchanged, and the client and both remote
      * responses are always closed.</p>
      *
+     * <p>Each remote call gives up if the receiver doesn't accept the connection within
+     * {@value #REMOTE_CONNECT_TIMEOUT_PROPERTY} (5 s by default) or doesn't answer within
+     * {@value #REMOTE_READ_TIMEOUT_PROPERTY} (20 s by default); either one returns 504 so a silent
+     * receiver can't hold the request thread.</p>
+     *
      * @param httpRequest the incoming request used to initialize and authorize the caller
      * @param formData json data, expecting
      * <pre>
@@ -612,7 +628,9 @@ public class ApiTokenResource implements Serializable {
                     @ApiResponse(responseCode = "401", description = "Invalid user"),
                     @ApiResponse(responseCode = "403", description = "Forbidden"),
                     @ApiResponse(responseCode = "415", description = "Unsupported Media Type"),
-                    @ApiResponse(responseCode = "500", description = "Unexpected server error")
+                    @ApiResponse(responseCode = "500", description = "Unexpected server error"),
+                    @ApiResponse(responseCode = "504", description = "The receiving server didn't accept the "
+                            + "connection or didn't answer in time")
             }
     )
     public final Response getRemoteToken(
@@ -683,6 +701,10 @@ public class ApiTokenResource implements Serializable {
 
             // A redirected credential would travel to a host the admin did not authorize.
             client.property(ClientProperties.FOLLOW_REDIRECTS, false);
+            client.property(ClientProperties.CONNECT_TIMEOUT,
+                    Config.getIntProperty(REMOTE_CONNECT_TIMEOUT_PROPERTY, 5000));
+            client.property(ClientProperties.READ_TIMEOUT,
+                    Config.getIntProperty(REMOTE_READ_TIMEOUT_PROPERTY, 20000));
 
             loginResponse = client.target(remoteURL + "/api/v1/authentication")
                     .request(MediaType.APPLICATION_JSON)
@@ -716,6 +738,14 @@ public class ApiTokenResource implements Serializable {
                     .entity(tokenResponse.readEntity(String.class))
                     .build();
         } catch (ProcessingException e){
+            if (isTimeout(e)) {
+                Logger.warn(ApiTokenResource.class,
+                        String.format("Remote token request to %s timed out: %s", remoteURL, e.getMessage()));
+                return Response.status(Response.Status.GATEWAY_TIMEOUT)
+                        .entity(new ResponseEntityView<>(List.of(new ErrorEntity(
+                                "remote-token-timeout", REMOTE_TIMEOUT_MESSAGE))))
+                        .build();
+            }
             if (e.getCause() != null &&
                     (e.getCause().getClass() == UnknownHostException.class ||
                     e.getCause().getClass() == NoRouteToHostException.class ||
@@ -731,6 +761,23 @@ public class ApiTokenResource implements Serializable {
             closeQuietly(tokenResponse);
             client.close();
         }
+    }
+
+    /**
+     * Tells whether a remote call failed because the receiver didn't connect or didn't answer in
+     * time. Jersey's default connector reports both as a {@link java.net.SocketTimeoutException},
+     * other connectors as some other {@link InterruptedIOException}, wrapped at any depth.
+     *
+     * @param e the failure raised by the client
+     * @return {@code true} if a connect or read timeout caused it
+     */
+    private static boolean isTimeout(final ProcessingException e) {
+        for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+            if (cause instanceof InterruptedIOException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

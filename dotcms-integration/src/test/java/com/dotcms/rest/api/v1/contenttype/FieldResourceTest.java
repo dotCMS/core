@@ -1,5 +1,6 @@
 package com.dotcms.rest.api.v1.contenttype;
 
+import com.dotcms.contenttype.model.field.ImmutableMultiSelectField;
 import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.test.util.ApiTokenTestUtils;
 import org.junit.ClassRule;
@@ -2428,6 +2429,82 @@ public class FieldResourceTest {
 			assertEquals(response.getEntity().toString(), 200, response.getStatus());
 			assertTrue(APILocator.getContentTypeFieldAPI().byContentTypeId(contentType.id()).stream()
 					.anyMatch(field -> "noBodyType".equals(field.variable())));
+		} finally {
+			ContentTypeDataGen.remove(contentType);
+		}
+	}
+
+	/**
+	 * Method to test: {@link FieldResource#createContentTypeField(String, String, HttpServletRequest)}
+	 * Given Scenario: A Multi-Select field whose option value contains a comma, which the field
+	 * API rejects because commas separate the selected values (this used to answer 500)
+	 * Expected Result: 400, the message names the option, and no field is created
+	 */
+	@Test
+	public void test_createField_multiSelectOptionValueWithComma_returnsBadRequest() throws Exception {
+		final ContentType contentType = new ContentTypeDataGen().nextPersisted();
+		try {
+			final String json = "{"
+					+ "\"clazz\": \"com.dotcms.contenttype.model.field.ImmutableMultiSelectField\","
+					+ "\"name\": \"commaTopics\", \"variable\": \"commaTopics\", \"dataType\": \"LONG_TEXT\","
+					+ "\"values\": \"Science|science, math\\r\\nArts|arts\"}";
+
+			final Response response = new FieldResource()
+					.createContentTypeField(contentType.id(), json, getHttpRequest());
+
+			assertEquals(response.getEntity().toString(), 400, response.getStatus());
+			assertTrue(response.getEntity().toString().contains("science, math"));
+			assertFalse(APILocator.getContentTypeFieldAPI().byContentTypeId(contentType.id()).stream()
+					.anyMatch(field -> "commaTopics".equals(field.variable())));
+		} finally {
+			ContentTypeDataGen.remove(contentType);
+		}
+	}
+
+	/**
+	 * Methods to test: {@link FieldResource#updateContentTypeFieldById(String, String, String, HttpServletRequest)},
+	 * {@link FieldResource#updateContentTypeFieldByVar(String, String, String, HttpServletRequest)} and
+	 * {@link FieldResource#updateFields(String, String, HttpServletRequest)}
+	 * Given Scenario: An existing Multi-Select field is updated through each v1 endpoint with an
+	 * option value that now contains a comma, which the field API rejects (this used to answer 500)
+	 * Expected Result: each endpoint answers 400, and the saved options are unchanged
+	 */
+	@Test
+	public void test_updateField_multiSelectOptionValueWithComma_returnsBadRequest() throws Exception {
+		final ContentType contentType = new ContentTypeDataGen().nextPersisted();
+		try {
+			final String validValues = "Science|science\r\nArts|arts";
+			final Field saved = APILocator.getContentTypeFieldAPI().save(
+					ImmutableMultiSelectField.builder()
+							.name("commaUpdate").variable("commaUpdate")
+							.contentTypeId(contentType.id())
+							.values(validValues)
+							.build(),
+					APILocator.systemUser());
+
+			final String json = "{"
+					+ "\"clazz\": \"com.dotcms.contenttype.model.field.ImmutableMultiSelectField\","
+					+ "\"id\": \"" + saved.id() + "\","
+					+ "\"contentTypeId\": \"" + contentType.id() + "\","
+					+ "\"name\": \"commaUpdate\", \"variable\": \"commaUpdate\", \"dataType\": \"LONG_TEXT\","
+					+ "\"values\": \"Science|science, math\\r\\nArts|arts\"}";
+
+			final FieldResource resource = new FieldResource();
+
+			final Response byId = resource.updateContentTypeFieldById(
+					contentType.id(), saved.id(), json, getHttpRequest());
+			assertEquals(byId.getEntity().toString(), 400, byId.getStatus());
+
+			final Response byVar = resource.updateContentTypeFieldByVar(
+					contentType.id(), saved.variable(), json, getHttpRequest());
+			assertEquals(byVar.getEntity().toString(), 400, byVar.getStatus());
+
+			final Response bulk = resource.updateFields(
+					contentType.id(), "[" + json + "]", getHttpRequest());
+			assertEquals(bulk.getEntity().toString(), 400, bulk.getStatus());
+
+			assertEquals(validValues,
+					APILocator.getContentTypeFieldAPI().find(saved.id()).values());
 		} finally {
 			ContentTypeDataGen.remove(contentType);
 		}

@@ -573,6 +573,7 @@ public class ContentResource {
      * @return a ResponseEntityView containing:
      *         <ul>
      *             <li>"canLock": boolean indicating if the contentlet can be locked by the user.</li>
+     *             <li>"canPublish": boolean indicating if the user can publish the contentlet.</li>
      *             <li>"locked": boolean indicating if the contentlet is currently locked.</li>
      *             <li>"lockedOn": (optional) timestamp when the contentlet was locked, if locked.</li>
      *             <li>"lockedBy": (optional) user ID of the user who locked the contentlet, if locked;
@@ -591,7 +592,7 @@ public class ContentResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(operationId = "canLockContent", summary = "Check if a contentlet can be locked",
             description = "Checks if the contentlet specified by its inode or identifier can be locked by the current user, " +
-                    "and whether it is locked. When locked, the response includes lockedOn; lockedBy (user id) and " +
+                    "whether it is locked, and whether the current user can publish it (canPublish). When locked, the response includes lockedOn; lockedBy (user id) and " +
                     "lockedByName (full name) are included for back-end users only.",
             tags = {"Content"},
             responses = {
@@ -633,6 +634,8 @@ public class ContentResource {
         final boolean canLock = Try.of(()->this.contentletAPI.canLock( contentlet, user)).getOrElse(false);
 
         resultMap.put("canLock", canLock);
+        resultMap.put("canPublish", APILocator.getPermissionAPI().doesUserHavePermission(
+                contentlet, PermissionAPI.PERMISSION_PUBLISH, user, mode.respectAnonPerms));
         resultMap.put("locked", contentlet.isLocked());
         resultMap.putAll(LockStatusFields.of(contentlet, user));
         resultMap.put("inode", contentlet.getInode());

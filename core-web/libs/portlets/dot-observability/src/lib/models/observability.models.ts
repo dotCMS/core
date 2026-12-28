@@ -56,6 +56,73 @@ export interface ObservabilityHealth {
     rerun?: ObservabilityRerun;
 }
 
+/** Whether the audit stream's counts can be shown, and if not, why (FR-037). */
+export type ObservabilityAuditAvailability =
+    | 'AVAILABLE'
+    | 'SWITCHED_OFF'
+    | 'NOT_IN_THIS_VERSION'
+    | 'NOT_REPORTED';
+
+/**
+ * The audit stream's counts since the node started. They are null when the stream is not in this
+ * version or did not report them.
+ */
+export interface ObservabilityAuditStream {
+    node: ObservabilityNode;
+    generatedAt: string;
+    availability: ObservabilityAuditAvailability;
+    written: number | null;
+    dropped: number | null;
+    failed: number | null;
+    since: string | null;
+}
+
+/** Why a figure has a value or not; a figure without one is never shown as 0. */
+export type ObservabilityMetricState =
+    | 'OK'
+    | 'NOT_REPORTED'
+    | 'NOT_ENOUGH_DATA'
+    | 'NO_TRAFFIC'
+    | 'NOT_APPLICABLE';
+
+export type ObservabilityMetricUnit =
+    | 'COUNT'
+    | 'PER_MINUTE'
+    | 'PERCENT'
+    | 'MILLISECONDS'
+    | 'BYTES'
+    | 'STATE';
+
+/** What a figure covers: now, the last sampling interval, since the node started, or a check. */
+export type ObservabilityMetricPeriod = 'CURRENT' | 'LAST_INTERVAL' | 'SINCE_START' | 'AS_OF_CHECK';
+
+export interface ObservabilityMetric {
+    key: string;
+    /** True for the figures the Overview shows. */
+    headline: boolean;
+    state: ObservabilityMetricState;
+    /** The number, or null when the state is not OK or the unit is STATE. */
+    value: number | null;
+    /** The named state (for example GREEN) for the STATE unit, otherwise null. */
+    text: string | null;
+    unit: ObservabilityMetricUnit;
+    period: ObservabilityMetricPeriod;
+    /** The real length of the interval, for LAST_INTERVAL only. */
+    intervalSeconds: number | null;
+    /** When the check ran, for AS_OF_CHECK only. */
+    asOf: string | null;
+}
+
+export interface ObservabilityMetrics {
+    node: ObservabilityNode;
+    generatedAt: string;
+    /** SWITCHED_OFF lists only the figures that come from health checks. */
+    collection: 'ENABLED' | 'SWITCHED_OFF';
+    /** True where dotCMS manages the node's configuration, so the user cannot switch it on. */
+    configurationManaged: boolean;
+    metrics: ObservabilityMetric[];
+}
+
 export type ObservabilitySectionId =
     | 'overview'
     | 'health'
@@ -75,7 +142,9 @@ export interface ObservabilitySection {
  */
 export const OBSERVABILITY_SECTIONS: readonly ObservabilitySection[] = [
     { id: 'overview', labelKey: 'observability.section.overview' },
-    { id: 'health', labelKey: 'observability.section.health' }
+    { id: 'health', labelKey: 'observability.section.health' },
+    { id: 'metrics', labelKey: 'observability.section.metrics' },
+    { id: 'audit', labelKey: 'observability.section.audit' }
 ];
 
 /** True for a switched-on check that is not Up. */
@@ -92,4 +161,9 @@ export function checkLabel(translate: (key: string) => string, name: string): st
     const label = translate(key);
 
     return label && label !== key ? label : name;
+}
+
+/** True when audit events were dropped or could not be written, which needs attention. */
+export function auditNeedsAttention(audit: ObservabilityAuditStream): boolean {
+    return (audit.dropped ?? 0) > 0 || (audit.failed ?? 0) > 0;
 }

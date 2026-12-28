@@ -1,8 +1,7 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
-import { ButtonModule } from 'primeng/button';
-import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { DynamicDialogConfig } from 'primeng/dynamicdialog';
 import { SkeletonModule } from 'primeng/skeleton';
 
 import {
@@ -31,11 +30,10 @@ type LicenseState =
  */
 @Component({
     selector: 'dot-configuration-license-dialog',
-    imports: [ButtonModule, SkeletonModule, DotMessagePipe],
+    imports: [SkeletonModule, DotMessagePipe],
     templateUrl: './dot-configuration-license-dialog.component.html'
 })
 export class DotConfigurationLicenseDialogComponent implements OnInit {
-    readonly #ref = inject(DynamicDialogRef);
     readonly #config = inject(DynamicDialogConfig);
     readonly #configurationService = inject(DotCompanyConfigurationService);
     readonly #httpErrorManager = inject(DotHttpErrorManagerService);
@@ -92,9 +90,5 @@ export class DotConfigurationLicenseDialogComponent implements OnInit {
                     this.$state.set({ status: 'error' });
                 }
             });
-    }
-
-    close(): void {
-        this.#ref.close();
     }
 }

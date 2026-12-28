@@ -7,9 +7,10 @@ import { SkeletonModule } from 'primeng/skeleton';
 import { TableModule } from 'primeng/table';
 
 import { DotMessageService, DotPublishingQueueService } from '@dotcms/data-access';
-import { EndpointDetailView, PublishAuditStatus } from '@dotcms/dotcms-models';
+import { ComponentStatus, EndpointDetailView, PublishAuditStatus } from '@dotcms/dotcms-models';
 import { DotMessagePipe } from '@dotcms/ui';
 
+import { DotPublishingPushedByComponent } from '../../components/dot-publishing-pushed-by/dot-publishing-pushed-by.component';
 import { DotPublishingStatusChipComponent } from '../../components/dot-publishing-status-chip/dot-publishing-status-chip.component';
 import { DotPublishingQueueStore } from '../../store/dot-publishing-queue.store';
 
@@ -27,6 +28,7 @@ export interface EndpointTableRow {
 type MetaKey =
     | 'title'
     | 'status'
+    | 'pushedBy'
     | 'scheduledFor'
     | 'bundleId'
     | 'bundleStart'
@@ -49,13 +51,21 @@ export interface MetaRow {
         SkeletonModule,
         TableModule,
         DotMessagePipe,
-        DotPublishingStatusChipComponent
+        DotPublishingStatusChipComponent,
+        DotPublishingPushedByComponent
     ],
     templateUrl: './dot-publishing-queue-bundle-details-dialog.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class DotPublishingQueueBundleDetailsDialogComponent {
     protected readonly store = inject(DotPublishingQueueStore);
+
+    protected readonly $detailLoading = computed(
+        () => this.store.detailStatus() === ComponentStatus.LOADING
+    );
+    protected readonly $detailFailed = computed(
+        () => this.store.detailStatus() === ComponentStatus.ERROR
+    );
 
     readonly #publishingService = inject(DotPublishingQueueService);
     readonly #dotMessageService = inject(DotMessageService);
@@ -71,6 +81,10 @@ export class DotPublishingQueueBundleDetailsDialogComponent {
         return [
             { key: 'title', label: this.#dotMessageService.get('publishing-queue.detail.title') },
             { key: 'status', label: this.#dotMessageService.get('publishing-queue.detail.status') },
+            {
+                key: 'pushedBy',
+                label: this.#dotMessageService.get('publishing-queue.detail.pushed-by')
+            },
             ...(isScheduled
                 ? [
                       {

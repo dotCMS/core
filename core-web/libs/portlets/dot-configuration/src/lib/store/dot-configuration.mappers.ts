@@ -270,9 +270,12 @@ export function validate(
         errors.portalURL = 'configuration.validation.portal-url-format';
     }
 
-    if (branding.emailAddress.trim().length > MAX_COMPANY_FIELD_LENGTH) {
+    const emailAddress = branding.emailAddress.trim();
+    if (!emailAddress) {
+        errors.emailAddress = 'configuration.validation.required';
+    } else if (emailAddress.length > MAX_COMPANY_FIELD_LENGTH) {
         errors.emailAddress = 'configuration.validation.max-length';
-    } else if (!isValidSender(branding.emailAddress)) {
+    } else if (!isValidSender(emailAddress)) {
         errors.emailAddress = 'configuration.validation.email';
     }
 

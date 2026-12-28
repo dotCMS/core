@@ -134,7 +134,7 @@ Set these in your Vercel project for **both Production and Preview**:
 
 | Variable | Description |
 | --- | --- |
-| `DOTCMS_URL` | Your dotCMS instance URL |
+| `DOTCMS_HOST` | Your dotCMS instance URL |
 | `DOTCMS_AUTH_TOKEN` | dotCMS API authentication token |
 | `DOTCMS_SITE_ID` | Your dotCMS site identifier |
 

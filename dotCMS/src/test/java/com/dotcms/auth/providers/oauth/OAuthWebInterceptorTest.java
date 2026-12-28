@@ -4,15 +4,24 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.dotcms.auth.AuthAccessDeniedUtil;
+import com.dotcms.auth.providers.oauth.provider.GenericOAuth2Provider;
 import com.dotmarketing.util.WebKeys;
 import com.liferay.portal.model.User;
+import com.liferay.portal.util.PortalUtil;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
 import org.junit.jupiter.api.Test;
 
@@ -36,6 +45,38 @@ class OAuthWebInterceptorTest {
         }
         assertTrue(filters.stream().anyMatch(f -> f.contains("/dotAdmin/") || f.equals("/dotAdmin/")),
                 "Interceptor must claim at least one back-end protected URL: " + filters);
+    }
+
+    /** Login rotates the session, so only the replacement can supply the redirect. */
+    @Test
+    void callbackUsesRotatedSession() throws Exception {
+        final HttpServletRequest request = mock(HttpServletRequest.class);
+        final HttpServletResponse response = mock(HttpServletResponse.class);
+        final HttpSession before = mock(HttpSession.class);
+        final HttpSession after = mock(HttpSession.class);
+        when(request.getRequestURI()).thenReturn(OAuthConstants.CALLBACK_PATH);
+        when(request.getScheme()).thenReturn("https");
+        when(request.getServerName()).thenReturn("cms.example.com");
+        when(request.getServerPort()).thenReturn(443);
+        when(request.getParameter(OAuthConstants.PARAM_STATE)).thenReturn("state");
+        when(request.getParameter(OAuthConstants.PARAM_CODE)).thenReturn("code");
+        when(request.getSession()).thenReturn(before);
+        when(before.getAttribute(OAuthConstants.SESSION_STATE)).thenReturn("state");
+        when(request.getSession(false)).thenReturn(after);
+        when(after.getAttribute(OAuthConstants.SESSION_ORIGINAL_REQUEST)).thenReturn("/reports/");
+
+        try (var portal = mockStatic(PortalUtil.class);
+             var configs = mockStatic(OAuthAppConfig.class);
+             var providers = mockConstruction(GenericOAuth2Provider.class);
+             var helpers = mockConstruction(OAuthHelper.class, (helper, context) ->
+                     when(helper.resolveOrProvisionUser(any(), any(), any(), any(), any(), anyBoolean()))
+                             .thenReturn(new TestUser(true, false, false)))) {
+            configs.when(() -> OAuthAppConfig.config(request)).thenReturn(Optional.of(mock(OAuthAppConfig.class)));
+            new OAuthWebInterceptor().intercept(request, response);
+        }
+
+        verify(response).sendRedirect("/reports/");
+        verify(after).removeAttribute(OAuthConstants.SESSION_ORIGINAL_REQUEST);
     }
 
     @Test

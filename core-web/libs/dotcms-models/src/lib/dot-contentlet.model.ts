@@ -102,6 +102,8 @@ export type DotContentletDepth = `${DotContentletDepths}`;
 
 export interface DotContentletCanLock {
     canLock: boolean;
+    /** Whether the user may publish the contentlet. Absent in backends older than #39145. */
+    canPublish?: boolean;
     id: string;
     inode: string;
     locked: boolean;
