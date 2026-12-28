@@ -1212,6 +1212,22 @@ describe('DotUveIframeComponent', () => {
             component.onIframeLoad();
             expect(observe).not.toHaveBeenCalled();
         });
+
+        it('should stop following a page when another one replaces it', () => {
+            const page = document.implementation.createHTMLDocument();
+            const pageWindow = new EventTarget();
+            Object.defineProperty(page, 'defaultView', { value: pageWindow });
+            const frame = component['iframe']?.nativeElement as HTMLIFrameElement;
+            Object.defineProperty(frame, 'contentDocument', { value: page });
+            pageTypeSignal.set(PageType.TRADITIONAL);
+            $viewIsCanvas.set(true);
+            component.onIframeLoad();
+            const disconnect = vi.spyOn(ResizeObserver.prototype, 'disconnect');
+
+            pageWindow.dispatchEvent(new Event('pagehide'));
+
+            expect(disconnect).toHaveBeenCalledTimes(1);
+        });
     });
 
     describe('Output Events', () => {

@@ -1,3 +1,3 @@
 export * from './theme.config';
 export * from './providers';
-export * from './toast-styles';
+export * from './primeng-styles-fix';

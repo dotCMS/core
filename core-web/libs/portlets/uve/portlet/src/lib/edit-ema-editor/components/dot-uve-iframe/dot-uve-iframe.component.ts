@@ -222,9 +222,14 @@ export class DotUveIframeComponent {
             }
         };
 
-        this.#sizeObserver = new ResizeObserver(() => requestAnimationFrame(measure));
-        this.#sizeObserver.observe(doc.documentElement);
-        this.#sizeObserver.observe(doc.body);
+        const observer = new ResizeObserver(() => requestAnimationFrame(measure));
+        observer.observe(doc.documentElement);
+        observer.observe(doc.body);
+        this.#sizeObserver = observer;
+
+        // The browser can't report the size of a page that is gone, and logs an error on every
+        // frame until the next page loads.
+        doc.defaultView?.addEventListener('pagehide', () => observer.disconnect(), { once: true });
     }
 
     /**
