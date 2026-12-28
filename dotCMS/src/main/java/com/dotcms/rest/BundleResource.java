@@ -1175,7 +1175,10 @@ public class BundleResource {
      * plugins the caller also needs access to the plugins portlet. The file name must be a plain
      * bundle id followed by {@code .tar.gz}, or the request is answered with 400. A file named
      * after a bundle that exists here is refused with 403 unless the caller owns that bundle or is
-     * a CMS Administrator, whether or not the bundle has been sent, before anything is written.
+     * a CMS Administrator, whether or not the bundle has been sent, and a file whose id has only
+     * an audit record is refused with 403 unless the caller is the uploader that record names or
+     * a CMS Administrator (see {@link BundleAPI#checkCanUploadBundle(String, User)}). Both checks
+     * run before anything is written.
      *
      * @param request   The current request.
      * @param response  The current response.
@@ -1260,7 +1263,10 @@ public class BundleResource {
      * plugins the caller also needs access to the plugins portlet. The file name must be a plain
      * bundle id followed by {@code .tar.gz}, or the request is answered with 400. A file named
      * after a bundle that exists here is refused with 403 unless the caller owns that bundle or is
-     * a CMS Administrator, whether or not the bundle has been sent, before anything is written.
+     * a CMS Administrator, whether or not the bundle has been sent, and a file whose id has only
+     * an audit record is refused with 403 unless the caller is the uploader that record names or
+     * a CMS Administrator (see {@link BundleAPI#checkCanUploadBundle(String, User)}). Both checks
+     * run before anything is written.
      *
      * @param request       The current request.
      * @param response      The current response.
