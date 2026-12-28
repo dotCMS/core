@@ -1,18 +1,17 @@
-import {
-    DotCMSClazz,
-    DotCMSContentType,
-    DotCMSContentTypeField,
-    DotCMSClazzes,
-    FeaturedFlags
-} from '@dotcms/dotcms-models';
+import { DotCMSContentlet, DotCMSContentTypeField } from '@dotcms/dotcms-models';
 
 import {
+    DEFAULT_RELATIONSHIP_COLUMNS,
     RELATIONSHIP_OPTIONS,
     SHOW_FIELDS_VARIABLE_KEY,
     SPECIAL_FIELDS
 } from '../dot-edit-content-relationship-field.constants';
-import { RelationshipTypes, TableColumnType } from '../models/relationship.models';
-import { RelationshipFieldState } from '../store/relationship-field.store';
+import {
+    RelationshipTypes,
+    SelectionMode,
+    TableColumn,
+    TableColumnType
+} from '../models/relationship.models';
 
 /**
  * Get the selection mode by cardinality and parent/child role.
@@ -28,7 +27,7 @@ import { RelationshipFieldState } from '../store/relationship-field.store';
 export function getSelectionModeByCardinality(
     cardinality: number,
     isParentField?: boolean
-): RelationshipFieldState['selectionMode'] {
+): SelectionMode {
     const relationshipType = RELATIONSHIP_OPTIONS[cardinality];
 
     if (!relationshipType) {
@@ -78,7 +77,7 @@ export const getFieldHeader = (fieldName: string): string => {
  * @param field - The field to extract the show fields from.
  * @returns The show fields.
  */
-export const extractShowFields = (field: DotCMSContentTypeField): string[] | null => {
+export const extractShowFields = (field: DotCMSContentTypeField | null): string[] | null => {
     if (!field?.fieldVariables) {
         return null;
     }
@@ -96,53 +95,87 @@ export const extractShowFields = (field: DotCMSContentTypeField): string[] | nul
 };
 
 /**
- * Get the type of a field.
+ * Whether a field of a related item holds a file, going by what the server sends for it. A set
+ * binary field is a path, next to a `<field>ContentAsset` property. A set image or file field is an
+ * object with the file's `mimeType`, or, in an item just picked, only an identifier: then the item
+ * says so just for its title image. Any other image of that item reads as text until the save.
  *
- * @param fieldName - The name of the field.
- * @param dataColumns - The data columns.
- * @returns The type of the field.
+ * @param item - The related item.
+ * @param nameField - The variable of the field.
+ * @returns True if the field holds a file.
  */
-export const getTypeField = (
-    fieldName: string,
-    dataColumns: DotCMSContentTypeField[]
-): TableColumnType => {
-    const isSpecialField = SPECIAL_FIELDS[fieldName];
+const holdsFile = (item: DotCMSContentlet, nameField: string): boolean => {
+    const value: unknown = item[nameField];
 
-    if (isSpecialField) {
-        return isSpecialField;
-    }
-
-    if (dataColumns.length > 0) {
-        const field = dataColumns.find((field) => field.variable === fieldName);
-        return field && isImageField(field.clazz) ? TableColumnType.IMAGE : TableColumnType.TEXT;
-    }
-
-    return TableColumnType.TEXT;
-};
-
-/**
- * Check if a field is an image field.
- *
- * @param clazz - The class of the field.
- * @returns True if the field is an image field, false otherwise.
- */
-export const isImageField = (clazz: DotCMSClazz): boolean => {
     return (
-        clazz === DotCMSClazzes.IMAGE ||
-        clazz === DotCMSClazzes.FILE ||
-        clazz === DotCMSClazzes.BINARY
+        item.titleImage === nameField ||
+        `${nameField}ContentAsset` in item ||
+        (typeof value === 'object' && value !== null && 'mimeType' in value)
     );
 };
 
 /**
- * Check if the new editor is enabled for a content type.
+ * Builds the table columns of a relationship field: the ones its `showFields` variable lists, or
+ * the default ones. The related items' own values say which columns are images, so the related
+ * content type, which can be very large, is never requested.
  *
- * @param contentType - The content type to check.
- * @returns True if the new editor is enabled, false otherwise.
+ * @param params.field - The relationship field.
+ * @param params.data - The related items.
+ * @returns The columns to render.
  */
-export const isNewEditorEnabled = (contentType: DotCMSContentType): boolean => {
-    return contentType.metadata?.[FeaturedFlags.FEATURE_FLAG_CONTENT_EDITOR2_ENABLED] === true;
-};
+export function buildRelationshipColumns(params: {
+    field: DotCMSContentTypeField | null;
+    data: DotCMSContentlet[];
+}): TableColumn[] {
+    const { field, data } = params;
+    const showFields = extractShowFields(field);
+
+    if (!showFields?.length) {
+        return DEFAULT_RELATIONSHIP_COLUMNS;
+    }
+
+    return showFields.map((nameField) => ({
+        nameField,
+        header: getFieldHeader(nameField),
+        type:
+            SPECIAL_FIELDS[nameField] ??
+            (data.some((item) => holdsFile(item, nameField))
+                ? TableColumnType.IMAGE
+                : TableColumnType.TEXT)
+    }));
+}
+
+/**
+ * The related items a form value names, in its order.
+ *
+ * @param value - The identifiers, separated by commas, as the form holds them.
+ * @param sources - Lists to take the items from. The first list that has an item wins.
+ * @returns The items. An identifier that no list has is left out.
+ */
+export function relatedItemsOf(
+    value: string,
+    ...sources: DotCMSContentlet[][]
+): DotCMSContentlet[] {
+    const items = sources.flat();
+
+    return value
+        .split(',')
+        .map((identifier) => items.find((item) => item.identifier === identifier))
+        .filter((item): item is DotCMSContentlet => !!item);
+}
+
+/**
+ * The identifiers a form value names that a list does not have.
+ *
+ * @param value - The identifiers, separated by commas, as the form holds them.
+ * @param items - The list.
+ * @returns The identifiers, in the value's order.
+ */
+export function unseenIdsOf(value: string, items: DotCMSContentlet[]): string[] {
+    return value
+        .split(',')
+        .filter((id) => id && !items.some(({ identifier }) => identifier === id));
+}
 
 /**
  * Determines if the relationship field requires a cardinality constraint check

@@ -18,7 +18,7 @@ import { DotCardFieldFooterComponent } from '../dot-card-field/components/dot-ca
 import { DotCardFieldLabelComponent } from '../dot-card-field/components/dot-card-field-label/dot-card-field-label.component';
 import { DotCardFieldComponent } from '../dot-card-field/dot-card-field.component';
 import { BaseWrapperField } from '../shared/base-wrapper-field';
-import { loadingOf } from '../shared/field-loading.util';
+import { loadErrorOf } from '../shared/field-loading.util';
 
 @Component({
     selector: 'dot-edit-content-relationship-field',
@@ -58,5 +58,5 @@ export class DotEditContentRelationshipFieldComponent extends BaseWrapperField<C
 
     protected readonly $relationshipField = viewChild(DotRelationshipFieldComponent);
 
-    protected override readonly $isLoading = loadingOf(this.$relationshipField);
+    protected override readonly $loadError = loadErrorOf(this.$relationshipField);
 }

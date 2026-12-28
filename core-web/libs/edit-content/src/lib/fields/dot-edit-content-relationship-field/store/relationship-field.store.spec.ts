@@ -1,26 +1,16 @@
 import { SpectatorService, createServiceFactory, mockProvider } from '@openng/spectator/vitest';
-import { of, Subject, throwError } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { describe, expect, vi } from 'vitest';
 
 import { TestBed } from '@angular/core/testing';
 
 import {
-    DotContentTypeService,
     DotFieldService,
     DotHttpErrorManagerService,
     DotPropertiesService
 } from '@dotcms/data-access';
-import {
-    ComponentStatus,
-    DotCMSContentType,
-    DotLanguage,
-    FeaturedFlags
-} from '@dotcms/dotcms-models';
-import {
-    createFakeContentlet,
-    createFakeContentType,
-    createFakeRelationshipField
-} from '@dotcms/utils-testing';
+import { DotLanguage } from '@dotcms/dotcms-models';
+import { createFakeContentlet, createFakeRelationshipField } from '@dotcms/utils-testing';
 
 import { RelationshipFieldService } from './relationship-field.service';
 import { RELATED_PAGE_SIZE, RelationshipFieldStore } from './relationship-field.store';
@@ -55,21 +45,10 @@ describe('RelationshipFieldStore', () => {
         variable: 'relationship_field'
     });
 
-    const mockContentType = {
-        id: 'test-content-type',
-        name: 'Test Content Type',
-        metadata: {
-            [FeaturedFlags.FEATURE_FLAG_CONTENT_EDITOR2_ENABLED]: true
-        }
-    };
-
     const createStoreService = createServiceFactory({
         service: RelationshipFieldStore,
         providers: [
             RelationshipFieldService,
-            mockProvider(DotContentTypeService, {
-                getContentType: vi.fn().mockReturnValue(of(mockContentType))
-            }),
             mockProvider(DotFieldService),
             mockProvider(DotHttpErrorManagerService, {
                 handle: vi.fn()
@@ -107,7 +86,7 @@ describe('RelationshipFieldStore', () => {
     describe('Initial State', () => {
         it('should have correct initial state', () => {
             expect(store.data()).toEqual([]);
-            expect(store.status()).toBe(ComponentStatus.INIT);
+            expect(store.isInvalid()).toBe(false);
             expect(store.selectionMode()).toBeNull();
             expect(store.showingAll()).toBe(false);
         });
@@ -154,29 +133,21 @@ describe('RelationshipFieldStore', () => {
                 expect(store.data()).toBeDefined();
             });
 
-            it('should load content type when initialized', () => {
-                const dotContentTypeService = spectator.inject(DotContentTypeService);
-
-                const mockField = createFakeRelationshipField({
-                    variable: 'relationship_field',
-                    relationships: {
-                        cardinality: 0,
-                        isParentField: true,
-                        velocityVar: 'test-content-type'
-                    }
-                });
-
+            it('should name the related content type from the field itself', () => {
                 store.initialize({
-                    field: mockField,
+                    field: createFakeRelationshipField({
+                        variable: 'relationship_field',
+                        relationships: {
+                            cardinality: 0,
+                            isParentField: true,
+                            velocityVar: 'Related.relationship_field'
+                        }
+                    }),
                     contentlet: mockContentlet
                 });
 
-                expect(dotContentTypeService.getContentType).toHaveBeenCalledWith(
-                    'test-content-type'
-                );
-                expect(store.status()).toBe(ComponentStatus.LOADED);
-                expect(store.contentType()).toEqual(mockContentType);
-                expect(store.isNewEditorEnabled()).toBe(true);
+                expect(store.contentTypeId()).toBe('Related');
+                expect(store.isInvalid()).toBe(false);
             });
         });
 
@@ -189,7 +160,7 @@ describe('RelationshipFieldStore', () => {
         });
 
         describe('reorderData', () => {
-            it('should apply the new order and mark the change as a user edit', () => {
+            it('should apply the new order', () => {
                 const items = Array.from({ length: 8 }, (_, i) =>
                     createFakeContentlet({
                         inode: `reorder-inode-${i + 1}`,
@@ -205,7 +176,6 @@ describe('RelationshipFieldStore', () => {
 
                 expect(store.data()[0].inode).toBe('reorder-inode-2');
                 expect(store.data()[1].inode).toBe('reorder-inode-1');
-                expect(store.lastChangeSource()).toBe('user');
             });
         });
 
@@ -242,18 +212,6 @@ describe('RelationshipFieldStore', () => {
                 expect(store.data().length).toBe(8);
             });
 
-            it('should mark the change as a load so it never dirties the form', () => {
-                store.setData(mockData);
-                expect(store.lastChangeSource()).toBe('user');
-
-                store.refreshItem(
-                    createFakeContentlet({ inode: 'new-inode', identifier: 'identifier1' })
-                );
-
-                // The relationship itself did not change — only the version of one entry.
-                expect(store.lastChangeSource()).toBe('load');
-            });
-
             it('should be a no-op when the identifier is not in the list', () => {
                 store.setData(mockData);
                 const before = store.data();
@@ -274,84 +232,6 @@ describe('RelationshipFieldStore', () => {
                 expect(store.data().length).toBe(2);
                 expect(store.data().find((item) => item.inode === 'inode1')).toBeUndefined();
             });
-        });
-    });
-
-    // #38884: the field is loading only while it has stored related items to show.
-    describe('isLoading', () => {
-        const field = createFakeRelationshipField({
-            variable: 'relationship_field',
-            relationships: { cardinality: 0, isParentField: true, velocityVar: 'AllTypes' }
-        });
-        const withStoredItems = createFakeContentlet({
-            inode: 'parent',
-            relationship_field: mockData
-        });
-
-        it('should be loading while the stored related items are being prepared', () => {
-            const contentType$ = new Subject<DotCMSContentType>();
-            spectator
-                .inject(DotContentTypeService)
-                .getContentType.mockReturnValueOnce(contentType$.asObservable());
-
-            store.initialize({ field, contentlet: withStoredItems });
-
-            expect(store.isLoading()).toBe(true);
-            expect(store.status()).toBe(ComponentStatus.LOADING);
-
-            contentType$.next(createFakeContentType(mockContentType));
-
-            expect(store.isLoading()).toBe(false);
-            expect(store.status()).toBe(ComponentStatus.LOADED);
-            expect(store.data()).toEqual(mockData);
-        });
-
-        it('should stop loading when the request fails, so the field is never stuck disabled', () => {
-            spectator
-                .inject(DotContentTypeService)
-                .getContentType.mockReturnValueOnce(throwError(() => new Error('boom')));
-
-            store.initialize({ field, contentlet: withStoredItems });
-
-            expect(store.isLoading()).toBe(false);
-            expect(store.status()).toBe(ComponentStatus.ERROR);
-        });
-
-        it('should keep the loaded items, without loading, while a later re-init refreshes them', () => {
-            store.initialize({ field, contentlet: withStoredItems });
-            expect(store.status()).toBe(ComponentStatus.LOADED);
-
-            const contentType$ = new Subject<DotCMSContentType>();
-            spectator
-                .inject(DotContentTypeService)
-                .getContentType.mockReturnValueOnce(contentType$.asObservable());
-
-            store.initialize({
-                field,
-                contentlet: {
-                    ...withStoredItems,
-                    inode: 'saved',
-                    relationship_field: [mockData[0]]
-                }
-            });
-
-            expect(store.isLoading()).toBe(false);
-            expect(store.data()).toEqual(mockData);
-
-            contentType$.next(createFakeContentType(mockContentType));
-
-            expect(store.data()).toEqual([mockData[0]]);
-            expect(store.lastChangeSource()).toBe('load');
-        });
-
-        it('should not load for new content, which has no related items yet', () => {
-            spectator
-                .inject(DotContentTypeService)
-                .getContentType.mockReturnValueOnce(new Subject<DotCMSContentType>());
-
-            store.initialize({ field, contentlet: createFakeContentlet({ inode: 'new' }) });
-
-            expect(store.isLoading()).toBe(false);
         });
     });
 
@@ -519,12 +399,10 @@ describe('RelationshipFieldStore', () => {
             };
 
             let dotEditContentService: InstanceType<typeof DotEditContentService>;
-            let relationshipFieldService: RelationshipFieldService;
             let mockField: ReturnType<typeof createFakeRelationshipField>;
 
             beforeEach(() => {
                 dotEditContentService = spectator.inject(DotEditContentService);
-                relationshipFieldService = spectator.inject(RelationshipFieldService);
                 mockField = createFakeRelationshipField({
                     variable: 'relationship_field',
                     relationships: {
@@ -539,32 +417,12 @@ describe('RelationshipFieldStore', () => {
                 const items = [createFakeContentlet({ inode: 'inode1', identifier: 'id1' })];
                 store.setData(items);
 
-                vi.spyOn(relationshipFieldService, 'prepareField').mockReturnValue(
-                    of({
-                        data: [],
-                        contentType: mockContentType,
-                        columns: [],
-                        selectionMode: 'multiple',
-                        isNewEditorEnabled: false
-                    } as never)
-                );
-
                 store.initialize({ field: mockField, contentlet: null });
 
                 expect(dotEditContentService.getContentById).not.toHaveBeenCalled();
             });
 
-            it('should skip locale resolution when dataToProcess is empty', () => {
-                vi.spyOn(relationshipFieldService, 'prepareField').mockReturnValue(
-                    of({
-                        data: [],
-                        contentType: mockContentType,
-                        columns: [],
-                        selectionMode: 'multiple',
-                        isNewEditorEnabled: false
-                    } as never)
-                );
-
+            it('should skip locale resolution when nothing is related', () => {
                 store.initialize({
                     field: mockField,
                     contentlet: null,
@@ -581,16 +439,6 @@ describe('RelationshipFieldStore', () => {
                     createFakeContentlet({ inode: 'inode2', identifier: 'id2' })
                 ];
                 store.setData(items);
-
-                vi.spyOn(relationshipFieldService, 'prepareField').mockReturnValue(
-                    of({
-                        data: [],
-                        contentType: mockContentType,
-                        columns: [],
-                        selectionMode: 'multiple',
-                        isNewEditorEnabled: false
-                    } as never)
-                );
 
                 store.initialize({
                     field: mockField,
@@ -615,15 +463,6 @@ describe('RelationshipFieldStore', () => {
 
                 const fetched = createFakeContentlet({ inode: 'resolved', identifier: 'id1' });
                 vi.spyOn(dotEditContentService, 'getContentById').mockReturnValue(of(fetched));
-                vi.spyOn(relationshipFieldService, 'prepareField').mockReturnValue(
-                    of({
-                        data: [],
-                        contentType: mockContentType,
-                        columns: [],
-                        selectionMode: 'multiple',
-                        isNewEditorEnabled: false
-                    } as never)
-                );
 
                 store.initialize({
                     field: mockField,
@@ -644,15 +483,6 @@ describe('RelationshipFieldStore', () => {
                 vi.spyOn(dotEditContentService, 'getContentById').mockReturnValue(
                     throwError(() => new Error('Not found'))
                 );
-                vi.spyOn(relationshipFieldService, 'prepareField').mockReturnValue(
-                    of({
-                        data: [],
-                        contentType: mockContentType,
-                        columns: [],
-                        selectionMode: 'multiple',
-                        isNewEditorEnabled: false
-                    } as never)
-                );
 
                 store.initialize({
                     field: mockField,
@@ -664,21 +494,11 @@ describe('RelationshipFieldStore', () => {
                 expect(store.data()[0].inode).toBe('inode1');
             });
 
-            it('should use existingData (captured before reset) when contentlet is null', () => {
+            it('should translate the items already shown when contentlet is null', () => {
                 const existingItems = [
                     createFakeContentlet({ inode: 'existing1', identifier: 'exist-id' })
                 ];
                 store.setData(existingItems);
-
-                vi.spyOn(relationshipFieldService, 'prepareField').mockReturnValue(
-                    of({
-                        data: [],
-                        contentType: mockContentType,
-                        columns: [],
-                        selectionMode: 'multiple',
-                        isNewEditorEnabled: false
-                    } as never)
-                );
 
                 store.initialize({
                     field: mockField,
@@ -732,7 +552,7 @@ describe('RelationshipFieldStore', () => {
                     contentlet: mockContentlet
                 });
 
-                expect(store.status()).toBe(ComponentStatus.ERROR);
+                expect(store.isInvalid()).toBe(true);
             });
         });
     });
@@ -882,43 +702,14 @@ describe('RelationshipFieldStore', () => {
      * the unsaved-changes guard fire on content the editor never touched, and this state lives
      * right beside the paging state being deleted.
      */
-    describe('lastChangeSource is untouched by the paging removal (US4)', () => {
-        it('stays "user" for an explicit edit', () => {
-            store.setData([createFakeContentlet({ inode: 'a', identifier: 'a' })]);
-            expect(store.lastChangeSource()).toBe('user');
-        });
-
-        it('stays "user" for a removal and for a reorder', () => {
-            store.setData([
-                createFakeContentlet({ inode: 'a', identifier: 'a' }),
-                createFakeContentlet({ inode: 'b', identifier: 'b' })
-            ]);
-            store.deleteItem('a');
-            expect(store.lastChangeSource()).toBe('user');
-
-            store.reorderData([createFakeContentlet({ inode: 'b', identifier: 'b' })]);
-            expect(store.lastChangeSource()).toBe('user');
-        });
-    });
 });
 
 describe('RelationshipFieldStore - Instance Isolation', () => {
     afterEach(() => TestBed.resetTestingModule());
 
-    const mockContentType = {
-        id: 'test-content-type',
-        name: 'Test Content Type',
-        metadata: {
-            [FeaturedFlags.FEATURE_FLAG_CONTENT_EDITOR2_ENABLED]: true
-        }
-    };
-
     const storeProviders = [
         RelationshipFieldStore,
         RelationshipFieldService,
-        mockProvider(DotContentTypeService, {
-            getContentType: vi.fn().mockReturnValue(of(mockContentType))
-        }),
         mockProvider(DotFieldService),
         mockProvider(DotHttpErrorManagerService, {
             handle: vi.fn()

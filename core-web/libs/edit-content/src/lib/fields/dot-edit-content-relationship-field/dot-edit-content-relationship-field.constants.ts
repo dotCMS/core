@@ -37,3 +37,6 @@ export const SPECIAL_FIELDS: Record<string, TableColumnType | undefined> = {
 };
 
 export const STATIC_COLUMNS = 2;
+
+/** Shown under the field when its definition does not say what it relates. */
+export const RELATIONSHIP_FIELD_INVALID = 'dot.edit.content.field.relationship.invalid';
