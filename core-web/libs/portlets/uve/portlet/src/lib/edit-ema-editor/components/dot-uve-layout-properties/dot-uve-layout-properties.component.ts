@@ -165,6 +165,7 @@ const changeProperties = (
         TooltipModule
     ],
     templateUrl: './dot-uve-layout-properties.component.html',
+    styleUrl: './dot-uve-layout-properties.component.scss',
     host: { class: 'flex h-full flex-col' }
 })
 export class DotUveLayoutPropertiesComponent {

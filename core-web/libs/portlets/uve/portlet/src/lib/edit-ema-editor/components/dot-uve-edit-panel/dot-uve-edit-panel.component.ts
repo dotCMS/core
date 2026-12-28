@@ -31,7 +31,6 @@ import { DotUveStyleEditorFormComponent } from '../dot-uve-palette/components/do
         DotUveStyleEditorEmptyStateComponent
     ],
     templateUrl: './dot-uve-edit-panel.component.html',
-    styleUrl: './dot-uve-edit-panel.component.scss',
     host: {
         class: 'block h-full overflow-hidden border-l border-gray-200'
     }

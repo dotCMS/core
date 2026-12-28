@@ -1,7 +1,6 @@
 <div class="field">
     <label [attr.for]="$field().id">{{ $field().label }}</label>
     <p-select
-        size="small"
         [formControlName]="$field().id"
         [options]="$options()"
         optionLabel="label"
