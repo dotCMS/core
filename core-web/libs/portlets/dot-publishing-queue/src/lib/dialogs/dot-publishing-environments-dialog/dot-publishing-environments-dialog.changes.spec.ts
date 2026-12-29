@@ -11,6 +11,7 @@ import { signal } from '@angular/core';
 
 import { MessageService } from 'primeng/api';
 import { AutoComplete } from 'primeng/autocomplete';
+import { Button } from 'primeng/button';
 import { ContextMenu } from 'primeng/contextmenu';
 import { Dialog } from 'primeng/dialog';
 import { DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -244,6 +245,23 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             click('pe-confirm-accept');
 
             expect(storeStub.deleteEnvironment).toHaveBeenCalledWith('env-prod');
+        });
+
+        it('confirms with a primary button and cancels with a text button', () => {
+            click('pe-env-menu-btn');
+            click('pe-env-menu-delete');
+            const button = (testId: string) =>
+                spectator
+                    .queryAll(Button)
+                    .find((b) =>
+                        b.el.nativeElement.querySelector(`[data-testid="${testId}"]`)
+                    ) as Button;
+
+            expect(button('pe-confirm-accept').severity).toBeUndefined();
+            expect(button('pe-confirm-accept').outlined).toBeFalsy();
+            expect(button('pe-confirm-accept').text).toBeFalsy();
+            expect(button('pe-confirm-cancel').text).toBe(true);
+            expect(button('pe-confirm-cancel').outlined).toBeFalsy();
         });
     });
 
@@ -497,6 +515,25 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             expect(spectator.query(byTestId('pe-discard-confirm'))).toBeFalsy();
             expect(storeStub.discard).not.toHaveBeenCalled();
             expect(dialogRef.close).not.toHaveBeenCalled();
+        });
+
+        // Stacked over the same dialog as the delete confirmations, so it looks like them.
+        it('discards with a primary button and keeps editing with a text button', () => {
+            hasPendingChanges.set(true);
+            spectator.detectChanges();
+            click('pe-cancel-btn');
+            const button = (testId: string) =>
+                spectator
+                    .queryAll(Button)
+                    .find((b) =>
+                        b.el.nativeElement.querySelector(`[data-testid="${testId}"]`)
+                    ) as Button;
+
+            expect(button('pe-discard-accept').severity).toBeUndefined();
+            expect(button('pe-discard-accept').outlined).toBeFalsy();
+            expect(button('pe-discard-accept').text).toBeFalsy();
+            expect(button('pe-discard-cancel').text).toBe(true);
+            expect(button('pe-discard-cancel').outlined).toBeFalsy();
         });
 
         it('closes only the topmost layer on Escape and returns focus to its opener', () => {

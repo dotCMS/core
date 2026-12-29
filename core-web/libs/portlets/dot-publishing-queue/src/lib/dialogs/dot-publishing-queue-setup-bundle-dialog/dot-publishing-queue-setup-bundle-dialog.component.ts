@@ -75,7 +75,8 @@ const TYPE_ICONS: Record<string, string> = {
     variant: 'file_copy'
 };
 
-const ASSETS_PER_PAGE = 10;
+/** Items per page the paginator offers, as in the other portlets; the first is the default. */
+const ASSETS_ROWS_PER_PAGE_OPTIONS = [10, 20, 40];
 
 /** Shown when a Publish & Expire would expire the bundle before, or as, it is published. */
 const EXPIRE_BEFORE_PUBLISH_WARNING = 'publishing-queue.setup-bundle.warning.expire-before-publish';
@@ -139,7 +140,8 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
     readonly $assetsState = signalState<DotSetupBundleAssetsState>({
         assets: [],
         status: ComponentStatus.INIT,
-        page: 1
+        first: 0,
+        rows: ASSETS_ROWS_PER_PAGE_OPTIONS[0]
     });
 
     protected readonly $assetsLoading = computed(
@@ -157,7 +159,7 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
         computed(() => !this.$assetsLoading())
     );
 
-    readonly assetsPerPage = ASSETS_PER_PAGE;
+    readonly assetsRowsPerPageOptions = ASSETS_ROWS_PER_PAGE_OPTIONS;
 
     /** Stable per-row keys — PrimeNG's `dataKey` skips `undefined` slots. */
     readonly assetsSkeleton = Array.from({ length: 6 }, (_, i) => ({
@@ -200,21 +202,19 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
         isBundle: true
     };
 
-    readonly $pagedAssets = computed(() => {
-        const start = (this.$assetsState.page() - 1) * ASSETS_PER_PAGE;
-        return this.$assetsState.assets().slice(start, start + ASSETS_PER_PAGE);
-    });
-
     readonly $assetsTotal = computed(() => this.$assetsState.assets().length);
 
-    /** What the items table shows: placeholder rows while loading, else the page's items. */
+    /**
+     * What the items table shows: placeholder rows while loading, else every item, which the
+     * table's paginator splits into pages.
+     */
     protected readonly $tableRows = computed(() =>
-        this.$assetsLoading() ? this.assetsSkeleton : this.$pagedAssets()
+        this.$assetsLoading() ? this.assetsSkeleton : this.$assetsState.assets()
     );
 
-    protected readonly $isFirstAssetsPage = computed(() => this.$assetsState.page() <= 1);
-    protected readonly $isLastAssetsPage = computed(
-        () => this.$assetsState.page() * ASSETS_PER_PAGE >= this.$assetsTotal()
+    /** The first item the table shows: the placeholder rows always start a page. */
+    protected readonly $tableFirst = computed(() =>
+        this.$assetsLoading() ? 0 : this.$assetsState.first()
     );
 
     ngOnInit(): void {
@@ -227,19 +227,12 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
             .subscribe(() => this.#loadAssets());
     }
 
-    onAssetsPagePrev(): void {
-        const page = this.$assetsState.page();
-        if (page > 1) {
-            patchState(this.$assetsState, { page: page - 1 });
-        }
-    }
-
-    onAssetsPageNext(): void {
-        const maxPage = Math.max(1, Math.ceil(this.$assetsTotal() / ASSETS_PER_PAGE));
-        const page = this.$assetsState.page();
-        if (page < maxPage) {
-            patchState(this.$assetsState, { page: page + 1 });
-        }
+    /** Keeps the page and page size the paginator moved to, so a reload stays on them. */
+    onAssetsPage({ first, rows }: { first?: number; rows?: number }): void {
+        patchState(this.$assetsState, {
+            first: first ?? 0,
+            rows: rows ?? this.$assetsState.rows()
+        });
     }
 
     typeIcon(type: string): string {
@@ -466,10 +459,11 @@ export class DotPublishingQueueSetupBundleDialogComponent implements OnInit {
             )
             .subscribe((assets) => {
                 // Removing the last asset of the last page would leave an empty page.
-                const maxPage = Math.max(1, Math.ceil(assets.length / ASSETS_PER_PAGE));
+                const rows = this.$assetsState.rows();
+                const lastFirst = Math.max(0, Math.ceil(assets.length / rows) - 1) * rows;
                 patchState(this.$assetsState, {
                     assets,
-                    page: Math.min(this.$assetsState.page(), maxPage),
+                    first: Math.min(this.$assetsState.first(), lastFirst),
                     status: ComponentStatus.LOADED
                 });
             });
