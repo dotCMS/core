@@ -626,7 +626,7 @@ jobs:
   # by a person is not a failure and sends nothing.
   notify-failure:
     name: Notify Failure
-    needs: [ verify-branch, initialize, release-prepare, build, deployment, promote-latest, bump-min-sdk-version, release, finalize ]
+    needs: [ verify-branch, initialize, release-prepare, build, deployment, promote-latest, bump-min-sdk-version, release, finalize, report ]
     if: ${{ !cancelled() && contains(needs.*.result, 'failure') && github.repository == 'dotcms/core' }}
     runs-on: ubuntu-${{ vars.UBUNTU_RUNNER_VERSION || '24.04' }}
     permissions:

@@ -118,7 +118,7 @@ list_case "jobs lookup fails" '' error
 echo "== Wiring =="
 block="$(awk '/^  notify-failure:/ { on = 1; print; next } on && /^  [a-z#]/ { exit } on { print }' "$WORKFLOW")"
 missing=''
-for needed in verify-branch initialize release-prepare build deployment promote-latest release finalize; do
+for needed in verify-branch initialize release-prepare build deployment promote-latest bump-min-sdk-version release finalize report; do
   grep -E '^    needs:' <<< "$block" | grep -qE "[[ ,]${needed}[] ,]" || missing+="$needed "
 done
 check "waits for every stage that can fail a release" \
