@@ -93,14 +93,16 @@
                          lock / release button, with no divider between them. Its bottom border
                          separates it from the workflow actions below. Rendered once the
                          release permission is known, so the button never flips from enabled to
-                         disabled (#38655). -->
+                         disabled (#38655). A user who can only read the content is not offered
+                         to lock it, only to release a lock (#39178). -->
                     @let lockedByOther = $store.isLockedByAnotherUser();
                     @let canLock = $store.canLock();
                     @if (
                         !$store.isNew() &&
                         !$store.isViewingHistoricalVersion() &&
                         canLock !== null &&
-                        (canLock || lockedByOther)
+                        (lockedByOther ||
+                            (canLock && (!$store.isReadOnly() || $store.isContentLocked())))
                     ) {
                         @let releaseBlocked = lockedByOther && !canLock;
                         <div

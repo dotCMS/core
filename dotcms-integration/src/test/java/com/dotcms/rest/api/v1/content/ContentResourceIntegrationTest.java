@@ -30,6 +30,7 @@ import com.dotcms.mock.request.MockAttributeRequest;
 import com.dotcms.mock.request.MockHeaderRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
+import com.dotcms.rest.AnonymousAccess;
 import com.dotcms.rest.CountView;
 import com.dotcms.rest.ResponseEntityCountView;
 import com.dotcms.rest.ResponseEntityPaginatedDataView;
@@ -1300,6 +1301,102 @@ public class ContentResourceIntegrationTest {
                 ContentTypeDataGen.remove(childContentType);
             }
         }
+    }
+
+    /**
+     * Method to test: {@link ContentResource#getContent}
+     * <p>
+     * Given scenario: a published content that a user can only read although they can edit its
+     * content type, another user can edit, and anonymous users can read.
+     * <p>
+     * Expected result: {@code permissions} lists what each caller can do with the content itself,
+     * with and without {@code depth}. The first user may lock the content because of the content
+     * type, which is why the editor can't rely on the lock to know the form is read-only (#39178).
+     */
+    @Test
+    public void test_getContent_returnsThePermissionsOfTheCaller() throws Exception {
+        final String password = "TestPass" + System.currentTimeMillis() + "!";
+        final String previousAnonymousAccess = Config.getStringProperty(
+                AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, AnonymousAccess.NONE.name());
+        User reader = null;
+        User editor = null;
+        ContentType contentType = null;
+        Contentlet contentlet = null;
+        try {
+            Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, AnonymousAccess.READ.name());
+            reader = new UserDataGen().password(password)
+                    .roles(TestUserUtils.getBackendRole()).nextPersisted();
+            editor = new UserDataGen().password(password)
+                    .roles(TestUserUtils.getBackendRole()).nextPersisted();
+            contentType = new ContentTypeDataGen()
+                    .fields(List.of(new FieldDataGen().name("Title").velocityVarName("title").next()))
+                    .nextPersisted();
+            contentlet = ContentletDataGen.publish(new ContentletDataGen(contentType.id())
+                    .setProperty("title", "Permissions").nextPersisted());
+
+            final int readAndEdit = PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT;
+            final String readerRoleId = APILocator.getRoleAPI().getUserRole(reader).getId();
+            final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+            permissionAPI.save(new Permission(contentType.getPermissionId(), readerRoleId,
+                    readAndEdit, true), contentType, systemUser, false);
+            permissionAPI.save(new Permission(contentlet.getPermissionId(), readerRoleId,
+                    PermissionAPI.PERMISSION_READ, true), contentlet, systemUser, false);
+            permissionAPI.save(new Permission(contentlet.getPermissionId(),
+                    APILocator.getRoleAPI().getUserRole(editor).getId(),
+                    readAndEdit, true), contentlet, systemUser, false);
+            permissionAPI.save(new Permission(contentlet.getPermissionId(),
+                    APILocator.getRoleAPI().loadCMSAnonymousRole().getId(),
+                    PermissionAPI.PERMISSION_READ, true), contentlet, systemUser, false);
+
+            assertTrue("Edit on the content type is enough to lock the content",
+                    APILocator.getContentletAPI().canLock(contentlet, reader));
+
+            for (final int depth : new int[]{-1, 1}) {
+                assertEquals(List.of("READ"), permissionsReturnedFor(
+                        createRequestForUser(reader.getEmailAddress(), password), contentlet, depth));
+                assertEquals(List.of("READ", "WRITE"), permissionsReturnedFor(
+                        createRequestForUser(editor.getEmailAddress(), password), contentlet, depth));
+                assertEquals(List.of("READ", "WRITE", "PUBLISH", "EDIT_PERMISSIONS"),
+                        permissionsReturnedFor(createAuthenticatedRequest(), contentlet, depth));
+                assertEquals(List.of("READ"),
+                        permissionsReturnedFor(createAnonymousRequest(), contentlet, depth));
+            }
+        } finally {
+            Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, previousAnonymousAccess);
+            if (contentlet != null) {
+                ContentletDataGen.remove(contentlet);
+            }
+            if (contentType != null) {
+                ContentTypeDataGen.remove(contentType);
+            }
+            for (final User user : new User[]{reader, editor}) {
+                if (user != null) {
+                    UserDataGen.remove(user, true);
+                }
+            }
+        }
+    }
+
+    /**
+     * Fetches a content through the endpoint and returns the {@code permissions} of the response,
+     * checking that they are not also written into the entity.
+     *
+     * @param request    the request of the caller
+     * @param contentlet the {@link Contentlet} to fetch
+     * @param depth      the relationship depth to ask for
+     * @return the permission names in the response
+     */
+    private static List<String> permissionsReturnedFor(final HttpServletRequest request,
+            final Contentlet contentlet, final int depth) throws Exception {
+        final Response response = new ContentResource().getContent(request,
+                mock(HttpServletResponse.class), contentlet.getIdentifier(),
+                String.valueOf(contentlet.getLanguageId()), "DEFAULT", depth);
+        assertEquals(Status.OK.getStatusCode(), response.getStatus());
+        @SuppressWarnings("unchecked")
+        final ResponseEntityView<Map<String, Object>> view =
+                (ResponseEntityView<Map<String, Object>>) response.getEntity();
+        assertFalse(view.getEntity().containsKey("permissions"));
+        return view.getPermissions();
     }
 
     /**

@@ -8282,7 +8282,10 @@ paths:
     get:
       description: "Returns a single contentlet based on its identifier or inode.\
         \ This is the primary endpoint for fetching content data with support for\
-        \ language, variants, and relationship depth."
+        \ language, variants, and relationship depth. The permissions list of the\
+        \ response says what the current user can do with the contentlet: READ, WRITE,\
+        \ PUBLISH, EDIT_PERMISSIONS. It covers the requested contentlet only, not\
+        \ its related content."
       operationId: getContent
       parameters:
       - description: Contentlet identifier or inode
