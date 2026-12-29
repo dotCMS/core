@@ -62,7 +62,7 @@ An administrator sets up public submissions for a site, then turns them on for o
 5. **Given** a form that is turned on, **When** an administrator turns it off, **Then** new submissions get `404` and submissions already stored are unchanged.
 6. **Given** a form that does not exist, one that is turned off, and one whose site is not set up, **When** the same submission is sent to each, **Then** the three answers are identical.
 7. **Given** CMS Anonymous or the Front-end User role has View permission on the content type or on content in the destination, and the form is not marked as having public submissions, **When** an administrator tries to turn it on, **Then** the form is not turned on and the screen names the role and where it has View. After the administrator removes that permission or marks the form's submissions as public, the form can be turned on.
-8. **Given** a form that is turned on and not marked as having public submissions, **When** either role gains View permission on the content type or on content in the destination, **Then** new submissions get `503`, nothing is stored, and administrators see what to fix.
+8. **Given** a form that is turned on and not marked as having public submissions, **When** CMS Anonymous or the Front-end User role gains View permission on the content type or on content in the destination, **Then** new submissions get `503`, nothing is stored, and administrators see what to fix.
 
 ---
 
@@ -148,9 +148,9 @@ Staff learn about a new submission through the workflow action that the administ
 - **FR-005**: The form settings MUST hold the allowed fields, one destination (a site or folder), one workflow action, optional limits that replace the site defaults, and whether the form's submissions are public (FR-040), which is off by default. The destination MUST NOT be System Host. Submissions MUST be stored in the default language unless the administrator chooses another language in the form settings. The visitor MUST NOT be able to set it.
 - **FR-006**: Turning on a form MUST require working CAPTCHA keys and a valid combination of fields, destination, workflow action and permissions, including that CMS Anonymous and the Front-end User role do not have the View permission described in FR-040 unless the form's submissions are marked as public. The screen MUST name everything that is missing or not allowed.
 - **FR-007**: The submission account MUST have only the permissions a form needs: to create content of that type, to add it to the destination, and to use the chosen action. Turning on a form MUST check these permissions and tell the administrator which ones to grant. It MUST NOT grant them automatically, because that can replace permissions the content type or folder currently inherits with its own.
-- **FR-040**: A form MUST NOT be turned on while CMS Anonymous or the Front-end User role has View permission on the content type or on content in the destination site or folder, whether set there or inherited, unless an administrator has marked that form's submissions as public. This is a form setting, off by default, for cases such as a guestbook. If either role gains that permission while the form is on and not marked as public, the form MUST refuse new submissions with `503` until this is fixed. Submissions are stored unpublished, and visitors with only these roles cannot read unpublished content today, so this rule protects submissions after someone publishes them. It MUST NOT change how permissions are evaluated.
+- **FR-040**: A form MUST NOT be turned on while CMS Anonymous or the Front-end User role has View permission on the content type or on content in the destination site or folder, whether set there or inherited, unless an administrator has marked that form's submissions as public. This is a form setting, off by default, for cases such as a guestbook. If a form that is on is not marked as public and either role has that permission, because the permission was added or the mark was removed, the form MUST refuse new submissions with `503` until this is fixed. Submissions are stored unpublished, and visitors with only these roles cannot read unpublished content today, so this rule protects submissions after someone publishes them. It MUST NOT change how permissions are evaluated.
 - **FR-008**: Administrators MUST be able to turn off one form, or all forms that use a site's setup, with immediate effect on new submissions and no effect on stored ones.
-- **FR-038**: Turning public submissions on or off, and changing the site setup or form settings, MUST be logged with the user, the form or site and the time, without the CAPTCHA secret key.
+- **FR-038**: Turning public submissions on or off, and changing the site setup or form settings, MUST be logged with the user, the form or site and the time, without the CAPTCHA secret key. This does not apply to values supplied by environment variables, which are changed outside dotCMS.
 - **FR-039**: Any type with the Form or Content base type and supported fields can be turned on, except built-in system types such as Site. Other base types MUST NOT be.
 
 **Accepting a submission**
@@ -180,7 +180,7 @@ Staff learn about a new submission through the workflow action that the administ
 
 **Spam and volume controls**
 
-- **FR-037**: Checks MUST run from cheapest to most expensive: request size, form lookup, origin, address limit, trap field, then field names and values. Only a request that passes all of these may be sent to the CAPTCHA provider, and only one that passes the CAPTCHA may count towards the daily cap or start a save.
+- **FR-037**: Checks MUST run from cheapest to most expensive: request size, form lookup (including that the form's setup is still valid), origin, address limit, trap field, then field names and values. Only a request that passes all of these may be sent to the CAPTCHA provider, and only one that passes the CAPTCHA may count towards the daily cap or start a save.
 - **FR-020**: Every submission MUST carry a CAPTCHA response that the server checks with the provider, including that it was issued for this form, on the site's own hostnames or an allowed origin. There MUST be no setting that turns the CAPTCHA off.
 - **FR-021**: If the provider cannot confirm the response within a fixed time (5 seconds to start with), the submission MUST be refused.
 - **FR-022**: The system MUST limit how many requests one address can make to a form in a period, including requests that a later check refuses. IPv6 addresses in the same /64 network MUST count as one address.
@@ -206,7 +206,7 @@ Staff learn about a new submission through the workflow action that the administ
 **Privacy and documentation**
 
 - **FR-035**: Submitted values, CAPTCHA responses and keys MUST NOT be written to logs. The visitor's address MUST NOT be stored with the submission.
-- **FR-036**: The documentation MUST cover setup, a browser example for headless sites, the answers above, how limits work with several nodes, who can read submissions, what publishing one does, what the CAPTCHA provider receives about visitors, and how to delete old ones.
+- **FR-036**: The documentation MUST cover setup, a browser example for headless sites, the answers above, how limits work with several nodes, who can read submissions, how to set up a destination folder whose content CMS Anonymous and the Front-end User role cannot view, when to mark a form's submissions as public, what publishing one does, what the CAPTCHA provider receives about visitors, and how to delete old ones.
 
 ### Key Entities
 
@@ -242,7 +242,7 @@ These may follow in later versions:
 
 These are not planned as part of this feature:
 
-- Updating existing content, or letting the public read submissions back.
+- Updating existing content, or a public endpoint for reading submissions back. A form marked as having public submissions (FR-040) only allows the normal read permissions to apply after staff publish an item.
 - Relationship, rich text, custom, category, tag and other complex fields.
 - Automatic publishing.
 - API tokens limited to certain endpoints or content types.
