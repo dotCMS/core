@@ -10,12 +10,16 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 
+import com.dotcms.contenttype.model.field.Field;
+import com.dotcms.contenttype.model.field.ImmutableCategoryField;
 import com.dotcms.contenttype.model.field.RelationshipField;
 import com.dotcms.contenttype.model.type.ContentType;
+import com.dotcms.datagen.CategoryDataGen;
 import com.dotcms.datagen.ContainerDataGen;
 import com.dotcms.datagen.ContentTypeDataGen;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.FieldDataGen;
+import com.dotcms.datagen.FieldVariableDataGen;
 import com.dotcms.datagen.FolderDataGen;
 import com.dotcms.datagen.HTMLPageDataGen;
 import com.dotcms.datagen.PersonaDataGen;
@@ -30,6 +34,7 @@ import com.dotcms.mock.request.MockAttributeRequest;
 import com.dotcms.mock.request.MockHeaderRequest;
 import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
 import com.dotcms.mock.request.MockSessionRequest;
+import com.dotcms.rest.AnonymousAccess;
 import com.dotcms.rest.CountView;
 import com.dotcms.rest.ResponseEntityCountView;
 import com.dotcms.rest.ResponseEntityPaginatedDataView;
@@ -44,10 +49,12 @@ import com.dotmarketing.beans.MultiTree;
 import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.CacheLocator;
+import com.dotmarketing.business.DotValidationException;
 import com.dotmarketing.business.PermissionAPI;
 import com.dotmarketing.exception.DoesNotExistException;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
+import com.dotmarketing.portlets.categories.model.Category;
 import com.dotmarketing.portlets.containers.model.Container;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.contentlet.model.IndexPolicy;
@@ -1300,6 +1307,233 @@ public class ContentResourceIntegrationTest {
                 ContentTypeDataGen.remove(childContentType);
             }
         }
+    }
+
+    /**
+     * Method to test: {@link ContentResource#getContent}
+     * <p>
+     * Given scenario: a published content that a user can only read although they can edit its
+     * content type, another user can edit, and anonymous users can read.
+     * <p>
+     * Expected result: {@code permissions} lists what each caller can do with the content itself,
+     * with and without {@code depth}. The first user may lock the content because of the content
+     * type, which is why the editor can't rely on the lock to know the form is read-only (#39178).
+     */
+    @Test
+    public void test_getContent_returnsThePermissionsOfTheCaller() throws Exception {
+        final String password = "TestPass" + System.currentTimeMillis() + "!";
+        final String previousAnonymousAccess = Config.getStringProperty(
+                AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, AnonymousAccess.NONE.name());
+        User reader = null;
+        User editor = null;
+        ContentType contentType = null;
+        Contentlet contentlet = null;
+        try {
+            Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, AnonymousAccess.READ.name());
+            reader = new UserDataGen().password(password)
+                    .roles(TestUserUtils.getBackendRole()).nextPersisted();
+            editor = new UserDataGen().password(password)
+                    .roles(TestUserUtils.getBackendRole()).nextPersisted();
+            contentType = new ContentTypeDataGen()
+                    .fields(List.of(new FieldDataGen().name("Title").velocityVarName("title").next()))
+                    .nextPersisted();
+            contentlet = ContentletDataGen.publish(new ContentletDataGen(contentType.id())
+                    .setProperty("title", "Permissions").nextPersisted());
+
+            final int readAndEdit = PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT;
+            final String readerRoleId = APILocator.getRoleAPI().getUserRole(reader).getId();
+            final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+            permissionAPI.save(new Permission(contentType.getPermissionId(), readerRoleId,
+                    readAndEdit, true), contentType, systemUser, false);
+            permissionAPI.save(new Permission(contentlet.getPermissionId(), readerRoleId,
+                    PermissionAPI.PERMISSION_READ, true), contentlet, systemUser, false);
+            permissionAPI.save(new Permission(contentlet.getPermissionId(),
+                    APILocator.getRoleAPI().getUserRole(editor).getId(),
+                    readAndEdit, true), contentlet, systemUser, false);
+            permissionAPI.save(new Permission(contentlet.getPermissionId(),
+                    APILocator.getRoleAPI().loadCMSAnonymousRole().getId(),
+                    PermissionAPI.PERMISSION_READ, true), contentlet, systemUser, false);
+
+            assertTrue("Edit on the content type is enough to lock the content",
+                    APILocator.getContentletAPI().canLock(contentlet, reader));
+
+            for (final int depth : new int[]{-1, 1}) {
+                assertEquals(List.of("READ"), permissionsReturnedFor(
+                        createRequestForUser(reader.getEmailAddress(), password), contentlet, depth));
+                assertEquals(List.of("READ", "WRITE"), permissionsReturnedFor(
+                        createRequestForUser(editor.getEmailAddress(), password), contentlet, depth));
+                assertEquals(List.of("READ", "WRITE", "PUBLISH", "EDIT_PERMISSIONS"),
+                        permissionsReturnedFor(createAuthenticatedRequest(), contentlet, depth));
+                assertEquals(List.of("READ"),
+                        permissionsReturnedFor(createAnonymousRequest(), contentlet, depth));
+            }
+        } finally {
+            Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, previousAnonymousAccess);
+            if (contentlet != null) {
+                ContentletDataGen.remove(contentlet);
+            }
+            if (contentType != null) {
+                ContentTypeDataGen.remove(contentType);
+            }
+            for (final User user : new User[]{reader, editor}) {
+                if (user != null) {
+                    UserDataGen.remove(user, true);
+                }
+            }
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentResource#getContent}
+     * <p>
+     * Given scenario: a user who was given read and publish on a content, but not edit. The
+     * permissions screen doesn't allow that combination, but the permissions API does.
+     * <p>
+     * Expected result: {@code permissions} doesn't list {@code WRITE}, because saving the content
+     * would be refused (#39178).
+     */
+    @Test
+    public void test_getContent_doesNotListWriteForAUserWhoCanOnlyPublish() throws Exception {
+        final String password = "TestPass" + System.currentTimeMillis() + "!";
+        User publisher = null;
+        ContentType contentType = null;
+        Contentlet contentlet = null;
+        try {
+            publisher = new UserDataGen().password(password)
+                    .roles(TestUserUtils.getBackendRole()).nextPersisted();
+            contentType = new ContentTypeDataGen()
+                    .fields(List.of(new FieldDataGen().name("Title").velocityVarName("title").next()))
+                    .nextPersisted();
+            contentlet = ContentletDataGen.publish(new ContentletDataGen(contentType.id())
+                    .setProperty("title", "Publish without edit").nextPersisted());
+            APILocator.getPermissionAPI().save(new Permission(contentlet.getPermissionId(),
+                    APILocator.getRoleAPI().getUserRole(publisher).getId(),
+                    PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_PUBLISH, true),
+                    contentlet, systemUser, false);
+
+            assertEquals(List.of("READ", "PUBLISH"), permissionsReturnedFor(
+                    createRequestForUser(publisher.getEmailAddress(), password), contentlet, -1));
+        } finally {
+            if (contentlet != null) {
+                ContentletDataGen.remove(contentlet);
+            }
+            if (contentType != null) {
+                ContentTypeDataGen.remove(contentType);
+            }
+            if (publisher != null) {
+                UserDataGen.remove(publisher, true);
+            }
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentResource#getContent}
+     * <p>
+     * Given scenario: a published content with a category field that has
+     * {@code secondaryPermissionCheck}, and callers without access to the selected category.
+     * Anonymous users can read the content and its owner can read and edit it, two cases that are
+     * granted before the category is checked. For any other level, that check throws a
+     * {@link DotValidationException} instead of answering no.
+     * <p>
+     * Expected result: the content is still returned, and {@code permissions} lists the levels each
+     * caller has, leaving out the ones the check refused (#39178).
+     */
+    @Test
+    public void test_getContent_returnsTheContentWhenTheCategoryCheckRefusesALevel() throws Exception {
+        final String unique = String.valueOf(System.currentTimeMillis());
+        final String password = "TestPass" + unique + "!";
+        final String previousAnonymousAccess = Config.getStringProperty(
+                AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, AnonymousAccess.NONE.name());
+        User owner = null;
+        Category parentCategory = null;
+        Category category = null;
+        ContentType contentType = null;
+        Contentlet contentlet = null;
+        try {
+            Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, AnonymousAccess.READ.name());
+            owner = new UserDataGen().password(password)
+                    .roles(TestUserUtils.getBackendRole()).nextPersisted();
+            parentCategory = new CategoryDataGen().setCategoryName("parent" + unique)
+                    .setKey("parent" + unique).setCategoryVelocityVarName("parent" + unique)
+                    .nextPersisted();
+            category = new CategoryDataGen().setCategoryName("child" + unique)
+                    .setKey("child" + unique).setCategoryVelocityVarName("child" + unique)
+                    .parent(parentCategory).nextPersisted();
+            contentType = new ContentTypeDataGen()
+                    .fields(List.of(new FieldDataGen().name("Title").velocityVarName("title").next()))
+                    .nextPersisted();
+            final Field categoryField = new FieldDataGen().type(ImmutableCategoryField.class)
+                    .contentTypeId(contentType.id()).name("Topic").velocityVarName("topic")
+                    .values(parentCategory.getInode()).nextPersisted();
+            new FieldVariableDataGen().key("secondaryPermissionCheck").value("true")
+                    .field(categoryField).nextPersisted();
+            contentlet = ContentletDataGen.publish(new ContentletDataGen(contentType.id())
+                    .setProperty("title", "Restricted category")
+                    .setProperty(Contentlet.OWNER_KEY, owner.getUserId())
+                    .setProperty(categoryField.variable(), category.getInode())
+                    .addCategory(category).nextPersisted());
+
+            final PermissionAPI permissionAPI = APILocator.getPermissionAPI();
+            permissionAPI.save(new Permission(contentlet.getPermissionId(),
+                    APILocator.getRoleAPI().loadCMSAnonymousRole().getId(),
+                    PermissionAPI.PERMISSION_READ, true), contentlet, systemUser, false);
+            permissionAPI.save(new Permission(contentlet.getPermissionId(),
+                    APILocator.getRoleAPI().loadCMSOwnerRole().getId(),
+                    PermissionAPI.PERMISSION_READ | PermissionAPI.PERMISSION_EDIT, true),
+                    contentlet, systemUser, false);
+
+            final Contentlet saved = APILocator.getContentletAPI()
+                    .find(contentlet.getInode(), systemUser, false);
+            final User contentOwner = owner;
+            assertEquals(owner.getUserId(), saved.getOwner());
+            assertThrows("The category check throws for a level the owner doesn't have",
+                    DotValidationException.class, () -> permissionAPI.doesUserHavePermission(
+                            saved, PermissionAPI.PERMISSION_PUBLISH, contentOwner, false));
+
+            assertEquals(List.of("READ"),
+                    permissionsReturnedFor(createAnonymousRequest(), contentlet, -1));
+            assertEquals(List.of("READ", "WRITE"), permissionsReturnedFor(
+                    createRequestForUser(owner.getEmailAddress(), password), contentlet, -1));
+        } finally {
+            Config.setProperty(AnonymousAccess.CONTENT_APIS_ALLOW_ANONYMOUS, previousAnonymousAccess);
+            if (contentlet != null) {
+                ContentletDataGen.remove(contentlet);
+            }
+            if (contentType != null) {
+                ContentTypeDataGen.remove(contentType);
+            }
+            if (category != null) {
+                CategoryDataGen.delete(category);
+            }
+            if (parentCategory != null) {
+                CategoryDataGen.delete(parentCategory);
+            }
+            if (owner != null) {
+                UserDataGen.remove(owner, true);
+            }
+        }
+    }
+
+    /**
+     * Fetches a content through the endpoint and returns the {@code permissions} of the response,
+     * checking that they are not also written into the entity.
+     *
+     * @param request    the request of the caller
+     * @param contentlet the {@link Contentlet} to fetch
+     * @param depth      the relationship depth to ask for
+     * @return the permission names in the response
+     */
+    private static List<String> permissionsReturnedFor(final HttpServletRequest request,
+            final Contentlet contentlet, final int depth) throws Exception {
+        final Response response = new ContentResource().getContent(request,
+                mock(HttpServletResponse.class), contentlet.getIdentifier(),
+                String.valueOf(contentlet.getLanguageId()), "DEFAULT", depth);
+        assertEquals(Status.OK.getStatusCode(), response.getStatus());
+        @SuppressWarnings("unchecked")
+        final ResponseEntityView<Map<String, Object>> view =
+                (ResponseEntityView<Map<String, Object>>) response.getEntity();
+        assertFalse(view.getEntity().containsKey("permissions"));
+        return view.getPermissions();
     }
 
     /**

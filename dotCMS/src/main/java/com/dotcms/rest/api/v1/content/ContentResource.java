@@ -7,6 +7,7 @@ import com.dotcms.mock.response.MockHttpResponse;
 import com.dotcms.rendering.velocity.viewtools.content.util.ContentUtils;
 import com.dotcms.rest.*;
 import com.dotcms.rest.annotation.NoCache;
+import com.dotcms.rest.annotation.PermissionsUtil;
 import com.dotcms.rest.annotation.SwaggerCompliant;
 import com.dotcms.rest.api.v1.content.search.LuceneQueryBuilder;
 import com.dotcms.util.ContentSearchLimit;
@@ -383,7 +384,9 @@ public class ContentResource {
             operationId = "getContent",
             summary = "Retrieves a contentlet by identifier or inode",
             description = "Returns a single contentlet based on its identifier or inode. " +
-                    "This is the primary endpoint for fetching content data with support for language, variants, and relationship depth.",
+                    "This is the primary endpoint for fetching content data with support for language, variants, and relationship depth. " +
+                    "The permissions list of the response says what the current user can do with the contentlet: " +
+                    "READ, WRITE, PUBLISH, EDIT_PERMISSIONS. It covers the requested contentlet only, not its related content.",
             tags = {"Content"},
             responses = {
                     @ApiResponse(responseCode = "200", description = "Contentlet retrieved successfully",
@@ -434,6 +437,10 @@ public class ContentResource {
             throw new DoesNotExistException(getDoesNotExistMessage(inodeOrIdentifier, languageId));
         }
 
+        // Read from the contentlet as found: the copies below are only for the response body.
+        final String[] permissions = PermissionsUtil.getInstance()
+                .getPermissionsArray(contentlet, user, mode.respectAnonPerms);
+
         if (-1 != depth) {
             contentlet = ContentUtils.copyWithRelationships(contentlet, Contentlet::new, user, mode,
                     contentlet.getLanguageId(), depth, request, response, true);
@@ -442,7 +449,7 @@ public class ContentResource {
         contentlet = new DotTransformerBuilder().contentResourceOptions(false).content(contentlet).build().hydrate().get(0);
         contentlet.setVariantId(variant);
         return Response.ok(new ResponseEntityView<>(
-                WorkflowHelper.getInstance().contentletToMap(contentlet))).build();
+                WorkflowHelper.getInstance().contentletToMap(contentlet), permissions)).build();
     }
 
     /**
