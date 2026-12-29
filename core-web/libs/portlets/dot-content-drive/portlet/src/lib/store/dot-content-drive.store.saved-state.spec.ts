@@ -619,7 +619,7 @@ describe('DotContentDriveStore - saved state', () => {
             });
         });
 
-        it('should save the next change, not the opening, when the default language arrives after it', () => {
+        it('should not save the opening when the default language arrives after it', () => {
             const languages$ = new Subject<typeof mockLocales>();
             getLanguages.mockReturnValue(languages$);
             switchReloadedInto(RELOADED);
@@ -631,15 +631,20 @@ describe('DotContentDriveStore - saved state', () => {
 
             expect(store.filters()).toEqual(withSeeded({ contentType: ['news'] }));
             expect(savedStates()[SCREEN]).toEqual(SAVED);
+        });
 
-            store.setPath('/blog/');
+        it('should save the view after the address checks drop a value', () => {
+            const check$ = new Subject<never>();
+            contentTypeAnswers = { gone: check$ };
+            switchReloadedInto(RELOADED);
+            address = RELOADED;
+            open({ params: { filters: 'contentType:gone' } });
+            expect(savedStates()[SCREEN]).toEqual(SAVED);
+
+            check$.error(new HttpErrorResponse({ status: 404 }));
             spectator.flushEffects();
 
-            expect(savedOf()).toEqual({
-                ...DEFAULT_SAVED,
-                path: '/blog/',
-                filters: withSeeded({ contentType: ['news'] })
-            });
+            expect(savedOf()).toEqual(DEFAULT_SAVED);
         });
 
         it('should take the handed-over address once', () => {
