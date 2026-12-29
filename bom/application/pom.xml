@@ -37,6 +37,11 @@
         <commonmark.version>0.22.0</commonmark.version>
         <jsoup.version>1.23.2</jsoup.version>
         <guava.version>33.7.2-jre</guava.version>
+        <httpclient5.version>5.6.6</httpclient5.version>
+        <!-- keep on the version httpclient5 is built against -->
+        <httpcore5.version>5.4.4</httpcore5.version>
+        <jakarta.mail.version>1.6.8</jakarta.mail.version>
+        <json-path.version>2.9.0</json-path.version>
     </properties>
     <dependencyManagement>
 
@@ -912,19 +917,19 @@
             <dependency>
                 <groupId>org.apache.httpcomponents.client5</groupId>
                 <artifactId>httpclient5</artifactId>
-                <version>5.5</version>
+                <version>${httpclient5.version}</version>
             </dependency>
 
             <dependency>
                 <groupId>org.apache.httpcomponents.core5</groupId>
                 <artifactId>httpcore5</artifactId>
-                <version>5.4.3</version>
+                <version>${httpcore5.version}</version>
             </dependency>
 
             <dependency>
                 <groupId>org.apache.httpcomponents.core5</groupId>
                 <artifactId>httpcore5-h2</artifactId>
-                <version>5.4.3</version>
+                <version>${httpcore5.version}</version>
             </dependency>
 
             <dependency>
@@ -953,7 +958,7 @@
             <dependency>
                 <groupId>com.sun.mail</groupId>
                 <artifactId>jakarta.mail</artifactId>
-                <version>1.6.7</version>
+                <version>${jakarta.mail.version}</version>
             </dependency>
             <dependency>
                 <groupId>jakarta.xml.bind</groupId>
@@ -1062,7 +1067,7 @@
             <dependency>
                 <groupId>com.jayway.jsonpath</groupId>
                 <artifactId>json-path</artifactId>
-                <version>2.4.0</version>
+                <version>${json-path.version}</version>
                 <exclusions>
                     <exclusion>
                         <groupId>net.minidev</groupId>
