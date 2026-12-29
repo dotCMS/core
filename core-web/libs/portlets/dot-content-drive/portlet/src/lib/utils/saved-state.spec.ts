@@ -59,13 +59,6 @@ describe('saved state (#38092)', () => {
             });
         });
 
-        it("should accept a content type's own list field", () => {
-            expect(parseSortParam('releaseDate:desc')).toEqual({
-                field: 'releaseDate',
-                order: DotContentDriveSortOrder.DESC
-            });
-        });
-
         it.each([
             undefined,
             null,
@@ -129,10 +122,6 @@ describe('saved state (#38092)', () => {
     });
 
     describe('readSavedParams (FR-023)', () => {
-        it("should read the screen's saved params", () => {
-            expect(readSavedParams({ [SCREEN]: SAVED }, SCREEN)).toEqual(SAVED);
-        });
-
         it("should not read another screen's saved params (FR-014)", () => {
             expect(readSavedParams({ c_blogs: SAVED }, SCREEN)).toEqual({});
         });

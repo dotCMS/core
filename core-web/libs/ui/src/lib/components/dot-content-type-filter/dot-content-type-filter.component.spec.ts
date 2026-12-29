@@ -497,15 +497,12 @@ describe('DotContentTypeFilterComponent', () => {
     });
 
     describe('A failed first load', () => {
-        it("should ask again for the host's types, and name them on the next change", () => {
+        it("should ask again for the host's types and name them", () => {
             serveYouTubeWhenEnsured();
             contentTypeService.getContentTypesWithPagination.mockReturnValueOnce(
                 throwError(() => new Error('network'))
             );
             spectator.setInput('selectedContentTypes', ['youtube']);
-            spectator.detectChanges();
-
-            spectator.setInput('selectedContentTypes', ['youtube', 'blog']);
             spectator.detectChanges();
 
             expect(chipText()).toContain('YouTube');

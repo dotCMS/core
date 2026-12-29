@@ -366,7 +366,7 @@ test.describe('Content Drive Search Scope', () => {
         await expect(drive.listTitles.filter({ hasText: seeded.fieldRowTitle })).toHaveCount(0);
     });
 
-    test('starts a clean visit on title after a scope was changed', async ({
+    test('reopens on the scope the last visit left', async ({
         adminPage,
         apiHelpers,
         request,
@@ -377,21 +377,24 @@ test.describe('Content Drive Search Scope', () => {
         const search = new ContentDriveSearchScope(adminPage);
 
         await drive.goTo();
+        // Nothing is saved yet, so the first visit opens on the default.
+        await search.expectActive('TITLE');
         await drive.captureSearchPayload(
             () => drive.searchField.fill(seeded.term),
             (payload) => payload.filters.text === seeded.term
         );
         await search.choose('ALL_FIELDS');
+        await search.expectActive('ALL_FIELDS');
 
-        // The scope is filter state in the address, not a per-user preference (FR-016): a clean
-        // entry — no query string — starts over on the default. A second goto alone would only
-        // change the hash inside the same Angular document: no reload, no startup requests, and
-        // goTo's own waits would stall on responses that never fire. Leaving the app first makes
-        // the return a real page load — a genuinely clean visit, which is the thing under test.
+        // The scope is saved per user with the rest of the address, so an entry with no query
+        // string restores it (#38092). A second goto alone would only change the hash inside the
+        // same Angular document: no reload, no startup requests, and goTo's own waits would stall
+        // on responses that never fire. Leaving the app first makes the return a real page load.
         await adminPage.goto('about:blank');
         await drive.goTo();
 
-        await search.expectActive('TITLE');
+        await search.expectActive('ALL_FIELDS');
+        await expect(drive.searchField).toHaveValue(seeded.term);
     });
 
     test('searches a term made of query syntax without breaking the listing', async ({

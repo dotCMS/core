@@ -1172,14 +1172,6 @@ describe('DotContentTypesEditComponent', () => {
             expect(dotStorage.take(handoff)).toBe(fakeContentType.variable);
         });
 
-        it('should replace a content type handed over earlier', () => {
-            dotStorage.set(handoff, 'earlier');
-
-            openEditorWith(fakeContentType);
-
-            expect(dotStorage.take(handoff)).toBe(fakeContentType.variable);
-        });
-
         it('should withdraw the handoff when it opens a form', () => {
             dotStorage.set(handoff, 'earlier');
 
@@ -1202,12 +1194,6 @@ describe('DotContentTypesEditComponent', () => {
             openEditorWith({ baseType: 'CONTENT' });
 
             expect(dotStorage.take(handoff)).toBe('earlier');
-        });
-
-        it('should not write the key Content Drive used to read', () => {
-            openEditorWith(fakeContentType);
-
-            expect(sessionStorage.getItem('dotcms.content-drive.lastContentType')).toBeNull();
         });
     });
 

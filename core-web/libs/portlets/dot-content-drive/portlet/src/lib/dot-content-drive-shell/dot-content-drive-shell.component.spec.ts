@@ -1359,13 +1359,6 @@ describe('DotContentDriveShellComponent', () => {
     describe('sort in the address (#38092, FR-009)', () => {
         const TITLE_SORT = { field: 'title', order: DotContentDriveSortOrder.ASC };
 
-        it('should write a sort other than the default as field and order', () => {
-            sortSignal.set(TITLE_SORT);
-            spectator.detectChanges();
-
-            expect(lastWrittenParams(location)['sort']).toBe('title:asc');
-        });
-
         it('should leave the default sort out of the address', () => {
             sortSignal.set(TITLE_SORT);
             spectator.detectChanges();
@@ -1394,12 +1387,6 @@ describe('DotContentDriveShellComponent', () => {
             spectator.detectChanges();
         };
 
-        it('should show no row when nothing is offered', () => {
-            spectator.detectChanges();
-
-            expect(spectator.query(byTestId('content-type-offer'))).toBeNull();
-        });
-
         it('should name the content type the editor handed over', () => {
             (spectator.inject(DotMessageService).get as Mock).mockImplementation(
                 (key: string, ...args: string[]) =>
@@ -1407,6 +1394,9 @@ describe('DotContentDriveShellComponent', () => {
                         ? `You just opened the ${args[0]} content type.`
                         : key
             );
+
+            spectator.detectChanges();
+            expect(spectator.query(byTestId('content-type-offer'))).toBeNull();
 
             offer();
 

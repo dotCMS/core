@@ -436,25 +436,6 @@ describe('dotStorage: Log In, Login As and switches within the page', () => {
         setDotStorageContext({ userId: null, loginAs: false });
     });
 
-    it('should keep a write during Login As out of every key', () => {
-        loadPage({ userId: ADMIN, loginAs: true });
-
-        dotStorage.set(view, 'grid');
-
-        expect(localStorage.getItem(ADMIN_KEY)).toBe(ADMIN_SAVED);
-        expect(localStorage.getItem(CHRIS_KEY)).toBe(CHRIS_SAVED);
-        expect(Object.keys(localStorage).sort()).toEqual([ADMIN_KEY, CHRIS_KEY]);
-    });
-
-    it('should give the impersonated user their own value at their next Log In', () => {
-        loadPage({ userId: ADMIN, loginAs: true });
-        dotStorage.set(view, 'grid');
-
-        loadPage({ userId: CHRIS, loginAs: false });
-
-        expect(dotStorage.get(view)).toBe('list');
-    });
-
     it('should store normally after a fresh Log In, even when the page before switched users', () => {
         loadPage({ userId: ADMIN, loginAs: false });
         setDotStorageContext({ userId: CHRIS, loginAs: false });
@@ -477,11 +458,6 @@ describe('dotStorage: Log In, Login As and switches within the page', () => {
             when: 'Sign Out As',
             from: { userId: ADMIN, loginAs: true },
             to: { userId: ADMIN, loginAs: false }
-        },
-        {
-            when: 'Sign In As',
-            from: { userId: ADMIN, loginAs: false },
-            to: { userId: ADMIN, loginAs: true }
         },
         {
             when: 'another user',

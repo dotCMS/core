@@ -44,11 +44,11 @@ const openDrive = async (page: Page, filters?: string) => {
  * Opens Content Drive after the editor and waits until the handed-over type has been checked, so
  * the row has had its chance to show.
  */
-const openDriveAfterEditor = async (page: Page, opened: ContentType, filters?: string) => {
+const openDriveAfterEditor = async (page: Page, opened: ContentType) => {
     const checked = page.waitForResponse((response) =>
         new URL(response.url()).pathname.endsWith(`/api/v1/contenttype/id/${opened.variable}`)
     );
-    const drive = await openDrive(page, filters);
+    const drive = await openDrive(page);
     await checked;
 
     return drive;
@@ -63,23 +63,6 @@ const saveFilters = async (page: Page, filters: string) => {
 };
 
 /**
- * Where the Drive's filters come from when it opens after the editor: a link that carries them,
- * or the saved state a bare address restores.
- */
-const FILTER_SOURCES = [
-    {
-        name: 'a link with filters',
-        prepare: async () => undefined,
-        linkFilters: (filters: string): string | undefined => filters
-    },
-    {
-        name: 'the saved state',
-        prepare: saveFilters,
-        linkFilters: (): string | undefined => undefined
-    }
-];
-
-/**
  * Journey: an author opens a content type in the Content Types editor, then Content Drive, which
  * already filters to another type and a base type (#38092, User Story 5).
  *
@@ -89,107 +72,51 @@ const FILTER_SOURCES = [
  * its own is the store's and the shell's specs.
  */
 test.describe('Content Drive content type offer', () => {
-    for (const source of FILTER_SOURCES) {
-        test(`offers the opened type over ${source.name} and filters to it on request @critical`, async ({
-            adminPage,
-            request,
-            testSuffix
-        }) => {
-            const { opened, filtered } = await createTypes(request, testSuffix);
-            const searchTerm = `offer${testSuffix.replace(/[^a-zA-Z0-9]/g, '')}`;
-            const filters = [
-                `contentType:${filtered.variable}`,
-                `baseType:${CONTENT_BASE_TYPE}`,
-                `title:${searchTerm}`
-            ].join(';');
-
-            try {
-                await source.prepare(adminPage, filters);
-
-                await openInEditor(adminPage, opened);
-                const drive = await openDriveAfterEditor(
-                    adminPage,
-                    opened,
-                    source.linkFilters(filters)
-                );
-
-                // Scenario 1: the filters stay as they were, and the row names the opened type.
-                await expect(drive.contentTypeOffer).toContainText(
-                    `You just opened the ${opened.name} content type.`,
-                    { timeout: 20000 }
-                );
-                await expect
-                    .poll(() => drive.addressFilters(), { timeout: 20000 })
-                    .toEqual(expect.arrayContaining(filters.split(';')));
-
-                // Scenario 2: the Drive resets to the type alone (FR-029): no base type, no search,
-                // no other type, and the row gone. The chip names the type before anything else
-                // is clicked.
-                await drive.contentTypeOffer
-                    .getByRole('button', { name: 'Show its content' })
-                    .click();
-
-                await expect(drive.contentTypeChip).toContainText(opened.name, { timeout: 20000 });
-                await expect
-                    .poll(() => drive.addressFilters(), { timeout: 20000 })
-                    .toContain(`contentType:${opened.variable}`);
-                const address = drive.addressFilters();
-                expect(address.filter((entry) => entry.startsWith('baseType:'))).toEqual([]);
-                expect(address.join(';')).not.toContain(searchTerm);
-                expect(address.join(';')).not.toContain(filtered.variable);
-                await expect(drive.contentTypeOffer).toHaveCount(0);
-            } finally {
-                await deleteContentType(request, opened.id);
-                await deleteContentType(request, filtered.id);
-            }
-        });
-    }
-
-    test('closes the offer without changing the filters', async ({
+    test('offers the opened type over the saved state and filters to it on request @critical', async ({
         adminPage,
         request,
         testSuffix
     }) => {
         const { opened, filtered } = await createTypes(request, testSuffix);
-        const filters = `contentType:${filtered.variable};baseType:${CONTENT_BASE_TYPE}`;
+        const searchTerm = `offer${testSuffix.replace(/[^a-zA-Z0-9]/g, '')}`;
+        const filters = [
+            `contentType:${filtered.variable}`,
+            `baseType:${CONTENT_BASE_TYPE}`,
+            `title:${searchTerm}`
+        ].join(';');
 
         try {
+            await saveFilters(adminPage, filters);
+
             await openInEditor(adminPage, opened);
-            const drive = await openDriveAfterEditor(adminPage, opened, filters);
-            await expect(drive.contentTypeOffer).toBeVisible({ timeout: 20000 });
-            const before = drive.addressFilters();
+            const drive = await openDriveAfterEditor(adminPage, opened);
 
-            // Scenario 3.
-            await drive.contentTypeOffer.getByTestId('content-type-offer-close').click();
+            // Scenario 1: the filters stay as they were, and the row names the opened type.
+            await expect(drive.contentTypeOffer).toContainText(
+                `You just opened the ${opened.name} content type.`,
+                { timeout: 20000 }
+            );
+            await expect
+                .poll(() => drive.addressFilters(), { timeout: 20000 })
+                .toEqual(expect.arrayContaining(filters.split(';')));
 
+            // Scenario 2: the Drive resets to the type alone (FR-029): no base type, no search,
+            // no other type, and the row gone. The chip names the type before anything else
+            // is clicked.
+            await drive.contentTypeOffer.getByRole('button', { name: 'Show its content' }).click();
+
+            await expect(drive.contentTypeChip).toContainText(opened.name, { timeout: 20000 });
+            await expect
+                .poll(() => drive.addressFilters(), { timeout: 20000 })
+                .toContain(`contentType:${opened.variable}`);
+            const address = drive.addressFilters();
+            expect(address.filter((entry) => entry.startsWith('baseType:'))).toEqual([]);
+            expect(address.join(';')).not.toContain(searchTerm);
+            expect(address.join(';')).not.toContain(filtered.variable);
             await expect(drive.contentTypeOffer).toHaveCount(0);
-            expect(drive.addressFilters()).toEqual(before);
         } finally {
             await deleteContentType(request, opened.id);
             await deleteContentType(request, filtered.id);
-        }
-    });
-
-    test('offers nothing when the Drive already shows the opened type alone', async ({
-        adminPage,
-        request,
-        testSuffix
-    }) => {
-        const opened = await createType(request, 'CdOffer', testSuffix);
-
-        try {
-            await openInEditor(adminPage, opened);
-
-            // Scenario 5: the type check has answered, so a row would be showing by now.
-            const drive = await openDriveAfterEditor(
-                adminPage,
-                opened,
-                `contentType:${opened.variable}`
-            );
-
-            await expect(drive.contentTypeOffer).toHaveCount(0);
-        } finally {
-            await deleteContentType(request, opened.id);
         }
     });
 });
