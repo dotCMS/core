@@ -70,6 +70,7 @@ export type { RequestBudget, RequestLimits } from './adapter/request-budget';
 export type {
     MultipartFieldPreview,
     RequestApproval,
+    RequestApprovalOptions,
     RequestBodyPreview,
     RequestToApprove
 } from './adapter/request-engine';

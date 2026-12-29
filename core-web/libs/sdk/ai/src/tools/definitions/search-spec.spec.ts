@@ -5,10 +5,9 @@ import { searchTool } from './search';
 import { dotcmsConnection as browserConnection } from '../../browser';
 import { createRuntime } from '../../runtime';
 import { createWorkerSandbox } from '../../sandbox/factory';
-import { dotcmsConnection, type DotCMSConnection } from '../toolkit/connection';
+import { dotcmsConnection } from '../toolkit/connection';
 
 import type { CodeToolResult } from '../toolkit/results';
-import type { AssetToolOptions, ExecuteToolOptions } from '../toolkit/types';
 
 /** Build a minimal JSON Response stub. */
 function jsonResponse(body: unknown): Response {
@@ -90,17 +89,5 @@ describe('search with a spec supplied at run time', () => {
         const result = await dotcms.run(LIST_PATHS);
 
         expect(result).toMatchObject({ success: true, value: ['/api/v1/only-here'] });
-    });
-
-    it('still fits a host that hands every tool factory one shared options object', () => {
-        // The MCP server registers each factory as (connection, ExecuteToolOptions &
-        // AssetToolOptions) => tool. An options type sharing no property with that would fail
-        // TypeScript's weak-type check there; this line fails the type check here first.
-        const factory: (
-            connection: DotCMSConnection,
-            options: ExecuteToolOptions & AssetToolOptions
-        ) => unknown = searchTool;
-
-        expect(factory).toBe(searchTool);
     });
 });

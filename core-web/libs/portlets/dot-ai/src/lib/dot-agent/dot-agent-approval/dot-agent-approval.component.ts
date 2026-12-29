@@ -18,20 +18,20 @@ import type { DotAgentApproval } from '../dot-agent.model';
 })
 export class DotAgentApprovalComponent {
     /** The pending request. */
-    readonly approval = input.required<DotAgentApproval>();
+    readonly $approval = input.required<DotAgentApproval>({ alias: 'approval' });
 
     /** `true` when the user allows the request, `false` when they deny it. */
-    readonly answered = output<boolean>();
+    readonly $answered = output<boolean>({ alias: 'answered' });
 
     /** Whether the query and body are shown. Collapsed again for every new request. */
     protected readonly $expanded = linkedSignal({
-        source: () => this.approval().id,
+        source: () => this.$approval().id,
         computation: () => false
     });
 
     /** The query and body, pretty-printed; `null` for what the request does not send. */
     protected readonly $details = computed(() => {
-        const { id, query, body } = this.approval();
+        const { id, query, body } = this.$approval();
 
         return {
             id: `dot-agent-approval-details-${id}`,

@@ -3,28 +3,13 @@ import {
     executeTool,
     loadLiveSpec,
     type OpenApiSpec,
-    type RequestApproval,
-    type RequestBudget,
-    type RuntimePlatform,
+    type RequestCallEvent,
     searchTool,
     whitelistPolicy
 } from '@dotcms/ai/browser';
 
+import type { DotAgentToolsConfig } from './dot-agent.model';
 import type { ToolSet } from 'ai';
-
-/** What the agent's tools need from the screen that hosts them. */
-export interface DotAgentToolsConfig {
-    /** The dotCMS instance: the page's own origin, whose session cookie authenticates. */
-    origin: string;
-    /** The instance's OpenAPI document, filtered to the whitelist; `search` reads it. */
-    spec: () => Promise<OpenApiSpec>;
-    /** Asked before each request the model's code makes; resolve `false` to refuse it. */
-    beforeRequest: RequestApproval;
-    /** Caps the requests the model's code makes, per tool call and per turn. */
-    budget: RequestBudget;
-    /** Replaces parts of the browser platform; a spec passes a sandbox that needs no `Worker`. */
-    platform?: Partial<RuntimePlatform>;
-}
 
 /**
  * The agent's tools: the same `search` and `execute` the dotCMS MCP server gives a model.
@@ -37,23 +22,47 @@ export interface DotAgentToolsConfig {
  *   `budget` caps how many requests the code may make.
  *
  * Both run the model's code in a Web Worker, never on the page itself.
+ *
+ * Each tool call gets a connection of its own, so a request the policy, the budget or the user
+ * refused is reported through `onRefused` with the id of the call that made it, even when the
+ * model's code caught the refusal and returned normally. A connection is only configuration:
+ * the runtime, and the instance context it loads, are built per call either way.
  */
 export function createDotAgentTools({
     origin,
     spec,
     beforeRequest,
     budget,
-    platform
+    platform,
+    onRefused,
+    onContextError
 }: DotAgentToolsConfig): ToolSet {
-    const connection = dotcmsConnection(
-        { url: origin, auth: 'session', beforeRequest, budget },
-        platform
-    );
+    const toolsFor = (onCall?: (event: RequestCallEvent) => void) => {
+        const connection = dotcmsConnection(
+            { url: origin, auth: 'session', beforeRequest, budget, onCall, onContextError },
+            platform
+        );
+
+        return {
+            search: searchTool(connection, { spec }),
+            execute: executeTool(connection, { allow: whitelistPolicy })
+        };
+    };
+
+    const shared = toolsFor();
+    const perCall =
+        (name: keyof typeof shared): NonNullable<ToolSet[string]['execute']> =>
+        (input, options) =>
+            toolsFor((event) => {
+                if (event.errorCode === 'POLICY') {
+                    onRefused?.(options.toolCallId);
+                }
+            })[name].execute(input as never, options);
 
     return {
-        search: searchTool(connection, { spec }),
-        execute: executeTool(connection, { allow: whitelistPolicy })
-    };
+        search: { ...shared.search, execute: perCall('search') },
+        execute: { ...shared.execute, execute: perCall('execute') }
+    } as ToolSet;
 }
 
 /**

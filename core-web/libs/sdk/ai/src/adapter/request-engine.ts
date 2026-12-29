@@ -123,8 +123,22 @@ export interface RequestToApprove {
  *
  * `path` is resolved, as for {@link RequestPolicy}. While a `run(code)` waits on it, the
  * sandbox's timeout is paused, so a person taking their time does not time the code out.
+ *
+ * Inside `run(code)` it also gets the run's `signal`, which aborts when the run ends (the code
+ * returned without waiting for the request, or failed on another one, or timed out). Nobody
+ * waits for the answer after that, and the request is not sent whatever it is: a host showing
+ * the request to a person takes it away then. A direct `request()` passes no signal.
  */
-export type RequestApproval = (req: RequestToApprove) => boolean | Promise<boolean>;
+export type RequestApproval = (
+    req: RequestToApprove,
+    options?: RequestApprovalOptions
+) => boolean | Promise<boolean>;
+
+/** What {@link RequestApproval} is told besides the request. */
+export interface RequestApprovalOptions {
+    /** Aborts when the `run(code)` that made the request ends. */
+    signal?: AbortSignal;
+}
 
 /**
  * Counts one request against a budget, before the policy sees it; throws (a `PolicyError`) to

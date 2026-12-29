@@ -36,6 +36,11 @@ const slowWrites =
     };
 
 const WRITE = "await api.request({ method: 'POST', path: '/api/v2/tags', body: [{ name: 'x' }] });";
+/** What `beforeRequest` gets besides the request inside `run(code)`: the run's signal. */
+const RUN_SIGNAL = { signal: expect.any(AbortSignal) };
+/** The same write, started and not awaited: the code returns while it waits for approval. */
+const UNAWAITED_WRITE =
+    "api.request({ method: 'POST', path: '/api/v2/tags', body: [{ name: 'x' }] }).catch(() => undefined);";
 /** What `beforeRequest` is shown for {@link WRITE}. */
 const WRITE_REQUEST = {
     method: 'POST',
@@ -129,7 +134,7 @@ describe('beforeRequest', () => {
 
         const result = await dotcms.run(`${WRITE} return 'done';`);
 
-        expect(beforeRequest).toHaveBeenCalledWith(WRITE_REQUEST);
+        expect(beforeRequest).toHaveBeenCalledWith(WRITE_REQUEST, RUN_SIGNAL);
         expect(result).toMatchObject({ success: true, value: 'done' });
         expect(fetched()).toContain('POST /api/v2/tags');
     });
@@ -143,11 +148,121 @@ describe('beforeRequest', () => {
             `${WRITE} await new Promise((r) => setTimeout(r, 2000)); return 'late';`
         );
 
-        expect(beforeRequest).toHaveBeenCalledWith(WRITE_REQUEST);
+        expect(beforeRequest).toHaveBeenCalledWith(WRITE_REQUEST, RUN_SIGNAL);
         expect(result.success).toBe(false);
         expect(result.error?.code).toBe('TIMEOUT');
         // 500 ms held, then the rest of the 300 ms budget: well short of the 2 s sleep.
         expect(Date.now() - startedAt).toBeLessThan(1500);
+    });
+
+    it.each([
+        [
+            'throws',
+            () => {
+                throw new Error('approval service down');
+            }
+        ],
+        ['rejects', () => Promise.reject(new Error('approval service down'))]
+    ])(
+        'fails the request with a PolicyError, unsent, when beforeRequest %s',
+        async (_label, approve) => {
+            const dotcms = createRuntime({ url: URL_, token: 't', beforeRequest: approve });
+
+            const error = await dotcms
+                .request({ method: 'POST', path: '/api/v2/tags', body: [] })
+                .catch((e: unknown) => e);
+
+            expect(error).toBeInstanceOf(PolicyError);
+            expect((error as Error).message).toBe(
+                'Request POST /api/v2/tags was not approved: approval service down'
+            );
+            expect(fetchMock).not.toHaveBeenCalled();
+        }
+    );
+
+    describe('when the run ends before the person answers', () => {
+        /** A host that holds every write until the test answers it, and keeps what it was given. */
+        const holdWrites = () => {
+            const held: Array<{ answer: (allowed: boolean) => void; signal?: AbortSignal }> = [];
+            const beforeRequest = (
+                { method }: { method: string },
+                options?: { signal?: AbortSignal }
+            ): boolean | Promise<boolean> =>
+                method === 'GET' ||
+                new Promise<boolean>((answer) => held.push({ answer, signal: options?.signal }));
+
+            return { held, beforeRequest };
+        };
+
+        it('tells the host the run ended, for a request the code did not wait for', async () => {
+            const { held, beforeRequest } = holdWrites();
+            const dotcms = createRuntime({ url: URL_, token: 't', beforeRequest });
+
+            const result = await dotcms.run(`${UNAWAITED_WRITE} return 'started';`);
+
+            expect(result).toMatchObject({ success: true, value: 'started' });
+            expect(held).toHaveLength(1);
+            expect(held[0].signal?.aborted).toBe(true);
+        });
+
+        it('tells the host the run ended, for the write left over when another one failed', async () => {
+            let writes = 0;
+            const held: Array<{ answer: (allowed: boolean) => void; signal?: AbortSignal }> = [];
+            const dotcms = createRuntime({
+                url: URL_,
+                token: 't',
+                // Denies the first write at once and holds the second.
+                beforeRequest: ({ method }, options) => {
+                    if (method === 'GET') return true;
+                    writes += 1;
+                    return writes === 1
+                        ? false
+                        : new Promise<boolean>((answer) =>
+                              held.push({ answer, signal: options?.signal })
+                          );
+                }
+            });
+
+            const result = await dotcms.run(`await Promise.all([
+                api.request({ method: 'POST', path: '/api/v2/tags', body: [{ name: 'a' }] }),
+                api.request({ method: 'POST', path: '/api/v2/tags', body: [{ name: 'b' }] })
+            ]); return 'both';`);
+
+            expect(result.error?.code).toBe('POLICY');
+            expect(held).toHaveLength(1);
+            expect(held[0].signal?.aborted).toBe(true);
+        });
+
+        it('never sends the request, even when the host allows it afterwards', async () => {
+            const { held, beforeRequest } = holdWrites();
+            const dotcms = createRuntime({ url: URL_, token: 't', beforeRequest });
+            await dotcms.run(`${UNAWAITED_WRITE} return 1;`);
+
+            held[0].answer(true);
+            await sleep(10);
+
+            expect(fetched()).not.toContain('POST /api/v2/tags');
+        });
+
+        it('stops waiting for a host that ignores the signal and never answers', async () => {
+            const onCall = vi.fn();
+            const dotcms = createRuntime({
+                url: URL_,
+                token: 't',
+                onCall,
+                beforeRequest: ({ method }) =>
+                    method === 'GET' || new Promise<boolean>(() => undefined)
+            });
+
+            await dotcms.run(`${UNAWAITED_WRITE} return 1;`);
+            await sleep(10);
+
+            // The write settled, unsent, once its run ended: onCall reports every request's end.
+            expect(onCall).toHaveBeenCalledWith(
+                expect.objectContaining({ method: 'POST', path: '/api/v2/tags', ok: false })
+            );
+            expect(fetched()).not.toContain('POST /api/v2/tags');
+        });
     });
 });
 
@@ -265,7 +380,7 @@ describe('beforeRequest on a tool connection', () => {
             code: `try { ${WRITE} return 'sent'; } catch (e) { return e.code; }`
         });
 
-        expect(beforeRequest).toHaveBeenCalledWith(WRITE_REQUEST);
+        expect(beforeRequest).toHaveBeenCalledWith(WRITE_REQUEST, RUN_SIGNAL);
         expect((result as CodeToolResult).result).toContain('POLICY');
         expect(fetchMock.mock.calls.map(([, init]) => (init as RequestInit).method)).not.toContain(
             'POST'

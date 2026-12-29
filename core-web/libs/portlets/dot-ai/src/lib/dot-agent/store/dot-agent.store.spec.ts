@@ -1,4 +1,5 @@
 import { mockProvider } from '@openng/spectator/vitest';
+import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { Observable, of, throwError } from 'rxjs';
 import { vi } from 'vitest';
@@ -6,6 +7,7 @@ import { vi } from 'vitest';
 import { createEnvironmentInjector, EnvironmentInjector, NgZone } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { AGENT_MESSAGE_TONE } from '@dotcms/ai-ui';
 import { DotAiInferenceService, DotMessageService } from '@dotcms/data-access';
 import { ComponentStatus, DotAiInferenceModel } from '@dotcms/dotcms-models';
 
@@ -17,6 +19,7 @@ import {
     DotCMSCall,
     dotCMSFetch,
     inlineSandbox,
+    NEVER_ENDING_CODE,
     streamOf,
     toolCallStep,
     WRITE_CODE
@@ -47,9 +50,9 @@ describe('DotAgentStore', () => {
         store = injector.get(DotAgentStore);
     };
 
-    const stubDotCMS = () => {
+    const stubDotCMS = (failing: Record<string, number> = {}) => {
         const calls: DotCMSCall[] = [];
-        vi.spyOn(globalThis, 'fetch').mockImplementation(dotCMSFetch(calls));
+        vi.spyOn(globalThis, 'fetch').mockImplementation(dotCMSFetch(calls, failing));
 
         return calls;
     };
@@ -59,6 +62,31 @@ describe('DotAgentStore', () => {
         JSON.stringify(
             model.doStreamCalls[step + 1].prompt.filter((m) => m.role === 'tool').at(-1)
         );
+
+    /** The row of part `part` of transcript message `message`; fails when it is not a tool row. */
+    const toolRow = (message: number, part: number) => {
+        const found = store.transcript()[message]?.parts[part];
+        if (found?.kind !== 'tool') {
+            throw new Error(`message ${message} part ${part} is not a tool row`);
+        }
+
+        return found.row;
+    };
+
+    /** Runs one question whose single tool call runs `code`, to its answer. */
+    const runOneCall = async (code: string, failing: Record<string, number> = {}) => {
+        model = new MockLanguageModelV4({
+            doStream: [streamOf(toolCallStep('call-1', 'execute', code)), streamOf(ANSWER_STEP)]
+        });
+        const calls = stubDotCMS(failing);
+        createStore();
+
+        store.send('Do it');
+        await vi.waitFor(() => expect(store.transcript()).toHaveLength(2));
+        await vi.waitFor(() => expect(store.busy()).toBe(false));
+
+        return calls;
+    };
 
     const startWrite = async () => {
         model = new MockLanguageModelV4({
@@ -118,14 +146,18 @@ describe('DotAgentStore', () => {
     });
 
     describe('send', () => {
-        it('should ignore a blank message', () => {
+        it('should ignore a blank message', async () => {
             model = new MockLanguageModelV4({ doStream: [streamOf(ANSWER_STEP)] });
             createStore();
 
             store.send('   ');
+            // The Chat awaits before it records a message or calls the model: give a send that
+            // did go out the time to reach it.
+            await new Promise((resolve) => setTimeout(resolve, 50));
 
-            expect(store.busy()).toBe(false);
             expect(model.doStreamCalls).toHaveLength(0);
+            expect(store.transcript()).toEqual([]);
+            expect(store.busy()).toBe(false);
         });
 
         it("should start the agent loop outside Angular's zone", async () => {
@@ -372,13 +404,340 @@ describe('DotAgentStore', () => {
             await answered();
             await vi.waitFor(() => expect(store.busy()).toBe(false));
 
-            const row = (message: number) => {
-                const part = store.transcript()[message].parts[0];
-
-                return part.kind === 'tool' ? part.row : undefined;
-            };
+            const failedRow = (id: string) => ({
+                id,
+                text: 'execute',
+                icon: 'error',
+                sub: 'dot-agent.tool.failed',
+                tone: AGENT_MESSAGE_TONE.DANGER
+            });
             expect(toolResultSentAfter(2)).toContain('PolicyError');
-            expect({ ...row(1), id: undefined }).toEqual({ ...row(3), id: undefined });
+            expect(toolRow(1, 0)).toEqual(failedRow('call-1'));
+            expect(toolRow(3, 0)).toEqual(failedRow('call-2'));
+        });
+    });
+
+    describe('tool rows', () => {
+        const failed = (text = 'execute') => ({
+            id: 'call-1',
+            text,
+            icon: 'error',
+            sub: 'dot-agent.tool.failed',
+            tone: AGENT_MESSAGE_TONE.DANGER
+        });
+        const refused = {
+            id: 'call-1',
+            text: 'execute',
+            icon: 'block',
+            sub: 'dot-agent.tool.refused',
+            tone: AGENT_MESSAGE_TONE.WARNING
+        };
+
+        it('should show a call that succeeded as done', async () => {
+            await runOneCall("return await api.request({ path: '/api/v2/tags' });");
+
+            expect(toolRow(1, 0)).toEqual({
+                id: 'call-1',
+                text: 'execute',
+                icon: 'check',
+                sub: 'dot-agent.tool.done',
+                tone: AGENT_MESSAGE_TONE.SUCCESS
+            });
+        });
+
+        it('should show a write the user denied as refused, even when the code caught it', async () => {
+            model = new MockLanguageModelV4({
+                doStream: [
+                    streamOf(toolCallStep('call-1', 'execute', WRITE_CODE)),
+                    streamOf(ANSWER_STEP)
+                ]
+            });
+            stubDotCMS();
+            createStore();
+            store.send('Create a tag');
+            await vi.waitFor(() => expect(store.approvals()).toHaveLength(1));
+
+            store.answer(store.approvals()[0].id, false);
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+
+            expect(toolResultSentAfter(0)).toContain('denied by the user');
+            expect(toolRow(1, 0)).toEqual(refused);
+        });
+
+        it('should show a path the whitelist refused as refused, even when the code caught it', async () => {
+            await runOneCall(
+                "try { await api.request({ path: '/api/v1/apps' }); } catch (e) { return e.message; }"
+            );
+
+            expect(toolResultSentAfter(0)).toContain('outside the endpoints this agent may call');
+            expect(toolRow(1, 0)).toEqual(refused);
+        });
+
+        it('should show a call over the request budget as failed', async () => {
+            await runOneCall(
+                "for (let i = 0; i < 21; i++) await api.request({ path: '/api/v2/tags' }); return 'all read';"
+            );
+
+            expect(toolResultSentAfter(0)).toContain('20 requests per call');
+            expect(toolRow(1, 0)).toEqual(failed());
+        });
+
+        it('should show a call that timed out as failed', async () => {
+            await runOneCall(
+                "throw Object.assign(new Error('Execution timed out after 45000ms'), { name: 'TimeoutError', code: 'TIMEOUT' });"
+            );
+
+            expect(toolResultSentAfter(0)).toContain('TimeoutError');
+            expect(toolRow(1, 0)).toEqual(failed());
+        });
+
+        it('should show a tool that answered with a failure as failed', async () => {
+            model = new MockLanguageModelV4({
+                doStream: [
+                    streamOf(toolCallStep('call-1', 'search', 'return Object.keys(spec.paths)')),
+                    streamOf(ANSWER_STEP)
+                ]
+            });
+            stubDotCMS({ '/api/openapi.json': 500 });
+            createStore();
+
+            store.send('Find the tags endpoint');
+            await vi.waitFor(() => expect(store.transcript()).toHaveLength(2));
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+
+            expect(toolResultSentAfter(0)).toContain('"ok":false');
+            expect(toolRow(1, 0)).toEqual(failed('search'));
+        });
+    });
+
+    describe('chat failures', () => {
+        const failWith = async (error: Error) => {
+            model = new MockLanguageModelV4({
+                // Not `async`: this file is compiled to zone.js promises, which a provider's
+                // own code is not. Thrown here, the error rejects the mock's native promise,
+                // as a real provider's failed request does.
+                doStream: () => {
+                    throw error;
+                }
+            });
+            createStore();
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+            store.send('Hello');
+            await vi.waitFor(() => expect(store.error()).not.toBeNull());
+
+            return consoleError;
+        };
+
+        const apiError = (statusCode?: number) =>
+            new APICallError({
+                message: 'provider said: invalid key sk-secret for prompt "Hello"',
+                url: 'http://localhost/api/inference/v1/chat/completions',
+                requestBodyValues: { messages: [{ role: 'user', content: 'Hello' }] },
+                statusCode,
+                isRetryable: false
+            });
+
+        it.each([
+            ['an expired session', 401, 'dot-agent.error.session'],
+            ['a refused session', 403, 'dot-agent.error.session'],
+            ['a rate limit', 429, 'dot-agent.error.rate-limit'],
+            ['a provider failure', 500, 'dot-agent.error.provider'],
+            ['a bad gateway', 502, 'dot-agent.error.provider'],
+            ['no answer at all', undefined, 'dot-agent.error.network']
+        ])('should explain %s', async (_label, status, key) => {
+            await failWith(apiError(status));
+
+            expect(store.error()).toBe(key);
+        });
+
+        it('should explain a network failure', async () => {
+            await failWith(new TypeError('Failed to fetch'));
+
+            expect(store.error()).toBe('dot-agent.error.network');
+        });
+
+        it('should fall back to a general message for anything else', async () => {
+            await failWith(new Error('something unexpected'));
+
+            expect(store.error()).toBe('dot-agent.error.generic');
+        });
+
+        it('should never show or log what the provider said', async () => {
+            // A failed stream rejects promises the SDK marks handled with a native `await`. In
+            // this test environment the SDK is not downlevelled, so that `await` lands after
+            // zone.js checks for unhandled rejections, and zone would log each one: something
+            // the admin's downlevelled build does not do. Zone's report is turned off here so
+            // that what is left is what the store and the SDK log themselves.
+            const zone = Zone as unknown as Record<string, unknown>;
+            const ignoreZoneReports = Zone.__symbol__('ignoreConsoleErrorUncaughtError');
+            zone[ignoreZoneReports] = true;
+
+            try {
+                const consoleError = await failWith(apiError(401));
+                await new Promise((resolve) => setTimeout(resolve, 20));
+                // An Error's message is not enumerable: spell it out, or a logged error looks clean.
+                const logged = JSON.stringify(consoleError.mock.calls, (_key, value) =>
+                    value instanceof Error
+                        ? { ...value, name: value.name, message: value.message }
+                        : value
+                );
+
+                expect(store.error()).not.toContain('sk-secret');
+                expect(logged).not.toContain('sk-secret');
+                expect(logged).not.toContain('Hello');
+                expect(logged).toContain('[dot-agent] model call failed');
+            } finally {
+                zone[ignoreZoneReports] = undefined;
+            }
+        });
+
+        it('should keep a tool error readable for the model on the next message', async () => {
+            model = new MockLanguageModelV4({
+                doStream: [
+                    // Input the tool's schema refuses: the SDK records a tool error.
+                    streamOf([
+                        { type: 'stream-start', warnings: [] },
+                        {
+                            type: 'tool-call',
+                            toolCallId: 'call-1',
+                            toolName: 'execute',
+                            input: JSON.stringify({ script: 'return 1' })
+                        },
+                        {
+                            type: 'finish',
+                            finishReason: { unified: 'tool-calls', raw: 'tool-calls' },
+                            usage: {
+                                inputTokens: {
+                                    total: 1,
+                                    noCache: 1,
+                                    cacheRead: undefined,
+                                    cacheWrite: undefined
+                                },
+                                outputTokens: { total: 1, text: 1, reasoning: undefined }
+                            }
+                        }
+                    ]),
+                    streamOf(ANSWER_STEP),
+                    streamOf(ANSWER_STEP)
+                ]
+            });
+            stubDotCMS();
+            createStore();
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+            store.send('Do it');
+            await vi.waitFor(() => expect(store.transcript()).toHaveLength(2));
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+            store.send('Again');
+            await vi.waitFor(() => expect(store.transcript()).toHaveLength(4));
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+
+            const resentHistory = JSON.stringify(model.doStreamCalls[2].prompt);
+            expect(resentHistory).toContain('call-1');
+            expect(resentHistory).not.toContain('dot-agent.error');
+            expect(resentHistory).toMatch(/invalid input|code/i);
+        });
+    });
+
+    describe('approvals that outlive their run', () => {
+        it('should drop the other write when the code ends after one is denied', async () => {
+            const both =
+                "await Promise.all([api.request({ method: 'POST', path: '/api/v2/tags', body: [{ name: 'a' }] }), " +
+                "api.request({ method: 'POST', path: '/api/v2/tags', body: [{ name: 'b' }] })]); return 'both';";
+            model = new MockLanguageModelV4({
+                doStream: [streamOf(toolCallStep('call-1', 'execute', both)), streamOf(ANSWER_STEP)]
+            });
+            const calls = stubDotCMS();
+            createStore();
+            store.send('Create two tags');
+            await vi.waitFor(() => expect(store.approvals()).toHaveLength(2));
+            const [first, second] = store.approvals();
+
+            store.answer(first.id, false);
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+
+            expect(store.approvals()).toEqual([]);
+            store.answer(second.id, true);
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+        });
+
+        it('should drop a write the code did not wait for when the code ends', async () => {
+            const calls = await runOneCall(
+                "api.request({ method: 'POST', path: '/api/v2/tags', body: [{ name: 'a' }] }).catch(() => undefined); return 'started';"
+            );
+
+            expect(store.approvals()).toEqual([]);
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+        });
+    });
+
+    describe('step limit', () => {
+        const searchSteps = (n: number) =>
+            Array.from({ length: n }, (_, i) =>
+                streamOf(toolCallStep(`call-${i}`, 'search', 'return 1'))
+            );
+
+        it('should say the answer was cut off when the model was still calling tools at the limit', async () => {
+            model = new MockLanguageModelV4({ doStream: searchSteps(9) });
+            stubDotCMS();
+            createStore();
+
+            store.send('Do many things');
+            await vi.waitFor(() => expect(store.transcript()).toHaveLength(2));
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+
+            expect(model.doStreamCalls).toHaveLength(8);
+            expect(store.stepLimit()).toBe(true);
+            expect(store.error()).toBeNull();
+        });
+
+        it('should say nothing when the model answers within the limit', async () => {
+            model = new MockLanguageModelV4({
+                doStream: [...searchSteps(7), streamOf(ANSWER_STEP)]
+            });
+            stubDotCMS();
+            createStore();
+
+            store.send('Do a few things');
+            await vi.waitFor(() => expect(store.transcript()).toHaveLength(2));
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+
+            expect(model.doStreamCalls).toHaveLength(8);
+            expect(store.stepLimit()).toBe(false);
+        });
+
+        it('should clear the notice on the next message', async () => {
+            model = new MockLanguageModelV4({
+                doStream: [...searchSteps(8), streamOf(ANSWER_STEP)]
+            });
+            stubDotCMS();
+            createStore();
+            store.send('Do many things');
+            await vi.waitFor(() => expect(store.stepLimit()).toBe(true));
+
+            store.send('Continue');
+
+            expect(store.stepLimit()).toBe(false);
+            await vi.waitFor(() => expect(store.transcript()).toHaveLength(4));
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+        });
+    });
+
+    describe('instance context', () => {
+        it('should tell the model a list could not be loaded, and log which one', async () => {
+            const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+            await runOneCall('return sites.length;', { '/api/v1/site': 500 });
+
+            expect(toolResultSentAfter(0)).toContain('sites could not be loaded');
+            expect(consoleWarn).toHaveBeenCalledWith(
+                '[dot-agent] could not load the instance context',
+                'sites',
+                500
+            );
         });
     });
 
@@ -419,6 +778,96 @@ describe('DotAgentStore', () => {
             expect(store.transcript().at(-1)?.parts).toEqual([
                 expect.objectContaining({ kind: 'text', text: 'Working' })
             ]);
+        });
+
+        it('should answer the next message after Stop while a write waited for the user', async () => {
+            model = new MockLanguageModelV4({
+                doStream: [
+                    streamOf(toolCallStep('call-1', 'execute', WRITE_CODE)),
+                    streamOf(ANSWER_STEP)
+                ]
+            });
+            const calls = stubDotCMS();
+            createStore();
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            store.send('Create a tag called agent-test');
+            await vi.waitFor(() => expect(store.approvals()).toHaveLength(1));
+
+            store.stop();
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+            store.send('What happened?');
+
+            await vi.waitFor(() => expect(store.transcript().length).toBeGreaterThanOrEqual(3));
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+            expect(store.error()).toBeNull();
+            expect(store.transcript()).toHaveLength(4);
+            expect(store.transcript()[3].parts.at(-1)).toEqual(
+                expect.objectContaining({ text: 'There are **2** tags.' })
+            );
+            expect(toolResultSentAfter(0)).toContain('call-1');
+            expect(toolResultSentAfter(0)).toContain('stopped by the user');
+            expect(toolResultSentAfter(0)).toContain('may or may not have reached');
+            expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+        });
+
+        it('should answer the next message after Stop while a call was running', async () => {
+            model = new MockLanguageModelV4({
+                doStream: [
+                    streamOf(toolCallStep('call-1', 'execute', NEVER_ENDING_CODE)),
+                    streamOf(ANSWER_STEP)
+                ]
+            });
+            stubDotCMS();
+            createStore();
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            store.send('Run something long');
+            await vi.waitFor(() =>
+                expect(store.transcript().at(-1)?.parts.at(-1)?.kind).toBe('tool')
+            );
+
+            store.stop();
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+            store.send('Never mind');
+
+            await vi.waitFor(() => expect(store.transcript().length).toBeGreaterThanOrEqual(3));
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+            expect(store.error()).toBeNull();
+            expect(store.transcript()).toHaveLength(4);
+            expect(toolResultSentAfter(0)).toContain('stopped by the user');
+        });
+
+        it('should show a call cut off by Stop as stopped, now and in later turns', async () => {
+            model = new MockLanguageModelV4({
+                doStream: [
+                    streamOf(toolCallStep('call-1', 'execute', NEVER_ENDING_CODE)),
+                    streamOf(ANSWER_STEP)
+                ]
+            });
+            stubDotCMS();
+            createStore();
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            store.send('Run something long');
+            await vi.waitFor(() =>
+                expect(store.transcript().at(-1)?.parts.at(-1)?.kind).toBe('tool')
+            );
+            const stoppedRow = {
+                id: 'call-1',
+                text: 'execute',
+                icon: 'stop_circle',
+                sub: 'dot-agent.tool.stopped',
+                tone: AGENT_MESSAGE_TONE.WARNING
+            };
+
+            store.stop();
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+
+            expect(toolRow(1, 0)).toEqual(stoppedRow);
+
+            store.send('Never mind');
+            await vi.waitFor(() => expect(store.transcript()).toHaveLength(4));
+            expect(toolRow(1, 0)).toEqual(stoppedRow);
+            await vi.waitFor(() => expect(store.busy()).toBe(false));
+            expect(toolRow(1, 0)).toEqual(stoppedRow);
         });
 
         it('should clear the stopped notice on the next message', async () => {

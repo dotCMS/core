@@ -12,7 +12,7 @@ import {
     toRequestPolicy
 } from './adapter/request-engine';
 import { startDeadline, TimeoutHold } from './sandbox/deadline';
-import { serializeError } from './sandbox/errors';
+import { AbortError, serializeError } from './sandbox/errors';
 import { ExecutorCore } from './sandbox/executor-core';
 
 import type { DotCMSContext } from './adapter/context';
@@ -129,6 +129,50 @@ export interface DotCMSRuntime {
 const DEFAULT_TIMEOUT_MS = 15000;
 const DEFAULT_SESSION_ID = '__default__';
 
+/** The instance-context lists a load reports failures for, by the name of their global. */
+type ContextLabel = keyof DotCMSContext;
+
+/**
+ * A warning for each context list that is empty because its load failed. A list that loaded
+ * since (and so is no longer empty) is forgotten, and nothing is said about one that loaded
+ * empty.
+ */
+function unloadedContextNotices(context: DotCMSContext, failed: Set<ContextLabel>): string[] {
+    const notices: string[] = [];
+    for (const label of [...failed]) {
+        const value = context[label];
+        const empty = value === null || (Array.isArray(value) && value.length === 0);
+        if (!empty) {
+            failed.delete(label);
+            continue;
+        }
+        notices.push(
+            `[WARN] ${label} could not be loaded: the global is empty because the read failed, ` +
+                'not because the instance has none. Read it with api.request if you need it.'
+        );
+    }
+
+    return notices;
+}
+
+/**
+ * `promise`, unless `signal` aborts first: then a rejection with an `AbortError`. Used so a run
+ * that ends stops waiting on a host that ignores the signal it was given.
+ */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+    const ended = () =>
+        new AbortError('The run ended before this request was answered; it was not sent.');
+    if (signal.aborted) {
+        return Promise.reject(ended());
+    }
+
+    return new Promise<T>((resolve, reject) => {
+        const onAbort = () => reject(ended());
+        signal.addEventListener('abort', onAbort, { once: true });
+        promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+    });
+}
+
 /**
  * The runtime, for any environment: `platform` says where code runs and what the environment
  * offers. `createRuntime` (`runtime.ts`) is this with Node's platform; read its documentation
@@ -159,7 +203,15 @@ export function createRuntimeCore(
 
     // The runtime OWNS its context cache instance (keyed on sessionId+url internally), so two
     // runtimes for different instances never collide on a shared module singleton.
-    const contextCache = new ContextCache({ onError: config.onContextError });
+    // The context lists whose last load failed, so `run(code)` can say an empty one means
+    // "could not be read", not "the instance has none".
+    const failedContext = new Set<ContextLabel>();
+    const contextCache = new ContextCache({
+        onError: (label, error) => {
+            failedContext.add(label as ContextLabel);
+            config.onContextError?.(label, error);
+        }
+    });
 
     // Single source of the adapter/request-core wiring — url→baseUrl/dotcmsUrl, token→authToken,
     // policy, and onCall live in ONE place so `request`, `run`, and `loadContext` can't drift
@@ -208,12 +260,19 @@ export function createRuntimeCore(
         // While the host's approval is pending, this execution's clock stands still: the
         // time is a person's, not the code's.
         const hold = new TimeoutHold();
+        // The host is told when the run ends, and the wait ends with it: a request the code
+        // did not wait for, or the other one when one of several failed, is neither left
+        // pending in front of a person nor sent if they answer later (the request core checks
+        // the same signal before sending).
         const approve = config.beforeRequest;
         const beforeRequest: RequestApproval | undefined = approve
             ? async (req) => {
                   const release = hold.hold();
                   try {
-                      return await approve(req);
+                      return await untilAborted(
+                          Promise.resolve(approve(req, { signal: controller.signal })),
+                          controller.signal
+                      );
                   } finally {
                       release();
                   }
@@ -267,6 +326,7 @@ export function createRuntimeCore(
             // pulls one in, and only when a caller opts into it.
             spec = await platform.defaultSpec();
         }
+        notices.push(...unloadedContextNotices(context, failedContext));
         const variables: Record<string, unknown> = {
             contentTypes: context.contentTypes,
             sites: context.sites,

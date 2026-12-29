@@ -7,7 +7,7 @@
     <code
         class="rounded-sm bg-surface-100 px-2 py-1 text-sm break-all"
         data-testid="dot-agent-approval-request">
-        {{ approval().method }} {{ approval().path }}
+        {{ $approval().method }} {{ $approval().path }}
     </code>
     @let details = $details();
     @if (details.query !== null || details.body !== null) {
@@ -55,14 +55,14 @@
         <p-button
             [label]="'dot-agent.approval.allow' | dm"
             size="small"
-            (onClick)="answered.emit(true)"
+            (onClick)="$answered.emit(true)"
             data-testid="dot-agent-approval-allow" />
         <p-button
             [label]="'dot-agent.approval.deny' | dm"
             size="small"
             severity="secondary"
             [outlined]="true"
-            (onClick)="answered.emit(false)"
+            (onClick)="$answered.emit(false)"
             data-testid="dot-agent-approval-deny" />
     </div>
 </div>

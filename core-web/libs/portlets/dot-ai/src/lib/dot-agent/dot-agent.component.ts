@@ -91,14 +91,14 @@ export class DotAgentComponent {
     /** One rule, read by both the button's disabled state and the send path. */
     protected readonly $canSend = computed(() => this.store.canSend() && !!this.$draft().trim());
 
-    protected readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
+    protected readonly $scroller = viewChild<ElementRef<HTMLElement>>('scroller');
 
     constructor() {
         // Follow the conversation as it grows. After render, so the new content has height.
         afterRenderEffect(() => {
             this.store.transcript();
             this.store.showThinking();
-            const el = this.scroller()?.nativeElement;
+            const el = this.$scroller()?.nativeElement;
 
             if (el) {
                 el.scrollTop = el.scrollHeight;

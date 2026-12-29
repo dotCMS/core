@@ -52,7 +52,9 @@ export type { RequestBudget, RequestLimits } from './adapter/request-budget';
 export type {
     MultipartFieldPreview,
     RequestApproval,
+    RequestApprovalOptions,
     RequestBodyPreview,
+    RequestCallEvent,
     RequestPolicy,
     RequestToApprove
 } from './adapter/request-engine';

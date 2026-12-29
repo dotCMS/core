@@ -53,13 +53,10 @@ describe('appRoutes', () => {
     describe('dotAI Agent portlet', () => {
         const dotAgentRoutes = allRoutes.filter((route) => route.path === 'dot-agent');
 
-        it('should be registered exactly once', () => {
+        it('should be registered exactly once, with `dot-agent` as its whole first segment', () => {
+            // Found by that exact path, so a renamed or prefixed path fails here. It must match
+            // the portlet id declared in portlet.xml, or MenuGuardService rejects it.
             expect(dotAgentRoutes).toHaveLength(1);
-        });
-
-        it('should use `dot-agent` as its whole first segment', () => {
-            // Must match the portlet id declared in portlet.xml, or MenuGuardService rejects it.
-            expect(dotAgentRoutes[0].path).toBe('dot-agent');
         });
 
         it('should be guarded by MenuGuardService on activation and child activation', () => {

@@ -91,14 +91,28 @@ describe('session auth', () => {
     });
 
     it('runs a tool on a session connection without a token', async () => {
+        fetchMock.mockImplementation(async (url: string) =>
+            jsonResponse(
+                new URL(url).pathname === '/api/v2/tags'
+                    ? { entity: [{ name: 'from-the-tool' }] }
+                    : { entity: [] }
+            )
+        );
         const tool = executeTool(dotcmsConnection({ url: URL_, auth: 'session' }));
 
         const result = await tool.execute({
-            code: "return await api.request({ path: '/api/v1/site' })"
+            code: "return await api.request({ path: '/api/v2/tags' })"
         });
 
+        // A failed run also resolves, with its error as the result text: read the text.
         expect(isToolFailure(result)).toBe(false);
-        expect(init().headers).not.toHaveProperty('Authorization');
+        expect((result as { result: string }).result).toContain('from-the-tool');
+        // The tool's own request, not one of the instance-context reads made before it.
+        const toolCall = fetchMock.mock.calls.find(
+            ([url]) => new URL(String(url)).pathname === '/api/v2/tags'
+        );
+        expect(toolCall?.[1].headers).not.toHaveProperty('Authorization');
+        expect(toolCall?.[1].credentials).toBe('same-origin');
     });
 
     describe('headers from the caller', () => {

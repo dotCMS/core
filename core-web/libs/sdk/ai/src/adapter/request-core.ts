@@ -8,6 +8,7 @@ export {
     type RemoteFileFetcher,
     type RemoteFileRequest,
     type RequestApproval,
+    type RequestApprovalOptions,
     type RequestCallEvent,
     type RequestCoreContext,
     type RequestOptions,

@@ -554,6 +554,38 @@ describe('createRuntime context — rejected credentials', () => {
         expect(context.sites).toEqual([]);
     });
 
+    it('tells run(code) which lists could not be loaded, so an empty one is not read as none', async () => {
+        fetchMock.mockImplementation(async (url: string) =>
+            new URL(url).pathname === '/api/v1/site'
+                ? jsonResponse({}, { ok: false, status: 500 })
+                : jsonResponse({ entity: [] })
+        );
+        const onContextError = vi.fn();
+
+        const result = await createRuntime({
+            url: 'https://demo.dotcms.com',
+            token: 't',
+            onContextError
+        }).run('return sites.length');
+
+        expect(result).toMatchObject({ success: true, value: 0 });
+        expect(result.logs).toEqual([
+            '[WARN] sites could not be loaded: the global is empty because the read failed, ' +
+                'not because the instance has none. Read it with api.request if you need it.'
+        ]);
+        expect(onContextError).toHaveBeenCalledWith('sites', expect.any(HttpError));
+    });
+
+    it('says nothing about lists that loaded, even empty ones', async () => {
+        fetchMock.mockImplementation(async () => jsonResponse({ entity: [] }));
+
+        const result = await createRuntime({ url: 'https://demo.dotcms.com', token: 't' }).run(
+            'return sites.length'
+        );
+
+        expect(result).toMatchObject({ success: true, value: 0, logs: [] });
+    });
+
     it('keeps degrading when every read fails for a reason other than credentials', async () => {
         fetchMock.mockImplementation(async () => jsonResponse({}, { ok: false, status: 503 }));
 

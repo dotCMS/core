@@ -54,7 +54,7 @@ describe('DotAgentApprovalComponent', () => {
     });
 
     it('should answer true when the user allows the request', () => {
-        const answered = vi.spyOn(spectator.output('answered'), 'emit');
+        const answered = vi.spyOn(spectator.output('$answered'), 'emit');
 
         clickButton('dot-agent-approval-allow');
 
@@ -62,7 +62,7 @@ describe('DotAgentApprovalComponent', () => {
     });
 
     it('should answer false when the user denies the request', () => {
-        const answered = vi.spyOn(spectator.output('answered'), 'emit');
+        const answered = vi.spyOn(spectator.output('$answered'), 'emit');
 
         clickButton('dot-agent-approval-deny');
 

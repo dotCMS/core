@@ -8,6 +8,7 @@ import com.dotcms.inference.rest.view.ChatCompletionRequestView;
 import com.dotcms.inference.rest.view.ChatCompletionRequestView.MessageView;
 import com.dotcms.inference.rest.view.ChatCompletionView;
 import com.dotcms.inference.rest.view.InferenceErrorView;
+import com.dotcms.inference.rest.view.ModelListView;
 import com.dotcms.util.IntegrationTestInitService;
 import com.dotcms.util.network.IPUtils;
 import com.dotmarketing.beans.Host;
@@ -348,6 +349,90 @@ public class InferenceAuthorizationTest {
         assertNotNull(response);
         assertEquals(200, response.getStatus());
         assertTrue(response.getEntity() instanceof ChatCompletionView);
+    }
+
+    /**
+     * Given a request authenticated by a back-end user's logged-in session and no bearer token
+     * When the site's models are listed
+     * Then the list is served, naming the site's chat model
+     *
+     * <p>The agent screen reads this list with the session it already holds. Each resource of the
+     * family authenticates on its own, so the completions cases above say nothing about this one.</p>
+     */
+    @Test
+    public void test_models_withBackendSessionOnly_isAccepted() {
+        final HttpServletRequest request = mockRequest(host.getHostname(), null);
+        givenSessionAuthenticatedAs(request, backendUser);
+
+        final Response response = new ModelsResource().models(request, mockResponse(), null);
+
+        assertEquals("A back-end session must authenticate the models listing",
+                200, response.getStatus());
+        assertTrue(response.getEntity() instanceof ModelListView);
+        assertTrue("the listing names the site's chat model",
+                ((ModelListView) response.getEntity()).data().stream()
+                        .anyMatch(model -> CHAT_MODEL.equals(model.id())));
+    }
+
+    /**
+     * Given a request authenticated by a front-end user's logged-in session and no bearer token
+     * When the site's models are listed
+     * Then it is refused as unauthorized, in the standard error shape
+     */
+    @Test
+    public void test_models_withFrontendSessionOnly_isUnauthorized() {
+        final HttpServletRequest request = mockRequest(host.getHostname(), null);
+        givenSessionAuthenticatedAs(request, frontendUser);
+
+        final Response response = new ModelsResource().models(request, mockResponse(), null);
+
+        assertUnauthorized("A front-end session must not list the site's models", response);
+    }
+
+    /**
+     * Given a request authenticated by a front-end user's logged-in session and no bearer token
+     * When embeddings are requested
+     * Then it is refused as unauthorized before the request itself is read
+     */
+    @Test
+    public void test_embeddings_withFrontendSessionOnly_isUnauthorized() {
+        final HttpServletRequest request = mockRequest(host.getHostname(), null);
+        givenSessionAuthenticatedAs(request, frontendUser);
+
+        final Response response =
+                new EmbeddingsResource().embeddings(request, mockResponse(), null, null);
+
+        assertUnauthorized("A front-end session must not request embeddings", response);
+    }
+
+    /**
+     * Given a request authenticated by a front-end user's logged-in session and no bearer token
+     * When an image is requested
+     * Then it is refused as unauthorized before the request itself is read
+     */
+    @Test
+    public void test_images_withFrontendSessionOnly_isUnauthorized() {
+        final HttpServletRequest request = mockRequest(host.getHostname(), null);
+        givenSessionAuthenticatedAs(request, frontendUser);
+
+        final Response response =
+                new ImagesResource().generations(request, mockResponse(), null, null);
+
+        assertUnauthorized("A front-end session must not generate images", response);
+    }
+
+    /**
+     * Asserts a 401 in the standard error shape.
+     *
+     * @param message  what the refusal protects, shown when the status is wrong
+     * @param response the response to check
+     */
+    private static void assertUnauthorized(final String message, final Response response) {
+        assertEquals(message, Response.Status.UNAUTHORIZED.getStatusCode(), response.getStatus());
+        assertTrue("a refusal carries the standard error shape",
+                response.getEntity() instanceof InferenceErrorView);
+        assertEquals(ERROR_TYPE_INVALID_REQUEST,
+                ((InferenceErrorView) response.getEntity()).error().type());
     }
 
     /** Answers every completion that gets as far as the provider with the same finished response. */

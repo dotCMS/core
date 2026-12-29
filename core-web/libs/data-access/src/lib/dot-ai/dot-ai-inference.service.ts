@@ -9,11 +9,7 @@ import { DotAiInferenceModel } from '@dotcms/dotcms-models';
 
 import { AI_INFERENCE_ENDPOINT } from './dot-ai.constants';
 
-/** The OpenAI list envelope `GET /models` answers with. */
-interface InferenceModelList {
-    object?: string;
-    data?: DotAiInferenceModel[];
-}
+import type { InferenceModelList } from './dot-ai-inference.models';
 
 /**
  * The OpenAI-compatible inference family at `/api/inference/v1`, which reads the site's dotAI

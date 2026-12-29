@@ -346,6 +346,41 @@ describe('DotAgentComponent', () => {
         ).toBe(true);
     });
 
+    describe('step limit', () => {
+        /** The model asks for `search` `n` times in a row, never answering. */
+        const searchSteps = (n: number) =>
+            Array.from({ length: n }, (_, i) =>
+                streamOf(toolCallStep(`call-${i}`, 'search', 'return 1'))
+            );
+
+        const ask = async (steps: ReturnType<typeof searchSteps>) => {
+            model = new MockLanguageModelV4({ doStream: steps });
+            stubDotCMS();
+            flushModels([{ id: 'gpt-4o', type: 'chat' }]);
+            type('Do many things');
+            clickButton('dot-agent-send');
+            await eventually(() => expect(model.doStreamCalls.length).toBeGreaterThan(0));
+            await eventually(() =>
+                expect(spectator.query(byTestId('dot-agent-send'))).toBeTruthy()
+            );
+        };
+
+        it('should say the job may be unfinished when the run stopped at the limit', async () => {
+            await ask(searchSteps(9));
+
+            expect(spectator.query(byTestId('dot-agent-step-limit'))).toHaveText(
+                'dot-agent.step-limit'
+            );
+        });
+
+        it('should say nothing when the model answered within the limit', async () => {
+            await ask([...searchSteps(7), streamOf(ANSWER_STEP)]);
+
+            expect(spectator.query(byTestId('dot-agent-text'))).toBeTruthy();
+            expect(spectator.query(byTestId('dot-agent-step-limit'))).toBeFalsy();
+        });
+    });
+
     describe('model output that would load something', () => {
         /** Anything in the rendered answer that fetches on its own, or could. */
         const FETCHING =

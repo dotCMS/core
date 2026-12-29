@@ -131,6 +131,77 @@ describe('WebWorkerSandbox', () => {
         });
     });
 
+    describe('an adapter call that fails', () => {
+        /** Runs one adapter call through the channel and returns what was posted back for it. */
+        const callAdapter = async (
+            adapters: Record<string, Record<string, (...args: unknown[]) => unknown>>,
+            adapter: string,
+            method: string
+        ) => {
+            const channel = fakeChannel();
+            const sandbox = new WebWorkerSandbox({ timeout: 1000 }, '/* harness */', channel.open);
+
+            const running = sandbox.execute('return 1', { adapters });
+            await settle();
+            channel.harness().onMessage({ type: 'adapter_call', adapter, method, args: [], id: 7 });
+            await settle();
+            channel.harness().onMessage({ type: 'result', success: true, value: 1, logs: [] });
+            await running;
+
+            return channel.posted.find((message) => message.type === 'adapter_result')?.data as {
+                id: number;
+                error?: Record<string, unknown>;
+            };
+        };
+
+        it('posts the rejection with its message and code, and no host stack', async () => {
+            const failure = Object.assign(new Error('GET /api/v2/tags was denied'), {
+                code: 'POLICY'
+            });
+            const request = vi.fn().mockRejectedValue(failure);
+
+            const posted = await callAdapter({ api: { request } }, 'api', 'request');
+
+            expect(posted).toEqual({
+                id: 7,
+                error: { name: 'Error', code: 'POLICY', message: 'GET /api/v2/tags was denied' }
+            });
+            expect(failure.stack).toBeTruthy();
+        });
+
+        it('posts a RUNTIME error, with no host stack, for a rejection without a code', async () => {
+            const request = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+
+            const posted = await callAdapter({ api: { request } }, 'api', 'request');
+
+            expect(posted).toEqual({
+                id: 7,
+                error: { name: 'TypeError', code: 'RUNTIME', message: 'Failed to fetch' }
+            });
+        });
+
+        it('posts an error for an adapter or a method the host does not have', async () => {
+            const request = vi.fn();
+
+            const unknownMethod = await callAdapter({ api: { request } }, 'api', 'delete');
+            const unknownAdapter = await callAdapter({ api: { request } }, 'fs', 'read');
+
+            expect(unknownMethod).toEqual({
+                id: 7,
+                error: {
+                    name: 'Error',
+                    code: 'RUNTIME',
+                    message: 'Adapter method not found: api.delete'
+                }
+            });
+            expect(unknownAdapter.error).toEqual(
+                expect.objectContaining({ message: 'Adapter method not found: fs.read' })
+            );
+            expect(unknownAdapter.error).not.toHaveProperty('stack');
+            expect(request).not.toHaveBeenCalled();
+        });
+    });
+
     it('compiles the code into the worker script, so the frame needs no eval', async () => {
         const opened: string[] = [];
         const channel = fakeChannel();

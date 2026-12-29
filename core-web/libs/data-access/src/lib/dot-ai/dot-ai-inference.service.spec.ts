@@ -3,21 +3,20 @@ import { createHttpFactory, HttpMethod, SpectatorHttp } from '@openng/spectator/
 import { DotAiInferenceModel } from '@dotcms/dotcms-models';
 
 import { DotAiInferenceService } from './dot-ai-inference.service';
-import { AI_INFERENCE_ENDPOINT } from './dot-ai.constants';
 
 describe('DotAiInferenceService', () => {
     let spectator: SpectatorHttp<DotAiInferenceService>;
 
     const createHttp = createHttpFactory(DotAiInferenceService);
 
-    const MODELS_URL = `${AI_INFERENCE_ENDPOINT}/models`;
+    /**
+     * Spelled out rather than built from `AI_INFERENCE_ENDPOINT`, so a change to the constant
+     * fails here: the OpenAI-compatible family, on the page's own origin.
+     */
+    const MODELS_URL = '/api/inference/v1/models';
 
     beforeEach(() => {
         spectator = createHttp();
-    });
-
-    it('should read the OpenAI-compatible family on the page origin', () => {
-        expect(AI_INFERENCE_ENDPOINT).toBe('/api/inference/v1');
     });
 
     describe('getModels', () => {

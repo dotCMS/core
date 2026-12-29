@@ -84,32 +84,43 @@ const AsyncFunction = new Function('return (async function () {}).constructor')(
 ) => (...args: unknown[]) => Promise<unknown>;
 
 /**
- * Runs the model's code in the test's own realm, with the `api` and `spec` the runtime hands a
+ * Runs the model's code in the test's own realm, with the `api` and the globals the runtime hands a
  * sandbox. jsdom has no `Worker`, so the screen's Web Worker sandbox cannot run here.
  */
 export const inlineSandbox: SandboxFactory = (config) => ({
     async execute<T>(code: string, context: ExecutionContext): Promise<SandboxResult<T>> {
+        // Like the real sandboxes, the run's end tears it down, which ends the run's signal.
         try {
-            const value = await new AsyncFunction('api', 'spec', code)(
-                context.adapters['api'],
-                context.variables?.['spec']
-            );
-
-            return { success: true, value: value as T, logs: [], executionTime: 0 };
-        } catch (error) {
-            const { name, message, code } = error as {
-                name: string;
-                message: string;
-                code?: string;
-            };
-
-            return { success: false, error: { name, message, code }, logs: [], executionTime: 0 };
+            return await runInline<T>(code, context);
+        } finally {
+            config?.onTeardown?.();
         }
     },
     getConfig: () => config ?? { timeout: 0 },
     configure: () => undefined,
     dispose: () => undefined
 });
+
+async function runInline<T>(code: string, context: ExecutionContext): Promise<SandboxResult<T>> {
+    try {
+        // The globals the runtime injects (`spec`, and the instance context: `sites`,
+        // `contentTypes`, `languages`, `currentUser`), as the code's parameters.
+        const variables = { spec: undefined, ...context.variables };
+        const value = await new AsyncFunction('api', ...Object.keys(variables), code)(
+            context.adapters['api'],
+            ...Object.values(variables)
+        );
+
+        return { success: true, value: value as T, logs: [], executionTime: 0 };
+    } catch (error) {
+        const { name, message, code } = error as { name: string; message: string; code?: string };
+
+        return { success: false, error: { name, message, code }, logs: [], executionTime: 0 };
+    }
+}
+
+/** Model code that waits on something that never settles: the call runs until it is stopped. */
+export const NEVER_ENDING_CODE = 'await new Promise(() => undefined); return "unreachable";';
 
 /** One request the page made, as the fake `fetch` below saw it. */
 export interface DotCMSCall {
@@ -129,10 +140,18 @@ const json = (body: unknown) =>
  * runtime loads before each run, and the tags endpoint. Records every call in `calls`.
  */
 export const dotCMSFetch =
-    (calls: DotCMSCall[]) =>
+    (calls: DotCMSCall[], failing: Record<string, number> = {}) =>
     async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
         const path = new URL(String(input), location.origin).pathname;
         calls.push({ method: init.method ?? 'GET', path, init });
+
+        // A path the test makes fail answers with that HTTP status.
+        if (failing[path]) {
+            return new Response(JSON.stringify({ message: 'failed' }), {
+                status: failing[path],
+                headers: { 'Content-Type': 'application/json' }
+            });
+        }
 
         if (path === '/api/openapi.json') {
             return json(LIVE_SPEC);

@@ -89,6 +89,14 @@
                                 </p>
                             }
 
+                            @if (store.stepLimit() && !store.busy()) {
+                                <p
+                                    class="text-xs text-muted-color"
+                                    data-testid="dot-agent-step-limit">
+                                    {{ 'dot-agent.step-limit' | dm }}
+                                </p>
+                            }
+
                             @if (store.error(); as error) {
                                 <p class="text-sm text-red-500" data-testid="dot-agent-error">
                                     {{ error }}
