@@ -1,6 +1,6 @@
 # Feature Specification: Maintenance portlet (Beta)
 
-- **Feature Branch**: `AP2300/mantainance-portlet`
+- **Feature Branch**: `issue-39169-maintenance-portlet-beta-spec`
 - **Created**: 2026-12-29
 - **Status**: Draft
 - **Type**: New Feature
@@ -58,12 +58,12 @@ A memory region's maximum size and time to live can be edited. The change is sav
 4. **Given** the admin types in search, **When** no region matches, **Then** a "no regions match" empty state is shown. **Given** Redis is selected but not configured, **Then** an empty state explains that this provider has no regions.
 5. **Given** a memory region, **When** the admin opens Edit, **Then** a dialog shows:
    - the region's current maximum size;
-   - the time to live with a Seconds / Minutes / Hours unit, where empty means no expiry;
+   - the time to live with a Seconds / Minutes / Hours unit. Empty means no expiry, stored as an explicit no-expiry value, because several regions ship with a TTL (for example the query and API token caches) that would otherwise still apply;
    - the configuration keys that will be written;
    - an "Apply now (empties the region)" option, checked by default.
-6. **Given** the edit dialog with "Apply now" checked, **When** the admin saves, **Then** the override is stored, the region is emptied so the new limit takes effect at once, a confirmation is shown, and the row shows the new configured value with an **Edited** tag.
-7. **Given** the edit dialog with "Apply now" unchecked, **When** the admin saves, **Then** the override is stored and the region keeps its entries, and the dialog has told them the change applies at the region's next flush or at restart.
-8. **Given** an edited region, **When** the admin chooses Reset to default, **Then** both overrides are removed, the "Apply now" option is honoured the same way, and the **Edited** tag disappears.
+6. **Given** the edit dialog with "Apply now" checked, **When** the admin saves, **Then** the override is stored, the region is emptied on every node so the new limit takes effect across the cluster at once, a confirmation is shown, and the row shows the new configured value with an **Edited** tag.
+7. **Given** the edit dialog with "Apply now" unchecked, **When** the admin saves, **Then** the override is stored and the region keeps its entries on every node. The dialog has told them the change applies on each node at that region's next flush there, or at restart.
+8. **Given** an edited region, **When** the admin chooses Reset to default, **Then** both overrides are removed and the region returns to its shipped values. For some regions that is a TTL, not no expiry, and the dialog shows the value it returns to. The "Apply now" option is honoured the same way, and the **Edited** tag disappears.
 9. **Given** a region whose limit is also set by an environment variable, **When** the admin opens Edit, **Then** the dialog warns that the environment value wins over any override.
 10. **Given** a region that cannot be tuned from here (non-memory providers, and the system region, which reads only environment variables), **Then** no Edit action is offered for it.
 11. **Given** any row, **When** the admin flushes it and confirms, **Then** that region is emptied and the outcome is reported. **When** they choose Flush all caches and confirm, **Then** every region is emptied and the outcome is reported.
@@ -147,7 +147,7 @@ The Tools tab groups three kinds of work:
 6. **Given** Delete pushed assets history, **When** the admin confirms, **Then** the history is cleared and the outcome is reported.
 7. **Given** the Restart card, **Then**:
    - Restart dotCMS stays disabled until "I understand dotCMS will be unavailable while it restarts" is checked;
-   - checking "Restart every node in the cluster" reveals a rolling delay in seconds, defaulting to the configured value, accepted from 0 to 6000;
+   - checking "Restart every node in the cluster" reveals a rolling delay in seconds, defaulting to the instance's configured delay (60 unless changed), accepted from 0 to 6000;
    - the copy explains that dotCMS stops, and comes back only if its environment restarts it.
 8. **Given** the admin confirms Restart without the cluster option, **Then** only this node stops. **Given** the cluster option, **Then** the nodes stop one after another, spaced by the rolling delay. A single action never triggers both.
 9. **Given** a restart is already in progress, **Then** the card shows "restarting" with the time it started and a Force option, instead of the normal controls.
@@ -225,7 +225,7 @@ The System Jobs tab lists every scheduled system job, sorted by next run, and le
 
 **Acceptance Scenarios**:
 
-1. **Given** the tab, **Then** each job shows its class name (monospace), group, next run (or "Running"), misfire policy and the Durable, Stateful and Sequential flags as Yes / No. The rows are sorted by next run.
+1. **Given** the tab, **Then** each job shows its class name (monospace), group, next run (or "Running"), misfire policy and the Durable, Stateful and Sequential flags as Yes / No. Sequential shows the job's volatile flag, as the Dojo portlet does under the same label; the server has no separate sequential value. The rows are sorted by next run.
 2. **Given** the search box, **When** the admin types, **Then** only jobs whose name or group match remain. Refresh reloads the list.
 3. **Given** a job that failed to load, **Then** its row shows the error and offers Delete. **When** the admin confirms, **Then** the job is removed and the list refreshes.
 
@@ -237,10 +237,10 @@ The System Jobs tab lists every scheduled system job, sorted by next run, and le
 - **Restart from this node:** a cluster restart started here makes this node stop first. The portlet must not suggest the action failed when the connection drops.
 - **Large downloads (asset ZIPs, database dumps):** they stream straight to the browser and don't freeze the page.
 - **A cache region that has never been used** does not appear in the statistics. The table lists only what the server reports.
-- **Editing a cache limit to an empty TTL** means no expiry. An empty or zero size is rejected.
-- **A very long log file, or a fast-growing one:** the viewer stays responsive and keeps a bounded number of lines on screen.
+- **Editing a cache limit to an empty TTL** stores an explicit no-expiry value, so a TTL shipped for that region no longer applies. An empty or zero size is rejected.
+- **A very long log file, or a fast-growing one:** the viewer stays responsive (FR-022).
 - **Two administrators act at once** (for example both start Clean assets): the second is refused with an explanation, never queued silently.
-- **Sessions on other cluster nodes** are not listed. The tab says the list is for this node.
+- **Sessions on other cluster nodes** are not listed (FR-026).
 
 ## Requirements *(mandatory)*
 
@@ -257,8 +257,8 @@ The System Jobs tab lists every scheduled system job, sorted by next run, and le
 **Cache**
 - **FR-007**: The Cache tab MUST show memory figures and a single table of every region the server reports, one row per region per provider. It MUST support search by region name, a multi-select provider filter with per-provider counts, sorting by region name, row density, column visibility and pagination.
 - **FR-008**: Provider-specific statistic columns MUST appear when the filter is narrowed to that one provider.
-- **FR-009**: Administrators MUST be able to set a memory region's maximum size and time to live (seconds, minutes or hours; empty means no expiry), and to reset both to default. The values MUST be stored as configuration overrides.
-- **FR-010**: Saving or resetting MUST offer "Apply now (empties the region)", checked by default. Checked, the region is emptied so the new limit is in force at once. Unchecked, the region keeps its entries and the dialog states that the change applies at the region's next flush or at restart.
+- **FR-009**: Administrators MUST be able to set a memory region's maximum size and time to live (seconds, minutes or hours), and to reset both to default. The values MUST be stored as configuration overrides. An empty TTL MUST store an explicit no-expiry value. Reset MUST remove the overrides, so the region returns to its shipped size and TTL, and the dialog MUST show what those are.
+- **FR-010**: Saving or resetting MUST offer "Apply now (empties the region)", checked by default. Checked, the region is emptied on every node, so the new limit is in force across the cluster at once. Unchecked, the region keeps its entries and the dialog states that the change applies on each node at that region's next flush there, or at restart. The override itself is shared by every node either way.
 - **FR-011**: A region with an active override MUST show an **Edited** tag. The dialog MUST warn when an environment setting overrides the region's limit, and regions that cannot be tuned from here MUST NOT offer Edit.
 - **FR-012**: Administrators MUST be able to flush one region or all caches.
 
@@ -286,13 +286,13 @@ The System Jobs tab lists every scheduled system job, sorted by next run, and le
   Each MUST report its result. A second run of a background job MUST be refused while one is active.
 - **FR-021**: Restart MUST:
   - stay disabled until the unavailability checkbox is checked;
-  - offer a cluster option with a rolling delay (0–6000 seconds, defaulting to the configured value);
+  - offer a cluster option with a rolling delay (0–6000 seconds, defaulting to the instance's configured delay);
   - send exactly one restart request per action;
   - show a "restart in progress" state with a Force option while a restart is pending;
   - be disabled, with an explanation, when the instance does not allow shutdown from the console.
 
 **Log Files**
-- **FR-022**: Administrators MUST be able to pick any log file the server allows. The portlet MUST show its tail live, with Follow and a "contains" filter. Switching files MUST close the previous stream.
+- **FR-022**: Administrators MUST be able to pick any log file the server allows. The portlet MUST show its tail live, with Follow and a "contains" filter. Switching files MUST close the previous stream. The viewer MUST keep a bounded number of lines on screen, so a long or fast-growing log does not slow the page.
 - **FR-023**: Administrators MUST be able to download a log from this server or from all cluster nodes, and to open the viewer in a separate window without the admin navigation. That window MUST apply the same access rules.
 - **FR-024**: Log content MUST always be displayed as plain text.
 
@@ -300,12 +300,15 @@ The System Jobs tab lists every scheduled system job, sorted by next run, and le
 - **FR-025**: The Threads tab MUST show startup time and current and peak thread counts. It MUST capture a thread dump with system threads hidden (default) or shown, formatted like a standard Java thread dump, and copy it to the clipboard.
 
 **Logged Users**
-- **FR-026**: The Logged Users tab MUST list this node's active sessions with user, user ID, remote address and start time. It MUST be searchable by name or email, and sortable by start time (newest first by default).
+- **FR-026**: The Logged Users tab MUST list this node's active sessions with user, user ID, remote address and start time. It MUST be searchable by name or email, and sortable by start time (newest first by default). The tab MUST state that the list covers the node serving the request.
 - **FR-027**: The session list MUST provide each session's start as a sortable point in time, in addition to the existing human-readable text. The existing text MUST stay, so current consumers are not affected.
 - **FR-028**: Administrators MUST be able to sign out any session except their own, and to sign out all sessions except their own.
 
 **System Jobs**
-- **FR-029**: The System Jobs tab MUST list every scheduled system job sorted by next run, searchable, with its class, group, next run or "Running", misfire policy and flags. A job that failed to load MUST offer Delete.
+- **FR-029**: The System Jobs tab MUST list every scheduled system job sorted by next run, searchable, with its class, group, next run or "Running", misfire policy and the Durable, Stateful and Sequential flags (Sequential shows the volatile flag, as in Dojo). A job that failed to load MUST offer Delete.
+
+**Server information**
+- **FR-030**: The server MUST provide the Beta, read-only and under the same access rules, with: whether a restart is in progress and when it started, the configured rolling restart delay, and whether shutdown from the console is allowed. Existing responses MUST NOT change.
 
 ### Key Entities
 
@@ -322,7 +325,13 @@ The System Jobs tab lists every scheduled system job, sorted by next run, and le
 
 ### Measurable Outcomes
 
-- **SC-001**: Every acceptance criterion of epic #34740 owned by this task is met. Each of the 29 functional requirements is demonstrated on a running instance during QA.
+- **SC-001**: Every acceptance criterion of epic #34740 that this task owns is met. Those criteria are:
+  - the Beta can be checked into a section and opens with the seven tabs;
+  - each tab behaves as listed in the epic: Cache, Index, Tools, Restart, Log Files, Threads, Logged Users and System Jobs;
+  - every maintenance operation refuses a user without the admin role or without the portlet, and the portlet does not render for them;
+  - rolling back needs no code change.
+
+  Each of the 30 functional requirements is demonstrated on a running instance during QA.
 - **SC-002**: 100% of the maintenance operations the Beta uses refuse a non-admin and an admin without either portlet, and accept an admin who has only the Beta portlet.
 - **SC-003**: An administrator can flush a single cache region in 3 clicks or fewer from opening the portlet, and change a region's limits in under 1 minute.
 - **SC-004**: Every Dojo Maintenance feature is either available in the Beta or listed as deliberately dropped or deferred in the spike audit. A side-by-side check finds zero unlisted gaps.
@@ -334,7 +343,11 @@ The System Jobs tab lists every scheduled system job, sorted by next run, and le
 - **Existing behavior touched**: the Maintenance area of the back-end admin (caches, search index, data tools, logs, threads, sessions, scheduled jobs). It is part of the legacy admin surface. Its Dojo portlet, its server-side form actions and its remote-call handler stay in place and untouched. The Beta uses the newer maintenance services that the Dojo portlet already partly relies on.
 - **Backward-compatibility expectations**:
   - The Dojo portlet keeps working, defects included. Its single-node shutdown also triggering a cluster shutdown is not fixed here.
-  - Existing maintenance services keep their current responses. The only change is a new, additive session start time.
+  - Existing maintenance services keep their current responses. There are two additive server changes:
+    - a session start time the list can sort on (FR-027);
+    - read-only restart information: whether a restart is in progress and since when, the configured rolling delay, and whether shutdown from the console is allowed (FR-030). The Dojo portlet reads these inside the server page, so no service exposes them today.
+
+    Neither changes an existing field, so both are safe to roll back.
   - Each service accepts the new portlet alongside the old one.
   - Nothing is deprecated by this feature. That happens in the swap task (#39172).
 - **Known related decisions**:
