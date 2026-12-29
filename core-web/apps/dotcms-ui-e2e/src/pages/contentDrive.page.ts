@@ -54,6 +54,8 @@ export class ContentDrivePage {
     readonly scopeBarSummary: Locator;
     readonly scopeBarToggle: Locator;
     readonly toasts: Locator;
+    readonly contentTypeOffer: Locator;
+    readonly contentTypeChip: Locator;
 
     constructor(private page: Page) {
         trackRunTrail(page);
@@ -88,6 +90,10 @@ export class ContentDrivePage {
         this.scopeBarSummary = page.getByTestId('scope-bar-summary');
         this.scopeBarToggle = page.getByTestId('scope-bar-toggle');
         this.toasts = page.locator('.p-toast-message');
+        // The row offering the content type last opened in the Content Types editor (#38092).
+        this.contentTypeOffer = page.getByTestId('content-type-offer');
+        // The content type filter chip in the toolbar, whose label names the selected types.
+        this.contentTypeChip = page.getByTestId('content-type-filter-chip');
     }
 
     /**
@@ -275,6 +281,13 @@ export class ContentDrivePage {
         return this.page
             .getByTestId('breadcrumb-crumbs')
             .getByRole('link', { name: label, exact: true });
+    }
+
+    /** The entries of the `filters` param in the address the page shows now. */
+    addressFilters(): string[] {
+        const query = new URL(this.page.url()).hash.split('?')[1] ?? '';
+
+        return (new URLSearchParams(query).get('filters') ?? '').split(';').filter(Boolean);
     }
 
     /** The list row whose title is `title`. */

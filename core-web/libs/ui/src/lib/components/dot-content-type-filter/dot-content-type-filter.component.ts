@@ -1,4 +1,4 @@
-import { patchState, signalState } from '@ngrx/signals';
+import { patchState, signalMethod, signalState } from '@ngrx/signals';
 import { EMPTY, of, Subject } from 'rxjs';
 
 import {
@@ -254,6 +254,61 @@ export class DotContentTypeFilterComponent implements OnInit {
         return cache.filter((ct) => variables.includes(ct.variable));
     });
 
+    /** Set once the first load settles. Until then, that load ensures the host's selection itself. */
+    readonly #initialLoadSettled = signal(false);
+
+    /** Variables already asked of the server by `ensure`, so a type that doesn't exist is asked once. */
+    readonly #ensuredVariables = new Set<string>();
+
+    /**
+     * Host content-type variables the cache has never seen. A host can select a type this filter
+     * never fetched (a type it offers, a reset, Back and Forward), and the chip would show the
+     * generic label until some later fetch happened to include it.
+     */
+    readonly #unresolvedHostVariables = computed<string[]>(() => {
+        if (!this.#initialLoadSettled()) return [];
+        const known = new Set(this.#contentTypeCache().map((ct) => ct.variable));
+
+        // A new array on every change, even with the same types: a request that failed is asked
+        // again on the next change. `#ensuredVariables` keeps the others from being asked twice.
+        return (this.$contentTypes() ?? []).filter((variable) => !known.has(variable));
+    });
+
+    /**
+     * Fetches the host's unresolved types with `ensure`, as the first load does, so the chip names
+     * them without waiting for another event. Types that don't exist are reported like on the
+     * first load.
+     */
+    readonly #ensureHostContentTypes = signalMethod<string[]>((unresolved) => {
+        const variables = unresolved.filter((variable) => !this.#ensuredVariables.has(variable));
+        if (!variables.length) return;
+        variables.forEach((variable) => this.#ensuredVariables.add(variable));
+
+        this.#contentTypesService
+            .getContentTypesWithPagination({
+                ensure: variables.join(','),
+                type: this.#typeParam(),
+                per_page: Math.max(ITEMS_PER_PAGE, variables.length)
+            })
+            .pipe(
+                catchError((error) => {
+                    // Not asked after all, so the next selection change asks again.
+                    variables.forEach((variable) => this.#ensuredVariables.delete(variable));
+                    console.error(
+                        '[DotContentTypeFilterComponent] Error loading content types:',
+                        error
+                    );
+
+                    return EMPTY;
+                }),
+                takeUntilDestroyed(this.#destroyRef)
+            )
+            .subscribe(({ contentTypes }) => {
+                this.#cacheContentTypes(contentTypes);
+                this.#emitMissingContentTypes(variables);
+            });
+    });
+
     /**
      * Working copy of the base-type selection. Re-seeds whenever the host pushes a different set
      * (URL restore, "clear all").
@@ -390,6 +445,10 @@ export class DotContentTypeFilterComponent implements OnInit {
             )
         )
     );
+
+    constructor() {
+        this.#ensureHostContentTypes(this.#unresolvedHostVariables);
+    }
 
     ngOnInit() {
         this.#loadBaseTypes();
@@ -642,6 +701,7 @@ export class DotContentTypeFilterComponent implements OnInit {
         // cache for $selectedContentTypes to resolve them).
         const variables = this.$contentTypes() ?? [];
         const ensure = variables.length ? variables.join(',') : undefined;
+        variables.forEach((variable) => this.#ensuredVariables.add(variable));
         let loaded = true;
         // `loading` is already true from initial state; no pre-fetch tap needed.
         this.#contentTypesService
@@ -653,6 +713,8 @@ export class DotContentTypeFilterComponent implements OnInit {
             .pipe(
                 catchError(() => {
                     loaded = false;
+                    // Not asked after all, so they are asked again once this load settles.
+                    variables.forEach((variable) => this.#ensuredVariables.delete(variable));
 
                     return of({
                         contentTypes: [],
@@ -682,6 +744,7 @@ export class DotContentTypeFilterComponent implements OnInit {
                 if (loaded) {
                     this.#emitMissingContentTypes(variables);
                 }
+                this.#initialLoadSettled.set(true);
             });
     }
 
