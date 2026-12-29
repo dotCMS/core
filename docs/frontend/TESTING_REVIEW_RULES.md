@@ -17,7 +17,7 @@ Condensed rules for reviewing test files. For full patterns and tutorials, see [
 - **Missing mockProvider**: Dependencies not mocked → use `mockProvider(Service, { method: vi.fn() })`
 
 ### Broken Test Patterns
-- **Always-green test**: it passes whether or not the code works, because it compares the code with itself, never reaches the code it is named for, or expects what a default already gives → name what you would break to make it fail; if nothing would, rewrite or delete it
+- **Always-green test**: it passes whether or not the code works, because it compares the code with itself, never reaches the code it is named for, or expects what a default already gives when the test isn't about the default → name what you would break to make it fail; if nothing would, rewrite or delete it
 - **No assertions**: Test body has no `expect()` calls
 - **Test interdependence**: Tests share mutable state or depend on execution order
 - **Async not handled**: Observable/Promise results asserted without `fakeAsync/tick`, `async/await`, or `whenStable()`
