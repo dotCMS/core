@@ -8,6 +8,8 @@
 
 **Type**: New Feature
 
+**Issue**: [#39186](https://github.com/dotCMS/core/issues/39186)
+
 **Input**: User description: "A dedicated public submission endpoint, `POST /api/v1/forms/{form}/submissions`, that an administrator turns on per form. It accepts an allowlist of fields, checks a CAPTCHA (Cloudflare Turnstile) and a hidden trap field, applies per-address, concurrency, body size and daily limits, saves unpublished content under a submission account that cannot sign in, answers `202` with no content, runs one workflow action with email sent in the background, and is used by the existing `<dot-form>` component. File uploads and further items come later."
 
 ## Problem and Goal
