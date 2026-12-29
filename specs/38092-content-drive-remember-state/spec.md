@@ -328,7 +328,8 @@ link: the Drive filters to that type. Open the Drive again: no row.
 - **FR-015a**: Sign In As and Sign Out As reload the page at its current address, as today. When
   Content Drive opens on the page that reload brings, it MUST show that address as usual (FR-001)
   but MUST NOT save it: the address belongs to the session that just ended. The user's next change
-  saves as usual (FR-010). Opening the Drive any other way, a link included, saves as usual.
+  saves as usual (FR-010). A value the address checks drop after that opening counts as a change, so
+  it is saved too (FR-010). Opening the Drive any other way, a link included, saves as usual.
 - **FR-016**: Logging out MUST NOT remove the saved state.
 - **FR-017**: When the browser refuses to store, the Drive MUST NOT fail; it relies on the storage
   layer, which keeps the value in memory for the page load.
