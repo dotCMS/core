@@ -2,9 +2,9 @@
 
 Shared by `dotcms-pr-test-reviewer` (frontend specs) and `dotcms-pr-java-test-reviewer` (Java and API tests). Each agent applies these rules to every new or changed test before its own stack rules: syntax is easy to fix, while a test that passes whatever the code does reads as coverage, adds maintenance and catches nothing.
 
-**The always-green test** is what these rules look for: a test that passes whether or not the code works, because its result doesn't depend on the code it is named for. Ask two questions of every new or changed test:
+These rules look for two kinds of test to fix or remove: the **always-green test**, which passes whether or not the code works, and the **duplicate**, which fails only when a simpler test already does. Ask two questions of every new or changed test:
 
-1. **What would I break to make this test fail?** If nothing would, it proves nothing.
+1. **What would I break to make this test fail?** If nothing would, it is always green and proves nothing.
 2. **Does a simpler test already fail for the same reason?** If so, it is a duplicate. From simplest to most expensive: a unit test, a component, store or integration test, an E2E or API test. The bigger test stays only for what the simpler one can't prove, such as a real browser, server or database.
 
 ## 1. Is it the right test?

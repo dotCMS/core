@@ -8,6 +8,10 @@ Condensed rules for reviewing test files. For full patterns and tutorials, see [
 - **Vitest** as test runner
 - **`@dotcms/utils-testing`** createFake functions for domain mocks
 
+## First: Does the Test Prove Anything?
+
+Before any rule below, check each new or changed test against [right-test.md](../../.claude/skills/dot-pr-review/references/right-test.md): it must fail when the code it is named for is broken, and must not repeat a simpler test. That file is the only source for these rules and their severities.
+
 ## Critical Violations 🔴 (Must Fix)
 
 ### Spectator API Misuse
@@ -17,7 +21,6 @@ Condensed rules for reviewing test files. For full patterns and tutorials, see [
 - **Missing mockProvider**: Dependencies not mocked → use `mockProvider(Service, { method: vi.fn() })`
 
 ### Broken Test Patterns
-- **Always-green test**: it passes whether or not the code works, because it compares the code with itself, never reaches the code it is named for, or expects what a default already gives when the test isn't about the default → name what you would break to make it fail; if nothing would, rewrite or delete it
 - **No assertions**: Test body has no `expect()` calls
 - **Test interdependence**: Tests share mutable state or depend on execution order
 - **Async not handled**: Observable/Promise results asserted without `fakeAsync/tick`, `async/await`, or `whenStable()`
@@ -63,9 +66,9 @@ Condensed rules for reviewing test files. For full patterns and tutorials, see [
 
 ## What NOT to Flag
 
-- **Pre-existing test code** — only flag issues in changed lines
+- **Pre-existing test code** — only flag issues in changed lines, except a test that expects a behavior the PR reverses (right-test.md)
 - **Production code** — component logic, types, Angular patterns (code-reviewer handles this)
-- **E2E patterns** — Playwright tests have different patterns, so the rules above don't apply to them; whether an E2E test proves anything is still reviewed
+- **E2E patterns** — Playwright tests have different patterns, so the rules above don't apply to them; only right-test.md does
 - **Legacy test patterns** in files that aren't being modified
 
 ## Available Spectator API Reference
