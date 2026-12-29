@@ -1,16 +1,16 @@
 # Spec-Kit Quick Start
 
 Get a new feature from an issue to merged code using spec-driven development in this repo — two
-PRs: the spec is approved first, the implementation follows. **Bug fixes don't need a spec** (§1).
-Sections 1-4 are the ones to actually read (~5 min); the rest is reference you consult when you
-hit it.
+PRs: the spec is approved first, the implementation follows. **Bug fixes and small behavior
+changes don't need a spec** (§1). Sections 1-4 are the ones to actually read (~5 min); the rest is
+reference you consult when you hit it.
 
 > 🎥 **New to this?** Watch the [walkthrough video](https://drive.google.com/file/d/1XhQBgbME2XejZ7PHc7-xNdFtaXUFOULL/view?usp=sharing) first — it covers the same
 > ground in a few minutes. This doc is what you come back to afterward.
 >
 > The video predates two changes: `/speckit-converge` became the closing step (§1, §9), so it ends
-> the flow one step early, and bug fixes no longer need a spec (§1). This doc is the current source
-> of truth.
+> the flow one step early, and bug fixes and small behavior changes no longer need a spec (§1). This
+> doc is the current source of truth.
 
 > **See also:** [`.specify/memory/constitution.md`](../../.specify/memory/constitution.md)
 > — the project law every `/speckit-*` command loads. If a command pushes back on you,
@@ -20,13 +20,13 @@ hit it.
 
 ## 1. What it is
 
-**Your first decision is whether you need this flow at all:** are you adding behavior that
-doesn't exist yet, or fixing behavior that's broken? **Only new features need a spec.**
+**Your first decision is whether you need this flow at all:** are you building new
+functionality, or fixing or adjusting what's already there? **Only new functionality needs a spec.**
 
 ```
-   Adding NEW behavior           Fixing BROKEN behavior
-    /speckit-specify              no spec: one PR with the fix
-            │                     and its regression test (§6)
+    NEW functionality            Bug fix or small behavior change
+    /speckit-specify              no spec: one PR with the change
+            │                     and its test (§6)
             ▼
      /speckit-plan      ← ADR + Legacy gates
             │
@@ -51,8 +51,8 @@ doesn't exist yet, or fixing behavior that's broken? **Only new features need a 
 You run these in Claude Code; each writes files into `specs/<your-feature>/` and hands off to
 the next.
 
-**What counts as a fix:** the change restores behavior that was already intended. If it adds
-behavior that didn't exist, it's a feature and needs a spec, even when it was filed as a bug.
+**What doesn't need a spec:** bug fixes, legacy bugs included, and small changes to how something
+existing behaves. Changing behavior doesn't by itself make the work a feature.
 
 > **Looking for `/speckit-bug-assess`, `/speckit-bug-fix` or `/speckit-bug-test`?** They exist in
 > Spec-Kit upstream, and they are **not installed here** — that is a decision, not an oversight.
@@ -82,23 +82,18 @@ the gate and §9 for what converge actually looks at.
 
 ## 2. Match the flow to the change
 
-Bug fixes skip the pipeline (§1). For everything else, the full pipeline is heavy for tiny
-changes, and Spec-Kit is honest about that. Size the process to the work. **When in doubt, size
-up** — and ask a teammate rather than guessing.
+Bug fixes and small behavior changes skip the pipeline (§1). For new functionality, size the
+process to the work. **When in doubt between Tier 1 and Tier 2, size up** — and ask a teammate
+rather than guessing.
 
 ```
               A change to make
                       │
                       ▼
   ┌───────────────────────────────────────┐
-  │ Does it change observable behavior?   │──── No ────→ TIER 0 (no spec)
+  │ Is it new functionality?              │──── No ────→ TIER 0 (no spec)
   └───────────────────┬───────────────────┘
                       │ Yes
-                      ▼
-  ┌───────────────────────────────────────┐
-  │ Does it only fix broken behavior?     │──── Yes ───→ BUG FIX (no spec)
-  └───────────────────┬───────────────────┘
-                      │ No
                       ▼
   ┌───────────────────────────────────────┐
   │ New/changed interface, cross-team,    │──── Yes ───→ TIER 2
@@ -106,24 +101,16 @@ up** — and ask a teammate rather than guessing.
   └───────────────────┬───────────────────┘
                       │ No
                       ▼
-  ┌───────────────────────────────────────┐
-  │ Small change inside an existing       │──── Yes ───→ TIER 1
-  │ interface?                            │
-  └───────────────────┬───────────────────┘
-                      │ No
-                      ▼
-                   TIER 2
+                   TIER 1
 ```
 
 | Tier | Typical change | Flow |
 |------|----------------|------|
-| **0 — Trivial** | Typos, copy, config, true no-op refactors | No spec. Keep tests green. Converge doesn't apply — with no `spec.md`/`plan.md`/`tasks.md` it has nothing to converge against. |
-| **Bug fix** | Restoring behavior that was already intended, whatever the size | No spec. One PR with the fix and a regression test that failed before it (§6). |
-| **1 — Standard** | Small new behavior inside an existing interface | **Lean** — `specify` → `plan` → `tasks` → `implement` → `converge` |
-| **2 — Significant** | New features, new or changed interfaces, data-model changes, cross-team or security-sensitive work | **Full** — `specify` → (`clarify`) → (`checklist`) → `plan` → `tasks` → (`analyze`) → `implement` → `converge` |
+| **0 — No spec** | Bug fixes (legacy included), small behavior changes, typos, copy, config, refactors | No spec. One PR; when behavior changes, include a test that failed before the change (§6). Keep tests green. Converge doesn't apply — with no `spec.md`/`plan.md`/`tasks.md` it has nothing to converge against. |
+| **1 — Standard** | New functionality inside an existing interface | **Lean** — `specify` → `plan` → `tasks` → `implement` → `converge` |
+| **2 — Significant** | New functionality with new or changed interfaces, data-model changes, or that is cross-team or security-sensitive | **Full** — `specify` → (`clarify`) → (`checklist`) → `plan` → `tasks` → (`analyze`) → `implement` → `converge` |
 
-**New-vs-broken decides whether you need a spec; the tier decides how much process a feature
-gets.** A large or risky bug fix still needs no spec, though you can choose to write one (§6).
+A large or risky bug fix still needs no spec, though you can choose to write one (§6).
 
 **Steps in parentheses are optional.** They are judgment calls, not required stages — nothing
 blocks or complains if you skip them. The five unparenthesized commands are the flow; the rest
@@ -228,7 +215,8 @@ continues anyway — so a missing grant is silent. Check it now, not later.
 
 Running example: [**#37070**](https://github.com/dotCMS/core/issues/37070) — a new Roles API
 endpoint returning the users directly granted a role. It adds a public REST contract, so by the
-ladder in §2 it's **Tier 2**. Bug fixes don't go through this — §6, next.
+ladder in §2 it's **Tier 2**. Bug fixes and small behavior changes don't go through
+this — §6, next.
 
 ### `/speckit-specify` — write the contract
 
@@ -307,18 +295,18 @@ to clear them, and converge runs again. When it says `converged`, PR 2 is unbloc
 
 ---
 
-## 6. Fixing a bug
+## 6. Fixing a bug or making a small change
 
-**A bug fix doesn't need a spec.** It ships as one PR:
+**Neither needs a spec**, and that includes fixing a legacy bug. The work ships as one PR:
 
-1. **Reproduce it.**
-2. **Write a regression test** that captures the expected behavior, and see it fail. Principle V
+1. **Reproduce the bug**, if it is one.
+2. **Write a test** that captures the expected behavior, and see it fail. Principle V
    (§7) still applies: skipping the spec doesn't skip the test.
-3. **Fix the code** until that test and the suite pass.
-4. **Open the PR** with the fix and the test. Put the cause and what the fix leaves alone in the
+3. **Change the code** until that test and the suite pass.
+4. **Open the PR** with the change and the test. Put the reason and what you left alone in the
    description, since there is no spec to carry them.
 
-With no `/speckit-plan` run, nothing looks up ADRs for you. If the fix touches an architectural
+With no `/speckit-plan` run, nothing looks up ADRs for you. If the change touches an architectural
 decision, look it up yourself: `/speckit-adr-context <keywords>`.
 
 ### Optional: writing a spec for a fix

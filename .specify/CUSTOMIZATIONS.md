@@ -49,9 +49,9 @@ additive — it did not modify any pre-existing `.claude/` files.
 `/speckit-specify` → `/speckit-plan` → `/speckit-tasks` → `/speckit-implement` →
 `/speckit-converge`. Optional: `/speckit-clarify`, `/speckit-checklist`, `/speckit-analyze`.
 
-**Only new features need a spec.** Bug and issue fixes don't. `/speckit-specify-fix` is optional,
-for a fix someone chooses to spec; it funnels through `/speckit-plan` too, so the ADR and legacy
-gates apply to it.
+**Only new functionality needs a spec.** Bug fixes, legacy bugs included, and small behavior
+changes don't. `/speckit-specify-fix` is optional, for a fix someone chooses to spec; it funnels
+through `/speckit-plan` too, so the ADR and legacy gates apply to it.
 
 `/speckit-converge` is the **mandatory closing step**, not an optional tool: `/speckit-implement`
 fires it automatically (customization #7). Loop implement → converge until it reports
