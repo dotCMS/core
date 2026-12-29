@@ -235,7 +235,16 @@ test.describe('Observability keyboard', () => {
         const observability = new ObservabilityPage(page);
         await observability.mockLogging({ profiles: profiles(), loggers: loggers() });
         await observability.goto('logging');
+        // The search is debounced and replaces the rows with a loading state when it runs. Open the
+        // dialog only once it has settled, or the button pressed is gone by the time focus returns.
+        const searched = page.waitForResponse(
+            (response) =>
+                response.url().includes('/observability/logging/loggers') &&
+                response.url().includes('filter=com.dotcms.rendering')
+        );
         await observability.loggerSearch.fill('com.dotcms.rendering');
+        await searched;
+        await expect(page.getByTestId('logger-table-loading')).toHaveCount(0);
 
         await observability.loggerSetLevel('com.dotcms.rendering').focus();
         await page.keyboard.press('Enter');
