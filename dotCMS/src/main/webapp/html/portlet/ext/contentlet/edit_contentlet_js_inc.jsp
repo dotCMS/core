@@ -424,6 +424,15 @@
         if(isAutoSave && isContentSaving){
             return;
         }
+
+        // Text edited inline in a binary field is uploaded now, so the save sends it as the field's file.
+        var binaryTextUploads = window.binaryTextEditorUploads || [];
+        for (var u = 0; u < binaryTextUploads.length; u++) {
+            if (!binaryTextUploads[u](isAutoSave)) {
+                dijit.byId('savingContentDialog').hide();
+                return false;
+            }
+        }
         var textAreaData = "";
         var fmData = new Array();
 
