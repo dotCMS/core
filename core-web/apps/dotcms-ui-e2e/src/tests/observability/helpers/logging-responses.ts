@@ -64,3 +64,87 @@ export function activeProfileChange(
         ...overrides
     };
 }
+
+export function loggerState(name: string, overrides: Record<string, unknown> = {}) {
+    return {
+        name,
+        level: 'INFO',
+        ownLevel: null,
+        source: 'INHERITED',
+        profileId: null,
+        changeId: null,
+        inheritedFrom: 'ROOT',
+        protected: false,
+        ...overrides
+    };
+}
+
+/** A package, a class below it, an unrelated logger, a protected one and the root logger. */
+export function loggers() {
+    return [
+        loggerState('ROOT', {
+            level: 'WARN',
+            ownLevel: 'WARN',
+            source: 'CONFIGURATION',
+            inheritedFrom: null
+        }),
+        loggerState('com.dotcms.content', {
+            ownLevel: 'INFO',
+            source: 'CONFIGURATION',
+            inheritedFrom: null
+        }),
+        loggerState('com.dotcms.content.business.ContentletJsonHelper', {
+            inheritedFrom: 'com.dotcms.content'
+        }),
+        loggerState('com.dotcms.rendering'),
+        loggerState('com.dotcms.security', { protected: true })
+    ];
+}
+
+/** Entries of the record of changes, newest first, as `GET /logging/history` answers them. */
+export function historyEntries() {
+    return [
+        {
+            id: 92,
+            changeId: 'c-7f3e',
+            action: 'ENDED_BY_TIME',
+            type: 'PROFILE',
+            profileId: 'sign-in',
+            names: ['com.dotcms.auth', 'com.dotcms.cms.login', 'com.dotcms.rest.WebResource'],
+            level: 'DEBUG',
+            origin: 'SYSTEM',
+            by: null,
+            at: '2026-12-09T15:30:00Z',
+            endsAt: '2026-12-09T15:30:00Z',
+            previousEndsAt: null
+        },
+        {
+            id: 91,
+            changeId: 'c-7f3e',
+            action: 'EXTENDED',
+            type: 'PROFILE',
+            profileId: 'sign-in',
+            names: ['com.dotcms.auth', 'com.dotcms.cms.login', 'com.dotcms.rest.WebResource'],
+            level: 'DEBUG',
+            origin: 'PORTLET',
+            by: { userId: 'dotcms.org.2', name: 'Second Admin' },
+            at: '2026-12-09T14:20:00Z',
+            endsAt: '2026-12-09T15:30:00Z',
+            previousEndsAt: '2026-12-09T14:30:00Z'
+        },
+        {
+            id: 90,
+            changeId: 'c-api1',
+            action: 'LEVEL_SET',
+            type: 'LEVEL',
+            profileId: null,
+            names: ['com.dotcms.rendering'],
+            level: 'WARN',
+            origin: 'API',
+            by: { userId: 'dotcms.org.3', name: 'Third Admin' },
+            at: '2026-12-09T14:10:00Z',
+            endsAt: null,
+            previousEndsAt: null
+        }
+    ];
+}
