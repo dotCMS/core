@@ -1,14 +1,16 @@
 # Spec-Kit Quick Start
 
-Get from an issue to merged code using spec-driven development in this repo — two PRs: the
-spec is approved first, the implementation follows. Sections 1-4 are the ones to actually read (~5 min);
-the rest is reference you consult when you hit it.
+Get a new feature from an issue to merged code using spec-driven development in this repo — two
+PRs: the spec is approved first, the implementation follows. **Bug fixes don't need a spec** (§1).
+Sections 1-4 are the ones to actually read (~5 min); the rest is reference you consult when you
+hit it.
 
 > 🎥 **New to this?** Watch the [walkthrough video](https://drive.google.com/file/d/1XhQBgbME2XejZ7PHc7-xNdFtaXUFOULL/view?usp=sharing) first — it covers the same
 > ground in a few minutes. This doc is what you come back to afterward.
 >
-> The video predates `/speckit-converge` becoming the closing step (§1, §9), so it ends the flow
-> one step early. Everything else in it still holds; this doc is the current source of truth.
+> The video predates two changes: `/speckit-converge` became the closing step (§1, §9), so it ends
+> the flow one step early, and bug fixes no longer need a spec (§1). This doc is the current source
+> of truth.
 
 > **See also:** [`.specify/memory/constitution.md`](../../.specify/memory/constitution.md)
 > — the project law every `/speckit-*` command loads. If a command pushes back on you,
@@ -18,43 +20,44 @@ the rest is reference you consult when you hit it.
 
 ## 1. What it is
 
-**Your first decision is the only branch in the whole flow:** are you adding behavior that
-doesn't exist yet, or fixing behavior that's broken? That picks your entry command. Everything
-after it is the same for both.
+**Your first decision is whether you need this flow at all:** are you adding behavior that
+doesn't exist yet, or fixing behavior that's broken? **Only new features need a spec.**
 
 ```
    Adding NEW behavior           Fixing BROKEN behavior
-    /speckit-specify              /speckit-specify-fix
-            │                               │
-            └───────────────┬───────────────┘
-                            ▼
-                      /speckit-plan     ← ADR + Legacy gates
-                            │
-                            ▼
-                     /speckit-tasks
-                            │
-                            ▼
-                   /speckit-implement   ← TDD gates, halts for you
-                            │
-                            ▼
-                    (your corrections)   ← the part no command sees
-                            │
-                            ▼
-                   /speckit-converge    ← you run it, when you judge the work done
-                            │
-        gaps found ─────────┴───────── converged
-             │                              │
-             └──► fix, then converge again  ▼
-                                          PR 2
+    /speckit-specify              no spec: one PR with the fix
+            │                     and its regression test (§6)
+            ▼
+     /speckit-plan      ← ADR + Legacy gates
+            │
+            ▼
+     /speckit-tasks
+            │
+            ▼
+    /speckit-implement  ← TDD gates, halts for you
+            │
+            ▼
+    (your corrections)  ← the part no command sees
+            │
+            ▼
+    /speckit-converge   ← you run it, when you judge the work done
+            │
+            ├── gaps found ──► fix, then converge again
+            │
+            ▼
+        converged ──► PR 2
 ```
 
 You run these in Claude Code; each writes files into `specs/<your-feature>/` and hands off to
-the next. Because both entry points converge at `/speckit-plan`, a bug fix gets exactly the
-same ADR and legacy scrutiny as a feature.
+the next.
+
+**What counts as a fix:** the change restores behavior that was already intended. If it adds
+behavior that didn't exist, it's a feature and needs a spec, even when it was filed as a bug.
 
 > **Looking for `/speckit-bug-assess`, `/speckit-bug-fix` or `/speckit-bug-test`?** They exist in
 > Spec-Kit upstream, and they are **not installed here** — that is a decision, not an oversight.
-> To fix a bug in this repo, use `/speckit-specify-fix`.
+> A bug fix needs no Spec-Kit command at all; if you choose to spec one, use `/speckit-specify-fix`
+> (§6).
 >
 > The upstream commands are a self-contained workflow that goes assess → fix → test and stores its
 > reports under `.specify/bugs/`. It never reaches `/speckit-plan`, so it would skip the mandatory
@@ -79,17 +82,23 @@ the gate and §9 for what converge actually looks at.
 
 ## 2. Match the flow to the change
 
-The full pipeline is heavy for tiny changes, and Spec-Kit is honest about that. Size the
-process to the work. **When in doubt, size up** — and ask a teammate rather than guessing.
+Bug fixes skip the pipeline (§1). For everything else, the full pipeline is heavy for tiny
+changes, and Spec-Kit is honest about that. Size the process to the work. **When in doubt, size
+up** — and ask a teammate rather than guessing.
 
 ```
               A change to make
                       │
                       ▼
   ┌───────────────────────────────────────┐
-  │ Does it change observable behavior?   │──── No ────→ TIER 0
+  │ Does it change observable behavior?   │──── No ────→ TIER 0 (no spec)
   └───────────────────┬───────────────────┘
                       │ Yes
+                      ▼
+  ┌───────────────────────────────────────┐
+  │ Does it only fix broken behavior?     │──── Yes ───→ BUG FIX (no spec)
+  └───────────────────┬───────────────────┘
+                      │ No
                       ▼
   ┌───────────────────────────────────────┐
   │ New/changed interface, cross-team,    │──── Yes ───→ TIER 2
@@ -98,8 +107,8 @@ process to the work. **When in doubt, size up** — and ask a teammate rather th
                       │ No
                       ▼
   ┌───────────────────────────────────────┐
-  │ Bug fix or small change inside        │──── Yes ───→ TIER 1
-  │ an existing interface?                │
+  │ Small change inside an existing       │──── Yes ───→ TIER 1
+  │ interface?                            │
   └───────────────────┬───────────────────┘
                       │ No
                       ▼
@@ -109,13 +118,12 @@ process to the work. **When in doubt, size up** — and ask a teammate rather th
 | Tier | Typical change | Flow |
 |------|----------------|------|
 | **0 — Trivial** | Typos, copy, config, true no-op refactors | No spec. Keep tests green. Converge doesn't apply — with no `spec.md`/`plan.md`/`tasks.md` it has nothing to converge against. |
-| **1 — Standard** | Most bug fixes; small changes inside an existing interface | **Lean** — `specify` / `specify-fix` → `plan` → `tasks` → `implement` → `converge` |
-| **2 — Significant** | New features, new or changed interfaces, data-model changes, cross-team or security-sensitive work | **Full** — `specify` / `specify-fix` → (`clarify`) → (`checklist`) → `plan` → `tasks` → (`analyze`) → `implement` → `converge` |
+| **Bug fix** | Restoring behavior that was already intended, whatever the size | No spec. One PR with the fix and a regression test that failed before it (§6). |
+| **1 — Standard** | Small new behavior inside an existing interface | **Lean** — `specify` → `plan` → `tasks` → `implement` → `converge` |
+| **2 — Significant** | New features, new or changed interfaces, data-model changes, cross-team or security-sensitive work | **Full** — `specify` → (`clarify`) → (`checklist`) → `plan` → `tasks` → (`analyze`) → `implement` → `converge` |
 
-The entry command is a separate question from the tier: `specify` for new behavior,
-`specify-fix` for broken behavior (§1). **Tier decides how much process; new-vs-broken decides
-where you start.** A bug can be Tier 2 — §6's example is one — and a small non-bug change
-inside an existing interface is Tier 1 but still starts at `specify`.
+**New-vs-broken decides whether you need a spec; the tier decides how much process a feature
+gets.** A large or risky bug fix still needs no spec, though you can choose to write one (§6).
 
 **Steps in parentheses are optional.** They are judgment calls, not required stages — nothing
 blocks or complains if you skip them. The five unparenthesized commands are the flow; the rest
@@ -148,7 +156,7 @@ once a reviewer approves the spec, start planning. Don't wait on the merge queue
 
 The sequence:
 
-1. `/speckit-specify` (or `/speckit-specify-fix`) writes the spec on your feature branch.
+1. `/speckit-specify` writes the spec on your feature branch.
 2. Push it and open **PR 1 with the spec alone.** Ask for feedback, iterate on the wording,
    get it **approved.** Leave it in the queue — you're not blocked on it merging.
 3. Branch off **your spec branch** (not `main` — the spec isn't there yet) and keep working.
@@ -220,8 +228,7 @@ continues anyway — so a missing grant is silent. Check it now, not later.
 
 Running example: [**#37070**](https://github.com/dotCMS/core/issues/37070) — a new Roles API
 endpoint returning the users directly granted a role. It adds a public REST contract, so by the
-ladder in §2 it's **Tier 2**. Fixing a bug follows the same shape with a different entry
-command — §6, next.
+ladder in §2 it's **Tier 2**. Bug fixes don't go through this — §6, next.
 
 ### `/speckit-specify` — write the contract
 
@@ -300,15 +307,29 @@ to clear them, and converge runs again. When it says `converged`, PR 2 is unbloc
 
 ---
 
-## 6. A worked example — fixing a bug
+## 6. Fixing a bug
+
+**A bug fix doesn't need a spec.** It ships as one PR:
+
+1. **Reproduce it.**
+2. **Write a regression test** that captures the expected behavior, and see it fail. Principle V
+   (§7) still applies: skipping the spec doesn't skip the test.
+3. **Fix the code** until that test and the suite pass.
+4. **Open the PR** with the fix and the test. Put the cause and what the fix leaves alone in the
+   description, since there is no spec to carry them.
+
+With no `/speckit-plan` run, nothing looks up ADRs for you. If the fix touches an architectural
+decision, look it up yourself: `/speckit-adr-context <keywords>`.
+
+### Optional: writing a spec for a fix
+
+You can still spec a fix when you want the approach agreed before you build, for example when it is
+rollback-unsafe or several approaches are open. That is your call, not a requirement.
 
 Running example: [**#36958**](https://github.com/dotCMS/core/issues/36958) — the
 `Languagevariable` content type is created with `system = false`, so nothing stops anyone
-deleting it, and losing it breaks i18n site-wide.
-
-Most bug fixes are Tier 1. **This one isn't.** The fix ships a startup task that writes to the
-database, which is rollback-unsafe — so by the ladder in §2 it sizes up to Tier 2. *"It's a bug"
-doesn't decide the tier; what the fix touches does.*
+deleting it, and losing it breaks i18n site-wide. The fix ships a startup task that writes to the
+database, which is rollback-unsafe, so agreeing on it first was worth the extra step.
 
 ```
 /speckit-specify-fix The Languagevariable content type is created with
@@ -318,14 +339,8 @@ quietly — language variables fall back to emitting the raw key. Full
 analysis, repro and proposed fix in dotCMS/core#36958
 ```
 
-1. **Reproduce it**, then run `/speckit-specify-fix` to write the defect spec: observed vs.
-   expected behavior, and the repro.
-2. **Open PR 1 with that spec alone** and get it approved (§3) — no need to wait for the merge.
-3. **Branch off your spec branch, then write a failing regression test** that captures the expected
-   behavior — it's your first acceptance criterion, and it's the Red gate from §7.
-4. **Let the agent fix the code** until that test and the suite pass.
-5. **Open PR 2 with the fix**, linking PR 1 (and any ADR, if the root cause touches a prior
-   decision).
+From there it follows the feature flow: the spec goes in PR 1 (§3), then `/speckit-plan` onwards,
+and the fix goes in PR 2.
 
 The spec is defect-framed rather than story-framed: **Problem Statement, Reproduction, Scope
 of Investigation, Root-Cause Hypothesis, Fix Scope & Non-Goals, Regression Risk, Acceptance &
@@ -342,10 +357,6 @@ thing a reviewer catches in natural language but misses in a diff.
 *Fix Scope & Non-Goals* and flags code that drifted past the boundary the spec drew — the
 bounded fix that quietly became a legacy rewrite. It also catches the Javadoc on
 `Languagevariable` still describing the old `system = false` behavior.
-
-> **Urgent incident?** The order inverts, not the count. Ship the fix first, then send the
-> short defect spec as its own PR right after. The goal is never to leave a behavior change
-> with no record of intent — not to slow down an outage.
 
 ---
 
@@ -558,7 +569,7 @@ and it never creates, edits, or commits an ADR.
 | `git add tasks.md` does nothing | Gitignored by design (§8) | Nothing to fix — it's a process artifact |
 | "Feature directory already exists" | Two features created in the same second, or the same `--number` passed twice | Rerun — the timestamp moves. Numbering has been `timestamp` since the v1.0.9 upgrade, so a collision needs two creations inside one second |
 | Implementation ignores the test order | `[GATE]` tasks were edited out of `tasks.md` | Regenerate with `/speckit-tasks`; never delete gate tasks |
-| `/speckit-bug-assess` and friends don't exist | The upstream `bug` extension is deliberately not installed (§1) | Use `/speckit-specify-fix` — it reaches the ADR and TDD gates, which that flow skips |
+| `/speckit-bug-assess` and friends don't exist | The upstream `bug` extension is deliberately not installed (§1) | Bug fixes need no spec (§6). If you choose to write one, use `/speckit-specify-fix` — it reaches the ADR and TDD gates, which that flow skips |
 | Plan skipped the ADR step | The `before_plan` hook didn't fire | Run `.specify/scripts/bash/adr-context.sh` yourself and fill in the ADR Alignment section. Since v1.0.9 a malformed `.specify/extensions.yml` is reported instead of skipped silently, so check the command's output for a parser error |
 | A `/speckit-*` command stopped asking for the dotCMS sections | A regeneration dropped a customization — it fails by absence, so nothing errors | Run `.specify/scripts/bash/verify-customizations.sh`; it names which one and which requirement it belongs to |
 | Commands can't find the feature after you branch again | `.specify/feature.json` is missing or stale | `export SPECIFY_FEATURE_DIRECTORY=specs/<your-dir>` — the pointer is local and untracked, never committed |
@@ -575,7 +586,7 @@ and it never creates, edits, or commits an ADR.
 - Walkthrough video: [Spec-Kit quick start (Google Drive)](https://drive.google.com/file/d/1XhQBgbME2XejZ7PHc7-xNdFtaXUFOULL/view?usp=sharing)
 - Install, customizations, upgrade notes: [`.specify/CUSTOMIZATIONS.md`](../../.specify/CUSTOMIZATIONS.md)
 - Project law: [`.specify/memory/constitution.md`](../../.specify/memory/constitution.md)
-- Worked examples: [#37070](https://github.com/dotCMS/core/issues/37070) (feature, §5) and [#36958](https://github.com/dotCMS/core/issues/36958) (bug, §6)
+- Worked examples: [#37070](https://github.com/dotCMS/core/issues/37070) (feature, §5) and [#36958](https://github.com/dotCMS/core/issues/36958) (optional fix spec, §6)
 - Branching & PRs: [`GIT_WORKFLOWS.md`](GIT_WORKFLOWS.md)
 - Testing: [`docs/testing/`](../testing/) — [`INTEGRATION_TESTS.md`](../testing/INTEGRATION_TESTS.md)
 - Legacy vs modern: [`PROGRESSIVE_ENHANCEMENT.md`](PROGRESSIVE_ENHANCEMENT.md)
