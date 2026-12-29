@@ -2,9 +2,18 @@
 
 Shared by `dotcms-pr-test-reviewer` (frontend specs) and `dotcms-pr-java-test-reviewer` (Java and API tests). Each agent applies these rules to every new or changed test before its own stack rules: syntax is easy to fix, while a test that passes whatever the code does reads as coverage, adds maintenance and catches nothing.
 
+**The always-green test** is what these rules look for: a test that passes whether or not the code works, because its result doesn't depend on the code it is named for. Ask two questions of every new or changed test:
+
+1. **What would I break to make this test fail?** If nothing would, it proves nothing.
+2. **Does a simpler test already fail for the same reason?** If so, it is a duplicate. From simplest to most expensive: a unit test, a component, store or integration test, an E2E or API test. The bigger test stays only for what the simpler one can't prove, such as a real browser, server or database.
+
 ## 1. Is it the right test?
 
 - **The revert test.** Picture the production change in this PR reverted. Would this test fail? If it would still pass, it doesn't test the change: **Important**, or **Critical** when it is the only test for a bug fix or a changed behavior. Read the production code the test covers to answer this; the test alone cannot tell you.
+- **It reaches the code it is named for.** Follow the setup step by step to the changed line. A setup that is already past it (the page has finished loading, so the opening logic no longer runs) leaves the test green with that line removed: **Important**.
+- **The expected value differs from the default.** A test that a saved language is restored proves nothing when it expects the language the code falls back to anyway: **Important**. Use a value no default, seed or fallback gives.
+- **It is not a duplicate.** A simpler test already proves the behavior, a table row takes the same path as another row, or a library's or shared util's own behavior is tested again for each caller: **Quality**. Name the test that already covers it, and move over any check only the duplicate made.
+- **Old tests of reversed behavior are updated.** When the PR changes a behavior on purpose, grep the specs of that feature, E2E included and untouched files too, for tests that expect the old one. They fail in CI after the review: **Important**, reported on the changed production line, naming the test.
 - **It targets what the PR is about**: the behavior the issue or bug describes, not something adjacent that was easier to set up. Name the behavior that is left untested.
 - **It asserts an observable outcome.** Frontend: the DOM the user sees (`byTestId`), the store state a selector exposes, the value an `output()` emits, the HTTP request sent. Java: the returned value, the persisted row, the response status and body, the thrown exception. When the outcome was observable, a test whose only assertion is that an internal method or mock was called (`toHaveBeenCalled`, `verify(mock).method()`) is **Important**; such assertions next to real ones are **Quality**.
 - **The right level.** The risk decides the level, and a test that mocks away the very thing at risk proves nothing: **Important**.
@@ -21,7 +30,11 @@ A tautological test can't fail, because its expected value comes from the same p
 - **The framework or the language is the thing tested**: `setInput('x', 1)` then `expect(component.x()).toBe(1)`, a signal set and read back, getter/setter round-trips, a record's accessors, Jackson serializing a plain field, a builder returning what was set, a constant compared with itself.
 - **Over-mocking**: mocking the very class under test, or so deeply that only the mocks are exercised.
 - **An assertion that can't fail, or none**: `toBeTruthy()` / `toBeDefined()` / `assertNotNull` on something just created, `expect(true).toBe(true)`, `assertTrue(true)`, a test that only exercises a path.
+- **The absence of something nothing can produce**: a test that a removed key, class or call is not there, when no code names it any more.
+- **An absence checked too early**: an E2E `toHaveCount(0)` or `not.toBeVisible()` passes on its first look, before a late element shows. Wait first for something that proves the page has settled, or prove the absence in a unit test.
 - **A smoke test is the only test** (`should create`, or only constructing the object) for a new component, store, service or class that has logic: **Important**, the logic is untested.
+
+**When reading can't settle it.** For logic, storage and store tests, name the line to break and ask the author to show the test failing with it broken. In local mode the author can check it at once, in a copy of the branch.
 
 **Severity.** A tautological test that is the **only** coverage of changed behavior is **Critical**: it is coverage theater, and the change has no real test. A tautological test next to real tests is **Important**: delete it, or replace it with the assertion it was trying to make.
 
