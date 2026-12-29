@@ -141,7 +141,7 @@ Staff learn about a new submission through the workflow action that the administ
 - **FR-004**: The site setup MUST hold the CAPTCHA keys, the allowed origins and the default limits. The CAPTCHA secret key MUST never be sent to a visitor.
 - **FR-005**: The form settings MUST hold the allowed fields, one destination (a site or folder), one workflow action, and optional limits that replace the site defaults.
 - **FR-006**: Turning on a form MUST require working CAPTCHA keys and a valid combination of fields, destination, workflow action and permissions. The screen MUST name everything that is missing or not allowed.
-- **FR-007**: The submission account MUST have only the permissions a form needs: to create content of that type, to add it to the destination, and to use the chosen action. [NEEDS CLARIFICATION: Should turning on a form grant these permissions automatically, or only check them and tell the administrator what to grant? Granting is easier, but it can replace permissions the content type or folder currently inherits with its own. Recommended: check and explain only.]
+- **FR-007**: The submission account MUST have only the permissions a form needs: to create content of that type, to add it to the destination, and to use the chosen action. Turning on a form MUST check these permissions and tell the administrator which ones to grant. It MUST NOT grant them automatically, because that can replace permissions the content type or folder currently inherits with its own.
 - **FR-008**: Administrators MUST be able to turn off one form, or all forms on a site, with immediate effect on new submissions and no effect on stored ones.
 
 **Accepting a submission**
@@ -154,7 +154,7 @@ Staff learn about a new submission through the workflow action that the administ
 - **FR-014**: Administrators MUST be able to allow only plain text, text area, select, radio, checkbox, date and number fields. Fields marked unique MUST NOT be allowed, because the answer would show whether a value already exists.
 - **FR-015**: Each value MUST be checked against the field's own rules (required, type, pattern and listed options) and a maximum length before anything is stored.
 - **FR-016**: Values MUST be stored as typed and shown as plain text wherever dotCMS itself displays them, including pages, content screens and notification emails. This MUST stay true if the submission is later edited or published, or the form is turned off.
-- **FR-017**: The system MUST store an accepted submission as unpublished content in the configured destination. A workflow action that publishes MUST NOT be selectable. [NEEDS CLARIFICATION: Should submissions be stored as content, or in a store of their own? Content works with today's workflow, permissions and screens. A separate store suits high volumes and automatic deletion better, but needs new screens. Recommended: content for the first version.]
+- **FR-017**: The system MUST store an accepted submission as unpublished content in the configured destination. A workflow action that publishes MUST NOT be selectable. The first version MUST NOT add a separate store for submissions, so that today's workflow, permissions and screens apply to them.
 - **FR-018**: The answer MUST be `202` with `{"accepted": true}` and nothing else, and MUST be sent only after the submission is stored. The one exception is a submission discarded because of the trap field (FR-024).
 - **FR-019**: Other outcomes MUST use these answers, and none of them may include stored content or internal error details:
 
@@ -189,7 +189,7 @@ Staff learn about a new submission through the workflow action that the administ
 - **FR-031**: `<dot-form>` and the page macro that places it MUST use the new endpoint when the form is turned on, and MUST then show it to visitors without Edit permission on the content type.
 - **FR-032**: When a form is turned on, `<dot-form>` MUST show only the allowed fields, include the CAPTCHA and trap field, and run the success callback after an accepted submission with the typed values only.
 - **FR-033**: When a form is not turned on, `<dot-form>` MUST behave as it does today.
-- **FR-034**: The first version MUST NOT accept files. [NEEDS CLARIFICATION: How many sites need file uploads on public forms, and can they wait for a later version? Uploads need type checks, malware scanning and quarantine, and would make the first version much larger. Recommended: leave them out, and confirm demand first.]
+- **FR-034**: The first version MUST NOT accept files. Uploads need type checks, malware scanning and quarantine, and are left for a later version if there is enough demand.
 
 **Privacy and documentation**
 
@@ -220,7 +220,8 @@ Staff learn about a new submission through the workflow action that the administ
 
 These may follow in later versions:
 
-- File uploads (see FR-034).
+- File uploads, depending on demand (see FR-034).
+- A separate store for submissions, if volumes or retention needs call for one (see FR-017).
 - Other CAPTCHA providers, such as hCaptcha and reCAPTCHA.
 - An SDK helper and a React component.
 - Automatic deletion after a retention period, and export of submissions.
