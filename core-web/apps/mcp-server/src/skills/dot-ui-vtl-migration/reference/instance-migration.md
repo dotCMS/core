@@ -41,7 +41,7 @@ a line without any error:
 
 ```bash
 shasum -a 256 vtl_migration.py
-# must print: 84b5fc5e9eb582b5a4962533f6709fc3f7fceebe01c7c5e093dbe4df1d57c05f
+# must print: eb7571e7df2784128128a68c8c60853238603fcb4c45e4f5b06a15b471a76ff6
 ```
 
 If the hash differs, delete the file and write it again. Never run a copy that does not match. The
@@ -55,8 +55,9 @@ when the hash above does not match the script it ships.
 ```
 vtl-migration/
   scan/part-N.json                    you write: the custom fields (step 1); empty it first
-  assets/<id>.json                    you write: metadata of each /dA/ reference (step 2)
-  original/assets/<id>__<file>        downloaded (step 2)
+  assets/<id>.json                    you write: metadata of each /dA/ reference (step 2a)
+  paths/<filename>.json               you write: resolved metadata for each path ref (step 2b)
+  original/assets/<id>__<file>        downloaded (step 2a / 2b)
   original/fields/<Type.field>.vtl    written by classify
   migrated/...                        you write: same relative path as original/ (step 4)
   tmp/<key>.field.json                you write: a field as just fetched, for field-body (step 6)
@@ -120,14 +121,17 @@ python3 scripts/vtl_migration.py classify
 
 | Finding in `values` | Category | What happens |
 |---|---|---|
-| One or more `#dotParse("/dA/<id>")` | Downloadable file | Resolved in step 2; queued if legacy |
-| `#dotParse` of any other path | Unhandled path | Report only |
+| One or more `#dotParse("/dA/<id>")` | Downloadable file | Resolved in step 2a; queued if legacy |
+| `#dotParse('//host/path.vtl')` or `#dotParse('/path.vtl')` | Path reference | Resolved in step 2b; queued if legacy |
+| `#dotParse` of a relative or unrecognised form | Unhandled path | Report only |
 | `$velutil.mergeTemplate('...')` or `#parse('...')` | Core-shipped file | Report only; the file ships inside dotCMS |
 | Contains `isNewEditModeEnabled` | Already migrated | Report only; a `renderMode` entry is queued if the field is not in Recommended mode |
 | Contains `dojo.`, `dijit`, `dojoType` or `DotCustomFieldApi.get/set/onChangeField(` | In-field legacy VTL | Written to `original/fields/` and queued as a `field` entry |
 | None of the above | Already fine | Nothing to do |
 
 ## 2. Resolve and download the files
+
+### 2a. Resolve /dA/ references
 
 For every id in `assetsToResolve`, fetch the content's metadata and write it to
 `assets/<id>.json`:
@@ -151,18 +155,113 @@ return out;
 ```
 
 A `null` or an id without a usable result gets no file; the script reports it as unresolved.
+
+### 2b. Resolve path references
+
+`classify` also returns `pathsToResolve`: path-based `#dotParse` references of the two forms
+the script can migrate — `//host/path.vtl` and `/path.vtl`. For each entry write the resolved
+File Asset metadata to `paths/<filename>.json`, where `<filename>` is the sanitized path key
+printed in the `pathKey` field. The agent reads `pathKey` and constructs the destination path
+(`vtl-migration/paths/<filename>.json`) from it.
+
+**Two path forms:**
+
+| Form | `host` in entry | Resolution rule |
+|---|---|---|
+| `//hostname/path.vtl` | the hostname | Look up the site by name or alias first (see below), then search within that site |
+| `/path.vtl` (no host) | null | Search the site marked as the **default host** (`default: true`) in `GET /api/v1/site`; if the content type is bound to one site, use that site instead |
+
+**Site alias lookup.** A host in `//host/path.vtl` may be a site alias, not the primary
+hostname. Resolve it before searching. `GET /api/v1/site` returns all sites in `entity` (an
+array); `aliases` is a whitespace/comma-separated string, not an array; `?filter=` only
+matches the primary hostname, not aliases — so list all pages and match client-side:
+
+```js
+const host = '<hostname-from-pathsToResolve>';
+let site = null;
+let page = 1;
+while (!site) {
+  const res = await api.request({ method: 'GET', path: '/api/v1/site', query: { perPage: 100, page } });
+  const list = res.entity || [];          // entity is the array directly
+  if (!list.length) break;
+  site = list.find(s => {
+    if (s.hostname === host) return true;
+    // aliases is a whitespace/newline/comma-separated string
+    const aliases = (s.aliases || '').split(/[\s,]+/).filter(Boolean);
+    return aliases.includes(host);
+  });
+  if (list.length < 100) break;
+  page++;
+}
+// Use site.identifier for the content search, or the default site when host is null:
+const defaultSite = !host
+  ? await (async () => {
+      const res = await api.request({ method: 'GET', path: '/api/v1/site', query: { perPage: 100 } });
+      return (res.entity || []).find(s => s.default);
+    })()
+  : null;
+const siteId = (site || defaultSite)?.identifier; // use in the content search below
+```
+
+**Path search.** For each path in `pathsToResolve`, search for the File Asset by path and site.
+Use `POST /api/content/_search` — the `GET /api/v1/content/search` endpoint does not exist:
+
+```js
+const { pathKey, host, path } = entry; // one item from pathsToResolve
+// siteId: resolved from `host` above, or the default site's identifier when host is null
+const query = `+path:${path} +conhost:${siteId} +baseType:4 +live:true`;
+const res = await api.request({
+  method: 'POST', path: '/api/content/_search',
+  body: { query, limit: 2 },
+});
+const results = res.entity?.jsonObjectView?.contentlets || [];
+```
+
+Write one of the following to `paths/<filename>.json`:
+
+- **Exactly one result** — the content metadata object (same shape as `assets/<id>.json`,
+  plus `resolvedFrom: { host, path }`):
+  ```json
+  {
+    "identifier": "...", "inode": "...", "languageId": 1,
+    "contentType": "FileAsset", "live": true,
+    "fileName": "file.vtl", "binaryField": "asset",
+    "path": "/application/vtl/file.vtl", "hostName": "demo.example.com",
+    "resolvedFrom": { "host": "demo.example.com", "path": "/application/vtl/file.vtl" }
+  }
+  ```
+- **No result** — `{"error": "not_found"}`.
+- **More than one result** — `{"error": "ambiguous", "candidates": ["id1", "id2"]}`. Do not
+  guess; the script will report the conflict.
+- **Site not found (host alias unresolvable)** — `{"error": "site_not_found"}`.
+
+**Open question — no-host path on a multi-site instance.** When `host` is null and the same
+path exists on several sites, write `{"error": "ambiguous", "candidates": [...]}`. Flag this to
+the customer; they can re-run after qualifying the references with the host.
+
+**Partial migration.** A field that mixes resolvable and unresolvable `#dotParse` calls will
+have its resolvable files migrated, but the field itself will not be queued for the Recommended
+render-mode switch until every reference is resolved. Report the unresolved ones when showing the
+pending table.
+
 Then:
 
 ```bash
 python3 scripts/vtl_migration.py assets-plan
 ```
 
-It prints `toDownload` (each with its `destination` path and the dotCMS `path`/`hostName` to
-fetch), plus `pinned` (the field points at an inode, not the identifier: report only, because
-publishing always lands on the latest version), `unresolved` and `alreadyMigrated`. Download each
-`toDownload` file to its `destination` with the asset-download tool. If the tool cannot reach the
-file by path, read it with `GET /api/v1/content/<id>`'s `<binaryField>Version` URL through
-`execute` (the response is a base64 envelope) and write the decoded bytes. Then:
+It prints `toDownload` (each with its `destination` directory path and the dotCMS `path`/`hostName`
+to fetch), plus `pinned` (the field points at an inode, not the identifier: report only, because
+publishing always lands on the latest version), `unresolved` and `alreadyMigrated`.
+
+Download each `toDownload` file using the `download_assets` tool, passing `item.destination` as the
+`dest` argument. The tool treats `dest` as a **directory** and writes the file to `<dest>/<fileName>`.
+The script already accounts for this: `item.file` is `assets/<id>__/<safe_name>` so that
+`original/<item.file>` resolves to the downloaded file.
+
+If the tool cannot reach the file by path, read it with `GET /api/v1/content/<id>`'s
+`<binaryField>Version` URL through `execute` (the response is a base64 envelope) and write the
+decoded bytes to `original/<item.file>`. Then:
 
 ```bash
 python3 scripts/vtl_migration.py build-manifest --instance <host>

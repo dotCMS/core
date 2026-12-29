@@ -3,6 +3,8 @@ package com.dotcms.rest.api.v1.health;
 import com.dotcms.health.api.HealthService;
 import com.dotcms.health.model.HealthCheckResult;
 import com.dotcms.health.model.HealthResponse;
+import com.dotcms.health.service.HealthStateManager;
+import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.WebResource;
@@ -10,9 +12,11 @@ import com.dotcms.rest.annotation.NoCache;
 import com.dotcms.rest.exception.SecurityException;
 import com.dotcms.rest.exception.mapper.ExceptionMapperUtil;
 import com.dotmarketing.business.APILocator;
+import com.dotmarketing.business.Role;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
+import com.google.common.annotations.VisibleForTesting;
 import com.liferay.portal.PortalException;
 import com.liferay.portal.model.User;
 import io.swagger.v3.oas.annotations.Operation;
@@ -27,6 +31,7 @@ import javax.inject.Inject;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.GET;
+import javax.ws.rs.NotFoundException;
 import javax.ws.rs.POST;
 import javax.ws.rs.Path;
 import javax.ws.rs.PathParam;
@@ -37,6 +42,7 @@ import javax.ws.rs.core.Response;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * REST API for application health management and dashboard integration.
@@ -62,7 +68,17 @@ public class HealthResource {
     private HealthService healthService;
     
     public HealthResource() {
-        this.webResource = new WebResource();
+        this(new WebResource());
+    }
+
+    /**
+     * Creates the resource with the given request initialiser.
+     *
+     * @param webResource the request initialiser
+     */
+    @VisibleForTesting
+    HealthResource(final WebResource webResource) {
+        this.webResource = webResource;
     }
     
     /**
@@ -548,4 +564,57 @@ public class HealthResource {
             return ExceptionMapperUtil.createResponse("", "Forbidden", Response.Status.FORBIDDEN);
         }
     }
-} 
+
+    /**
+     * Returns the read-only settings of every registered health check: whether it is switched off, which probes
+     * count it, whether its failures are reported as Degraded, and its tolerance. Always requires the CMS
+     * Administrator role; {@code health.detailed.authentication.required} does not apply here. Answers 404 while the
+     * Observability feature is off, which is the default.
+     *
+     * @param request  HTTP request
+     * @param response HTTP response
+     * @return one entry per registered health check
+     */
+    @Operation(
+            operationId = "getHealthSettings",
+            summary = "Get the settings of every health check",
+            description = "Returns, for each registered health check, whether it is switched off, which probes count "
+                    + "it, whether its failures are reported as Degraded, and the tolerance that decides when a "
+                    + "failure shows as Down. Requires the CMS Administrator role.",
+            tags = {"Health"},
+            responses = {
+                    @ApiResponse(
+                            responseCode = "200",
+                            description = "The settings of every health check",
+                            content = @Content(
+                                    mediaType = "application/json",
+                                    schema = @Schema(implementation = ResponseEntityHealthCheckSettingsView.class)
+                            )
+                    ),
+                    @ApiResponse(responseCode = "401", description = "Not signed in, or not a CMS Administrator"),
+                    @ApiResponse(responseCode = "404", description = "The Observability feature is turned off "
+                            + "(FEATURE_FLAG_OBSERVABILITY_PORTLET, off by default)")
+            }
+    )
+    @GET
+    @Path("/settings")
+    @NoCache
+    @Produces(MediaType.APPLICATION_JSON)
+    public ResponseEntityHealthCheckSettingsView getHealthSettings(
+            @Context final HttpServletRequest request,
+            @Context final HttpServletResponse response) {
+        if (!ObservabilityFeature.isEnabled()) {
+            throw new NotFoundException();
+        }
+        new WebResource.InitBuilder(webResource)
+                .requestAndResponse(request, response)
+                .requiredBackendUser(true)
+                .requiredFrontendUser(false)
+                .rejectWhenNoUser(true)
+                .requiredRoles(Role.CMS_ADMINISTRATOR_ROLE)
+                .init();
+        return new ResponseEntityHealthCheckSettingsView(HealthStateManager.getInstance().settings().stream()
+                .map(HealthCheckSettingsView::of)
+                .collect(Collectors.toList()));
+    }
+}

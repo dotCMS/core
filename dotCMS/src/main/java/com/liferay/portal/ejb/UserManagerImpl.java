@@ -57,7 +57,6 @@ import com.liferay.portal.UserPasswordException;
 import com.liferay.portal.auth.Authenticator;
 import com.liferay.portal.auth.PrincipalException;
 import com.liferay.portal.auth.PrincipalFinder;
-import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.Company;
 import com.liferay.portal.model.User;
 import com.liferay.portal.pwd.PwdToolkitUtil;
@@ -397,11 +396,8 @@ public class UserManagerImpl extends PrincipalBean implements UserManager {
         String url = UrlStrategyUtil.getURL(company, Map.of(UrlStrategy.USER, user, UrlStrategy.TOKEN, token, UrlStrategy.LOCALE, locale),
                 (fromAngular) ? UserService.ANGULAR_RESET_PASSWORD_URL_STRATEGY : UserService.DEFAULT_RESET_PASSWORD_URL_STRATEGY);
 
-        String body = LanguageUtil.format(locale, "reset-password-email-body", url, false);
-        String subject = LanguageUtil.get(locale, "reset-password-email-subject");
-
         try {
-            EmailUtils.sendMail(user, company, subject, body);
+            EmailUtils.sendResetPassword(user, company, locale, url);
         } catch (Exception ioe) {
             throw new SystemException(ioe);
         }

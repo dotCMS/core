@@ -15,6 +15,7 @@ import com.dotmarketing.business.APILocator;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
 import com.dotmarketing.portlets.contentlet.business.HostAPI;
+import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.json.JSONArray;
 import com.dotmarketing.util.json.JSONObject;
@@ -32,6 +33,7 @@ import java.util.stream.Collectors;
 
 import static com.dotmarketing.util.Constants.DONT_RESPECT_FRONT_END_ROLES;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -1042,6 +1044,33 @@ public class AnalyticsValidatorUtilTest extends IntegrationTestBase {
 
         assertEquals(1, errorsCode.size());
         assertEquals("UNKNOWN_FIELD", errorsCode.get(0).name());
+    }
+
+    /** With fallback enabled, only a valid, unregistered hostname may select the default site. */
+    @Test
+    public void fallbackOnlyForUnknownHosts() throws Exception {
+        final String property = "CONTENT_ANALYTICS_FALLBACK_TO_DEFAULT_SITE";
+        final String previous = Config.getStringProperty(property, null);
+        final HttpServletRequest request = Mockito.mock(HttpServletRequest.class);
+        Mockito.when(request.getHeader(HttpHeaders.REFERER))
+                .thenReturn("https://" + TEST_SITE_ALIAS + "/page");
+
+        try {
+            Config.setProperty(property, true);
+            Mockito.when(request.getHeader(HttpHeaders.ORIGIN)).thenReturn("https://preview.invalid");
+            assertTrue(ContentAnalyticsUtil.getSiteFromRequest(request).isDefault());
+
+            // A malformed Origin must not fall through to the valid Referer.
+            Mockito.when(request.getHeader(HttpHeaders.ORIGIN)).thenReturn("https://bad host");
+            assertThrows(AnalyticsValidator.AnalyticsValidationException.class,
+                    () -> ContentAnalyticsUtil.getSiteFromRequest(request));
+
+            Mockito.when(request.getHeader(HttpHeaders.ORIGIN)).thenReturn(null);
+            assertEquals(testSite.getIdentifier(),
+                    ContentAnalyticsUtil.getSiteFromRequest(request).getIdentifier());
+        } finally {
+            Config.setProperty(property, previous);
+        }
     }
 
     /**

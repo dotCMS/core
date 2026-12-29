@@ -1,6 +1,6 @@
 name: UX Requirement
 description: Provide details for a UX improvement or issue.
-labels: ["Team : UX"]
+labels: []
 projects: ["dotCMS/7"]
 
 body:

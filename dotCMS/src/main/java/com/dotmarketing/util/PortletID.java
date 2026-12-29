@@ -72,6 +72,11 @@ public enum PortletID {
      */
     NETWORK_BETA("network-beta"),
     /**
+     * The Observability portlet, shipped as an opt-in Beta under {@code observability-beta}: it is declared in
+     * {@code portlet.xml} but added to no default layout, so an administrator places it in a layout to use it.
+     */
+    OBSERVABILITY_BETA("observability-beta"),
+    /**
      * Language Variables ships with the product but is created as a database row by
      * {@code Task241016AddCustomLanguageVariablesPortletToLayout}, in the same shape as an
      * admin-made custom content tool. Declaring it here keeps it a product tool: it is never

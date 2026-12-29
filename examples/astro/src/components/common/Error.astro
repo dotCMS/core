@@ -30,7 +30,7 @@ interface Props {
 }
 
 const { error } = Astro.props;
-const status = (error && "httpError" in error ? error.httpError?.status : undefined) ?? 500;
+const status = (error && "status" in error ? error.status : undefined) ?? 500;
 // The message names the actual cause (a redirect away from `dotcmsUrl`, a non-JSON
 // response, ...). It can include URLs and server details, so production never gets it.
 const detail = import.meta.env.DEV ? error?.message : undefined;

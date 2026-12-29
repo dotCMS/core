@@ -525,6 +525,7 @@ not in individual servlets or REST resources, so every path gets the same behavi
 | `Strict-Transport-Security` | Tomcat's filter, sent on HTTPS requests. `max-age` comes from the `HSTS_MAX_AGE_SECONDS` property (default `31536000`, one year; env `DOT_HSTS_MAX_AGE_SECONDS`), read once at startup. `includeSubDomains` is the `hstsIncludeSubDomains` init-param in `web.xml`. |
 | `X-Frame-Options` | The `antiClickJackingOption` init-param in `web.xml` (`SAMEORIGIN`). |
 | `Content-Security-Policy` on `/dotAdmin`, `/api`, `/html` and the portal pages under `/c` | `ContentSecurityPolicyUtil.addBackendHeader`, called by the filter, by `MainServlet` for `/c`, and by `DefaultBackEndLoginRequiredWebInterceptor` for the 401 page it returns to an unauthenticated `/c` request. Configured by the three properties below. |
+| `Content-Security-Policy` on file assets served as HTML, XHTML, SVG or XML | `ContentSecurityPolicyUtil.addFileAssetHeader`, called where the stored file is written: `BinaryExporterServlet` (every `/contentAsset`, `/dA` and `/dotAsset` URL and site file paths end there), `TimeMachineFilter` (stored files of a Time Machine snapshot; its rendered pages are left as they are) and the WebDAV `FileResourceImpl` and `TempFileResourceImpl` (GET under `/webdav`). The type is only known once the stored file has been looked up, so the filter cannot decide it. Configured by the two file asset properties below. |
 
 The back-end policy is read on every request, so changing these properties needs no restart. The two switches accept `true` or `false` in any case; a missing or blank value, or anything else (a typo such as `flase`), uses the default and logs a warning at most once a minute, whether it comes from a properties file, an environment variable or the system table.
 
@@ -534,6 +535,36 @@ The back-end policy is read on every request, so changing these properties needs
 - `CONTENT_SECURITY_POLICY_BACKEND_REPORT_ONLY` (default `false`) sends the policy as
   `Content-Security-Policy-Report-Only`. Browsers differ on whether they report `frame-ancestors` in
   that mode, so test framing changes with the policy enforced.
+
+File assets whose served type a browser opens as a document of its own (`text/html`,
+`application/xhtml+xml`, `image/svg+xml`, `text/xml`, `application/xml`, `text/xsl` and any other
+`+xml` type) are sent with their own policy. The file is still displayed, but its scripts, forms and
+plugins do not run and it gets a unique origin, so it cannot use the dotCMS session. Images other than
+SVG, PDF, plain text, style sheets, scripts, audio and video are unchanged, and `force_download` still
+answers `attachment`. The properties are read on every request, with the same switch rules as above:
+
+- `CONTENT_SECURITY_POLICY_FILE_ASSET_ENABLED` (default `true`) turns the header on or off.
+- `CONTENT_SECURITY_POLICY_FILE_ASSET_HEADER` (default `sandbox`) is the policy to send. A blank value
+  sends no header. A site that hosts HTML files which must run script, opened directly or framed, can
+  turn the header off or send a policy that allows it, such as `sandbox allow-scripts`.
+
+A `Content-Security-Policy` already on the response, such as one a rule's "Set Response Header"
+action wrote, is never replaced: the file asset policy is added as a second header, and browsers
+enforce both. It is not added again when the response already carries the same value. To relax
+the file asset policy, change the two properties above; a rule's header cannot loosen it.
+
+The two properties apply to the whole instance, not to one site or folder.
+
+Because the file gets a unique origin, resources that browsers only load from the same origin or with
+CORS no longer load in it, even when they are on the same site: web fonts used by an HTML or SVG file,
+and an XSL stylesheet referenced from an XML file such as a sitemap or a feed. Images and style sheets
+still load. Where that matters, set the policy to `sandbox allow-same-origin`, which keeps scripts,
+forms and plugins off. Do not combine `allow-same-origin` with `allow-scripts`: the file would then run
+its scripts as part of the dotCMS origin.
+
+These files keep the cache lifetime of any other file asset, so a copy a browser or CDN stored before an
+upgrade, or before a change to these properties, keeps the header it was stored with. Purge the CDN
+after either one.
 
 Site pages use a separate path. Their policy comes from the `ContentSecurityPolicy.header` property
 and is applied by `ContentSecurityPolicyUtil.init` and `addHeader` while a page renders, with the

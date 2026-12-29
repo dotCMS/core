@@ -9,10 +9,12 @@
 
 package com.dotcms.enterprise.cache.provider;
 
+import com.dotmarketing.business.cache.provider.CacheLookupTotals;
 import com.dotmarketing.business.cache.provider.CacheProviderStats;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -155,6 +157,16 @@ public interface CacheProviderAPI {
      * @return
      */
     List<CacheProviderStats> getStats ();
+
+    /**
+     * Returns the lookups counted since start by the providers that count them, read from
+     * in-memory counters only: unlike {@link #getStats()} it never computes a region's size.
+     *
+     * @return the summed totals, or empty when no provider counts lookups
+     */
+    default Optional<CacheLookupTotals> getLookupTotals () {
+        return Optional.empty();
+    }
 
     /**
      * Shutdowns all the registered Cache Providers

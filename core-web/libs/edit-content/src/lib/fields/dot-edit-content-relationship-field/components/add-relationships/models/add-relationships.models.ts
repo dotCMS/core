@@ -87,9 +87,10 @@ export interface AddRelationshipsInput {
     currentContentIdentifier?: string | null;
 
     /**
-     * Seeds the locale and site chips from the contentlet being edited.
+     * Language and site of the content being edited.
      *
-     * A starting point the editor can change, never a restriction.
+     * A starting point the editor can change, never a restriction: the edit screen shows related
+     * content in another language when it has no version in this one.
      */
     contentletContext?: ContentletContext;
 }

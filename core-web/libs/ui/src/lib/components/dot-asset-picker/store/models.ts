@@ -14,8 +14,7 @@ import {
  * Two shapes matter today (AssetPicker 6/7 builds them):
  * - **File field**: `{ site, languageId, allowedBaseTypes: [DOTASSET, FILEASSET] }` — nothing
  *   pre-selected.
- * - **Image field**: the same, plus `baseTypes: [DOTASSET, FILEASSET]` pre-selected and
- *   `mimeTypes: ['image/*']`.
+ * - **Image field**: the same, plus `mimeTypes: ['image/*']`.
  */
 /**
  * The browse capabilities a host can opt into.
@@ -103,7 +102,10 @@ export interface DotAssetPickerConfig {
      */
     path?: string;
 
-    /** Locale pre-selected from the contentlet's language. */
+    /**
+     * Language of the content being edited. When set, the picker lists only this language, offers
+     * no Locale chip and uploads in it.
+     */
     languageId?: string;
 
     /**

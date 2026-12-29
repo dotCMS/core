@@ -187,6 +187,10 @@ public class DotAuthOAuthExchangeResource implements Serializable {
         return Response.status(Response.Status.NO_CONTENT).build();
     }
 
+    /**
+     * Exchanges a verified OIDC token for a session reference when the site's login policy permits it.
+     * A policy denial leaves the token available for a retry on an eligible host.
+     */
     @POST
     @Path("/exchange")
     @NoCache
@@ -204,7 +208,7 @@ public class DotAuthOAuthExchangeResource implements Serializable {
                             schema = @Schema(implementation = ResponseEntityOAuthExchangeView.class))),
             @ApiResponse(responseCode = "400", description = "Malformed payload or non-OIDC provider configured"),
             @ApiResponse(responseCode = "401", description = "id_token failed validation (signature, iss, aud, exp, or nonce)"),
-            @ApiResponse(responseCode = "403", description = "Resolved dotCMS user exists but is not active"),
+            @ApiResponse(responseCode = "403", description = "Origin, user or admin-site login policy forbids the exchange"),
             @ApiResponse(responseCode = "404", description = "Exchange endpoint not found"),
             @ApiResponse(responseCode = "503", description = "OAuth is not configured for this site")
     })
@@ -410,6 +414,12 @@ public class DotAuthOAuthExchangeResource implements Serializable {
                         "OAuth exchange user provisioning failed for request from " + request.getRemoteAddr(), e);
                 return withCors(Response.status(Response.Status.INTERNAL_SERVER_ERROR), corsOrigin)
                         .entity(new ResponseEntityView<>("User provisioning failed"))
+                        .build();
+            }
+
+            if (!APILocator.getAdminSiteAPI().isBackendLoginAllowed(user, request)) {
+                return withCors(Response.status(Response.Status.FORBIDDEN), corsOrigin)
+                        .entity(new ResponseEntityView<>("Login not permitted"))
                         .build();
             }
 

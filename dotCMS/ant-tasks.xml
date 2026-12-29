@@ -5,6 +5,30 @@
         <echo>This should be run from the maven-antrun plugin</echo>
     </target>
 
+    <!-- Jasper rewrites web.xml. Start with the original even when switching back to development. -->
+    <target name="stage-jsp-descriptor">
+        <delete dir="${project.build.directory}/jspc"/>
+        <mkdir dir="${jspc.dir}/classes"/>
+        <copy file="${legacy.webapp.dir}/WEB-INF/web.xml" todir="${jspc.dir}/webapp/WEB-INF"/>
+    </target>
+
+    <target name="precompile-jsps" depends="stage-jsp-descriptor" unless="${jspc.skip}">
+        <copy todir="${jspc.dir}/webapp" includeEmptyDirs="false">
+            <fileset dir="${legacy.webapp.dir}"
+                     includes="**/*.tld,**/*.jsp,**/*.jspf,**/*.css,**/*.json,**/*.html"/>
+            <fileset dir="${project.build.directory}/core-web" includes="**/*.jsp,dotAdmin/index.html"/>
+        </copy>
+
+        <!-- Keep excluded fragments available to static includes. -->
+        <pathconvert property="jsp.pages" pathsep=",">
+            <fileset dir="${jspc.dir}/webapp" includes="**/*.jsp" excludesfile="src/main/jspc-excludes.txt"/>
+        </pathconvert>
+        <taskdef name="jasper" classname="org.apache.jasper.JspC" classpathref="maven.compile.classpath"/>
+        <jasper uriroot="${jspc.dir}/webapp" jspFiles="${jsp.pages}" compile="true" failOnError="true"
+                outputDir="${jspc.dir}/classes" threadCount="4"
+                webXmlInclude="${jspc.dir}/mappings.xml" addWebXmlMappings="true"/>
+    </target>
+
     <target name="pre-integration">
         <!-- run cleanup -->
         <ac:if>

@@ -1,4 +1,6 @@
-import { signalMethod } from '@ngrx/signals';
+import { patchState, signalState } from '@ngrx/signals';
+import { rxMethod } from '@ngrx/signals/rxjs-interop';
+import { EMPTY, forkJoin, Observable, of, pipe } from 'rxjs';
 
 import {
     ChangeDetectionStrategy,
@@ -10,20 +12,20 @@ import {
     Injector,
     input,
     OnInit,
+    signal,
     untracked
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { AbstractControl, NgControl, NG_VALUE_ACCESSOR } from '@angular/forms';
+import { NG_VALUE_ACCESSOR } from '@angular/forms';
 
 import { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { MenuModule } from 'primeng/menu';
-import { SkeletonModule } from 'primeng/skeleton';
 import { TableModule, TableRowReorderEvent } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 
-import { filter } from 'rxjs/operators';
+import { catchError, filter, map, switchMap, tap } from 'rxjs/operators';
 
 import { DotMessageService } from '@dotcms/data-access';
 import {
@@ -38,15 +40,30 @@ import {
     DotMessagePipe
 } from '@dotcms/ui';
 
-import { RelationshipFieldStore } from './../../store/relationship-field.store';
 import { AddRelationshipsComponent } from './../add-relationships/add-relationships.component';
 
 import { LanguagePipe } from '../../../../pipes/language.pipe';
+import { DotEditContentService } from '../../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../../../store/edit-content.store';
+import { getRelationshipFromContentlet } from '../../../../utils/relationshipFromContentlet';
 import { BaseControlValueAccessor } from '../../../shared/base-control-value-accesor';
-import { DEFAULT_RELATIONSHIP_COLUMNS } from '../../dot-edit-content-relationship-field.constants';
-import { TableColumn, TableColumnType } from '../../models/relationship.models';
+import {
+    RELATED_PAGE_SIZE,
+    RELATIONSHIP_FIELD_INVALID,
+    STATIC_COLUMNS
+} from '../../dot-edit-content-relationship-field.constants';
+import {
+    RelationshipFieldSettings,
+    RelationshipFieldState,
+    TableColumnType
+} from '../../models/relationship.models';
+import {
+    buildRelationshipColumns,
+    getRelationshipSettings,
+    relatedItemsOf,
+    unseenIdsOf
+} from '../../utils';
 
 /**
  * Revision of the contentlet data a relationship field initialises from: the version
@@ -69,6 +86,25 @@ function relationshipRevisionOf(contentlet: DotCMSContentlet | null, variable: s
     return `${identifier}|${inode}|${languageId}|${modDate}|${JSON.stringify(contentlet[variable] ?? null)}`;
 }
 
+/**
+ * What makes the edit form rebuild this field's value: a new version of the contentlet, or other
+ * related items on the same one.
+ *
+ * @param contentlet - The contentlet; null while manually translating.
+ * @param variable - The relationship field variable.
+ * @returns The version, or null without a contentlet.
+ */
+function versionOf(contentlet: DotCMSContentlet | null, variable: string): string | null {
+    if (!contentlet) {
+        return null;
+    }
+
+    const { identifier, inode, modDate } = contentlet;
+    const related = getRelationshipFromContentlet({ contentlet, variable });
+
+    return [identifier, inode, modDate, ...related.map((item) => item.identifier)].join('|');
+}
+
 @Component({
     selector: 'dot-relationship-field',
     imports: [
@@ -76,7 +112,6 @@ function relationshipRevisionOf(contentlet: DotCMSContentlet | null, variable: s
         TagModule,
         ButtonModule,
         MenuModule,
-        SkeletonModule,
         DotMessagePipe,
         DotContentletStatusBadgeComponent,
         DotContentThumbnailComponent,
@@ -93,7 +128,6 @@ function relationshipRevisionOf(contentlet: DotCMSContentlet | null, variable: s
     },
     changeDetection: ChangeDetectionStrategy.OnPush,
     providers: [
-        RelationshipFieldStore,
         {
             multi: true,
             provide: NG_VALUE_ACCESSOR,
@@ -105,11 +139,13 @@ export class DotRelationshipFieldComponent
     extends BaseControlValueAccessor<string>
     implements OnInit
 {
-    /**
-     * A readonly instance of the RelationshipFieldStore injected into the component.
-     * This store is used to manage the state and actions related to the relationship field.
-     */
-    readonly store = inject(RelationshipFieldStore);
+    /** The related items, the field's settings and whether the whole list is on screen. */
+    protected readonly $state = signalState<RelationshipFieldState>({
+        data: [],
+        settings: null,
+        isInvalid: false,
+        showingAll: false
+    });
 
     /**
      * DotEditContentStore to access the current content type and check for Host-Folder field.
@@ -130,25 +166,6 @@ export class DotRelationshipFieldComponent
     readonly #destroyRef = inject(DestroyRef);
 
     /**
-     * Injector used to resolve this control's `NgControl` lazily (in an effect,
-     * not the constructor) so we can reset its dirty state after programmatic
-     * value syncs — resolving `NgControl` in the constructor would create a
-     * circular dependency with the `formControlName` directive.
-     */
-    readonly #injector = inject(Injector);
-    #ngControl: NgControl | null | undefined;
-
-    /**
-     * The form control backing this field, or null if not yet available.
-     * Resolved on first use and cached.
-     */
-    #control(): AbstractControl | null {
-        this.#ngControl ??= this.#injector.get(NgControl, null);
-
-        return this.#ngControl?.control ?? null;
-    }
-
-    /**
      * Presentation port. Opening related content, or creating it, is delegated to it: the host
      * decides between a panel and an in-place reload, so the field never opens one itself.
      */
@@ -161,6 +178,10 @@ export class DotRelationshipFieldComponent
      */
     readonly #dialogService = inject(DialogService);
 
+    readonly #dotEditContentService = inject(DotEditContentService);
+
+    readonly #injector = inject(Injector);
+
     /**
      * Reference to the dynamic dialog. It can be null if no dialog is currently open.
      *
@@ -168,13 +189,24 @@ export class DotRelationshipFieldComponent
      */
     #dialogRef: DynamicDialogRef | null = null;
 
+    /** The value the form holds: the last one it set, or the last one this field wrote. */
+    #formValue: string | null = null;
+
+    /** Content the form's value names and the list does not have: still loading, or failed to. */
+    #unseenIds: string[] = [];
+
+    /** The content to load. Apart from `#unseenIds`, so what failed is not asked for again. */
+    readonly #$idsToLoad = signal<string[]>([]);
+
+    /** The version of the contentlet the rows were loaded from; null until the first load. */
+    #loadedVersion: string | null = null;
+
     /**
      * A signal that holds the menu items for the relationship field.
      * These items control the visibility of the existing content dialog and the creation of new content.
      */
     $menuItems = computed<MenuItem[]>(() => {
-        const isDisabledCreateNewContent = this.store.isDisabledCreateNewContent();
-        const isNewEditorEnabled = this.store.isNewEditorEnabled();
+        const isDisabled = this.$isAddDisabled() || this.#isFull();
 
         return [
             {
@@ -182,17 +214,14 @@ export class DotRelationshipFieldComponent
                     'dot.file.relationship.field.table.existing.content'
                 ),
                 automationId: 'relationship-existing-content-item',
-                disabled: isDisabledCreateNewContent || this.$isInteractionDisabled(),
+                disabled: isDisabled,
                 command: () => {
                     this.showExistingContentDialog();
                 }
             },
             {
                 label: this.#dotMessageService.get('dot.file.relationship.field.table.new.content'),
-                disabled:
-                    isDisabledCreateNewContent ||
-                    this.$isInteractionDisabled() ||
-                    !isNewEditorEnabled,
+                disabled: isDisabled,
                 command: () => {
                     this.showCreateNewContentDialog();
                 }
@@ -230,9 +259,9 @@ export class DotRelationshipFieldComponent
 
     /**
      * Computed signal that holds the field, contentlet, and locale context.
-     * When copying a locale (manual translation or populate), passes both the
-     * target language id and the full DotLanguage object so related items can be
-     * resolved to their translated versions and the language column renders correctly.
+     * When copying a locale (manual translation or populate), passes the full
+     * DotLanguage object so related items can be resolved to their translated
+     * versions and the language column renders correctly.
      *
      * @memberof DotEditContentRelationshipFieldComponent
      */
@@ -250,15 +279,14 @@ export class DotRelationshipFieldComponent
         return {
             field: this.$field(),
             contentlet,
-            targetLanguageId: locale?.id,
-            targetLanguage: locale
+            targetLanguage: locale ?? undefined
         };
     });
 
     /**
      * Revision of the contentlet data this field initialises from (see
      * {@link relationshipRevisionOf}). Equal strings do not notify, so `$inputs` — and the
-     * store initialisation it drives — only re-run when that data changed.
+     * initialisation it drives — only re-run when that data changed.
      */
     readonly #contentletRevision = computed(() =>
         relationshipRevisionOf(this.$contentlet(), this.$field().variable)
@@ -269,17 +297,44 @@ export class DotRelationshipFieldComponent
      *
      * @memberof DotEditContentRelationshipFieldComponent
      */
-    $totalColumns = computed(() => this.$columns().length + this.store.staticColumns());
+    $totalColumns = computed(() => this.$columns().length + STATIC_COLUMNS);
+
+    /** The table's data columns. */
+    protected readonly $columns = computed(() =>
+        buildRelationshipColumns({ field: this.$field(), data: this.$state.data() })
+    );
 
     /**
-     * The table's data columns; the defaults stand in until the store's load answers, so the
-     * skeleton rows get cells.
+     * The rows to render: always the first ones of the list, so a row's index on screen is its
+     * index in the list, and a drag can move any item next to any other.
+     *
+     * Always a copy: PrimeNG moves the dragged row inside the array it is given.
      */
-    protected readonly $columns = computed((): TableColumn[] => {
-        const columns = this.store.columns();
+    protected readonly $visibleItems = computed(() =>
+        this.$state.showingAll()
+            ? [...this.$state.data()]
+            : this.$state.data().slice(0, RELATED_PAGE_SIZE)
+    );
 
-        return columns.length || !this.$isLoading() ? columns : DEFAULT_RELATIONSHIP_COLUMNS;
-    });
+    /** Whether the list is long enough to offer "Show all" and "Show less". */
+    protected readonly $canToggleAll = computed(
+        () => this.$state.data().length > RELATED_PAGE_SIZE
+    );
+
+    /** Whether to show a thumbnail next to each title. The server can send the flag as text. */
+    protected readonly $showThumbnail = computed(() =>
+        this.$state
+            .data()
+            .some(
+                ({ hasTitleImage }) =>
+                    hasTitleImage === true || (hasTitleImage as unknown) === 'true'
+            )
+    );
+
+    /** Whether the relationship allows a single item and already has it. */
+    readonly #isFull = computed(
+        () => this.$state.settings()?.selectionMode === 'single' && this.$state.data().length >= 1
+    );
 
     /**
      * Whether related content can be navigated to by clicking its title. Enabled
@@ -291,55 +346,76 @@ export class DotRelationshipFieldComponent
      */
     $canNavigate = computed(() => !this.$isDisabled());
 
-    /** Whether the stored related items are loading for the first time; re-inits keep the rows. */
-    override readonly $isLoading = this.store.isLoading;
+    /**
+     * Whether the author can't add related content: the field is disabled, or its definition does
+     * not say what it relates.
+     */
+    protected readonly $isAddDisabled = computed(
+        () => this.$isDisabled() || !this.$state.settings()
+    );
+
+    /** Shown under the field when its definition does not say what it relates. */
+    readonly $loadError = computed(() =>
+        this.$state.isInvalid() ? RELATIONSHIP_FIELD_INVALID : null
+    );
 
     /** The column kinds the template switches on. */
     protected readonly columnType = TableColumnType;
 
-    /** Placeholder rows shown while loading; only their count and title widths matter. */
-    protected readonly skeletonRows: { width: string }[] = [
-        { width: '55%' },
-        { width: '70%' },
-        { width: '45%' }
-    ];
-
     /**
-     * Creates an instance of DotEditContentRelationshipFieldComponent.
-     * It sets the value of the field to the formatted relationship.
+     * Initializes the field from its definition and the contentlet.
      *
-     * @memberof DotEditContentRelationshipFieldComponent
-     */
-    constructor() {
-        super();
-        this.updateValueField(this.store.formattedRelationship);
-    }
-
-    /**
-     * Initializes the store with the field and contentlet.
-     *
-     * Passes the signal reference (not its value) so that signalMethod creates a
-     * reactive effect — the store re-initializes whenever $inputs changes. This is
+     * Passes the signal reference (not its value) so that rxMethod creates a
+     * reactive effect — the field re-initializes whenever $inputs changes. This is
      * required for manual translation, where this component is preserved (not flushed)
      * and ngOnInit does not run again.
      *
      * @memberof DotEditContentRelationshipFieldComponent
      */
     ngOnInit() {
-        this.initialize(this.$inputs);
+        this.#initialize(this.$inputs, { injector: this.#injector });
+        // After the line above: a new version brings its own items, so there is nothing to load.
+        this.#loadUnseen(this.#$idsToLoad, { injector: this.#injector });
     }
 
     /**
-     * Deletes an item from the store at the specified index.
+     * Shows the items of a value the form sets.
      *
-     * @param index - The index of the item to delete.
+     * The edit form also resets this value without a new version of the content, when another of its
+     * fields changed on the server (a Move changes the Site or Folder field). The rows have to follow
+     * it, or the author would see one list and save another. Before the first load there is nothing
+     * to follow: the contentlet has the items.
+     */
+    override writeValue(value: string | null): void {
+        super.writeValue(value ?? '');
+        this.#formValue = value;
+
+        if (this.#loadedVersion === null || value === null) {
+            return;
+        }
+
+        untracked(() => {
+            const saved = getRelationshipFromContentlet({
+                contentlet: this.$contentlet(),
+                variable: this.$field().variable
+            });
+
+            patchState(this.$state, ({ data }) => ({ data: relatedItemsOf(value, data, saved) }));
+            this.#trackUnseen(this.$state.data());
+        });
+    }
+
+    /**
+     * Removes an item from the relationship.
+     *
+     * @param inode - The inode of the item to remove.
      */
     deleteItem(inode: string) {
         if (this.$isInteractionDisabled()) {
             return;
         }
 
-        this.store.deleteItem(inode);
+        this.#updateItems(this.$state.data().filter((item) => item.inode !== inode));
     }
 
     /**
@@ -412,11 +488,11 @@ export class DotRelationshipFieldComponent
      * saves of the same content refresh it (FR-030). The panel the host opens reports every save,
      * not only the last, so adding on each one would list the same content several times.
      *
-     * Adding goes through `setData`, a user change that dirties the form, since relating new
-     * content is an edit to the relationship. Refreshing goes through `refreshItem`, a load.
+     * Adding writes the new value to the form, since relating new content is an edit to the
+     * relationship. Refreshing a row doesn't.
      */
     #upsertRelatedItem(contentlet: DotCMSContentlet): void {
-        const listed = this.store.data().some((item) => item.identifier === contentlet.identifier);
+        const listed = this.$state.data().some((item) => item.identifier === contentlet.identifier);
 
         if (listed) {
             this.#refreshRelatedItem(contentlet);
@@ -424,18 +500,22 @@ export class DotRelationshipFieldComponent
             return;
         }
 
-        this.store.setData([...this.store.data(), this.#withResolvedLanguage(contentlet)]);
+        this.#updateItems([...this.$state.data(), this.#withResolvedLanguage(contentlet)]);
     }
 
     /**
      * Refreshes the row of a related content that was just edited in a side panel, so the table
      * shows its new title and status instead of the version from before the edit.
      *
-     * The store does the replacing (see its `refreshItem`); this only resolves the language first,
-     * since that needs the editor's locales and the relationship store has no access to them.
+     * The row is found by identifier, since a save mints a new inode. The relationship itself did
+     * not change, so this never writes to the form. Content that is no longer related is ignored.
      */
     #refreshRelatedItem(contentlet: DotCMSContentlet): void {
-        this.store.refreshItem(this.#withResolvedLanguage(contentlet));
+        const saved = this.#withResolvedLanguage(contentlet);
+
+        patchState(this.$state, ({ data }) => ({
+            data: data.map((item) => (item.identifier === saved.identifier ? saved : item))
+        }));
     }
 
     /**
@@ -469,22 +549,23 @@ export class DotRelationshipFieldComponent
      * Shows the existing content dialog.
      */
     showExistingContentDialog() {
-        if (this.$isInteractionDisabled()) {
+        if (this.$isAddDisabled()) {
             return;
         }
 
-        const contentType = this.store.contentType();
-        const relationships = this.store.relationships();
+        const settings = this.$state.settings();
 
-        // Don't open dialog if contentType or its ID is null (invalid field data), nor without
-        // the relationship descriptor: `prepareField` publishes both together, so either being
-        // absent means the field never loaded and there is nothing to pick against.
-        if (!contentType?.id || !relationships) {
+        // Without the related content type or the relationship descriptor there is nothing to
+        // pick against.
+        if (!settings) {
             return;
         }
+
+        const { contentTypeId, relationships, selectionMode } = settings;
 
         const hasSiteFolder = this.#hasHostFolderField();
         const contentlet = this.$contentlet();
+        const localeId = this.#editContentStore.currentLocale()?.id;
 
         this.#dialogRef = this.#dialogService.open(AddRelationshipsComponent, {
             // The dialog renders its own header (title + full screen + ✕), so PrimeNG's chrome
@@ -517,16 +598,16 @@ export class DotRelationshipFieldComponent
             contentStyle: { height: '100%', overflow: 'hidden', padding: '0' },
             maskStyleClass: 'p-dialog-mask-dynamic p-dialog-relationship-field',
             data: {
-                contentTypeId: contentType.id,
-                contentTypeName: contentType.name,
-                selectionMode: this.store.selectionMode(),
+                // No `contentTypeName`: the field does not know it, so the title is generic (#39164).
+                contentTypeId,
+                selectionMode,
                 // The contentlets, not their ids. The dialog seeds its selection from these and
                 // never rebuilds it from a search response, so an already-related item the search
                 // does not return — another locale, a later page, an index that has not caught up
                 // (ADR-0018) — is still related when the editor confirms.
-                selected: this.store.data(),
-                // From the store, not the field: `prepareField` is what validated these, and the
-                // guard above means a field whose `relationships` the server left unusable never
+                selected: this.$state.data(),
+                // From the settings, not the field: `getRelationshipSettings` validated these, and
+                // the guard above means a field whose `relationships` the server left unusable never
                 // gets this far.
                 cardinality: relationships.cardinality,
                 parentContentTypeId: this.$field().contentTypeId,
@@ -534,8 +615,11 @@ export class DotRelationshipFieldComponent
                 isParentField: relationships.isParentField,
                 currentContentIdentifier: contentlet?.identifier ?? null,
                 contentletContext: {
-                    languageId:
-                        contentlet?.languageId ?? this.#editContentStore.currentLocale()?.id,
+                    // A translation copied from another language keeps the source contentlet, and
+                    // its language, until the first save.
+                    languageId: this.#editContentStore.isCopyingLocale()
+                        ? localeId
+                        : (contentlet?.languageId ?? localeId),
                     ...(hasSiteFolder && {
                         host: contentlet?.host,
                         hostName: contentlet?.hostName,
@@ -557,20 +641,19 @@ export class DotRelationshipFieldComponent
                 takeUntilDestroyed(this.#destroyRef)
             )
             .subscribe((items: DotCMSContentlet[]) => {
-                this.store.setData(items);
+                this.#updateItems([...items]);
             });
     }
 
     /**
      * Persists row order after a PrimeNG table row reorder.
      *
-     * `[value]` is bound to a computed slice, so PrimeNG mutates that transient array in place via
-     * `ObjectUtils.reorderArray` and leaves the full `store.data()` untouched. The reorder is
-     * therefore applied to a copy of the whole list and persisted back.
+     * `[value]` is bound to a copy, so PrimeNG mutates that transient array in place via
+     * `ObjectUtils.reorderArray` and leaves the full list untouched. The reorder is therefore
+     * applied to a copy of the whole list and persisted back.
      *
-     * The indices need no translation: the rendered rows are a **prefix** of the data — the first
-     * `visibleCount` of them — so a row's index in the slice is its index in the list. That was not
-     * true while the table paged, which is why this used to add the page offset.
+     * The indices need no translation: the rendered rows are a **prefix** of the data, so a row's
+     * index on screen is its index in the list.
      */
     onRowReorder(event: TableRowReorderEvent) {
         const dragIndex = event?.dragIndex;
@@ -579,40 +662,42 @@ export class DotRelationshipFieldComponent
             return;
         }
 
-        const reorderedData = [...this.store.data()];
+        const reorderedData = [...this.$state.data()];
         const [movedItem] = reorderedData.splice(dragIndex, 1);
         reorderedData.splice(dropIndex, 0, movedItem);
 
-        this.store.reorderData(reorderedData);
+        this.#updateItems(reorderedData);
+    }
+
+    /** Switches between every related item and the first page. Never changes the value. */
+    protected toggleShowAll(): void {
+        patchState(this.$state, ({ showingAll }) => ({ showingAll: !showingAll }));
     }
 
     /**
      * Asks the editor's host to create content of the related type, joined to this relationship
      * (#38303, R8). The host opens the panel (over the full-screen editor, or stacked over the
      * panel this editor is in); the field only places what it saves, on every save
-     * ({@link upsertRelatedItem}).
+     * (`#upsertRelatedItem`).
      *
-     * The menu item that calls this stays disabled for a related type on the legacy editor.
+     * The host also picks the editor, new or legacy, and titles the panel after the type.
      */
     showCreateNewContentDialog(): void {
-        const contentType = this.store.contentType();
-        const relationships = this.store.relationships();
-        if (this.$isInteractionDisabled() || !contentType || !relationships) {
+        const settings = this.$state.settings();
+        if (this.$isAddDisabled() || !settings) {
             return;
         }
+
+        const { contentTypeId, relationships } = settings;
 
         this.#host.openContent({
             request: {
                 mode: 'new',
-                contentType: contentType.variable,
-                title: this.#dotMessageService.get(
-                    'contenttypes.content.create.contenttype',
-                    contentType.name
-                ),
+                contentType: contentTypeId,
                 relationship: {
                     parentContentletId: this.$contentlet()?.inode,
                     relationshipName: this.$field()?.variable,
-                    // The descriptor `prepareField` published, which already applied the
+                    // The descriptor `getRelationshipSettings` built, which already applied the
                     // parent-side default for a payload that omitted the flag.
                     isParent: relationships.isParentField
                 }
@@ -623,56 +708,162 @@ export class DotRelationshipFieldComponent
     }
 
     /**
-     * Syncs the formatted relationship value to the form control.
+     * Applies a change the author made to the related items (adding, removing or reordering) and
+     * writes the identifiers to the form.
      *
-     * `onChange` marks the control dirty. That is correct for genuine user edits
-     * (relate/unrelate/reorder), but not for programmatic population: the initial
-     * load and locale re-init both flow through here too.
-     *
-     * The unsaved-changes prompt doesn't depend on this: it follows the store's
-     * value-based `isFormDirty`. Marking the control pristine after a load keeps
-     * the control's own `dirty` flag accurate for whatever reads it, such as a
-     * custom field calling the form bridge's `getValidationState()`.
-     *
-     * We therefore drive dirty/touched off the store's `lastChangeSource`:
-     * - `'user'`: keep the control dirty and mark it touched.
-     * - `'load'`: revert the dirty state `onChange` just set (mark pristine), and
-     *   never mark touched (so a required empty field shows no error on render).
-     *
-     * @param value - The value to update.
+     * Only those actions may call it. The edit form already builds this value from the contentlet,
+     * and the server reads an empty one as "remove every relationship", so writing it from a load
+     * would delete relationships whenever that load is slow or fails (#39160).
      */
-    readonly updateValueField = signalMethod<string>((value) => {
-        if (value === null || value === undefined || !this.onChange || !this.onTouched) {
-            return;
-        }
-
-        this.onChange(value);
-
-        // Read the source untracked: it is patched together with the data that
-        // drives this method, so it must not add itself as a reactive dependency.
-        const isUserChange = untracked(() => this.store.lastChangeSource()) === 'user';
-
-        if (isUserChange) {
-            this.onTouched();
-        } else {
-            this.#control()?.markAsPristine();
-        }
-    });
+    #updateItems(data: DotCMSContentlet[]): void {
+        patchState(this.$state, { data });
+        this.#formValue = this.#valueOf(data);
+        this.onChange(this.#formValue);
+        this.onTouched();
+    }
 
     /**
-     * Initializes the store with the field and contentlet.
+     * Shows the related items at once, from the contentlet. In a new translation, the items'
+     * translated versions load in the background and never change which items are related.
      *
-     * @param field - The field to initialize the store with.
-     * @param contentlet - The contentlet to initialize the store with.
+     * A new version shows its own items, and the edit form rebuilds its value from them. The same
+     * version can also load again while the form keeps unsaved changes: after a related item was
+     * saved elsewhere, or when a translation moves on to another language. Then the rows are the ones
+     * the form holds, with their details refreshed. A manual translation has no contentlet, and the
+     * field keeps the items it was showing.
      */
-    readonly initialize = signalMethod<{
+    readonly #initialize = rxMethod<{
         field: ContentTypeRelationshipField;
-        contentlet: DotCMSContentlet;
-        targetLanguageId?: number;
+        contentlet: DotCMSContentlet | null;
         targetLanguage?: DotLanguage;
-    }>((params) => {
-        this.store.initialize(params);
-    });
+    }>(
+        pipe(
+            switchMap(({ field, contentlet, targetLanguage }) => {
+                const shown = this.$state.data();
+                const saved = contentlet
+                    ? getRelationshipFromContentlet({ contentlet, variable: field.variable })
+                    : shown;
+
+                const version = versionOf(contentlet, field.variable);
+                const isSameVersion = version === null || version === this.#loadedVersion;
+                const data =
+                    isSameVersion && this.#formValue !== null
+                        ? relatedItemsOf(this.#formValue, saved, shown)
+                        : saved;
+
+                this.#loadedVersion = version ?? this.#loadedVersion ?? '';
+
+                const settings = this.#readSettings(field);
+
+                patchState(this.$state, { data, settings, isInvalid: !settings });
+
+                if (!isSameVersion) {
+                    this.#formValue = data.map(({ identifier }) => identifier).join(',');
+                }
+
+                this.#trackUnseen(data);
+
+                return this.#loadTranslations(data, targetLanguage);
+            })
+        )
+    );
+
+    /** Reads the field's settings; null when its definition is not usable. */
+    #readSettings(field: ContentTypeRelationshipField): RelationshipFieldSettings | null {
+        try {
+            return getRelationshipSettings(field);
+        } catch (error) {
+            console.error('Relationship field: invalid definition', error);
+
+            return null;
+        }
+    }
+
+    /**
+     * Shows each related item in the language being translated into, when it has that version. Only
+     * replaces rows that are still the ones it looked up, so an item the author removed, reordered
+     * or edited meanwhile stays as they left it.
+     */
+    #loadTranslations(items: DotCMSContentlet[], language?: DotLanguage): Observable<unknown> {
+        if (!language?.id || !items.length) {
+            return EMPTY;
+        }
+
+        return forkJoin(
+            items.map((item) =>
+                this.#dotEditContentService
+                    .getContentById({ id: item.identifier, languageId: language.id })
+                    .pipe(
+                        map((fetched) => ({ ...fetched, language })),
+                        // No version in that language: the original row stays. Its Locales cell
+                        // may be blank, since its language can be a string.
+                        catchError(() => of(item))
+                    )
+            )
+        ).pipe(
+            tap((versions) => {
+                const translationOf = new Map(items.map((item, index) => [item, versions[index]]));
+
+                patchState(this.$state, ({ data }) => ({
+                    data: data.map((item) => translationOf.get(item) ?? item)
+                }));
+            })
+        );
+    }
+
+    /**
+     * Loads the content the form's value names and the list does not have, and shows it in its place.
+     * Another field can set such a value (`DotCustomFieldApi`).
+     *
+     * Content that can't be loaded gets no row, but stays in the value: see `#valueOf`.
+     */
+    readonly #loadUnseen = rxMethod<string[]>(
+        pipe(
+            switchMap((ids) =>
+                ids.length ? forkJoin(ids.map((id) => this.#loadRelated(id))) : EMPTY
+            ),
+            tap((loaded: (DotCMSContentlet | null)[]) => {
+                const value = this.#formValue ?? '';
+                const items = relatedItemsOf(
+                    value,
+                    this.$state.data(),
+                    loaded.filter((item): item is DotCMSContentlet => !!item)
+                );
+
+                patchState(this.$state, { data: items });
+                this.#unseenIds = unseenIdsOf(value, items);
+            })
+        )
+    );
+
+    /** Loads one content in the editor's language or, without that version, in any; null if it fails. */
+    #loadRelated(id: string): Observable<DotCMSContentlet | null> {
+        const languageId = this.#editContentStore.currentLocale()?.id;
+
+        return this.#dotEditContentService.getContentById({ id, languageId }).pipe(
+            catchError(() => this.#dotEditContentService.getContentById({ id })),
+            map((item) => this.#withResolvedLanguage(item)),
+            catchError(() => of(null))
+        );
+    }
+
+    /** Notes which content of the form's value the list does not have, and asks to load it. */
+    #trackUnseen(items: DotCMSContentlet[]): void {
+        this.#unseenIds = unseenIdsOf(this.#formValue ?? '', items);
+        this.#$idsToLoad.set(this.#unseenIds);
+    }
+
+    /**
+     * The form value for a list: its items, then the content it could not show, so an edit never
+     * removes what the author can't see. An item takes its place when only one is allowed.
+     */
+    #valueOf(items: DotCMSContentlet[]): string {
+        const isReplaced = this.$state.settings()?.selectionMode === 'single' && items.length > 0;
+
+        this.#unseenIds = isReplaced ? [] : unseenIdsOf(this.#unseenIds.join(','), items);
+
+        return [...items.map(({ identifier }) => identifier), ...this.#unseenIds].join(',');
+    }
 
     /**
      * Whether the current content type has a Host-Folder field.

@@ -211,6 +211,28 @@ describe('DotAssetPickerToolbarComponent', () => {
         });
     });
 
+    describe('the Locale chip', () => {
+        it.each(['file', 'image', 'video', 'audio'] as const)(
+            'should not offer the Locale chip when the %s picker opens for a content language',
+            (mode) => {
+                setup(buildAssetPickerConfig({ mode, site: SITE, languageId: '2' }));
+
+                expect(renderedChips()).toEqual([
+                    'sharedAssets',
+                    'contentType',
+                    'status',
+                    'fieldFilters'
+                ]);
+            }
+        );
+
+        it('should stay when the caller gives no content language', () => {
+            setup(buildAssetPickerConfig({ mode: 'browse', site: SITE }));
+
+            expect(renderedChips()).toContain('language');
+        });
+    });
+
     describe('create-content affordances (FR-008, FR-017)', () => {
         beforeEach(() => setup(buildAssetPickerConfig({ mode: 'image', site: SITE })));
 

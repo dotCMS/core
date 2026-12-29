@@ -347,4 +347,61 @@ describe('DotEditContentTextFieldComponent — hint and required error', () => {
             expect(hint()?.textContent?.trim()).toBe('Use the customer legal name');
         });
     });
+
+    // Renaming a site here would not update the container and template paths that use its key.
+    describe('Site Key (#39145)', () => {
+        const SITE_KEY = createFakeTextField({ variable: 'hostName' });
+
+        const renderSiteKey = (contentlet: Partial<DotCMSContentlet> | null) => {
+            spectator = createHost(
+                `<form [formGroup]="formGroup">
+                    <dot-edit-content-text-field [field]="field" [contentlet]="contentlet" />
+                </form>`,
+                {
+                    hostProps: {
+                        formGroup: new FormGroup({
+                            hostName: new FormControl(contentlet?.['hostName'] ?? '')
+                        }),
+                        field: SITE_KEY,
+                        contentlet: contentlet ? createFakeContentlet(contentlet) : undefined
+                    }
+                }
+            );
+            spectator.detectChanges();
+
+            return spectator.query<HTMLInputElement>(byTestId('hostName'));
+        };
+
+        it('should be read-only on a saved site, and still be part of the form value', () => {
+            const input = renderSiteKey({ contentType: 'Host', hostName: 'demo.dotcms.com' });
+
+            expect(input?.readOnly).toBe(true);
+            expect(spectator.hostComponent.formGroup.value).toEqual({
+                hostName: 'demo.dotcms.com'
+            });
+        });
+
+        it('should look disabled on a saved site', () => {
+            const input = renderSiteKey({ contentType: 'Host', hostName: 'demo.dotcms.com' });
+
+            expect(input).toHaveClass('bg-(--p-inputtext-disabled-background)!');
+        });
+
+        it('should not look disabled on a new site', () => {
+            const input = renderSiteKey(null);
+
+            expect(input).toBeTruthy();
+            expect(input).not.toHaveClass('bg-(--p-inputtext-disabled-background)!');
+        });
+
+        it('should be editable on a new site', () => {
+            expect(renderSiteKey(null)?.readOnly).toBe(false);
+        });
+
+        it('should be editable on a field with the same name in another content type', () => {
+            const input = renderSiteKey({ contentType: 'Blog', hostName: 'demo.dotcms.com' });
+
+            expect(input?.readOnly).toBe(false);
+        });
+    });
 });

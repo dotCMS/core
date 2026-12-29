@@ -196,7 +196,8 @@ describe('DotAssetPickerComponent', () => {
                 provide: DotMessageService,
                 useValue: new MockDotMessageService({
                     'dot.asset.picker.confirm': 'Select',
-                    'dot.common.dialog.reject': 'Cancel',
+                    'dot.asset.picker.confirm.required': 'Select a file to continue.',
+                    Close: 'Close',
                     'dot.asset.picker.upload.rejected': "Can't upload this file",
                     'dot.asset.picker.upload.rejected.detail': 'Only {0} can be uploaded here.',
                     'dot.asset.picker.upload.types.image': 'images',
@@ -213,7 +214,7 @@ describe('DotAssetPickerComponent', () => {
         spectator.query(byTestId(testId))?.querySelector('button') as HTMLButtonElement;
 
     beforeEach(() => {
-        window.localStorage.clear();
+        writeLastAssetLocation(undefined);
         store = createMockStore();
 
         // Swap the real SignalStore (and its HTTP deps) for a plain spy object.
@@ -342,15 +343,67 @@ describe('DotAssetPickerComponent', () => {
             expect(button('asset-picker-confirm').textContent?.trim()).toBe('Select');
         });
 
-        it('should disable Confirm while nothing is selected', () => {
-            expect(button('asset-picker-confirm').disabled).toBe(true);
+        it('should keep Confirm enabled while nothing is selected', () => {
+            // Disabled, it gave no reason why it could not be clicked (#38965).
+            expect(button('asset-picker-confirm').disabled).toBe(false);
         });
 
-        it('should enable Confirm once an asset is selected', () => {
+        it('should not show the selection error before Confirm is clicked', () => {
+            expect(spectator.query(byTestId('asset-picker-selection-required'))).toBeNull();
+        });
+
+        it('should say a file has to be selected when Confirm is clicked with nothing selected', () => {
+            spectator.click(button('asset-picker-confirm'));
+            spectator.detectChanges();
+
+            const error = spectator.query(byTestId('asset-picker-selection-required'));
+
+            expect(error).toHaveText('Select a file to continue.');
+            expect(dialogRef.close).not.toHaveBeenCalled();
+            expect(contentletService.getContentletByInodeWithContent).not.toHaveBeenCalled();
+        });
+
+        it('should show the selection error in the footer, before the buttons', () => {
+            // Left of the footer: the footer is `justify-end`, so the error has to come first and
+            // push the buttons over.
+            spectator.click(button('asset-picker-confirm'));
+            spectator.detectChanges();
+
+            const footer = spectator.query(byTestId('asset-picker-footer'));
+            const error = spectator.query(byTestId('asset-picker-selection-required'));
+
+            const cancel = spectator.query(byTestId('asset-picker-cancel'));
+            if (!footer || !error || !cancel) {
+                throw new Error('asset picker footer not rendered');
+            }
+
+            expect(footer.contains(error)).toBe(true);
+            expect(
+                error.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING
+            ).toBeTruthy();
+        });
+
+        it('should clear the selection error as soon as an asset is selected', () => {
+            spectator.click(button('asset-picker-confirm'));
+            spectator.detectChanges();
+
             store.selectedAsset.set(SELECTED_ASSET);
             spectator.detectChanges();
 
-            expect(button('asset-picker-confirm').disabled).toBe(false);
+            expect(spectator.query(byTestId('asset-picker-selection-required'))).toBeNull();
+        });
+
+        it('should not bring the selection error back when the selection is later cleared', () => {
+            // Paging clears the selection on its own; that is not a second failed Confirm.
+            spectator.click(button('asset-picker-confirm'));
+            spectator.detectChanges();
+            store.selectedAsset.set(SELECTED_ASSET);
+            spectator.detectChanges();
+
+            store.selectedAsset.set(null);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('asset-picker-selection-required'))).toBeNull();
         });
     });
 
@@ -478,6 +531,10 @@ describe('DotAssetPickerComponent', () => {
     });
 
     describe('cancel', () => {
+        it('should be labelled Close, since there is nothing to cancel', () => {
+            expect(button('asset-picker-cancel')).toHaveText('Close');
+        });
+
         it('should close with no result', () => {
             spectator.click(button('asset-picker-cancel'));
 
@@ -545,6 +602,17 @@ describe('DotAssetPickerComponent', () => {
 
             expect(list).toBeTruthy();
             expect(list?.rows).toBe(40);
+        });
+
+        it('should let the list wrap names and editors instead of clipping them', () => {
+            // The dialog is narrower than the portlet the list was sized for, so a one-line
+            // ellipsis left only a few characters of a name ("demo-dra…") (#38965).
+            const list = spectator.query(byTestId('asset-picker-list')) as {
+                wrapLabels?: boolean;
+            } | null;
+
+            expect(list).toBeTruthy();
+            expect(list?.wrapLabels).toBe(true);
         });
 
         it('should give the list the sort the store fetches', () => {
@@ -617,6 +685,20 @@ describe('DotAssetPickerComponent', () => {
                 expect.anything(),
                 DotCMSBaseTypesContentTypes.DOTASSET,
                 expect.objectContaining({ hostFolder: SITE.identifier })
+            );
+        });
+
+        it('should upload in the language the picker is limited to', () => {
+            const files = [new File([''], 'a.png')] as unknown as FileList;
+            Object.defineProperty(files, 'length', { value: 1 });
+
+            spectator.component['onRequestUpload']({ files, targetFolder: PINNED_FOLDER });
+
+            // Created in any other language, the new asset would be missing from the list.
+            expect(uploadService.uploadFileByBaseType).toHaveBeenCalledWith(
+                expect.anything(),
+                DotCMSBaseTypesContentTypes.DOTASSET,
+                expect.objectContaining({ languageId: CONFIG.languageId })
             );
         });
 
@@ -860,7 +942,7 @@ describe('DotAssetPickerComponent — opened without dialog data', () => {
     });
 
     beforeEach(() => {
-        window.localStorage.clear();
+        writeLastAssetLocation(undefined);
         store = createMockStore();
         TestBed.overrideComponent(DotAssetPickerComponent, {
             set: {
@@ -903,7 +985,7 @@ describe('DotAssetPickerComponent — full screen', () => {
     });
 
     beforeEach(() => {
-        window.localStorage.clear();
+        writeLastAssetLocation(undefined);
         store = createMockStore();
 
         // The `.p-dialog` element. `DialogService` sizes it inline, which is why full screen has to

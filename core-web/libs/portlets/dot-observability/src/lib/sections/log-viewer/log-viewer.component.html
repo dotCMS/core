@@ -1,0 +1,108 @@
+@if (filter(); as currentFilter) {
+    <dot-log-filter-bar [filter]="currentFilter" (filterChange)="changeFilter($event)" />
+}
+
+<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+    <span data-testid="log-viewer-held">
+        {{ 'observability.logs.held' | dm: [number(store.heldEntries())] }}
+        <dot-observability-time [value]="iso(store.earliestTimestamp())" />
+    </span>
+    @if (!isLoading() && !isError()) {
+        <span data-testid="log-viewer-matched">
+            {{ 'observability.logs.matched' | dm: [number(store.matched())] }}
+        </span>
+    }
+    <span class="flex-1"></span>
+    <p-button
+        [label]="
+            (store.following() ? 'observability.logs.pause' : 'observability.logs.follow') | dm
+        "
+        [icon]="store.following() ? 'pi pi-pause' : 'pi pi-play'"
+        [outlined]="true"
+        size="small"
+        data-testid="log-viewer-follow"
+        (onClick)="toggleFollow()" />
+    @if (downloadUrl(); as url) {
+        <a
+            pButton
+            [href]="url"
+            download
+            [outlined]="true"
+            size="small"
+            data-testid="log-viewer-download">
+            <i class="pi pi-download" aria-hidden="true"></i>
+            {{ 'observability.logs.download' | dm }}
+        </a>
+    }
+</div>
+
+<div class="flex flex-col gap-1" aria-live="polite">
+    @if (store.notHeld().count > 0) {
+        <p-message severity="warn" [closable]="false" data-testid="log-viewer-not-held">
+            {{ 'observability.logs.not-held' | dm: [number(store.notHeld().count)] }}
+            <dot-observability-time [value]="iso(store.notHeld().first)" />
+            –
+            <dot-observability-time [value]="iso(store.notHeld().last)" />
+        </p-message>
+    }
+    @for (note of store.levelNotes(); track note.name) {
+        <p-message severity="info" [closable]="false" data-testid="log-viewer-level-note">
+            {{ 'observability.logs.level-note' | dm: [note.name, note.effectiveLevel] }}
+        </p-message>
+    }
+    @if (store.skipped() > 0) {
+        <p-message severity="warn" [closable]="false" data-testid="log-viewer-skipped">
+            {{ 'observability.logs.skipped' | dm: [number(store.skipped())] }}
+        </p-message>
+    }
+    @if (store.missed() > 0) {
+        <p-message severity="warn" [closable]="false" data-testid="log-viewer-missed">
+            {{ 'observability.logs.missed' | dm: [number(store.missed())] }}
+        </p-message>
+    }
+    @if (store.stale()) {
+        <p-message severity="error" [closable]="false" data-testid="log-viewer-stale">
+            {{ 'observability.node-line.stale' | dm }}
+            <dot-observability-time [value]="iso(store.lastGoodAt())" />
+        </p-message>
+    }
+</div>
+
+@if (isLoading()) {
+    <div
+        class="flex flex-col gap-2"
+        role="status"
+        [attr.aria-label]="'observability.logs.loading' | dm"
+        data-testid="log-viewer-loading">
+        <p-skeleton height="2rem" />
+        <p-skeleton height="16rem" />
+    </div>
+} @else if (isError()) {
+    <p-message severity="error" [closable]="false" data-testid="log-viewer-error">
+        <div class="flex items-center gap-3">
+            <span>{{ 'observability.logs.error' | dm }}</span>
+            <button
+                pButton
+                type="button"
+                class="p-button-sm p-button-outlined"
+                (click)="store.retry()"
+                data-testid="log-viewer-retry">
+                {{ 'observability.logs.retry' | dm }}
+            </button>
+        </div>
+    </p-message>
+} @else if (store.entries().length === 0) {
+    <p class="m-0" data-testid="log-viewer-empty">{{ 'observability.logs.empty' | dm }}</p>
+} @else {
+    <div class="flex min-h-96 flex-1 flex-col">
+        <dot-log-entry-table
+            [entries]="store.entries()"
+            [hasOlder]="store.hasOlder()"
+            (openEntry)="selected.set($event)"
+            (loadOlder)="store.loadOlder()" />
+    </div>
+}
+
+@if (selected(); as entry) {
+    <dot-log-entry-detail [entry]="entry" (closed)="closeDetail()" />
+}

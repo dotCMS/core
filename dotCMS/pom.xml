@@ -22,6 +22,8 @@
         <version.cargo.plugin>1.10.6</version.cargo.plugin>
         <assembly-directory>${basedir}/target/dist</assembly-directory>
         <docker.skip.build>${docker.skip}</docker.skip.build>
+        <jspc.skip>${docker.skip.build}</jspc.skip>
+        <jspc.dir>${project.build.directory}/jspc</jspc.dir>
         <!-- Tomcat -->
         <debug.host>*</debug.host>
         <!-- debug.args is set when remote-debug profile is activated with debug.enable flag-->
@@ -1815,13 +1817,36 @@
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>precompile-jsps</id>
+                        <phase>prepare-package</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <!-- WAR staging retains stale classes when switching profiles without clean. -->
+                                <delete dir="${project.build.directory}/${project.build.finalName}/WEB-INF/classes/org/apache/jsp"/>
+                                <delete dir="${exploded-webapp-dir}/WEB-INF/classes/org/apache/jsp"/>
+                                <ant antfile="${basedir}/ant-tasks.xml" target="precompile-jsps">
+                                    <reference refid="maven.compile.classpath"/>
+                                </ant>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-war-plugin</artifactId>
                 <configuration>
                     <archiveClasses>false</archiveClasses>
                     <!-- We will configure jar plugin ourselves to not use classifier -->
                     <attachClasses>false</attachClasses>
                     <classifier>war</classifier>
-                    <webXml>${legacy.webapp.dir}/WEB-INF/web.xml</webXml>
+                    <webXml>${jspc.dir}/webapp/WEB-INF/web.xml</webXml>
                     <overlays>
                         <overlay>
                             <groupId>com.dotcms</groupId>
@@ -1834,6 +1859,13 @@
                         </overlay>
                     </overlays>
                     <webResources>
+                        <resource>
+                            <directory>${jspc.dir}/classes</directory>
+                            <targetPath>WEB-INF/classes</targetPath>
+                            <includes>
+                                <include>**/*.class</include>
+                            </includes>
+                        </resource>
                         <resource>
                             <directory>${legacy.webapp.dir}</directory>
                             <filtering>false</filtering>
@@ -2172,6 +2204,18 @@
 
     <profiles>
         <profile>
+            <id>prod</id>
+            <activation>
+                <property>
+                    <name>prod</name>
+                    <value>true</value>
+                </property>
+            </activation>
+            <properties>
+                <jspc.skip>false</jspc.skip>
+            </properties>
+        </profile>
+        <profile>
             <id>tomcat9x</id>
             <activation>
 
@@ -2377,6 +2421,8 @@
                                                 <volume>${maven.multiModuleProjectDirectory}/core-web/dist/apps/dotcms-binary-field-builder:/srv/${tomcat-dist-folder}/webapps/ROOT/dotcms-binary-field-builder</volume>
                                                 <volume>${maven.multiModuleProjectDirectory}/core-web/dist/apps/dotcms-webcomponents:/srv/${tomcat-dist-folder}/webapps/ROOT/dotcms-webcomponents</volume>
                                                 <volume>${maven.multiModuleProjectDirectory}/core-web/dist/apps/dotcms-ui:/srv/${tomcat-dist-folder}/webapps/ROOT/dotAdmin</volume>
+                                                <!-- Local classes replace the generated servlets, so use runtime JSP mappings. -->
+                                                <volume>${legacy.webapp.dir}/WEB-INF/web.xml:/srv/${tomcat-dist-folder}/webapps/ROOT/WEB-INF/web.xml</volume>
                                                 <volume>${project.build.directory}/classes:/srv/${tomcat-dist-folder}/webapps/ROOT/WEB-INF/classes</volume>
                                                 <volume>${project.basedir}/src/main/webapp/WEB-INF/velocity:/srv/${tomcat-dist-folder}/webapps/ROOT/WEB-INF/velocity</volume>
                                                 <volume>${project.basedir}/src/main/webapp/WEB-INF/messages:/srv/${tomcat-dist-folder}/webapps/ROOT/WEB-INF/messages</volume>

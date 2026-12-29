@@ -4,6 +4,7 @@ import com.google.common.base.Preconditions;
 import com.dotmarketing.portlets.rules.exception.InvalidActionInstanceException;
 import java.net.URI;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -117,6 +118,17 @@ public class SendRedirectActionlet extends RuleActionlet<SendRedirectActionlet.I
         }
 
 
+        /**
+         * Builds the redirect target for the requested URL. When a Visitor's Current URL regex
+         * condition matched, each {@code $n} in the target is replaced with that regex's capture
+         * group {@code n}; a group that took no part in the match (an optional or repeated part
+         * that is absent, or the branch of an alternation that wasn't taken) is replaced with an
+         * empty string.
+         *
+         * @param urlIn the URL that was requested
+         * @param patternOpt the regex the URL condition matched, if the rule has one
+         * @return the redirect target, or {@code urlIn} unchanged if the regex doesn't match it
+         */
         String rewriteUrl(String urlIn, Optional<Pattern> patternOpt) {
 
             if (patternOpt.isEmpty()) {
@@ -130,7 +142,7 @@ public class SendRedirectActionlet extends RuleActionlet<SendRedirectActionlet.I
             }
             String newForward = this.redirectToUrl;
             for (int i = 1; i <= matcher.groupCount(); i++) {
-                newForward = newForward.replace("$" + i, matcher.group(i));
+                newForward = newForward.replace("$" + i, Objects.toString(matcher.group(i), ""));
             }
 
 

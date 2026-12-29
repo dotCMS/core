@@ -236,6 +236,17 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
             expect(spectator.query(DotLanguageFilterChipComponent)).toBeTruthy();
         });
 
+        /** Related content can be in another language, so the content's own is only the start. */
+        it('starts on the language of the content being edited and lets the editor change it', () => {
+            input = { ...input, contentletContext: { languageId: 2 } };
+            mountWith(withResults);
+
+            expect(spectator.query(DotLanguageFilterChipComponent)).toBeTruthy();
+            expect(searchMock).toHaveBeenLastCalledWith(
+                expect.objectContaining({ language: ['2'] })
+            );
+        });
+
         /**
          * FR-004. The target content type is a caller restriction, not a filter — offering the
          * chip would let the editor widen the result set past the relationship's own type, which
@@ -243,16 +254,6 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
          */
         it('does NOT offer the content-type chip', () => {
             expect(spectator.query(byTestId('add-relationships-content-type-chip'))).toBeNull();
-        });
-
-        /**
-         * The bar's button returns the dialog to the locale and site it opened with; it never
-         * empties anything, so "Clear all" would promise a state this dialog does not have.
-         */
-        it('labels the reset button for what it does', () => {
-            expect(spectator.query(DotFilterBarComponent)?.$clearAllLabel()).toBe(
-                'dot.relationship.add.dialog.reset.filters'
-            );
         });
     });
 
@@ -364,6 +365,14 @@ describe('AddRelationshipsComponent — shared surface (US1)', () => {
             const list = spectator.query(DotFolderListViewComponent);
 
             expect(list?.$selection()).toEqual([related]);
+        });
+
+        it('labels each locale with its name and ISO code, the format the field table uses', () => {
+            mountWith(withResults);
+
+            expect(spectator.query(DotFolderListViewComponent)?.$localeFormat()).toBe(
+                'nameAndCode'
+            );
         });
 
         it('passes an empty selection when the field relates nothing', () => {

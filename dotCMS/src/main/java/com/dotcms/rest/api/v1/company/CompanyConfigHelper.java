@@ -387,8 +387,8 @@ public class CompanyConfigHelper {
     }
 
     /**
-     * Maps a Liferay Company model to a CompanyConfigView with semantic field names. A stored
-     * logo is returned only when it is a dotAsset path, as {@link CompanyLogoPath#forwardPath(String)}.
+     * Returns the stored portal URL for branding edits, not the deployment's admin URL.
+     * Only dotAsset logo paths accepted by {@link CompanyLogoPath#forwardPath(String)} are shown.
      *
      * @param company the default company
      * @return the configuration view of the company
@@ -415,7 +415,7 @@ public class CompanyConfigHelper {
         return CompanyConfigView.builder()
                 .companyId(company.getCompanyId())
                 .companyName(company.getName())
-                .portalURL(company.getPortalURL())
+                .portalURL(company.getOldPortalURL())
                 .emailAddress(company.getEmailAddress())
                 .mx(company.getMx())
                 .primaryColor(company.getType())

@@ -20,7 +20,13 @@ import {
     DotSiteService,
     DotWorkflowActionsFireService
 } from '@dotcms/data-access';
-import { DotCMSContentlet, DotGeneratedAIImage, DotSite, PromptType } from '@dotcms/dotcms-models';
+import {
+    DotCMSContentlet,
+    DotGeneratedAIImage,
+    DotLanguage,
+    DotSite,
+    PromptType
+} from '@dotcms/dotcms-models';
 import { GlobalStore } from '@dotcms/store';
 import {
     ASSET_PICKER_LAUNCHER,
@@ -31,6 +37,7 @@ import { createFakeContentlet } from '@dotcms/utils-testing';
 
 import { DotFileFieldComponent } from './dot-file-field.component';
 
+import { DotEditContentStore } from '../../../../store/edit-content.store';
 import { BINARY_FIELD_MOCK, FILE_FIELD_MOCK, IMAGE_FIELD_MOCK } from '../../../../utils/mocks';
 import { IMAGE_EDITOR_LAUNCHER } from '../../../shared/image-editor-launcher';
 import { expectFieldLoading } from '../../../shared/testing/field-loading.testing';
@@ -63,6 +70,11 @@ describe('DotFileFieldComponent', () => {
         open: vi.fn().mockReturnValue(of(null))
     };
 
+    /** The language open in the editor. `undefined` while the locales load. */
+    const currentLocale = signal<DotLanguage | undefined>(undefined);
+    /** Whether the editor holds a translation copied from another language, not saved yet. */
+    const isCopyingLocale = signal(false);
+
     const createComponent = createComponentFactory({
         component: DotFileFieldComponent,
         imports: [ReactiveFormsModule],
@@ -71,6 +83,11 @@ describe('DotFileFieldComponent', () => {
             mockProvider(GlobalStore, { siteDetails: signal(SITE_MOCK) }),
             FileFieldStore,
             mockProvider(DotFileFieldUploadService),
+            mockProvider(DotEditContentStore, {
+                currentLocale,
+                isCopyingLocale,
+                hasAttemptedSubmit: signal(false)
+            }),
             mockProvider(DialogService),
             mockProvider(DotSiteService, { getCurrentSite: vi.fn(() => of(SITE_MOCK)) }),
             // Angular Edit Content host: the launcher is what makes the new AssetPicker the
@@ -95,6 +112,8 @@ describe('DotFileFieldComponent', () => {
     beforeEach(() => {
         mockImageEditorLauncher.isAvailable.mockReset().mockReturnValue(false);
         mockImageEditorLauncher.open.mockReset().mockReturnValue(of(null));
+        currentLocale.set(undefined);
+        isCopyingLocale.set(false);
 
         spectator = createComponent({
             props: {
@@ -546,6 +565,73 @@ describe('DotFileFieldComponent', () => {
             expect((dialogService.open as Mock).mock.calls[0][1].data).toEqual(
                 expect.objectContaining({ site: SITE_MOCK, mimeTypes: ['image/*'] })
             );
+        });
+
+        it('should use the new language while a translation still holds the source contentlet', () => {
+            const dialogService = stubDialog();
+            spectator.setInput('contentlet', createFakeContentlet({ languageId: 1 }));
+            currentLocale.set({ id: 2 } as DotLanguage);
+            isCopyingLocale.set(true);
+
+            spectator.component.showSelectExistingFileDialog();
+
+            expect((dialogService.open as Mock).mock.calls[0][1].data.languageId).toBe('2');
+        });
+    });
+
+    describe('language of the stored asset', () => {
+        /** Writes a stored value and returns the language its asset was asked for in. */
+        const loadedLanguage = () => {
+            const getAssetData = vi.spyOn(spectator.component.store, 'getAssetData');
+            spectator.component.writeValue('asset-identifier');
+            spectator.detectChanges();
+
+            return (getAssetData.mock.calls[0][0] as { languageId?: string }).languageId;
+        };
+
+        it('should be the language of the content, not one the editor is leaving', () => {
+            // After switching to a saved translation, its contentlet arrives before the locales.
+            spectator.setInput('contentlet', createFakeContentlet({ languageId: 2 }));
+            currentLocale.set({ id: 1 } as DotLanguage);
+
+            expect(loadedLanguage()).toBe('2');
+        });
+
+        it('should be the new language in a translation copied from another one', () => {
+            spectator.setInput('contentlet', createFakeContentlet({ languageId: 1 }));
+            currentLocale.set({ id: 2 } as DotLanguage);
+            isCopyingLocale.set(true);
+
+            expect(loadedLanguage()).toBe('2');
+        });
+
+        it('should reload when switching to a saved translation with the same asset', () => {
+            spectator.setInput('contentlet', createFakeContentlet({ languageId: 1 }));
+            const getAssetData = vi.spyOn(spectator.component.store, 'getAssetData');
+            spectator.component.writeValue('asset-identifier');
+            spectator.detectChanges();
+
+            // The form is reused, so the field gets the same identifier again.
+            spectator.setInput('contentlet', createFakeContentlet({ languageId: 2 }));
+            spectator.component.writeValue('asset-identifier');
+            spectator.detectChanges();
+
+            expect(getAssetData).toHaveBeenLastCalledWith({
+                identifier: 'asset-identifier',
+                languageId: '2'
+            });
+        });
+
+        it('should not reload when the contentlet changes but its language does not', () => {
+            spectator.setInput('contentlet', createFakeContentlet({ languageId: 1 }));
+            const getAssetData = vi.spyOn(spectator.component.store, 'getAssetData');
+            spectator.component.writeValue('asset-identifier');
+            spectator.detectChanges();
+
+            spectator.setInput('contentlet', createFakeContentlet({ languageId: 1, locked: true }));
+            spectator.detectChanges();
+
+            expect(getAssetData).toHaveBeenCalledTimes(1);
         });
     });
 

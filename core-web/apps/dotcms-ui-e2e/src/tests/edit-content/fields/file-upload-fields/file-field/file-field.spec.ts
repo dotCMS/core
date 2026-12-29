@@ -153,8 +153,8 @@ test.describe('select an existing file through the AssetPicker', () => {
         await field.openSelectExistingDialog();
         await picker.waitForVisible();
 
-        // Nothing picked yet, so there is nothing to confirm.
-        await picker.expectConfirmDisabled();
+        // Nothing picked yet: Confirm stays clickable and says a file has to be selected first.
+        await picker.expectConfirmRequiresSelection();
 
         await picker.searchFor(assetName);
         await picker.expectRowVisible(assetName);
@@ -162,7 +162,7 @@ test.describe('select an existing file through the AssetPicker', () => {
         // Clicking the title, not the row padding: the whole row is the selection target here.
         await picker.selectRowByTitle(assetName);
         await picker.expectRowSelected(assetName);
-        await picker.expectConfirmEnabled();
+        await picker.expectNoSelectionRequired();
 
         await picker.confirm();
 

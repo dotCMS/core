@@ -1,5 +1,6 @@
 package com.dotcms.inference.model;
 
+import com.dotcms.ai.ratelimit.AiRateLimits;
 import com.dotmarketing.util.Config;
 
 /**
@@ -51,11 +52,18 @@ public record InferenceLimits(int maxConcurrentStreams,
     public static final int DEFAULT_MAX_IMAGES_PER_REQUEST = 10;
 
     /**
+     * Reads the limits as currently configured on this node.
+     *
+     * <p>The stream ceiling is read so that a value that is not a whole number, or is negative,
+     * falls back to the default instead of throwing: it is now checked on every streamed answer from
+     * both dotAI endpoint families, so a typo must not fail them all. Zero stays zero, which refuses
+     * every stream.</p>
+     *
      * @return the limits as currently configured on this node
      */
     public static InferenceLimits current() {
         return new InferenceLimits(
-                Config.getIntProperty(MAX_CONCURRENT_STREAMS_KEY, DEFAULT_MAX_CONCURRENT_STREAMS),
+                AiRateLimits.wholeNumber(MAX_CONCURRENT_STREAMS_KEY, DEFAULT_MAX_CONCURRENT_STREAMS, 0),
                 Config.getIntProperty(COMPLETION_TIMEOUT_SECONDS_KEY, DEFAULT_COMPLETION_TIMEOUT_SECONDS),
                 Config.getIntProperty(MAX_REQUEST_BYTES_KEY, DEFAULT_MAX_REQUEST_BYTES),
                 Config.getIntProperty(MAX_IMAGES_PER_REQUEST_KEY, DEFAULT_MAX_IMAGES_PER_REQUEST));

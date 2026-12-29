@@ -57,6 +57,7 @@ import org.junit.runners.Suite.SuiteClasses;
 
         StartEndScheduledExperimentsJobTest.class,
         RulesAPIImplIntegrationTest.class,
+        com.dotcms.rest.api.v1.environment.EnvironmentsResourceTest.class,
         ExperimentAPIImpIntegrationTest.class,
         ExperimentResultsQueryFactoryIntegrationTest.class,
         ExperimentsResourceIntegrationTest.class,
@@ -86,6 +87,7 @@ import org.junit.runners.Suite.SuiteClasses;
         com.dotcms.enterprise.publishing.remote.HostBundlerHandlerTest.class,
         com.dotcms.enterprise.priv.ESSearchProxyTest.class,
         com.dotcms.util.pagination.ContentTypesPaginatorTest.class,
+        com.dotcms.observability.logviewer.LogCaptureIntegrationTest.class,
         com.dotcms.util.marshal.MarshalUtilsIntegrationTest.class,
         com.dotcms.util.RelationshipUtilTest.class,
         com.dotcms.util.ImportUtilTest.class,
@@ -112,6 +114,7 @@ import org.junit.runners.Suite.SuiteClasses;
         ExperimentUrlPatternCalculatorIntegrationTest.class,
         JsEngineTest.class,
         EmailActionletTest.class,
+        com.dotcms.rest.api.v1.observability.ObservabilityLogResourceIntegrationTest.class,
         OpenAIGenerateImageActionletTest.class,
         RequestMatcherTest.class,
         com.dotmarketing.portlets.rules.conditionlet.ConditionletOSGIFTest.class,

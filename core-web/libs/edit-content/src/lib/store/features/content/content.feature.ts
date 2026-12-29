@@ -27,6 +27,12 @@ import {
 import { EDIT_CONTENT_NAVIGATION_OVERRIDE } from '../../../models/edit-content-navigation-override';
 import { DotEditContentService } from '../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../services/host/edit-content-host.model';
+import { contentHeading } from '../../../utils/content-heading.util';
+import {
+    EditorSection,
+    getContentTypeOverrides,
+    isSectionHidden
+} from '../../../utils/content-type-overrides.util';
 import { resolveSidebarOpen, transformFormDataFn } from '../../../utils/functions.util';
 import {
     getContentletStateFromStatus,
@@ -72,6 +78,25 @@ export function withContent() {
             isPage: computed(
                 () => store.contentType()?.baseType === DotCMSBaseTypesContentTypes.HTMLPAGE
             ),
+
+            /** The sections the editor leaves out for the current content type (#39145). */
+            hiddenSections: computed<readonly EditorSection[]>(
+                () => getContentTypeOverrides(store.contentType())?.hiddenSections ?? []
+            ),
+
+            /**
+             * Whether to offer the rules of the current content: always for pages, and for the
+             * other types that have rules when the user can open the Rules portlet.
+             */
+            canSeeRules: computed(() => {
+                const contentType = store.contentType();
+
+                return (
+                    contentType?.baseType === DotCMSBaseTypesContentTypes.HTMLPAGE ||
+                    (!!getContentTypeOverrides(contentType)?.hasRules &&
+                        store.canAccessRules() === true)
+                );
+            }),
 
             /**
              * Computed property that determines if the new content editor feature is enabled.
@@ -129,7 +154,8 @@ export function withContent() {
              * LOADED — when the sidebar is closed (its data never loads) or the
              * content is new / has no identifier (reference pages and activities only
              * load for existing content). ERROR counts as settled so a failed sidebar
-             * request never hangs the editor behind the loader.
+             * request never hangs the editor behind the loader. A section the content type hides
+             * is never requested, so it is not waited for either.
              */
             isFullyLoaded: computed(() => {
                 if (store.state() !== ComponentStatus.LOADED) {
@@ -157,8 +183,13 @@ export function withContent() {
                 const settled = (status: ComponentStatus) =>
                     status === ComponentStatus.LOADED || status === ComponentStatus.ERROR;
 
+                const contentType = store.contentType();
+
                 return (
-                    settled(store.information().status) && settled(store.activitiesStatus().status)
+                    (isSectionHidden(contentType, 'references') ||
+                        settled(store.information().status)) &&
+                    (isSectionHidden(contentType, 'comments') ||
+                        settled(store.activitiesStatus().status))
                 );
             })
         })),
@@ -394,7 +425,12 @@ export function withContent() {
                                         const initialContentletState =
                                             getContentletStateFromStatus(workflowStatus);
 
-                                        const titleString = `${contentlet.title}`;
+                                        // Content with no title of its own is headed by its
+                                        // type's name, not the identifier dotCMS titles it with.
+                                        const titleString = contentHeading(
+                                            contentlet,
+                                            contentType.name
+                                        );
 
                                         // The host decides whether these apply: the full-screen
                                         // host updates the title/breadcrumb, the dialog host

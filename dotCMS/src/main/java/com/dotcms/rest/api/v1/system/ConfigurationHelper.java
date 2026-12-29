@@ -15,8 +15,10 @@ import com.dotcms.util.LanguageBundleVersion;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Constants;
+import com.dotmarketing.util.EmailUtils;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.Mailer;
+import com.dotmarketing.util.PortletURLUtil;
 import com.dotmarketing.util.UtilMethods;
 import com.liferay.portal.language.LanguageException;
 import com.liferay.portal.language.LanguageUtil;
@@ -375,7 +377,9 @@ public class ConfigurationHelper implements Serializable {
 					mail.setFromEmail(senderEmail);
 					mail.setFromName(mailName);
 					mail.setSubject("dotCMS From address test e-mail.");
-					mail.setHTMLAndTextBody("This email was successfully sent by dotCMS.");
+					final String adminUrl = APILocator.getAdminSiteAPI().getAdminSiteUrl()
+							+ "/" + PortletURLUtil.URL_ADMIN_PREFIX + "/";
+					EmailUtils.setTestEmailBody(mail, adminUrl);
 					final boolean result = mail.sendMessage();
 					systemNotifyTestEmail(user, senderEmail, result);
 				}, dotSubmitter);

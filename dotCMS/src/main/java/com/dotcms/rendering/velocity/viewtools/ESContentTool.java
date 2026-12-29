@@ -27,7 +27,9 @@ import org.apache.velocity.tools.view.tools.ViewTool;
 import com.liferay.portal.model.User;
 
 // ES-DECOMMISSION: the deprecated esSearch / esRaw bridge methods return Elasticsearch types on the
-// old path (Phases 0-1). Remove them at the R7 cutover.
+// old path (Phases 0-1). At the R7 cutover remove only that old-path branch, which calls
+// ContentletAPI.esSearch / esSearchRaw; the Velocity methods themselves stay, always served by the
+// neutral search, so existing templates keep working.
 public class ESContentTool implements ViewTool {
 
 	private HttpServletRequest req;
@@ -108,8 +110,8 @@ public class ESContentTool implements ViewTool {
 	 * @throws DotSecurityException if the current {@link User} cannot run the search
 	 * @throws DotDataException if the search fails
 	 * @deprecated Bridged so existing templates keep working in every migration phase,
- *             Phase 3 included; it will be removed in a later, announced release.
- *             Use {@link #search(String)} for new code.
+ *             Phase 3 included. It is not being removed from the Velocity layer for now;
+ *             use {@link #search(String)} for new code.
 	 */
 	@Deprecated(forRemoval = true)
 	@SuppressWarnings("deprecation")
@@ -137,8 +139,8 @@ public class ESContentTool implements ViewTool {
 	 * @throws DotSecurityException if the current {@link User} cannot run the search
 	 * @throws DotDataException if the search fails
 	 * @deprecated Bridged so existing templates keep working in every migration phase,
- *             Phase 3 included; it will be removed in a later, announced release.
- *             Use {@link #raw(String)} for new code.
+ *             Phase 3 included. It is not being removed from the Velocity layer for now;
+ *             use {@link #raw(String)} for new code.
 	 */
 	@Deprecated(forRemoval = true)
 	@SuppressWarnings("deprecation")

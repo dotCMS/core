@@ -1,6 +1,7 @@
 package com.dotcms.rest;
 
 import javax.validation.constraints.NotNull;
+import org.hibernate.validator.constraints.NotBlank;
 import com.dotcms.rest.api.Validated;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -14,6 +15,7 @@ import java.util.List;
 public class EnvironmentForm  extends Validated implements java.io.Serializable {
 
     @NotNull
+    @NotBlank
     @JsonProperty("name")
     private final String name;
 

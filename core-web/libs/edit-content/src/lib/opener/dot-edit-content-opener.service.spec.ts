@@ -39,6 +39,7 @@ import { createFakeContentlet, createFakeContentType } from '@dotcms/utils-testi
 import { DotEditContentOpenerService } from './dot-edit-content-opener.service';
 import { DotPanelUrlStateService } from './url/dot-panel-url-state.service';
 
+import { DotEditContentSkeletonComponent } from '../components/dot-edit-content-skeleton/dot-edit-content-skeleton.component';
 import { DotEditContentRequest } from '../models/dot-edit-content-request.model';
 import { DotOpenContentEvent } from '../models/dot-open-content-event.model';
 
@@ -685,6 +686,18 @@ describe('DotEditContentOpenerService', () => {
         });
     });
 
+    // The panel stands the editor's skeleton in while the editor is resolved and its chunk loads,
+    // the same one the editor shows while the content loads, so the drawer never jumps (#38965).
+    describe('loading', () => {
+        it('shows a form-shaped skeleton until the editor loads', async () => {
+            spectator.service.open(EDIT_REQUEST, { injector });
+
+            const { config } = await lastOpen();
+
+            expect(config.placeholder).toBe(DotEditContentSkeletonComponent);
+        });
+    });
+
     describe('heading', () => {
         it("uses the request's title when it has one", async () => {
             spectator.service.open(EDIT_REQUEST, { injector });
@@ -692,6 +705,26 @@ describe('DotEditContentOpenerService', () => {
             const { config } = await lastOpen();
 
             expect(heading(config)).toBe('My post');
+        });
+
+        // dotCMS titles content whose type has no title field with its identifier, which is no
+        // name for an author: the content type's name heads it instead (#38965).
+        it("uses the content type's name when the title is the content's identifier", async () => {
+            resolveEditor.mockReturnValue(
+                of({
+                    editor: 'new',
+                    contentType: createFakeContentType({ variable: 'Blog', name: 'Blog Post' })
+                })
+            );
+
+            spectator.service.open(
+                { ...EDIT_REQUEST, title: EDIT_REQUEST.identifier },
+                { injector }
+            );
+
+            const { config } = await lastOpen();
+
+            expect(heading(config)).toBe('Blog Post');
         });
 
         it("falls back to the content type's name for a create", async () => {

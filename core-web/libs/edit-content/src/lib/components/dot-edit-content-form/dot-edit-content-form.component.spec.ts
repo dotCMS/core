@@ -7,7 +7,7 @@ import {
     Spectator,
     SpyObject
 } from '@openng/spectator/vitest';
-import { of, Subject } from 'rxjs';
+import { NEVER, of, Subject } from 'rxjs';
 import { Mock, MockInstance, expect, vi } from 'vitest';
 
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
@@ -62,7 +62,6 @@ import { DotEditContentFormComponent } from './dot-edit-content-form.component';
 
 import { DotHostFolderFieldComponent } from '../../fields/dot-edit-content-host-folder-field/components/host-folder-field/host-folder-field.component';
 import { DotRelationshipFieldComponent } from '../../fields/dot-edit-content-relationship-field/components/dot-relationship-field/dot-relationship-field.component';
-import { RelationshipFieldService } from '../../fields/dot-edit-content-relationship-field/store/relationship-field.service';
 import { DISABLED_WYSIWYG_FIELD } from '../../models/disabledWYSIWYG.constant';
 import {
     FIELD_INTERACTION_EVENT,
@@ -2863,10 +2862,8 @@ describe('DotFormComponent', () => {
     });
 
     describe('Load writes through the real Relationship and Host/Folder fields (T-D1)', () => {
-        type PreparedRelationship = ReturnType<RelationshipFieldService['prepareField']>;
         type SitesPage = ReturnType<DotBrowsingService['getSitesPage']>;
 
-        let relationshipLoad$: Subject<unknown>;
         let sitesPage$: Subject<{ sites: TreeNodeItem[]; pagination: DotPagination }>;
 
         const site = (hostname: string): TreeNodeItem => ({
@@ -2875,7 +2872,8 @@ describe('DotFormComponent', () => {
             data: { type: 'site', id: `${hostname}-id`, hostname, path: '' }
         });
 
-        const related = (identifier: string) => ({ identifier }) as DotCMSContentlet;
+        const related = (identifier: string) =>
+            ({ identifier, inode: `${identifier}-inode` }) as DotCMSContentlet;
 
         const [firstRow] = MOCK_CONTENTTYPE_1_TAB.layout;
         const [firstColumn, ...otherColumns] = firstRow.columns ?? [];
@@ -2917,19 +2915,6 @@ describe('DotFormComponent', () => {
                 .query(`[data-field-variable="${variable}"]`)
                 ?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
 
-        /** The Relationship store's own load: `initialize` resolving `prepareField`. */
-        const relationshipLoads = (data: DotCMSContentlet[]) => {
-            relationshipLoad$.next({
-                contentType: null,
-                isNewEditorEnabled: false,
-                relationships: null,
-                selectionMode: 'multiple',
-                columns: [],
-                data
-            });
-            spectator.detectChanges();
-        };
-
         /** The Host/Folder store's own load: `loadSites` resolving its first page of sites. */
         const hostFolderLoads = (sites: TreeNodeItem[]) => {
             sitesPage$.next({
@@ -2940,11 +2925,9 @@ describe('DotFormComponent', () => {
         };
 
         beforeEach(fakeAsync(() => {
-            relationshipLoad$ = new Subject();
             sitesPage$ = new Subject();
-            vi.spyOn(spectator.inject(RelationshipFieldService), 'prepareField').mockReturnValue(
-                relationshipLoad$ as unknown as PreparedRelationship
-            );
+            // The related content type never arrives: the field must not depend on it.
+            dotContentTypeService.getContentType.mockReturnValue(NEVER);
             const browsing = spectator.inject(DotBrowsingService);
             vi.spyOn(browsing, 'getSitesPage').mockReturnValue(sitesPage$ as unknown as SitesPage);
             // The saved value names a host: the load looks it up first, and finds no exact match.
@@ -2966,7 +2949,12 @@ describe('DotFormComponent', () => {
             workflowActionsService.getByInode.mockReturnValue(
                 of(MOCK_WORKFLOW_ACTIONS_NEW_ITEMNTTYPE_1_TAB)
             );
-            dotEditContentService.getContentById.mockReturnValue(of(MOCK_CONTENTLET_1_OR_2_TABS));
+            dotEditContentService.getContentById.mockReturnValue(
+                of({
+                    ...MOCK_CONTENTLET_1_OR_2_TABS,
+                    relationshipField: [related('rel-1'), related('rel-2')]
+                })
+            );
             workflowActionsService.getWorkFlowActions.mockReturnValue(
                 of(MOCK_SINGLE_WORKFLOW_ACTIONS)
             );
@@ -2990,13 +2978,6 @@ describe('DotFormComponent', () => {
             expect(store.isFormDirty()).toBe(false);
         });
 
-        it('should not mark the form dirty when the Relationship field loads its items', () => {
-            relationshipLoads([related('rel-1'), related('rel-2')]);
-
-            expect(store.form().values['relationshipField']).toBe('rel-1,rel-2');
-            expect(store.isFormDirty()).toBe(false);
-        });
-
         it('should not mark the form dirty when the Host/Folder field resolves its site', () => {
             hostFolderLoads([site('demo.dotcms.com')]);
 
@@ -3004,26 +2985,25 @@ describe('DotFormComponent', () => {
             expect(store.isFormDirty()).toBe(false);
         });
 
-        it('should not mark the form dirty when both load slowly, five seconds after the form is built', fakeAsync(() => {
+        it('should not mark the form dirty when the Host/Folder field loads slowly, five seconds after the form is built', fakeAsync(() => {
             tick(5000);
-            relationshipLoads([related('rel-1')]);
             hostFolderLoads([site('demo.dotcms.com')]);
 
-            expect(store.form().values['relationshipField']).toBe('rel-1');
             expect(store.form().values['siteOrFolder']).toBe('demo.dotcms.com:/');
             expect(store.isFormDirty()).toBe(false);
         }));
 
-        it('should mark the form dirty when the author relates an item', fakeAsync(() => {
-            relationshipLoads([related('rel-1')]);
-
-            pressOn('relationshipField');
-            // The pick comes back from a dialog or an overlay outside the field, in a later task.
-            tick(1);
-            relationshipField().store.setData([related('rel-1'), related('rel-2')]);
-            spectator.detectChanges();
-
+        it('should keep the saved relationships while the related content type loads', () => {
             expect(store.form().values['relationshipField']).toBe('rel-1,rel-2');
+        });
+
+        it('should mark the form dirty when the author removes a related item', fakeAsync(() => {
+            pressOn('relationshipField');
+            relationshipField().deleteItem('rel-1-inode');
+            spectator.detectChanges();
+            tick(1);
+
+            expect(store.form().values['relationshipField']).toBe('rel-2');
             expect(store.isFormDirty()).toBe(true);
         }));
 

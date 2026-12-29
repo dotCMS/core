@@ -3,10 +3,12 @@
  */
 package com.dotmarketing.business;
 
+import com.dotmarketing.business.cache.provider.CacheLookupTotals;
 import com.dotmarketing.business.cache.provider.CacheProviderStats;
 import com.dotmarketing.business.cache.transport.CacheTransport;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 
@@ -105,6 +107,16 @@ public interface DotCacheAdministrator  {
 	void shutdown ();
 
 	List<CacheProviderStats> getCacheStatsList ();
+
+	/**
+	 * Returns the cache lookups counted since start, read from in-memory counters only: unlike
+	 * {@link #getCacheStatsList()} it never computes a region's size, so it is cheap to read often.
+	 *
+	 * @return the totals, or empty when no cache provider counts lookups
+	 */
+	default Optional<CacheLookupTotals> getLookupTotals () {
+		return Optional.empty();
+	}
 
 	Class getImplementationClass ();
 

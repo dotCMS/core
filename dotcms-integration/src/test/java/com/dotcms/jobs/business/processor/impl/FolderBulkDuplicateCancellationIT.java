@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import javax.inject.Inject;
 import org.awaitility.Awaitility;
+import org.awaitility.core.ConditionTimeoutException;
 import org.jboss.weld.junit5.EnableWeld;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -106,14 +107,47 @@ public class FolderBulkDuplicateCancellationIT extends Junit5WeldBaseTest {
         final String jobId = jobQueueManagerAPI.createJob(FolderBulkDuplicateHelper.QUEUE_NAME,
                 parameters);
 
-        Awaitility.await().atMost(10, TimeUnit.SECONDS)
-                .until(() -> jobQueueManagerAPI.getJob(jobId).state() == JobState.RUNNING);
+        awaitState(jobId, JobState.RUNNING, 10, "before cancelling");
         jobQueueManagerAPI.cancelJob(jobId);
-        Awaitility.await().atMost(60, TimeUnit.SECONDS)
-                .pollInterval(100, TimeUnit.MILLISECONDS)
-                .until(() -> jobQueueManagerAPI.getJob(jobId).state() == JobState.CANCELED);
+        awaitState(jobId, JobState.CANCELED, 60, "after cancelling");
 
         return jobQueueManagerAPI.getJob(jobId);
+    }
+
+    /**
+     * Waits for the job to reach the given state. On timeout the failure names the state the job
+     * was actually in, so a job that failed or finished instead of reaching the wanted state is
+     * visible in the report rather than a bare {@code ConditionTimeoutException}.
+     *
+     * @param jobId   the job to watch
+     * @param wanted  the state to wait for
+     * @param seconds how long to wait
+     * @param phase   where in the test this wait sits, for the failure message
+     */
+    private void awaitState(final String jobId, final JobState wanted, final int seconds,
+            final String phase) throws Exception {
+        try {
+            Awaitility.await().atMost(seconds, TimeUnit.SECONDS)
+                    .pollInterval(100, TimeUnit.MILLISECONDS)
+                    .until(() -> jobQueueManagerAPI.getJob(jobId).state() == wanted);
+        } catch (final ConditionTimeoutException e) {
+            final String waited = String.format("job %s did not reach %s within %ds %s",
+                    jobId, wanted, seconds, phase);
+            try {
+                final Job job = jobQueueManagerAPI.getJob(jobId);
+                throw new AssertionError(String.format(
+                        "%s: state=%s, executionNode=%s, startedAt=%s, completedAt=%s, result=%s",
+                        waited, job.state(), job.executionNode(), job.startedAt(),
+                        job.completedAt(), job.result()), e);
+            } catch (final AssertionError assertion) {
+                throw assertion;
+            } catch (final Exception lookup) {
+                // the job could not be read back: still say what timed out, and why we cannot say more
+                lookup.addSuppressed(e);
+                throw new AssertionError(waited + " (the job could not be read back: " + lookup + ")",
+                        lookup);
+            }
+        }
     }
 
     private BatchItemResult resultFor(final List<BatchItemResult> results, final Folder folder) {

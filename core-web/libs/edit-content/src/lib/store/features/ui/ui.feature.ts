@@ -11,6 +11,7 @@ import { computed, effect, untracked } from '@angular/core';
 
 import { rememberTab } from './remembered-tab';
 
+import { isSectionHidden } from '../../../utils/content-type-overrides.util';
 import {
     getStoredUIState,
     resolveSidebarOpen,
@@ -18,6 +19,9 @@ import {
     transformFormDataFn
 } from '../../../utils/functions.util';
 import { EditContentState } from '../../edit-content.store';
+
+/** Index of the sidebar's Comments tab. */
+const COMMENTS_TAB = 2;
 
 /**
  * Feature that manages UI-related state for the content editor: the form's tabs, the sidebar,
@@ -41,13 +45,18 @@ export function withUI() {
                 resolveSidebarOpen(store.sidebarOpenOverride(), store.uiState().isSidebarOpen)
             ),
             /**
-             * Computed property that returns the active sidebar tab
+             * Computed property that returns the active sidebar tab. The first one (Actions) for
+             * new content, and when the remembered one is Comments but the content type hides it;
+             * the saved preference stays as it is.
              */
             activeSidebarTab: computed(() => {
                 const initialState = store.initialContentletState();
-                const uiState = store.uiState();
+                const { activeSidebarTab } = store.uiState();
+                const isHidden =
+                    activeSidebarTab === COMMENTS_TAB &&
+                    isSectionHidden(store.contentType(), 'comments');
 
-                return initialState === 'new' ? 0 : uiState.activeSidebarTab;
+                return initialState === 'new' || isHidden ? 0 : activeSidebarTab;
             }),
 
             /**

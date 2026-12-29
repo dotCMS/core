@@ -3,6 +3,7 @@ package com.dotcms.rest.api.v1.system;
 import static com.dotcms.rest.ResponseEntityView.OK;
 
 import com.dotcms.featureflag.FeatureFlagName;
+import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.rest.InitDataObject;
 import com.dotcms.rest.WebResource.InitBuilder;
 import com.dotcms.util.ObfuscationUtil;
@@ -104,7 +105,8 @@ public class ConfigurationResource implements Serializable {
             // libvips engine toggle: the new image editor reads it to gate AVIF output.
             FeatureFlagName.IMAGE_API_USE_LIBVIPS,
             FeatureFlagName.FEATURE_FLAG_DOTAI_CONFIG_UI,
-            FeatureFlagName.FEATURE_FLAG_EXPERIMENTS_PORTLET);
+            FeatureFlagName.FEATURE_FLAG_EXPERIMENTS_PORTLET,
+            FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET);
 
 	/**
 	 * Keys readable whatever {@code CONFIGURATION_WHITE_LIST} says, because a part of the UI
@@ -136,7 +138,9 @@ public class ConfigurationResource implements Serializable {
                             // UVE Experiments entry-point switch (#37005). Must be in BOTH
                             // sets: omitted here the key is silently dropped from the
                             // response and the frontend reads the switch as enabled.
-                            FeatureFlagName.FEATURE_FLAG_EXPERIMENTS_PORTLET }));
+                            FeatureFlagName.FEATURE_FLAG_EXPERIMENTS_PORTLET,
+                            // Observability portlet "turned off" notice. Must be in BOTH sets.
+                            FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET }));
 
 	/**
 	 * The keys the configuration endpoint may return: the configured whitelist plus
@@ -253,7 +257,17 @@ public class ConfigurationResource implements Serializable {
 	}
 
 
+	/**
+	 * Reads one requested key from the configuration. The Observability feature flag is the
+	 * exception: it is answered from {@link ObservabilityFeature#isEnabled()}, the value read
+	 * once at startup that the backend endpoints use, not from the live property, so the UI and
+	 * the backend cannot disagree after the property is changed without a restart.
+	 */
 	private Object recoveryFromConfig (final String key) {
+		if (FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET.equals(removePrefix(key))) {
+			final boolean enabled = ObservabilityFeature.isEnabled();
+			return key.startsWith("boolean:") ? (Object) enabled : String.valueOf(enabled);
+		}
 		if (key.startsWith("list:")) {
 
 			return Arrays.asList(Config.getStringArrayProperty(key.replace("list:", StringPool.BLANK), new String[]{}));

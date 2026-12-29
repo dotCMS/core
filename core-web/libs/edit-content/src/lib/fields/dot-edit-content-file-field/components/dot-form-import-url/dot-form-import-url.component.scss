@@ -39,8 +39,17 @@
     gap: 0.5rem;
 }
 
+// Error text — the local equivalent of `.form .p-field-error` (`text-sm text-red-500`).
+// The `p-field-error` class that `dot-field-validation-message` renders matches nothing
+// here (no `.form` ancestor), so without this the message inherits the body's slate text
+// colour. Set on the slot so it inherits into the child component's `<small>` without
+// `::ng-deep`; the hex fallback (Tailwind `red-500`) covers the legacy Dojo bundle,
+// where the theme CSS variables aren't injected.
 .dot-form-import-url__error-slot {
     min-height: 1.5rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: var(--p-red-500, #ef4444);
 }
 
 .dot-form-import-url__actions {

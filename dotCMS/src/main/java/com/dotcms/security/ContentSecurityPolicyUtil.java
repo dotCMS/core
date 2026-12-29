@@ -12,10 +12,13 @@ import org.apache.commons.lang.RandomStringUtils;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -127,6 +130,34 @@ public class ContentSecurityPolicyUtil {
     public static final String DEFAULT_BACKEND_POLICY = "frame-ancestors 'self'; object-src 'none'";
 
     private static final List<String> BACKEND_PATH_PREFIXES = List.of("/dotAdmin", "/api", "/html");
+
+    /**
+     * Turns the file asset policy on or off. On by default: files served by the asset exporter
+     * whose type a browser opens as a document (HTML, XHTML, SVG and XML) carry the policy set in
+     * {@value #FILE_ASSET_POLICY}, or {@link #DEFAULT_FILE_ASSET_POLICY} when it is not set. Off:
+     * they carry no policy header.
+     */
+    public static final String FILE_ASSET_ENABLED = "CONTENT_SECURITY_POLICY_FILE_ASSET_ENABLED";
+
+    /**
+     * The policy sent with file assets of a document type, replacing
+     * {@link #DEFAULT_FILE_ASSET_POLICY}. A blank value sends no policy.
+     */
+    public static final String FILE_ASSET_POLICY = "CONTENT_SECURITY_POLICY_FILE_ASSET_HEADER";
+
+    /**
+     * The file asset policy sent when {@value #FILE_ASSET_POLICY} is not set. The file is still
+     * displayed, but its scripts, forms and plugins do not run and it is treated as coming from a
+     * unique origin, so it cannot read the site's cookies or call its APIs with them.
+     */
+    public static final String DEFAULT_FILE_ASSET_POLICY = "sandbox";
+
+    /** Name of the response header that carries an enforced policy. */
+    private static final String CONTENT_SECURITY_POLICY_HEADER = "Content-Security-Policy";
+
+    /** Content types browsers open as a document, besides any other {@code +xml} type. */
+    private static final Set<String> DOCUMENT_TYPES = Set.of("text/html", "application/xhtml+xml",
+            "image/svg+xml", "text/xml", "application/xml", "text/xsl");
 
     static {
         contentSecurityPolicyResolvers = Map.of(
@@ -274,7 +305,58 @@ public class ContentSecurityPolicyUtil {
     }
 
     /**
-     * Reads one of the back-end policy switches. These are read on every back-end request, and
+     * Writes the file asset policy to the response when the served content type is one a browser
+     * opens as a document and the policy is enabled. Those types are {@code text/html},
+     * {@code application/xhtml+xml}, {@code image/svg+xml}, {@code text/xml},
+     * {@code application/xml}, {@code text/xsl} and any other {@code +xml} type; the comparison
+     * ignores case and parameters such as {@code charset}. Every other type (images other than
+     * SVG, PDF, plain text, style sheets, scripts, audio and video) is left untouched. The
+     * switches are read on every call, as for the back-end policy, so a change needs no restart.
+     *
+     * <p>A policy already on the response, such as one a response-header rule wrote, is kept as
+     * it is: this policy is added as a further header, and browsers enforce every policy they
+     * receive. It is not added again when the response already carries the same value.
+     *
+     * @param response    the response to write the header to
+     * @param contentType the content type the file is served with; may be {@code null}
+     */
+    public static void addFileAssetHeader(final HttpServletResponse response,
+            final String contentType) {
+        if (!isDocumentType(contentType) || !readBackendFlag(FILE_ASSET_ENABLED, true)) {
+            return;
+        }
+        final String policy = Config.getStringProperty(FILE_ASSET_POLICY, DEFAULT_FILE_ASSET_POLICY);
+        if (!UtilMethods.isSet(policy)) {
+            return;
+        }
+        final String value = policy.trim();
+        final Collection<String> existing = response.getHeaders(CONTENT_SECURITY_POLICY_HEADER);
+        if (existing != null && existing.stream().anyMatch(
+                header -> header != null && value.equals(header.trim()))) {
+            return;
+        }
+        response.addHeader(CONTENT_SECURITY_POLICY_HEADER, value);
+    }
+
+    /**
+     * Tells whether browsers open a file of this content type as a document of its own.
+     *
+     * @param contentType the content type, possibly with parameters; may be {@code null}
+     * @return true for HTML, XHTML, SVG and XML types, false for anything else
+     */
+    private static boolean isDocumentType(final String contentType) {
+        if (contentType == null) {
+            return false;
+        }
+        final int parameters = contentType.indexOf(';');
+        final String type = (parameters < 0 ? contentType : contentType.substring(0, parameters))
+                .trim().toLowerCase(Locale.ROOT);
+        return DOCUMENT_TYPES.contains(type) || (type.indexOf('/') > 0 && type.endsWith("+xml"));
+    }
+
+    /**
+     * Reads one of the policy switches (the back-end ones and the file asset one). These are read
+     * on every request they apply to, and
      * the raw string is checked here rather than through
      * {@link Config#getBooleanProperty(String, boolean)}, because that method throws for a bad
      * value from a properties file or environment variable but silently reads a bad value from

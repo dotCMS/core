@@ -1,10 +1,12 @@
-name: 'Deploy Docker Artifact'
-description: 'Build and push a docker image to a registry from a Docker context passed from a run'
+name: 'Build native Docker image'
+description: 'Build a single platform and return its digest and proposed tags for publication'
 inputs:
   docker_platforms:
-    description: 'Docker platforms to build the image on'
+    description: 'Native Linux platform for this runner'
+    required: true
+  build-contexts:
+    description: 'Named BuildKit contexts, e.g. the exact main image for the dev build'
     required: false
-    default: 'linux/amd64'
   docker_registry:
     description: 'Docker registry to push the image to (DOCKER.IO, GHCR.IO, BOTH)'
     required: false
@@ -89,8 +91,11 @@ inputs:
     required: false
     default: ''
 outputs:
+  digest:
+    description: 'Digest of this platform build'
+    value: ${{ steps.build.outputs.digest }}
   tags:
-    description: "The tags that were used to build the image"
+    description: 'Space-separated tags for the combined manifest'
     value: ${{ steps.convert_tags.outputs.space_separated_tags }}
 runs:
   using: "composite"
@@ -187,12 +192,6 @@ runs:
         password: ${{ inputs.ghcr_io_token }}
       if: (inputs.docker_registry == 'GHCR.IO' || inputs.docker_registry == 'BOTH') && inputs.do_deploy == 'true'
 
-    - name: Set up QEMU
-      uses: docker/setup-qemu-action@v3.6.0
-      with:
-        image: tonistiigi/binfmt:qemu-v7.0.0-28
-        platforms: ${{ inputs.docker_platforms }}
-
     - name: Docker Metadata
       id: meta
       uses: docker/metadata-action@v5
@@ -205,30 +204,25 @@ runs:
     - name: Convert tags to space-separated string
       id: convert_tags
       shell: bash
-      run: echo "space_separated_tags=$(echo '${{ steps.meta.outputs.tags }}' | tr '\n' ' ')" >> $GITHUB_OUTPUT
+      env:
+        TAGS: ${{ steps.meta.outputs.tags }}
+      run: echo "space_separated_tags=${TAGS//$'\n'/ }" >> "$GITHUB_OUTPUT"
 
-    - name: Debug Docker Metadata
-      shell: bash
-      run: |
-        echo "${{ fromJSON(steps.meta.outputs.json) }}"
-        echo "tags=$(echo ${{ steps.meta.outputs.tags }} | tr '\n' ' ')" >> $GITHUB_OUTPUT
-        echo "version=${{ steps.meta.outputs.version }}" >> $GITHUB_OUTPUT
-      if: success()
-
-    - name: Docker Setup Buildx
-      uses: docker/setup-buildx-action@v3.10.0
-      with:
-        version: v0.23.0 # version of buildx https://github.com/docker/buildx/releases supports API v2 GitHub cache (>= v0.21.0)
-        platforms: ${{ inputs.docker_platforms }}
-    - name: Build/Push Docker Image
-      uses: docker/build-push-action@v6.15.0
+    - name: Build native image
+      id: build
+      uses: docker/build-push-action@471d1dc4e07e5cdedd4c2171150001c434f0b7a4 # v6.15.0
       with:
         context: ${{ steps.setup-context.outputs.docker_context }}
-        tags: ${{ steps.meta.outputs.tags }}
+        build-contexts: ${{ inputs.build-contexts }}
         labels: ${{ steps.meta.outputs.labels }}
         platforms: ${{ inputs.docker_platforms }}
         pull: true
-        push: ${{ inputs.do_deploy }}
+        # Only the publisher may move tags. Without pushes, keep the main image
+        # as a local OCI layout so the dev build still uses this run's image.
+        outputs: >-
+          ${{ inputs.do_deploy == 'true'
+            && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', inputs.image_name)
+            || (inputs.docker_context == '' && 'type=oci,dest=/tmp/dotcms-oci,tar=false' || 'type=cacheonly') }}
         # Same scope on read and write. 'scope=buildkit' is BuildKit's implicit
         # default, so callers that pass nothing are unaffected.
         cache-from: type=gha,scope=${{ inputs.cache-scope }}

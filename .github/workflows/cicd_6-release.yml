@@ -305,11 +305,11 @@ jobs:
   # admin workflow's `hold latest` action.
   promote-latest:
     name: Promote latest tag
-    # Default success() gate: only runs when release-prepare AND deployment both
-    # succeeded, so the release images are guaranteed to exist before we repoint.
+    # A build-only deployment can succeed without publishing any manifests.
     needs: [ release-prepare, deployment ]
     if: >-
       needs.release-prepare.outputs.is_latest == 'true'
+      && needs.deployment.outputs.docker_published == 'true'
       && github.ref_name == 'main'
       && github.repository == 'dotcms/core'
       && github.event.inputs.skip_latest != 'DO NOT UPDATE LATEST'

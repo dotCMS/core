@@ -13,5 +13,9 @@ export const Portlet = {
     /** The legacy Workflow Tasks portlet; a task opens its detail at `<this>/<taskId>`. */
     WorkflowTasks: '/dotAdmin/#/c/workflow',
     /** The Angular Users list, with the Role and Status chip filters. */
-    Users: '/dotAdmin/#/users'
+    Users: '/dotAdmin/#/users',
+    /** The opt-in Observability portlet; its sections are `<this>/<section>`. */
+    ObservabilityBeta: '/dotAdmin/#/observability-beta',
+    /** The Angular Configuration portlet: branding, outbound email, locale and security. */
+    ConfigurationBeta: '/dotAdmin/#/configuration-beta'
 } as const;

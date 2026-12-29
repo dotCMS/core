@@ -1,8 +1,10 @@
 package com.dotmarketing.business;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
+import com.dotmarketing.business.cache.provider.CacheLookupTotals;
 import com.dotmarketing.business.cache.provider.CacheProviderStats;
 import com.dotmarketing.business.cache.transport.CacheTransport;
 import com.dotmarketing.db.DbConnectionFactory;
@@ -102,6 +104,16 @@ class CommitListenerCacheWrapper implements DotCacheAdministrator {
     @Override
     public List<CacheProviderStats> getCacheStatsList() {
         return dotcache.getCacheStatsList();
+    }
+
+    /**
+     * Returns the wrapped administrator's lookup totals.
+     *
+     * @return the totals, or empty when no provider counts lookups
+     */
+    @Override
+    public Optional<CacheLookupTotals> getLookupTotals() {
+        return dotcache.getLookupTotals();
     }
 
     @Override

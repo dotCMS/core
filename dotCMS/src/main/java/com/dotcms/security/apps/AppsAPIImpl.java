@@ -319,7 +319,8 @@ public class AppsAPIImpl implements AppsAPI {
      *   <li>legacy global env — {@code APP_{APP_KEY}_PARAM_{APP_VALUE_KEY}} (deprecation warning)</li>
      *   <li>System Host stored value</li>
      * </ol>
-     * When {@code fallbackOnSystemHost} is {@code false}, the System Host tiers (3 and 5) are skipped.
+     * Without fallback, ordinary sites skip tiers 3 and 5. The System Host still resolves its own
+     * environment values at tier 3 and its own stored values at tier 2.
      * Env tiers are only consulted for registered apps (a deployed {@link AppDescriptor} is required
      * to enumerate the param names used for construct-and-lookup).
      *
@@ -349,6 +350,8 @@ public class AppsAPIImpl implements AppsAPI {
         // while the System Host / legacy / stored tiers still resolve.
         final String hostName = null != host ? host.getHostname() : null;
         final boolean envEligible = null != appDescriptor && isSet(hostName);
+        final boolean includeSystemHostEnv = fallbackOnSystemHost
+                || (host != null && Host.SYSTEM_HOST.equals(host.getIdentifier()));
 
         final Set<String> paramNames = new LinkedHashSet<>(params.keySet());
         paramNames.addAll(hostStored.keySet());
@@ -370,8 +373,8 @@ public class AppsAPIImpl implements AppsAPI {
             if (resolved.isEmpty()) {
                 resolved = Optional.ofNullable(hostStored.get(paramName));
             }
-            // Tier 3 — System Host env (suppressed when fallbackOnSystemHost is false).
-            if (resolved.isEmpty() && fallbackOnSystemHost && null != appDescriptor) {
+            // Tier 3 — System Host env, local to the System Host and inherited only on request.
+            if (resolved.isEmpty() && includeSystemHostEnv && null != appDescriptor) {
                 resolved = AppsUtil.systemHostEnvSecret(key, paramName, describedParam);
             }
             // Tier 4 — legacy global env (deprecation warning).

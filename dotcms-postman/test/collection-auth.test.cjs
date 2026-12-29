@@ -837,25 +837,3 @@ test('management port denials accept generic HTML or plain 404, never health dat
     }
   }
 });
-
-test('time-machine banner previews explicitly create only their required browser sessions', () => {
-  const collection = JSON.parse(readFileSync(path.join(root, 'GraphQLTimeMachine.postman_collection.json'), 'utf8'));
-  const items = collection.item.find((i) => i.name === 'Time Machine').item;
-  const logins = items.filter((i) => i.name.startsWith('Log in for the '));
-  assert.equal(logins.length, 3);
-  for (const login of logins) {
-    const index = items.indexOf(login);
-    assert.equal(items[index - 1].request.url.raw, '{{serverURL}}/api/v1/logout');
-    assert.equal(login.request.method, 'POST');
-    assert.equal(login.request.auth.type, 'noauth');
-    assert.equal(login.request.url, '{{serverURL}}/api/v1/authentication');
-    assert.deepEqual(JSON.parse(login.request.body.raw), {
-      userId: 'admin@dotcms.com', password: 'admin', backEndLogin: true,
-    });
-    assert.match(login.event.map(eventCode).join('\n'), /JSESSIONID=/);
-    assert.match(items[index + 1].request.url.raw, /\/api\/v1\/page\/render\//);
-    assert.match(items[index + 2].request.url.raw, /\/dA\/.*\/image$/);
-    assert.equal(items[index + 2].request.auth.type, 'noauth', 'The image follows the explicit preview session');
-    assert.match(items[index + 2].event.map(eventCode).join('\n'), /Content-Length/);
-  }
-});

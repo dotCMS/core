@@ -2,10 +2,12 @@ package com.dotcms.metrics.binders;
 
 import com.dotcms.enterprise.cluster.ClusterFactory;
 import com.dotcms.metrics.MetricsConfig;
+import com.dotcms.observability.ObservabilityFeature;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import com.dotmarketing.business.CacheLocator;
 import com.dotmarketing.business.DotCacheAdministrator;
+import com.dotmarketing.business.cache.provider.CacheLookupTotals;
 import com.dotmarketing.business.cache.provider.CacheProviderStats;
 import com.dotmarketing.business.cache.provider.CacheStats;
 import com.dotmarketing.business.cache.transport.CacheTransport;
@@ -27,6 +29,7 @@ import java.util.OptionalLong;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.function.ToDoubleFunction;
+import java.util.function.ToLongFunction;
 
 /**
  * Comprehensive metric binder for dotCMS cache-related metrics.
@@ -163,6 +166,21 @@ public class CacheMetrics implements MeterBinder {
             .description("Total cache hits across all providers and regions")
             .strongReference(true)
             .register(registry);
+
+        // Lookups counted in memory, so a hit rate can be computed over an interval. Unlike the
+        // totals above, these never read region sizes, so they are cheap to read every few seconds.
+        // They exist only while the Observability feature is on, which is also the only time the
+        // cache counts lookups, so a node without it exposes the same series as before.
+        if (ObservabilityFeature.isEnabled()) {
+            Gauge.builder(METRIC_PREFIX + ".lookups.hits", this, metrics -> lookupTotal(CacheLookupTotals::hits))
+                .description("Cache lookups that found a value since start, from in-memory counters")
+                .strongReference(true)
+                .register(registry);
+            Gauge.builder(METRIC_PREFIX + ".lookups.misses", this, metrics -> lookupTotal(CacheLookupTotals::misses))
+                .description("Cache lookups that found nothing since start, from in-memory counters")
+                .strongReference(true)
+                .register(registry);
+        }
 
         Gauge.builder(METRIC_PREFIX + ".size.total", snapshots,
                 state -> readSnapshotValue(state, snapshot -> sumStats(snapshot, CacheStats.REGION_SIZE)))
@@ -309,15 +327,39 @@ public class CacheMetrics implements MeterBinder {
     // HELPER METHODS FOR ACCESSING CACHE STATISTICS
     // ====================================================================
     
+    /**
+     * Reads one lookup total from the providers' in-memory counters, never their region
+     * statistics.
+     *
+     * @param part which total to read
+     * @return the total, or NaN when no provider counts lookups or the totals cannot be read
+     */
+    private double lookupTotal(final ToLongFunction<CacheLookupTotals> part) {
+        try {
+            final DotCacheAdministrator cacheAdmin = CacheLocator.getCacheAdministrator();
+            return cacheAdmin == null ? Double.NaN
+                    : cacheAdmin.getLookupTotals().map(totals -> (double) part.applyAsLong(totals))
+                            .orElse(Double.NaN);
+        } catch (Exception e) {
+            Logger.debug(this, () -> "Failed to read cache lookup totals: " + e.getMessage());
+            return Double.NaN;
+        }
+    }
+
     /** Preserves unknown collection state for aggregate gauges, just as for individual regions. */
     private double readSnapshotValue(final Supplier<Optional<CacheSnapshot>> snapshots,
             final ToDoubleFunction<CacheSnapshot> reader) {
         return snapshots.get().map(reader::applyAsDouble).orElse(Double.NaN);
     }
 
-    /** Sums an already collected stat without scanning the providers again. */
+    /**
+     * Sums an already collected stat without scanning the providers again. A region that does not
+     * carry the stat at all is skipped, since a provider that never reports it has not failed to
+     * read it; a region that carries it with a value that cannot be parsed makes the sum unreadable.
+     */
     private double sumStats(final CacheSnapshot snapshot, final String key) {
         return snapshot.regions().values().stream().filter(CacheStats::isAggregateSource)
+                .filter(stats -> UtilMethods.isSet(stats.getStatValue(key)))
                 .mapToDouble(stats -> getStatDoubleValue(stats, key)).sum();
     }
 
@@ -360,7 +402,7 @@ public class CacheMetrics implements MeterBinder {
         try {
             String value = stats.getStatValue(CacheStats.REGION_CONFIGURED_SIZE);
             if (!UtilMethods.isSet(value)) {
-                return 0.0;
+                return Unreadable.value();
             }
             
             value = value.trim();
@@ -379,7 +421,7 @@ public class CacheMetrics implements MeterBinder {
         } catch (Exception e) {
             Logger.debug(this, () -> "Failed to parse configured size from value '" + stats.getStatValue(CacheStats.REGION_CONFIGURED_SIZE) + "': " + e.getMessage());
         }
-        return 0.0;
+        return Unreadable.value();
     }
     
     /**
@@ -388,7 +430,7 @@ public class CacheMetrics implements MeterBinder {
     private double getMemoryBytesValue(CacheStats stats) {
         try {
             if (stats.getStatValue(CacheStats.REGION_BYTES_WRITTEN) != null) {
-                return 0.0;
+                return Unreadable.value();
             }
             // Try REGION_MEM_TOTAL first, then fall back to REGION_MEM_TOTAL_PRETTY
             String value = stats.getStatValue(CacheStats.REGION_MEM_TOTAL);
@@ -397,13 +439,13 @@ public class CacheMetrics implements MeterBinder {
             }
             
             if (!UtilMethods.isSet(value)) {
-                return 0.0;
+                return Unreadable.value();
             }
             
             return parsePrettyByteValue(value);
         } catch (Exception e) {
             Logger.debug(this, () -> "Failed to parse memory bytes value: " + e.getMessage());
-            return 0.0;
+            return Unreadable.value();
         }
     }
     
@@ -413,7 +455,7 @@ public class CacheMetrics implements MeterBinder {
     private double getMemoryPerObjectBytesValue(CacheStats stats) {
         try {
             if (stats.getStatValue(CacheStats.REGION_AVG_SERIALIZED_SIZE) != null) {
-                return 0.0;
+                return Unreadable.value();
             }
             String value = stats.getStatValue(CacheStats.REGION_MEM_PER_OBJECT);
             if (!UtilMethods.isSet(value)) {
@@ -421,13 +463,13 @@ public class CacheMetrics implements MeterBinder {
             }
             
             if (!UtilMethods.isSet(value)) {
-                return 0.0;
+                return Unreadable.value();
             }
             
             return parsePrettyByteValue(value);
         } catch (Exception e) {
             Logger.debug(this, () -> "Failed to parse memory per object bytes value: " + e.getMessage());
-            return 0.0;
+            return Unreadable.value();
         }
     }
     
@@ -436,7 +478,7 @@ public class CacheMetrics implements MeterBinder {
      */
     private double parsePrettyByteValue(String value) {
         if (!UtilMethods.isSet(value)) {
-            return 0.0;
+            return Unreadable.value();
         }
         
         value = value.trim().toLowerCase().replaceFirst("\\s+([gmk])$", " $1b");
@@ -465,14 +507,14 @@ public class CacheMetrics implements MeterBinder {
         try {
             numericPart = numericPart.replace(",", "").trim();
             if (numericPart.isEmpty()) {
-                return 0.0;
+                return Unreadable.value();
             }
             
             double result = Double.parseDouble(numericPart) * multiplier;
-            return Double.isNaN(result) || Double.isInfinite(result) ? 0.0 : result;
+            return Double.isFinite(result) ? result : Unreadable.value();
         } catch (NumberFormatException e) {
             Logger.debug(this, "Failed to parse numeric part '" + numericPart + "' from value '" + value + "'");
-            return 0.0;
+            return Unreadable.value();
         }
     }
 
@@ -489,7 +531,7 @@ public class CacheMetrics implements MeterBinder {
             String value = stats.getStatValue(key);
             
             if (!UtilMethods.isSet(value)) {
-                return 0.0;
+                return Unreadable.value();
             }
             
             value = value.trim();
@@ -504,14 +546,14 @@ public class CacheMetrics implements MeterBinder {
             if ("NaN".equalsIgnoreCase(value) || 
                 "∞".equals(value) || "-∞".equals(value) ||
                 "Infinity".equalsIgnoreCase(value) || "-Infinity".equalsIgnoreCase(value)) {
-                return 0.0;
+                return Unreadable.value();
             }
             
             // Handle percentage values (e.g., "99.73%", "NaN%")
             if (value.endsWith("%")) {
                 String numPart = value.substring(0, value.length() - 1).trim();
                 if ("NaN".equalsIgnoreCase(numPart) || numPart.isEmpty()) {
-                    return 0.0;
+                    return Unreadable.value();
                 }
                 value = numPart;
             }
@@ -520,31 +562,31 @@ public class CacheMetrics implements MeterBinder {
             if (value.endsWith(" ms")) {
                 String numPart = value.substring(0, value.length() - 3).trim();
                 if ("NaN".equalsIgnoreCase(numPart) || numPart.isEmpty()) {
-                    return 0.0;
+                    return Unreadable.value();
                 }
                 value = numPart;
             }
             
             // Handle empty values after processing
             if (value.isEmpty()) {
-                return 0.0;
+                return Unreadable.value();
             }
             
             // Final safety check before parsing
             if ("NaN".equalsIgnoreCase(value) || 
                 "∞".equals(value) || "-∞".equals(value) ||
                 "Infinity".equalsIgnoreCase(value) || "-Infinity".equalsIgnoreCase(value)) {
-                return 0.0;
+                return Unreadable.value();
             }
             
             return parseStatNumber(value, NumberFormat.getNumberInstance());
             
         } catch (NumberFormatException e) {
             Logger.debug(this, () -> "Failed to parse numeric value '" + stats.getStatValue(key) + "' for key '" + key + "': " + e.getMessage());
-            return 0.0;
+            return Unreadable.value();
         } catch (Exception e) {
             Logger.debug(this, () -> "Failed to get stat value for key '" + key + "': " + e.getMessage());
-            return 0.0;
+            return Unreadable.value();
         }
     }
     
@@ -553,10 +595,10 @@ public class CacheMetrics implements MeterBinder {
         final ParsePosition position = new ParsePosition(0);
         final Number number = format.parse(value, position);
         if (number == null || position.getIndex() != value.length()) {
-            return 0.0;
+            return Unreadable.value();
         }
         final double result = number.doubleValue();
-        return Double.isFinite(result) ? result : 0.0;
+        return Double.isFinite(result) ? result : Unreadable.value();
     }
 
     /**

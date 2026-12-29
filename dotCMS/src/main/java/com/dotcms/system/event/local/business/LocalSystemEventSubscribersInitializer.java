@@ -15,6 +15,11 @@ import com.dotcms.rest.api.v1.asset.bulkduplicate.FolderBulkDuplicateCompletionL
 import com.dotcms.rest.api.v1.asset.bulkupload.BulkUploadCompletionListener;
 import com.dotcms.rest.api.v1.content.dotimport.ImportContentletsCompletionListener;
 import com.dotcms.rest.api.v1.content.bulkrefresh.BulkRefreshCompletionListener;
+import com.dotcms.cdi.CDIUtils;
+import com.dotcms.observability.ObservabilityFeature;
+import com.dotcms.observability.logging.ChangeLoggerLevelEventSubscriber;
+import com.dotcms.observability.logging.LoggingStateChangedEvent;
+import com.dotcms.observability.logging.LoggingStateReconciler;
 import com.dotcms.rest.api.v1.system.logger.ChangeLoggerLevelEvent;
 import com.dotcms.security.apps.AppSecretSavedEvent;
 import com.dotcms.security.apps.AppsKeyResetEventListener;
@@ -43,6 +48,51 @@ import java.util.List;
  */
 public class LocalSystemEventSubscribersInitializer implements DotInitializer {
 
+    /**
+     * Subscribes the handlers that apply a logging change made on another node. While the Observability feature is
+     * off this is main's handler, {@link Logger#onChangeLoggerLevelEventHandler}, and nothing else; while it is on,
+     * the level engine's subscribers.
+     *
+     * @param api the local system events API to subscribe on
+     */
+    static void subscribeLoggerLevelHandlers(final LocalSystemEventsAPI api) {
+
+        if (!ObservabilityFeature.isEnabled()) {
+            api.subscribe(ChangeLoggerLevelEvent.class, new EventSubscriber<ChangeLoggerLevelEvent>() {
+
+                @Override
+                public String getId() {
+                    return Logger.class.getName();
+                }
+
+                @Override
+                public void notify(final ChangeLoggerLevelEvent event) {
+
+                    Logger.onChangeLoggerLevelEventHandler(event);
+                }
+            });
+            return;
+        }
+
+        // Kept for rolling upgrades only: an older node still sends this event. It is applied as a transient
+        // layer of the level engine, never on a single logger instance.
+        api.subscribe(ChangeLoggerLevelEvent.class, new ChangeLoggerLevelEventSubscriber());
+
+        // Another node changed the logging state: re-read it. The reconciler is looked up when the event arrives.
+        api.subscribe(LoggingStateChangedEvent.class, new EventSubscriber<LoggingStateChangedEvent>() {
+
+            @Override
+            public String getId() {
+                return LoggingStateReconciler.class.getName();
+            }
+
+            @Override
+            public void notify(final LoggingStateChangedEvent event) {
+                CDIUtils.getBean(LoggingStateReconciler.class).ifPresent(r -> r.onEvent(event));
+            }
+        });
+    }
+
     @Override
     public void init() {
 
@@ -60,19 +110,7 @@ public class LocalSystemEventSubscribersInitializer implements DotInitializer {
 
         APILocator.getLocalSystemEventsAPI().subscribe(CompanyKeyResetEvent.class,    AppsKeyResetEventListener.INSTANCE.get());
 
-        APILocator.getLocalSystemEventsAPI().subscribe(ChangeLoggerLevelEvent.class, new EventSubscriber<ChangeLoggerLevelEvent>() {
-
-            @Override
-            public String getId() {
-                return Logger.class.getName();
-            }
-
-            @Override
-            public void notify(final ChangeLoggerLevelEvent event) {
-
-                Logger.onChangeLoggerLevelEventHandler (event);
-            }
-        });
+        subscribeLoggerLevelHandlers(APILocator.getLocalSystemEventsAPI());
 
         APILocator.getLocalSystemEventsAPI().subscribe(APILocator.getTemplateAPI());
         APILocator.getLocalSystemEventsAPI().subscribe(APILocator.getContainerAPI());

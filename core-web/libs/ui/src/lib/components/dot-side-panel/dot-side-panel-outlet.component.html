@@ -6,10 +6,15 @@
         (closeRequested)="panel.ref.requestClose()">
         @if (panel.component()) {
             <ng-container [dotSidePanelContent]="panel" />
+        } @else if (panel.config.placeholder) {
+            <!-- What the opener stands in for its content while it loads (e.g. Edit Content's
+                 form-shaped skeleton, which the editor keeps showing while its content loads). -->
+            <ng-container
+                *ngComponentOutlet="panel.config.placeholder; injector: panel.config.injector" />
         } @else {
             <!-- Fills the panel so the spinner sits in the middle, where a content that loads
-                 its own data (e.g. Edit Content) shows the same spinner next: one continuous
-                 loading instead of one at the top followed by one in the middle. -->
+                 its own data shows a spinner next: one continuous loading instead of one at the
+                 top followed by one in the middle. -->
             <div
                 class="flex h-full flex-1 items-center justify-center p-8"
                 data-testid="side-panel-loading">

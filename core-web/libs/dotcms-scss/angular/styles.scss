@@ -57,6 +57,22 @@
     animation: none !important;
 }
 
+/*
+ * Anchored popups (Date picker, Select...) fade in without PrimeNG's scale(0.93): the scale made
+ * their contents jump 1px when the animation ended, as popups sit on fractional pixels, more so
+ * at this app's 14px root (#38965). `!important` because PrimeNG injects its styles after this
+ * sheet.
+ */
+@keyframes dot-anchored-overlay-enter {
+    from {
+        opacity: 0;
+    }
+}
+
+.p-anchored-overlay-enter-active {
+    animation-name: dot-anchored-overlay-enter !important;
+}
+
 html,
 body {
     height: 100%;
