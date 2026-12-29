@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, MockInstance, vi } from 'v
 
 import { asArrayOf, asNumber, asRecordOf, asString, oneOf } from '@dotcms/utils';
 
-import { dotStorage, isDotStorageLoginAs, setDotStorageContext } from './dot-storage.core';
+import {
+    dotStorage,
+    DotStorageContext,
+    isDotStorageLoginAs,
+    setDotStorageContext
+} from './dot-storage.core';
 import {
     cache,
     contract,
@@ -56,14 +61,28 @@ function blockLocalStorage(): () => void {
     };
 }
 
+const NO_USER: DotStorageContext = { userId: null, loginAs: false };
+
+/**
+ * What a page load does: it starts from no user, with nothing in memory and no user switch, and
+ * then the app sets who is signed in. Each test starts with it, so none depends on the one before.
+ */
+function loadPage(next: DotStorageContext = NO_USER): void {
+    // Setting the same context again changes nothing, so when there is no user already, only a
+    // different context drops what the last test kept in memory.
+    setDotStorageContext({ userId: null, loginAs: true });
+    setDotStorageContext(NO_USER);
+    setDotStorageContext(next);
+}
+
 /**
  * Typed, never-throwing reads and writes (spec User Story 4, FR-004 to FR-006).
  */
 describe('dotStorage: typed reads and writes', () => {
     beforeEach(() => {
+        loadPage({ userId: USER_ID, loginAs: false });
         localStorage.clear();
         sessionStorage.clear();
-        setDotStorageContext({ userId: USER_ID, loginAs: false });
     });
 
     afterEach(() => {
@@ -207,6 +226,7 @@ describe('dotStorage: identity', () => {
     const KEY_A = `dotcms:u=${USER_A}:spec.core.view`;
 
     beforeEach(() => {
+        loadPage();
         localStorage.clear();
         sessionStorage.clear();
     });
@@ -228,10 +248,6 @@ describe('dotStorage: identity', () => {
     });
 
     describe('while the user is not known', () => {
-        beforeEach(() => {
-            setDotStorageContext({ userId: null, loginAs: false });
-        });
-
         it('get returns the default, even when another user has a stored value', () => {
             localStorage.setItem(KEY_A, envelope('list'));
 
@@ -258,27 +274,22 @@ describe('dotStorage: identity', () => {
 
     // Another user signs in on a new page load (signing out reloads), which starts from no user.
     describe('switching users', () => {
-        function signIn(userId: string): void {
-            setDotStorageContext({ userId: null, loginAs: false });
-            setDotStorageContext({ userId, loginAs: false });
-        }
-
         it("shows the next user the default and keeps the previous user's value", () => {
-            signIn(USER_A);
+            loadPage({ userId: USER_A, loginAs: false });
             dotStorage.set(view, 'list');
 
-            signIn(USER_B);
+            loadPage({ userId: USER_B, loginAs: false });
 
             expect(dotStorage.get(view)).toBe('grid');
             expect(localStorage.getItem(KEY_A)).not.toBeNull();
         });
 
         it("returns the previous user's value when they come back", () => {
-            signIn(USER_A);
+            loadPage({ userId: USER_A, loginAs: false });
             dotStorage.set(view, 'list');
-            signIn(USER_B);
+            loadPage({ userId: USER_B, loginAs: false });
 
-            signIn(USER_A);
+            loadPage({ userId: USER_A, loginAs: false });
 
             expect(dotStorage.get(view)).toBe('list');
         });
@@ -325,15 +336,14 @@ describe('dotStorage: Login As', () => {
     const ADMIN_SAVED = JSON.stringify({ v: 1, at: 1, d: 'list' });
 
     beforeEach(() => {
+        loadPage({ userId: ADMIN, loginAs: true });
         localStorage.clear();
         localStorage.setItem(ADMIN_KEY, ADMIN_SAVED);
-        setDotStorageContext({ userId: ADMIN, loginAs: true });
     });
 
     afterEach(() => {
         vi.restoreAllMocks();
         localStorage.clear();
-        setDotStorageContext({ userId: null, loginAs: false });
     });
 
     it("get on a per-user entry returns the admin's saved value", () => {
@@ -418,13 +428,8 @@ describe('dotStorage: Log In, Login As and switches within the page', () => {
     const ADMIN_SAVED = JSON.stringify({ v: 1, at: 1, d: 'list' });
     const CHRIS_SAVED = JSON.stringify({ v: 1, at: 2, d: 'list' });
 
-    /** What a page load does: it starts from no user, then the app sets who is signed in. */
-    function loadPage(next: { userId: string; loginAs: boolean }): void {
-        setDotStorageContext({ userId: null, loginAs: false });
-        setDotStorageContext(next);
-    }
-
     beforeEach(() => {
+        loadPage();
         localStorage.clear();
         localStorage.setItem(ADMIN_KEY, ADMIN_SAVED);
         localStorage.setItem(CHRIS_KEY, CHRIS_SAVED);
@@ -433,7 +438,6 @@ describe('dotStorage: Log In, Login As and switches within the page', () => {
     afterEach(() => {
         vi.restoreAllMocks();
         localStorage.clear();
-        setDotStorageContext({ userId: null, loginAs: false });
     });
 
     it('should store normally after a fresh Log In, even when the page before switched users', () => {
@@ -537,9 +541,9 @@ describe('dotStorage: kinds', () => {
     const kinds = once(defineKindEntries);
 
     beforeEach(() => {
+        loadPage({ userId: USER_ID, loginAs: false });
         localStorage.clear();
         sessionStorage.clear();
-        setDotStorageContext({ userId: USER_ID, loginAs: false });
     });
 
     afterEach(() => {
@@ -678,9 +682,9 @@ describe('dotStorage: quota', () => {
      * than cache, and the newer key of each pair is stored first.
      */
     beforeEach(() => {
+        loadPage({ userId: USER_ID, loginAs: false });
         localStorage.clear();
         sessionStorage.clear();
-        setDotStorageContext({ userId: USER_ID, loginAs: false });
 
         localStorage.setItem(KEPT_KEY, envelopeAt(1, 'kept'));
         localStorage.setItem(CONTRACT_KEY, 'legacy value');
@@ -939,9 +943,9 @@ describe('dotStorage: every kind reads safely', () => {
     const matrix = once(defineMatrixEntries);
 
     beforeEach(() => {
+        loadPage({ userId: USER_ID, loginAs: false });
         localStorage.clear();
         sessionStorage.clear();
-        setDotStorageContext({ userId: USER_ID, loginAs: false });
     });
 
     afterEach(() => {
@@ -1131,9 +1135,9 @@ describe('dotStorage: entries missing from the registry', () => {
     }
 
     beforeEach(() => {
+        loadPage({ userId: USER_ID, loginAs: false });
         localStorage.clear();
         sessionStorage.clear();
-        setDotStorageContext({ userId: USER_ID, loginAs: false });
         consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     });
 
