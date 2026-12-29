@@ -35,7 +35,7 @@ A tautological test can't fail: its expected value comes from the same place as 
 - **No assertion at all**, a test that only exercises a path: always **Critical**.
 - **A smoke test is the only test** (`should create`, or only constructing the object) for a new component, store, service or class that has logic: **Important**, the logic is untested.
 
-**When reading can't settle it.** For logic, storage and store tests, report the doubt only if you can name the exact line that could break with the test still green. Ask the author to break that line and show the test failing. Don't break the code yourself: the review only reads.
+**When you suspect a test is always green but can't tell by reading.** This review only reads: never break the code or run the test yourself. Report the test only if you can name a specific line of production code that could be removed or broken without the test failing, and ask the author to try it: break that line and run the test. If the test fails, it is fine; if it still passes, it needs a rewrite. If you can't name a line, don't report it.
 
 **Severity**, for this section unless a rule above names its own. A tautological test that is the **only** coverage of changed behavior is **Critical**: it is coverage theater, and the change has no real test. A tautological test next to real tests is **Important**: delete it, or replace it with the assertion it was trying to make.
 
