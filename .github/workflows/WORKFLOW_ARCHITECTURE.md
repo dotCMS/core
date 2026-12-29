@@ -29,7 +29,7 @@ GitHub only allows workflows (including reusable workflows) to be placed in the 
 3. **cicd_3-trunk.yml** - Main branch builds (on push to main)
 4. **cicd_4-nightly.yml** - Nightly builds (scheduled 3:18 AM)
 5. **cicd_5-lts.yml** - LTS branch testing (on push to release-*)
-6. **cicd_6-release.yml** - Release process (manual trigger)
+6. **cicd_6-release.yml** - Release process (manual, or started by `cicd_scheduled_release.yml` on Mondays and Thursdays)
 
 ### Common Phase Pattern
 All main CICD workflows follow this pattern:
@@ -186,7 +186,7 @@ Each top-level CICD workflow has specific triggers, purposes, and configuration 
 | **cicd_3-trunk.yml** | Push to main branch | • **Artifact reuse** - uses merge queue build artifacts<br/>• **Native CLI builds** - too expensive for every PR<br/>• **Snapshot deployments** - GitHub packages, S3 Maven repo<br/>• **SDK publishing** - optional NPM package publishing |
 | **cicd_4-nightly.yml** | Scheduled (3:18 AM daily) | • **Trunk health monitor** - fail-safe detection of breakage<br/>• **Prevents change accumulation** - catch issues before they pile up<br/>• **Critical for CI success** - enabled increased release frequency<br/>• **NOT a release gate** - legacy workflow for codebase quality<br/>• **Long-running tests** - tests too slow for PR workflow |
 | **cicd_5-lts.yml** | Push to release-* branches | • **LTS validation** - tests for long-term support branches<br/>• **Full test suite** - comprehensive validation<br/>• **Version-specific** - uses hardcoded version in workflow |
-| **cicd_6-release.yml** | Manual workflow_dispatch | • **Production release** - creates official releases<br/>• **Full deployment** - S3 Maven repo, Docker, Javadocs<br/>• **Version management** - creates release branches and tags<br/>• **GitHub labels** - updates issue tracking labels |
+| **cicd_6-release.yml** | workflow_dispatch: manual, or from `cicd_scheduled_release.yml` (Mon/Thu 9:00 US Eastern) | • **Production release** - creates official releases<br/>• **Full deployment** - S3 Maven repo, Docker, Javadocs<br/>• **Version management** - creates release branches and tags<br/>• **GitHub labels** - updates issue tracking labels |
 
 ### Development Philosophy
 
@@ -314,7 +314,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Start([Manual Trigger<br/>Release Version]) --> Init[Initialize Phase]
+    Start([Manual or Mon/Thu Schedule<br/>Release Version]) --> Init[Initialize Phase]
     Init --> RelPrep[Release Prepare Phase]
     
     RelPrep --> Validate{Validate<br/>Version<br/>Format}
@@ -345,8 +345,11 @@ flowchart TD
     
     Finalize --> SlackNotify[Slack Notification<br/>Release Announcement]
     
+    Finalize -->|A job failed| SlackFailure[Slack Alert in #dot-releases<br/>Links to the failed jobs]
+    
     style Start fill:#4caf50
     style Error fill:#f44336
+    style SlackFailure fill:#f44336
     style SlackNotify fill:#2196f3
     style Docker fill:#0db7ed
 ```
@@ -681,9 +684,26 @@ Slack channel and user mappings for notifications
 
 ## How to Trigger a Release
 
-The release process is initiated manually through GitHub Actions UI:
+Releases start on a schedule, or manually through the GitHub Actions UI.
 
-### Location
+### Scheduled Releases
+
+`cicd_scheduled_release.yml` starts **"-6 Release Process"** from `main` every Monday and Thursday at
+9:00 US Eastern, all year round. It sends only the release version, so every other option keeps the default listed below.
+
+- **Version**: today's date (UTC) plus a counter that starts at `01`. If the day already has releases,
+  it uses the highest counter plus one. Tags, release branches (including one left by a failed release)
+  and releases still running all count as used.
+- **Preview**: run **"Scheduled Release"** by hand. `dry_run` is on by default and only shows the
+  version. Turn it off to start the release.
+- **Pause** (code freeze, holidays): disable the **"Scheduled Release"** workflow in the Actions tab.
+  Manual releases keep working.
+- **Failures**: #dot-releases gets a message if the release cannot be started, and another if any release
+  (scheduled or manual) fails, with links to the jobs that broke. A merged PR labeled `SDK Breaking Change` makes it stop at Verify Branch,
+  because `bump_min_sdk_version` is off by default: start that release by hand with the option on.
+
+### Manual Releases
+
 Navigate to: https://github.com/dotCMS/core/actions → **"-6 Release Process"** workflow
 
 ### Required Inputs

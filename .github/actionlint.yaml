@@ -17,6 +17,12 @@ paths:
     ignore:
       - '^unexpected key "queue" for "concurrency" section[.]'
 
+  # GitHub supports a time zone per schedule; actionlint 1.7.7 predates it.
+  # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onschedule
+  .github/workflows/cicd_scheduled_release.yml:
+    ignore:
+      - '^element of "schedule" section must be mapping and must contain one key "cron"$'
+
   .github/workflows/cicd_manual_build-java-base.yml:
     ignore:
       - '^unexpected key "queue" for "concurrency" section[.]'
