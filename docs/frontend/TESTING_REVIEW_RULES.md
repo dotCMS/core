@@ -64,7 +64,7 @@ Condensed rules for reviewing test files. For full patterns and tutorials, see [
 
 - **Pre-existing test code** — only flag issues in changed lines
 - **Production code** — component logic, types, Angular patterns (code-reviewer handles this)
-- **E2E tests** — Playwright tests have different patterns
+- **E2E tests** — Playwright tests have different patterns. Whether a new E2E spec should exist at all is judged against [When to write Unit vs Integration vs E2E](../../core-web/apps/dotcms-ui-e2e/README.md#when-to-write-unit-vs-integration-vs-e2e), whose "Do not write E2E for" list is the send-back list
 - **Legacy test patterns** in files that aren't being modified
 
 ## Available Spectator API Reference

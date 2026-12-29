@@ -7,7 +7,7 @@ This document follows [ANGULAR_STANDARDS.md](./ANGULAR_STANDARDS.md): use the `$
 - **Testing Library**: **Spectator (required)** — use `@openng/spectator` with the `@openng/spectator/vitest` entry point
 - **Coverage Tool**: Vitest Coverage
 - **Mocking**: Vitest + `mockProvider` from Spectator; **domain mocks** from `@dotcms/utils-testing` (createFake functions)
-- **E2E**: Playwright (when needed)
+- **E2E**: Playwright — only when the [E2E criteria](../../core-web/apps/dotcms-ui-e2e/README.md#when-to-write-unit-vs-integration-vs-e2e) hold; most behavior is proven by the Spectator tests in this guide
 
 ## Spectator API (Required)
 
@@ -590,7 +590,7 @@ it('should load data when user clicks refresh button', () => {
 ```
 
 ### 2. Test Complete User Flows
-Test end-to-end user workflows instead of isolated functionality:
+Test a whole interaction inside the component — fill, submit, see the result — instead of isolated methods. This is still a Spectator test, not a browser E2E:
 
 ```typescript
 // ✅ Test complete user workflow

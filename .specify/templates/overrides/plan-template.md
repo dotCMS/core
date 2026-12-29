@@ -26,7 +26,7 @@ section and a mandatory **ADR Alignment (Gate)** to the stock Spec-Kit plan.
 
 **Storage**: [if applicable, e.g., PostgreSQL, Elasticsearch/OpenSearch, files or N/A]
 
-**Testing**: [e.g., JUnit integration (`-Dit.test=`), Postman, Jest/Spectator, Playwright]
+**Testing**: [e.g., JUnit integration (`-Dit.test=`), Postman, Vitest/Spectator, Playwright]
 
 **Target Platform**: [e.g., dotCMS server (Docker), core-web SPA or NEEDS CLARIFICATION]
 
@@ -60,8 +60,14 @@ Tests → Approval GATE → Red GATE → Implementation tasks.*
 |----------------------|--------------|-------|-------|
 | [e.g. FooService logic] | Unit (JUnit) | `dotCMS/.../FooServiceTest` | |
 | [e.g. /api/v1/foo endpoint] | Integration + Postman | `dotcms-integration/...`, `dotcms-postman/...` | |
-| [e.g. admin UI flow] | Jest/Spectator + e2e | `core-web/...` | |
+| [e.g. admin UI component logic and HTTP wiring] | Vitest/Spectator | `core-web/libs/...` | |
+| [e.g. journey across UVE and Edit Content] | e2e (Playwright) | `core-web/apps/dotcms-ui-e2e/src/tests/...` | [the e2e criterion it meets] |
 
+- **Lowest layer that proves it**: test each behavior at the cheapest layer that can prove it.
+  List e2e only for a journey that meets a condition in `core-web/apps/dotcms-ui-e2e/README.md`
+  ("When to write Unit vs Integration vs E2E"), and name that condition in Notes. A layer left
+  out because a lower one already proves the behavior is not a test that cannot be implemented —
+  do not list it below.
 - **Tests that cannot be implemented**: [List any layer where a test genuinely can't be
   written, with the reason. This is the only sanctioned exception and requires explicit
   developer sign-off at the task gate — it is never the default.]

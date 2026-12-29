@@ -51,7 +51,11 @@ dotCMS/core is a mixed-age codebase and must be treated as one, not as greenfiel
 Test-Driven Development is mandatory. **No implementation code shall be written before:**
 
 1. **Tests are written** whenever possible — using the layer-appropriate type(s): unit,
-   Postman, integration, and/or e2e.
+   Postman, integration, and/or e2e. Each behavior is tested at the **lowest layer that can
+   prove it**. E2E is the layer of last resort: it is added only for a user journey that meets
+   a condition in the [e2e criteria](../../core-web/apps/dotcms-ui-e2e/README.md#when-to-write-unit-vs-integration-vs-e2e),
+   and leaving it out because a lower layer already proves the behavior is not the exception
+   described in item 2.
 2. **Tests are validated and approved by the developer.** If a test type genuinely cannot be
    implemented, the developer must **explicitly say so and explain why** — silence is not
    consent, and "no tests" is never the default.
@@ -122,10 +126,13 @@ the convergence findings table keeps its `Source` column. What changes is the pr
   table, or the plan is rejected.
 - Amendments: keep this file and root `CLAUDE.md` in sync; bump the version below.
 
-**Version**: 1.2.0 | **Ratified**: 2026-07-03 | **Last Amended**: 2026-09-21
+**Version**: 1.2.1 | **Ratified**: 2026-07-03 | **Last Amended**: 2026-12-18
 
 <!-- 1.1.0: Principle V strengthened to Test-First / TDD (NON-NEGOTIABLE) with the 3-gate rule. -->
 <!-- 1.2.0: Added "Reporting to the Developer" — never let a reference carry the meaning. Say what
      a thing is or does, then attach the pointer. Applies to spec/task IDs, commit shas, run ids
      and ADR numbers alike; references themselves stay encouraged. -->
+<!-- 1.2.1: Principle V clarified — test each behavior at the lowest layer that can prove it; e2e
+     only for a journey that meets the e2e criteria, and leaving it out otherwise is not an
+     exception that needs justifying. -->
 

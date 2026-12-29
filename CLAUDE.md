@@ -100,14 +100,14 @@ How it's built + upgrade re-apply notes: [.specify/CUSTOMIZATIONS.md](.specify/C
 - **Two PRs, gated on approval — not merge**: PR 1 carries `spec.md` **alone** and another dev must **approve** it before `/speckit-plan` runs. Do **not** wait for PR 1 to merge — branch off the spec branch (the spec isn't on `main` yet) and open PR 2 with the implementation. If the spec changes after sign-off, get it re-approved. **Before opening PR 2, run `/speckit-converge` on your final code** and get `converged` (or consciously accept what remains). Human-triggered and human-judged; nothing enforces it. See [Quick Start §3](docs/core/SPEC_KIT_QUICK_START.md).
 - **Constitution**: [.specify/memory/constitution.md](.specify/memory/constitution.md) — legacy-awareness + Critical Rules; loaded by every skill.
 - **Reporting**: never let a reference carry the meaning. Say what a thing is or does, then attach the pointer in parentheses — spec or task id, commit sha, CI run id, ADR number, path. The test is whether the reader could act on the sentence without opening the thing it names: "proving that ten files upload as ten is still pending (T065)", not "T065 is pending"; "ADR-0018 makes the DB authoritative for folder and host, so the scope belongs in the SQL builder", not "per ADR-0018". References are encouraged — paths, classes, methods, config keys and line numbers are checkable, and the repair for a bare one is to add the meaning beside it, never to drop it. See [Constitution → Reporting to the Developer](.specify/memory/constitution.md).
-- **TDD (Principle V, non-negotiable)**: no implementation code before tests are written, **dev-approved**, and confirmed **failing (Red)**. If a test type can't be done, the dev must say so and why. Enforced in the constitution + `tasks-template` `[GATE]` tasks + plan Test Strategy.
+- **TDD (Principle V, non-negotiable)**: no implementation code before tests are written, **dev-approved**, and confirmed **failing (Red)**. If a test type can't be done, the dev must say so and why. Each behavior is tested at the lowest layer that can prove it; e2e only when a condition in the [e2e criteria](core-web/apps/dotcms-ui-e2e/README.md#when-to-write-unit-vs-integration-vs-e2e) holds, and leaving it out otherwise needs no justification. Enforced in the constitution + `tasks-template` `[GATE]` tasks + plan Test Strategy.
 - **Convergence (closing step — you trigger it)**: `/speckit-converge` checks the code against the approved spec. `/speckit-implement` **recommends** it on finishing (`after_implement` hook, `optional: true`) but does **not** run it — the end of the task list is rarely the end of your work, and a run fired before your manual corrections would assess code you're about to change. Run it when you judge the work done, fix, repeat until `converged`. **Append-only** — findings become tasks in `tasks.md`, never direct edits. See [Quick Start §9](docs/core/SPEC_KIT_QUICK_START.md).
 - **ADRs**: live only in the private repo `dotCMS/platform-adrs`. `/speckit-plan` **always consults** relevant ADRs (auto `before_plan` hook → `/speckit-adr-context`, read-only via `gh`). Spec-Kit **never creates ADRs** — it only *proposes* them; ADRs are authored in `platform-adrs` via its `new-adr.sh`.
 
 ## Tech Stack
 
 - **Backend**: Java (see `.sdkmanrc` / `parent/pom.xml`'s `dotcms.core.compiler.release`, override-able), Maven, CDI
-- **Frontend**: Angular (see `core-web/package.json`'s `@angular/core`), Nx, PrimeNG, Tailwind CSS, Jest/Spectator — [core-web/CLAUDE.md](core-web/CLAUDE.md)
+- **Frontend**: Angular (see `core-web/package.json`'s `@angular/core`), Nx, PrimeNG, Tailwind CSS, Vitest/Spectator — [core-web/CLAUDE.md](core-web/CLAUDE.md)
 - **Infrastructure**: Docker, PostgreSQL, Elasticsearch, GitHub Actions
 
 ## Required Reading Before You Edit
@@ -137,7 +137,8 @@ table is a gate.
 | A system-event producer or consumer (`SystemEventsAPI`, `EventSubscriber`) | [System Events](docs/backend/SYSTEM_EVENTS.md) — at-least-once delivery, idempotent consumers |
 | A new metric or anything under `com.dotcms.telemetry` | [Telemetry Implementation](docs/backend/TELEMETRY_IMPLEMENTATION.md) |
 | Anything under `tools/dotcms-cli/` | [CLI Overview](docs/cli/CLI_OVERVIEW.md) — compiles to a lower `maven.compiler.release` than core |
-| A Playwright test under `core-web/apps/dotcms-ui-e2e/` | [E2E Tests](docs/testing/E2E_TESTS.md) |
+| Choosing the test types for a feature or fix (unit, integration, Postman, e2e) | [E2E README → When to write Unit vs Integration vs E2E](core-web/apps/dotcms-ui-e2e/README.md#when-to-write-unit-vs-integration-vs-e2e) — lowest level that can prove each behavior; e2e only when a listed condition holds |
+| A Playwright test under `core-web/apps/dotcms-ui-e2e/` | [E2E Tests](docs/testing/E2E_TESTS.md) — and the criteria in the row above before adding a new spec |
 | `.github/workflows/**` | [CI/CD Pipeline](docs/core/CICD_PIPELINE.md) |
 | A `Dockerfile` or anything under `docker/` | [Docker Build Process](docs/infrastructure/DOCKER_BUILD_PROCESS.md) |
 | Creating or triaging a GitHub issue | [GitHub Issue Management](docs/core/GITHUB_ISSUE_MANAGEMENT.md) |
@@ -155,7 +156,7 @@ table is a gate.
 | An NgRx Signal Store, `rxMethod`, `patchState` | [State Management](docs/frontend/STATE_MANAGEMENT.md) |
 | Tailwind, PrimeNG theme, SCSS, form markup | [Styling Standards](docs/frontend/STYLING_STANDARDS.md) |
 | TypeScript types, `as const`, private fields | [TypeScript Standards](docs/frontend/TYPESCRIPT_STANDARDS.md) |
-| Writing a Jest/Spectator test | [Testing Frontend](docs/frontend/TESTING_FRONTEND.md) |
+| Writing a Vitest/Spectator test | [Testing Frontend](docs/frontend/TESTING_FRONTEND.md) |
 | Reviewing a frontend test | [Testing Review Rules](docs/frontend/TESTING_REVIEW_RULES.md) |
 | The GlobalStore breadcrumb trail | [Breadcrumbs](docs/frontend/BREADCRUMBS.md) |
 | `tools/dotcms-cli` build: profiles, native image, dev mode | [CLI Build System](docs/cli/CLI_BUILD_SYSTEM.md) |
@@ -201,14 +202,14 @@ table is a gate.
 - [State Management](docs/frontend/STATE_MANAGEMENT.md) — NgRx Signal Store, rxMethod, patchState
 - [Styling Standards](docs/frontend/STYLING_STANDARDS.md) — Tailwind, PrimeNG theme, BEM, SCSS, **form markup** (global `.form` / `.field`, labels, hints/errors, accessible naming)
 - [TypeScript Standards](docs/frontend/TYPESCRIPT_STANDARDS.md) — Strict types, as const, `#` private
-- [Testing Frontend](docs/frontend/TESTING_FRONTEND.md) — Writing tests: Spectator, Jest, byTestId
+- [Testing Frontend](docs/frontend/TESTING_FRONTEND.md) — Writing tests: Spectator, Vitest, byTestId
 - [Testing Review Rules](docs/frontend/TESTING_REVIEW_RULES.md) — Reviewing tests: violation checklist
 - [Breadcrumbs](docs/frontend/BREADCRUMBS.md) — GlobalStore breadcrumb trail
 
 ### Testing
 - [Backend Unit Tests](docs/testing/BACKEND_UNIT_TESTS.md) — Surefire in `:dotcms-core`, Mockito setup, naming (there is no category/tag mechanism), running and debugging
 - [Integration Tests](docs/testing/INTEGRATION_TESTS.md) — Running/debugging tests, MainSuite registration, API testing, database setup
-- [E2E Tests](docs/testing/E2E_TESTS.md) — Playwright, user workflows
+- [E2E Tests](docs/testing/E2E_TESTS.md) — Playwright, user workflows, when an e2e is warranted
 
 ### CLI (`tools/dotcms-cli`)
 - [CLI Overview](docs/cli/CLI_OVERVIEW.md) — Quarkus + PicocLI architecture, module layout, command patterns. **Compiles to a lower `maven.compiler.release` than the core modules** — read the property before using modern syntax

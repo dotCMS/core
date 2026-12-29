@@ -12,6 +12,10 @@ Browser end-to-end tests for the dotCMS admin UI live in a single Nx + Playwrigh
 
 Stack: Playwright, TypeScript, **pnpm**, Nx. CI runs with `workers: 2` when `CI=true` (see project `playwright.config.ts`).
 
+## When to add one
+
+Most features and fixes need no new E2E. Each behavior is tested at the lowest level that can prove it — unit, frontend integration, Java integration or Postman — and an E2E is added only for a user journey that meets one of a short list of conditions. The criteria, and what reviewers send back, are in the README's [When to write Unit vs Integration vs E2E](../../core-web/apps/dotcms-ui-e2e/README.md#when-to-write-unit-vs-integration-vs-e2e). Apply them when choosing test types, before writing any test.
+
 ## Layout
 
 ```
