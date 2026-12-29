@@ -153,6 +153,16 @@ cron="$(grep -A1 -E "^[[:space:]]*- cron:" "$WORKFLOW" | sed 's/^[[:space:]]*//'
 check "Mondays and Thursdays at 9:00 US Eastern" \
   "$([[ "$cron" == "- cron: '0 9 * * 1,4'"$'\n'"timezone: 'America/New_York'" ]] && echo true || echo false)" "got [$cron]"
 
+echo "== Bot-started release =="
+# The dispatched run's actor is github-actions[bot], which claude-code-action refuses unless
+# allowed_bots names it. The release then ships with an empty description.
+notes="$REPO_ROOT/.github/workflows/cicd_comp_ai-release-notes-phase.yml"
+claude_step="$(awk '/^      - / { on = 0; step = "" } { step = step $0 "\n" }
+  /uses: anthropics\/claude-code-action@/ { on = 1 } on { out = step } END { printf "%s", out }' "$notes")"
+check "release notes accept a release started by github-actions" \
+  "$(grep -qE "^          allowed_bots: 'github-actions'$" <<< "$claude_step" && echo true || echo false)" \
+  "no allowed_bots: 'github-actions' in the claude-code-action step of $notes"
+
 echo
 echo "pass=$pass fail=$fail"
 [[ $fail -eq 0 ]]

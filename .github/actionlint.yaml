@@ -56,6 +56,11 @@ paths:
     ignore:
       - 'shellcheck reported issue in this script: SC2129'
 
+  # SC2129 again: pre-existing appends in the Gather release data and Assemble prompt steps.
+  .github/workflows/cicd_comp_ai-release-notes-phase.yml:
+    ignore:
+      - 'shellcheck reported issue in this script: SC2129'
+
   .github/workflows/cicd_comp_test-phase.yml:
     ignore:
       - 'property "(docker_username|docker_token)" is not defined'

@@ -153,6 +153,9 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Scheduled releases are dispatched by github-actions[bot]; the action
+          # refuses bots that are not listed here.
+          allowed_bots: 'github-actions'
           prompt: |
             Read ./release-prompt.md (it is large — page through it until you
             have read all of it), follow the instructions it contains, and write
