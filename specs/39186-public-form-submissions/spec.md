@@ -1,6 +1,6 @@
 # Feature Specification: Public Form Submissions
 
-**Feature Branch**: `public-form-submissions-spec`
+**Feature Branch**: `issue-39186-public-form-submissions-spec`
 
 **Created**: 2026-12-29
 
