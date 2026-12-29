@@ -8,6 +8,7 @@ import com.dotmarketing.common.db.DotConnect;
 import com.dotmarketing.common.db.DotDatabaseMetaData;
 import com.dotmarketing.db.DbConnectionFactory;
 import java.sql.Connection;
+import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -17,6 +18,25 @@ public class Task220829CreateExperimentsTableTest {
     public static void prepare() throws Exception {
         // Setting web app environment
         IntegrationTestInitService.getInstance().init();
+    }
+
+    /**
+     * The test recreates the experiment table in its first version. Adds back the columns later
+     * upgrade tasks added to it, so the tests that run after this one in the same suite can save
+     * experiments.
+     */
+    @AfterClass
+    public static void restoreLaterColumns() throws Exception {
+        final Task220928AddLookbackWindowColumnToExperiment lookbackWindow =
+                new Task220928AddLookbackWindowColumnToExperiment();
+        if (lookbackWindow.forceRun()) {
+            lookbackWindow.executeUpgrade();
+        }
+        final Task230630CreateRunningIdsExperimentField runningIds =
+                new Task230630CreateRunningIdsExperimentField();
+        if (runningIds.forceRun()) {
+            runningIds.executeUpgrade();
+        }
     }
 
     /**

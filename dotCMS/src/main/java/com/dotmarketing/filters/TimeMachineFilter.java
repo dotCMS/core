@@ -4,6 +4,7 @@ package com.dotmarketing.filters;
 import static com.dotmarketing.filters.CMSUrlUtil.isDotAdminRequest;
 
 import com.dotcms.rest.api.v1.page.PageResource;
+import com.dotcms.security.ContentSecurityPolicyUtil;
 import javax.ws.rs.core.MediaType;
 import org.apache.commons.io.IOUtils;
 import com.dotmarketing.beans.Host;
@@ -13,9 +14,10 @@ import com.dotmarketing.util.ConfigUtils;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.PageMode;
 import com.dotmarketing.util.WebKeys;
+import com.google.common.annotations.VisibleForTesting;
 
 import io.vavr.Tuple;
-import io.vavr.Tuple2;
+import io.vavr.Tuple3;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -121,7 +123,7 @@ public class TimeMachineFilter implements Filter {
 		    }
 
 		    Host host=(Host) req.getSession().getAttribute("tm_host");
-			Tuple2<File,String> file = getFileFromTimeMachine(host, uri, date, langid);
+			Tuple3<File,String,Boolean> file = getFileFromTimeMachine(host, uri, date, langid);
 			if (file._1().exists()) {
 				sendFile(file, request, response);
 			} else {
@@ -173,9 +175,10 @@ public class TimeMachineFilter implements Filter {
 	 * @param selectedLangId
 	 *            - The user-selected language used to display the site content.
 	 * @return The {@link File} object pointing to the resource that belongs to
-	 *         the page.
+	 *         the page, the content type to serve it with, and whether the URI
+	 *         is a page rather than a file.
 	 */
-	private Tuple2<File,String> getFileFromTimeMachine(final Host host, String uri, final Date selectedDate, final String selectedLangId) {
+	private Tuple3<File,String,Boolean> getFileFromTimeMachine(final Host host, String uri, final Date selectedDate, final String selectedLangId) {
 		final StringBuilder basePath = new StringBuilder();
 		final String sep = java.io.File.separator;
 		
@@ -199,15 +202,12 @@ public class TimeMachineFilter implements Filter {
 			file = new File(completePath);
 		}
 		
+        final boolean pageAsset = CMSUrlUtil.getInstance().isPageAsset(uri, host, Long.parseLong(selectedLangId));
         String mimeType = APILocator.getFileAssetAPI().getMimeType(file.getName());
         if (mimeType == null || "unknown".equals(mimeType)) {
-            mimeType = (CMSUrlUtil.getInstance().isPageAsset(uri, host, Long.parseLong(selectedLangId))) ? MediaType.TEXT_HTML : MediaType.APPLICATION_OCTET_STREAM;
+            mimeType = pageAsset ? MediaType.TEXT_HTML : MediaType.APPLICATION_OCTET_STREAM;
         }
-        
-        
-		
-		
-		return Tuple.of(file,mimeType);
+		return Tuple.of(file, mimeType, pageAsset);
 	}
 
 	/**
@@ -244,27 +244,35 @@ public class TimeMachineFilter implements Filter {
 	 * Takes the contents of the file in the bundle and serves them back to the
 	 * user in the Time Machine portlet. Keep in mind that different browsers
 	 * require specific MIME types to render a page instead of sending it for
-	 * download. This might also change in time.
+	 * download. This might also change in time. Stored files (not rendered pages) of a type
+	 * browsers open as a document carry the file asset content policy, as they do when served
+	 * by {@code BinaryExporterServlet}.
 	 *
 	 * @param file
-	 *            - The {@link File} with the contents to display.
+	 *            - The {@link File} with the contents to display, its content
+	 *            type, and whether it is a rendered page rather than a file.
 	 * @param request
 	 *            - The {@link ServletRequest} object.
 	 * @param response
 	 *            - The HTTP Response object.
 	 */
-	private void sendFile(final Tuple2<File,String> file, ServletRequest request, final ServletResponse response) {
+	@VisibleForTesting
+	static void sendFile(final Tuple3<File,String,Boolean> file, ServletRequest request, final ServletResponse response) {
 		final HttpServletResponse resp = (HttpServletResponse) response;
 
 
 		resp.setContentType(file._2());
+		if (!file._3()) {
+			// rendered pages keep working as before; only stored files get the policy
+			ContentSecurityPolicyUtil.addFileAssetHeader(resp, file._2());
+		}
 		resp.setContentLength((int) file._1().length());
 		try (InputStream fis = Files.newInputStream(file._1().toPath())) {
 			IOUtils.copy(fis, resp.getOutputStream());
 		} catch (FileNotFoundException e) {
-			Logger.error(this, "Time Machine : File [" + file._1().getAbsolutePath() + "] cannot be found.", e);
+			Logger.error(TimeMachineFilter.class, "Time Machine : File [" + file._1().getAbsolutePath() + "] cannot be found.", e);
 		} catch (IOException e) {
-			Logger.error(this, "Time Machine : File [" + file._1().getAbsolutePath() + "] cannot be read.", e);
+			Logger.error(TimeMachineFilter.class, "Time Machine : File [" + file._1().getAbsolutePath() + "] cannot be read.", e);
 		}
 	}
 

@@ -39,6 +39,7 @@ import {
 
 import { USER_SEARCHABLE_PREFIX } from '../../dot-filter-bar/chips/dot-field-filter/constants';
 import { resolveSiteId } from '../../dot-folder-tree/site-tree.utils';
+import { writeLastAssetLocation } from '../last-asset-path';
 
 const initialState: DotAssetPickerState = {
     config: null,
@@ -124,13 +125,31 @@ export const DotAssetPickerStore = signalStore(
             pages: [DEFAULT_ASSET_PICKER_PAGE]
         });
 
+        /**
+         * Remembers the site and folder being browsed, for the next time any picker opens. Called
+         * only where the editor chooses a location, so an asset search widening to the whole site
+         * does not count as one.
+         */
+        const rememberLocation = (): void => {
+            const site = store.browsingSite();
+
+            if (site) {
+                writeLastAssetLocation({
+                    siteId: site.identifier,
+                    hostname: site.hostname,
+                    path: store.path()
+                });
+            }
+        };
+
         return {
             /**
              * Configures the picker and kicks off the folder tree. Replaces Content Drive's
              * URL-reading init effect. The search follows on its own, driven by `$request`.
              *
-             * `config.languageId` and `config.baseTypes` seed the *visible* filters — the editor can
-             * clear them. `config.mimeTypes` does not: it lives outside the filter bag on purpose.
+             * `config.languageId` and `config.baseTypes` seed the filters. The editor can clear the
+             * base types, but not the language: the toolbar offers no Locale chip when it is set.
+             * `config.mimeTypes` lives outside the filter bag on purpose.
              */
             initPicker: (config: DotAssetPickerConfig): void => {
                 // Starting point only — the sidebar can move the picker to another site. The
@@ -201,6 +220,7 @@ export const DotAssetPickerStore = signalStore(
                     path: data.type === 'site' ? undefined : data.path || undefined,
                     ...resetPaging()
                 });
+                rememberLocation();
             },
 
             /**
@@ -229,6 +249,7 @@ export const DotAssetPickerStore = signalStore(
                     searchHasMore: false,
                     ...resetPaging()
                 });
+                rememberLocation();
 
                 store.loadFolders();
             },
@@ -255,6 +276,7 @@ export const DotAssetPickerStore = signalStore(
                     path: data.path || undefined,
                     ...resetPaging()
                 });
+                rememberLocation();
             },
 
             patchFilters: (filters: DotAssetPickerFilters): void => {

@@ -1,5 +1,7 @@
 package com.dotmarketing.portlets.user.ajax;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -14,17 +16,26 @@ import static org.mockito.Mockito.when;
 
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.RoleAPI;
+import com.dotmarketing.business.UserAPI;
 import com.dotmarketing.business.ajax.DwrUtil;
 import com.dotmarketing.exception.DotSecurityException;
 import com.liferay.portal.model.User;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
 /**
- * Unit tests for {@link UserAjax#hasUserRoles}: the DWR method only delegates to
+ * Unit tests for {@link UserAjax}: {@link UserAjax#hasUserRoles} only delegates to
  * {@link RoleAPI#doesUserHaveRoles(String, List, User)} on behalf of the logged-in user, which owns
- * the rule of who may check whose roles.
+ * the rule of who may check whose roles, and every public method that returns users requires the
+ * Users portlet.
  */
 class UserAjaxTest {
 
@@ -80,6 +91,44 @@ class UserAjaxTest {
             assertThrows(DotSecurityException.class,
                     () -> new UserAjax().hasUserRoles(OTHER_USER_ID, ROLE_IDS));
             verify(roleAPI, never()).doesUserHaveRoles(anyString(), anyList(), any());
+        }
+    }
+
+    /**
+     * Every public {@code getUsers*} method of {@link UserAjax} returns a list of users, so each one
+     * must be refused to a logged-in user who does not have access to the Users portlet.
+     */
+    @Test
+    void everyPublicUsersMethod_requiresTheUsersPortlet() throws Exception {
+        final List<Method> usersMethods = Arrays.stream(UserAjax.class.getDeclaredMethods())
+                .filter(method -> Modifier.isPublic(method.getModifiers()))
+                .filter(method -> method.getName().startsWith("getUsers"))
+                .collect(Collectors.toList());
+        assertFalse(usersMethods.isEmpty());
+
+        final UserAPI userAPI = mock(UserAPI.class);
+        try (MockedStatic<DwrUtil> dwrUtil = mockStatic(DwrUtil.class);
+                MockedStatic<APILocator> apiLocator = mockStatic(APILocator.class)) {
+            // Given a logged-in user without access to the Users portlet
+            dwrUtil.when(DwrUtil::getLoggedInUser).thenReturn(caller);
+            dwrUtil.when(() -> DwrUtil.validateUsersPortletPermissions(caller))
+                    .thenThrow(new DotSecurityException("no access to the users portlet"));
+            apiLocator.when(APILocator::getUserAPI).thenReturn(userAPI);
+            apiLocator.when(APILocator::getRoleAPI).thenReturn(roleAPI);
+
+            for (final Method method : usersMethods) {
+                // When the method is called with no filter
+                final Object[] arguments = Arrays.stream(method.getParameterTypes())
+                        .map(type -> Map.class.isAssignableFrom(type) ? new HashMap<String, String>() : null)
+                        .toArray();
+                final InvocationTargetException thrown = assertThrows(InvocationTargetException.class,
+                        () -> method.invoke(new UserAjax(), arguments),
+                        method.getName() + " must require the Users portlet");
+
+                // Then it is refused
+                assertInstanceOf(DotSecurityException.class, thrown.getCause(),
+                        method.getName() + " must require the Users portlet");
+            }
         }
     }
 }

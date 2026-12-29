@@ -55,6 +55,7 @@ backend: &backend
   - 'plugins-core/**'
   - 'pom.xml'
   - 'reports/**'
+  - 'tools/javadoc-doclet/**'
   - *full_build_test
 
 frontend: &frontend
@@ -111,6 +112,7 @@ area_backend:
   - 'maven-plugins/**'
   - 'independent-projects/**'
   - 'reports/**'
+  - 'tools/javadoc-doclet/**'
   - 'pom.xml'
 
 area_frontend:

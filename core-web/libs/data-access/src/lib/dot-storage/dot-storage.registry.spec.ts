@@ -293,6 +293,36 @@ describe('dot-storage registry', () => {
         });
     });
 
+    describe('DOT_STORAGE.assetPicker.lastLocation', () => {
+        const { lastLocation } = DOT_STORAGE.assetPicker;
+
+        it('declares the location as a per-user value in session storage that defaults to none', () => {
+            expect(lastLocation.path).toBe('assetPicker.lastLocation');
+            expect(lastLocation.scope).toBe('user');
+            expect(lastLocation.area).toBe('session');
+            expect(lastLocation.defaultValue).toBeNull();
+        });
+
+        it('accepts a site with or without a folder', () => {
+            const site = { siteId: 'site-1', hostname: 'demo.dotcms.com' };
+
+            expect(lastLocation.check(site)).toEqual(site);
+            expect(lastLocation.check({ ...site, path: '/images/' })).toEqual({
+                ...site,
+                path: '/images/'
+            });
+        });
+
+        it('rejects a location without a site, or with a folder that is not text', () => {
+            expect(lastLocation.check('/images/')).toBeUndefined();
+            expect(lastLocation.check({ path: '/images/' })).toBeUndefined();
+            expect(lastLocation.check({ siteId: '', hostname: '' })).toBeUndefined();
+            expect(
+                lastLocation.check({ siteId: 'site-1', hostname: 'demo.dotcms.com', path: 3 })
+            ).toBeUndefined();
+        });
+    });
+
     describe('DOT_STORAGE.legacy.lastSelectedBundle', () => {
         const { lastSelectedBundle } = DOT_STORAGE.legacy;
 

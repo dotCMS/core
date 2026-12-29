@@ -1,16 +1,20 @@
 import {
     ChangeDetectionStrategy,
     Component,
+    computed,
     effect,
     inject,
     OnInit,
     untracked
 } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { ButtonModule } from 'primeng/button';
 import { DynamicDialogRef, DynamicDialogConfig } from 'primeng/dynamicdialog';
 import { InputTextModule } from 'primeng/inputtext';
+
+import { distinctUntilChanged, startWith } from 'rxjs/operators';
 
 import { DotMessagePipe, DotFieldValidationMessageComponent, DotValidators } from '@dotcms/ui';
 
@@ -48,6 +52,15 @@ export class DotFormImportUrlComponent implements OnInit {
         url: ['', [Validators.required, DotValidators.url]]
     });
 
+    readonly #$urlStatus = toSignal(
+        this.form.controls.url.statusChanges.pipe(startWith(this.form.controls.url.status))
+    );
+
+    /**
+     * Whether Import can run: the URL is filled in and valid, and no import is running.
+     */
+    readonly $canImport = computed(() => this.#$urlStatus() === 'VALID' && !this.store.isLoading());
+
     /**
      * Listens to the `file` and `isDone` signals and closes the dialog once both are truthy.
      * The `file` value is passed as the dialog result.
@@ -72,6 +85,12 @@ export class DotFormImportUrlComponent implements OnInit {
                 this.form.enable();
             }
         });
+
+        // A server error belongs to the URL that caused it: drop it once the user edits the URL.
+        // `distinctUntilChanged` skips the same-value emissions of disable()/enable() above.
+        this.form.controls.url.valueChanges
+            .pipe(distinctUntilChanged(), takeUntilDestroyed())
+            .subscribe(() => this.store.clearError());
     }
 
     /**

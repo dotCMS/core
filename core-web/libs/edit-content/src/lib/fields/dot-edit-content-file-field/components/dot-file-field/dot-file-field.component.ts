@@ -12,7 +12,8 @@ import {
     input,
     OnDestroy,
     OnInit,
-    output
+    output,
+    untracked
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NG_VALUE_ACCESSOR } from '@angular/forms';
@@ -352,25 +353,43 @@ export class DotFileFieldComponent
     });
 
     /**
-     * Locale the AssetPicker pre-selects.
+     * Language of the content being edited. The stored asset is loaded in it, and the AssetPicker is
+     * limited to it.
      *
-     * The contentlet's own language wins when editing. When creating there is no contentlet yet, so
-     * it falls back to the locale currently selected in the editor — without that fallback the
-     * picker would open unfiltered on every new contentlet.
+     * A translation copied from another language keeps the source contentlet, and its language,
+     * until the first save, so the editor's locale wins there. Otherwise the contentlet wins: after
+     * switching languages it arrives before the editor's locale is updated. New content has no
+     * contentlet and uses the editor's locale.
      *
      * @returns {string | undefined} the language id as a string, or `undefined` when neither source has one
      */
-    $pickerLanguageId = computed(() => {
-        const languageId =
-            this.$contentlet()?.languageId ?? this.#editContentStore?.currentLocale()?.id;
+    readonly $contentLanguageId = computed(() => {
+        const localeId = this.#editContentStore?.currentLocale()?.id;
+        const contentletLanguageId = this.$contentlet()?.languageId;
+        const languageId = this.#editContentStore?.isCopyingLocale()
+            ? (localeId ?? contentletLanguageId)
+            : (contentletLanguageId ?? localeId);
 
         return languageId ? String(languageId) : undefined;
     });
 
+    readonly #contentletLanguageId = computed(() => this.$contentlet()?.languageId);
+
+    /**
+     * What decides which stored asset to load. The contentlet's language is part of it because the
+     * form is reused when switching between saved translations: if both reference the same asset,
+     * the value doesn't change. The editor's locale is left out, so changing it on new content
+     * doesn't bring a default value back over an asset the author just picked.
+     */
+    readonly #storedAsset = computed(() => ({
+        value: this.$value(),
+        contentletLanguageId: this.#contentletLanguageId()
+    }));
+
     constructor() {
         super();
         this.handleStoreValueChange(this.store.value);
-        this.handleValueChange(this.$value);
+        this.handleValueChange(this.#storedAsset);
         this.emitValueUpdated(this.store.value);
     }
 
@@ -982,7 +1001,7 @@ export class DotFileFieldComponent
                     mode,
                     site,
                     title: this.#dotMessageService.get(ASSET_PICKER_TITLE_KEYS[mode]),
-                    languageId: this.$pickerLanguageId()
+                    languageId: this.$contentLanguageId()
                 }
             )
         );
@@ -1160,7 +1179,7 @@ export class DotFileFieldComponent
         this.onChange(value);
     });
 
-    readonly handleValueChange = signalMethod<string>((value) => {
+    readonly handleValueChange = signalMethod<{ value: string }>(({ value }) => {
         if (!value) {
             return;
         }
@@ -1172,6 +1191,10 @@ export class DotFileFieldComponent
             return;
         }
 
-        this.store.getAssetData(value);
+        this.store.getAssetData({
+            identifier: value,
+            // Untracked: `#storedAsset` decides when to reload.
+            languageId: untracked(this.$contentLanguageId)
+        });
     });
 }

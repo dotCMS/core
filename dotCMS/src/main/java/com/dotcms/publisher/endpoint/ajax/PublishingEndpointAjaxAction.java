@@ -1,5 +1,9 @@
 package com.dotcms.publisher.endpoint.ajax;
 
+import com.dotcms.api.system.event.message.MessageSeverity;
+import com.dotcms.api.system.event.message.MessageType;
+import com.dotcms.api.system.event.message.SystemMessageEventUtil;
+import com.dotcms.api.system.event.message.builder.SystemMessageBuilder;
 import com.dotcms.publisher.endpoint.bean.PublishingEndPoint;
 import com.dotcms.publisher.endpoint.bean.factory.PublishingEndPointFactory;
 import com.dotcms.publisher.endpoint.business.PublishingEndPointAPI;
@@ -14,6 +18,7 @@ import com.dotmarketing.util.PortletID;
 import com.dotmarketing.util.SecurityLogger;
 import com.dotmarketing.util.UtilMethods;
 import com.dotmarketing.util.WebKeys;
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.Lists;
 import com.liferay.portal.language.LanguageException;
 import com.liferay.portal.language.LanguageUtil;
@@ -144,6 +149,7 @@ public class PublishingEndpointAjaxAction extends AjaxAction {
         	peAPI.saveEndPoint(endpoint);
 
         	Logger.info(PublishingEndpointAjaxAction.class, "receiver ; " + endpoint.getId());
+			notifyValidationWarning(endpoint, getUser(), SystemMessageEventUtil.getInstance());
 			response.getWriter().write(endpoint.getId());
 
 		} catch (DotDataException e) {
@@ -226,11 +232,34 @@ public class PublishingEndpointAjaxAction extends AjaxAction {
 			//Update the endpoint.
 			PublishingEndPointAPI peAPI = APILocator.getPublisherEndPointAPI();
 			peAPI.updateEndPoint(endpoint);
+			notifyValidationWarning(endpoint, user, SystemMessageEventUtil.getInstance());
 
 		} catch (DotDataException e) {
 			Logger.info(getClass(), "Error editing EndPoint. Error Message: " +  e.getMessage());
 			response.getWriter().println("FAILURE: " + e.getMessage());
 		}
+	}
+
+	/**
+	 * Shows the user who saved an endpoint the warning its validation left, such as an AWS S3
+	 * connection check that failed. The REST endpoint returns that warning in the response, but this
+	 * screen only shows system messages, so it is pushed as one to that user alone.
+	 *
+	 * @param endpoint      The endpoint that was just saved.
+	 * @param user          The user who saved it.
+	 * @param messageEvents Where the system message is pushed.
+	 */
+	@VisibleForTesting
+	static void notifyValidationWarning(final PublishingEndPoint endpoint, final User user,
+			final SystemMessageEventUtil messageEvents) {
+		endpoint.getValidationWarning().ifPresent(warning -> messageEvents.pushMessage(
+				new SystemMessageBuilder()
+						.setMessage(warning)
+						.setType(MessageType.SIMPLE_MESSAGE)
+						.setSeverity(MessageSeverity.WARNING)
+						.setLife(100000)
+						.create(),
+				List.of(user.getUserId())));
 	}
 
 	/**

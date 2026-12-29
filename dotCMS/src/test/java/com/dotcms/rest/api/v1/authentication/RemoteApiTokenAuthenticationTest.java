@@ -19,6 +19,7 @@ import static org.mockito.Mockito.when;
 import com.dotcms.UnitTestBase;
 import com.dotcms.auth.providers.jwt.factories.ApiTokenAPI;
 import com.dotcms.rest.InitDataObject;
+import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.RestClientBuilder;
 import com.dotcms.rest.WebResource;
 import com.dotcms.rest.exception.ForbiddenException;
@@ -26,7 +27,12 @@ import com.dotmarketing.util.Config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.liferay.portal.model.User;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.NoRouteToHostException;
+import java.net.ServerSocket;
+import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
+import java.time.Duration;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -171,7 +177,10 @@ public class RemoteApiTokenAuthenticationTest extends UnitTestBase {
         verify(remote.client, times(1)).close();
     }
 
-    /** An unresolvable remote host must be reported as 404 without leaking the exception. */
+    /**
+     * An unresolvable remote host must be reported as 404 with a message saying it could not be
+     * reached, without leaking the exception.
+     */
     @Test
     public void remoteToken_unreachableHost_returnsNotFound() throws Exception {
         final RemoteCall remote = new RemoteCall();
@@ -179,11 +188,104 @@ public class RemoteApiTokenAuthenticationTest extends UnitTestBase {
 
         final Response result = invokeRemote(remote, remote.admin(), remoteForm());
 
-        assertEquals(Response.Status.NOT_FOUND.getStatusCode(), result.getStatus());
+        assertUnreachable(result);
         remote.assertNeverSentBasic();
         remote.assertLoginAttempted();
         remote.assertTokenNeverRequested();
         verify(remote.client, times(1)).close();
+    }
+
+    /** A connection failure wrapped deeper in the cause chain is still reported as unreachable. */
+    @Test
+    public void remoteToken_wrappedConnectFailure_returnsNotFoundWithMessage() throws Exception {
+        final RemoteCall remote = new RemoteCall();
+        remote.loginPostFails(new ProcessingException(
+                new IOException(new NoRouteToHostException("No route to host"))));
+
+        assertUnreachable(invokeRemote(remote, remote.admin(), remoteForm()));
+    }
+
+    /**
+     * End to end with the real client: a port nobody listens on refuses the connection, which is
+     * reported as unreachable with a message.
+     */
+    @Test
+    public void remoteToken_refusedConnection_returnsNotFoundWithMessage() throws Exception {
+        final int closedPort;
+        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            closedPort = socket.getLocalPort();
+        }
+
+        final Response result = newApiTokenResource(new RemoteCall().admin()).getRemoteToken(
+                mock(HttpServletRequest.class),
+                remoteForm(InetAddress.getLoopbackAddress().getHostAddress(), closedPort));
+
+        assertUnreachable(result);
+    }
+
+    private static void assertUnreachable(final Response result) {
+        assertEquals(Response.Status.NOT_FOUND.getStatusCode(), result.getStatus());
+        final ResponseEntityView<?> body = (ResponseEntityView<?>) result.getEntity();
+        assertEquals(ApiTokenResource.REMOTE_UNREACHABLE_MESSAGE, body.getErrors().get(0).getMessage());
+    }
+
+    /** Both remote calls are bounded by the default connect (5 s) and read (20 s) timeouts. */
+    @Test
+    public void remoteToken_setsDefaultConnectAndReadTimeouts() throws Exception {
+        final RemoteCall remote = new RemoteCall();
+        remote.loginSucceeds();
+        remote.tokenSucceeds();
+
+        invokeRemote(remote, remote.admin(), remoteForm());
+
+        verify(remote.client).property(ClientProperties.CONNECT_TIMEOUT, 5000);
+        verify(remote.client).property(ClientProperties.READ_TIMEOUT, 20000);
+    }
+
+    /** A receiver that stops answering mid-exchange is reported as 504 with a message that says what to check. */
+    @Test
+    public void remoteToken_tokenReadTimeout_returnsGatewayTimeout() throws Exception {
+        final RemoteCall remote = new RemoteCall();
+        remote.loginSucceeds();
+        remote.tokenPostFails(new ProcessingException(new SocketTimeoutException("Read timed out")));
+
+        final Response result = invokeRemote(remote, remote.admin(), remoteForm());
+
+        assertGatewayTimeout(result);
+        remote.assertLoginResponseClosed();
+        verify(remote.client, times(1)).close();
+    }
+
+    /**
+     * End to end with the real client: a receiver that accepts the connection and never answers is
+     * given up on after the configured read timeout, instead of holding the request thread.
+     */
+    @Test
+    public void remoteToken_silentReceiver_givesUpAfterReadTimeout() throws Exception {
+        final String previousReadTimeout =
+                Config.getStringProperty(ApiTokenResource.REMOTE_READ_TIMEOUT_PROPERTY, null);
+        Config.setProperty(ApiTokenResource.REMOTE_READ_TIMEOUT_PROPERTY, "300");
+        // The OS completes the TCP handshake from the backlog, so the client connects, but nothing
+        // ever reads the request or writes a response.
+        try (ServerSocket silentReceiver = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            final long start = System.nanoTime();
+
+            final Response result = newApiTokenResource(new RemoteCall().admin()).getRemoteToken(
+                    mock(HttpServletRequest.class),
+                    remoteForm(silentReceiver.getInetAddress().getHostAddress(), silentReceiver.getLocalPort()));
+
+            assertGatewayTimeout(result);
+            assertTrue("must give up near the read timeout, not hang",
+                    Duration.ofNanos(System.nanoTime() - start).toMillis() < 5000);
+        } finally {
+            Config.setProperty(ApiTokenResource.REMOTE_READ_TIMEOUT_PROPERTY, previousReadTimeout);
+        }
+    }
+
+    private static void assertGatewayTimeout(final Response result) {
+        assertEquals(Response.Status.GATEWAY_TIMEOUT.getStatusCode(), result.getStatus());
+        final ResponseEntityView<?> body = (ResponseEntityView<?>) result.getEntity();
+        assertEquals(ApiTokenResource.REMOTE_TIMEOUT_MESSAGE, body.getErrors().get(0).getMessage());
     }
 
     /** An unexpected client failure must be rethrown, and the acquired login response closed. */
@@ -256,11 +358,15 @@ public class RemoteApiTokenAuthenticationTest extends UnitTestBase {
     }
 
     private static RemoteAPITokenForm remoteForm() throws Exception {
+        return remoteForm("receiver.local", 8090);
+    }
+
+    private static RemoteAPITokenForm remoteForm(final String host, final int port) throws Exception {
         final String password = Base64.getEncoder()
                 .encodeToString("password".getBytes(StandardCharsets.UTF_8));
         final String json = "{\"token\":{\"network\":\"0.0.0.0/0\",\"expirationSeconds\":1000,"
                 + "\"claims\":{\"label\":\"Remote token\"}},"
-                + "\"remote\":{\"host\":\"receiver.local\",\"port\":8090,\"protocol\":\"http\"},"
+                + "\"remote\":{\"host\":\"" + host + "\",\"port\":" + port + ",\"protocol\":\"http\"},"
                 + "\"auth\":{\"login\":\"admin@dotcms.com\",\"password\":\"" + password + "\"}}";
         return new ObjectMapper().readValue(json, RemoteAPITokenForm.class);
     }

@@ -458,42 +458,6 @@ test.describe('Create New Inline', () => {
     });
 });
 
-// ─── New Content Disabled (No New Editor) ───────────────────────
-
-test.describe('New Content Disabled (No New Editor)', () => {
-    let tagTypeVariable: string;
-    let blogTypeVariable: string;
-
-    test.beforeEach(async ({ apiHelpers, testSuffix }) => {
-        const tagType = await apiHelpers.createContentType(
-            apiHelpers.tagPayload(`NoEditor_${testSuffix}`)
-        );
-        tagTypeVariable = tagType.variable;
-
-        const blogType = await apiHelpers.createContentType(
-            apiHelpers.blogPayload(
-                `NoEditor_${testSuffix}`,
-                'E2E_Blog_NoEditor',
-                'E2EBlogNoEditor',
-                tagTypeVariable,
-                'tags',
-                CARDINALITY.ONE_TO_MANY
-            )
-        );
-        blogTypeVariable = blogType.variable;
-    });
-
-    test('new content disabled when related type lacks new editor @critical', async ({
-        adminPage
-    }) => {
-        const formPage = new NewEditContentFormPage(adminPage);
-        await formPage.goToNew(blogTypeVariable);
-
-        const relationshipField = new RelationshipField(adminPage);
-        await relationshipField.expectNewContentDisabled();
-    });
-});
-
 // ─── Menu Disabled in Single Mode (Item Already Exists) ─────────
 
 test.describe('Menu Disabled When Single Item Exists', () => {

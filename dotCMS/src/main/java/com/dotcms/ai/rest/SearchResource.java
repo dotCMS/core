@@ -2,6 +2,7 @@ package com.dotcms.ai.rest;
 
 import com.dotcms.ai.AiKeys;
 import com.dotcms.ai.db.EmbeddingsDTO;
+import com.dotcms.ai.ratelimit.AiRequestLimits;
 import com.dotcms.ai.rest.forms.CompletionsForm;
 import com.dotcms.ai.util.ContentToStringUtil;
 import com.dotcms.contenttype.exception.NotFoundInDbException;
@@ -108,10 +109,14 @@ public class SearchResource {
     /**
      * Handles POST requests to search content based on a given query.
      *
+     * <p>Subject to the per-user dotAI request limits: a request over them is refused with
+     * {@code 429} before the provider is called. The GET form hands off here, so it is checked
+     * and counted once.</p>
+     *
      * @param request the HTTP request
      * @param response the HTTP response
      * @param form the form data containing the query
-     * @return a Response object containing the search results
+     * @return a Response object containing the search results, or a {@code 429} refusal
      */
     @POST
     @JSONP
@@ -126,6 +131,29 @@ public class SearchResource {
                 .init()
                 .getUser();
 
+        final AiRequestLimits.Admission admission = AiRequestLimits.get()
+                .checkV1(request, user, false, SearchResource.class, "searchByPost");
+        if (admission.refused()) {
+            return admission.refusal();
+        }
+
+        try {
+            return search(request, user, form);
+        } finally {
+            admission.permit().close();
+        }
+    }
+
+    /**
+     * Runs the search once the request has passed the limits.
+     *
+     * @param request the HTTP request
+     * @param user    the signed-in user
+     * @param form    the form data containing the query
+     * @return the search results, or a {@code 404} when the index does not exist
+     */
+    private Response search(final HttpServletRequest request, final User user,
+                            final CompletionsForm form) {
         final Host host = WebAPILocator.getHostWebAPI().getCurrentHostNoThrow(request);
         if (!APILocator.getDotAIAPI().getEmbeddingsAPI(host).indexExists(form.indexName)) {
             return Response.status(Response.Status.NOT_FOUND)
@@ -180,11 +208,16 @@ public class SearchResource {
     /**
      * Handles POST requests to find related content based on a given identifier or inode.
      *
+     * <p>Subject to the per-user dotAI request limits: a request over them is refused with
+     * {@code 429} before the provider is called. The GET form hands off here, so it is checked
+     * and counted once.</p>
+     *
      * @param request the HTTP request
      * @param response the HTTP response
      * @param json the JSON object containing the identifier or inode
-     * @return a Response object containing the related content
-     * @throws IOException if an I/O error occurs
+     * @return a Response object containing the related content, or a {@code 429} refusal
+     * @throws DotDataException     if the content cannot be read
+     * @throws DotSecurityException if the user cannot read the content
      */
     @POST
     @JSONP
@@ -195,17 +228,43 @@ public class SearchResource {
                                         final JSONObject json)
             throws DotDataException, DotSecurityException {
 
+        final User user = new WebResource.InitBuilder(request, response)
+                .requiredBackendUser(true)
+                .requiredFrontendUser(true)
+                .init()
+                .getUser();
+
+        final AiRequestLimits.Admission admission = AiRequestLimits.get()
+                .checkV1(request, user, false, SearchResource.class, "relatedByPost");
+        if (admission.refused()) {
+            return admission.refusal();
+        }
+
+        try {
+            return related(request, user, json);
+        } finally {
+            admission.permit().close();
+        }
+    }
+
+    /**
+     * Finds related content once the request has passed the limits.
+     *
+     * @param request the HTTP request
+     * @param user    the signed-in user
+     * @param json    the JSON object containing the identifier or inode
+     * @return the related content
+     * @throws DotDataException     if the content cannot be read
+     * @throws DotSecurityException if the user cannot read the content
+     */
+    private Response related(final HttpServletRequest request, final User user,
+                             final JSONObject json) throws DotDataException, DotSecurityException {
         final String fieldVar = json.optString(AiKeys.FIELD_VAR);
         final String indexName = json.optString(AiKeys.INDEX_NAME, AiKeys.DEFAULT);
         final String inode = json.optString(AiKeys.INODE);
         final String identifier = json.optString(AiKeys.IDENTIFIER);
         final long language = json.optLong(AiKeys.LANGUAGE, APILocator.getLanguageAPI().getDefaultLanguage().getId());
 
-        final User user = new WebResource.InitBuilder(request, response)
-                .requiredBackendUser(true)
-                .requiredFrontendUser(true)
-                .init()
-                .getUser();
         final Host host = WebAPILocator.getHostWebAPI().getCurrentHostNoThrow(request);
         final Contentlet contentlet =
                 (UtilMethods.isSet(inode))

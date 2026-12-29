@@ -1,5 +1,7 @@
 package com.dotmarketing.webdav;
 
+import com.dotcms.security.ContentSecurityPolicyUtil;
+import javax.servlet.http.HttpServletResponse;
 import com.bradmcevoy.http.Auth;
 import com.bradmcevoy.http.CollectionResource;
 import com.bradmcevoy.http.FileItem;
@@ -159,7 +161,23 @@ public class FileResourceImpl implements FileResource, LockableResource {
 		return Long.valueOf(0);
 	}
 
+	/**
+	 * Writes the file's bytes for a WebDAV GET. Before the first byte, a file of a type browsers
+	 * open as a document gets the file asset content policy on the servlet response of the current
+	 * request, as it does when served by {@code BinaryExporterServlet}.
+	 *
+	 * @param out          the stream the WebDAV library sends to the client
+	 * @param arg1         the requested range; not used, the whole file is sent
+	 * @param arg2         the request parameters; not used
+	 * @param arg3         the negotiated content type; not used
+	 * @throws IOException if the file cannot be read or written
+	 */
+	@Override
 	public void sendContent(OutputStream out, Range arg1, Map<String, String> arg2, String arg3) throws IOException {
+		final HttpServletResponse servletResponse = com.bradmcevoy.http.ServletResponse.getResponse();
+		if (servletResponse != null) {
+			ContentSecurityPolicyUtil.addFileAssetHeader(servletResponse, getContentType(null));
+		}
 		java.io.File f;
 		try {
 			f = ((Contentlet)file).getBinary(FileAssetAPI.BINARY_FIELD);

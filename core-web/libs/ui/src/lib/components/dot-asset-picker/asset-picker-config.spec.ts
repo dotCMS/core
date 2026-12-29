@@ -1,7 +1,7 @@
 import { DotSite } from '@dotcms/dotcms-models';
 
 import { buildAssetPickerConfig } from './asset-picker-config';
-import { LAST_ASSET_PATH_KEY, writeLastAssetLocation } from './last-asset-path';
+import { writeLastAssetLocation } from './last-asset-path';
 
 const SITE: DotSite = {
     identifier: 'site-1',
@@ -14,7 +14,7 @@ const SITE: DotSite = {
 const OTHER_SITE = { siteId: 'site-2', hostname: 'blog.dotcms.com', path: '/images/' };
 
 describe('buildAssetPickerConfig', () => {
-    beforeEach(() => window.localStorage.clear());
+    beforeEach(() => writeLastAssetLocation(undefined));
 
     describe('File field', () => {
         it('should pre-select the contentlet locale', () => {
@@ -52,10 +52,11 @@ describe('buildAssetPickerConfig', () => {
             expect(config.languageId).toBe('1');
         });
 
-        it('should pre-select the dotAsset and File Asset base types', () => {
+        it('should not pre-select any base type', () => {
+            // Selecting everything the picker offers filters nothing (#36514).
             const config = buildAssetPickerConfig({ mode: 'image', site: SITE });
 
-            expect(config.baseTypes).toEqual(['DOTASSET', 'FILEASSET']);
+            expect(config.baseTypes).toBeUndefined();
         });
 
         it('should offer only the asset-bearing base types', () => {
@@ -75,19 +76,17 @@ describe('buildAssetPickerConfig', () => {
             // so no chip can ever render it.
             const config = buildAssetPickerConfig({ mode: 'image', site: SITE });
 
-            expect(config.baseTypes).not.toContain('image/*');
+            expect(config.allowedBaseTypes).not.toContain('image/*');
             expect(config.languageId).not.toBe('image/*');
         });
 
         it('should hand back a fresh array each call', () => {
             // Callers must not be able to mutate the shared constant through the config.
             const first = buildAssetPickerConfig({ mode: 'image', site: SITE });
-            first.baseTypes?.push('WIDGET');
             first.allowedBaseTypes?.push('WIDGET');
 
             const second = buildAssetPickerConfig({ mode: 'image', site: SITE });
 
-            expect(second.baseTypes).toEqual(['DOTASSET', 'FILEASSET']);
             expect(second.allowedBaseTypes).toEqual(['DOTASSET', 'FILEASSET']);
         });
     });
@@ -108,7 +107,7 @@ describe('buildAssetPickerConfig', () => {
             (mode) => {
                 const config = buildAssetPickerConfig({ mode, site: SITE, languageId: '1' });
 
-                expect(config.baseTypes).toEqual(['DOTASSET', 'FILEASSET']);
+                expect(config.baseTypes).toBeUndefined();
                 expect(config.allowedBaseTypes).toEqual(['DOTASSET', 'FILEASSET']);
                 expect(config.languageId).toBe('1');
             }
@@ -153,15 +152,6 @@ describe('buildAssetPickerConfig', () => {
             });
             // The entry site still travels through — it is the upload fallback.
             expect(config.site).toBe(SITE);
-        });
-
-        it('should apply a legacy site-less path to the site being edited', () => {
-            window.localStorage.setItem(LAST_ASSET_PATH_KEY, '"/images/"');
-
-            const config = buildAssetPickerConfig({ mode: 'file', site: SITE });
-
-            expect(config.path).toBe('/images/');
-            expect(config.browseSite).toBeUndefined();
         });
 
         it('should prefer an explicit path over the remembered one', () => {

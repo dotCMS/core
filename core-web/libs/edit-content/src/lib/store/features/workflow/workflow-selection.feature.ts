@@ -35,6 +35,7 @@ import {
 } from '@dotcms/dotcms-models';
 
 import { WorkflowSelectionState } from '../../../models/dot-edit-content.model';
+import { isSectionHidden } from '../../../utils/content-type-overrides.util';
 import {
     parseCurrentActions,
     parseWorkflowsWithDefault,
@@ -76,6 +77,7 @@ export function withWorkflowSelection() {
                 isReadOnly: Signal<boolean>;
                 isPermissionsSettled: Signal<boolean>;
                 getResetWorkflowAction: Signal<DotCMSWorkflowAction | undefined>;
+                getActions: Signal<DotCMSWorkflowAction[]>;
             }>()
         },
         withComputed((store) => ({
@@ -83,8 +85,8 @@ export function withWorkflowSelection() {
              * Whether the user's content-type write permission is still needed: an editable
              * content type with no scheme is shown and the permission is not known yet. The state
              * is `loading` meanwhile, and the permission is asked for. Read-only content and
-             * historical versions never need it, and nothing is asked before the editor and the
-             * lock permission have loaded.
+             * historical versions never need it, nor do types outside workflows, and nothing is asked
+             * before the editor and the lock permission have loaded.
              */
             awaitsContentTypeWritePermission: computed(() => {
                 const contentType = store.contentType();
@@ -93,6 +95,7 @@ export function withWorkflowSelection() {
                     store.state() !== ComponentStatus.LOADING &&
                     store.isPermissionsSettled() &&
                     !!contentType &&
+                    !isSectionHidden(contentType, 'workflow') &&
                     !contentType.workflows?.length &&
                     !store.isReadOnly() &&
                     !store.isViewingHistoricalVersion() &&
@@ -123,9 +126,10 @@ export function withWorkflowSelection() {
              *
              * 1. `loading` while the editor loads, or while the lock permission of existing content
              *    is unknown, so a read-only user never sees a message flash before it goes away.
-             * 2. `ok` when the current scheme has actions. Checked before read-only so a historical
-             *    version keeps showing the actions it shows today.
-             * 3. `none` for read-only content, a historical version or no content type.
+             * 2. `ok` when there are actions (see `getActions`). Checked before read-only so a
+             *    historical version keeps showing the actions it shows today.
+             * 3. `none` for read-only content, a historical version, no content type, or one
+             *    outside workflows, such as sites (#39145).
              * 4. When the content type has no scheme (the schemes come with the content type, from
              *    the render endpoint): `loading` until the user's content-type write permission is
              *    known, then `assign-denied` if the user may not edit content types or assigning to
@@ -138,18 +142,18 @@ export function withWorkflowSelection() {
                     return 'loading';
                 }
 
-                const currentSchemeId = store.currentSchemeId();
-                const currentActions = currentSchemeId
-                    ? (store.currentContentActions()[currentSchemeId] ?? [])
-                    : [];
-
-                if (currentActions.length) {
+                if (store.getActions().length) {
                     return 'ok';
                 }
 
                 const contentType = store.contentType();
 
-                if (!contentType || store.isReadOnly() || store.isViewingHistoricalVersion()) {
+                if (
+                    !contentType ||
+                    isSectionHidden(contentType, 'workflow') ||
+                    store.isReadOnly() ||
+                    store.isViewingHistoricalVersion()
+                ) {
                     return 'none';
                 }
 
@@ -165,7 +169,7 @@ export function withWorkflowSelection() {
                         : 'assign';
                 }
 
-                if (!currentSchemeId && Object.keys(store.schemes()).length >= 2) {
+                if (!store.currentSchemeId() && Object.keys(store.schemes()).length >= 2) {
                     return 'select';
                 }
 
@@ -183,6 +187,7 @@ export function withWorkflowSelection() {
                 const contentletState = store.initialContentletState();
 
                 return (
+                    !isSectionHidden(store.contentType(), 'workflow') &&
                     !!store.currentSchemeId() &&
                     Object.keys(store.schemes()).length >= 2 &&
                     (contentletState === 'new' ||

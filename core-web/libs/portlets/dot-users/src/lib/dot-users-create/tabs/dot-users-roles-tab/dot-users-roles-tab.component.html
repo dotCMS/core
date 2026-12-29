@@ -33,13 +33,17 @@
                 data-testid="users-roles-available-filter" />
         </div>
         <!--
-            PrimeNG `<p-tree>` in checkbox selection mode: partial /
-            fully-selected propagation is built in, so the shell no
-            longer has to hand-roll indeterminate state. `[selection]`
-            drives the visual state; `(selectionChange)` funnels back
-            into `$selectedAvailable` (leaf ids) so the existing
-            grant() code path is untouched. `[emptyMessage]` renders
-            the same "no matches" copy the custom implementation used.
+            PrimeNG `<p-tree>` in checkbox selection mode.
+            `[selection]` drives the visual state; `(selectionChange)`
+            funnels back into `$selectedAvailable` (role ids) for
+            grant(). `[emptyMessage]` renders the same "no matches" copy
+            the custom implementation used.
+
+            Each checkbox grants only its own role, so selection doesn't
+            propagate either way. Ticking a parent grants the parent; the
+            user inherits everything under it, which `$availableSelection`
+            shows as checked, disabled rows. Ticking every child never
+            grants the parent, which holds more than its children do.
 
             `flex-1 min-h-0` on the wrapping section + host class
             `contents` here means the tree owns the leftover height
@@ -51,7 +55,9 @@
         <p-tree
             [value]="$availableTreeNodes()"
             selectionMode="checkbox"
-            [selection]="$selectedTreeNodes()"
+            [selection]="$availableSelection()"
+            [propagateSelectionUp]="false"
+            [propagateSelectionDown]="false"
             (selectionChange)="onTreeSelectionChange($event)"
             (onNodeExpand)="onNodeExpand($event)"
             (onNodeCollapse)="onNodeCollapse($event)"
@@ -108,11 +114,17 @@
         </div>
         <!--
             Granted side mirrors the available side: same `<p-tree>` in
-            checkbox mode, flat forest (no parents), so the PrimeNG
-            theme paints identical row padding, hover and selection
-            colours on both panels. Selection funnels back to
-            `$selectedGranted` (id source of truth) so `revoke()` and
-            all existing tests keep working.
+            checkbox mode, so the PrimeNG theme paints identical row
+            padding, hover and selection colours on both panels. One
+            row per direct grant, with the roles it brings through
+            inheritance nested under it as disabled rows. A nested role
+            also assigned on its own keeps an enabled checkbox. Selection
+            doesn't propagate, so ticking a grant never ticks a nested
+            direct grant with it. Selection funnels back to
+            `$selectedGranted` (id source of truth) for `revoke()`.
+
+            A top-level row whose role sits under other roles shows their
+            names before its own, muted, as the legacy screen did.
 
             The truly-empty case swaps the tree for the app-wide
             `<dot-empty-container>` instead of the tree's plain
@@ -133,9 +145,21 @@
                 [value]="$grantedTreeNodes()"
                 selectionMode="checkbox"
                 [selection]="$selectedGrantedTreeNodes()"
+                [propagateSelectionUp]="false"
+                [propagateSelectionDown]="false"
                 (selectionChange)="onGrantedTreeSelectionChange($event)"
                 styleClass="border-0 p-2 min-h-0 flex-1 overflow-auto"
-                data-testid="users-roles-granted-body" />
+                data-testid="users-roles-granted-body">
+                <ng-template let-node pTemplate="default">
+                    @let path = $grantedPaths().get(node.key);
+                    @if (path) {
+                        <span class="mr-1 text-slate-500" data-testid="users-roles-granted-path">
+                            {{ path }} ›
+                        </span>
+                    }
+                    <span>{{ node.label }}</span>
+                </ng-template>
+            </p-tree>
         }
     </section>
 </div>

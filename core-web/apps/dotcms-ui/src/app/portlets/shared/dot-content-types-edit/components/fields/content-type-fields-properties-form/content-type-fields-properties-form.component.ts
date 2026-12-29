@@ -15,7 +15,7 @@ import {
     viewChild,
     ChangeDetectionStrategy
 } from '@angular/core';
-import { AbstractControl, UntypedFormBuilder, UntypedFormGroup } from '@angular/forms';
+import { AbstractControl, UntypedFormBuilder, UntypedFormGroup, ValidatorFn } from '@angular/forms';
 
 import { takeUntil } from 'rxjs/operators';
 
@@ -31,6 +31,11 @@ import {
 import { isEqual } from '@dotcms/utils';
 
 import { FieldPropertyService } from '../service';
+import {
+    COMMA_SEPARATED_OPTION_CLAZZES,
+    validateOptionValuesWithoutComma,
+    VALUES_PROPERTY
+} from '../service/validators';
 
 @Component({
     selector: 'dot-content-type-fields-properties-form',
@@ -247,7 +252,7 @@ export class ContentTypeFieldsPropertiesFormComponent implements OnChanges, OnIn
                                 ),
                             disabled: this.formFieldData.id && this.isPropertyDisabled(property)
                         },
-                        this.fieldPropertyService.getValidations(property)
+                        this.getPropertyValidations(property)
                     ];
                 });
 
@@ -258,6 +263,32 @@ export class ContentTypeFieldsPropertiesFormComponent implements OnChanges, OnIn
         this.form = this.fb.group(formFields);
         this.setAutoCheckValues();
         this.notifyFormChanges();
+    }
+
+    /**
+     * Returns the validators of a property. The `values` property of Multi-Select and Checkbox
+     * fields also rejects option values that contain a comma; for an existing field the options
+     * as saved are passed along, so they are only checked once the user edits them.
+     *
+     * @param property - The property name
+     * @returns The validators to attach to the property's form control
+     */
+    private getPropertyValidations(property: string): ValidatorFn[] {
+        const validations = this.fieldPropertyService.getValidations(property);
+
+        if (
+            property !== VALUES_PROPERTY ||
+            !COMMA_SEPARATED_OPTION_CLAZZES.includes(this.formFieldData.clazz)
+        ) {
+            return validations;
+        }
+
+        const saved: unknown = this.formFieldData.id
+            ? this.fieldPropertyService.getValue(this.formFieldData, property)
+            : undefined;
+        const persistedValues = typeof saved === 'string' ? saved : undefined;
+
+        return [...validations, validateOptionValuesWithoutComma(persistedValues)];
     }
 
     /**

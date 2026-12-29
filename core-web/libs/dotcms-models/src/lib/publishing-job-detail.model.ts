@@ -1,3 +1,4 @@
+import { PublishingDirection } from './publishing-job.model';
 import { PublishAuditStatus } from './publishing-status.model';
 
 /**
@@ -54,6 +55,14 @@ export interface PublishingJobDetailView {
     numTries: number;
     /** Future `publishDate` the bundle was pushed with — set only when status is SCHEDULED. */
     scheduledPublishDate: string | null;
+    /** Full name of who last pushed or retried the bundle; `null` when not recorded or unknown. */
+    pushedBy: string | null;
+    /** Full name of who created the bundle, or uploaded it by hand; `null` when unknown. */
+    createdBy: string | null;
+    /** Whether this server sent or received the bundle; `null` when its history cannot be read. */
+    direction: PublishingDirection | null;
+    /** Host a received bundle came from; `null` for sent and uploaded bundles. */
+    originHost: string | null;
 }
 
 /** Per-asset result of `DELETE /v1/bundles/{bundleId}/assets`. */

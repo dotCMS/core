@@ -64,7 +64,10 @@ describe('DotEditContentTagFieldComponent', () => {
             {
                 provide: DotMessageService,
                 useValue: new MockDotMessageService({
-                    'edit.content.form.field.tags.placeholder': 'Search tags or type to create one.'
+                    'edit.content.form.field.tags.placeholder':
+                        'Search tags or type to create one.',
+                    'edit.content.form.field.tags.empty':
+                        'No matching tags. Press Enter to create it.'
                 })
             }
         ]
@@ -110,6 +113,12 @@ describe('DotEditContentTagFieldComponent', () => {
 
         it('should display placeholder text on the autocomplete input', () => {
             expect(autocomplete.placeholder).toBe('Search tags or type to create one.');
+        });
+
+        it('should hint that typing creates a new tag when no existing tag matches', () => {
+            expect(autocomplete.emptySearchMessageText).toBe(
+                'No matching tags. Press Enter to create it.'
+            );
         });
 
         it('should be connected to form control', () => {

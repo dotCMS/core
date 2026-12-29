@@ -122,7 +122,7 @@
          other actions — outlined on wide containers, tertiary (filled) on narrow ones. -->
     <div class="dot-file-field-preview__remove">
         <p-button
-            (click)="confirmRemove($event)"
+            (click)="confirmRemove()"
             [disabled]="$disabled()"
             [pTooltip]="'dot.common.remove' | dm"
             [attr.aria-label]="'dot.common.remove' | dm"
@@ -133,7 +133,7 @@
             data-testId="remove-button"
             icon="pi pi-trash" />
         <p-button
-            (click)="confirmRemove($event)"
+            (click)="confirmRemove()"
             [disabled]="$disabled()"
             [pTooltip]="'dot.common.remove' | dm"
             [attr.aria-label]="'dot.common.remove' | dm"
@@ -145,7 +145,8 @@
     </div>
 </div>
 
-<p-confirmpopup />
+<!-- A dialog, not a ConfirmPopup: near the window's bottom the popup added a page scroll bar (#38965). -->
+<p-confirmdialog [style]="{ width: '32rem' }" />
 
 <p-dialog
     [visible]="$showDialog()"
@@ -155,7 +156,8 @@
     [modal]="true"
     [header]="metadata?.title"
     [appendTo]="'body'"
-    [style]="{ maxWidth: '582px', width: '100%' }">
+    [style]="{ maxWidth: '582px', width: '100%' }"
+    data-testid="file-info-dialog">
     <div class="dot-file-field-preview__dialog-list">
         <div class="file-info__item">
             <span class="file-info__label">{{ 'Size' | dm }}:</span>
@@ -189,8 +191,8 @@
         <p-button
             (click)="$showDialog.set(false)"
             [disabled]="$disabled()"
-            [label]="'Cancel' | dm"
+            [label]="'Close' | dm"
             styleClass="p-button-outlined"
-            data-testId="dialog-cancel" />
+            data-testId="dialog-close" />
     </ng-template>
 </p-dialog>

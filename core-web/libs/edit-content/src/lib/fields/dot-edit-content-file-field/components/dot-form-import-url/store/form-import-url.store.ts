@@ -46,7 +46,7 @@ export const FormImportUrlStore = signalStore(
             abortSignal: AbortSignal;
         }>(
             pipe(
-                tap(() => patchState(store, { status: ComponentStatus.LOADING })),
+                tap(() => patchState(store, { status: ComponentStatus.LOADING, error: null })),
                 switchMap(({ fileUrl, abortSignal }) => {
                     return uploadService
                         .uploadFile({
@@ -87,6 +87,12 @@ export const FormImportUrlStore = signalStore(
          */
         initSetup: (data: Partial<FormImportUrlState>) => {
             patchState(store, data);
+        },
+        /**
+         * Removes the last upload error, so its message and the input's invalid style go away.
+         */
+        clearError: () => {
+            patchState(store, { error: null });
         }
     }))
 );

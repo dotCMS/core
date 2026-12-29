@@ -4,18 +4,19 @@ import {
     mockProvider,
     Spectator
 } from '@openng/spectator/vitest';
-import { EMPTY, Subject } from 'rxjs';
+import { EMPTY, NEVER, Observable, of, Subject, throwError } from 'rxjs';
 import { Mock, vi } from 'vitest';
 
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { AbstractControl, FormControl, NgControl } from '@angular/forms';
+import { signal } from '@angular/core';
 
 import { DialogService } from 'primeng/dynamicdialog';
 import { Menu } from 'primeng/menu';
+import { Table } from 'primeng/table';
 
-import { DotHttpErrorManagerService, DotMessageService } from '@dotcms/data-access';
-import { DotCMSContentlet } from '@dotcms/dotcms-models';
+import { DotMessageService } from '@dotcms/data-access';
+import { ContentTypeRelationshipField, DotCMSContentlet, DotLanguage } from '@dotcms/dotcms-models';
 import { DotSidePanelService } from '@dotcms/ui';
 import {
     createFakeContentlet,
@@ -29,12 +30,9 @@ import { DotOpenContentEvent } from '../../../../models/dot-open-content-event.m
 import { DotEditContentService } from '../../../../services/dot-edit-content.service';
 import { EDIT_CONTENT_HOST } from '../../../../services/host/edit-content-host.model';
 import { DotEditContentStore } from '../../../../store/edit-content.store';
-import { expectFieldLoading } from '../../../shared/testing/field-loading.testing';
-import { TableColumn } from '../../models/relationship.models';
-import { RelationshipFieldService } from '../../store/relationship-field.service';
-import { RelationshipFieldStore } from '../../store/relationship-field.store';
+import { RELATIONSHIP_FIELD_INVALID } from '../../dot-edit-content-relationship-field.constants';
 
-// Renders as "English (en)" via LanguagePipe, matching the chip-text assertions.
+// Renders as "English (en-us)" via LanguagePipe, the same label the Add Relationships picker shows.
 const ENGLISH_LANGUAGE = createFakeLanguage({
     id: 1,
     language: 'English',
@@ -51,27 +49,40 @@ const SPANISH_LANGUAGE = createFakeLanguage({
     isoCode: 'es-es'
 });
 
-const LANGUAGE_COLUMN: TableColumn = {
-    nameField: 'language',
-    header: 'Language',
-    type: 'language'
-};
+const VARIABLE = 'relationshipField';
 
-const STATUS_COLUMN: TableColumn = {
-    nameField: 'status',
-    header: 'Status',
-    type: 'status'
-};
+/** Many-to-many, so nothing limits how many items it holds. */
+const MANY_TO_MANY = 1;
+const ONE_TO_ONE = 2;
 
-const TITLE_COLUMN: TableColumn = {
-    nameField: 'title',
-    header: 'Title',
-    type: 'title'
-};
+const fieldWith = (
+    relationships: Partial<ContentTypeRelationshipField['relationships']> = {},
+    showFields?: string
+): ContentTypeRelationshipField =>
+    ({
+        ...createFakeRelationshipField({
+            variable: VARIABLE,
+            relationships: {
+                cardinality: MANY_TO_MANY,
+                isParentField: true,
+                velocityVar: 'RelatedType',
+                ...relationships
+            }
+        }),
+        fieldVariables: showFields
+            ? [
+                  {
+                      clazz: 'com.dotcms.contenttype.model.field.ImmutableFieldVariable',
+                      fieldId: 'field-id',
+                      id: 'show-fields',
+                      key: 'showFields',
+                      value: showFields
+                  }
+              ]
+            : []
+    }) as ContentTypeRelationshipField;
 
-const FIELD_MOCK = createFakeRelationshipField({
-    variable: 'relationshipField'
-});
+const FIELD_MOCK = fieldWith();
 
 const buildItem = (overrides: Partial<DotCMSContentlet> = {}): DotCMSContentlet =>
     createFakeContentlet({
@@ -82,13 +93,18 @@ const buildItem = (overrides: Partial<DotCMSContentlet> = {}): DotCMSContentlet 
         ...overrides
     });
 
-/**
- * Stands in for the `NgControl` that `formControlName` supplies in production. The field resolves
- * it from its own injector to sync its value and reset the control's dirty state after a
- * programmatic load. Defaults to no control — the same thing `#control()` sees when the field is
- * mounted without a form around it — and tests that need a real (dirty) form assign one.
- */
-let ngControlStub: { control: AbstractControl | null };
+/** `count` related items, each with its own identifier, inode and title. */
+const buildItems = (count: number): DotCMSContentlet[] =>
+    Array.from({ length: count }, (_, i) =>
+        buildItem({ identifier: `id-${i + 1}`, inode: `inode-${i + 1}`, title: `Item ${i + 1}` })
+    );
+
+/** The content being edited, holding `items` in the relationship field. */
+const parentWith = (
+    items: DotCMSContentlet[],
+    overrides: Partial<DotCMSContentlet> = {}
+): DotCMSContentlet =>
+    buildItem({ identifier: 'parent', inode: 'parent-inode', [VARIABLE]: items, ...overrides });
 
 /**
  * Stands in for the {@link EDIT_CONTENT_HOST} the surrounding chrome provides. The field asks it
@@ -115,7 +131,6 @@ describe('DotRelationshipFieldComponent', () => {
     let spectator: Spectator<DotRelationshipFieldComponent>;
 
     beforeEach(() => {
-        ngControlStub = { control: null };
         hostStub = {
             inPlaceNavigation: false,
             setContentTitle: vi.fn(),
@@ -134,43 +149,17 @@ describe('DotRelationshipFieldComponent', () => {
         get: vi.fn((key: string) => key)
     };
 
-    const createStoreMock = (overrides: Record<string, unknown> = {}) => {
-        const mock = {
-            data: vi.fn().mockReturnValue([buildItem()]),
-            // Derived from `data` by default so a test that sets one list does not have to remember
-            // to set the other; tests about withholding override it explicitly.
-            $visibleItems: vi.fn(() => mock.data()),
+    const isCopyingLocale = signal(false);
+    const currentLocale = signal<DotLanguage | null>(null);
+    const currentContentlet = signal<{ inode: string; title: string } | null>(null);
+    const getContentById =
+        vi.fn<(params: { id: string; languageId: number }) => Observable<DotCMSContentlet>>();
 
-            showingAll: vi.fn().mockReturnValue(false),
-            $canToggleAll: vi.fn().mockReturnValue(false),
-            toggleShowAll: vi.fn(),
-            columns: vi.fn().mockReturnValue([TITLE_COLUMN, LANGUAGE_COLUMN, STATUS_COLUMN]),
-            staticColumns: vi.fn().mockReturnValue(2),
+    const openDialog = vi.fn();
 
-            showThumbnail: vi.fn().mockReturnValue(false),
-            isDisabledCreateNewContent: vi.fn().mockReturnValue(false),
-            isNewEditorEnabled: vi.fn().mockReturnValue(true),
-            selectionMode: vi.fn().mockReturnValue('multiple'),
-            // Published by `prepareField` once it has validated the field's raw `relationships`.
-            // A loaded store always carries one, which is why the component reads it without
-            // guarding.
-            relationships: vi.fn().mockReturnValue({ cardinality: 0, isParentField: true }),
-            contentType: vi.fn().mockReturnValue({ id: 'ct-1' }),
-            formattedRelationship: vi.fn().mockReturnValue('id-1'),
-            lastChangeSource: vi.fn().mockReturnValue('load'),
-            isLoading: vi.fn().mockReturnValue(false),
-            initialize: vi.fn(),
-            setData: vi.fn(),
-            refreshItem: vi.fn(),
-            deleteItem: vi.fn(),
-            reorderData: vi.fn(),
-            ...overrides
-        };
-
-        return mock;
-    };
-
-    let storeMock: ReturnType<typeof createStoreMock>;
+    /** What the field wrote to the form, and whether it marked the control as touched. */
+    let onChange: Mock;
+    let onTouched: Mock;
 
     /** The side panels this field opened, as the fake service records them. It should open none. */
     let sidePanels: { open: Mock };
@@ -185,8 +174,6 @@ describe('DotRelationshipFieldComponent', () => {
     const createComponent = createComponentFactory({
         component: DotRelationshipFieldComponent,
         detectChanges: false,
-        // Node-level: this is where the component's own injector looks for NgControl.
-        componentProviders: [{ provide: NgControl, useFactory: () => ngControlStub }],
         providers: [
             provideHttpClient(),
             provideHttpClientTesting(),
@@ -195,20 +182,15 @@ describe('DotRelationshipFieldComponent', () => {
                 // BaseWrapperField gates required errors on this.
                 hasAttemptedSubmit: vi.fn().mockReturnValue(false),
                 contentType: vi.fn().mockReturnValue(null),
-                currentLocale: vi.fn().mockReturnValue(null),
-                isCopyingLocale: vi.fn().mockReturnValue(false),
-                contentlet: vi.fn().mockReturnValue(null),
+                currentLocale,
+                isCopyingLocale,
+                contentlet: currentContentlet,
                 translationSourceInode: vi.fn().mockReturnValue(null),
                 // Every system language, which is what the endpoint behind this slice returns.
                 locales: vi.fn().mockReturnValue([ENGLISH_LANGUAGE, SPANISH_LANGUAGE])
             }),
-            mockProvider(DialogService, {
-                // The component pipes `dialogRef.onClose` straight after open(), so a
-                // bare vi.fn() returning undefined made it dereference nothing. An
-                // EMPTY onClose keeps the dialog open forever from the component's point
-                // of view, which is what "opened and not yet closed" means here.
-                open: vi.fn().mockReturnValue({ onClose: EMPTY })
-            }),
+            mockProvider(DotEditContentService, { getContentById }),
+            mockProvider(DialogService, { open: openDialog }),
             { provide: EDIT_CONTENT_HOST, useFactory: () => hostStub },
             // Read per creation, so each test starts with no panels opened. Records whether the
             // field asked for it at all: a field never opens panels itself (#38303).
@@ -223,29 +205,95 @@ describe('DotRelationshipFieldComponent', () => {
         ]
     });
 
-    const setup = (storeOverrides: Record<string, unknown> = {}) => {
+    const setup = ({
+        items = [buildItem()],
+        field = FIELD_MOCK
+    }: { items?: DotCMSContentlet[]; field?: ContentTypeRelationshipField } = {}) => {
         sidePanels = { open: vi.fn(() => ({ close: vi.fn() })) };
         sidePanelServiceInjected = false;
-        storeMock = createStoreMock(storeOverrides);
-        spectator = createComponent({
-            providers: [{ provide: RelationshipFieldStore, useValue: storeMock }],
-            detectChanges: false
-        });
+        onChange = vi.fn();
+        onTouched = vi.fn();
+        spectator = createComponent({ detectChanges: false });
+        spectator.component.registerOnChange(onChange);
+        spectator.component.registerOnTouched(onTouched);
         // The inputs are declared with aliases (`$field` → `field`), so they are set by their
         // public binding name; `createComponent`'s `props` is typed by the class member names.
         spectator.setInput({
-            field: FIELD_MOCK,
-            contentlet: buildItem(),
+            field,
+            contentlet: parentWith(items),
             hasError: false,
             isRequired: false
         });
         spectator.detectChanges();
     };
 
+    beforeEach(() => {
+        isCopyingLocale.set(false);
+        currentLocale.set(null);
+        currentContentlet.set(null);
+        getContentById.mockReset();
+        getContentById.mockReturnValue(NEVER);
+        openDialog.mockReset();
+        // The component pipes `onClose` right after open(): EMPTY is a dialog that stays open.
+        openDialog.mockReturnValue({ onClose: EMPTY });
+    });
+
+    const rows = () => spectator.queryAll(byTestId('relationship-row'));
+
+    const rowTitles = () =>
+        spectator
+            .queryAll(byTestId('relationship-navigate-link'))
+            .map((link) => link.textContent?.trim());
+
+    const addButton = () =>
+        spectator.query(byTestId('relationship-add-button'))?.querySelector('button');
+
+    const removeRow = (index: number) => {
+        const button = spectator
+            .queryAll(byTestId('relationship-delete-button'))
+            [index]?.querySelector('button');
+
+        expect(button, `row ${index} has a remove button`).toBeTruthy();
+        spectator.click(button as HTMLButtonElement);
+        spectator.detectChanges();
+    };
+
+    /** Drops a row in another place, as the table reports it. */
+    const moveRow = (dragIndex: number | undefined, dropIndex: number | undefined) => {
+        spectator.triggerEventHandler('p-table', 'onRowReorder', { dragIndex, dropIndex });
+        spectator.detectChanges();
+    };
+
+    const toggle = () => spectator.query(byTestId('relationship-show-all'));
+
+    const clickToggle = () => {
+        expect(toggle(), 'the field offers Show all / Show less').toBeTruthy();
+        spectator.click(toggle() as HTMLElement);
+        spectator.detectChanges();
+    };
+
+    /** Opens the picker and returns the data it was given and a way to close it. */
+    const openPicker = () => {
+        const onClose = new Subject<DotCMSContentlet[] | null | undefined>();
+        openDialog.mockReturnValue({ onClose });
+
+        spectator.component.showExistingContentDialog();
+        expect(openDialog).toHaveBeenCalledTimes(1);
+
+        return {
+            data: openDialog.mock.calls[0][1].data,
+            close: (items: DotCMSContentlet[] | null | undefined) => {
+                onClose.next(items);
+                spectator.detectChanges();
+            }
+        };
+    };
+
     describe('re-initialisation from the contentlet (R5, #38724)', () => {
         beforeEach(() => {
-            setup();
-            expect(storeMock.initialize).toHaveBeenCalledTimes(1);
+            setup({ items: buildItems(2) });
+            removeRow(0);
+            expect(rowTitles()).toEqual(['Item 2']);
         });
 
         it('should keep the unsaved relationship edits when only the lock state changes', () => {
@@ -261,7 +309,7 @@ describe('DotRelationshipFieldComponent', () => {
             });
             spectator.detectChanges();
 
-            expect(storeMock.initialize).toHaveBeenCalledTimes(1);
+            expect(rowTitles()).toEqual(['Item 2']);
         });
 
         it('should re-initialise when another version of the content is loaded', () => {
@@ -271,17 +319,154 @@ describe('DotRelationshipFieldComponent', () => {
             });
             spectator.detectChanges();
 
-            expect(storeMock.initialize).toHaveBeenCalledTimes(2);
+            expect(rowTitles()).toEqual(['Item 1', 'Item 2']);
         });
 
         it('should re-initialise when the server changed the relationship on the same version', () => {
             spectator.setInput('contentlet', {
                 ...spectator.component.$contentlet(),
-                [FIELD_MOCK.variable]: [buildItem({ identifier: 'related-by-the-server' })]
+                [VARIABLE]: [buildItem({ title: 'Related by the server' })]
             });
             spectator.detectChanges();
 
-            expect(storeMock.initialize).toHaveBeenCalledTimes(2);
+            expect(rowTitles()).toEqual(['Related by the server']);
+        });
+    });
+
+    describe("reading the field's definition", () => {
+        it('should give the picker the type, the relationship and the items it holds', () => {
+            const items = buildItems(2);
+            setup({ items, field: fieldWith({ velocityVar: 'RelatedType.relationshipField' }) });
+
+            expect(openPicker().data).toEqual(
+                expect.objectContaining({
+                    contentTypeId: 'RelatedType',
+                    selectionMode: 'multiple',
+                    selected: items,
+                    cardinality: MANY_TO_MANY,
+                    isParentField: true
+                })
+            );
+        });
+
+        it('should let the author pick a single item when the relationship allows only one', () => {
+            setup({ items: [], field: fieldWith({ cardinality: ONE_TO_ONE }) });
+
+            expect(openPicker().data.selectionMode).toBe('single');
+        });
+
+        it('should report a cardinality it does not know, and not let the author add', () => {
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            setup({ field: fieldWith({ cardinality: 9999 }) });
+
+            expect(spectator.component.$loadError()).toBe(RELATIONSHIP_FIELD_INVALID);
+            expect(addButton()?.disabled).toBe(true);
+            expect(rows()).toHaveLength(1);
+        });
+
+        it('should report nothing when the definition is usable', () => {
+            setup();
+
+            expect(spectator.component.$loadError()).toBeNull();
+        });
+    });
+
+    describe('thumbnail next to the title', () => {
+        it.each([
+            ['no item has a title image', [false, false], 0],
+            ['one item has a title image', [false, true], 2],
+            ['the server sends the flag as the text "true"', ['true'], 1],
+            ['the server sends the flag as the text "false"', ['false'], 0]
+        ])('when %s', (_case, flags, thumbnails) => {
+            setup({
+                items: flags.map((flag, i) =>
+                    buildItem({ inode: `inode-${i}`, hasTitleImage: flag as boolean })
+                )
+            });
+
+            expect(rows()).toHaveLength(flags.length);
+            expect(
+                spectator.element.querySelectorAll('[data-testid="contentlet-thumbnail"]')
+            ).toHaveLength(thumbnails);
+        });
+    });
+
+    describe('translating into a new language', () => {
+        /** A manual translation has no contentlet: the field keeps the items it was showing. */
+        const translateTo = (language: DotLanguage) => {
+            currentLocale.set(language);
+            isCopyingLocale.set(true);
+            spectator.setInput('contentlet', null as unknown as DotCMSContentlet);
+            spectator.detectChanges();
+        };
+
+        it('should not look for translated versions when nothing is being translated', () => {
+            setup();
+
+            expect(getContentById).not.toHaveBeenCalled();
+        });
+
+        it('should not look for translated versions when nothing is related', () => {
+            setup({ items: [] });
+            translateTo(SPANISH_LANGUAGE);
+
+            expect(getContentById).not.toHaveBeenCalled();
+        });
+
+        it('should show each item in the new language, without writing to the form', () => {
+            // As the endpoint answers: with `languageId` but no `language` object.
+            getContentById.mockImplementation(({ id }) =>
+                of(buildItem({ identifier: id, title: `${id} (es)`, language: undefined }))
+            );
+            setup({ items: buildItems(2) });
+            translateTo(SPANISH_LANGUAGE);
+
+            expect(getContentById.mock.calls.map(([params]) => params)).toEqual([
+                { id: 'id-1', languageId: SPANISH_LANGUAGE.id },
+                { id: 'id-2', languageId: SPANISH_LANGUAGE.id }
+            ]);
+            expect(rowTitles()).toEqual(['id-1 (es)', 'id-2 (es)']);
+            expect(
+                spectator
+                    .queryAll(byTestId('relationship-locale-tag'))
+                    .map((tag) => tag.textContent?.trim())
+            ).toEqual(['Espanol (es-es)', 'Espanol (es-es)']);
+            expect(onChange).not.toHaveBeenCalled();
+        });
+
+        it('should keep an item that has no version in the new language', () => {
+            getContentById.mockImplementation(({ id }) =>
+                id === 'id-1'
+                    ? throwError(() => new Error('Not found'))
+                    : of(buildItem({ identifier: id, title: 'Item 2 (es)' }))
+            );
+            setup({ items: buildItems(2) });
+            translateTo(SPANISH_LANGUAGE);
+
+            expect(rowTitles()).toEqual(['Item 1', 'Item 2 (es)']);
+        });
+
+        it('should ignore a language that answers after the author moved to another one', () => {
+            const spanish = new Subject<DotCMSContentlet>();
+            const english = new Subject<DotCMSContentlet>();
+            getContentById.mockImplementation(({ languageId }) =>
+                languageId === SPANISH_LANGUAGE.id ? spanish : english
+            );
+            setup({ items: buildItems(1) });
+
+            translateTo(SPANISH_LANGUAGE);
+            translateTo(ENGLISH_LANGUAGE);
+            spanish.next(buildItem({ title: 'Late Spanish' }));
+            spanish.complete();
+            spectator.detectChanges();
+
+            expect(rowTitles()).toEqual(['Item 1']);
+
+            english.next(buildItem({ title: 'English' }));
+            english.complete();
+            spectator.detectChanges();
+
+            expect(rowTitles()).toEqual(['English']);
         });
     });
 
@@ -312,6 +497,11 @@ describe('DotRelationshipFieldComponent', () => {
             expect(localeTag).toBeTruthy();
             expect(localeTag.textContent).toContain('English');
         });
+
+        it('should label the locale with its name and full ISO code, as the picker does', () => {
+            const localeTag = spectator.query(byTestId('relationship-locale-tag'));
+            expect(localeTag?.textContent?.trim()).toBe('English (en-us)');
+        });
     });
 
     describe('Status column header alignment', () => {
@@ -325,12 +515,9 @@ describe('DotRelationshipFieldComponent', () => {
         });
     });
 
-    describe('Loading state', () => {
-        const addButton = () =>
-            spectator.query(byTestId('relationship-add-button'))?.querySelector('button');
+    describe('Adding and removing', () => {
         /**
-         * Opens the "+" menu and clicks its "existing content" entry. The menu is opened from its
-         * component because a loading field's "+" button is disabled and cannot open it.
+         * Opens the "+" menu and clicks its "existing content" entry.
          */
         const clickExistingContentItem = () => {
             spectator.query(Menu)?.show({ currentTarget: addButton() } as unknown as Event);
@@ -343,104 +530,19 @@ describe('DotRelationshipFieldComponent', () => {
             spectator.click(item as HTMLElement);
             spectator.detectChanges();
         };
-        /** The widget renders without `dot-card-field`, so there is no `aria-busy` to check. */
-        const SKELETON = { busyOn: null, skeleton: 'relationship-skeleton-row' } as const;
-
-        describe('while the related items load', () => {
-            // As the real store is while it loads: `initialize` has reset the columns, which only
-            // arrive with the load's answer.
-            beforeEach(() =>
-                setup({
-                    isLoading: vi.fn().mockReturnValue(true),
-                    columns: vi.fn().mockReturnValue([]),
-                    data: vi.fn().mockReturnValue([]),
-                    formattedRelationship: vi.fn().mockReturnValue('')
-                })
-            );
-
-            // The e2e row helpers tell related items from placeholders by this test id: an
-            // unmarked placeholder row reads as an empty related item.
-            it('should show three skeleton body rows, with nothing to drag and no empty message', () => {
-                expectFieldLoading(spectator, { ...SKELETON, busy: true });
-                expect(spectator.component.$isLoading()).toBe(true);
-                expect(spectator.queryAll(byTestId('relationship-skeleton-row'))).toHaveLength(3);
-                expect(spectator.queryAll(byTestId('relationship-row'))).toHaveLength(0);
-                expect(spectator.queryAll(byTestId('relationship-drag-handle'))).toHaveLength(0);
-                expect(spectator.query(byTestId('relationship-field-empty'))).toBeNull();
-            });
-
-            it('should keep the usual header: Title, Language and Status, then the "+" cell', () => {
-                expect(spectator.query(byTestId('relationship-title-header'))).toBeTruthy();
-                expect(spectator.query(byTestId('relationship-locale-header'))).toBeTruthy();
-                expect(spectator.query(byTestId('relationship-status-header'))).toBeTruthy();
-                expect(
-                    spectator
-                        .query(byTestId('relationship-actions-header'))
-                        ?.querySelector('[data-testid="relationship-add-button"]')
-                ).toBeTruthy();
-            });
-
-            it('should fill every skeleton row with a title, a language and a status placeholder', () => {
-                const rows = spectator.queryAll(byTestId('relationship-skeleton-row'));
-
-                expect(rows).toHaveLength(3);
-                rows.forEach((row) => {
-                    expect(
-                        row.querySelectorAll('[data-testid="relationship-skeleton-title"]')
-                    ).toHaveLength(1);
-                    expect(
-                        row.querySelectorAll('[data-testid="relationship-skeleton-language"]')
-                    ).toHaveLength(1);
-                    expect(
-                        row.querySelectorAll('[data-testid="relationship-skeleton-status"]')
-                    ).toHaveLength(1);
-                });
-            });
-
-            it('should disable the "+" button, both entries of its menu and the relate link', () => {
-                expect(addButton()?.disabled).toBe(true);
-                expect(spectator.component.$menuItems().every((item) => item.disabled)).toBe(true);
-                expect(spectator.query(byTestId('relationship-empty-relate-link'))).toBeNull();
-            });
-
-            it('should not open the existing-content dialog from its menu entry', () => {
-                clickExistingContentItem();
-
-                expect(spectator.inject(DialogService).open).not.toHaveBeenCalled();
-            });
-
-            it('should render no remove button to click', () => {
-                expect(spectator.queryAll(byTestId('relationship-delete-button'))).toHaveLength(0);
-                expect(storeMock.deleteItem).not.toHaveBeenCalled();
-            });
-        });
-
-        // The opposite state of the blocked actions above, so they cannot pass vacuously.
         describe('once loaded', () => {
             beforeEach(() => setup());
 
             it('should open the existing-content dialog from its menu entry', () => {
                 clickExistingContentItem();
 
-                expect(spectator.inject(DialogService).open).toHaveBeenCalledTimes(1);
-            });
-
-            it('should remove an item from its remove button', () => {
-                const removeButton = spectator
-                    .query(byTestId('relationship-delete-button'))
-                    ?.querySelector('button');
-
-                expect(removeButton, 'the remove button renders').toBeTruthy();
-                spectator.click(removeButton as HTMLButtonElement);
-
-                expect(storeMock.deleteItem).toHaveBeenCalledWith('inode-1');
+                expect(openDialog).toHaveBeenCalledTimes(1);
             });
         });
 
         it('should render the items and enable the "+" button once loaded', () => {
             setup();
 
-            expectFieldLoading(spectator, { ...SKELETON, busy: false });
             expect(addButton()?.disabled).toBe(false);
         });
 
@@ -449,144 +551,13 @@ describe('DotRelationshipFieldComponent', () => {
             spectator.component.setDisabledState(true);
             spectator.detectChanges();
 
-            expectFieldLoading(spectator, { ...SKELETON, busy: false });
             expect(addButton()?.disabled).toBe(true);
             expect(spectator.query(byTestId('relationship-drag-handle'))).toBeNull();
-        });
-
-        // With the real store: a save, a workflow action or a reload hands down a new version of
-        // the content and the field re-initialises from it. Only the first load shows skeletons.
-        describe('first load only, with the real store', () => {
-            const FIRST = buildItem({ inode: 'rel-1', identifier: 'rel-1', title: 'First' });
-            const SECOND = buildItem({ inode: 'rel-2', identifier: 'rel-2', title: 'Second' });
-            const parentWith = (inode: string, items: DotCMSContentlet[]) =>
-                ({
-                    ...buildItem({ inode, identifier: 'parent' }),
-                    [FIELD_MOCK.variable]: items
-                }) as DotCMSContentlet;
-
-            /** One pending answer per `prepareField` call, answered by the test. */
-            let answers: Subject<unknown>[];
-            let control: FormControl<string | null>;
-            let written: string[];
-
-            const answer = (data: DotCMSContentlet[]) => {
-                answers.at(-1)?.next({
-                    contentType: null,
-                    isNewEditorEnabled: true,
-                    relationships: { cardinality: 0, isParentField: true },
-                    selectionMode: 'multiple',
-                    columns: [TITLE_COLUMN],
-                    data
-                });
-                spectator.detectChanges();
-            };
-            const rowTitles = () =>
-                spectator
-                    .queryAll(byTestId('relationship-navigate-link'))
-                    .map((link) => link.textContent?.trim());
-
-            beforeEach(() => {
-                answers = [];
-                written = [];
-                control = new FormControl<string | null>(null);
-                ngControlStub = { control };
-                sidePanels = { open: vi.fn(() => ({ close: vi.fn() })) };
-                spectator = createComponent({
-                    providers: [
-                        { provide: RelationshipFieldStore, useClass: RelationshipFieldStore },
-                        mockProvider(RelationshipFieldService, {
-                            prepareField: vi.fn(() => {
-                                const pending = new Subject<unknown>();
-                                answers.push(pending);
-
-                                return pending.asObservable();
-                            })
-                        }),
-                        mockProvider(DotHttpErrorManagerService),
-                        mockProvider(DotEditContentService)
-                    ],
-                    detectChanges: false
-                });
-                // What `formControlName` wires up: a view change writes the value and dirties it.
-                spectator.component.registerOnChange((value: string) => {
-                    written.push(value);
-                    control.setValue(value);
-                    control.markAsDirty();
-                });
-                spectator.component.registerOnTouched(vi.fn());
-                spectator.setInput({
-                    field: FIELD_MOCK,
-                    contentlet: parentWith('v1', [FIRST]),
-                    hasError: false,
-                    isRequired: false
-                });
-                spectator.detectChanges();
-            });
-
-            it('should show the skeleton rows on the first load, then the related items', () => {
-                expectFieldLoading(spectator, { ...SKELETON, busy: true });
-
-                answer([FIRST]);
-
-                expectFieldLoading(spectator, { ...SKELETON, busy: false });
-                expect(rowTitles()).toEqual(['First']);
-            });
-
-            it('should keep the rows, without skeletons, while a later re-init refreshes them', () => {
-                answer([FIRST]);
-
-                spectator.setInput('contentlet', parentWith('v2', [FIRST, SECOND]));
-                spectator.detectChanges();
-
-                expect(answers).toHaveLength(2);
-                expectFieldLoading(spectator, { ...SKELETON, busy: false });
-                expect(spectator.component.$isLoading()).toBe(false);
-                expect(rowTitles()).toEqual(['First']);
-
-                answer([FIRST, SECOND]);
-
-                expect(rowTitles()).toEqual(['First', 'Second']);
-            });
-
-            it('should never blank the value or dirty the control across a re-init', () => {
-                answer([FIRST]);
-                const afterFirstLoad = [...written];
-
-                spectator.setInput('contentlet', parentWith('v2', [FIRST, SECOND]));
-                spectator.detectChanges();
-
-                expect(written).toEqual(afterFirstLoad);
-                expect(control.value).toBe('rel-1');
-                expect(control.pristine).toBe(true);
-
-                answer([FIRST, SECOND]);
-
-                expect(control.value).toBe('rel-1,rel-2');
-                expect(control.pristine).toBe(true);
-            });
-
-            it('should end the first load when it fails, and not show skeletons after it', () => {
-                answers.at(-1)?.error(new Error('boom'));
-                spectator.detectChanges();
-
-                expectFieldLoading(spectator, { ...SKELETON, busy: false });
-
-                spectator.setInput('contentlet', parentWith('v2', [FIRST]));
-                spectator.detectChanges();
-
-                expectFieldLoading(spectator, { ...SKELETON, busy: false });
-            });
         });
     });
 
     describe('Empty state', () => {
-        beforeEach(() =>
-            setup({
-                data: vi.fn().mockReturnValue([]),
-                formattedRelationship: vi.fn().mockReturnValue('')
-            })
-        );
+        beforeEach(() => setup({ items: [] }));
 
         /** The table's icons are Material Symbols (#37958). */
         it('should draw the empty-state folder as a Material Symbol', () => {
@@ -611,9 +582,8 @@ describe('DotRelationshipFieldComponent', () => {
         });
 
         it('should open the existing-content dialog when the relate link is clicked', () => {
-            const dialogService = spectator.inject(DialogService);
             spectator.click(byTestId('relationship-empty-relate-link'));
-            expect(dialogService.open).toHaveBeenCalled();
+            expect(openDialog).toHaveBeenCalled();
         });
 
         it('wires the "New content" menu item to the create-new action', () => {
@@ -643,25 +613,7 @@ describe('DotRelationshipFieldComponent', () => {
      * same content refresh it.
      */
     describe('create new (asks the host to create related content)', () => {
-        const RELATED_TYPE = { id: 'ct-1', variable: 'RelatedType', name: 'Related Type' };
-
-        /** The related list, as the store holds it: `setData` and `refreshItem` change it. */
-        let rows: DotCMSContentlet[];
-
-        beforeEach(() => {
-            rows = [buildItem()];
-            setup({
-                contentType: vi.fn().mockReturnValue(RELATED_TYPE),
-                data: vi.fn(() => rows),
-                setData: vi.fn((items: DotCMSContentlet[]) => (rows = items)),
-                refreshItem: vi.fn(
-                    (saved: DotCMSContentlet) =>
-                        (rows = rows.map((row) =>
-                            row.identifier === saved.identifier ? saved : row
-                        ))
-                )
-            });
-        });
+        beforeEach(() => setup());
 
         /** Starts a create and returns the save handler the field gave its host. */
         const createRelated = async (): Promise<(contentlet: DotCMSContentlet) => void> => {
@@ -683,9 +635,8 @@ describe('DotRelationshipFieldComponent', () => {
                     request: {
                         mode: 'new',
                         contentType: 'RelatedType',
-                        title: 'contenttypes.content.create.contenttype',
                         relationship: {
-                            parentContentletId: 'inode-1',
+                            parentContentletId: 'parent-inode',
                             relationshipName: 'relationshipField',
                             isParent: true
                         }
@@ -697,12 +648,9 @@ describe('DotRelationshipFieldComponent', () => {
         });
 
         it('opens no dialog and no panel itself', async () => {
-            const dialogService = spectator.inject(DialogService);
-            (dialogService.open as Mock).mockClear();
-
             await spectator.component.showCreateNewContentDialog();
 
-            expect(dialogService.open).not.toHaveBeenCalled();
+            expect(openDialog).not.toHaveBeenCalled();
             expect(sidePanels.open.mock.calls.length).toBe(0);
         });
 
@@ -720,13 +668,13 @@ describe('DotRelationshipFieldComponent', () => {
                     languageId: 1
                 })
             );
+            spectator.detectChanges();
 
-            expect(storeMock.setData).toHaveBeenCalledTimes(1);
-            expect(storeMock.setData).toHaveBeenCalledWith([
-                expect.objectContaining({ identifier: 'id-1' }),
-                expect.objectContaining({ identifier: 'created-id', language: ENGLISH_LANGUAGE })
-            ]);
-            expect(storeMock.refreshItem).not.toHaveBeenCalled();
+            expect(rowTitles()).toEqual(['Related item', 'Just created']);
+            expect(
+                spectator.queryAll(byTestId('relationship-locale-tag'))[1]?.textContent?.trim()
+            ).toBe('English (en-us)');
+            expect(onChange).toHaveBeenCalledExactlyOnceWith('id-1,created-id');
         });
 
         it('refreshes that row on a later save, so the list keeps one item of it', async () => {
@@ -735,30 +683,17 @@ describe('DotRelationshipFieldComponent', () => {
             onSaved(buildItem({ inode: 'created-1', identifier: 'created-id', title: 'Draft' }));
             onSaved(buildItem({ inode: 'created-2', identifier: 'created-id', title: 'Renamed' }));
 
-            expect(storeMock.setData).toHaveBeenCalledTimes(1);
-            expect(storeMock.refreshItem).toHaveBeenCalledWith(
-                expect.objectContaining({ identifier: 'created-id', title: 'Renamed' })
-            );
-            expect(rows.filter((row) => row.identifier === 'created-id')).toEqual([
-                expect.objectContaining({ title: 'Renamed' })
-            ]);
-        });
-    });
+            spectator.detectChanges();
 
-    describe('create new for a related type on the legacy editor', () => {
-        beforeEach(() => setup({ isNewEditorEnabled: vi.fn().mockReturnValue(false) }));
-
-        it('stays disabled', () => {
-            expect(spectator.component.$menuItems()[1].disabled).toBe(true);
+            expect(rowTitles()).toEqual(['Related item', 'Renamed']);
+            // Only the first save changed the relationship.
+            expect(onChange).toHaveBeenCalledExactlyOnceWith('id-1,created-id');
         });
     });
 
     describe('Disabled state', () => {
         beforeEach(() => {
-            setup({
-                data: vi.fn().mockReturnValue([]),
-                formattedRelationship: vi.fn().mockReturnValue('')
-            });
+            setup({ items: [] });
             spectator.component.setDisabledState(true);
             spectator.detectChanges();
         });
@@ -790,7 +725,7 @@ describe('DotRelationshipFieldComponent', () => {
 
     describe('Summary template', () => {
         it('should not render hint or error text inside the table summary', () => {
-            setup({ totalPages: vi.fn().mockReturnValue(1) });
+            setup();
 
             const hint = spectator.query(byTestId(`hint-${FIELD_MOCK.variable}`));
             expect(hint).toBeFalsy();
@@ -819,46 +754,81 @@ describe('DotRelationshipFieldComponent', () => {
         });
     });
 
-    describe('Touched state on value sync', () => {
-        // Dirty/touched is driven by the store's `lastChangeSource`: a user-driven
-        // change (relate/remove/reorder) marks the control touched; a programmatic
-        // 'load' sync (initial load / locale re-init) must NOT, so a required empty
-        // field shows no validation error on render and the unsaved-changes guard
-        // does not fire on a content the user never touched.
-        let onChangeSpy: Mock;
-        let onTouchedSpy: Mock;
+    describe('writing the value to the form', () => {
+        beforeEach(() => setup({ items: buildItems(3) }));
 
-        const setupWithSource = (source: 'load' | 'user') => {
-            setup({
-                data: vi.fn().mockReturnValue([]),
-                formattedRelationship: vi.fn().mockReturnValue(''),
-                lastChangeSource: vi.fn().mockReturnValue(source)
-            });
-
-            onChangeSpy = vi.fn();
-            onTouchedSpy = vi.fn();
-            spectator.component.registerOnChange(onChangeSpy);
-            spectator.component.registerOnTouched(onTouchedSpy);
-        };
-
-        it('should mark the control touched on a user-driven change', () => {
-            setupWithSource('user');
-
-            spectator.component.updateValueField('id-1');
-            spectator.flushEffects();
-
-            expect(onChangeSpy).toHaveBeenLastCalledWith('id-1');
-            expect(onTouchedSpy).toHaveBeenCalled();
+        it('should not write when the field opens', () => {
+            expect(onChange).not.toHaveBeenCalled();
+            expect(onTouched).not.toHaveBeenCalled();
         });
 
-        it('should NOT mark the control touched on a programmatic load sync', () => {
-            setupWithSource('load');
+        it('should write the value and mark the control touched when the author removes an item', () => {
+            removeRow(0);
 
-            spectator.component.updateValueField('id-1');
-            spectator.flushEffects();
+            expect(rowTitles()).toEqual(['Item 2', 'Item 3']);
+            expect(onChange).toHaveBeenCalledExactlyOnceWith('id-2,id-3');
+            expect(onTouched).toHaveBeenCalled();
+        });
 
-            expect(onChangeSpy).toHaveBeenLastCalledWith('id-1');
-            expect(onTouchedSpy).not.toHaveBeenCalled();
+        it('should write an empty value once the author removed every item', () => {
+            removeRow(0);
+            removeRow(0);
+            removeRow(0);
+
+            expect(rows()).toHaveLength(0);
+            expect(onChange).toHaveBeenLastCalledWith('');
+        });
+
+        it('should write the new order when the author moves an item', () => {
+            moveRow(0, 2);
+
+            expect(rowTitles()).toEqual(['Item 2', 'Item 3', 'Item 1']);
+            expect(onChange).toHaveBeenCalledExactlyOnceWith('id-2,id-3,id-1');
+        });
+
+        it.each([
+            [undefined, 1],
+            [0, undefined]
+        ])('should ignore a move the table reports from %s to %s', (dragIndex, dropIndex) => {
+            moveRow(dragIndex, dropIndex);
+
+            expect(rowTitles()).toEqual(['Item 1', 'Item 2', 'Item 3']);
+            expect(onChange).not.toHaveBeenCalled();
+        });
+
+        it('should write what the author confirmed in the picker', () => {
+            openPicker().close([buildItem({ identifier: 'picked', title: 'Picked' })]);
+
+            expect(rowTitles()).toEqual(['Picked']);
+            expect(onChange).toHaveBeenCalledExactlyOnceWith('picked');
+        });
+
+        it('should write an empty value when the author confirmed an empty selection', () => {
+            openPicker().close([]);
+
+            expect(rows()).toHaveLength(0);
+            expect(onChange).toHaveBeenCalledExactlyOnceWith('');
+        });
+
+        it.each([[null], [undefined]])(
+            'should change nothing when the picker is cancelled with %s',
+            (result) => {
+                openPicker().close(result);
+
+                expect(rows()).toHaveLength(3);
+                expect(onChange).not.toHaveBeenCalled();
+            }
+        );
+
+        it('should neither remove nor move items while the field is disabled', () => {
+            spectator.component.setDisabledState(true);
+            spectator.detectChanges();
+
+            spectator.component.deleteItem('inode-1');
+            moveRow(0, 1);
+
+            expect(rows()).toHaveLength(3);
+            expect(onChange).not.toHaveBeenCalled();
         });
     });
 
@@ -881,8 +851,8 @@ describe('DotRelationshipFieldComponent', () => {
          */
         const setupIn = (inPlaceNavigation: boolean) => {
             hostStub.inPlaceNavigation = inPlaceNavigation;
-            setup({ data: vi.fn().mockReturnValue([RELATED]) });
-            (spectator.inject(DotEditContentStore).contentlet as Mock).mockReturnValue(CURRENT);
+            setup({ items: [RELATED] });
+            currentContentlet.set(CURRENT);
         };
 
         describe.each([
@@ -922,6 +892,9 @@ describe('DotRelationshipFieldComponent', () => {
         describe('a save of the related item', () => {
             beforeEach(() => setupIn(false));
 
+            const localeTag = () =>
+                spectator.query(byTestId('relationship-locale-tag'))?.textContent?.trim();
+
             /** Opens the related item and hands its save back, as the host would. */
             const saveRelated = async (saved: DotCMSContentlet): Promise<void> => {
                 await spectator.component.openRelated(RELATED);
@@ -931,6 +904,7 @@ describe('DotRelationshipFieldComponent', () => {
                     expect.any(Function)
                 );
                 onSaved?.(saved);
+                spectator.detectChanges();
             };
 
             it('refreshes the edited row by identifier', async () => {
@@ -942,10 +916,9 @@ describe('DotRelationshipFieldComponent', () => {
 
                 await saveRelated(saved);
 
-                // Handed to the store's in-place replace, which marks it a load so it never
-                // dirties the form, rather than setData, which is a user change.
-                expect(storeMock.refreshItem).toHaveBeenCalledWith(saved);
-                expect(storeMock.setData).not.toHaveBeenCalled();
+                expect(rowTitles()).toEqual(['Related content (edited)']);
+                // The relationship did not change, so the form must not see an edit.
+                expect(onChange).not.toHaveBeenCalled();
             });
 
             it('resolves the language of the refreshed row so the Locales column still renders', async () => {
@@ -961,12 +934,7 @@ describe('DotRelationshipFieldComponent', () => {
                     })
                 );
 
-                expect(storeMock.refreshItem).toHaveBeenCalledWith(
-                    expect.objectContaining({
-                        inode: 'new-inode-after-save',
-                        language: SPANISH_LANGUAGE
-                    })
-                );
+                expect(localeTag()).toBe('Espanol (es-es)');
             });
 
             it('leaves an already-resolved language untouched', async () => {
@@ -974,13 +942,12 @@ describe('DotRelationshipFieldComponent', () => {
                     buildItem({
                         identifier: 'related-id',
                         language: ENGLISH_LANGUAGE,
-                        languageId: 1
+                        // Another locale's id, so looking it up would show the wrong one.
+                        languageId: SPANISH_LANGUAGE.id
                     })
                 );
 
-                expect(storeMock.refreshItem).toHaveBeenCalledWith(
-                    expect.objectContaining({ language: ENGLISH_LANGUAGE })
-                );
+                expect(localeTag()).toBe('English (en-us)');
             });
 
             it('leaves the row as-is when the language id matches no known locale', async () => {
@@ -993,20 +960,15 @@ describe('DotRelationshipFieldComponent', () => {
                 );
 
                 // Blank column beats a wrong locale.
-                expect(storeMock.refreshItem).toHaveBeenCalledWith(
-                    expect.objectContaining({ language: undefined })
-                );
+                expect(rows()).toHaveLength(1);
+                expect(localeTag()).toBeUndefined();
             });
 
-            it('forwards the save to the store, which ignores an unrelated identifier', async () => {
-                // Whether the row exists is the store's call (covered in its own spec); the
-                // component's job is only to resolve the language and hand it over.
-                await saveRelated(buildItem({ identifier: 'someone-else' }));
+            it('ignores a save of content that is no longer related', async () => {
+                await saveRelated(buildItem({ identifier: 'someone-else', title: 'Unrelated' }));
 
-                expect(storeMock.refreshItem).toHaveBeenCalledWith(
-                    expect.objectContaining({ identifier: 'someone-else' })
-                );
-                expect(storeMock.setData).not.toHaveBeenCalled();
+                expect(rowTitles()).toEqual(['Related content']);
+                expect(onChange).not.toHaveBeenCalled();
             });
         });
 
@@ -1043,45 +1005,49 @@ describe('DotRelationshipFieldComponent', () => {
      * They matter because the dialog is being replaced wholesale, and "the add button still opens
      * something" is an easy thing to keep while losing the guard in front of it.
      */
-    describe('the picker title', () => {
-        /** The dialog is titled "Select {type}", so it needs the target type's name. */
-        it('hands the picker the target content type name', () => {
-            setup({ contentType: vi.fn().mockReturnValue({ id: 'ct-1', name: 'Activity' }) });
-            const dialogService = spectator.inject(DialogService);
-            (dialogService.open as Mock).mockClear();
+    describe('the picker language', () => {
+        const pickerLanguageId = () => openPicker().data.contentletContext.languageId;
 
-            spectator.component.showExistingContentDialog();
+        beforeEach(() => {
+            setup();
+            spectator.setInput('contentlet', parentWith([], { languageId: ENGLISH_LANGUAGE.id }));
+        });
 
-            expect(dialogService.open).toHaveBeenCalledWith(
-                expect.anything(),
-                expect.objectContaining({
-                    data: expect.objectContaining({
-                        contentTypeId: 'ct-1',
-                        contentTypeName: 'Activity'
-                    })
-                })
-            );
+        it('uses the language of the contentlet', () => {
+            expect(pickerLanguageId()).toBe(ENGLISH_LANGUAGE.id);
+        });
+
+        it('uses the new language while a translation still holds the source contentlet', () => {
+            currentLocale.set(SPANISH_LANGUAGE);
+            isCopyingLocale.set(true);
+
+            expect(pickerLanguageId()).toBe(SPANISH_LANGUAGE.id);
         });
     });
 
     describe('when the picker must not open (US2)', () => {
         it('does not open a dialog when the field is disabled', () => {
-            const dialogService = spectator.inject(DialogService);
-            (dialogService.open as Mock).mockClear();
-
+            setup();
             spectator.component.setDisabledState(true);
             spectator.component.showExistingContentDialog();
 
-            expect(dialogService.open).not.toHaveBeenCalled();
+            expect(openDialog).not.toHaveBeenCalled();
         });
 
         it('offers no enabled add affordance once a single-cardinality field holds its item', () => {
-            storeMock.isDisabledCreateNewContent.mockReturnValue(true);
-            spectator.detectChanges();
+            setup({ field: fieldWith({ cardinality: ONE_TO_ONE }) });
 
-            expect(spectator.component.$menuItems().every((menuItem) => menuItem.disabled)).toBe(
+            expect(spectator.component.$menuItems().map(({ disabled }) => disabled)).toEqual([
+                true,
                 true
-            );
+            ]);
+
+            removeRow(0);
+
+            expect(spectator.component.$menuItems().map(({ disabled }) => disabled)).toEqual([
+                false,
+                false
+            ]);
         });
     });
 
@@ -1092,29 +1058,29 @@ describe('DotRelationshipFieldComponent', () => {
      * related content inside the form, loses it so a drag can reach any pair of rows.
      */
     describe('the related list has no paging (US4)', () => {
-        const rows = (n: number) =>
-            Array.from({ length: n }, (_, i) => buildItem({ inode: `inode-${i}` }));
+        /** Rows rendered before the author asks for all of them. */
+        const FIRST_PAGE = 40;
+        const TOTAL = 95;
 
-        it('renders no paging control for a short list', () => {
-            setup({ data: vi.fn().mockReturnValue(rows(3)) });
+        it.each([[3], [TOTAL]])('renders no paging control for %i items', (count) => {
+            setup({ items: buildItems(count) });
 
-            expect(spectator.query(byTestId('relationship-table-pagination'))).toBeNull();
-        });
-
-        it('renders no paging control for a list longer than the old page size', () => {
-            setup({
-                data: vi.fn().mockReturnValue(rows(95)),
-                $visibleItems: vi.fn().mockReturnValue(rows(40)),
-                $canToggleAll: vi.fn().mockReturnValue(true)
-            });
-
+            expect(rows().length).toBeGreaterThan(0);
             expect(spectator.query(byTestId('relationship-table-pagination'))).toBeNull();
         });
 
         it('offers no toggle when everything is on screen', () => {
-            setup({ data: vi.fn().mockReturnValue(rows(12)) });
+            setup({ items: buildItems(FIRST_PAGE) });
 
-            expect(spectator.query(byTestId('relationship-show-all'))).toBeNull();
+            expect(rows()).toHaveLength(FIRST_PAGE);
+            expect(toggle()).toBeNull();
+        });
+
+        it('offers the toggle as soon as one item is withheld', () => {
+            setup({ items: buildItems(FIRST_PAGE + 1) });
+
+            expect(rows()).toHaveLength(FIRST_PAGE);
+            expect(toggle()).toBeTruthy();
         });
 
         /**
@@ -1122,54 +1088,116 @@ describe('DotRelationshipFieldComponent', () => {
          * hidden. It reads the whole list, not the withheld remainder: "Show all (95)" is what the
          * editor gets, not "Show all (55)".
          */
-        it('offers Show all with the total count while rows are withheld', () => {
-            setup({
-                data: vi.fn().mockReturnValue(rows(95)),
-                $visibleItems: vi.fn().mockReturnValue(rows(40)),
-                $canToggleAll: vi.fn().mockReturnValue(true)
-            });
+        it('shows everything in one step and collapses back to the first page', () => {
+            setup({ items: buildItems(TOTAL) });
 
-            const toggle = spectator.query(byTestId('relationship-show-all'));
+            expect(toggle()?.textContent).toContain('95');
+            expect(toggle()?.getAttribute('aria-expanded')).toBe('false');
 
-            expect(toggle?.textContent).toContain('95');
-            expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+            clickToggle();
+
+            expect(rows()).toHaveLength(TOTAL);
+            expect(toggle()?.textContent).not.toContain('95');
+            expect(toggle()?.getAttribute('aria-expanded')).toBe('true');
+
+            clickToggle();
+
+            expect(rows()).toHaveLength(FIRST_PAGE);
         });
 
-        it('offers Show less once expanded, with no count', () => {
-            setup({
-                data: vi.fn().mockReturnValue(rows(95)),
-                $visibleItems: vi.fn().mockReturnValue(rows(95)),
-                $canToggleAll: vi.fn().mockReturnValue(true),
-                showingAll: vi.fn().mockReturnValue(true)
-            });
+        /** Withholding is a rendering limit: the value keeps every item (FR-022). */
+        it('writes the withheld items too', () => {
+            const items = buildItems(TOTAL);
+            setup({ items });
 
-            const toggle = spectator.query(byTestId('relationship-show-all'));
+            removeRow(0);
 
-            expect(toggle?.textContent).not.toContain('95');
-            expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+            expect(onChange).toHaveBeenCalledExactlyOnceWith(
+                items
+                    .slice(1)
+                    .map(({ identifier }) => identifier)
+                    .join(',')
+            );
         });
 
-        it('asks the store to toggle when the control is used', () => {
-            setup({
-                data: vi.fn().mockReturnValue(rows(95)),
-                $visibleItems: vi.fn().mockReturnValue(rows(40)),
-                $canToggleAll: vi.fn().mockReturnValue(true)
+        /**
+         * FR-023. Deriving what is rendered from the list would snap the table back to the first
+         * page on every change.
+         */
+        describe('once expanded', () => {
+            let items: DotCMSContentlet[];
+
+            beforeEach(() => {
+                items = buildItems(TOTAL);
+                setup({ items });
+                clickToggle();
             });
 
-            spectator.click(spectator.query(byTestId('relationship-show-all')) as HTMLElement);
+            it('stays expanded when an item is removed', () => {
+                removeRow(0);
 
-            expect(storeMock.toggleShowAll).toHaveBeenCalled();
+                expect(rows()).toHaveLength(TOTAL - 1);
+            });
+
+            it('stays expanded when the picker writes a new set', () => {
+                openPicker().close(buildItems(TOTAL));
+
+                expect(rows()).toHaveLength(TOTAL);
+            });
+
+            it('stays expanded when a related item is saved in its own editor', () => {
+                spectator.click(spectator.queryAll(byTestId('relationship-navigate-link'))[90]);
+                openContentEvent().onSaved?.({ ...items[90], inode: 'saved', title: 'Edited' });
+                spectator.detectChanges();
+
+                expect(rows()).toHaveLength(TOTAL);
+                expect(rowTitles()[90]).toBe('Edited');
+            });
+
+            /** Reordering works across all related items, not just the first page. */
+            it('moves an item from past the first page to the front', () => {
+                moveRow(90, 0);
+
+                expect(rows()).toHaveLength(TOTAL);
+                expect(rowTitles().slice(0, 2)).toEqual(['Item 91', 'Item 1']);
+                expect(onChange.mock.lastCall?.[0].split(',')).toHaveLength(TOTAL);
+            });
         });
 
-        /** Withholding is a rendering limit: the value keeps all 95, the DOM shows 40. */
-        it('renders only the visible rows, not the whole list', () => {
-            setup({
-                data: vi.fn().mockReturnValue(rows(95)),
-                $visibleItems: vi.fn().mockReturnValue(rows(40)),
-                $remaining: vi.fn().mockReturnValue(55)
-            });
+        /**
+         * PrimeNG moves the row inside the array it was given before it emits, so this drops a row
+         * through the table itself: triggering only the event would miss a second move.
+         */
+        it('moves an item once when the whole list is shown', () => {
+            const items = buildItems(TOTAL);
+            const [first, second, third, ...rest] = items;
+            setup({ items });
+            clickToggle();
 
-            expect(spectator.queryAll(byTestId('relationship-drag-handle'))).toHaveLength(40);
+            const table = spectator.query(Table) as Table;
+            const row = spectator.query(byTestId('relationship-row')) as HTMLElement;
+            table.draggedRowIndex = 0;
+            table.droppedRowIndex = 3;
+            table.onRowDrop(new Event('drop') as DragEvent, row);
+            spectator.detectChanges();
+
+            expect(onChange).toHaveBeenCalledExactlyOnceWith(
+                [second, third, first, ...rest].map(({ identifier }) => identifier).join(',')
+            );
+            expect(rowTitles().slice(0, 3)).toEqual(['Item 2', 'Item 3', 'Item 1']);
+        });
+
+        it('leaves the withheld items in place when a visible one is moved', () => {
+            const items = buildItems(TOTAL);
+            setup({ items });
+
+            moveRow(0, 1);
+
+            expect(onChange).toHaveBeenCalledExactlyOnceWith(
+                [items[1], items[0], ...items.slice(2)]
+                    .map(({ identifier }) => identifier)
+                    .join(',')
+            );
         });
     });
 
@@ -1209,7 +1237,7 @@ describe('DotRelationshipFieldComponent', () => {
         });
 
         it('offers no drag handle at all when the field is disabled', () => {
-            setup({ data: vi.fn().mockReturnValue([buildItem()]) });
+            setup();
             spectator.component.setDisabledState(true);
             spectator.detectChanges();
 
@@ -1293,9 +1321,7 @@ describe('DotRelationshipFieldComponent', () => {
          * column. The template aligned every last column, so a fixture with Status at the end
          * passes without the requirement being implemented — which is what this fixture is for.
          */
-        const withColumnAfterStatus = {
-            columns: vi.fn().mockReturnValue([TITLE_COLUMN, STATUS_COLUMN, LANGUAGE_COLUMN])
-        };
+        const withColumnAfterStatus = { field: fieldWith({}, 'title,status,language') };
 
         it('right-aligns the Status column header even when it is not the last column', () => {
             setup(withColumnAfterStatus);

@@ -1,6 +1,12 @@
 package com.dotmarketing.webdav;
 
 import static com.dotcms.unittest.TestUtil.upperCaseRandom;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.matches;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.bradmcevoy.http.Auth;
@@ -38,6 +44,12 @@ import com.dotmarketing.util.WebKeys;
 import com.liferay.portal.model.Company;
 import com.liferay.portal.model.User;
 import com.liferay.util.FileUtil;
+import javax.servlet.http.HttpServletResponse;
+import java.nio.file.Path;
+import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
+import java.io.ByteArrayOutputStream;
+import com.dotmarketing.portlets.fileassets.business.FileAsset;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -732,4 +744,104 @@ public class DotWebdavHelperTest {
         return resources.stream().map(Resource::getName).collect(Collectors.toList());
     }
 
+    /**
+     * Publishes a file asset with the given name and text on a new site, makes the mocked servlet
+     * context answer the given content type for its extension, and returns the WebDAV resource
+     * for it on the live path.
+     */
+    private FileResourceImpl liveWebdavFile(final String name, final String content,
+            final String contentType) throws Exception {
+        when(Config.CONTEXT.getMimeType(matches(".*\\." + name.substring(name.lastIndexOf('.') + 1))))
+                .thenReturn(contentType);
+        final Host site = new SiteDataGen().nextPersisted();
+        createdSites.add(site);
+        final Folder folder = new FolderDataGen().site(site).nextPersisted();
+        final Path directory = Files.createTempDirectory("webdav-file-");
+        final Path source = directory.resolve(name);
+        final Contentlet contentlet;
+        try {
+            Files.writeString(source, content);
+            contentlet = new FileAssetDataGen(folder, source.toFile()).nextPersisted();
+            ContentletDataGen.publish(contentlet);
+        } finally {
+            Files.deleteIfExists(source);
+            Files.deleteIfExists(directory);
+        }
+        final FileAsset fileAsset = APILocator.getFileAssetAPI().fromContentlet(contentlet);
+        return new FileResourceImpl(fileAsset, "/webdav/live/1/" + site.getHostname()
+                + folder.getPath() + name);
+    }
+
+    /**
+     * Sends the resource's content the way the WebDAV GET handler does, with the given mock as
+     * the servlet response of the current request, and returns that mock.
+     */
+    private static HttpServletResponse sendWebdavContent(final FileResource resource,
+            final ByteArrayOutputStream out) throws Exception {
+        final HttpServletResponse servletResponse = mock(HttpServletResponse.class);
+        new com.bradmcevoy.http.ServletResponse(servletResponse);
+        try {
+            resource.sendContent(out, null, null, resource.getContentType(null));
+        } finally {
+            new com.bradmcevoy.http.ServletResponse(null);
+        }
+        return servletResponse;
+    }
+
+    /**
+     * Method to test: {@link FileResourceImpl#sendContent}
+     * Given scenario: a live HTML file is read through WebDAV
+     * Expected result: the response carries the file asset content policy and the file's bytes
+     */
+    @Test
+    public void sendContent_htmlFile_sendsFileAssetContentPolicy() throws Exception {
+        final String content = "<!DOCTYPE html><html><body><p>webdav</p></body></html>";
+        final FileResourceImpl resource = liveWebdavFile("page-" + System.nanoTime() + ".html",
+                content, "text/html");
+        final ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        verify(sendWebdavContent(resource, out)).addHeader("Content-Security-Policy", "sandbox");
+        Assert.assertEquals(content, out.toString(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Method to test: {@link FileResourceImpl#sendContent}
+     * Given scenario: a live plain text file is read through WebDAV
+     * Expected result: no content policy is sent, as before
+     */
+    @Test
+    public void sendContent_textFile_sendsNoContentPolicy() throws Exception {
+        final FileResourceImpl resource = liveWebdavFile("notes-" + System.nanoTime() + ".txt",
+                "plain text", "text/plain");
+
+        final HttpServletResponse response =
+                sendWebdavContent(resource, new ByteArrayOutputStream());
+        verify(response, never()).addHeader(eq("Content-Security-Policy"), any());
+        verify(response, never()).setHeader(eq("Content-Security-Policy"), any());
+    }
+
+    /**
+     * Method to test: {@link TempFileResourceImpl#sendContent}
+     * Given scenario: an HTML file in the WebDAV temporary area is read through WebDAV
+     * Expected result: the response carries the file asset content policy and the file's bytes
+     */
+    @Test
+    public void sendContent_temporaryHtmlFile_sendsFileAssetContentPolicy() throws Exception {
+        when(Config.CONTEXT.getMimeType(matches(".*\\.html"))).thenReturn("text/html");
+        final String content = "<!DOCTYPE html><html><body><p>temporary</p></body></html>";
+        final Path directory = Files.createTempDirectory("webdav-temp-");
+        final Path file = directory.resolve(".temporary-" + System.nanoTime() + ".html");
+        try {
+            Files.writeString(file, content);
+            final TempFileResourceImpl resource = new TempFileResourceImpl(file.toFile(),
+                    "/webdav/live/1/default/" + file.getFileName(), false);
+            final ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+            verify(sendWebdavContent(resource, out)).addHeader("Content-Security-Policy", "sandbox");
+            Assert.assertEquals(content, out.toString(StandardCharsets.UTF_8));
+        } finally {
+            Files.deleteIfExists(file);
+            Files.deleteIfExists(directory);
+        }
+    }
 }

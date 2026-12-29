@@ -20,13 +20,13 @@ bash <(curl -fsSL https://raw.githubusercontent.com/dotcms/dotcms-utilities/main
 #### Claude Automation Workflow
 ```bash
 # 1. ALWAYS use --dry-run first with explicit repo to avoid interactive prompts
-git issue-create "Issue title" --team Platform --type Task --repo dotCMS/core --dry-run
+git issue-create "Issue title" --type Task --repo dotCMS/core --dry-run
 
 # 2. Confirm options with user, then run without --dry-run
-git issue-create "Issue title" --team Platform --type Task --repo dotCMS/core --yes
+git issue-create "Issue title" --type Task --repo dotCMS/core --yes
 
 # 3. Create with branch for immediate work
-git issue-create "Issue title" --team Platform --type Task --repo dotCMS/core --branch --yes
+git issue-create "Issue title" --type Task --repo dotCMS/core --branch --yes
 ```
 
 #### Critical for Non-Interactive Usage
@@ -34,17 +34,14 @@ git issue-create "Issue title" --team Platform --type Task --repo dotCMS/core --
 
 ```bash
 # ❌ WRONG - Will prompt for repository selection
-git issue-create "Title" --team Platform --type Task --dry-run
+git issue-create "Title" --type Task --dry-run
 
 # ✅ CORRECT - Non-interactive with explicit repo
-git issue-create "Title" --team Platform --type Task --repo dotCMS/core --dry-run
+git issue-create "Title" --type Task --repo dotCMS/core --dry-run
 ```
 
 #### Discovery Commands for Claude
 ```bash
-# Discover available teams for a repository
-git issue-create --list-teams --repo dotCMS/core --json
-
 # Discover all options for automation
 git issue-create --list-all --repo dotCMS/core --json
 
@@ -57,15 +54,14 @@ git issue-create --list-types --json
 - **ALWAYS use --dry-run first**: Preview before creating, combined with --repo
 - **Use --json for parsing**: When needing to process output programmatically
 - **Use --yes for automation**: Skip confirmation prompts after --dry-run validation
-- **Select appropriate team**: Platform, CloudEng, QA, Frontend, Backend
 - **Choose correct type**: Enhancement, Defect, Task, or --epic flag
 
 #### Non-Interactive Command Pattern
 ```bash
 # Standard Claude pattern for issue creation
-git issue-create "Title" --team TeamName --type TaskType --repo RepoName --dry-run
+git issue-create "Title" --type TaskType --repo RepoName --dry-run
 # [Confirm with user]
-git issue-create "Title" --team TeamName --type TaskType --repo RepoName --yes
+git issue-create "Title" --type TaskType --repo RepoName --yes
 ```
 
 ### git-smart-switch (BRANCH MANAGEMENT)
@@ -161,12 +157,12 @@ gh api /repos/dotCMS/core/issues/32675 --jq '.sub_issues_summary'
 # Step 1: Check if git-issue-create is available
 if command -v git-issue-create &> /dev/null; then
     # Step 2: Use non-interactive pattern
-    git issue-create "Title" --team Platform --type Task --repo dotCMS/core --dry-run
+    git issue-create "Title" --type Task --repo dotCMS/core --dry-run
     # Step 3: Confirm with user, then execute
-    git issue-create "Title" --team Platform --type Task --repo dotCMS/core --yes
+    git issue-create "Title" --type Task --repo dotCMS/core --yes
 else
     # Step 4: Fall back to traditional method
-    gh issue create --title "Title" --label "Team : Platform" --label "Type : Task"
+    gh issue create --title "Title" --label "Type : Task"
 fi
 ```
 
@@ -205,7 +201,7 @@ If unrelated bugs/issues are found during development, suggest creating issues:
 "I noticed [describe issue]. Would you like me to create a quick issue to track this?"
 
 # Then offer to create issue
-git issue-create "Fix [brief description]" --team Platform --type Defect --repo dotCMS/core --dry-run
+git issue-create "Fix [brief description]" --type Defect --repo dotCMS/core --dry-run
 ```
 
 #### Common Proactive Suggestions
@@ -231,9 +227,6 @@ fi
 
 ### JSON Processing
 ```bash
-# Parse team options
-TEAMS=$(git issue-create --list-teams --json | jq -r '.teams[]')
-
 # Parse issue list
 ISSUES=$(git issue-branch --list --json | jq -r '.issues[] | select(.state == "open")')
 ```
@@ -241,11 +234,11 @@ ISSUES=$(git issue-branch --list --json | jq -r '.issues[] | select(.state == "o
 ### Confirmation Patterns
 ```bash
 # Always confirm before final action
-git issue-create "New feature" --team Platform --type Task --dry-run
+git issue-create "New feature" --type Task --dry-run
 echo "Creating issue with above configuration. Proceed? (y/n)"
 read -r response
 if [[ "$response" == "y" ]]; then
-    git issue-create "New feature" --team Platform --type Task --yes
+    git issue-create "New feature" --type Task --yes
 fi
 ```
 
