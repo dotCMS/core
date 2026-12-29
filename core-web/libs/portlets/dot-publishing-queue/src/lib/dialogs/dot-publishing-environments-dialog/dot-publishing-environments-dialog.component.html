@@ -726,13 +726,11 @@
         <ng-template #footer>
             <p-button
                 [label]="'publishing-environments.discard.keep' | dm"
-                [outlined]="true"
-                severity="secondary"
+                [text]="true"
                 (onClick)="keepEditing()"
                 [pt]="{ root: { 'data-testid': 'pe-discard-cancel' } }" />
             <p-button
                 [label]="'publishing-environments.discard.accept' | dm"
-                severity="danger"
                 (onClick)="discardAndClose()"
                 [pt]="{ root: { 'data-testid': 'pe-discard-accept' } }" />
         </ng-template>

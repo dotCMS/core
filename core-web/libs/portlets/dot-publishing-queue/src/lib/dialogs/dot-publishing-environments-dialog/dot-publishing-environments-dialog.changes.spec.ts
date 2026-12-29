@@ -517,6 +517,25 @@ describe('DotPublishingEnvironmentsDialogComponent — editing and closing', () 
             expect(dialogRef.close).not.toHaveBeenCalled();
         });
 
+        // Stacked over the same dialog as the delete confirmations, so it looks like them.
+        it('discards with a primary button and keeps editing with a text button', () => {
+            hasPendingChanges.set(true);
+            spectator.detectChanges();
+            click('pe-cancel-btn');
+            const button = (testId: string) =>
+                spectator
+                    .queryAll(Button)
+                    .find((b) =>
+                        b.el.nativeElement.querySelector(`[data-testid="${testId}"]`)
+                    ) as Button;
+
+            expect(button('pe-discard-accept').severity).toBeUndefined();
+            expect(button('pe-discard-accept').outlined).toBeFalsy();
+            expect(button('pe-discard-accept').text).toBeFalsy();
+            expect(button('pe-discard-cancel').text).toBe(true);
+            expect(button('pe-discard-cancel').outlined).toBeFalsy();
+        });
+
         it('closes only the topmost layer on Escape and returns focus to its opener', () => {
             const newButton = button('pe-env-new-btn');
             click('pe-env-new-btn');

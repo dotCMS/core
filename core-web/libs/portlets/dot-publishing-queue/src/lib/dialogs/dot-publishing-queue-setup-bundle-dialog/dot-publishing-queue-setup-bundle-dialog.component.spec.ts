@@ -306,6 +306,20 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
             (service.getBundleAssets as Mock).mockReturnValue(of(MOCK_ASSETS));
         });
 
+        /** Clicks the delete button of the row that shows `name`, as the user would. */
+        const clickRowDelete = (name: string): void => {
+            const row = spectator
+                .queryAll(byTestId('pq-setup-bundle-asset-row'))
+                .find(
+                    (r) =>
+                        r
+                            .querySelector('[data-testid="pq-setup-bundle-asset-name"]')
+                            ?.textContent?.trim() === name
+                );
+            const host = row?.querySelector('[data-testid="pq-setup-bundle-asset-delete"]');
+            spectator.click((host?.querySelector('button') ?? host) as HTMLElement);
+        };
+
         it("uses the table's own paginator: page report and arrows, no page links or first and last", () => {
             expect(paginator()).toBeTruthy();
             expect(paginator().querySelector('.p-paginator-current')?.textContent?.trim()).toBe(
@@ -349,13 +363,10 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
                 of(manyAssets(12).filter((asset) => asset.asset !== 'a12'))
             );
 
-            spectator.component.onRemoveAsset({
-                asset: 'a12',
-                title: 'Item 12',
-                type: 'contentlet'
-            });
+            clickRowDelete('Item 12');
             spectator.detectChanges();
 
+            expect(service.removeAssetsFromBundle).toHaveBeenCalledWith('bundle-1', ['a12']);
             expect(rowNames()).toEqual(['Item 11']);
         });
 
@@ -373,13 +384,10 @@ describe('DotPublishingQueueSetupBundleDialogComponent', () => {
             spectator.click(paginator().querySelector('.p-paginator-next') as HTMLElement);
             (service.getBundleAssets as Mock).mockReturnValue(of(manyAssets(10)));
 
-            spectator.component.onRemoveAsset({
-                asset: 'a11',
-                title: 'Item 11',
-                type: 'contentlet'
-            });
+            clickRowDelete('Item 11');
             spectator.detectChanges();
 
+            expect(service.removeAssetsFromBundle).toHaveBeenCalledWith('bundle-1', ['a11']);
             expect(rowNames().length).toBe(10);
             expect(paginator().querySelector('.p-paginator-current')?.textContent?.trim()).toBe(
                 'Page 1'
