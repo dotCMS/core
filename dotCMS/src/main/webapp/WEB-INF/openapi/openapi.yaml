@@ -15104,7 +15104,8 @@ paths:
         \ with its time and offset from UTC in the zone tz, then the level, thread,\
         \ node and logger. With nodes=all, every running node is asked, the entries\
         \ are merged by time, and the file ends with a line for each node that did\
-        \ not answer within 5 seconds. Requires the CMS Administrator role."
+        \ not answer within 5 seconds. A node builds one such download at a time.\
+        \ Requires the CMS Administrator role."
       operationId: downloadObservabilityLogs
       parameters:
       - description: "Minimum level: TRACE, DEBUG, INFO, WARN, ERROR or FATAL, in\
@@ -35990,6 +35991,12 @@ components:
           - ANSWERED
           - NOT_ANSWERING
           - FAILED
+        capturingSince:
+          type: integer
+          format: int64
+          description: "When it started capturing, epoch milliseconds; a new value\
+            \ means it restarted"
+          nullable: true
         earliestTimestamp:
           type: integer
           format: int64

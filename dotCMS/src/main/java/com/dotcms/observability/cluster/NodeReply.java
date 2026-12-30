@@ -9,7 +9,7 @@ import com.dotcms.rest.api.v1.DotObjectMapperProvider;
  * @param name     the node's readable name
  * @param self     whether it is the node that asked
  * @param answer   how it answered
- * @param body     its answer: the object itself for this node, the parsed JSON for another node; {@code null} unless
+ * @param body     its answer: the object itself for this node; for another node the type it was asked for; {@code null} unless
  *                 it answered
  */
 public record NodeReply(String serverId, String name, boolean self, NodeAnswer answer, Object body) {

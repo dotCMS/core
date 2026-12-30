@@ -7,7 +7,9 @@ import com.dotcms.rest.api.v1.DotObjectMapperProvider;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.common.io.ByteStreams;
 import io.vavr.Lazy;
 import java.io.InputStream;
 import java.net.ConnectException;
@@ -23,6 +25,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -36,8 +40,9 @@ import java.util.stream.Collectors;
 /**
  * Asks running nodes one query each, in parallel, over HTTP between nodes on the application port, at
  * {@code GET <address>/api/v1/observability/_node/<query>}. This node answers in-process. Each call carries a
- * node-call token for that node and query, has a 5-second deadline, and the whole collection has a 10-second
- * deadline; a node that passes its deadline or refuses the connection is {@link NodeAnswer#NOT_ANSWERING}, any other
+ * node-call token for that node and query, has a 5-second deadline for the whole call, its answer's body included,
+ * and the whole collection has a 10-second deadline; a reply over 128 MiB is failed, and no proxy is used. A node
+ * that passes its deadline or refuses the connection is {@link NodeAnswer#NOT_ANSWERING}, any other
  * failure {@link NodeAnswer#FAILED}. The nodes come from {@link RunningNodes}, so finding them makes no database call.
  * A node's address is {@code OBSERVABILITY_NODE_URL_TEMPLATE}, default {@code http://{ipAddress}:8080}, with the
  * server's address put in.
@@ -53,6 +58,10 @@ public class NodeQueryClient {
     public static final Duration PER_NODE_DEADLINE = Duration.ofSeconds(5);
     /** How long every node together is waited for. */
     public static final Duration OVERALL_DEADLINE = Duration.ofSeconds(10);
+    /**
+     * The most bytes read of one node's reply: well above a full log buffer of the default 48 MiB written as JSON.
+     */
+    private static final long MAX_REPLY_BYTES = 128L * 1024 * 1024;
 
     private static final Lazy<NodeQueryClient> INSTANCE = Lazy.of(
             () -> new NodeQueryClient(CDIUtils.getBeanThrows(RunningNodes.class)));
@@ -63,7 +72,10 @@ public class NodeQueryClient {
     private final Function<Server, URI> address;
     private final Duration perNode;
     private final Duration overall;
+    private final long maxReplyBytes;
     private final HttpClient http;
+    /** The nodes whose call cannot be prepared, so that is warned about when it starts rather than on every poll. */
+    private final Set<String> unprepared = ConcurrentHashMap.newKeySet();
     private final ObjectMapper mapper = DotObjectMapperProvider.getInstance().getDefaultObjectMapper();
 
     /**
@@ -97,15 +109,23 @@ public class NodeQueryClient {
      */
     public NodeQueryClient(final RunningNodes runningNodes, final NodeIdentity identity, final NodeCallTokens tokens,
             final Function<Server, URI> address, final Duration perNode, final Duration overall) {
+        this(runningNodes, identity, tokens, address, perNode, overall, MAX_REPLY_BYTES);
+    }
+
+    NodeQueryClient(final RunningNodes runningNodes, final NodeIdentity identity, final NodeCallTokens tokens,
+            final Function<Server, URI> address, final Duration perNode, final Duration overall,
+            final long maxReplyBytes) {
         this.runningNodes = runningNodes;
         this.identity = identity;
         this.tokens = tokens;
         this.address = address;
         this.perNode = perNode;
         this.overall = overall;
+        this.maxReplyBytes = maxReplyBytes;
         // Redirects are not followed, so a token is never sent anywhere but the node it names.
+        // No proxy: these calls stay between the nodes, whatever proxy the server uses for other traffic.
         this.http = HttpClient.newBuilder().connectTimeout(perNode).followRedirects(HttpClient.Redirect.NEVER)
-                .build();
+                .proxy(HttpClient.Builder.NO_PROXY).build();
     }
 
     /**
@@ -153,14 +173,15 @@ public class NodeQueryClient {
      * @param params the query parameters for each node, by server id
      * @param userId the requesting user's id, carried in each token
      * @param local  this node's answer
+     * @param bodyType the type each other node's answer is read as
      * @return one reply per node, this node first
      */
     public List<NodeReply> askAll(final String query, final Function<String, Map<String, String>> params,
-            final String userId, final Supplier<Object> local) {
+            final String userId, final Supplier<Object> local, final Class<?> bodyType) {
         final List<Server> others = runningNodes.list().stream()
                 .filter(server -> !identity.serverId().equals(server.getServerId()))
                 .collect(Collectors.toList());
-        return ask(query, params, userId, local, true, others);
+        return ask(query, params, userId, local, true, others, bodyType);
     }
 
     /**
@@ -176,21 +197,26 @@ public class NodeQueryClient {
     public Optional<NodeReply> askOne(final String serverId, final String query, final Map<String, String> params,
             final String userId, final Supplier<Object> local) {
         if (identity.serverId().equals(serverId)) {
-            return Optional.of(ask(query, id -> params, userId, local, true, List.of()).get(0));
+            return Optional.of(ask(query, id -> params, userId, local, true, List.of(), JsonNode.class).get(0));
         }
         return runningNodes.list().stream().filter(server -> server.getServerId().equals(serverId)).findFirst()
-                .map(server -> ask(query, id -> params, userId, local, false, List.of(server)).get(0));
+                .map(server -> ask(query, id -> params, userId, local, false, List.of(server), JsonNode.class)
+                        .get(0));
     }
 
     private List<NodeReply> ask(final String query, final Function<String, Map<String, String>> params,
-            final String userId, final Supplier<Object> local, final boolean includeSelf, final List<Server> others) {
-        final long deadline = System.nanoTime() + overall.toNanos();
+            final String userId, final Supplier<Object> local, final boolean includeSelf, final List<Server> others,
+            final Class<?> bodyType) {
+        // The calls start together, so one deadline holds both for each node and for the whole collection. It is
+        // enforced here because the request's own timeout ends once the response headers have arrived.
+        final long deadline = System.nanoTime() + Math.min(perNode.toNanos(), overall.toNanos());
         final List<NodeReply> replies = new ArrayList<>();
         final ExecutorService calls = Executors.newVirtualThreadPerTaskExecutor();
         try {
             final List<Future<NodeReply>> pending = new ArrayList<>();
             for (final Server server : others) {
-                pending.add(calls.submit(() -> call(server, query, params.apply(server.getServerId()), userId)));
+                pending.add(calls.submit(
+                        () -> call(server, query, params.apply(server.getServerId()), userId, bodyType)));
             }
             if (includeSelf) {
                 replies.add(answerLocally(local));
@@ -230,17 +256,20 @@ public class NodeQueryClient {
     }
 
     private NodeReply call(final Server server, final String query, final Map<String, String> params,
-            final String userId) {
+            final String userId, final Class<?> bodyType) {
         final URI uri;
         final String token;
         try {
             uri = URI.create(address.apply(server) + PATH + query + queryString(params));
             token = tokens.issue(userId, server.getServerId(), query);
         } catch (final RuntimeException e) {
-            Logger.warn(NodeQueryClient.class, "Could not prepare the call to node " + server.getServerId() + ": "
-                    + e.getMessage());
+            if (unprepared.add(server.getServerId())) {
+                Logger.warn(NodeQueryClient.class, "Could not prepare the call to node " + server.getServerId()
+                        + ": " + e.getMessage() + ". Check " + URL_TEMPLATE_PROPERTY + " and the signing secret.");
+            }
             return reply(server, NodeAnswer.FAILED, null);
         }
+        unprepared.remove(server.getServerId());
         final HttpRequest request = HttpRequest.newBuilder(uri).timeout(perNode).header(NodeCallTokens.HEADER, token)
                 .header("Accept", "application/json").GET().build();
         try {
@@ -251,7 +280,9 @@ public class NodeQueryClient {
                             + response.statusCode());
                     return reply(server, NodeAnswer.FAILED, null);
                 }
-                return reply(server, NodeAnswer.ANSWERED, mapper.readTree(body));
+                // A reply cut off at the limit cannot be read, so it is failed.
+                return reply(server, NodeAnswer.ANSWERED,
+                        mapper.readValue(ByteStreams.limit(body, maxReplyBytes), bodyType));
             }
         } catch (final HttpTimeoutException | ConnectException e) {
             return reply(server, NodeAnswer.NOT_ANSWERING, null);

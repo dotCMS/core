@@ -14,6 +14,7 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.ProxySelector;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -25,7 +26,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -77,7 +85,7 @@ public class NodeQueryClientTest {
                 server("refusing"), server("broken")));
 
         final long started = System.nanoTime();
-        final List<NodeReply> replies = client.askAll("metrics", id -> Map.of(), "dotcms.org.1", () -> Map.of("value", 7));
+        final List<NodeReply> replies = client.askAll("metrics", id -> Map.of(), "dotcms.org.1", () -> Map.of("value", 7), JsonNode.class);
         final Duration took = Duration.ofNanos(System.nanoTime() - started);
 
         final Map<String, NodeAnswer> answers = replies.stream()
@@ -108,7 +116,7 @@ public class NodeQueryClientTest {
         stub("fast", 200, 0, "{}");
         final NodeQueryClient client = client(List.of(server("self"), server("fast")));
 
-        client.askAll("logs", id -> Map.of("level", "WARN"), "dotcms.org.1", Map::of);
+        client.askAll("logs", id -> Map.of("level", "WARN"), "dotcms.org.1", Map::of, JsonNode.class);
 
         final Map<String, String> headers = headersSeen.get("fast");
         assertNull(headers.get("authorization"));
@@ -146,7 +154,7 @@ public class NodeQueryClientTest {
     public void askAll_alwaysIncludesThisNode() throws Exception {
         final NodeQueryClient client = client(List.of());
 
-        final List<NodeReply> replies = client.askAll("metrics", id -> Map.of(), "dotcms.org.1", () -> Map.of("v", 1));
+        final List<NodeReply> replies = client.askAll("metrics", id -> Map.of(), "dotcms.org.1", () -> Map.of("v", 1), JsonNode.class);
 
         assertEquals(1, replies.size());
         assertEquals("self", replies.get(0).serverId());
@@ -166,13 +174,143 @@ public class NodeQueryClientTest {
                 NodeQueryClient.address("https://{ipAddress}:8443", Server.builder().withIpAddress("fd00::5").build()));
     }
 
+    /**
+     * Given: a node that sends its response headers at once and then stalls before the body.
+     * When:  it is asked, with an overall deadline far longer than the per-node one.
+     * Then:  it is not answering once the per-node deadline has passed.
+     */
+    @Test
+    public void askOne_boundsTheBodyByThePerNodeDeadline() throws Exception {
+        stubStallingBody("stalled");
+        final NodeQueryClient client = client(List.of(server("self"), server("stalled")), Duration.ofSeconds(10));
+
+        final long started = System.nanoTime();
+        final NodeReply reply = client.askOne("stalled", "metrics", Map.of(), "dotcms.org.1", Map::of).orElseThrow();
+        final Duration took = Duration.ofNanos(System.nanoTime() - started);
+
+        assertEquals(NodeAnswer.NOT_ANSWERING, reply.answer());
+        assertTrue("took " + took, took.compareTo(Duration.ofSeconds(3)) < 0);
+    }
+
+    /**
+     * Given: a JVM whose default proxy selector names a proxy that is not there.
+     * When:  a node is asked.
+     * Then:  the call goes straight to the node and is answered.
+     */
+    @Test
+    public void askOne_doesNotGoThroughAProxy() throws Exception {
+        stub("fast", 200, 0, "{}");
+        final ProxySelector before = ProxySelector.getDefault();
+        ProxySelector.setDefault(ProxySelector.of(new InetSocketAddress("127.0.0.1", closedPort())));
+        try {
+            final NodeQueryClient client = client(List.of(server("self"), server("fast")));
+
+            assertEquals(NodeAnswer.ANSWERED,
+                    client.askOne("fast", "metrics", Map.of(), "dotcms.org.1", Map::of).orElseThrow().answer());
+        } finally {
+            ProxySelector.setDefault(before);
+        }
+    }
+
+    /**
+     * Given: a node whose address cannot be built, asked on several polls, then built, then failing again.
+     * When:  it is asked each time.
+     * Then:  a warning is written when it starts failing, not on every poll.
+     */
+    @Test
+    public void askOne_warnsOnceWhileACallCannotBePrepared() throws Exception {
+        stub("fast", 200, 0, "{}");
+        final AtomicBoolean broken = new AtomicBoolean(true);
+        final ServerAPI serverAPI = mock(ServerAPI.class);
+        when(serverAPI.getAliveServers()).thenReturn(List.of(server("self"), server("fast")));
+        final RunningNodes nodes = new RunningNodes(serverAPI, Clock.systemUTC());
+        nodes.refresh();
+        final NodeQueryClient client = new NodeQueryClient(nodes, self, tokens,
+                server -> URI.create(broken.get() ? "no scheme" : "http://127.0.0.1:" + ports.get("fast")),
+                PER_NODE, OVERALL);
+        final List<String> warnings = new CopyOnWriteArrayList<>();
+        final org.apache.logging.log4j.core.Logger logger =
+                (org.apache.logging.log4j.core.Logger) LogManager.getLogger(NodeQueryClient.class);
+        final AbstractAppender appender = new AbstractAppender("warnings", null, null, true, Property.EMPTY_ARRAY) {
+            @Override
+            public void append(final LogEvent event) {
+                if (event.getLevel() == Level.WARN) {
+                    warnings.add(event.getMessage().getFormattedMessage());
+                }
+            }
+        };
+        appender.start();
+        final Level before = logger.getLevel();
+        logger.addAppender(appender);
+        logger.setLevel(Level.WARN);
+        try {
+            for (final boolean fails : new boolean[] {true, true, true, false, true, true}) {
+                broken.set(fails);
+                client.askOne("fast", "metrics", Map.of(), "dotcms.org.1", Map::of);
+            }
+        } finally {
+            logger.removeAppender(appender);
+            logger.setLevel(before);
+        }
+
+        assertEquals(warnings.toString(), 2, warnings.size());
+    }
+
+    /**
+     * Given: a node that answers, asked with a type to read the answer as, and a client with a small reply limit.
+     * When:  every node is asked.
+     * Then:  the answer is read straight into that type, and an answer over the limit is failed.
+     */
+    @Test
+    public void askAll_readsTheTypeAskedForAndRefusesAnOversizedReply() throws Exception {
+        stub("fast", 200, 0, "{\"value\":42}");
+        stub("big", 200, 0, "{\"value\":\"" + "x".repeat(2_000) + "\"}");
+        final ServerAPI serverAPI = mock(ServerAPI.class);
+        when(serverAPI.getAliveServers()).thenReturn(List.of(server("fast"), server("big")));
+        final RunningNodes nodes = new RunningNodes(serverAPI, Clock.systemUTC());
+        nodes.refresh();
+        final NodeQueryClient client = new NodeQueryClient(nodes, self, tokens,
+                server -> URI.create("http://127.0.0.1:" + ports.get(server.getServerId())), PER_NODE, OVERALL, 1_000);
+
+        final List<NodeReply> replies = client.askAll("logs", id -> Map.of(), "dotcms.org.1", () -> new Value(1), Value.class);
+
+        assertEquals(new Value(42), reply(replies, "fast").body(Value.class));
+        assertEquals(NodeAnswer.FAILED, reply(replies, "big").answer());
+    }
+
+    /** A typed answer of the stub nodes. */
+    record Value(int value) {
+    }
+
     private NodeQueryClient client(final List<Server> running) throws Exception {
+        return client(running, OVERALL);
+    }
+
+    private void stubStallingBody(final String id) throws IOException {
+        final HttpServer stub = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        stub.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
+        stub.createContext("/api/v1/observability/_node/", exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().flush();
+            try {
+                Thread.sleep(5_000);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.close();
+        });
+        stub.start();
+        stubs.add(stub);
+        ports.put(id, stub.getAddress().getPort());
+    }
+
+    private NodeQueryClient client(final List<Server> running, final Duration overall) throws Exception {
         final ServerAPI serverAPI = mock(ServerAPI.class);
         when(serverAPI.getAliveServers()).thenReturn(running);
         final RunningNodes nodes = new RunningNodes(serverAPI, Clock.systemUTC());
         nodes.refresh();
         return new NodeQueryClient(nodes, self, tokens,
-                server -> URI.create("http://127.0.0.1:" + ports.get(server.getServerId())), PER_NODE, OVERALL);
+                server -> URI.create("http://127.0.0.1:" + ports.get(server.getServerId())), PER_NODE, overall);
     }
 
     private void stub(final String id, final int status, final long delayMs, final String body) throws IOException {

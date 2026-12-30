@@ -54,6 +54,8 @@ public class ClusterLogMergerTest {
         assertNull(silent.matched());
         assertTrue(merged.nodes().get(0).self());
         assertEquals(SELF, merged.node());
+        assertEquals(Long.valueOf(500), merged.nodes().get(0).capturingSince());
+        assertNull(silent.capturingSince());
         assertFalse(merged.reset());
     }
 
@@ -94,7 +96,7 @@ public class ClusterLogMergerTest {
     private static LogEntriesView page(final String id, final String name, final long cursor,
             final List<LogEntryView> entries) {
         return new LogEntriesView(new NodeView(id, name), "now", entries, entries.size(), 0, 0, cursor, false,
-                entries.isEmpty() ? null : entries.get(0).timestamp(), entries.size(), 1L, 25_000, 1L,
+                entries.isEmpty() ? null : entries.get(0).timestamp(), entries.size(), 500L, 25_000, 1L,
                 new LogEntriesView.NotHeldView(0, null, null), List.of());
     }
 

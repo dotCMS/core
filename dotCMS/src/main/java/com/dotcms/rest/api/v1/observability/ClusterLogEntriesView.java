@@ -62,6 +62,7 @@ public record ClusterLogEntriesView(
      * @param earliestTimestamp when its oldest held entry was written, or {@code null}
      * @param heldEntries how many entries it holds, or {@code null} when it did not answer
      * @param matched how many of its entries match, or {@code null} when it did not answer
+     * @param capturingSince when it started capturing, or {@code null} when it did not answer or is not capturing
      */
     @Schema(description = "How one node answered")
     public record NodeLogsView(
@@ -73,6 +74,8 @@ public record ClusterLogEntriesView(
             @Schema(description = "When its oldest held entry was written, epoch milliseconds", nullable = true)
             Long earliestTimestamp,
             @Schema(description = "How many entries it holds", nullable = true) Integer heldEntries,
-            @Schema(description = "How many of its entries match the filters", nullable = true) Long matched) {
+            @Schema(description = "How many of its entries match the filters", nullable = true) Long matched,
+            @Schema(description = "When it started capturing, epoch milliseconds; a new value means it restarted",
+                    nullable = true) Long capturingSince) {
     }
 }

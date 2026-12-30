@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -17,12 +18,22 @@ import com.dotcms.observability.cluster.NodeAnswer;
 import com.dotcms.observability.cluster.NodeQueryClient;
 import com.dotcms.observability.cluster.NodeReply;
 import com.dotcms.rest.InitDataObject;
+import com.dotcms.rest.ResponseEntityView;
 import com.dotcms.rest.WebResource;
+import com.dotcms.rest.exception.BadRequestException;
+import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.User;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -33,6 +44,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 
 /**
  * Tests the all-nodes Log viewer endpoints of {@link ObservabilityLogResource}: {@code GET /logs/cluster}, which asks
@@ -60,7 +72,7 @@ public class ObservabilityLogResourceClusterTest {
         when(identity.serverId()).thenReturn("a");
         when(identity.name()).thenReturn("node-1");
         resource = new ObservabilityLogResource(webResource, client, identity);
-        when(client.askAll(eq("logs"), any(), eq("dotcms.org.1"), any())).thenReturn(List.of(
+        when(client.askAll(eq("logs"), any(), eq("dotcms.org.1"), any(), eq(LogEntriesView.class))).thenReturn(List.of(
                 new NodeReply("a", "node-1", true, NodeAnswer.ANSWERED,
                         page("a", "node-1", 12, List.of(entry(11, 2_000, "on one"), entry(12, 4_000, "later")))),
                 new NodeReply("b", "node-2", false, NodeAnswer.ANSWERED,
@@ -92,7 +104,7 @@ public class ObservabilityLogResourceClusterTest {
         assertEquals(NodeAnswer.NOT_ANSWERING, view.nodes().get(2).answer());
 
         final ArgumentCaptor<Function<String, Map<String, String>>> params = ArgumentCaptor.forClass(Function.class);
-        verify(client).askAll(eq("logs"), params.capture(), anyString(), any());
+        verify(client).askAll(eq("logs"), params.capture(), anyString(), any(), any());
         assertEquals(Map.of("level", "WARN", "after", "10", "limit", "2000"), params.getValue().apply("a"));
         assertEquals(Map.of("level", "WARN", "after", "-1", "limit", "2000"), params.getValue().apply("b"));
     }
@@ -120,7 +132,7 @@ public class ObservabilityLogResourceClusterTest {
         assertTrue(answer.getHeaderString("Content-Disposition").contains("dotcms-log-all-nodes-"));
 
         final ArgumentCaptor<Function<String, Map<String, String>>> params = ArgumentCaptor.forClass(Function.class);
-        verify(client).askAll(eq("logs"), params.capture(), anyString(), any());
+        verify(client).askAll(eq("logs"), params.capture(), anyString(), any(), any());
         assertEquals("all", params.getValue().apply("b").get("limit"));
     }
 
@@ -131,14 +143,56 @@ public class ObservabilityLogResourceClusterTest {
      */
     @Test
     public void getClusterLogs_refusesBadInputBeforeAskingAnyNode() {
-        when(webResource.init(any(WebResource.InitBuilder.class))).thenReturn(mock(InitDataObject.class));
-        assertThrows(Exception.class, () -> resource.getClusterLogs(request, response, null, null, null, null, null,
-                null, "a:x"));
+        try (MockedStatic<LanguageUtil> ignored = mockStatic(LanguageUtil.class)) {
+            final BadRequestException refused = assertThrows(BadRequestException.class,
+                    () -> resource.getClusterLogs(request, response, null, null, null, null, null, null, "a:x"));
+            final ResponseEntityView<?> body = (ResponseEntityView<?>) refused.getResponse().getEntity();
+            assertEquals("INVALID_LOG_PAGING", body.getErrors().get(0).getErrorCode());
+        }
 
         ObservabilityFeature.setEnabledForTesting(false);
         assertThrows(NotFoundException.class, () -> resource.getClusterLogs(request, response, null, null, null,
                 null, null, null, null));
         verifyNoInteractions(client);
+    }
+
+    /**
+     * Given: an all-nodes download that is still collecting the nodes' answers.
+     * When:  a second all-nodes download is written.
+     * Then:  it asks no node until the first one has finished, so one download at a time is held in memory.
+     */
+    @Test(timeout = 20_000)
+    public void downloadLogs_allNodesRunsOneAtATime() throws Exception {
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicInteger asked = new AtomicInteger();
+        when(client.askAll(eq("logs"), any(), eq("dotcms.org.1"), any(), any())).thenAnswer(call -> {
+            asked.incrementAndGet();
+            release.await();
+            return List.of();
+        });
+        final ExecutorService downloads = Executors.newFixedThreadPool(2);
+        try {
+            final List<Future<?>> written = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                written.add(downloads.submit(() -> {
+                    final Response answer = resource.downloadLogs(request, response, null, null, null, null, null,
+                            null, "all", "UTC");
+                    ((StreamingOutput) answer.getEntity()).write(new ByteArrayOutputStream());
+                    return null;
+                }));
+            }
+            Thread.sleep(500);
+            assertEquals(1, asked.get());
+
+            release.countDown();
+            for (final Future<?> download : written) {
+                download.get(5, TimeUnit.SECONDS);
+            }
+            assertEquals(2, asked.get());
+        } finally {
+            release.countDown();
+            downloads.shutdownNow();
+        }
     }
 
     private static LogEntriesView page(final String id, final String name, final long cursor,

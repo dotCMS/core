@@ -36,6 +36,7 @@ import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -61,6 +62,11 @@ public class ObservabilityLogResource {
     static final int DEFAULT_LIMIT = 2_000;
     private static final String LOGS_QUERY = "logs";
     private static final String TEXT_PLAIN_UTF8 = "text/plain; charset=utf-8";
+    /**
+     * Held while an all-nodes download is collected and written: it holds every node's entries in memory, so this
+     * node builds one at a time and others wait their turn.
+     */
+    private static final ReentrantLock ALL_NODES_DOWNLOAD = new ReentrantLock();
 
     private final WebResource webResource;
     private final Supplier<LogCapture> capture = Suppliers.memoize(LogCapture::get);
@@ -227,7 +233,7 @@ public class ObservabilityLogResource {
                 params.put("limit", String.valueOf(DEFAULT_LIMIT));
                 return params;
             }, user.getUserId(), () -> page(filter, cursors.getOrDefault(nodeIdentity.get().serverId(), -1L), null,
-                    String.valueOf(DEFAULT_LIMIT)));
+                    String.valueOf(DEFAULT_LIMIT)), LogEntriesView.class);
             return Response.ok(new ResponseEntityClusterLogEntriesView(ClusterLogMerger.merge(
                     NodeView.of(nodeIdentity.get()), Instant.now().toString(), replies))).build();
         } catch (final InvalidLogFilterException e) {
@@ -255,7 +261,8 @@ public class ObservabilityLogResource {
                     + " in the browser, as a text file. Each entry starts with its time and offset from UTC in the"
                     + " zone tz, then the level, thread, node and logger. With nodes=all, every running node is"
                     + " asked, the entries are merged by time, and the file ends with a line for each node that"
-                    + " did not answer within 5 seconds. Requires the CMS Administrator role.")
+                    + " did not answer within 5 seconds. A node builds one such download at a time."
+                    + " Requires the CMS Administrator role.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "The file", content = @Content(
                     mediaType = TEXT_PLAIN_UTF8, schema = @Schema(type = "string"))),
@@ -349,31 +356,37 @@ public class ObservabilityLogResource {
 
     /**
      * Asks every running node for every held entry that matches and streams them merged by time, each with its
-     * node, then a line for each node that did not answer.
+     * node, then a line for each node that did not answer. The nodes are asked once the response is being written
+     * and this download has its turn.
      */
     private Response downloadAllNodes(final User user, final LogFilter filter, final Map<String, String> filterParams,
             final ZoneId zone) {
-        final List<NodeReply> replies = nodeQueryClient.get().askAll(LOGS_QUERY, serverId -> {
-            final Map<String, String> params = new LinkedHashMap<>(filterParams);
-            params.put("limit", "all");
-            return params;
-        }, user.getUserId(), () -> page(filter, -1L, null, "all"));
-        final ClusterLogEntriesView merged = ClusterLogMerger.merge(NodeView.of(nodeIdentity.get()),
-                Instant.now().toString(), replies);
+        final NodeView self = NodeView.of(nodeIdentity.get());
         final LogDownloadWriter writer = new LogDownloadWriter(zone, "all-nodes");
         final StreamingOutput stream = out -> {
-            final Writer file = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8));
-            for (final ClusterLogEntryView entry : merged.entries()) {
-                file.write(writer.format(new LogEntry(entry.seq(), entry.timestamp(), entry.level(), entry.logger(),
-                        entry.thread(), entry.message(), entry.thrown(), entry.messageTruncated(),
-                        entry.thrownTruncated(), 0), entry.nodeName()));
-            }
-            for (final ClusterLogEntriesView.NodeLogsView node : merged.nodes()) {
-                if (node.answer() != NodeAnswer.ANSWERED) {
-                    file.write(writer.unansweredLine(node.name(), node.serverId(), node.answer().name()));
+            ALL_NODES_DOWNLOAD.lock();
+            try {
+                final List<NodeReply> replies = nodeQueryClient.get().askAll(LOGS_QUERY, serverId -> {
+                    final Map<String, String> params = new LinkedHashMap<>(filterParams);
+                    params.put("limit", "all");
+                    return params;
+                }, user.getUserId(), () -> page(filter, -1L, null, "all"), LogEntriesView.class);
+                final ClusterLogEntriesView merged = ClusterLogMerger.merge(self, Instant.now().toString(), replies);
+                final Writer file = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8));
+                for (final ClusterLogEntryView entry : merged.entries()) {
+                    file.write(writer.format(new LogEntry(entry.seq(), entry.timestamp(), entry.level(),
+                            entry.logger(), entry.thread(), entry.message(), entry.thrown(), entry.messageTruncated(),
+                            entry.thrownTruncated(), 0), entry.nodeName()));
                 }
+                for (final ClusterLogEntriesView.NodeLogsView node : merged.nodes()) {
+                    if (node.answer() != NodeAnswer.ANSWERED) {
+                        file.write(writer.unansweredLine(node.name(), node.serverId(), node.answer().name()));
+                    }
+                }
+                file.flush();
+            } finally {
+                ALL_NODES_DOWNLOAD.unlock();
             }
-            file.flush();
         };
         return Response.ok(stream, TEXT_PLAIN_UTF8)
                 .header("Content-Disposition", "attachment; filename=\"" + writer.fileName(Instant.now()) + "\"")
