@@ -318,7 +318,12 @@ describe('DotObservabilityProfileDialogComponent', () => {
         it('should offer Close, not Cancel, once the change has been made', () => {
             const cancel = () =>
                 spectator.query(byTestId('profile-dialog-cancel'), { root: true })?.textContent;
+            const headerClose = () =>
+                spectator
+                    .query('.p-dialog-close-button', { root: true })
+                    ?.getAttribute('aria-label');
             expect(cancel()?.trim()).toBe('Cancel');
+            expect(headerClose()).toBe('Cancel');
 
             store.loggingLastChange.set(
                 createLoggingChange({ confirmation: createConfirmation() })
@@ -326,6 +331,7 @@ describe('DotObservabilityProfileDialogComponent', () => {
             spectator.detectChanges();
 
             expect(cancel()?.trim()).toBe('Close');
+            expect(headerClose()).toBe('Close');
         });
 
         it('should name the profile in an unknown-profile refusal', () => {

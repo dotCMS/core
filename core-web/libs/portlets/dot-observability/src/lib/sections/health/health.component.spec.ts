@@ -129,6 +129,7 @@ describe('DotObservabilityHealthComponent', () => {
                 'Search cluster did not answer within 750 ms'
             );
             expect(within(search, 'health-check-error')).toHaveText('connect timed out');
+            expect(within(search, 'health-check-error')).toContainText('Error:');
         });
 
         it('should show the last run and how long it took', () => {

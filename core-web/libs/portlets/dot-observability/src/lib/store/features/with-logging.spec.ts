@@ -760,6 +760,60 @@ describe('withLogging', () => {
     });
 
     describe('clear result', () => {
+        it('should drop the result of a write still in flight, but keep the change', () => {
+            const pending = new Subject<ObservabilityLoggingChange>();
+            const change = createLoggingChange();
+            setUp({
+                getActiveChanges: firstReadOnly(),
+                turnOnProfile: vi.fn().mockReturnValue(pending)
+            });
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+
+            store.clearLoggingResult();
+            pending.next(change);
+            pending.complete();
+
+            expect(store.loggingLastChange()).toBeNull();
+            expect(store.loggingSaving()).toBe(false);
+            expect(store.loggingActive()).toEqual([change]);
+            expect(store.loggingAnnouncement()?.change).toEqual(change);
+        });
+
+        it('should drop the refusal of a write still in flight', () => {
+            const pending = new Subject<ObservabilityLoggingChange>();
+            setUp({ turnOnProfile: vi.fn().mockReturnValue(pending) });
+            store.turnOnProfile({ profileId: 'sign-in', durationMinutes: 30 });
+
+            store.clearLoggingResult();
+            pending.error(refusal(409, 'PROFILE_ALREADY_ACTIVE', createLoggingChange()));
+
+            expect(store.loggingConflict()).toBeNull();
+            expect(store.loggingErrorKey()).toBeNull();
+            expect(store.loggingSaving()).toBe(false);
+        });
+
+        it('should drop the answer of a recheck still in flight', () => {
+            const pending = new Subject<ObservabilityLoggingChange>();
+            setUp({ getChange: vi.fn().mockReturnValue(pending) });
+            store.recheckConfirmations('c-7f3e');
+
+            store.clearLoggingResult();
+            pending.next(createLoggingChange());
+
+            expect(store.loggingLastChange()).toBeNull();
+        });
+
+        it('should drop the failure of a recheck still in flight', () => {
+            const pending = new Subject<ObservabilityLoggingChange>();
+            setUp({ getChange: vi.fn().mockReturnValue(pending) });
+            store.recheckConfirmations('c-7f3e');
+
+            store.clearLoggingResult();
+            pending.error(new HttpErrorResponse({ status: 500 }));
+
+            expect(store.loggingErrorKey()).toBeNull();
+        });
+
         it('should forget the last result, refusal and offer to extend', () => {
             const current: ObservabilityLoggingChange = createLoggingChange();
             setUp({
