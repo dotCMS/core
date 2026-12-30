@@ -182,6 +182,13 @@ public class OAuthHelper {
      * enforce that the userinfo subject equals the id_token subject before calling this; the
      * exchange flow passes the verified claims as {@code userInfo}. Existing accounts are
      * matched the way SAML matches them; see {@link #resolveUser}.
+     *
+     * <p>The email, first name and last name are read from userinfo, and from the verified
+     * claims when userinfo leaves them out. AD FS, for example, returns only {@code sub} from
+     * userinfo and puts the rest in the id_token. Groups are read from the userinfo claim, then
+     * the groups URL if one is configured, then the id_token claim.
+     *
+     * @param verifiedClaims the validated id_token claims, or {@code null} for plain OAuth 2.0
      */
     public User resolveOrProvisionUser(final OAuthProvider provider,
                                        final String accessToken,
@@ -194,7 +201,7 @@ public class OAuthHelper {
             throw new DotRuntimeException("OAuth userinfo response was empty — cannot authenticate");
         }
 
-        final String email   = getEmail(userInfo, config);
+        final String email   = getEmail(userInfo, verifiedClaims, config);
         final String subject = resolveSubject(userInfo);
 
         if (!UtilMethods.isSet(email) && !UtilMethods.isSet(subject)) {
@@ -239,16 +246,16 @@ public class OAuthHelper {
                 throw new DotRuntimeException(
                         "Auto-provisioning is disabled and no matching dotCMS user was found for this OAuth identity");
             }
-            user = createUser(externalId, email, userInfo, config);
+            user = createUser(externalId, email, userInfo, verifiedClaims, config);
         } else {
-            updateUserProfileFromClaims(user, userInfo, config);
+            updateUserProfileFromClaims(user, userInfo, verifiedClaims, config);
         }
 
         if (!user.isActive()) {
             throw new DotRuntimeException("OAuth user " + user.getEmailAddress() + " is not active");
         }
 
-        applyBuildRolesStrategy(user, provider, accessToken, userInfo, config, frontEndLogin);
+        applyBuildRolesStrategy(user, provider, accessToken, userInfo, verifiedClaims, config, frontEndLogin);
 
         // Reload the user so the caller sees the roles just assigned by
         // applyBuildRolesStrategy. Without this, isBackendUser()/isFrontendUser() may
@@ -423,6 +430,7 @@ public class OAuthHelper {
                                          final OAuthProvider provider,
                                          final String accessToken,
                                          final Map<String, Object> userInfo,
+                                         final Map<String, Object> verifiedClaims,
                                          final OAuthAppConfig config,
                                          final boolean frontEndLogin) {
         final BuildRolesStrategy strategy = BuildRolesStrategy.resolve(
@@ -439,7 +447,8 @@ public class OAuthHelper {
         final Collection<String> providerGroups;
         if (strategy == BuildRolesStrategy.ALL || strategy == BuildRolesStrategy.IDP) {
             try {
-                providerGroups = provider.getGroups(accessToken, withResolvedEmail(userInfo, user));
+                providerGroups = provider.getGroups(accessToken,
+                        groupsContext(userInfo, verifiedClaims, user, config));
             } catch (final Exception e) {
                 throw new DotRuntimeException("Failed fetching groups from the OAuth provider for user "
                         + user.getEmailAddress() + " — aborting login so existing roles are preserved: "
@@ -494,12 +503,17 @@ public class OAuthHelper {
         }
     }
 
+    /**
+     * Creates an active dotCMS {@link User} for an identity that matched no existing one, with a
+     * random password. A name that neither userinfo nor the id_token carries becomes "unknown".
+     */
     private User createUser(final String externalId, final String email,
-                            final Map<String, Object> userInfo, final OAuthAppConfig config)
+                            final Map<String, Object> userInfo, final Map<String, Object> verifiedClaims,
+                            final OAuthAppConfig config)
             throws DotDataException {
         final String userId    = UtilMethods.isSet(externalId) ? externalId : UUIDGenerator.generateUuid();
-        final String firstName = claimValue(userInfo, config == null ? null : config.firstNameClaim, FIRST_NAME_CLAIMS, "unknown");
-        final String lastName  = claimValue(userInfo, config == null ? null : config.lastNameClaim,  LAST_NAME_CLAIMS,  "unknown");
+        final String firstName = claimValue(userInfo, verifiedClaims, config == null ? null : config.firstNameClaim, FIRST_NAME_CLAIMS, "unknown");
+        final String lastName  = claimValue(userInfo, verifiedClaims, config == null ? null : config.lastNameClaim,  LAST_NAME_CLAIMS,  "unknown");
 
         try {
             final User user = APILocator.getUserAPI().createUser(userId, email);
@@ -519,16 +533,21 @@ public class OAuthHelper {
         }
     }
 
+    /**
+     * Updates an existing user's first and last name when the IdP sends different ones. A name
+     * that neither userinfo nor the id_token carries is left as it is.
+     */
     private void updateUserProfileFromClaims(final User user, final Map<String, Object> userInfo,
+                                              final Map<String, Object> verifiedClaims,
                                               final OAuthAppConfig config) throws DotDataException {
         boolean changed = false;
-        final String firstName = claimValue(userInfo, config == null ? null : config.firstNameClaim, FIRST_NAME_CLAIMS, null);
+        final String firstName = claimValue(userInfo, verifiedClaims, config == null ? null : config.firstNameClaim, FIRST_NAME_CLAIMS, null);
         if (UtilMethods.isSet(firstName) && !firstName.equals(user.getFirstName())) {
             user.setFirstName(firstName);
             user.setNickName(firstName);
             changed = true;
         }
-        final String lastName = claimValue(userInfo, config == null ? null : config.lastNameClaim, LAST_NAME_CLAIMS, null);
+        final String lastName = claimValue(userInfo, verifiedClaims, config == null ? null : config.lastNameClaim, LAST_NAME_CLAIMS, null);
         if (UtilMethods.isSet(lastName) && !lastName.equals(user.getLastName())) {
             user.setLastName(lastName);
             changed = true;
@@ -643,16 +662,32 @@ public class OAuthHelper {
     }
 
     /**
-     * The groups endpoint's {@code {email}} placeholder must resolve to the address dotCMS
+     * Builds the claims handed to {@link OAuthProvider#getGroups}: the userinfo claims, plus two
+     * adjustments.
+     *
+     * <p>The id_token's groups claim is added only when userinfo has none and no groups URL is
+     * configured. That keeps the order userinfo claim, groups URL, id_token claim: a site that
+     * already fetches groups from a URL may also receive a groups claim in its id_token with
+     * different values (ids instead of names, for example), and must keep using the URL. An
+     * explicit null in userinfo counts as absent, as it does for the email and names.
+     *
+     * <p>The groups endpoint's {@code {email}} placeholder must resolve to the address dotCMS
      * actually assigned the user — via {@code emailClaim} and the {@code EMAIL_CLAIMS}
      * fallbacks — not the literal {@code email} claim. Tenants mapping email from
      * {@code upn}/{@code preferred_username} often have no {@code email} claim at all, and a
      * missing placeholder value fails the login by design.
      */
-    private static Map<String, Object> withResolvedEmail(final Map<String, Object> userInfo, final User user) {
+    private static Map<String, Object> groupsContext(final Map<String, Object> userInfo,
+                                                     final Map<String, Object> verifiedClaims,
+                                                     final User user,
+                                                     final OAuthAppConfig config) {
         final Map<String, Object> context = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         if (userInfo != null) {
             context.putAll(userInfo);
+        }
+        if (verifiedClaims != null && config != null
+                && UtilMethods.isSet(config.groupsClaim) && !UtilMethods.isSet(config.groupsUrl)) {
+            context.putIfAbsent(config.groupsClaim, verifiedClaims.get(config.groupsClaim));
         }
         if (UtilMethods.isSet(user.getEmailAddress())) {
             context.put("email", user.getEmailAddress());
@@ -702,8 +737,16 @@ public class OAuthHelper {
         }
     }
 
-    private static String getEmail(final Map<String, Object> userInfo, final OAuthAppConfig config) {
-        final String raw = claimValue(userInfo, config == null ? null : config.emailClaim, EMAIL_CLAIMS, null);
+    /**
+     * Finds the user's email in userinfo, or in the id_token when userinfo has none, and
+     * normalizes it the way dotCMS stores it.
+     *
+     * @return the email, or {@code null} when it is missing or fails dotCMS email validation
+     */
+    private static String getEmail(final Map<String, Object> userInfo,
+                                   final Map<String, Object> verifiedClaims,
+                                   final OAuthAppConfig config) {
+        final String raw = claimValue(userInfo, verifiedClaims, config == null ? null : config.emailClaim, EMAIL_CLAIMS, null);
         // dotCMS stores emails trimmed and lowercased (Liferay normalizes on create and
         // update) but looks them up by exact match, so normalize the IdP's value the same
         // way or a mixed-case or padded address misses its own account (#37691).
@@ -746,23 +789,44 @@ public class OAuthHelper {
         return value instanceof Boolean ? (Boolean) value : "true".equalsIgnoreCase(value.toString());
     }
 
+    /**
+     * Reads a profile claim from userinfo, or from the verified id_token claims when userinfo has
+     * it under none of its names. All names are tried in userinfo first, so an id_token claim
+     * never replaces a userinfo value, even one sent under a different name.
+     *
+     * @param verifiedClaims the validated id_token claims, or {@code null} for plain OAuth 2.0
+     */
     private static String claimValue(final Map<String, Object> userInfo,
+                                     final Map<String, Object> verifiedClaims,
                                      final String configuredClaim,
                                      final String[] fallbackKeys,
                                      final String defaultValue) {
+        final String fromUserInfo = claimValue(userInfo, configuredClaim, fallbackKeys);
+        if (fromUserInfo != null) {
+            return fromUserInfo;
+        }
+        final String fromIdToken = verifiedClaims == null
+                ? null : claimValue(verifiedClaims, configuredClaim, fallbackKeys);
+        return fromIdToken == null ? defaultValue : fromIdToken;
+    }
+
+    /** Reads a claim by its configured name, then by the default names; {@code null} when none is set. */
+    private static String claimValue(final Map<String, Object> claims,
+                                     final String configuredClaim,
+                                     final String[] fallbackKeys) {
         if (UtilMethods.isSet(configuredClaim)) {
-            final String v = str(userInfo, configuredClaim);
+            final String v = str(claims, configuredClaim);
             if (UtilMethods.isSet(v)) {
                 return v;
             }
         }
         for (final String key : fallbackKeys) {
-            final String v = str(userInfo, key);
+            final String v = str(claims, key);
             if (UtilMethods.isSet(v)) {
                 return v;
             }
         }
-        return defaultValue;
+        return null;
     }
 
     private static String str(final Map<String, Object> userInfo, final String key) {
