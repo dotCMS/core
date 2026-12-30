@@ -9,8 +9,8 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 
 import { LOG_VIEWER_PAGE_SIZE, LOG_VIEWER_POLL_MS, LogViewerStore } from './log-viewer.store';
 
+import { logEntryKey, type LogEntries, type LogEntry } from '../../models/log-viewer.models';
 import { DotObservabilityLogsService } from '../../services/dot-observability-logs.service';
-import { logEntryKey } from '../../models/log-viewer.models';
 import {
     createLogEntries,
     createLogEntry,
@@ -18,8 +18,6 @@ import {
     createLogViewerFilter,
     LOG_T0
 } from '../../testing/log-viewer.mocks';
-
-import type { LogEntries, LogEntry } from '../../models/log-viewer.models';
 
 describe('LogViewerStore', () => {
     let spectator: SpectatorService<InstanceType<typeof LogViewerStore>>;
