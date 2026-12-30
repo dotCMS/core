@@ -9,6 +9,7 @@ import com.dotcms.rendering.velocity.services.VelocityType;
 import com.dotcms.rendering.velocity.util.TemplateEditableObject;
 import com.dotcms.rendering.velocity.util.VelocityUtil;
 import com.dotcms.rendering.velocity.viewtools.ContentsWebAPI;
+import com.dotcms.rendering.velocity.viewtools.RestrictedViewToolAccess;
 import com.dotcms.rest.api.v1.DotObjectMapperProvider;
 import com.dotcms.rest.api.v1.authentication.RequestUtil;
 import com.dotcms.util.JsonUtil;
@@ -23,6 +24,7 @@ import com.dotmarketing.portlets.categories.model.Category;
 import com.dotmarketing.portlets.contentlet.business.ContentletAPI;
 import com.dotmarketing.portlets.contentlet.model.Contentlet;
 import com.dotmarketing.portlets.contentlet.model.ContentletVersionInfo;
+import com.dotmarketing.portlets.contentlet.transform.strategy.RenderFieldStrategy;
 import com.dotmarketing.portlets.folders.business.FolderAPI;
 import com.dotmarketing.portlets.structure.model.ContentletRelationships;
 import com.dotmarketing.portlets.structure.model.ContentletRelationships.ContentletRelationshipRecords;
@@ -423,15 +425,20 @@ public class ContentMap implements Serializable {
 
 			//handle Velocity Code
 			if(parseVelocity && ret != null && (f == null || f.getFieldType().equals(Field.FieldType.TEXT.toString()) || f.getFieldType().equals(Field.FieldType.TEXT_AREA.toString()) || f.getFieldType().equals(Field.FieldType.CUSTOM_FIELD.toString()) || f.getFieldType().equals(Field.FieldType.WYSIWYG.toString())) && (ret.toString().contains("#") || ret.toString().contains("$"))){
-				VelocityEngine ve = VelocityUtil.getEngine();
-				Template template = null;
-				StringWriter sw = new StringWriter();
+				final VelocityEngine ve = VelocityUtil.getEngine();
+				final StringWriter sw = new StringWriter();
 
-				template = ve.getTemplate((EDIT_OR_PREVIEW_MODE ? PageMode.PREVIEW_MODE.name():PageMode.LIVE.name()) + File.separator + content.getInode() + File.separator + f.getInode() + "." + VelocityType.FIELD.fileExtension);
+				final Template template = ve.getTemplate((EDIT_OR_PREVIEW_MODE ? PageMode.PREVIEW_MODE.name():PageMode.LIVE.name()) + File.separator + content.getInode() + File.separator + f.getInode() + "." + VelocityType.FIELD.fileExtension);
 				// The field's code was written by whoever edited this content, not by the workflow action that may be
-				// reading it, so it may not change the content that action is processing
+				// reading it, so it may not change the content that action is processing. Nor was it written by
+				// whoever wrote the container or template reading it: while it merges, the request names the
+				// content's last editor as its author, and the restricted view tools are those that editor may use
+				final Map<String, Object> removedTools = RenderFieldStrategy.restrictViewTools(context, content);
 				try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
-					template.merge(context, sw);
+					RestrictedViewToolAccess.withRenderingAuthor(renderRequest(), content.getModUser(),
+							() -> template.merge(context, sw));
+				} finally {
+					RenderFieldStrategy.restoreViewTools(context, removedTools);
 				}
 				ret = sw.toString();
 			}
@@ -444,6 +451,23 @@ public class ContentMap implements Serializable {
 			return null;
 		}
 	}
+
+    /**
+     * Finds the request this render's view tools were initialised with, which is where the
+     * renderer records who wrote the code being rendered. The context's own request comes first,
+     * since that is the one the tools hold; a recycled one is discarded, and the current thread's
+     * request stands in when the context carries none.
+     *
+     * @return the request of the render, or {@code null} when there is none
+     */
+    private HttpServletRequest renderRequest() {
+        final Object fromContext = null != context ? context.get("request") : null;
+        if (fromContext instanceof HttpServletRequest
+                && !RequestUtil.INSTANCE.isRecycledRequest((HttpServletRequest) fromContext)) {
+            return (HttpServletRequest) fromContext;
+        }
+        return HttpServletRequestThreadLocal.INSTANCE.getRequest();
+    }
 
     private boolean isRespectFrontEndRoles() {
 

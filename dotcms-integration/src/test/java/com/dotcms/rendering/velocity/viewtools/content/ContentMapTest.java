@@ -10,6 +10,9 @@ import com.dotcms.contenttype.model.type.SimpleContentType;
 import com.dotcms.datagen.CategoryDataGen;
 import com.dotcms.datagen.ContentletDataGen;
 import com.dotcms.datagen.TestDataUtils;
+import com.dotcms.datagen.UserDataGen;
+import com.dotcms.mock.request.MockHttpRequestIntegrationTest;
+import com.dotcms.rendering.velocity.viewtools.RestrictedViewToolAccess;
 import com.dotcms.mock.request.MockAttributeRequest;
 import com.dotcms.mock.request.MockSessionRequest;
 import com.dotcms.rendering.velocity.RecycledHttpServletRequest;
@@ -656,5 +659,89 @@ public class ContentMapTest extends IntegrationTestBase {
                 contentTypeAPI.delete(type);
             }
         }
+    }
+
+    /**
+     * Reads back, from field Velocity, the decision the restricted view tools take on the request
+     * the field is rendered under.
+     */
+    public static final class ToolAccessProbe {
+
+        private final HttpServletRequest request;
+
+        ToolAccessProbe(final HttpServletRequest request) {
+            this.request = request;
+        }
+
+        /**
+         * @return whether a restricted view tool would run at this point of the render
+         */
+        public boolean isAllowed() {
+            return RestrictedViewToolAccess.renderingAuthorHasAccess(request);
+        }
+    }
+
+    /**
+     * Method to test: {@link ContentMap#get(String)} on a text field that holds Velocity
+     * Given Scenario: the surrounding render names a Scripting Developer as the one who wrote the
+     * code around the field, as a container does; the field's value is the same Velocity, last
+     * edited once by a user without that role and once by a Scripting Developer
+     * ExpectedResult: the field's own Velocity is judged by the content's last editor, so the
+     * restricted view tools are refused for the first content and allowed for the second; once
+     * the field is read the surrounding render is judged as before
+     */
+    @Test
+    public void testGet_textFieldVelocity_usesTheViewToolsOfTheContentEditor() throws Exception {
+        final Role scripting = APILocator.getRoleAPI().loadRoleByKey(Role.SCRIPTING_DEVELOPER);
+        final User developer = new UserDataGen().roles(scripting).nextPersisted();
+        final User limited = new UserDataGen().nextPersisted();
+        ContentType contentType = null;
+        try {
+            contentType = createContentType("testFieldEditor" + System.currentTimeMillis());
+            createTextField("body", contentType.id());
+
+            final HttpServletRequest request = new MockAttributeRequest(
+                    new MockHttpRequestIntegrationTest("localhost", "/").request()).request();
+            final Object surrounding = RestrictedViewToolAccess.announceRenderingAuthor(request,
+                    developer.getUserId());
+            try {
+                assertEquals("[allowed:true]",
+                        readBody(contentType, developer, request));
+                assertEquals("[allowed:false]",
+                        readBody(contentType, limited, request));
+                Assert.assertTrue("The code around the field must be judged as before once the "
+                                + "field is read",
+                        RestrictedViewToolAccess.renderingAuthorHasAccess(request));
+            } finally {
+                RestrictedViewToolAccess.restoreRenderingAuthor(request, surrounding);
+            }
+        } finally {
+            if (contentType != null) {
+                contentTypeAPI.delete(contentType);
+            }
+            UserDataGen.remove(developer, true);
+            UserDataGen.remove(limited, true);
+        }
+    }
+
+    /**
+     * Publishes a content whose text field asks whether a restricted view tool may run, records
+     * the given user as its last editor and reads the field through a {@link ContentMap}.
+     */
+    private String readBody(final ContentType contentType, final User editor,
+            final HttpServletRequest request) throws Exception {
+        final Contentlet contentlet = new ContentletDataGen(contentType.id())
+                .host(defaultHost)
+                .setProperty("body", "[allowed:$probe.allowed]")
+                .nextPersisted();
+        ContentletDataGen.publish(contentlet);
+        contentlet.setModUser(editor.getUserId());
+
+        final Context velocityContext = new VelocityContext();
+        velocityContext.put("request", request);
+        velocityContext.put("probe", new ToolAccessProbe(request));
+        final ContentMap contentMap = new ContentMap(contentlet, userAPI.getAnonymousUser(),
+                PageMode.LIVE, defaultHost, velocityContext);
+        return String.valueOf(contentMap.get("body")).trim();
     }
 }

@@ -277,13 +277,17 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
      * that last modified the content is allowed to use them. The user of the request plays no
      * part: what the content's code may do depends on who wrote it, not on who reads it.
      *
+     * <p>Every render of a field value holding Velocity applies it, this strategy's and a page's
+     * reads of a field through {@code ContentMap} alike, so the same content gets the same tools
+     * wherever its fields are rendered.
+     *
      * @param context    the Velocity context about to render the content
      * @param contentlet the {@link Contentlet} whose code is about to be rendered
      *
      * @return the tools that were removed, by key, so that {@link #restoreViewTools} can put
      * them back once the content is rendered; empty when nothing was removed
      */
-    static Map<String, Object> restrictViewTools(final org.apache.velocity.context.Context context,
+    public static Map<String, Object> restrictViewTools(final org.apache.velocity.context.Context context,
             final Contentlet contentlet) {
         if (!(context instanceof ChainedContext)) {
             return Map.of();
@@ -310,7 +314,7 @@ public class RenderFieldStrategy extends AbstractTransformStrategy<Contentlet> {
      * @param context the Velocity context the tools were removed from
      * @param tools   the removed tools, by key
      */
-    static void restoreViewTools(final org.apache.velocity.context.Context context,
+    public static void restoreViewTools(final org.apache.velocity.context.Context context,
             final Map<String, Object> tools) {
         if (context instanceof ChainedContext && null != tools) {
             tools.forEach(((ChainedContext) context)::putTool);
