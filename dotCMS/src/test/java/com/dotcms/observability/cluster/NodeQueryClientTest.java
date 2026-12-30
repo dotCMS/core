@@ -40,14 +40,14 @@ import org.junit.Test;
 
 /**
  * Tests {@link NodeQueryClient}, which asks every running node one query in parallel: the local node answers
- * in-process, a node that passes the per-node deadline or refuses the connection is not answering, any other failure
- * is failed, and the whole collection keeps its overall deadline. The other nodes are stub HTTP servers on this
+ * in-process, a node that passes the per-node deadline or refuses the connection is not answering, and any other
+ * failure is failed. The other nodes are stub HTTP servers on this
  * machine.
  */
 public class NodeQueryClientTest {
 
     private static final Duration PER_NODE = Duration.ofMillis(700);
-    private static final Duration OVERALL = Duration.ofMillis(1200);
+    private static final long REPLY_LIMIT = 1024 * 1024;
 
     private final List<HttpServer> stubs = new ArrayList<>();
     private final Map<String, Integer> ports = new ConcurrentHashMap<>();
@@ -73,7 +73,7 @@ public class NodeQueryClientTest {
      *        answers 500.
      * When:  every node is asked.
      * Then:  the local node and the fast node answered, the slow and refusing nodes are not answering, the 500 is
-     *        failed, and the whole call returned within the overall deadline.
+     *        failed, and the whole call returned soon after the one deadline.
      */
     @Test
     public void askAll_marksEachNodeByHowItAnswered() throws Exception {
@@ -85,7 +85,8 @@ public class NodeQueryClientTest {
                 server("refusing"), server("broken")));
 
         final long started = System.nanoTime();
-        final List<NodeReply> replies = client.askAll("metrics", id -> Map.of(), "dotcms.org.1", () -> Map.of("value", 7), JsonNode.class);
+        final List<NodeReply> replies = client.askAll("metrics", id -> Map.of(), "dotcms.org.1",
+                () -> Map.of("value", 7), JsonNode.class);
         final Duration took = Duration.ofNanos(System.nanoTime() - started);
 
         final Map<String, NodeAnswer> answers = replies.stream()
@@ -95,7 +96,7 @@ public class NodeQueryClientTest {
         assertEquals(NodeAnswer.NOT_ANSWERING, answers.get("slow"));
         assertEquals(NodeAnswer.NOT_ANSWERING, answers.get("refusing"));
         assertEquals(NodeAnswer.FAILED, answers.get("broken"));
-        assertTrue("took " + took, took.compareTo(OVERALL.plusMillis(500)) < 0);
+        assertTrue("took " + took, took.compareTo(PER_NODE.plusSeconds(1)) < 0);
 
         final NodeReply local = reply(replies, "self");
         assertTrue(local.self());
@@ -154,7 +155,8 @@ public class NodeQueryClientTest {
     public void askAll_alwaysIncludesThisNode() throws Exception {
         final NodeQueryClient client = client(List.of());
 
-        final List<NodeReply> replies = client.askAll("metrics", id -> Map.of(), "dotcms.org.1", () -> Map.of("v", 1), JsonNode.class);
+        final List<NodeReply> replies = client.askAll("metrics", id -> Map.of(), "dotcms.org.1",
+                () -> Map.of("v", 1), JsonNode.class);
 
         assertEquals(1, replies.size());
         assertEquals("self", replies.get(0).serverId());
@@ -176,13 +178,13 @@ public class NodeQueryClientTest {
 
     /**
      * Given: a node that sends its response headers at once and then stalls before the body.
-     * When:  it is asked, with an overall deadline far longer than the per-node one.
+     * When:  it is asked.
      * Then:  it is not answering once the per-node deadline has passed.
      */
     @Test
     public void askOne_boundsTheBodyByThePerNodeDeadline() throws Exception {
         stubStallingBody("stalled");
-        final NodeQueryClient client = client(List.of(server("self"), server("stalled")), Duration.ofSeconds(10));
+        final NodeQueryClient client = client(List.of(server("self"), server("stalled")));
 
         final long started = System.nanoTime();
         final NodeReply reply = client.askOne("stalled", "metrics", Map.of(), "dotcms.org.1", Map::of).orElseThrow();
@@ -227,31 +229,13 @@ public class NodeQueryClientTest {
         nodes.refresh();
         final NodeQueryClient client = new NodeQueryClient(nodes, self, tokens,
                 server -> URI.create(broken.get() ? "no scheme" : "http://127.0.0.1:" + ports.get("fast")),
-                PER_NODE, OVERALL);
-        final List<String> warnings = new CopyOnWriteArrayList<>();
-        final org.apache.logging.log4j.core.Logger logger =
-                (org.apache.logging.log4j.core.Logger) LogManager.getLogger(NodeQueryClient.class);
-        final AbstractAppender appender = new AbstractAppender("warnings", null, null, true, Property.EMPTY_ARRAY) {
-            @Override
-            public void append(final LogEvent event) {
-                if (event.getLevel() == Level.WARN) {
-                    warnings.add(event.getMessage().getFormattedMessage());
-                }
-            }
-        };
-        appender.start();
-        final Level before = logger.getLevel();
-        logger.addAppender(appender);
-        logger.setLevel(Level.WARN);
-        try {
+                PER_NODE, REPLY_LIMIT);
+        final List<String> warnings = warningsOf(() -> {
             for (final boolean fails : new boolean[] {true, true, true, false, true, true}) {
                 broken.set(fails);
                 client.askOne("fast", "metrics", Map.of(), "dotcms.org.1", Map::of);
             }
-        } finally {
-            logger.removeAppender(appender);
-            logger.setLevel(before);
-        }
+        });
 
         assertEquals(warnings.toString(), 2, warnings.size());
     }
@@ -270,9 +254,19 @@ public class NodeQueryClientTest {
         final RunningNodes nodes = new RunningNodes(serverAPI, Clock.systemUTC());
         nodes.refresh();
         final NodeQueryClient client = new NodeQueryClient(nodes, self, tokens,
-                server -> URI.create("http://127.0.0.1:" + ports.get(server.getServerId())), PER_NODE, OVERALL, 1_000);
+                server -> URI.create("http://127.0.0.1:" + ports.get(server.getServerId())), PER_NODE, 1_000);
 
-        final List<NodeReply> replies = client.askAll("logs", id -> Map.of(), "dotcms.org.1", () -> new Value(1), Value.class);
+        final List<NodeReply> replies = new ArrayList<>();
+        final List<String> warnings = warningsOf(() -> {
+            for (int i = 0; i < 2; i++) {
+                replies.clear();
+                replies.addAll(client.askAll("logs", id -> Map.of(), "dotcms.org.1", () -> new Value(1),
+                        Value.class));
+            }
+        });
+
+        assertEquals(warnings.toString(), 1, warnings.size());
+        assertTrue(warnings.get(0), warnings.get(0).contains("1000 bytes"));
 
         assertEquals(new Value(42), reply(replies, "fast").body(Value.class));
         assertEquals(NodeAnswer.FAILED, reply(replies, "big").answer());
@@ -282,8 +276,42 @@ public class NodeQueryClientTest {
     record Value(int value) {
     }
 
-    private NodeQueryClient client(final List<Server> running) throws Exception {
-        return client(running, OVERALL);
+    /**
+     * Given: the log buffer's memory setting small, at its default and raised far above it.
+     * When:  the reply limit is worked out.
+     * Then:  it is 128 MiB, or three times the buffer when that is more.
+     */
+    @Test
+    public void maxReplyBytes_followsTheBufferSetting() {
+        assertEquals(128L * 1024 * 1024, NodeQueryClient.maxReplyBytes(16L * 1024 * 1024));
+        assertEquals(144L * 1024 * 1024, NodeQueryClient.maxReplyBytes(48L * 1024 * 1024));
+        assertEquals(3 * 512L * 1024 * 1024, NodeQueryClient.maxReplyBytes(512L * 1024 * 1024));
+    }
+
+    /** Runs the calls and returns the warnings the client wrote meanwhile. */
+    private static List<String> warningsOf(final Runnable calls) {
+        final List<String> warnings = new CopyOnWriteArrayList<>();
+        final org.apache.logging.log4j.core.Logger logger =
+                (org.apache.logging.log4j.core.Logger) LogManager.getLogger(NodeQueryClient.class);
+        final AbstractAppender appender = new AbstractAppender("warnings", null, null, true, Property.EMPTY_ARRAY) {
+            @Override
+            public void append(final LogEvent event) {
+                if (event.getLevel() == Level.WARN) {
+                    warnings.add(event.getMessage().getFormattedMessage());
+                }
+            }
+        };
+        appender.start();
+        final Level before = logger.getLevel();
+        logger.addAppender(appender);
+        logger.setLevel(Level.WARN);
+        try {
+            calls.run();
+        } finally {
+            logger.removeAppender(appender);
+            logger.setLevel(before);
+        }
+        return warnings;
     }
 
     private void stubStallingBody(final String id) throws IOException {
@@ -304,13 +332,13 @@ public class NodeQueryClientTest {
         ports.put(id, stub.getAddress().getPort());
     }
 
-    private NodeQueryClient client(final List<Server> running, final Duration overall) throws Exception {
+    private NodeQueryClient client(final List<Server> running) throws Exception {
         final ServerAPI serverAPI = mock(ServerAPI.class);
         when(serverAPI.getAliveServers()).thenReturn(running);
         final RunningNodes nodes = new RunningNodes(serverAPI, Clock.systemUTC());
         nodes.refresh();
         return new NodeQueryClient(nodes, self, tokens,
-                server -> URI.create("http://127.0.0.1:" + ports.get(server.getServerId())), PER_NODE, overall);
+                server -> URI.create("http://127.0.0.1:" + ports.get(server.getServerId())), PER_NODE, REPLY_LIMIT);
     }
 
     private void stub(final String id, final int status, final long delayMs, final String body) throws IOException {

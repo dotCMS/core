@@ -3,6 +3,7 @@ package com.dotcms.observability.cluster;
 import com.dotcms.cdi.CDIUtils;
 import com.dotcms.cluster.bean.Server;
 import com.dotcms.observability.NodeIdentity;
+import com.dotcms.observability.logviewer.LogEntryBuffer;
 import com.dotcms.rest.api.v1.DotObjectMapperProvider;
 import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
@@ -10,7 +11,9 @@ import com.dotmarketing.util.UtilMethods;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.io.ByteStreams;
+import com.google.common.io.CountingInputStream;
 import io.vavr.Lazy;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.ConnectException;
 import java.net.URI;
@@ -40,12 +43,12 @@ import java.util.stream.Collectors;
 /**
  * Asks running nodes one query each, in parallel, over HTTP between nodes on the application port, at
  * {@code GET <address>/api/v1/observability/_node/<query>}. This node answers in-process. Each call carries a
- * node-call token for that node and query, has a 5-second deadline for the whole call, its answer's body included,
- * and the whole collection has a 10-second deadline; a reply over 128 MiB is failed, and no proxy is used. A node
- * that passes its deadline or refuses the connection is {@link NodeAnswer#NOT_ANSWERING}, any other
- * failure {@link NodeAnswer#FAILED}. The nodes come from {@link RunningNodes}, so finding them makes no database call.
- * A node's address is {@code OBSERVABILITY_NODE_URL_TEMPLATE}, default {@code http://{ipAddress}:8080}, with the
- * server's address put in.
+ * node-call token for that node and query and has a 5-second deadline for the whole call, its answer's body
+ * included; the calls run together, so 5 seconds bound them all. A reply over 128 MiB, or three times this node's
+ * log buffer when that is more, is failed, and no proxy is used. A node that passes its deadline or refuses the
+ * connection is {@link NodeAnswer#NOT_ANSWERING}, any other failure {@link NodeAnswer#FAILED}. The nodes come from
+ * {@link RunningNodes}, so finding them makes no database call. A node's address is
+ * {@code OBSERVABILITY_NODE_URL_TEMPLATE}, default {@code http://{ipAddress}:8080}, with the server's address put in.
  */
 public class NodeQueryClient {
 
@@ -56,12 +59,19 @@ public class NodeQueryClient {
 
     /** How long one node is waited for. */
     public static final Duration PER_NODE_DEADLINE = Duration.ofSeconds(5);
-    /** How long every node together is waited for. */
-    public static final Duration OVERALL_DEADLINE = Duration.ofSeconds(10);
+    /** The least the reply limit is, well above a full log buffer of the default 48 MiB written as JSON. */
+    private static final long MIN_REPLY_BYTES = 128L * 1024 * 1024;
+
     /**
-     * The most bytes read of one node's reply: well above a full log buffer of the default 48 MiB written as JSON.
+     * Returns the most bytes read of one node's reply: three times the log buffer, room for every held entry written
+     * as JSON, and never under 128 MiB. Nodes are expected to be configured alike.
+     *
+     * @param bufferBytes the most memory the log buffer holds
+     * @return the limit in bytes
      */
-    private static final long MAX_REPLY_BYTES = 128L * 1024 * 1024;
+    static long maxReplyBytes(final long bufferBytes) {
+        return Math.max(MIN_REPLY_BYTES, 3 * bufferBytes);
+    }
 
     private static final Lazy<NodeQueryClient> INSTANCE = Lazy.of(
             () -> new NodeQueryClient(CDIUtils.getBeanThrows(RunningNodes.class)));
@@ -71,11 +81,12 @@ public class NodeQueryClient {
     private final NodeCallTokens tokens;
     private final Function<Server, URI> address;
     private final Duration perNode;
-    private final Duration overall;
     private final long maxReplyBytes;
     private final HttpClient http;
     /** The nodes whose call cannot be prepared, so that is warned about when it starts rather than on every poll. */
     private final Set<String> unprepared = ConcurrentHashMap.newKeySet();
+    /** The nodes whose reply is over the limit, warned about the same way. */
+    private final Set<String> oversized = ConcurrentHashMap.newKeySet();
     private final ObjectMapper mapper = DotObjectMapperProvider.getInstance().getDefaultObjectMapper();
 
     /**
@@ -96,31 +107,24 @@ public class NodeQueryClient {
     public NodeQueryClient(final RunningNodes runningNodes) {
         this(runningNodes, NodeIdentity.getInstance(), NodeCallTokens.getInstance(),
                 server -> address(Config.getStringProperty(URL_TEMPLATE_PROPERTY, DEFAULT_URL_TEMPLATE), server),
-                PER_NODE_DEADLINE, OVERALL_DEADLINE);
+                PER_NODE_DEADLINE, maxReplyBytes(LogEntryBuffer.configuredMaxBytes()));
     }
 
     /**
-     * @param runningNodes the running nodes
-     * @param identity     this node's identity
-     * @param tokens       issues the node-call tokens
-     * @param address      the base address of a node
-     * @param perNode      how long one node is waited for
-     * @param overall      how long every node together is waited for
+     * @param runningNodes  the running nodes
+     * @param identity      this node's identity
+     * @param tokens        issues the node-call tokens
+     * @param address       the base address of a node
+     * @param perNode       how long one node is waited for
+     * @param maxReplyBytes the most bytes read of one node's reply
      */
-    public NodeQueryClient(final RunningNodes runningNodes, final NodeIdentity identity, final NodeCallTokens tokens,
-            final Function<Server, URI> address, final Duration perNode, final Duration overall) {
-        this(runningNodes, identity, tokens, address, perNode, overall, MAX_REPLY_BYTES);
-    }
-
     NodeQueryClient(final RunningNodes runningNodes, final NodeIdentity identity, final NodeCallTokens tokens,
-            final Function<Server, URI> address, final Duration perNode, final Duration overall,
-            final long maxReplyBytes) {
+            final Function<Server, URI> address, final Duration perNode, final long maxReplyBytes) {
         this.runningNodes = runningNodes;
         this.identity = identity;
         this.tokens = tokens;
         this.address = address;
         this.perNode = perNode;
-        this.overall = overall;
         this.maxReplyBytes = maxReplyBytes;
         // Redirects are not followed, so a token is never sent anywhere but the node it names.
         // No proxy: these calls stay between the nodes, whatever proxy the server uses for other traffic.
@@ -207,9 +211,9 @@ public class NodeQueryClient {
     private List<NodeReply> ask(final String query, final Function<String, Map<String, String>> params,
             final String userId, final Supplier<Object> local, final boolean includeSelf, final List<Server> others,
             final Class<?> bodyType) {
-        // The calls start together, so one deadline holds both for each node and for the whole collection. It is
-        // enforced here because the request's own timeout ends once the response headers have arrived.
-        final long deadline = System.nanoTime() + Math.min(perNode.toNanos(), overall.toNanos());
+        // The calls start together, so one deadline holds for each node and for them all. It is enforced here
+        // because the request's own timeout ends once the response headers have arrived.
+        final long deadline = System.nanoTime() + perNode.toNanos();
         final List<NodeReply> replies = new ArrayList<>();
         final ExecutorService calls = Executors.newVirtualThreadPerTaskExecutor();
         try {
@@ -280,9 +284,7 @@ public class NodeQueryClient {
                             + response.statusCode());
                     return reply(server, NodeAnswer.FAILED, null);
                 }
-                // A reply cut off at the limit cannot be read, so it is failed.
-                return reply(server, NodeAnswer.ANSWERED,
-                        mapper.readValue(ByteStreams.limit(body, maxReplyBytes), bodyType));
+                return read(server, body, bodyType);
             }
         } catch (final HttpTimeoutException | ConnectException e) {
             return reply(server, NodeAnswer.NOT_ANSWERING, null);
@@ -293,6 +295,35 @@ public class NodeQueryClient {
             Logger.debug(NodeQueryClient.class, () -> "Node " + server.getServerId() + " failed: " + e);
             return reply(server, NodeAnswer.FAILED, null);
         }
+    }
+
+    /**
+     * Reads a node's reply as the type asked for. No more than the limit is read; a longer reply is failed and
+     * warned about.
+     */
+    private NodeReply read(final Server server, final InputStream body, final Class<?> bodyType) throws IOException {
+        // One byte more than the limit, so a reply over it can be told from one that fills it.
+        final CountingInputStream counted = new CountingInputStream(ByteStreams.limit(body, maxReplyBytes + 1));
+        Object answer = null;
+        IOException unreadable = null;
+        try {
+            answer = mapper.readValue(counted, bodyType);
+        } catch (final IOException e) {
+            unreadable = e;
+        }
+        if (counted.getCount() > maxReplyBytes) {
+            if (oversized.add(server.getServerId())) {
+                Logger.warn(NodeQueryClient.class, "The reply of node " + server.getServerId() + " is over the limit"
+                        + " of " + maxReplyBytes + " bytes and is not read; the limit follows"
+                        + " OBSERVABILITY_LOG_BUFFER_MAX_MB of this node.");
+            }
+            return reply(server, NodeAnswer.FAILED, null);
+        }
+        if (unreadable != null) {
+            throw unreadable;
+        }
+        oversized.remove(server.getServerId());
+        return reply(server, NodeAnswer.ANSWERED, answer);
     }
 
     private static String queryString(final Map<String, String> params) {

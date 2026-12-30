@@ -61,7 +61,8 @@ final class ClusterLogMerger {
             page.entries().forEach(e -> entries.add(ClusterLogEntryView.of(e, reply.serverId(), reply.name())));
             cursors.put(reply.serverId(), page.cursor());
             nodes.add(new ClusterLogEntriesView.NodeLogsView(reply.serverId(), reply.name(), reply.self(),
-                    NodeAnswer.ANSWERED, page.earliestTimestamp(), page.heldEntries(), page.matched(), page.capturingSince()));
+                    NodeAnswer.ANSWERED, page.earliestTimestamp(), page.heldEntries(), page.matched(),
+                    page.capturingSince()));
             notes.addAll(page.levelNotes());
             matched += page.matched();
             skipped += page.skipped();
