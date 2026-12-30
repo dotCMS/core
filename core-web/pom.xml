@@ -596,7 +596,7 @@
                             </execution>
                             <!--
                               Builds the projects tagged skip:build: the SDK libraries, mcp-server,
-                              ai-evals, dotcdn and http. The one exception that reaches the war is
+                              dotcdn and http. The one exception that reaches the war is
                               sdk-analytics, whose standalone bundle the build-analytics execution
                               builds separately and webResources packages at ext/analytics. Nothing
                               else in the war comes from them (the war's webResources list what

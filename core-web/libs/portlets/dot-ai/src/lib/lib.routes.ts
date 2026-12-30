@@ -46,3 +46,18 @@ export const dotAiRoutes: Route[] = [
         ]
     }
 ];
+
+/**
+ * Route for the browser-side agent, mounted in `app.routes.ts` under `dot-agent`.
+ *
+ * Lazy on purpose: the component pulls in the Vercel AI SDK (about 870 kB). Exporting the
+ * component itself from this barrel would put the SDK in the same chunk as `dotAiRoutes`, so
+ * every visit to the dotAI portlet would download it.
+ */
+export const dotAgentRoutes: Route[] = [
+    {
+        path: '',
+        loadComponent: () =>
+            import('./dot-agent/dot-agent.component').then((m) => m.DotAgentComponent)
+    }
+];

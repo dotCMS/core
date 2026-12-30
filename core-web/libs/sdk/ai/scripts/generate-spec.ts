@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { transformSpec } from './spec-transform';
+import { normalizeApiPrefix, transformSpec } from './spec-transform';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -41,28 +41,6 @@ function parseSpec(body: string, filePath: string): Record<string, unknown> {
         const detail = err instanceof Error ? err.message : String(err);
         throw new Error(`${filePath} is not a valid OpenAPI YAML spec: ${detail}`);
     }
-}
-
-/**
- * Normalize path keys to the full `/api/...` form.
- *
- * The committed `openapi.yaml` declares `servers: [{ url: '/' }]` and lists routes WITHOUT the
- * `/api` prefix (e.g. `/v1/page/...`), while the routes are actually served under `/api` at
- * runtime. `ALLOWED_PREFIXES`/`EXCLUDED_PATTERNS` are written against the full `/api/...` form,
- * so prepend `/api` to any path key that lacks it. Idempotent: paths already under `/api` are
- * left untouched.
- */
-function normalizeApiPrefix(spec: Record<string, unknown>): Record<string, unknown> {
-    const paths = spec.paths as Record<string, unknown> | undefined;
-    if (!paths) return spec;
-
-    const normalized: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(paths)) {
-        const newKey = key.startsWith('/api/') || key === '/api' ? key : `/api${key}`;
-        normalized[newKey] = value;
-    }
-    spec.paths = normalized;
-    return spec;
 }
 
 /** Read and parse the raw OpenAPI document from the local YAML file. */

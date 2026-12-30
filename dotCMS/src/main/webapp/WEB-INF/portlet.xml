@@ -281,6 +281,12 @@
     </portlet>
 
     <portlet>
+        <portlet-name>dot-agent</portlet-name>
+        <display-name>dotAI Agent</display-name>
+        <portlet-class>com.dotcms.spring.portlet.PortletController</portlet-class>
+    </portlet>
+
+    <portlet>
         <portlet-name>containers</portlet-name>
         <display-name>Container Manager</display-name>
         <portlet-class>com.dotcms.spring.portlet.PortletController</portlet-class>

@@ -1,7 +1,7 @@
 import { CONTEXT_PATHS } from '../../adapter/context';
-import { toRequestPolicy, type RequestPolicy } from '../../adapter/request-core';
+import { toRequestPolicy, type RequestPolicy } from '../../adapter/request-engine';
 
-import type { RuntimeAllow } from '../../runtime';
+import type { RuntimeAllow } from '../../runtime-core';
 
 /**
  * One endpoint a tool may call: an HTTP method and a path pattern, e.g.

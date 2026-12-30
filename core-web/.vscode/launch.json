@@ -29,24 +29,6 @@
                 "/*": "*",
                 "/./~/*": "${webRoot}/node_modules/*"
             }
-        },
-        {
-            "type": "node",
-            "request": "launch",
-            "name": "Debug ai-evals with Nx",
-            "runtimeExecutable": "yarn",
-            "runtimeArgs": ["nx", "serve", "ai-evals"],
-            "env": {
-                "NODE_OPTIONS": "--inspect=9229"
-            },
-            "console": "integratedTerminal",
-            "internalConsoleOptions": "neverOpen",
-            "skipFiles": ["<node_internals>/**"],
-            "sourceMaps": true,
-            "outFiles": [
-                "${workspaceFolder}/apps/ai-evals/dist/**/*.(m|c|)js",
-                "!**/node_modules/**"
-            ]
         }
     ]
 }
