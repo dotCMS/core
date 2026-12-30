@@ -1,10 +1,11 @@
 @let fileInfo = $fileInfo();
 @let metadata = fileInfo.metadata;
+<!-- Only a file whose text was loaded gets the code view, and with it the editor. -->
+@let showText =
+    metadata?.editableAsText && fileInfo.content !== null && fileInfo.content !== undefined;
 
-<div
-    class="dot-file-field-preview__root"
-    [class.preview-container--fade]="metadata?.editableAsText">
-    @if (metadata?.editableAsText) {
+<div class="dot-file-field-preview__root" [class.preview-container--fade]="showText">
+    @if (showText) {
         <div
             class="preview-code_container dot-file-field-preview__code"
             (click)="editFile.emit()"

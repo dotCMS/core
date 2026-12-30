@@ -7,7 +7,7 @@ import { HttpClient } from '@angular/common/http';
 import { computed, DestroyRef, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
-import { filter, map, switchMap, tap } from 'rxjs/operators';
+import { catchError, filter, map, switchMap, tap } from 'rxjs/operators';
 
 import { DotWorkflowActionsFireService } from '@dotcms/data-access';
 import { DotCMSContentlet, DotCMSTempFile, DotFileMetadata } from '@dotcms/dotcms-models';
@@ -60,6 +60,31 @@ const initialState: FileFieldState = {
     maxFileSize: null,
     fieldVariable: '',
     uploadedFile: null
+};
+
+/**
+ * Largest file, in bytes, whose text is downloaded to show it inline and edit it.
+ * Bigger files get the thumbnail and metadata preview instead: downloading and
+ * rendering a file of hundreds of megabytes freezes or crashes the browser.
+ */
+export const MAX_TEXT_PREVIEW_SIZE = 1024 * 1024;
+
+/**
+ * Whether the text of a file is downloaded for the inline preview: it must be
+ * editable as text and not bigger than {@link MAX_TEXT_PREVIEW_SIZE}. A file whose
+ * size is unknown is downloaded, as it always was.
+ *
+ * @param metadata the file metadata
+ * @param fallbackSize size to use when the metadata has none (a temp file's `length`)
+ */
+const shouldLoadText = (metadata: DotFileMetadata | undefined, fallbackSize?: number): boolean => {
+    if (!metadata?.editableAsText) {
+        return false;
+    }
+
+    const size = metadata.fileSize ?? fallbackSize;
+
+    return size == null || size <= MAX_TEXT_PREVIEW_SIZE;
 };
 
 /**
@@ -122,18 +147,22 @@ export const FileFieldStore = signalStore(
 
         /**
          * Fetches the text content of an `editableAsText` file so the preview can
-         * render it inline. Returns the same file when no content needs loading.
+         * render it inline. Returns the same file, without content, when the text is
+         * not loaded (see {@link shouldLoadText}) or its download fails: the file is
+         * already on the server, so it stays the field value and the preview shows
+         * its metadata.
+         *
+         * @param file a temp file from an upload or the file editor
          */
         const hydrateTempContent = (file: DotCMSTempFile): Observable<DotCMSTempFile> => {
-            const editableAsText = file?.metadata?.editableAsText ?? false;
-
-            if (!editableAsText || !file?.referenceUrl) {
+            if (!file?.referenceUrl || !shouldLoadText(file.metadata, file.length)) {
                 return of(file);
             }
 
-            return http
-                .get(file.referenceUrl, { responseType: 'text' })
-                .pipe(map((content) => ({ ...file, content })));
+            return http.get(file.referenceUrl, { responseType: 'text' }).pipe(
+                map((content) => ({ ...file, content })),
+                catchError(() => of(file))
+            );
         };
 
         return {
@@ -316,22 +345,15 @@ export const FileFieldStore = signalStore(
                     tap(() => {
                         patchState(store, { fileStatus: 'uploading' });
                     }),
+                    // hydrateTempContent never errors: a failed text download keeps the file
                     switchMap((tempFile) =>
                         hydrateTempContent(tempFile).pipe(
-                            tapResponse({
-                                next: (file) => {
-                                    patchState(store, {
-                                        fileStatus: 'preview',
-                                        value: file.id,
-                                        uploadedFile: { source: 'temp', file }
-                                    });
-                                },
-                                error: () => {
-                                    patchState(store, {
-                                        fileStatus: 'init',
-                                        uiMessage: getUiMessage('SERVER_ERROR')
-                                    });
-                                }
+                            tap((file) => {
+                                patchState(store, {
+                                    fileStatus: 'preview',
+                                    value: file.id,
+                                    uploadedFile: { source: 'temp', file }
+                                });
                             })
                         )
                     )
@@ -406,6 +428,11 @@ export const FileFieldStore = signalStore(
              * setFileFromContentlet hydrates the preview from a saved contentlet.
              * Used by the binary web component, which receives the contentlet
              * imperatively (no reactive form value to drive {@link getAssetData}).
+             *
+             * The text of an `editableAsText` file is downloaded only when
+             * {@link shouldLoadText} allows it. When it is too big, has no URL or fails
+             * to download, the file keeps no `content`, so the preview shows its
+             * metadata and the editor can't open it empty.
              * @param params contentlet, field variable and the stored value
              */
             setFileFromContentlet: rxMethod<{
@@ -420,43 +447,31 @@ export const FileFieldStore = signalStore(
                     switchMap(({ contentlet, fieldVariable, value }) => {
                         const metadata = resolveContentletMetadata(contentlet, fieldVariable);
                         const versionUrl = resolveContentletVersion(contentlet, fieldVariable);
-                        const content$ =
-                            metadata.editableAsText && versionUrl
-                                ? http.get(versionUrl, { responseType: 'text' })
-                                : of('');
+                        const content$: Observable<string | undefined> = !metadata.editableAsText
+                            ? of('')
+                            : versionUrl && shouldLoadText(metadata, metadata.length)
+                              ? http
+                                    .get(versionUrl, { responseType: 'text' })
+                                    .pipe(catchError(() => of(undefined)))
+                              : of(undefined);
 
                         return content$.pipe(
-                            tapResponse({
-                                next: (content = '') => {
-                                    patchState(store, {
-                                        fileStatus: 'preview',
-                                        value,
-                                        uploadedFile: {
-                                            source: 'contentlet',
-                                            file: {
-                                                ...contentlet,
-                                                metaData: metadata,
-                                                content,
-                                                fieldVariable
-                                            }
+                            tap((content) => {
+                                patchState(store, {
+                                    fileStatus: 'preview',
+                                    value,
+                                    uploadedFile: {
+                                        source: 'contentlet',
+                                        file: {
+                                            ...contentlet,
+                                            metaData: metadata,
+                                            // Set even when undefined: the contentlet may have
+                                            // a field of its own called `content`
+                                            content,
+                                            fieldVariable
                                         }
-                                    });
-                                },
-                                error: () => {
-                                    patchState(store, {
-                                        fileStatus: 'preview',
-                                        value,
-                                        uiMessage: getUiMessage('SERVER_ERROR'),
-                                        uploadedFile: {
-                                            source: 'contentlet',
-                                            file: {
-                                                ...contentlet,
-                                                metaData: metadata,
-                                                fieldVariable
-                                            }
-                                        }
-                                    });
-                                }
+                                    }
+                                });
                             })
                         );
                     })

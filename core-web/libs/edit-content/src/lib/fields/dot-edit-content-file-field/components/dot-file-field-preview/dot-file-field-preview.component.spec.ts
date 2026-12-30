@@ -330,6 +330,67 @@ describe('DotFileFieldPreviewComponent', () => {
         });
     });
 
+    describe('editableAsText file', () => {
+        const editableTempFile = (content?: string) => ({
+            source: 'temp',
+            file: {
+                ...TEMP_FILE_MOCK,
+                fileName: 'export.csv',
+                mimeType: 'text/csv',
+                metadata: {
+                    ...TEMP_FILE_MOCK.metadata,
+                    contentType: 'text/csv',
+                    editableAsText: true
+                },
+                ...(content === undefined ? {} : { content })
+            }
+        });
+
+        it('C14: shows the thumbnail and metadata when the text was not loaded', () => {
+            spectator = createComponent({
+                props: { previewFile: editableTempFile() } as unknown
+            });
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('code-preview'))).toBeFalsy();
+            expect(spectator.query(byTestId('contentlet-thumbnail'))).toBeTruthy();
+        });
+
+        it('C15: shows the text when it was loaded', () => {
+            spectator = createComponent({
+                props: { previewFile: editableTempFile('a,b') } as unknown
+            });
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('code-preview'))).toHaveText('a,b');
+            expect(spectator.query(byTestId('contentlet-thumbnail'))).toBeFalsy();
+        });
+
+        it('C16: shows the code view for an empty file', () => {
+            spectator = createComponent({
+                props: { previewFile: editableTempFile('') } as unknown
+            });
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('code-preview'))).toBeTruthy();
+        });
+
+        it('C14b: shows the thumbnail and metadata for a saved file whose text was not loaded', () => {
+            spectator = createComponent({
+                props: {
+                    previewFile: {
+                        source: 'contentlet',
+                        file: { ...NEW_FILE_EDITABLE_MOCK.entity, content: undefined }
+                    }
+                } as unknown
+            });
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('code-preview'))).toBeFalsy();
+            expect(spectator.query(byTestId('contentlet-thumbnail'))).toBeTruthy();
+        });
+    });
+
     describe('Disabled State Management', () => {
         beforeEach(() => {
             spectator = createComponent({
