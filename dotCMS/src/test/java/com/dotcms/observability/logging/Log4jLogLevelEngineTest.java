@@ -451,6 +451,26 @@ public class Log4jLogLevelEngineTest {
         assertFalse(context.hasLogger("com.zaxxer.hikari"));
     }
 
+    /**
+     * Given: the root logger, which Log4j names with the empty string.
+     * When:  the loggers are searched with {@code ROOT}, or with part of the "Root logger" name it is shown under.
+     * Then:  the root logger is found, and a search for another logger does not list it.
+     */
+    @Test
+    public void find_rootLogger_matchesTheNamesItIsShownUnder() {
+        TestLog4j.declare(context, "com.zaxxer.hikari", Level.WARN, false);
+
+        assertTrue(namesFound("ROOT").contains(""));
+        assertTrue(namesFound("root").contains(""));
+        assertTrue(namesFound("Root logger").contains(""));
+        assertTrue(namesFound("").contains(""));
+        assertEquals(Set.of("com.zaxxer.hikari"), namesFound("hikari"));
+    }
+
+    private Set<String> namesFound(final String filter) {
+        return engine.find(filter).stream().map(LoggerState::name).collect(Collectors.toSet());
+    }
+
     private static Map<String, Level> configuredLevels(final CountingLoggerContext context) {
         final Map<String, Level> levels = new TreeMap<>();
         context.getConfiguration().getLoggers().forEach((name, config) -> levels.put(name, config.getExplicitLevel()));
