@@ -174,7 +174,7 @@ export const LogViewerStore = signalStore(
 
         let cursor: LogCursor | null = null;
         let maxEntries = LOG_VIEWER_PAGE_SIZE;
-        /** In the all-nodes view, how many entries each node holds at most, by server id. */
+        /** In the all-nodes view, the most entries each running node holds, by server id. */
         let capacities: Record<string, number> = {};
         /** When each node started capturing; a new value means it restarted. */
         let startedAt: Record<string, number> = {};
@@ -206,25 +206,26 @@ export const LogViewerStore = signalStore(
         }
 
         /**
-         * The most entries the list may hold. In the all-nodes view an answer carries the sum for
-         * the nodes that answered, so a node's capacity is remembered: a node answering alone
-         * gives its exact value, nodes answering together share theirs evenly until one answers
-         * alone. The list then holds the sum over every node seen, not only the last to answer.
+         * The most entries the list may hold. In the all-nodes view it is the sum of each running
+         * node's own capacity: a node's value is remembered from its last answer, so one that is
+         * silent keeps its share, and a node no longer listed drops out.
          */
         function capacityOf(answer: LogEntries): number {
-            if (!allNodes()) {
+            if (!allNodes() || !answer.nodes) {
                 return answer.maxEntries;
             }
-            const ids = Object.keys(answer.cursors ?? {});
-            ids.forEach((id) => {
-                if (ids.length === 1 || !(id in capacities)) {
-                    capacities[id] = answer.maxEntries / ids.length;
-                }
-            });
+            capacities = Object.fromEntries(
+                answer.nodes.flatMap((node) => {
+                    const capacity = node.maxEntries ?? capacities[node.serverId];
 
-            return ids.length
-                ? Object.values(capacities).reduce((total, each) => total + each, 0)
-                : answer.maxEntries;
+                    return capacity == null ? [] : [[node.serverId, capacity]];
+                })
+            );
+
+            return (
+                Object.values(capacities).reduce((total, each) => total + each, 0) ||
+                answer.maxEntries
+            );
         }
 
         function loadNewest(): void {

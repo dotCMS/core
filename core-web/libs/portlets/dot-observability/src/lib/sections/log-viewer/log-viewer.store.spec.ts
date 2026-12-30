@@ -893,11 +893,13 @@ describe('LogViewerStore', () => {
                 createLogEntries({
                     entries: [entryOf('a', 1, 1), entryOf('b', 1, 2)],
                     cursors: { a: 1, b: 1 },
+                    nodes: [capNode('a', 1), capNode('b', 1)],
                     maxEntries: 2
                 }),
                 createLogEntries({
                     entries: [entryOf('a', 2, 3)],
                     cursors: { a: 2 },
+                    nodes: [capNode('a', 1), capNode('b', null)],
                     maxEntries: 1
                 })
             );
@@ -908,24 +910,98 @@ describe('LogViewerStore', () => {
             expect(keys()).toEqual(['b:1', 'a:2']);
         });
 
-        it('should keep every node up to its own capacity when the nodes answer on different polls', () => {
+        /** A running node's part of an all-nodes answer; silent when it has no capacity. */
+        const capNode = (serverId: 'a' | 'b' | 'c', maxEntries: number | null) => ({
+            serverId,
+            name: serverId,
+            self: serverId === 'a',
+            answer: maxEntries === null ? ('NOT_ANSWERING' as const) : ('ANSWERED' as const),
+            maxEntries
+        });
+
+        it('should keep every node up to its own capacity when nodes answer together, then alone, then together', () => {
+            answers(
+                createLogEntries({
+                    entries: [
+                        entryOf('a', 1, 1),
+                        entryOf('a', 2, 2),
+                        ...[1, 2, 3, 4, 5].map((seq) => entryOf('b', seq, 2 + seq))
+                    ],
+                    cursors: { a: 2, b: 5 },
+                    nodes: [capNode('a', 2), capNode('b', 5)],
+                    maxEntries: 7
+                }),
+                createLogEntries({
+                    entries: [entryOf('a', 3, 8)],
+                    cursors: { a: 3 },
+                    nodes: [capNode('a', 2), capNode('b', null)],
+                    maxEntries: 2
+                }),
+                createLogEntries({
+                    entries: [entryOf('a', 4, 9), entryOf('b', 6, 10)],
+                    cursors: { a: 4, b: 6 },
+                    nodes: [capNode('a', 2), capNode('b', 5)],
+                    maxEntries: 7
+                })
+            );
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            expect(store.entries().length).toBe(7);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(store.entries().length).toBe(7);
+            expect(keys()).toContain('a:4');
+            expect(keys()).toContain('b:6');
+        });
+
+        it('should add the capacity of a node that answers for the first time beside a known one', () => {
             answers(
                 createLogEntries({
                     entries: [entryOf('a', 1, 1), entryOf('a', 2, 2)],
                     cursors: { a: 2 },
+                    nodes: [capNode('a', 2), capNode('b', null)],
                     maxEntries: 2
                 }),
                 createLogEntries({
-                    entries: [entryOf('b', 1, 3), entryOf('b', 2, 4)],
-                    cursors: { b: 2 },
-                    maxEntries: 2
+                    entries: [entryOf('b', 1, 3), entryOf('b', 2, 4), entryOf('b', 3, 5)],
+                    cursors: { a: 2, b: 3 },
+                    nodes: [capNode('a', 2), capNode('b', 3)],
+                    maxEntries: 5
                 })
             );
             store.setFilter(createLogViewerFilter({ nodes: 'all' }));
 
             vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
 
-            expect(keys()).toEqual(['a:1', 'a:2', 'b:1', 'b:2']);
+            expect(keys()).toEqual(['a:1', 'a:2', 'b:1', 'b:2', 'b:3']);
+        });
+
+        it('should stop counting the capacity of a node that is no longer running', () => {
+            answers(
+                createLogEntries({
+                    entries: [
+                        entryOf('a', 1, 1),
+                        entryOf('a', 2, 2),
+                        ...[1, 2, 3].map((seq) => entryOf('b', seq, 2 + seq)),
+                        ...[1, 2, 3].map((seq) => entryOf('c', seq, 5 + seq))
+                    ],
+                    cursors: { a: 2, b: 3, c: 3 },
+                    nodes: [capNode('a', 2), capNode('b', 3), capNode('c', 3)],
+                    maxEntries: 8
+                }),
+                createLogEntries({
+                    entries: [entryOf('a', 3, 9)],
+                    cursors: { a: 3, b: 3 },
+                    nodes: [capNode('a', 2), capNode('b', 3)],
+                    maxEntries: 5
+                })
+            );
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(store.entries().length).toBe(5);
         });
 
         it('should not count what a node answering for the first time holds as skipped', () => {
