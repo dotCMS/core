@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 
 import { ButtonModule } from 'primeng/button';
+import { MessageModule } from 'primeng/message';
 import { SkeletonModule } from 'primeng/skeleton';
 
 import { DotMessageService } from '@dotcms/data-access';
@@ -12,6 +13,7 @@ import { DotObservabilityCopyNameComponent } from '../../components/copy-name/co
 import { DotObservabilityMetricValueComponent } from '../../components/metric-value/metric-value.component';
 import { DotObservabilityNodeLineComponent } from '../../components/node-line/node-line.component';
 import { DotObservabilityStatusTagComponent } from '../../components/status-tag/status-tag.component';
+import { DotObservabilityTimeComponent } from '../../components/time/time.component';
 import { DotObservabilityProfileDialogComponent } from '../../dialogs/profile-dialog/profile-dialog.component';
 import { auditNeedsAttention, checkLabel, needsAttention } from '../../models/observability.models';
 import { ObservabilityStore } from '../../store/observability.store';
@@ -28,6 +30,7 @@ import { userNumberFormat } from '../../utils/user-number-format';
 @Component({
     selector: 'dot-observability-overview',
     imports: [
+        MessageModule,
         ButtonModule,
         SkeletonModule,
         DotMessagePipe,
@@ -35,13 +38,15 @@ import { userNumberFormat } from '../../utils/user-number-format';
         DotObservabilityMetricValueComponent,
         DotObservabilityNodeLineComponent,
         DotObservabilityProfileDialogComponent,
-        DotObservabilityStatusTagComponent
+        DotObservabilityStatusTagComponent,
+        DotObservabilityTimeComponent
     ],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './overview.component.html'
 })
 export class DotObservabilityOverviewComponent {
     protected readonly store = inject(ObservabilityStore);
+    protected readonly status = ComponentStatus;
     readonly #messages = inject(DotMessageService);
 
     protected readonly isError = computed(

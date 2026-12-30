@@ -1,11 +1,14 @@
 @if (hasOlder()) {
     <div class="flex justify-center p-1">
-        <p-button
-            [label]="'observability.logs.load-older' | dm"
+        <button
+            pButton
+            type="button"
             [text]="true"
             size="small"
             data-testid="log-entry-load-older"
-            (onClick)="loadOlder.emit()" />
+            (click)="loadOlder.emit()">
+            {{ 'observability.logs.load-older' | dm }}
+        </button>
     </div>
 }
 <div
@@ -14,7 +17,7 @@
     [attr.aria-rowcount]="entries().length + 1"
     data-testid="log-entry-grid">
     <div class="flex border-b border-gray-300 font-semibold" role="row" aria-rowindex="1">
-        <span class="w-52 shrink-0 px-2 py-1" role="columnheader">
+        <span class="w-48 shrink-0 px-2 py-1" role="columnheader">
             {{ 'observability.logs.column.time' | dm }}
         </span>
         <span class="w-24 shrink-0 px-2 py-1" role="columnheader">
@@ -22,16 +25,16 @@
         </span>
         @if (showNode()) {
             <span
-                class="w-40 shrink-0 px-2 py-1"
+                class="w-28 shrink-0 px-2 py-1 xl:w-40"
                 role="columnheader"
                 data-testid="log-entry-node-header">
                 {{ 'observability.logs.column.node' | dm }}
             </span>
         }
-        <span class="w-72 shrink-0 px-2 py-1" role="columnheader">
+        <span class="w-48 shrink-0 px-2 py-1 xl:w-72" role="columnheader">
             {{ 'observability.logs.column.logger' | dm }}
         </span>
-        <span class="w-40 shrink-0 px-2 py-1" role="columnheader">
+        <span class="w-28 shrink-0 px-2 py-1 xl:w-40" role="columnheader">
             {{ 'observability.logs.column.thread' | dm }}
         </span>
         <span class="min-w-0 flex-1 px-2 py-1" role="columnheader">
@@ -57,7 +60,7 @@
                     data-testid="log-entry-row"
                     (click)="open(row.index)"
                     (keydown)="onKeydown($event, row.index)">
-                    <span class="w-52 shrink-0 px-2" role="gridcell" data-testid="log-entry-time">
+                    <span class="w-48 shrink-0 px-2" role="gridcell" data-testid="log-entry-time">
                         <time [attr.datetime]="iso(row.entry.timestamp)">
                             {{ format(row.entry.timestamp) }}
                         </time>
@@ -65,6 +68,7 @@
                     <span
                         class="flex w-24 shrink-0 items-center gap-1 px-2"
                         role="gridcell"
+                        [class]="levelTone(row.entry.level)"
                         data-testid="log-entry-level">
                         <i
                             [class]="levelIcon(row.entry.level)"
@@ -74,7 +78,7 @@
                     </span>
                     @if (showNode()) {
                         <span
-                            class="w-40 shrink-0 overflow-hidden px-2 text-ellipsis"
+                            class="w-28 shrink-0 overflow-hidden px-2 text-ellipsis xl:w-40"
                             role="gridcell"
                             [title]="row.entry.nodeName ?? ''"
                             data-testid="log-entry-node">
@@ -82,15 +86,16 @@
                         </span>
                     }
                     <span
-                        class="w-72 shrink-0 overflow-hidden px-2 text-ellipsis"
+                        class="w-48 shrink-0 overflow-hidden px-2 text-ellipsis xl:w-72"
                         role="gridcell"
                         [title]="row.entry.logger"
                         data-testid="log-entry-logger">
                         {{ row.entry.logger }}
                     </span>
                     <span
-                        class="w-40 shrink-0 overflow-hidden px-2 text-ellipsis"
+                        class="w-28 shrink-0 overflow-hidden px-2 text-ellipsis xl:w-40"
                         role="gridcell"
+                        [title]="row.entry.thread"
                         data-testid="log-entry-thread">
                         {{ row.entry.thread }}
                     </span>

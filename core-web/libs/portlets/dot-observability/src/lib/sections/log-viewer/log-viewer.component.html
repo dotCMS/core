@@ -3,28 +3,34 @@
 }
 
 <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-    <span data-testid="log-viewer-held">
-        {{ 'observability.logs.held' | dm: [number(store.heldEntries())] }}
-        <dot-observability-time [value]="iso(store.earliestTimestamp())" />
-    </span>
     @if (!isLoading() && !isError()) {
+        <span data-testid="log-viewer-held">
+            @if (store.heldEntries() > 0) {
+                {{ 'observability.logs.held' | dm: [number(store.heldEntries())] }}
+                <dot-observability-time [value]="iso(store.earliestTimestamp())" />
+            } @else {
+                {{ 'observability.logs.held.none' | dm }}
+            }
+        </span>
         <span data-testid="log-viewer-matched">
             {{ 'observability.logs.matched' | dm: [number(store.matched())] }}
         </span>
     }
     <span class="flex-1"></span>
-    <p-button
-        [label]="
-            (store.following() ? 'observability.logs.pause' : 'observability.logs.follow') | dm
-        "
-        [icon]="store.following() ? 'pi pi-pause' : 'pi pi-play'"
+    <button
+        pButton
+        type="button"
         [outlined]="true"
         size="small"
         data-testid="log-viewer-follow"
-        (onClick)="toggleFollow()" />
+        (click)="toggleFollow()">
+        <i [class]="store.following() ? 'pi pi-pause' : 'pi pi-play'" aria-hidden="true"></i>
+        {{ (store.following() ? 'observability.logs.pause' : 'observability.logs.follow') | dm }}
+    </button>
     @if (downloadUrl(); as url) {
         <a
             pButton
+            class="no-underline!"
             [href]="url"
             download
             [outlined]="true"
@@ -45,9 +51,9 @@
             <dot-observability-time [value]="iso(store.notHeld().last)" />
         </p-message>
     }
-    @for (note of store.levelNotes(); track note.name) {
+    @for (note of levelNotes(); track note.name) {
         <p-message severity="info" [closable]="false" data-testid="log-viewer-level-note">
-            {{ 'observability.logs.level-note' | dm: [note.name, note.effectiveLevel] }}
+            {{ 'observability.logs.level-note' | dm: [note.label, note.effectiveLevel] }}
         </p-message>
     }
     @if (store.skipped() > 0) {

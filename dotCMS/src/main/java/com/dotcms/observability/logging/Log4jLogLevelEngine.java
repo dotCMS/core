@@ -36,6 +36,8 @@ public class Log4jLogLevelEngine implements LogLevelEngine {
 
     private static final Pattern NAME = Pattern.compile("^[A-Za-z_$][\\w$]*(\\.[A-Za-z_$][\\w$]*)*$");
     private static final int MAX_NAME_LENGTH = 512;
+    /** What a search for the root logger is matched against; screens show it as "Root logger" and as ROOT. */
+    private static final String ROOT_SEARCH_NAME = "root logger";
 
     private final LoggerContext context;
     private final Clock clock;
@@ -158,8 +160,19 @@ public class Log4jLogLevelEngine implements LogLevelEngine {
         names.addAll(context.getConfiguration().getLoggers().keySet());
         final Map<String, List<Layer>> layers = layers();
         names.addAll(layers.keySet());
-        return names.stream().filter(n -> n.toLowerCase(Locale.ROOT).contains(part))
+        return names.stream().filter(n -> searchName(n).contains(part))
                 .map(n -> currentState(n, layers)).collect(Collectors.toList());
+    }
+
+    /**
+     * Returns the text a filter is matched against: the lower-case logger name, or for the root logger, whose stored
+     * name is empty, the name it is shown under. That name starts with {@link #ROOT}, so both forms find it.
+     *
+     * @param name the logger name as stored
+     * @return the lower-case text to search in
+     */
+    private static String searchName(final String name) {
+        return name.isEmpty() ? ROOT_SEARCH_NAME : name.toLowerCase(Locale.ROOT);
     }
 
     /** {@inheritDoc} */

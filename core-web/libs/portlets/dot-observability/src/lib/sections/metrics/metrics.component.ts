@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
 import { ButtonModule } from 'primeng/button';
+import { MessageModule } from 'primeng/message';
 import { SkeletonModule } from 'primeng/skeleton';
 
 import { ComponentStatus } from '@dotcms/dotcms-models';
@@ -20,6 +21,7 @@ import { ObservabilityStore } from '../../store/observability.store';
 @Component({
     selector: 'dot-observability-metrics',
     imports: [
+        MessageModule,
         ButtonModule,
         SkeletonModule,
         DotMessagePipe,

@@ -340,10 +340,15 @@ export function withLogging() {
                 }
             };
 
+            // Moves each time the dialogs' result is cleared. An answer to a request sent before
+            // that is not shown, because the dialog may now be open for something else.
+            let dialogGeneration = 0;
+
             /**
              * Runs a write and reads the active changes again after it. A dialog write shows its progress,
              * result and refusal in the dialog's state; a write from the notice (dialog false) leaves that
-             * state alone and only hands the refusal's message key to onRefused.
+             * state alone and only hands the refusal's message key to onRefused. A dialog write whose result
+             * was cleared while it waited still updates the active changes, but shows no result or refusal.
              */
             const write = (
                 request: Observable<ObservabilityLoggingChange>,
@@ -364,10 +369,12 @@ export function withLogging() {
                     });
                 }
 
+                const generation = dialogGeneration;
+
                 return request.pipe(
                     tapResponse({
                         next: (change) => {
-                            if (dialog) {
+                            if (dialog && generation === dialogGeneration) {
                                 patchState(store, { loggingLastChange: change });
                             }
                             onDone(change);
@@ -392,6 +399,9 @@ export function withLogging() {
                                 ? `observability.error.${code}`
                                 : GENERIC_ERROR_KEY;
                             if (dialog) {
+                                if (generation !== dialogGeneration) {
+                                    return;
+                                }
                                 patchState(store, { loggingErrorKey: errorKey });
                             }
                             onRefused(code, error, errorKey);
@@ -625,23 +635,30 @@ export function withLogging() {
                 /** Reads a change again to see whether more nodes have confirmed it. */
                 recheckConfirmations: rxMethod<string>(
                     pipe(
-                        switchMap((changeId) =>
-                            service.getChange(changeId).pipe(
+                        switchMap((changeId) => {
+                            const generation = dialogGeneration;
+
+                            return service.getChange(changeId).pipe(
                                 tapResponse({
-                                    next: (change) =>
-                                        patchState(store, { loggingLastChange: change }),
+                                    next: (change) => {
+                                        if (generation === dialogGeneration) {
+                                            patchState(store, { loggingLastChange: change });
+                                        }
+                                    },
                                     error: (error: HttpErrorResponse) => {
                                         reportUnauthorized(error);
-                                        const code = errorCode(error);
-                                        patchState(store, {
-                                            loggingErrorKey: code
-                                                ? `observability.error.${code}`
-                                                : GENERIC_ERROR_KEY
-                                        });
+                                        if (generation === dialogGeneration) {
+                                            const code = errorCode(error);
+                                            patchState(store, {
+                                                loggingErrorKey: code
+                                                    ? `observability.error.${code}`
+                                                    : GENERIC_ERROR_KEY
+                                            });
+                                        }
                                     }
                                 })
-                            )
-                        )
+                            );
+                        })
                     )
                 ),
                 /**
@@ -686,6 +703,7 @@ export function withLogging() {
                 ),
                 /** Forgets the last result, refusal and offer to extend, as when the dialog opens. */
                 clearLoggingResult(): void {
+                    dialogGeneration++;
                     patchState(store, {
                         loggingLastChange: null,
                         loggingErrorKey: null,

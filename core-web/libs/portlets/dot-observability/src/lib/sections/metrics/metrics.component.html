@@ -2,8 +2,8 @@
     class="flex flex-col gap-4 p-4"
     aria-labelledby="metrics-title"
     data-testid="metrics-section">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="metrics-title" class="m-0 text-lg font-semibold">
+    <div class="flex flex-wrap items-center justify-end gap-3">
+        <h2 id="metrics-title" class="sr-only">
             {{ 'observability.section.metrics' | dm }}
         </h2>
         <div class="flex flex-wrap items-center gap-3">
@@ -53,9 +53,7 @@
             </div>
         }
 
-        @if (metrics.metrics.length === 0) {
-            <p class="m-0" data-testid="metrics-empty">{{ 'observability.metrics.empty' | dm }}</p>
-        } @else {
+        @if (metrics.metrics.length > 0) {
             <ul
                 class="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-3 p-0">
                 @for (metric of metrics.metrics; track metric.key) {
@@ -66,11 +64,13 @@
                     </li>
                 }
             </ul>
+        } @else if (metrics.collection !== 'SWITCHED_OFF') {
+            <p class="m-0" data-testid="metrics-empty">{{ 'observability.metrics.empty' | dm }}</p>
         }
     } @else if (isError()) {
-        <p class="m-0" role="alert" data-testid="metrics-error">
+        <p-message severity="error" data-testid="metrics-error">
             {{ 'observability.metrics.error' | dm }}
-        </p>
+        </p-message>
     } @else {
         <div
             class="flex flex-col gap-2"

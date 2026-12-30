@@ -1,43 +1,36 @@
-import { Clipboard } from '@angular/cdk/clipboard';
-import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
-import { ButtonModule } from 'primeng/button';
+import { DotCopyButtonComponent, DotMessagePipe } from '@dotcms/ui';
 
-import { DotMessagePipe } from '@dotcms/ui';
-
-/** A readable name first, then the technical name with a button that copies it. */
+/**
+ * A readable name, then the technical name under it with a button that copies it. A name with no
+ * separate readable form shows once.
+ */
 @Component({
     selector: 'dot-observability-copy-name',
-    imports: [ButtonModule, DotMessagePipe],
+    imports: [DotCopyButtonComponent, DotMessagePipe],
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
-        <span class="flex flex-wrap items-center gap-2">
-            <span class="font-medium" data-testid="copy-name-label">{{ label() }}</span>
-            <code class="text-sm text-gray-700" data-testid="copy-name-technical">
+        @if (label() !== technicalName()) {
+            <span class="block font-medium wrap-anywhere" data-testid="copy-name-label">
+                {{ label() }}
+            </span>
+        }
+        <span class="flex items-center gap-1">
+            <code
+                class="min-w-0 text-sm wrap-anywhere text-gray-700"
+                data-testid="copy-name-technical">
                 {{ technicalName() }}
             </code>
-            <button
-                pButton
-                type="button"
-                [text]="true"
-                size="small"
-                [attr.aria-label]="'observability.copy-name.copy' | dm: [technicalName()]"
-                (click)="copy()"
-                data-testid="copy-name-button">
-                <span class="material-symbols-outlined text-base" aria-hidden="true">
-                    content_copy
-                </span>
-            </button>
+            <dot-copy-button
+                iconStyle="material-symbols-rounded"
+                [copy]="technicalName()"
+                [tooltipText]="'observability.copy-name.copy' | dm: [technicalName()]"
+                data-testid="copy-name-button" />
         </span>
     `
 })
 export class DotObservabilityCopyNameComponent {
     readonly label = input('');
     readonly technicalName = input('');
-
-    readonly #clipboard = inject(Clipboard);
-
-    protected copy(): void {
-        this.#clipboard.copy(this.technicalName());
-    }
 }

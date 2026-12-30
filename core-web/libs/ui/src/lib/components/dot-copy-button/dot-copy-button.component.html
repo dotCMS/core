@@ -1,3 +1,7 @@
+<!--
+    PrimeNG only drops the autofocus attribute for exactly false, and `[autofocus]="false"` on
+    p-button becomes undefined; buttonProps is what reaches it.
+-->
 @if (iconStyle() === 'material-symbols-rounded') {
     <p-button
         #copyButton
@@ -13,6 +17,7 @@
             appendTo: 'body'
         }"
         size="small"
+        [buttonProps]="{ autofocus: false }"
         [ariaLabel]="$ariaLabel()"
         data-testid="copy-to-clipboard"
         variant="text">
@@ -37,6 +42,7 @@
             appendTo: 'body'
         }"
         size="small"
+        [buttonProps]="{ autofocus: false }"
         icon="pi pi-copy"
         [ariaLabel]="$ariaLabel()"
         data-testid="copy-to-clipboard"

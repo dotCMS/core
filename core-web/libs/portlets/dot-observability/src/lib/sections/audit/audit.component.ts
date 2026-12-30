@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 
 import { ButtonModule } from 'primeng/button';
+import { MessageModule } from 'primeng/message';
 import { SkeletonModule } from 'primeng/skeleton';
 
 import { DotMessageService } from '@dotcms/data-access';
@@ -23,6 +24,7 @@ import { userNumberFormat } from '../../utils/user-number-format';
 @Component({
     selector: 'dot-observability-audit',
     imports: [
+        MessageModule,
         ButtonModule,
         SkeletonModule,
         DotMessagePipe,

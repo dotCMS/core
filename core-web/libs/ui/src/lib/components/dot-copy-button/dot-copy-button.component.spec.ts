@@ -68,6 +68,16 @@ describe('DotCopyButtonComponent', () => {
         }));
     });
 
+    it.each(['pi', 'material-symbols-rounded'])(
+        'does not take focus when the page opens (%s)',
+        (iconStyle) => {
+            spectator.setInput('iconStyle', iconStyle);
+            spectator.detectChanges();
+
+            expect(spectator.query('[autofocus]')).not.toExist();
+        }
+    );
+
     describe('accessible name', () => {
         it('names an icon-only button after its tooltip', () => {
             spectator.setInput('tooltipText', 'Copy URL');

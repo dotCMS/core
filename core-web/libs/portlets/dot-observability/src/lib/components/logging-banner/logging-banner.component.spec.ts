@@ -135,6 +135,15 @@ describe('DotObservabilityLoggingBannerComponent', () => {
         });
     });
 
+    it('should call the root logger what the Logging section calls it', () => {
+        setActiveChanges(store, [
+            createLoggingChange({ type: 'LEVEL', profileId: null, names: ['ROOT'], level: 'WARN' })
+        ]);
+        spectator.detectChanges();
+
+        expect(rows()[0]).toContainText('Root logger at WARN');
+    });
+
     describe('clock offset', () => {
         it('should count from the server clock, not the browser clock', () => {
             // The browser is one minute ahead of the server, so 30 minutes remain on the server.

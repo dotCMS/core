@@ -115,6 +115,8 @@ export const LogViewerStore = signalStore(
         let maxEntries = LOG_VIEWER_PAGE_SIZE;
         /** When the node started capturing; a new value means it restarted. */
         let capturingSince: number | null = null;
+        /** True from following again until everything the node holds after the cursor has been asked for. */
+        let catchUpDue = false;
         let request: Subscription | null = null;
         let older: Subscription | null = null;
         let timer: ReturnType<typeof setInterval> | null = null;
@@ -146,6 +148,7 @@ export const LogViewerStore = signalStore(
             request?.unsubscribe();
             request = fetch({ after: -1, limit: LOG_VIEWER_PAGE_SIZE }).subscribe({
                 next: (answer) => {
+                    catchUpDue = false;
                     cursor = cursorOf(answer);
                     maxEntries = answer.maxEntries;
                     capturingSince = answer.capturingSince;
@@ -163,13 +166,16 @@ export const LogViewerStore = signalStore(
             });
         }
 
-        function loadNewer(limit: number): void {
+        /** Polls for one page after the cursor, or for everything after it when a catch-up is due. */
+        function loadNewer(): void {
             if (cursor === null) {
                 loadNewest();
 
                 return;
             }
             request?.unsubscribe();
+            const catchingUp = catchUpDue;
+            const limit = catchingUp ? maxEntries : LOG_VIEWER_PAGE_SIZE;
             request = fetch({ after: cursor, limit }).subscribe({
                 next: (answer) => {
                     if (answer.reset && allNodes()) {
@@ -184,6 +190,7 @@ export const LogViewerStore = signalStore(
                         // The node numbered its entries from 1 again (a restart): start over, as on
                         // opening. An older page still loading belongs to the old run.
                         older?.unsubscribe();
+                        catchUpDue = false;
                         cursor = cursorOf(answer);
                         maxEntries = answer.maxEntries;
                         capturingSince = answer.capturingSince;
@@ -231,6 +238,11 @@ export const LogViewerStore = signalStore(
                         missed: store.missed() + answer.missed,
                         status: ComponentStatus.LOADED
                     });
+                    if (catchingUp) {
+                        catchUpDue = false;
+                    } else if (catchUpDue && timer !== null) {
+                        loadNewer();
+                    }
                 },
                 error: (error: HttpErrorResponse) => {
                     failed(error);
@@ -251,7 +263,7 @@ export const LogViewerStore = signalStore(
             if (store.following() && !document.hidden) {
                 timer = setInterval(() => {
                     if (!inFlight()) {
-                        loadNewer(LOG_VIEWER_PAGE_SIZE);
+                        loadNewer();
                     }
                 }, LOG_VIEWER_POLL_MS);
             }
@@ -259,13 +271,13 @@ export const LogViewerStore = signalStore(
 
         /**
          * Catches up on everything since the cursor, then follows again. A first page or poll
-         * already on its way is left to finish rather than cancelled and sent again. The next poll
-         * asks for one page after the cursor, so entries beyond a page that arrived meanwhile are
-         * counted as skipped, as for any poll.
+         * already on its way is left to finish rather than cancelled and sent again; the catch-up
+         * then starts from the cursor that poll answers with, or at the next poll if it fails.
          */
         function catchUp(): void {
+            catchUpDue = true;
             if (!inFlight()) {
-                loadNewer(maxEntries);
+                loadNewer();
             }
             startTimer();
         }
