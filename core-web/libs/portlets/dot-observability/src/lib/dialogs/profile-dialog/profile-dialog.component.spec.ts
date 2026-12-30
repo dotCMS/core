@@ -492,6 +492,14 @@ describe('DotObservabilityProfileDialogComponent', () => {
             ).toContainText('This profile is already on, turned on by Second Admin.');
         });
 
+        it('should clear the earlier refusal when another profile is chosen', () => {
+            store.clearLoggingResult.mockClear();
+
+            pick('profile-dialog-radio-indexing');
+
+            expect(store.clearLoggingResult).toHaveBeenCalledTimes(1);
+        });
+
         it('should extend the active change when that is chosen', () => {
             pick('profile-dialog-extend-instead');
 

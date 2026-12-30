@@ -244,6 +244,8 @@ export class DotObservabilityProfileDialogComponent {
 
     protected selectProfile(profileId: string): void {
         this.selectedProfileId.set(profileId);
+        // What the last attempt answered, such as "already on", is about the profile chosen before.
+        this.store.clearLoggingResult();
     }
 
     protected extendInstead(): void {
