@@ -47,6 +47,7 @@ extract_step() {
 
 extract_step next-version "$WORKDIR/next-version.sh"
 extract_step dispatch "$WORKDIR/dispatch.sh"
+extract_step hold "$WORKDIR/hold.sh"
 
 pass=0
 fail=0
@@ -75,6 +76,10 @@ gh() {
     'run list')
       [[ "$FAIL_ON" != runs ]] || { echo 'HTTP 502' >&2; return 1; }
       jq -r "$filter" <<< "$FIXTURE_RUNS" ;;
+    'api graphql')
+      [[ "$FAIL_ON" != hold ]] || { echo 'HTTP 502' >&2; return 1; }
+      printf '%s\n' "$@" > "$HOLD_ARGS"
+      printf '%s\n' "$FIXTURE_HOLD" ;;
     api*)
       local prefix="refs/${path#*/git/matching-refs/}"
       if [[ -n "$FAIL_ON" && "$prefix" == "refs/$FAIL_ON"* ]]; then echo 'HTTP 502' >&2; return 1; fi
@@ -136,6 +141,57 @@ echo "== A failed lookup never becomes 'nothing released yet' =="
 version_case "tags lookup fails" '' '' '[]' tags
 version_case "branches lookup fails" '' '' '[]' heads
 version_case "runs lookup fails" '' '' '[]' runs
+
+echo "== Hold Release label =="
+# held_prs <total> [number title]...
+held_prs() {
+  local total="$1" nodes='[]'; shift
+  while (($#)); do
+    nodes="$(jq -c --argjson n "$1" --arg t "$2" \
+      '. + [{number: $n, title: $t, url: "https://example.test/pull/\($n)"}]' <<< "$nodes")"; shift 2
+  done
+  jq -nc --argjson c "$total" --argjson n "$nodes" '{data: {repository: {pullRequests: {totalCount: $c, nodes: $n}}}}'
+}
+#   $1 description, $2 expected held ("" = the step must fail and output nothing),
+#   $3 expected list, $4 API response, $5 lookup that fails
+hold_case() {
+  local desc="$1" want="$2" want_list="$3" out="$WORKDIR/output" log="$WORKDIR/log" rc got list want_rc=0
+  : > "$out"
+  [[ -n "$want" ]] || want_rc=1
+  REPO=dotCMS/core GH_TOKEN=stub HOLD_LABEL='Hold Release' GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY=/dev/null \
+    FIXTURE_HOLD="$4" FAIL_ON="${5:-}" HOLD_ARGS="$WORKDIR/hold-args" \
+    bash --noprofile --norc -eo pipefail "$WORKDIR/hold.sh" > "$log" 2>&1
+  rc=$?
+  got="$(sed -n 's/^held=//p' "$out")"
+  list="$(awk '/^list<</ { end = substr($0, 7); on = 1; next } on && $0 == end { exit } on { print }' "$out")"
+  if [[ "$rc" == "$want_rc" && "$got" == "$want" && "$list" == "$want_list" ]]; then
+    check "$desc" true
+  else
+    check "$desc" false "want [$want] [$want_list] rc=$want_rc, got [$got] [$list] rc=$rc: $(tail -3 "$log")"
+  fi
+}
+hold_case "no labeled PR lets the release go" false '' "$(held_prs 0)"
+check "looks for merged PRs into main with that label" \
+  "$(grep -qx 'label=Hold Release' "$WORKDIR/hold-args" && grep -q 'states: *MERGED' "$WORKDIR/hold-args" \
+    && grep -q 'baseRefName: *"main"' "$WORKDIR/hold-args" && echo true || echo false)" "$(cat "$WORKDIR/hold-args" 2>/dev/null)"
+hold_case "a labeled PR holds the release and is linked" true \
+  '• <https://example.test/pull/12|#12> Rework login' "$(held_prs 1 12 'Rework login')"
+hold_case "a title cannot ping a channel or break the link" true \
+  '• <https://example.test/pull/12|#12> &lt;!channel&gt; a &amp; b' "$(held_prs 1 12 '<!channel> a & b')"
+hold_case "PRs beyond the listed ones are counted" true \
+  $'• <https://example.test/pull/12|#12> A\n…and 4 more' "$(held_prs 5 12 A)"
+hold_case "a failed lookup never becomes 'nothing on hold'" '' '' '' hold
+hold_case "neither does an answer without the PR list" '' '' '{"data":{"repository":null}}'
+# The if: of a step, given its id or name.
+step_if() {
+  awk -v want="$1" '/^      - / { hit = 0; cond = "" }
+    $0 ~ "(id|name): " want "$" { hit = 1 } /^        if: / { cond = $0 }
+    hit && cond != "" { sub(/^ *if: /, "", cond); print cond; exit }' "$WORKFLOW"
+}
+check "the release only starts once the check says nothing is on hold" \
+  "$([[ "$(step_if dispatch)" == "\${{ !inputs.dry_run && steps.hold.outputs.held == 'false' }}" ]] && echo true || echo false)" "got [$(step_if dispatch)]"
+check "a hold is announced, except in a dry run" \
+  "$([[ "$(step_if 'Notify hold')" == "\${{ !inputs.dry_run && steps.hold.outputs.held == 'true' }}" ]] && echo true || echo false)" "got [$(step_if 'Notify hold')]"
 
 echo "== Dispatch =="
 dispatched="$WORKDIR/dispatched"

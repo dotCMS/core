@@ -12,6 +12,10 @@
 # Version: yy.mm.dd-## with today's date (UTC). The counter starts at 01 and moves to
 # one above the highest already used that day.
 #
+# Hold: while a PR merged into main is labeled "Hold Release", no scheduled release starts.
+# Remove the label once the problem is fixed or reverted. Manual releases ignore it, and
+# remove it from the PRs they ship if they succeed (clear-hold in cicd_6-release.yml).
+#
 # To pause scheduled releases (code freeze, holidays): Actions > Scheduled Release >
 # "..." > Disable workflow. Manual releases keep working.
 
@@ -26,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 'Only show the version that would be released, without releasing it'
+        description: 'Only show the version that would be released and any hold, without releasing it'
         type: boolean
         default: true
         required: false
@@ -48,10 +52,53 @@ jobs:
     permissions:
       contents: read
       actions: write # start the release workflow
+      pull-requests: read # find PRs that hold the release
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
     steps:
+      - name: Check for PRs that hold the release
+        id: hold
+        shell: bash
+        env:
+          HOLD_LABEL: 'Hold Release'
+        run: |
+          # An API failure stops the job here instead of reading as "nothing on hold".
+          # shellcheck disable=SC2016 # $owner, $name and $label are GraphQL variables
+          response=$(gh api graphql -f "owner=${REPO%/*}" -f "name=${REPO#*/}" -f "label=${HOLD_LABEL}" -f query='
+            query($owner: String!, $name: String!, $label: String!) {
+              repository(owner: $owner, name: $name) {
+                pullRequests(labels: [$label], states: MERGED, baseRefName: "main", first: 10) {
+                  totalCount
+                  nodes { number title url }
+                }
+              }
+            }')
+          count=$(jq -er '.data.repository.pullRequests.totalCount' <<< "${response}")
+          if (( count == 0 )); then
+            echo "held=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          # Slack needs &, < and > escaped; otherwise a title could ping the whole channel.
+          list=$(jq -r '.data.repository.pullRequests
+            | (.nodes[]
+                | (.title | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")) as $title
+                | "• <\(.url)|#\(.number)> \($title)"),
+              (.totalCount - (.nodes | length) | select(. > 0) | "…and \(.) more")' <<< "${response}")
+          {
+            echo "held=true"
+            echo "list<<HOLD_EOF"
+            echo "${list}"
+            echo "HOLD_EOF"
+          } >> "${GITHUB_OUTPUT}"
+          echo "::notice::On hold: ${count} merged PR(s) labeled '${HOLD_LABEL}'. No scheduled release will start."
+          {
+            echo "**On hold** by merged PRs labeled \`${HOLD_LABEL}\`:"
+            jq -r '.data.repository.pullRequests.nodes[] | "- \(.url)"' <<< "${response}"
+            echo
+          } >> "${GITHUB_STEP_SUMMARY}"
+
       - name: Resolve next release version
         id: next-version
         shell: bash
@@ -94,8 +141,9 @@ jobs:
 
       - name: Start release
         id: dispatch
-        # `inputs` is empty on the schedule, so the cron always releases.
-        if: ${{ !inputs.dry_run }}
+        # `inputs` is empty on the schedule, so the cron is never a dry run.
+        # Compared with 'false' so that a missing answer never releases.
+        if: ${{ !inputs.dry_run && steps.hold.outputs.held == 'false' }}
         shell: bash
         env:
           RELEASE_VERSION: ${{ steps.next-version.outputs.release_version }}
@@ -105,8 +153,19 @@ jobs:
 
       # Nobody is watching a cron run, so say so when no release was started.
       - name: Checkout for Slack action
-        if: ${{ failure() && !inputs.dry_run }}
+        if: ${{ !inputs.dry_run && (failure() || steps.hold.outputs.held == 'true') }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Notify hold
+        if: ${{ !inputs.dry_run && steps.hold.outputs.held == 'true' }}
+        uses: ./.github/actions/core-cicd/notification/notify-slack
+        with:
+          channel-id: 'CE1TBQU00' # #dot-releases
+          slack-bot-token: ${{ secrets.SLACK_BOT_TOKEN }}
+          payload: |
+            :double_vertical_bar: *Scheduled release skipped.* These merged PRs are labeled `Hold Release`:
+            ${{ steps.hold.outputs.list }}
+            Remove the label once each one is fixed or reverted. The next scheduled release will then go out.
+            To release anyway, start the `-6 Release Process` workflow. If it succeeds, it removes the label from the PRs it shipped.
       - name: Notify failure
         if: ${{ failure() && !inputs.dry_run }}
         continue-on-error: true
