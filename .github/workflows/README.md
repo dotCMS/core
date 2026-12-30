@@ -84,7 +84,7 @@ Offline tests: `bash .github/workflows/tests/pr-cloud-control.test.sh` (also run
 from `main` every Monday and Thursday at 9:00 US Eastern, with today's date, the next free counter and the
 default options. See [Scheduled Releases](WORKFLOW_ARCHITECTURE.md#scheduled-releases) for how the
 version is chosen and how to pause it. A merged PR labeled `Hold Release` stops scheduled releases until
-the label is removed.
+the label is removed, by hand or by a successful manual release that ships the PR.
 
 **Triggering a Release by hand:**
 1. Navigate to Actions → `-6 Release Process`

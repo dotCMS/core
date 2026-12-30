@@ -697,8 +697,10 @@ Releases start on a schedule, or manually through the GitHub Actions UI.
 - **Preview**: run **"Scheduled Release"** by hand. `dry_run` is on by default and only shows the
   version and any hold. Turn it off to start the release.
 - **Hold**: label a PR `Hold Release` if what it merged into `main` must not ship yet. While any merged PR
-  has the label, scheduled releases are skipped and #dot-releases gets the list of PRs. The label does not
-  expire: remove it once the problem is fixed or the PR is reverted. Manual releases ignore it.
+  has the label, scheduled releases are skipped and #dot-releases gets the list of PRs. Remove
+  the label once the problem is fixed or the PR is reverted. Manual releases ignore it; one that succeeds
+  removes it from the PRs it shipped. PRs that were not in that release, or were labeled while it was
+  running, keep it. LTS releases never remove it.
 - **Pause** (code freeze, holidays): disable the **"Scheduled Release"** workflow in the Actions tab.
   Manual releases keep working.
 - **Failures**: #dot-releases gets a message if the release cannot be started, and another if any release

@@ -620,6 +620,84 @@ jobs:
           SLACK_MESSAGE: "<!channel> This automated script is excited to announce the release of a new version of dotCMS `${{ needs.release-prepare.outputs.release_version }}` :rocket:\n:docker: Produced images: [${{ needs.deployment.outputs.formatted_tags || needs.deployment.outputs.docker_tags }}]"
         if: success() && github.event.inputs.notify_slack == 'true'
 
+  # Clear Release Hold - remove "Hold Release" from the PRs this release shipped, so that a
+  # release made on purpose during a hold also ends it. The label blocks scheduled releases
+  # (cicd_scheduled_release.yml). LTS releases say nothing about main, so they clear nothing.
+  # Not in the needs of notify-failure: if this fails, the label stays and the next scheduled
+  # release reports the hold.
+  clear-hold:
+    name: Clear Release Hold
+    needs: [ release-prepare, deployment, promote-latest, release, finalize ]
+    if: >-
+      ${{ !cancelled()
+      && !contains(needs.*.result, 'failure')
+      && needs.release.result == 'success'
+      && needs.release-prepare.outputs.is_latest == 'true'
+      && github.repository == 'dotcms/core' }}
+    runs-on: ubuntu-${{ vars.UBUNTU_RUNNER_VERSION || '24.04' }}
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      contents: read # compare commits
+      actions: read # read when this run started
+      pull-requests: write # remove the label
+    steps:
+      # Tested by .github/workflows/tests/release-hold-cleanup.test.sh, which extracts this
+      # step by its id, so the script must stay free of `${{ }}` expressions.
+      - name: Remove the label from the released PRs
+        id: clear-hold
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RELEASE_COMMIT: ${{ needs.release-prepare.outputs.release_commit }}
+          HOLD_LABEL: 'Hold Release'
+        run: |
+          # shellcheck disable=SC2016 # $owner, $name and $label are GraphQL variables
+          response=$(gh api graphql -f "owner=${REPO%/*}" -f "name=${REPO#*/}" -f "label=${HOLD_LABEL}" -f query='
+            query($owner: String!, $name: String!, $label: String!) {
+              repository(owner: $owner, name: $name) {
+                pullRequests(labels: [$label], states: MERGED, baseRefName: "main", first: 100) {
+                  nodes {
+                    number
+                    mergeCommit { oid }
+                    timelineItems(itemTypes: [LABELED_EVENT], last: 50) {
+                      nodes { ... on LabeledEvent { createdAt label { name } } }
+                    }
+                  }
+                }
+              }
+            }')
+          run_started=$(gh api "repos/${REPO}/actions/runs/${RUN_ID}" --jq .created_at)
+          label_path=$(jq -rn --arg label "${HOLD_LABEL}" '$label | @uri')
+
+          # A PR labeled after this release started is a new hold, raised by a problem found
+          # meanwhile. It stays, as does one whose labeling time is unknown.
+          prs=$(jq -r --arg label "${HOLD_LABEL}" --arg started "${run_started}" '
+            .data.repository.pullRequests.nodes[]
+            | ([.timelineItems.nodes[] | select(.label.name == $label) | .createdAt] | max) as $labeled
+            | "\(.number) \(.mergeCommit.oid) \($labeled != null and $labeled < $started)"' <<< "${response}")
+
+          while read -r number commit labeled_before; do
+            [[ -n "${number}" ]] || continue
+            if [[ "${labeled_before}" != true ]]; then
+              result='kept: labeled after this release started'
+            elif ! relation=$(gh api "repos/${REPO}/compare/${commit}...${RELEASE_COMMIT}?per_page=1" --jq .status); then
+              result='kept: could not tell whether this release contains it'
+              echo "::warning::#${number} ${result}"
+            elif [[ "${relation}" != ahead && "${relation}" != identical ]]; then
+              result='kept: not in this release'
+            elif gh api -X DELETE "repos/${REPO}/issues/${number}/labels/${label_path}" --silent; then
+              result='removed: shipped in this release'
+            else
+              result='kept: could not remove the label'
+              echo "::warning::#${number} ${result}"
+            fi
+            echo "#${number} ${result}"
+            echo "- \`${HOLD_LABEL}\` on #${number} ${result}" >> "${GITHUB_STEP_SUMMARY}"
+          done <<< "${prs}"
+
   # Notify Failure - tell #dot-releases that a release failed, linking the jobs that broke.
   # Scheduled releases (cicd_scheduled_release.yml) are started by a bot, so GitHub emails
   # nobody when they fail. Runs last so that it can list every failed job. A run cancelled

@@ -13,7 +13,8 @@
 # one above the highest already used that day.
 #
 # Hold: while a PR merged into main is labeled "Hold Release", no scheduled release starts.
-# Remove the label once the problem is fixed or reverted. Manual releases ignore it.
+# Remove the label once the problem is fixed or reverted. Manual releases ignore it, and
+# remove it from the PRs they ship if they succeed (clear-hold in cicd_6-release.yml).
 #
 # To pause scheduled releases (code freeze, holidays): Actions > Scheduled Release >
 # "..." > Disable workflow. Manual releases keep working.
@@ -163,7 +164,8 @@ jobs:
           payload: |
             :double_vertical_bar: *Scheduled release skipped.* These merged PRs are labeled `Hold Release`:
             ${{ steps.hold.outputs.list }}
-            Remove the label once each one is fixed or reverted. The next scheduled release will then go out, or start one now from the `-6 Release Process` workflow.
+            Remove the label once each one is fixed or reverted. The next scheduled release will then go out.
+            To release anyway, start the `-6 Release Process` workflow. If it succeeds, it removes the label from the PRs it shipped.
       - name: Notify failure
         if: ${{ failure() && !inputs.dry_run }}
         continue-on-error: true
