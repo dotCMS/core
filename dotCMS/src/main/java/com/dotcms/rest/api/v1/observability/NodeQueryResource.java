@@ -52,7 +52,7 @@ public class NodeQueryResource {
     public NodeQueryResource() {
         this(NodeCallTokens.getInstance(), () -> NodeIdentity.getInstance().serverId(),
                 id -> Try.of(() -> APILocator.getUserAPI().loadUserById(id)).getOrNull(),
-                NodeQueryResource::isActiveAdministrator, Map.of(
+                user -> isActiveAdministrator(user, APILocator.getRoleAPI()), Map.of(
                         "health", (params, user) -> new ObservabilityResource().healthView(),
                         "metrics", (params, user) -> new ObservabilityResource().metricsView(),
                         "logs", (params, user) -> new ObservabilityLogResource().nodeLogs(params, user)));
@@ -114,13 +114,14 @@ public class NodeQueryResource {
      * that node's address rather than the administrator's.
      *
      * @param user the user, possibly {@code null}
+     * @param roles the role API
      * @return {@code true} for an active CMS Administrator
      */
-    private static boolean isActiveAdministrator(final User user) {
+    @VisibleForTesting
+    static boolean isActiveAdministrator(final User user, final RoleAPI roles) {
         if (user == null || !user.isActive()) {
             return false;
         }
-        final RoleAPI roles = APILocator.getRoleAPI();
         return Try.of(() -> roles.doesUserHaveRole(user, roles.loadCMSAdminRole())).getOrElse(false);
     }
 }

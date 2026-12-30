@@ -1,6 +1,7 @@
 package com.dotcms.rest.api.v1.observability;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -9,6 +10,9 @@ import static org.mockito.Mockito.when;
 
 import com.dotcms.observability.ObservabilityFeature;
 import com.dotcms.observability.cluster.NodeCallTokens;
+import com.dotmarketing.business.Role;
+import com.dotmarketing.business.RoleAPI;
+import com.dotmarketing.exception.DotDataException;
 import com.liferay.portal.model.User;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -121,6 +125,32 @@ public class NodeQueryResourceTest {
         assertThrows(NotFoundException.class,
                 () -> resource.query(request(tokens.issue("admin", "me", "metrics")), "metrics", uri(Map.of())));
         assertTrue(paramsSeen.get() == null);
+    }
+
+    /**
+     * Given: no user, an inactive administrator, an active user without the CMS Administrator role, and an active
+     *        administrator.
+     * When:  each is checked, and the roles cannot be read.
+     * Then:  only the active administrator may read, and nobody may when the check fails.
+     */
+    @Test
+    public void isActiveAdministrator_needsAnActiveUserWithTheAdministratorRole() throws Exception {
+        final RoleAPI roles = mock(RoleAPI.class);
+        final Role adminRole = mock(Role.class);
+        when(roles.loadCMSAdminRole()).thenReturn(adminRole);
+        when(roles.doesUserHaveRole(admin, adminRole)).thenReturn(true);
+        final User inactive = mock(User.class);
+        when(roles.doesUserHaveRole(inactive, adminRole)).thenReturn(true);
+        when(admin.isActive()).thenReturn(true);
+        when(editor.isActive()).thenReturn(true);
+
+        assertFalse(NodeQueryResource.isActiveAdministrator(null, roles));
+        assertFalse(NodeQueryResource.isActiveAdministrator(inactive, roles));
+        assertFalse(NodeQueryResource.isActiveAdministrator(editor, roles));
+        assertTrue(NodeQueryResource.isActiveAdministrator(admin, roles));
+
+        when(roles.loadCMSAdminRole()).thenThrow(new DotDataException("unreadable"));
+        assertFalse(NodeQueryResource.isActiveAdministrator(admin, roles));
     }
 
     private static HttpServletRequest request(final String token) {
