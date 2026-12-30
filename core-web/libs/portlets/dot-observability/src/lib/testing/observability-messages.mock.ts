@@ -46,7 +46,7 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.health.liveness': 'Liveness',
     'observability.health.reported-as-degraded': 'Failures are reported as Degraded, never Down.',
     'observability.health.tolerance':
-        'A failure shows as Degraded at first and as Down after at most {0} seconds of failures or {1} failed runs in a row. Some checks go Down sooner.',
+        'A failure shows as Degraded, then as Down after at most {0} seconds or {1} failed runs in a row.',
     'observability.health.tolerance.off': 'A failure shows as Down at once.',
     'observability.audit.not-in-this-version': 'The audit stream is not available in this version.',
     'observability.audit.switched-off': 'The audit stream is switched off on this node.',
@@ -210,6 +210,7 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.overview.logging.none': 'No logging changes are in effect.',
     'observability.overview.logging.one': '1 logging change is in effect.',
     'observability.overview.logging.count': '{0} logging changes are in effect.',
+    'observability.overview.logging.loading': 'Loading the active logging changes',
     'observability.overview.logging.turn-on': 'Turn on a log profile',
     'observability.section.logs': 'Log viewer',
     'observability.logs.held': 'Holding {0} entries since',

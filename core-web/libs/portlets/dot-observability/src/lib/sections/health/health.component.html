@@ -13,6 +13,7 @@
             <input
                 #attentionInput
                 type="checkbox"
+                class="size-4 accent-primary-500"
                 [checked]="attentionOnly()"
                 (change)="attentionOnly.set(attentionInput.checked)"
                 data-testid="health-attention-only" />
@@ -45,17 +46,21 @@
 
     <!-- No role="alert": the shell's live region already announces the failure. -->
     @if (store.healthRerunFailed()) {
-        <p class="m-0" data-testid="health-rerun-failed">
+        <p-message severity="error" role="none" aria-live="off" data-testid="health-rerun-failed">
             {{ 'observability.health.rerun.error' | dm }}
-        </p>
+        </p-message>
     }
 
     @if (store.health(); as health) {
         <!-- No role="status": the shell's live region already announces the outcome. -->
         @if (store.healthRerunIncomplete()) {
-            <p class="m-0" data-testid="health-rerun-incomplete">
+            <p-message
+                severity="warn"
+                role="none"
+                aria-live="off"
+                data-testid="health-rerun-incomplete">
                 {{ 'observability.health.rerun.incomplete' | dm }}
-            </p>
+            </p-message>
         }
 
         <dot-observability-node-line
@@ -87,9 +92,6 @@
                                 {{ 'observability.health.column.message' | dm }}
                             </th>
                             <th scope="col" class="p-2">
-                                {{ 'observability.health.column.error' | dm }}
-                            </th>
-                            <th scope="col" class="p-2">
                                 {{ 'observability.health.column.last-run' | dm }}
                             </th>
                             <th scope="col" class="p-2">
@@ -105,7 +107,7 @@
                             <tr
                                 class="border-b border-gray-200 align-top"
                                 data-testid="health-check-row">
-                                <th scope="row" class="p-2 font-normal">
+                                <th scope="row" class="min-w-56 p-2 font-normal">
                                     <dot-observability-copy-name
                                         [label]="check.label"
                                         [technicalName]="check.name" />
@@ -113,16 +115,26 @@
                                 <td class="p-2" data-testid="health-check-status">
                                     <dot-observability-status-tag [status]="check.status" />
                                 </td>
-                                <td class="p-2" data-testid="health-check-message">
-                                    {{ check.message }}
+                                <td class="p-2 wrap-anywhere">
+                                    <span data-testid="health-check-message">
+                                        {{ check.message }}
+                                    </span>
+                                    @if (check.error) {
+                                        <span
+                                            class="mt-1 block text-red-700"
+                                            data-testid="health-check-error">
+                                            {{ check.error }}
+                                        </span>
+                                    }
                                 </td>
-                                <td class="p-2" data-testid="health-check-error">
-                                    {{ check.error }}
-                                </td>
-                                <td class="p-2" data-testid="health-check-last-run">
+                                <td
+                                    class="p-2 whitespace-nowrap"
+                                    data-testid="health-check-last-run">
                                     <dot-observability-time [value]="check.lastChecked" />
                                 </td>
-                                <td class="p-2" data-testid="health-check-duration">
+                                <td
+                                    class="p-2 whitespace-nowrap"
+                                    data-testid="health-check-duration">
                                     @if (check.durationMs !== null) {
                                         {{
                                             'observability.health.duration.ms'
@@ -133,14 +145,16 @@
                                 <td class="p-2">
                                     <div class="flex flex-wrap gap-1">
                                         @if (check.readiness) {
-                                            <span data-testid="health-check-readiness">
-                                                {{ 'observability.health.readiness' | dm }}
-                                            </span>
+                                            <p-tag
+                                                severity="secondary"
+                                                [value]="'observability.health.readiness' | dm"
+                                                data-testid="health-check-readiness" />
                                         }
                                         @if (check.liveness) {
-                                            <span data-testid="health-check-liveness">
-                                                {{ 'observability.health.liveness' | dm }}
-                                            </span>
+                                            <p-tag
+                                                severity="secondary"
+                                                [value]="'observability.health.liveness' | dm"
+                                                data-testid="health-check-liveness" />
                                         }
                                     </div>
                                     <p
@@ -156,9 +170,9 @@
             </div>
         }
     } @else if (isError()) {
-        <p class="m-0" role="alert" data-testid="health-error">
+        <p-message severity="error" data-testid="health-error">
             {{ 'observability.health.error' | dm }}
-        </p>
+        </p-message>
     } @else {
         <div
             class="flex flex-col gap-2"
