@@ -499,9 +499,9 @@ answering and the entries of the other nodes are shown.
   node writes a log file. It MUST always state how many entries it holds and the time of the earliest one, and if the
   node ever fails to hold an entry, it MUST say how many entries were not held and when. On a node that writes its log
   file in the JSON format (dotCMS/core#38947), the entries come from that file instead of being held in memory: the
-  entries the node "holds" are then the newest ones in its log files, within the limits, cut lengths and handling of
-  unreadable lines in `specs/38947-json-log-format/spec.md` (FR-023 to FR-030 there), and an entry the logging
-  configuration does not send to that file is not shown.
+  entries the node "holds" are then the newest ones in its log files, within the limits, cut lengths, age of the counts
+  while following (also for FR-048) and handling of unreadable lines in `specs/38947-json-log-format/spec.md` (FR-023
+  to FR-030 there), and an entry the logging configuration does not send to that file is not shown.
 - **FR-047**: Each entry MUST show its time, level, logger name, thread and message, and an entry's stack trace MUST
   stay with it. Times MUST be shown in the administrator's time zone with milliseconds. Entry text MUST be shown
   exactly as written, never interpreted as formatting or markup, and a message that contains line breaks MUST stay one

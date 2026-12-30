@@ -195,8 +195,8 @@ Restart with the setting off and confirm that the viewer shows new entries from 
 
 1. **Given** the node writes a JSON log file, **When** the administrator opens the Log viewer, **Then** it shows the
    newest entries from that file, and the in-memory capture is not attached.
-2. **Given** the setting is off, **When** the administrator opens the Log viewer, **Then** it shows entries from the
-   in-memory capture, exactly as it does without this feature.
+2. **Given** the setting is off and the shipped logging configuration is in use, **When** the administrator opens the
+   Log viewer, **Then** it shows entries from the in-memory capture, exactly as it does without this feature.
 3. **Given** the administrator is following new entries, **When** the log file rolls, **Then** the viewer keeps
    following, with no entry repeated and none left out.
 4. **Given** the log file rolled a moment ago and the new file is nearly empty, **When** the administrator opens the
@@ -241,13 +241,17 @@ Restart with the setting off and confirm that the viewer shows new entries from 
   no effect, because logging starts before those are read. The documentation says where the setting must be placed.
 - **The node name cannot be determined**: the field carries `unknown`, the same fallback the audit stream uses.
 - **The log file still holds text lines from before the format was turned on**: the file is continued, not replaced, so
-  older lines are text. The Log viewer ignores them and starts at the first JSON line. The documentation tells
-  operators that a collector reading the file meets those older lines once.
+  older lines are text. The Log viewer ignores them, so entries written while the format was text are not shown. The
+  documentation says so, and tells operators that a collector reading the file meets those older lines once.
 - **The Log viewer reads while a line is being written**: the unfinished last line is left out until it is complete,
-  and is then shown once.
-- **The log file cannot be read** (for example it was deleted or its permissions changed): the Log viewer says that the
-  log file cannot be read, which is different from saying that there are no entries. It does not switch to the
-  in-memory capture by itself, because the capture holds nothing from before the switch.
+  and is then shown once. An unfinished line left by an abrupt stop is never completed: it is counted as unreadable,
+  together with the line the next start joins to it.
+- **The log file becomes unreadable while the node runs** (for example it was deleted or its permissions changed): the
+  Log viewer says that the log file cannot be read, which is different from saying that there are no entries. It does
+  not switch to the in-memory capture by itself, because the capture holds nothing from before the switch.
+- **The current log file can be read but an archive cannot** (for example it is damaged, or an installation compresses
+  its archives in a way the viewer does not read): the entries that can be read are shown, and the Log viewer says that
+  older ones could not be read.
 - **An entry never reaches the log file** (for example the disk is full): the Log viewer cannot show it. The in-memory
   capture would have.
 - **Some nodes of a cluster write JSON and others text**, as during a rolling restart: each node answers from its own
@@ -343,32 +347,41 @@ Restart with the setting off and confirm that the viewer shows new entries from 
 
 These requirements apply while the Observability feature is on. Its filters, paging, following, download and access
 rules are those of `specs/38932-observability-portlet/spec.md` (FR-046 to FR-053 there) and are the same for both
-sources. "The JSON log file" means a log file written in the format of FR-008 to FR-019 that receives the root
-logger's entries.
+sources. "The JSON log file" means a log file that the product's own JSON format (FR-008 to FR-019) is written to, that
+receives the root logger's entries, and that logging was able to open when the logging configuration was applied. When
+a configuration has more than one, it is the first one listed for the root logger.
 
 - **FR-023**: When the logging configuration in use writes a JSON log file, the Log viewer MUST read its entries from
   that file, and the in-memory capture MUST NOT be attached to the logging system or hold entries. In every other case
   the Log viewer MUST use the in-memory capture exactly as it does without this feature: when the format is text, when
   the configuration writes only to standard output, and when an installation's own configuration writes no JSON log
-  file. The choice MUST be made at start, and again if the logging configuration is replaced while the node runs.
+  file. The choice MUST be made at start, and again if the logging configuration is replaced while the node runs. When
+  the source changes, an open Log viewer MUST replace the entries it shows with the newest ones from the new source and
+  MUST NOT continue from a position in the old one. The in-memory capture then starts with no earlier entries.
 - **FR-024**: From the JSON log file, the Log viewer MUST cover the newest entries up to the same entry limit as the
-  in-memory capture (25,000 by default), reading at most 64 MiB of log lines, whichever is reached first. These are the
-  entries the node "holds" for the counts, filters and download of the Log viewer. The node MUST NOT keep entries in
-  memory between requests.
+  in-memory capture (25,000 by default), reading at most 64 MiB of uncompressed log lines, whichever is reached first.
+  These are the entries the node "holds" for the counts, filters and download of the Log viewer. The node MUST NOT keep
+  entries in memory between requests, and the memory used for reading MUST stay within a fixed limit however many
+  administrators use the Log viewer at once.
 - **FR-025**: When the current log file has fewer entries than FR-024 allows, the Log viewer MUST continue into the
   archived log files, newest first. A roll, at any moment, MUST NOT make an entry appear twice or go missing while the
   file that holds it still exists.
-- **FR-026**: While following, each request MUST read only what was written since the previous one, not the whole range
-  of FR-024 again, and a new entry MUST be shown within 5 seconds of being logged. If entries were removed with an old
-  archive before they could be read, the viewer MUST say that entries were missed.
-- **FR-027**: Each entry MUST show the values its line carries. The stack trace therefore has the filtering of FR-013,
-  and text is cut at the lengths of FR-016 rather than at the in-memory capture's 10,000 characters. An entry whose
-  message or stack trace is named in `dotcms.log.truncated_fields` MUST say that it was shortened.
+- **FR-026**: While following, a new entry MUST be shown within 5 seconds of being logged, with the shipped logging
+  configuration and the asynchronous logging the start script selects; where logging holds lines back before writing
+  them, they are shown once they reach the file. The number of matching entries, the number held and the time of the
+  earliest one MUST be exact for the range of FR-024 when the viewer is opened or a filter changes, and while following
+  MAY be up to 30 seconds old. If entries left that range, or were removed with an old archive, before they could be
+  read, the viewer MUST say that entries were missed, and how many when that is known.
+- **FR-027**: The time, level, logger name, thread, message and stack trace shown for an entry MUST be those its line
+  carries. The stack trace therefore has the filtering of FR-013, and text is cut at the lengths of FR-016 rather than
+  at the in-memory capture's 10,000 characters. An entry whose message or stack trace is named in
+  `dotcms.log.truncated_fields` MUST say that it was shortened.
 - **FR-028**: An unfinished last line MUST NOT be shown until it is complete. Lines that are not application log lines
   in the JSON format MUST be ignored. A line that starts as one (FR-008) but cannot be read MUST be left out and
   counted among the entries the viewer says it does not hold, and MUST NOT stop the lines after it being shown.
-- **FR-029**: When the JSON log file cannot be read, the Log viewer MUST say so, distinctly from having no entries to
-  show.
+- **FR-029**: When the JSON log file can no longer be read, the Log viewer MUST say so, distinctly from having no
+  entries to show. When only an archive cannot be read, it MUST show the other entries and say that older ones could
+  not be read.
 - **FR-030**: Reading MUST NOT change, lock or delay the writing of the log file. The files to read MUST be determined
   only by the logging configuration, never by anything in a request.
 
@@ -448,7 +461,7 @@ logger's entries.
   viewer open.
 - **SC-011**: On a node that writes a JSON log file, the logging system has no Log viewer capture attached in 100% of
   checks made after start, after a logger level change and after the logging configuration is replaced by one that also
-  writes a JSON log file. With the setting off, the capture is attached in 100% of the same checks.
+  writes a JSON log file. On a node that writes no JSON log file, the capture is attached in 100% of the same checks.
 
 ## Legacy Considerations *(dotCMS-specific — mandatory)*
 
@@ -465,11 +478,12 @@ logger's entries.
   says so. In the JSON format, stack-trace filtering comes from `CMS_LOG4J_STACK_FILTER`; filtering written only into
   a custom pattern does not carry over, and the documentation says so. The Maintenance portlet's log file viewer shows
   the log file as it is written, so with the setting on it shows JSON lines. The Observability portlet's Log viewer
-  changes source only on a node that writes a JSON log file (FR-023); its filters and API stay the same, and what
-  differs is that stack traces are filtered and text is cut as in the file (FR-027), entries from before a restart stay
-  readable, and an entry the file does not receive is not shown. Rollback is turning the setting
+  changes source only on a node that writes a JSON log file (FR-023). Its filters and existing API fields stay the
+  same; the API gains only ways to say that a file cannot be read (FR-029) and that the number of missed entries is not
+  known (FR-026). What differs is that stack traces are filtered and text is cut as in the file (FR-027), entries from
+  before a restart stay readable, and an entry the file does not receive is not shown. Rollback is turning the setting
   off and restarting, which restores text output; a release rollback needs nothing either, since the setting stores
-  nothing and older releases ignore it. No data, schema, index or API contract changes.
+  nothing and older releases ignore it. No data, schema or index changes, and only additions to the API.
 - **Known related decisions**: the audit events plan (dotCMS/core#38764) fixes ECS 9.4 with `ecs.version` on every
   line, `event.dataset` to separate streams, `service.node.name` from the host name rather than the per-start server
   id, one JSON object per line with escaped line breaks, settings read once at start, and that a value which cannot be
@@ -513,8 +527,9 @@ logger's entries.
   which ECS allows, since `log.level` holds the level as the source wrote it.
 - **The Log viewer in the Observability portlet** (dotCMS/core#38932): the official Docker image always writes
   `dotcms.log` beside standard output, so with the setting on there is always a file to read there. The in-memory
-  capture remains because the text format is the default. The 64 MiB of FR-024 leaves room for 20,000 entries of
-  1,000 characters with their field names and escaping; the plan confirms it, and the 2 seconds of SC-009, by
-  measurement.
+  capture remains because the text format is the default. The 64 MiB of FR-024 is meant to leave room for 20,000
+  entries of 1,000 characters with their field names and escaping. The plan confirms that, and the 2 seconds of SC-009,
+  by measurement, for text outside ASCII too, and raises the limit or writes such characters unescaped if 20,000
+  entries do not fit.
 - **The logging library in use already supports JSON output through an optional module that is not a dependency
   today**; adding a module for this, or writing the format another way, is a plan decision.
