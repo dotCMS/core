@@ -2,7 +2,8 @@
 
 **Resource**: `com.dotcms.rest.api.v1.observability.NodeQueryResource`, `@Path("/v1/observability/_node")`, hidden
 from OpenAPI with `@Hidden`. **Client**: `com.dotcms.observability.cluster.NodeQueryClient`. Used by
-`GET /nodes/{serverId}/health` and `GET /nodes/{serverId}/metrics` (User Story 7) and by `GET /logs/cluster` and `GET /logs/download?nodes=all` (User Story 9). Node-to-node HTTP is
+`GET /nodes/{serverId}/health` and `GET /nodes/{serverId}/metrics` (User Story 7) and by `GET /logs/cluster` and
+`GET /logs/download?nodes=all` (User Story 9). Node-to-node HTTP is
 used rather than the cluster's pub/sub channel because a page of log entries is far larger than one database
 notification can carry, and one mechanism serves both stories.
 
@@ -16,9 +17,9 @@ notification can carry, and one mechanism serves both stories.
 3. For each node it asks (one for health or metrics, every other node for logs), A builds the address from the server row's `ipAddress` and `OBSERVABILITY_NODE_URL_TEMPLATE`
    (default `http://{ipAddress}:8080`), issues a node-call token, and calls
    `GET <address>/api/v1/observability/_node/<query>` with the query's parameters, all in parallel on virtual threads. No proxy is used and redirects are not followed.
-4. Each call has a 5-second deadline for the whole call, its answer's body included; the whole collection has a
-   10-second deadline. A deadline passed or a refused connection is `NOT_ANSWERING`; any other failure, including a
-   reply over 128 MiB, is `FAILED`.
+4. Each call has a 5-second deadline, its answer's body included; the calls run together, so 5 seconds bound the
+   whole collection. A deadline passed or a refused connection is `NOT_ANSWERING`; any other failure is `FAILED`,
+   including a reply over three times A's log buffer limit (never less than 128 MiB), which A logs at WARN.
 5. A answers for itself in-process, merges the replies when there are several, and returns the public view. A builds
    one all-nodes log download at a time.
 

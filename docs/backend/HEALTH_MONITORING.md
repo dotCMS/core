@@ -200,7 +200,13 @@ tokens use) and clocks no more than 15 seconds apart. Nothing has to be reachabl
   network unencrypted. Keep that network private, or use HTTPS.
 
 Calls between nodes use no proxy and follow no redirect. A node that has not answered within 5 seconds is shown as not
-answering.
+answering; the nodes are asked together, so that is also the longest wait for all of them.
+
+The log buffer of each node is bounded by `OBSERVABILITY_LOG_BUFFER_MAX_MB` (default 48) and
+`OBSERVABILITY_LOG_BUFFER_MAX_ENTRIES` (default 25,000); give every node the same values. A node reads at most three
+times its own buffer limit from another node, and never less than 128 MiB; a larger reply is shown as failed and logged
+at WARN with the limit. A node builds one all-nodes log download at a time and refuses another with HTTP 429 after
+10 seconds.
 
 ## Health Check Types
 

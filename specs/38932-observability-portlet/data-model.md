@@ -335,8 +335,8 @@ A logger matches the name filter when it matches any part term or any scoped nam
 
 ### 2.10 Every-node models
 
-`NodeReply {serverId, nodeName, answer, body, tookMillis, error}`, where `answer` is `ANSWERED`, `NOT_ANSWERING`
-(deadline passed or connection refused) or `FAILED` (any other error), and `body` is the handler's JSON, present only
+`NodeReply {serverId, name, self, answer, body}`, where `answer` is `ANSWERED`, `NOT_ANSWERING`
+(deadline passed or connection refused) or `FAILED` (any other error), and `body` is the node's answer, present only
 when answered. The running nodes come from the in-memory list described in section 2.3; addresses are built from each
 server row's `ipAddress` and `OBSERVABILITY_NODE_URL_TEMPLATE`.
 
@@ -356,14 +356,14 @@ The full shapes and examples are in `contracts/`. Every view that shows node dat
 | `HealthCheckSettingsView` | `GET /api/v1/health/settings` | `contracts/observability-api.md` |
 | `MetricsView`, `MetricView` | `GET /api/v1/observability/metrics` | `contracts/observability-api.md` |
 | `AuditStreamView` | `GET /api/v1/observability/audit` | `contracts/observability-api.md` |
-| `NodesView`, `NodeSummaryView` | `GET /api/v1/observability/nodes` | `contracts/observability-api.md` |
+| `NodesView`, `NodeOptionView` | `GET /api/v1/observability/nodes` | `contracts/observability-api.md` |
 | `LogProfileView` | `GET /api/v1/observability/logging/profiles` | `contracts/logging-api.md` |
 | `LoggerStateView` | `GET /api/v1/observability/logging/loggers` | `contracts/logging-api.md` |
 | `LoggingChangeView`, `ConfirmationView`, `NodeConfirmationView`, `UserRefView` | `/api/v1/observability/logging/changes` | `contracts/logging-api.md` |
 | `ChangeRecordEntryView` | `GET /api/v1/observability/logging/history` | `contracts/logging-api.md` |
 | `ResponseEntityLoggerChangeView` (adds `confirmation`) | `PUT /api/v1/logger` | `contracts/logger-api-changes.md` |
 | `LogEntriesView`, `LogEntryView`, `LevelNoteView` | `GET /api/v1/observability/logs` | `contracts/log-viewer-api.md` |
-| `ClusterLogEntriesView`, `NodeAnswerView` | `GET /api/v1/observability/logs/cluster` | `contracts/log-viewer-api.md` |
+| `ClusterLogEntriesView`, `NodeLogsView` | `GET /api/v1/observability/logs/cluster` | `contracts/log-viewer-api.md` |
 | Text file | `GET /api/v1/observability/logs/download` | `contracts/log-viewer-api.md` |
 | Internal node replies | `GET /api/v1/observability/_node/{query}` | `contracts/node-query-internal.md` |
 
