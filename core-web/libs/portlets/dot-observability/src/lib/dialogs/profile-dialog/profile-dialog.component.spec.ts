@@ -285,6 +285,16 @@ describe('DotObservabilityProfileDialogComponent', () => {
             });
         }
 
+        it('should not call the custom minutes invalid, or name 0 minutes, before anything is typed', () => {
+            pick('profile-dialog-duration-custom');
+
+            expect(
+                spectator.query(byTestId('profile-dialog-duration-error'), { root: true })
+            ).not.toExist();
+            expect(submit()?.textContent?.trim()).toBe('Turn on');
+            expect(submit()).toBeDisabled();
+        });
+
         it('should turn on the chosen profile for the chosen duration', () => {
             pick('profile-dialog-duration-120');
 
@@ -303,6 +313,19 @@ describe('DotObservabilityProfileDialogComponent', () => {
             spectator.detectChanges();
 
             expect(submit()).toBeDisabled();
+        });
+
+        it('should offer Close, not Cancel, once the change has been made', () => {
+            const cancel = () =>
+                spectator.query(byTestId('profile-dialog-cancel'), { root: true })?.textContent;
+            expect(cancel()?.trim()).toBe('Cancel');
+
+            store.loggingLastChange.set(
+                createLoggingChange({ confirmation: createConfirmation() })
+            );
+            spectator.detectChanges();
+
+            expect(cancel()?.trim()).toBe('Close');
         });
 
         it('should name the profile in an unknown-profile refusal', () => {

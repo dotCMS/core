@@ -3,13 +3,14 @@
     (visibleChange)="visible.set($event)"
     [header]="header()"
     [modal]="true"
+    [pt]="dialogPt"
     [closable]="true"
     [closeOnEscape]="true"
     [draggable]="false"
     [resizable]="false"
     [closeAriaLabel]="'observability.logging.dialog.cancel' | dm"
-    [style]="{ width: '40rem', maxWidth: '95vw' }">
-    <div #body class="flex flex-col gap-4" data-testid="level-dialog">
+    [style]="{ width: '44rem', maxWidth: '95vw' }">
+    <div #body class="form" data-testid="level-dialog">
         @if (currentLevel(); as current) {
             <p class="m-0" data-testid="level-dialog-current">
                 {{ 'observability.logging.level-dialog.current' | dm: [current] }}
@@ -20,13 +21,14 @@
             <legend class="mb-2 font-semibold">
                 {{ 'observability.logging.level-dialog.level' | dm }}
             </legend>
-            <div class="flex flex-wrap gap-4">
+            <div class="flex flex-wrap gap-x-4 gap-y-2">
                 @for (option of levels; track option) {
                     <label
                         class="flex cursor-pointer items-center gap-2"
                         [attr.data-testid]="'level-dialog-level-' + option">
                         <input
                             type="radio"
+                            class="size-4 accent-primary-500"
                             name="observability-level"
                             [value]="option"
                             [checked]="level() === option"
@@ -42,13 +44,14 @@
                 <legend class="mb-2 font-semibold">
                     {{ 'observability.logging.dialog.duration' | dm }}
                 </legend>
-                <div class="flex flex-wrap gap-4">
+                <div class="flex flex-wrap gap-x-4 gap-y-2">
                     @for (choice of durationChoices; track choice) {
                         <label
                             class="flex cursor-pointer items-center gap-2"
                             [attr.data-testid]="'level-dialog-duration-' + choice">
                             <input
                                 type="radio"
+                                class="size-4 accent-primary-500"
                                 name="observability-level-duration"
                                 [checked]="duration() === choice"
                                 (change)="duration.set(choice)" />
@@ -60,6 +63,7 @@
                         data-testid="level-dialog-duration-custom">
                         <input
                             type="radio"
+                            class="size-4 accent-primary-500"
                             name="observability-level-duration"
                             [checked]="duration() === 'custom'"
                             (change)="duration.set('custom')" />
@@ -91,7 +95,7 @@
                         @if (showMinutesError()) {
                             <small
                                 id="observability-level-custom-minutes-error"
-                                class="p-error"
+                                class="p-field-error"
                                 data-testid="level-dialog-duration-error">
                                 {{ 'observability.logging.dialog.duration.invalid' | dm }}
                             </small>
@@ -112,9 +116,9 @@
         }
 
         @if (store.loggingErrorKey(); as errorKey) {
-            <p class="p-error m-0" role="alert" data-testid="level-dialog-error">
+            <p-message severity="error" data-testid="level-dialog-error">
                 {{ errorKey | dm: [displayName()] }}
-            </p>
+            </p-message>
         }
     </div>
 

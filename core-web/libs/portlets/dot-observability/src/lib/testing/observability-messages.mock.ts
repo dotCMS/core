@@ -176,12 +176,13 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.logging.dialog.extend.hours': 'Extend by {0} hours',
     'observability.logging.dialog.extend.ends': 'New end time: {0}',
     'observability.logging.dialog.extend.cap':
-        'It cannot end later than {0}, four hours after it was first turned on.',
+        'It ends at {0} at the latest, four hours after it was first turned on.',
     'observability.logging.dialog.extend.beyond-cap':
         'That would end after {0}. Choose a shorter extension.',
     'observability.logging.dialog.high-volume':
         'This profile writes a large volume of log lines. Turn it on only for as long as you need it.',
     'observability.logging.dialog.cancel': 'Cancel',
+    'observability.logging.dialog.close': 'Close',
     'observability.logging.dialog.conflict': 'This profile is already on, turned on by {0}.',
     'observability.logging.dialog.extend-instead': 'Extend it instead',
     'observability.logging.result.all': 'Confirmed on all {0} nodes.',
@@ -195,6 +196,7 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.logging.volume.MODERATE': 'Moderate volume',
     'observability.logging.volume.HIGH': 'High volume',
     'observability.logging.profiles.title': 'Log profiles',
+    'observability.logging.profiles.logger': '1 logger',
     'observability.logging.profiles.loggers': '{0} loggers',
     'observability.logging.profiles.on': 'On',
     'observability.logging.profiles.off': 'Off',

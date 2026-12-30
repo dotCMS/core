@@ -12,6 +12,7 @@ import {
 import { RouterLink } from '@angular/router';
 
 import { ButtonModule } from 'primeng/button';
+import { MessageModule } from 'primeng/message';
 import { SkeletonModule } from 'primeng/skeleton';
 
 import { DotMessageService } from '@dotcms/data-access';
@@ -56,6 +57,7 @@ const RUNNING_ACTIONS: readonly ObservabilityChangeRecordAction[] = [
 @Component({
     selector: 'dot-observability-change-history',
     imports: [
+        MessageModule,
         ButtonModule,
         RouterLink,
         SkeletonModule,

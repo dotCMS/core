@@ -18,6 +18,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
+import { MessageModule } from 'primeng/message';
 import { SkeletonModule } from 'primeng/skeleton';
 
 import { debounceTime } from 'rxjs/operators';
@@ -54,6 +55,7 @@ export const LOGGER_SEARCH_MAX_LENGTH = 300;
 @Component({
     selector: 'dot-observability-logger-table',
     imports: [
+        MessageModule,
         ButtonModule,
         InputTextModule,
         SkeletonModule,

@@ -20,6 +20,7 @@ import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
+import { MessageModule } from 'primeng/message';
 
 import { DotMessageService } from '@dotcms/data-access';
 import { DotMessagePipe } from '@dotcms/ui';
@@ -54,7 +55,7 @@ const HIGH_VOLUME_LEVELS: readonly string[] = ['TRACE', 'ALL'];
  */
 @Component({
     selector: 'dot-observability-level-dialog',
-    imports: [ButtonModule, DialogModule, InputTextModule, DotMessagePipe],
+    imports: [MessageModule, ButtonModule, DialogModule, InputTextModule, DotMessagePipe],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './level-dialog.component.html'
 })
@@ -75,6 +76,8 @@ export class DotObservabilityLevelDialogComponent {
     private readonly body = viewChild<ElementRef<HTMLElement>>('body');
 
     protected readonly levels = OBSERVABILITY_LOGGER_LEVELS;
+    /** A logger name has nowhere to break, so a long one must wrap or it pushes the close button out. */
+    protected readonly dialogPt = { title: { class: 'min-w-0 wrap-anywhere' } };
     protected readonly durationChoices = DURATION_CHOICES;
     protected readonly level = signal<ObservabilityLoggerLevel>('DEBUG');
     protected readonly duration = signal<DurationChoice>(30);
@@ -193,6 +196,7 @@ export class DotObservabilityLevelDialogComponent {
             ),
             acceptLabel: this.#messages.get('observability.logging.confirm.level.accept'),
             rejectLabel: this.#messages.get('observability.logging.confirm.cancel'),
+            rejectButtonStyleClass: 'p-button-outlined',
             accept: () => this.#send()
         });
     }
