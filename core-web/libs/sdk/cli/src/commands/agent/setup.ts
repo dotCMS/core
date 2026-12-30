@@ -1,6 +1,5 @@
 import { confirmConnection } from './connect';
 import { protectFromVersionControl, type GitignoreOutcome } from './gitignore';
-import { installSkills } from './skills';
 import { getTarget, detectTargets, TARGETS, TARGET_IDS } from './targets/registry';
 import { WRITERS } from './targets/writers';
 
@@ -34,8 +33,6 @@ export interface SetupResult {
     versionControl?: GitignoreOutcome;
     connection: 'ok' | 'failed' | 'skipped';
     connectionReason?: string;
-    /** `--skip-skills` was honoured — the summary has to say so. */
-    skillsSkipped: boolean;
     exitCode: 0 | 1 | 2;
 }
 
@@ -78,8 +75,7 @@ function resolveTargets(opts: Partial<RunOptions>): TargetId[] {
  * The flow, in the order fixed by contracts/cli-interface.md.
  *
  * The ordering is the load-bearing part: NOTHING touches the filesystem until the token has
- * been verified (FR-008a). A failure before that point leaves no file, no directory and no
- * skills install, so a bad token cannot produce seven configurations that fail confusingly
+ * been verified (FR-008a). A failure before that point leaves no file and no directory, so a bad token cannot produce seven configurations that fail confusingly
  * later. `--yes` / `--force` govern confirmation prompts only and cannot disable it (FR-008c).
  */
 export async function runSetup(opts: Partial<RunOptions>): Promise<SetupResult> {
@@ -103,7 +99,6 @@ export async function runSetup(opts: Partial<RunOptions>): Promise<SetupResult> 
         result,
         reason,
         permissionsApplied: false,
-        skillsInstalled: 'no',
         ...extra
     });
 
@@ -209,15 +204,13 @@ export async function runSetup(opts: Partial<RunOptions>): Promise<SetupResult> 
     }
 
     // 5. Write — unless asked not to. `--skip-mcp` skips WRITING, nothing else: the flags are
-    //    documented as independent, and returning here also skipped the skills install and the
-    //    summary, so `--skip-mcp` alone did nothing at all and said nothing about it.
+    //    documented as independent, and returning here also skipped the summary, so `--skip-mcp` alone did nothing at all and said nothing about it.
     //    The connection check is skipped implicitly, since there is no configuration to prove
     //    (FR-024b). One target's failure never stops the others and never rolls back what already
     //    succeeded (FR-020a, FR-020d) — a half-configured machine the developer can read beats
     //    an all-or-nothing unwind.
     // 7. Deduplicate BEFORE counting: `--agent cursor --agent cursor` announced two editors
     //    and wrote one, and two targets can legitimately resolve to the same file.
-    const byId = new Map(targets.map((t) => [t.id as string, t]));
     const plan: { target: (typeof targets)[number]; file: string }[] = [];
     const seen = new Set<string>();
     for (const target of targets) {
@@ -326,49 +319,8 @@ export async function runSetup(opts: Partial<RunOptions>): Promise<SetupResult> 
         }
     }
 
-    // 7. Skills — non-fatal by design (FR-026).
-    if (!opts.skipSkills) {
-        // Driven by the SELECTED targets, not by successful writes. Deriving it from writes
-        // meant `--skip-mcp` silently installed nothing, even though the two flags are
-        // independent. A target whose write failed is still excluded — its editor is not
-        // configured, so skills for it would be half a job.
-        const eligible = opts.skipMcp
-            ? plan.map((p) => p.target)
-            : outcomes
-                  .filter((o) => o.result !== 'failed')
-                  .map((o) => byId.get(o.targetId))
-                  .filter((t): t is NonNullable<typeof t> => Boolean(t));
-        const ids = eligible
-            .filter((t) => Boolean(t.skillsAgentId))
-            .map((t) => t.skillsAgentId as string);
-        if (ids.length) {
-            step('Installing the dotCMS skills');
-            const skills = await installSkills({ agentIds: ids, global: scope === 'global' });
-            if (!skills.ok) {
-                // FR-026 requires the developer be handed the command to finish the job. The
-                // reason and the command were both computed and then dropped on the floor, so
-                // a failed install was completely silent.
-                const failed =
-                    `Skills were not installed${skills.reason ? ` — ${skills.reason}` : ''}. ` +
-                    `Run this when the problem is fixed:\n      ${skills.command}`;
-                warnings.push(failed);
-                opts.onWarning?.(failed);
-            }
-            for (const o of outcomes) {
-                if (o.result === 'failed') continue;
-                // FR-027: never claim skills landed where the editor is not confirmed to read
-                // them. Driven by the registry rather than a hardcoded editor id.
-                const target = byId.get(o.targetId);
-                o.skillsInstalled = !skills.ok
-                    ? 'no'
-                    : target?.skillsLocationVerified
-                      ? 'yes'
-                      : 'unverified';
-            }
-        }
-    }
-
-    // 8. Prove the agent connects (FR-024a).
+    // 7. Prove the agent connects (FR-024a). The skills need no step of their own: the server
+    //    serves them through the MCP Skills extension, so a configured editor gets them from it.
     let connection: SetupResult['connection'] = 'skipped';
     let connectionReason: string | undefined;
     if (!opts.skipVerify && !opts.skipMcp) {
@@ -387,7 +339,6 @@ export async function runSetup(opts: Partial<RunOptions>): Promise<SetupResult> 
         warnings,
         connection,
         connectionReason,
-        skillsSkipped: Boolean(opts.skipSkills),
         exitCode: anyFailed || configuredNothing ? 1 : 0
     };
 }

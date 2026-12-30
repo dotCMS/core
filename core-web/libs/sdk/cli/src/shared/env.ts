@@ -19,8 +19,8 @@ export function readEnv(key: (typeof ENV_KEYS)[keyof typeof ENV_KEYS]): string |
 /**
  * `process.env` with OUR secrets removed.
  *
- * `spawn`/`spawnSync` default to the full environment, so `npx skills add …` — and every
- * `postinstall` npm runs underneath it — received `DOTCMS_AUTH_TOKEN` and `DOTCMS_PASSWORD`
+ * `spawn`/`spawnSync` default to the full environment, so a child such as the `npx` that starts
+ * the server for the connection check — and every `postinstall` npm runs underneath it — received `DOTCMS_AUTH_TOKEN` and `DOTCMS_PASSWORD`
  * whenever the developer supplied them by environment, which this CLI's own `--password` help
  * text recommends. A child that does not need a credential should not be able to read one.
  */

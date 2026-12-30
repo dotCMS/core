@@ -27,9 +27,6 @@ export interface SummaryInput {
     outcomes: TargetOutcome[];
     /** Non-fatal notices, e.g. the instance being older than this tool (FR-005a). */
     warnings?: string[];
-    /** True when `--skip-skills` was passed. A step the developer asked to skip must be
-     *  reported as skipped, not rendered as nothing at all (FR-032a). */
-    skillsSkipped?: boolean;
     versionControl?: VersionControlSummary;
     connection: 'ok' | 'failed' | 'skipped';
     connectionReason?: string;
@@ -48,7 +45,7 @@ const RESULT_MARK: Record<TargetOutcome['result'], string> = {
  *
  * With no status command and no verbose mode, this is most of what the developer ever sees, so
  * it must never overstate: never "ready" unless the connection was actually confirmed
- * (FR-024e), never "skills installed" for a location we have not verified (FR-027), and never
+ * (FR-024e), and never
  * silence about permissions we could not apply (research R5).
  */
 export function renderSummary(input: SummaryInput): string {
@@ -71,11 +68,6 @@ export function renderSummary(input: SummaryInput): string {
         if (!o.permissionsApplied && o.path && o.result !== 'failed' && o.result !== 'skipped') {
             lines.push('      could not restrict file permissions on this platform');
         }
-        if (o.skillsInstalled === 'unverified') {
-            lines.push(
-                '      skills location unverified for this editor — not confirmed installed'
-            );
-        }
     }
 
     for (const w of input.warnings ?? []) {
@@ -90,10 +82,6 @@ export function renderSummary(input: SummaryInput): string {
         if (vc.excluded) lines.push(chalk.green('  ✓ added to .gitignore'));
         else if (vc.inRepository) lines.push(chalk.yellow('  ! not excluded from version control'));
         for (const w of vc.warnings) lines.push(chalk.yellow(`  ! ${w}`));
-    }
-
-    if (input.skillsSkipped) {
-        lines.push('  · skills installation skipped (--skip-skills)');
     }
 
     lines.push('');

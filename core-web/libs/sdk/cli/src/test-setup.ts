@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 /**
  * A unit test must never touch the developer's machine or this repository.
  *
- * It happened: `installSkills` really shelled out to `npx skills add` during a test run and
+ * It happened: the old skills installer really shelled out to `npx skills add` during a test run and
  * installed two skill trees into `libs/sdk/cli/.agents/skills/`, which a `git add -A` then
  * committed. Nothing failed — the suite was green while writing files into the repo.
  *
