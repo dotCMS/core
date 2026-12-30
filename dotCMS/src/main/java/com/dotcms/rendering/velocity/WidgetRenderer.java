@@ -37,6 +37,8 @@ import org.apache.velocity.context.Context;
  * second time, which makes Velocity written inside the widget field values run, happens only
  * for widgets last modified by a user holding the {@link Role#SCRIPTING_DEVELOPER} role, the
  * rule the {@code $sql} and {@code $secrets} view tools apply to the content that calls them.
+ * Neither evaluation names an author to those view tools: the code is stored on the content type,
+ * so the user who saved the widget cannot vouch for it.
  * The system user never qualifies, so content checked in by import, push publishing or startup
  * renders its field values as text until a Scripting Developer saves it.
  * {@link FeatureFlagName#FEATURE_FLAG_WIDGET_FIELD_VELOCITY_RENDER}, on by default, is the
@@ -148,13 +150,13 @@ public class WidgetRenderer {
             widgetExecuteCode.append(fval).append("\n");
         }
 
-        // The widget's own code is about to run, so say who wrote it: the view tools it calls
-        // decide from this and not from the Velocity resource name, which the code itself
-        // chooses through #parse. The code is stored on the widget's content type and the second
-        // pass runs text from the widget's fields, so both run with nothing editable, as stored
-        // code does, and so do the macros they define, wherever they are called later.
+        // The code about to run is stored on the widget's content type, and the user who saved
+        // this widget did not necessarily write it; nothing records who did. So no author is
+        // named, and the restricted view tools refuse it. The same holds for the second pass,
+        // whose input is the text the type's code produced. Both run with nothing editable, as
+        // stored code does, and so do the macros they define, wherever they are called later.
         final Context widgetContext = context;
-        return RestrictedViewToolAccess.withRenderingAuthorReturn(request, widget.getModUser(),
+        return RestrictedViewToolAccess.withRenderingAuthorReturn(request, null,
                 () -> {
                     try (TemplateEditableObject ignored = TemplateEditableObject.open(null)) {
                         VelocityUtil.getEngine().evaluate(widgetContext, firstEval, "",

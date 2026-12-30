@@ -114,22 +114,25 @@ public class WidgetRendererTest {
 
     /**
      * Method to test: {@link WidgetRenderer#render(HttpServletRequest, HttpServletResponse, Contentlet)}
-     * When: a widget's own code runs
-     * Should: find on the request the user that last modified that widget.
+     * When: a widget saved by a Scripting Developer runs its type's code and its field values
+     * Should: find no user named on the request as the author of that code.
      *
-     * <p>This is what the restricted view tools read to decide whether they may run, so the whole
-     * control rests on the renderer putting it there. The widget reads the value back itself,
-     * which is the only way to see what was on the request at the moment its code ran.
+     * <p>The code is stored on the widget's content type, so the user who saved the widget did not
+     * necessarily write it. The restricted view tools read this announcement to decide whether they
+     * may run. The widget reads the value back itself, which is the only way to see what was on the
+     * request at the moment its code ran.
      */
     @Test
-    public void renderAnnouncesTheWidgetAuthorWhileItsCodeRuns() {
+    public void renderAnnouncesNoAuthorWhileTheWidgetCodeRuns() {
         final Contentlet widget = widgetLastModifiedBy(scriptingDeveloper,
                 "$request.getAttribute('" + RestrictedViewToolAccess.RENDERING_AUTHOR_ID + "')");
 
         final String rendered = render(widget);
-        assertTrue("The widget's code did not see its author on the request, so the view tools "
-                        + "cannot either. Rendered: " + rendered,
+        assertFalse("The widget's code ran with the user who saved the widget named as its author. "
+                        + "Rendered: " + rendered,
                 rendered.contains(scriptingDeveloper.getUserId()));
+        assertTrue("The widget's code did not run. Rendered: " + rendered,
+                rendered.contains("userId=null"));
     }
 
     /**
@@ -330,11 +333,12 @@ public class WidgetRendererTest {
      * Method to test: {@link WidgetRenderer#render(HttpServletRequest, HttpServletResponse, Contentlet)}
      * Given scenario: the widget type's own code encrypts a text and decrypts it again through
      * {@code $crypt}, widget last modified by a Scripting Developer
-     * Expected result: the original text is printed
+     * Expected result: decrypting gives nothing either, because the code is stored on the type and
+     * saving a widget does not vouch for it
      */
     @Test
-    public void cryptDecryptInWidgetCodeReturnsTheTextForScriptingDeveloper() {
-        assertEquals("[x]", renderCryptRoundTripLastModifiedBy(scriptingDeveloper));
+    public void cryptDecryptInWidgetCodeRendersNothingForScriptingDeveloper() {
+        assertEquals("[]", renderCryptRoundTripLastModifiedBy(scriptingDeveloper));
     }
 
     /**

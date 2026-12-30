@@ -7,6 +7,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import com.dotcms.contenttype.model.field.ConstantField;
 import com.dotcms.contenttype.model.field.TextAreaField;
 import com.dotcms.contenttype.model.type.ContentType;
 import com.dotcms.datagen.ContainerDataGen;
@@ -555,6 +556,44 @@ public class RestrictedViewToolAccessTest {
         assertEquals("[x]", renderField(request(null), code, developer));
         assertEquals("[]", renderField(request(null), code, limitedUser));
         assertEquals("[]", renderField(request(developer), code, limitedUser));
+    }
+
+    /**
+     * Method to test: {@code $crypt.decrypt} through {@link RenderFieldStrategy#renderFieldValue}
+     * When: content of a type that holds the same Velocity in a constant field, which is stored on
+     * the type, and in a field of its own, was saved by a Scripting Developer
+     * Should: give the text back only for the content's own field; the constant field's code was
+     * not written by whoever saved the content, so it runs without the restricted view tools and
+     * with nobody named as its author.
+     */
+    @Test
+    public void cryptDecryptInAConstantFieldGivesNothingWhoeverSavedTheContent() throws Exception {
+        final User developer = user(new UserDataGen()
+                .roles(APILocator.getRoleAPI().loadRoleByKey(Role.SCRIPTING_DEVELOPER))
+                .nextPersisted());
+        final String code = "[$!crypt.decrypt($crypt.crypt(\"x\"))]";
+        final ContentType contentType = new ContentTypeDataGen()
+                .fields(List.of(
+                        new FieldDataGen().type(TextAreaField.class).velocityVarName("code").next(),
+                        new FieldDataGen().type(ConstantField.class).velocityVarName("typeCode")
+                                .values(code).next()))
+                .nextPersisted();
+        contentTypes.add(contentType);
+        final Contentlet contentlet = notPersistedContent(developer);
+        contentlet.setContentTypeId(contentType.id());
+        contentlet.setProperty("code", code);
+        final HttpServletResponse response = new MockHttpResponse().response();
+
+        assertEquals("[x]", String.valueOf(RenderFieldStrategy.renderFieldValue(request(null),
+                response, code, contentlet, "code")).trim());
+        assertEquals("[]", String.valueOf(RenderFieldStrategy.renderFieldValue(request(null),
+                response, code, contentlet, "typeCode")).trim());
+        final String announced = String.valueOf(RenderFieldStrategy.renderFieldValue(
+                request(null), response,
+                "$request.getAttribute('" + RestrictedViewToolAccess.RENDERING_AUTHOR_ID + "')",
+                contentlet, "typeCode"));
+        assertFalse("The constant field's code ran with the user who saved the content named "
+                + "as its author. Rendered: " + announced, announced.contains(developer.getUserId()));
     }
 
     /**
