@@ -130,10 +130,12 @@ API reads, set `CONTENT_APIS_ALLOW_ANONYMOUS=READ` in your configuration overrid
 `DOT_CONTENT_APIS_ALLOW_ANONYMOUS=READ` in the deployment environment. Anonymous content
 submission requires an explicit `WRITE` opt-in through the environment variable
 `DOT_CONTENT_APIS_ALLOW_ANONYMOUS=WRITE`. A `WRITE` value from the System table, a properties file
-or `PUT /api/v1/configuration` is used as `READ`, and a warning is logged once. `NONE` and
+or `PUT /api/v1/configuration` is used as `READ`, and a warning is logged once for each distinct value
+per JVM. `NONE` and
 `READ` overrides work from every source, and enabling anonymous access does not override
 content permissions.
-Values are case-insensitive (`none`, `read`, and `write` are accepted); use the documented
+Values are case-insensitive (`none`, `read`, and `write` are accepted) and surrounding whitespace is
+trimmed; use the documented
 uppercase property/environment variable names. Review headless clients and custom VTL
 endpoints when preparing an upgrade. Servers providing public content feeds, including an
 announcements feed, must explicitly opt into `READ`; instances merely consuming a remote

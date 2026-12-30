@@ -36,12 +36,14 @@ public class AnonymousAccessTest extends UnitTestBase {
 
     private Object originalSystemTable;
     private String originalValue;
+    private String originalEnvironmentValue;
 
-    /** Saves the shared configuration that the tests change. */
+    /** Saves the shared configuration that the tests change, and starts them without the variable. */
     @Before
     public void saveConfiguration() throws Exception {
         originalSystemTable = configField("systemTableConfigSource").get(null);
         originalValue = Config.getStringProperty(CONTENT_APIS_ALLOW_ANONYMOUS, null);
+        originalEnvironmentValue = EnvironmentVariablesService.getInstance().getenv().remove(ENV_KEY);
     }
 
     /** Puts the shared configuration back, including the record of keys set by the environment. */
@@ -52,6 +54,9 @@ public class AnonymousAccessTest extends UnitTestBase {
         EnvironmentVariablesService.getInstance().getenv().remove(ENV_KEY);
         ((Set<String>) configField("environmentSetKeys").get(null)).remove(ENV_KEY);
         Config.setProperty(ENV_KEY, null);
+        if (originalEnvironmentValue != null) {
+            setInEnvironment(originalEnvironmentValue);
+        }
         Config.setProperty(CONTENT_APIS_ALLOW_ANONYMOUS, originalValue);
     }
 
@@ -83,6 +88,11 @@ public class AnonymousAccessTest extends UnitTestBase {
 
         setInEnvironment("WRITE");
         assertEquals(AnonymousAccess.WRITE, AnonymousAccess.systemSetting());
+
+        for (final String padded : new String[] {"WRITE ", "WRITE\n"}) {
+            setInEnvironment(padded);
+            assertEquals(AnonymousAccess.WRITE, AnonymousAccess.systemSetting());
+        }
 
         setInEnvironment("READ");
         assertEquals(AnonymousAccess.READ, AnonymousAccess.systemSetting());

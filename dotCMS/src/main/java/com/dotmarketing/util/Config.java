@@ -17,6 +17,7 @@ import org.apache.commons.configuration.Configuration;
 import org.apache.commons.configuration.MapConfiguration;
 import org.apache.commons.configuration.PropertiesConfiguration;
 import org.apache.commons.io.IOUtils;
+import org.apache.commons.lang3.StringUtils;
 
 import java.io.File;
 import java.io.IOException;
@@ -424,13 +425,14 @@ public class Config {
     /**
      * Returns the value the environment gave a property when the server started. Unlike
      * {@link #getStringProperty(String, String)}, it ignores the System Table, the properties files
-     * and later calls to {@link #setProperty(String, Object)}.
+     * and later calls to {@link #setProperty(String, Object)}. JVM system properties count as part of
+     * the environment too. The value is trimmed, as property values are.
      *
      * @param name property name, with or without the {@code DOT_} prefix
      * @return the value of the {@code DOT_} environment variable, or {@code null} when it is not set
      */
     public static String getEnvironmentValue(final String name) {
-        return EnvironmentVariablesService.getInstance().getenv().get(envKey(name));
+        return StringUtils.trim(EnvironmentVariablesService.getInstance().getenv().get(envKey(name)));
     }
 
     /**

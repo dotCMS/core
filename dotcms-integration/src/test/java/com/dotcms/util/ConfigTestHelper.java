@@ -25,6 +25,9 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -155,6 +158,9 @@ public class ConfigTestHelper extends Config {
         }
     }
 
+    /** The variable values found before {@link #setEnvironmentProperty(String, String)} changed them. */
+    private static final Map<String, Optional<String>> previousEnvironment = new ConcurrentHashMap<>();
+
     /**
      * Sets a property and its environment variable, for settings that behave differently when they
      * come from the environment. Undo it with {@link #restoreEnvironmentProperty(String, String)}.
@@ -163,19 +169,28 @@ public class ConfigTestHelper extends Config {
      * @param value property value
      */
     public static void setEnvironmentProperty(final String key, final String value) {
-        EnvironmentVariablesService.getInstance().put(envKey(key), value);
+        final EnvironmentVariablesService environment = EnvironmentVariablesService.getInstance();
+        previousEnvironment.putIfAbsent(envKey(key),
+                Optional.ofNullable(environment.getenv().get(envKey(key))));
+        environment.put(envKey(key), value);
         setProperty(key, value);
     }
 
     /**
-     * Removes the variable added by {@link #setEnvironmentProperty(String, String)} and puts the
-     * previous property value back.
+     * Puts back the variable changed by {@link #setEnvironmentProperty(String, String)}, or removes it
+     * when there was none, and puts the previous property value back. A variable that was not changed
+     * is left alone.
      *
      * @param key           property name
      * @param previousValue the value to restore, or {@code null} to remove the property
      */
     public static void restoreEnvironmentProperty(final String key, final String previousValue) {
-        EnvironmentVariablesService.getInstance().getenv().remove(envKey(key));
+        final Optional<String> previous = previousEnvironment.remove(envKey(key));
+        if (previous != null) {
+            final Map<String, String> environment = EnvironmentVariablesService.getInstance().getenv();
+            previous.ifPresentOrElse(value -> environment.put(envKey(key), value),
+                    () -> environment.remove(envKey(key)));
+        }
         setProperty(key, previousValue);
     }
 
