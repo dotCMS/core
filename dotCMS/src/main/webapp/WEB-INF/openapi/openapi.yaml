@@ -36016,6 +36016,11 @@ components:
           format: int64
           description: How many of its entries match the filters
           nullable: true
+        maxEntries:
+          type: integer
+          format: int32
+          description: The most entries its own buffer holds
+          nullable: true
         name:
           type: string
           description: Readable name of the node

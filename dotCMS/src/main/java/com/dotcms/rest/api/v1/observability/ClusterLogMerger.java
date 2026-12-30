@@ -55,14 +55,14 @@ final class ClusterLogMerger {
             if (page == null) {
                 nodes.add(new ClusterLogEntriesView.NodeLogsView(reply.serverId(), reply.name(), reply.self(),
                         reply.answer() == NodeAnswer.ANSWERED ? NodeAnswer.FAILED : reply.answer(), null, null,
-                        null, null));
+                        null, null, null));
                 continue;
             }
             page.entries().forEach(e -> entries.add(ClusterLogEntryView.of(e, reply.serverId(), reply.name())));
             cursors.put(reply.serverId(), page.cursor());
             nodes.add(new ClusterLogEntriesView.NodeLogsView(reply.serverId(), reply.name(), reply.self(),
                     NodeAnswer.ANSWERED, page.earliestTimestamp(), page.heldEntries(), page.matched(),
-                    page.capturingSince()));
+                    page.capturingSince(), page.maxEntries()));
             notes.addAll(page.levelNotes());
             matched += page.matched();
             skipped += page.skipped();

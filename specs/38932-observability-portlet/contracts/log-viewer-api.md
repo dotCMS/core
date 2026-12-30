@@ -119,9 +119,10 @@ listed with it.
   "nodes": [
     { "serverId": "a1b2c3d4", "name": "dotcms-node-1", "self": true, "answer": "ANSWERED",
       "earliestTimestamp": 1796821200034, "heldEntries": 25000, "matched": 412,
-      "capturingSince": 1796820000000 },
+      "capturingSince": 1796820000000, "maxEntries": 25000 },
     { "serverId": "c9d0e1f2", "name": "dotcms-node-3", "self": false, "answer": "NOT_ANSWERING",
-      "earliestTimestamp": null, "heldEntries": null, "matched": null, "capturingSince": null } ] } }
+      "earliestTimestamp": null, "heldEntries": null, "matched": null, "capturingSince": null,
+      "maxEntries": null } ] } }
 ```
 
 Entries from every answering node are ordered by time, then node name, then sequence, each labelled with its node
@@ -131,6 +132,11 @@ still shown (FR-053).
 Each item of `nodes` carries that node's `capturingSince`, null when it did not answer or is not capturing. The client
 starts over, with no cursors, when a node's value changes, as that node restarted. A node missing from `cursors` did
 not answer: the client keeps the cursor it had for that node.
+
+Each item of `nodes` also carries `maxEntries`, the most entries that node's own buffer holds, null when it did not
+answer. The top-level `maxEntries` is the sum over the answering nodes. The client keeps each node's value by server
+id, so a node that is silent for a poll keeps its share, and a node no longer listed in `nodes` drops out; the list is
+bounded by the sum of those values.
 
 ### 3. GET /logs/download
 

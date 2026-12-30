@@ -60,6 +60,27 @@ public class ClusterLogMergerTest {
     }
 
     /**
+     * Given: two nodes whose buffers hold different numbers of entries, and one that does not answer.
+     * When:  the answers are merged.
+     * Then:  each answering node is listed with its own capacity, the silent one with none, and the merged capacity
+     *        is their sum.
+     */
+    @Test
+    public void merge_carriesEachNodesCapacity() {
+        final ClusterLogEntriesView merged = ClusterLogMerger.merge(SELF, "now", List.of(
+                new NodeReply("a", "node-1", true, NodeAnswer.ANSWERED,
+                        page("a", "node-1", 1, List.of(entry(1, 1_000)), 20_000)),
+                new NodeReply("b", "node-2", false, NodeAnswer.ANSWERED,
+                        page("b", "node-2", 1, List.of(entry(1, 1_001)), 50_000)),
+                new NodeReply("c", "node-3", false, NodeAnswer.NOT_ANSWERING, null)));
+
+        assertEquals(Integer.valueOf(20_000), merged.nodes().get(0).maxEntries());
+        assertEquals(Integer.valueOf(50_000), merged.nodes().get(1).maxEntries());
+        assertNull(merged.nodes().get(2).maxEntries());
+        assertEquals(70_000, merged.maxEntries());
+    }
+
+    /**
      * Given: one node whose answer says it was reset, as after a restart.
      * When:  the answers are merged.
      * Then:  the merged answer is reset too, so the viewer starts over.
@@ -95,8 +116,13 @@ public class ClusterLogMergerTest {
 
     private static LogEntriesView page(final String id, final String name, final long cursor,
             final List<LogEntryView> entries) {
+        return page(id, name, cursor, entries, 25_000);
+    }
+
+    private static LogEntriesView page(final String id, final String name, final long cursor,
+            final List<LogEntryView> entries, final int maxEntries) {
         return new LogEntriesView(new NodeView(id, name), "now", entries, entries.size(), 0, 0, cursor, false,
-                entries.isEmpty() ? null : entries.get(0).timestamp(), entries.size(), 500L, 25_000, 1L,
+                entries.isEmpty() ? null : entries.get(0).timestamp(), entries.size(), 500L, maxEntries, 1L,
                 new LogEntriesView.NotHeldView(0, null, null), List.of());
     }
 

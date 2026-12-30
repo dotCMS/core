@@ -63,6 +63,7 @@ public record ClusterLogEntriesView(
      * @param heldEntries how many entries it holds, or {@code null} when it did not answer
      * @param matched how many of its entries match, or {@code null} when it did not answer
      * @param capturingSince when it started capturing, or {@code null} when it did not answer or is not capturing
+     * @param maxEntries the most entries its own buffer holds, or {@code null} when it did not answer
      */
     @Schema(description = "How one node answered")
     public record NodeLogsView(
@@ -76,6 +77,7 @@ public record ClusterLogEntriesView(
             @Schema(description = "How many entries it holds", nullable = true) Integer heldEntries,
             @Schema(description = "How many of its entries match the filters", nullable = true) Long matched,
             @Schema(description = "When it started capturing, epoch milliseconds; a new value means it restarted",
-                    nullable = true) Long capturingSince) {
+                    nullable = true) Long capturingSince,
+            @Schema(description = "The most entries its own buffer holds", nullable = true) Integer maxEntries) {
     }
 }
