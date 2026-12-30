@@ -140,6 +140,33 @@ describe('DotPublishingQueueBundleDetailsDialogComponent', () => {
             expect(spectator.query(byTestId('pq-detail-download-manifest-btn'))).toBeFalsy();
         });
 
+        // They are links styled as buttons, and a link is underlined unless told otherwise.
+        it('shows the download links without the link underline, like the buttons beside them', () => {
+            canDownloadBundle.set(true);
+            canDownloadManifest.set(true);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('pq-detail-download-btn'))).toHaveClass(
+                'no-underline!'
+            );
+            expect(spectator.query(byTestId('pq-detail-download-manifest-btn'))).toHaveClass(
+                'no-underline!'
+            );
+        });
+
+        // An icon taller than the label would make the links taller than the Close button.
+        it('keeps the download icons no taller than the label, so the links match Close in height', () => {
+            canDownloadBundle.set(true);
+            canDownloadManifest.set(true);
+            spectator.detectChanges();
+
+            ['pq-detail-download-btn', 'pq-detail-download-manifest-btn'].forEach((testId) =>
+                expect(
+                    spectator.query(byTestId(testId))?.querySelector('.material-symbols-rounded')
+                ).toHaveClass('leading-none!')
+            );
+        });
+
         it('shows the manifest button only when probeBundleManifest returned true', () => {
             canDownloadBundle.set(false);
             canDownloadManifest.set(true);
