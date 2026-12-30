@@ -6521,4 +6521,296 @@ public class ImportUtilTest extends BaseWorkflowIntegrationTest {
         }
     }
 
+    // ---------------------------------------------------------------------------------------------
+    // Block Editor columns (#39209). A value that is Markdown or HTML is converted to the Tiptap
+    // JSON document the field stores, as the REST content API does; JSON is stored as it comes.
+    // ---------------------------------------------------------------------------------------------
+
+    /** A Tiptap document with one text paragraph, as the Block Editor saves it. */
+    private static final String BLOCK_EDITOR_TEXT_DOC = "{\"type\":\"doc\",\"content\":[{\"type\":"
+            + "\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"keep me\"}]}]}";
+
+    /** A Tiptap document holding a rich block: a reference to the content {@code emb-1}. */
+    private static final String BLOCK_EDITOR_RICH_DOC = "{\"type\":\"doc\",\"content\":[{\"type\":"
+            + "\"dotContent\",\"attrs\":{\"data\":{\"identifier\":\"emb-1\",\"languageId\":1,"
+            + "\"title\":\"Embedded\"}}}]}";
+
+    /**
+     * Persists a content type with a {@code title} text field and a {@code body} Block Editor
+     * field. The Block Editor field has no default value, so an empty cell stays empty.
+     *
+     * @return the saved type
+     */
+    private static ContentType blockEditorType() {
+        final ContentType contentType = new ContentTypeDataGen().nextPersisted();
+        textField(contentType, "title", false);
+        new FieldDataGen().contentTypeId(contentType.id()).type(StoryBlockField.class)
+                .name("body").velocityVarName("body").defaultValue(null).nextPersisted();
+        return contentType;
+    }
+
+    /**
+     * Writes a value as one quoted CSV cell, so it may hold commas, quotes and line breaks.
+     *
+     * @param value the cell's value
+     * @return the quoted cell
+     */
+    private static String csvCell(final String value) {
+        return "\"" + value.replace("\"", "\"\"") + "\"";
+    }
+
+    /**
+     * The {@code body} value of the only content of a type.
+     *
+     * @param contentType the type, holding exactly one content
+     * @return the stored Block Editor value
+     */
+    private static String onlyBlockEditorValue(final ContentType contentType)
+            throws DotDataException, DotSecurityException {
+        final List<Contentlet> saved =
+                contentletAPI.findByStructure(contentType.inode(), user, false, 0, 0);
+        assertEquals("Contents of the type: " + saved, 1, saved.size());
+        return saved.get(0).getStringProperty("body");
+    }
+
+    /**
+     * The messages of a result about the {@code body} field.
+     *
+     * @param messages the result's errors, warnings or info
+     * @return the matching messages, empty when there are none
+     */
+    private static List<ValidationMessage> aboutBody(final List<ValidationMessage> messages) {
+        return messages.stream()
+                .filter(message -> message.field().map("body"::equals).orElse(false))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Given scenario: a row whose Block Editor column holds Markdown.
+     * Expected result: the content is saved with the equivalent Tiptap document, not the Markdown
+     * text, and no warning is given.
+     */
+    @Test
+    public void testBlockEditor_markdownValue_isStoredAsTiptapJson() throws Exception {
+        final ContentType contentType = blockEditorType();
+        try {
+            final ImportResult result = importForLevels(contentType, new String[0],
+                    "title,body\r\none," + csvCell("## Title\n\nHello **world**, again.") + "\r\n",
+                    defaultSite, false, false);
+
+            assertTrue("No error: " + result.error(), result.error().isEmpty());
+            assertTrue("No warning: " + result.warning(), aboutBody(result.warning()).isEmpty());
+            final String stored = onlyBlockEditorValue(contentType);
+            assertTrue(stored, com.dotcms.tiptap.TiptapMarkdown.isTiptapDoc(stored));
+            assertTrue(stored, stored.contains("\"heading\""));
+            assertTrue(stored, stored.contains("\"bold\""));
+            assertTrue(stored, stored.contains("world"));
+            assertFalse("The Markdown markers are gone: " + stored, stored.contains("**"));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Given scenario: a row whose Block Editor column holds HTML.
+     * Expected result: the content is saved with the equivalent Tiptap document, not the HTML
+     * text.
+     */
+    @Test
+    public void testBlockEditor_htmlValue_isStoredAsTiptapJson() throws Exception {
+        final ContentType contentType = blockEditorType();
+        try {
+            final ImportResult result = importForLevels(contentType, new String[0],
+                    "title,body\r\none,"
+                            + csvCell("<h2>Title</h2><p>Hello <strong>world</strong>, again.</p>")
+                            + "\r\n",
+                    defaultSite, false, false);
+
+            assertTrue("No error: " + result.error(), result.error().isEmpty());
+            final String stored = onlyBlockEditorValue(contentType);
+            assertTrue(stored, com.dotcms.tiptap.TiptapMarkdown.isTiptapDoc(stored));
+            assertTrue(stored, stored.contains("\"heading\""));
+            assertTrue(stored, stored.contains("\"bold\""));
+            assertTrue(stored, stored.contains("world"));
+            assertFalse("The tags are gone: " + stored, stored.contains("<p>"));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Given scenario: a row whose Block Editor column already holds a Tiptap JSON document.
+     * Expected result: the document is stored exactly as the file gives it.
+     */
+    @Test
+    public void testBlockEditor_jsonValue_isStoredUnchanged() throws Exception {
+        final ContentType contentType = blockEditorType();
+        try {
+            final ImportResult result = importForLevels(contentType, new String[0],
+                    "title,body\r\none," + csvCell(BLOCK_EDITOR_TEXT_DOC) + "\r\n",
+                    defaultSite, false, false);
+
+            assertTrue("No error: " + result.error(), result.error().isEmpty());
+            assertTrue("No warning: " + result.warning(), aboutBody(result.warning()).isEmpty());
+            assertEquals(BLOCK_EDITOR_TEXT_DOC, onlyBlockEditorValue(contentType));
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Given scenario: rows whose Block Editor column holds Markdown, HTML and Tiptap JSON with
+     * accented letters, Chinese characters, an emoji and a tilde.
+     * Expected result: the stored document holds those characters themselves. The import turns
+     * such characters into HTML entities ({@code &eacute;}, {@code &tilde;}) for text fields; a
+     * Block Editor field stores JSON, where an entity would be shown as written.
+     */
+    @Test
+    public void testBlockEditor_nonAsciiValue_isStoredWithItsCharacters() throws Exception {
+        final String text = "caf\u00e9 ni\u00f1o \u00fcber \u597d\u5fc3\u9762 \uD83D\uDE00 ~ok";
+        final String json = "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":"
+                + "[{\"type\":\"text\",\"text\":\"" + text + "\"}]}]}";
+        final Map<String, String> values = Map.of(
+                "Markdown", "## " + text + "\n\nAnd **" + text + "**.",
+                "HTML", "<h2>" + text + "</h2><p>And <strong>" + text + "</strong>.</p>",
+                "JSON", json);
+
+        for (final Map.Entry<String, String> value : values.entrySet()) {
+            final ContentType contentType = blockEditorType();
+            try {
+                final ImportResult result = importForLevels(contentType, new String[0],
+                        "title,body\r\none," + csvCell(value.getValue()) + "\r\n",
+                        defaultSite, false, false);
+
+                assertTrue(value.getKey() + ", no error: " + result.error(),
+                        result.error().isEmpty());
+                final String stored = onlyBlockEditorValue(contentType);
+                assertTrue(value.getKey() + ": " + stored,
+                        com.dotcms.tiptap.TiptapMarkdown.isTiptapDoc(stored));
+                assertTrue(value.getKey() + " keeps the characters: " + stored,
+                        stored.contains(text));
+                assertFalse(value.getKey() + " has no HTML entity: " + stored,
+                        stored.contains("&"));
+                if ("JSON".equals(value.getKey())) {
+                    assertEquals(json, stored);
+                }
+            } finally {
+                ContentTypeDataGen.remove(contentType);
+            }
+        }
+    }
+
+    /**
+     * Given scenario: a row whose Block Editor column is empty.
+     * Expected result: the content is created with no Block Editor value, without an error or a
+     * warning; an empty value is not turned into an empty document.
+     */
+    @Test
+    public void testBlockEditor_emptyValue_isLeftEmpty() throws Exception {
+        final ContentType contentType = blockEditorType();
+        try {
+            final ImportResult result = importForLevels(contentType, new String[0],
+                    "title,body\r\none,\r\n", defaultSite, false, false);
+
+            assertTrue("No error: " + result.error(), result.error().isEmpty());
+            assertTrue("No warning: " + result.warning(), aboutBody(result.warning()).isEmpty());
+            assertEquals(1, result.data().orElseThrow().summary().createdDisplay());
+            final String stored = onlyBlockEditorValue(contentType);
+            assertTrue("No value: " + stored, stored == null || stored.isEmpty());
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Given scenario: a row updates a content whose Block Editor document holds a rich block (a
+     * reference to another content) with Markdown that doesn't carry that block.
+     * Expected result: a warning on the row's line naming the replaced block, in preview as in
+     * publish; the preview changes nothing and the publish stores the converted Markdown.
+     */
+    @Test
+    public void testBlockEditor_markdownReplacesRichBlock_warnsInPreviewAndPublish()
+            throws Exception {
+        final ContentType contentType = blockEditorType();
+        try {
+            final com.dotcms.contenttype.model.field.Field title = contentTypeApi
+                    .find(contentType.inode()).fieldMap().get("title");
+            final String key = "rich-" + System.currentTimeMillis();
+            new ContentletDataGen(contentType).host(defaultSite).setProperty("title", key)
+                    .setProperty("body", BLOCK_EDITOR_RICH_DOC).nextPersisted();
+
+            for (final boolean preview : new boolean[]{true, false}) {
+                final ImportResult result = importForLevels(contentType,
+                        new String[]{title.id()},
+                        "title,body\r\n" + key + "," + csvCell("Rewritten as **Markdown**")
+                                + "\r\n",
+                        defaultSite, preview, false);
+
+                assertTrue("No error (preview=" + preview + "): " + result.error(),
+                        result.error().isEmpty());
+                final List<ValidationMessage> warnings = aboutBody(result.warning());
+                assertEquals("Warnings (preview=" + preview + "): " + result.warning(), 1,
+                        warnings.size());
+                assertTrue(warnings.get(0).message(), warnings.get(0).message().contains("emb-1"));
+                assertEquals(ImportLineValidationCodes.STORY_BLOCK_CONVERSION.name(),
+                        warnings.get(0).code().orElseThrow());
+                assertEquals(Integer.valueOf(2), warnings.get(0).lineNumber().orElseThrow());
+
+                final String stored = onlyBlockEditorValue(contentType);
+                if (preview) {
+                    assertTrue("The preview writes nothing: " + stored,
+                            stored.contains("dotContent"));
+                } else {
+                    assertTrue(stored, stored.contains("Rewritten as "));
+                    assertFalse("The rich block is replaced: " + stored,
+                            stored.contains("dotContent"));
+                }
+            }
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
+    /**
+     * Given scenario: a row updates a content that has a Block Editor document with a value that
+     * converts to an empty document (here HTML that is removed whole for safety).
+     * Expected result: a warning on the row's line, in preview as in publish, and the stored
+     * document is kept rather than emptied.
+     */
+    @Test
+    public void testBlockEditor_valueConvertsToEmptyDocument_warnsAndKeepsStoredDocument()
+            throws Exception {
+        final ContentType contentType = blockEditorType();
+        try {
+            final com.dotcms.contenttype.model.field.Field title = contentTypeApi
+                    .find(contentType.inode()).fieldMap().get("title");
+            final String key = "keep-" + System.currentTimeMillis();
+            new ContentletDataGen(contentType).host(defaultSite).setProperty("title", key)
+                    .setProperty("body", BLOCK_EDITOR_TEXT_DOC).nextPersisted();
+
+            for (final boolean preview : new boolean[]{true, false}) {
+                final ImportResult result = importForLevels(contentType,
+                        new String[]{title.id()},
+                        "title,body\r\n" + key + ","
+                                + csvCell("<iframe src=\"https://evil.example\"></iframe>")
+                                + "\r\n",
+                        defaultSite, preview, false);
+
+                assertTrue("No error (preview=" + preview + "): " + result.error(),
+                        result.error().isEmpty());
+                final List<ValidationMessage> warnings = aboutBody(result.warning());
+                assertEquals("Warnings (preview=" + preview + "): " + result.warning(), 1,
+                        warnings.size());
+                assertTrue(warnings.get(0).message(),
+                        warnings.get(0).message().contains("empty document"));
+                assertEquals(ImportLineValidationCodes.STORY_BLOCK_CONVERSION.name(),
+                        warnings.get(0).code().orElseThrow());
+                assertEquals(Integer.valueOf(2), warnings.get(0).lineNumber().orElseThrow());
+                assertEquals(BLOCK_EDITOR_TEXT_DOC, onlyBlockEditorValue(contentType));
+            }
+        } finally {
+            ContentTypeDataGen.remove(contentType);
+        }
+    }
+
 }

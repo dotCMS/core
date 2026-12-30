@@ -131,6 +131,12 @@ public enum ImportLineValidationCodes {
     /**
      * Story Block field exceeds configured character limit
      */
-    CHAR_LIMIT_EXCEEDED
+    CHAR_LIMIT_EXCEEDED,
+
+    /**
+     * A Markdown or HTML value for a Story Block field was not stored as it would read: the
+     * stored document was kept, or blocks of it were replaced
+     */
+    STORY_BLOCK_CONVERSION
 
 }
