@@ -908,6 +908,26 @@ describe('LogViewerStore', () => {
             expect(keys()).toEqual(['b:1', 'a:2']);
         });
 
+        it('should keep every node up to its own capacity when the nodes answer on different polls', () => {
+            answers(
+                createLogEntries({
+                    entries: [entryOf('a', 1, 1), entryOf('a', 2, 2)],
+                    cursors: { a: 2 },
+                    maxEntries: 2
+                }),
+                createLogEntries({
+                    entries: [entryOf('b', 1, 3), entryOf('b', 2, 4)],
+                    cursors: { b: 2 },
+                    maxEntries: 2
+                })
+            );
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(keys()).toEqual(['a:1', 'a:2', 'b:1', 'b:2']);
+        });
+
         it('should not count what a node answering for the first time holds as skipped', () => {
             const node = (serverId: string, matched: number) => ({
                 serverId,

@@ -174,6 +174,8 @@ export const LogViewerStore = signalStore(
 
         let cursor: LogCursor | null = null;
         let maxEntries = LOG_VIEWER_PAGE_SIZE;
+        /** In the all-nodes view, how many entries each node holds at most, by server id. */
+        let capacities: Record<string, number> = {};
         /** When each node started capturing; a new value means it restarted. */
         let startedAt: Record<string, number> = {};
         /** True from following again until everything the node holds after the cursor has been asked for. */
@@ -203,13 +205,36 @@ export const LogViewerStore = signalStore(
             );
         }
 
+        /**
+         * The most entries the list may hold. In the all-nodes view an answer carries the sum for
+         * the nodes that answered, so a node's capacity is remembered: a node answering alone
+         * gives its exact value, nodes answering together share theirs evenly until one answers
+         * alone. The list then holds the sum over every node seen, not only the last to answer.
+         */
+        function capacityOf(answer: LogEntries): number {
+            if (!allNodes()) {
+                return answer.maxEntries;
+            }
+            const ids = Object.keys(answer.cursors ?? {});
+            ids.forEach((id) => {
+                if (ids.length === 1 || !(id in capacities)) {
+                    capacities[id] = answer.maxEntries / ids.length;
+                }
+            });
+
+            return ids.length
+                ? Object.values(capacities).reduce((total, each) => total + each, 0)
+                : answer.maxEntries;
+        }
+
         function loadNewest(): void {
             request?.unsubscribe();
+            capacities = {};
             request = fetch({ after: -1, limit: LOG_VIEWER_PAGE_SIZE }).subscribe({
                 next: (answer) => {
                     catchUpDue = false;
                     cursor = cursorOf(answer);
-                    maxEntries = answer.maxEntries;
+                    maxEntries = capacityOf(answer);
                     startedAt = captureStarts(answer);
                     patchState(store, {
                         ...bufferState(answer),
@@ -279,11 +304,9 @@ export const LogViewerStore = signalStore(
                     const skipped = answer.skipped - skippedByNewNodes(cursor as LogCursor, answer);
                     cursor = advanced(cursor as LogCursor, answer);
                     startedAt = { ...startedAt, ...captureStarts(answer) };
-                    // The all-nodes cap adds up the answering nodes, so a silent one must not
-                    // shorten the list.
-                    maxEntries = allNodes()
-                        ? Math.max(maxEntries, answer.maxEntries)
-                        : answer.maxEntries;
+                    // The all-nodes cap adds up the nodes seen, so a silent one must not shorten
+                    // the list and one answering alone must not hide the others' share.
+                    maxEntries = capacityOf(answer);
                     const entries =
                         allNodes() && answer.entries.length
                             ? mergedByTime(store.entries(), answer.entries)
