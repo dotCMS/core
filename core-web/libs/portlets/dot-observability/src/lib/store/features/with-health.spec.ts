@@ -381,6 +381,21 @@ describe('withHealth', () => {
         });
     });
 
+    describe('choosing another node', () => {
+        it('should not let a read of the previous node repopulate the health', () => {
+            const read = new Subject<ObservabilityHealth>();
+            setUp(vi.fn().mockReturnValue(read));
+
+            // The read of this node is still in flight when the picker is used.
+            store.setActiveSection('metrics');
+            store.selectNode('node-b');
+            read.next(createHealth());
+            read.complete();
+
+            expect(store.health()).toBeNull();
+        });
+    });
+
     describe('choosing another node during a re-run', () => {
         it('should keep the re-run in progress after choosing another node and coming back', () => {
             setUp(

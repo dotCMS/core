@@ -101,7 +101,7 @@ export function withMetrics() {
                                     }
                                 }),
                                 finalize(() => {
-                                    if (generation === clearGeneration && inFlightFor === node) {
+                                    if (inFlightFor === node) {
                                         inFlightFor = undefined;
                                     }
                                 })

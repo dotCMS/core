@@ -394,6 +394,14 @@ describe('DotObservabilityHealthComponent', () => {
             expect(spectator.query('dot-observability-node-picker')).toExist();
         });
 
+        it('should not say this node is being re-run under another node results', () => {
+            store.healthRerunning.set(true);
+            store.selectedNode.set('b');
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('health-rerun-progress'))).toBeNull();
+        });
+
         it('should not offer a re-run, which runs only this node checks', () => {
             store.selectedNode.set('b');
             spectator.detectChanges();

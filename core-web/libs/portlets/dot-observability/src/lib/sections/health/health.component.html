@@ -55,7 +55,8 @@
         }
     }
 
-    @if (store.healthRerunning()) {
+    <!-- The re-run is this node's, so its progress is not shown over another node's results. -->
+    @if (store.selectedNode() === null && store.healthRerunning()) {
         <p class="m-0" role="status" data-testid="health-rerun-progress">
             {{ 'observability.health.rerun.progress' | dm }}
         </p>
