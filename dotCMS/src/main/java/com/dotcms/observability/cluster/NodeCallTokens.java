@@ -69,7 +69,7 @@ public class NodeCallTokens {
     private final Map<String, Long> used = new ConcurrentHashMap<>();
 
     /**
-     * @param secret the installation's signing secret; {@code null} or empty when it cannot be read
+     * @param secret reads the installation's signing secret; {@code null}, empty or an exception when it cannot
      * @param clock  the clock issue and expiry times are read from
      */
     public NodeCallTokens(final Supplier<byte[]> secret, final Clock clock) {
@@ -116,8 +116,9 @@ public class NodeCallTokens {
 
     /**
      * Checks a token presented to this node: its signature, that it has not expired and does not expire further in
-     * the future than its life plus the clock allowance, that it names this server and the query asked for, and that it was not accepted
-     * before. An accepted token is remembered until it expires.
+     * the future than its life plus the clock allowance, that it names
+     * this server and the query asked for, and that it was not accepted before. An accepted
+     * token is remembered until it expires.
      *
      * @param token       the presented token, possibly {@code null}
      * @param ownServerId this node's server id
@@ -135,7 +136,8 @@ public class NodeCallTokens {
         final long expiry = c.path("exp").asLong(0);
         final String id = c.path("jti").asText("");
         final String userId = c.path("sub").asText("");
-        if (expiry <= now || expiry > now + LIFETIME.plus(CLOCK_SKEW).toMillis() || id.isEmpty() || userId.isEmpty()
+        if (expiry <= now || expiry > now + LIFETIME.plus(CLOCK_SKEW).toMillis() || id.isEmpty()
+                || userId.isEmpty()
                 || !ownServerId.equals(c.path("aud").asText()) || !query.equals(c.path("qry").asText())) {
             Logger.debug(NodeCallTokens.class, "Node call refused: token expired or meant for another call");
             return Optional.empty();
@@ -187,8 +189,17 @@ public class NodeCallTokens {
 
     private synchronized Optional<byte[]> readKey() {
         if (derivedKey == null && clock.millis() >= nextKeyAttempt) {
+            final boolean firstAttempt = nextKeyAttempt == 0;
             nextKeyAttempt = clock.millis() + KEY_RETRY.toMillis();
-            derivedKey = derive(secret.get()).orElse(null);
+            try {
+                derivedKey = derive(secret.get());
+            } catch (final Exception e) {
+                // Warned when it starts, not on every retry.
+                if (firstAttempt) {
+                    Logger.warn(NodeCallTokens.class, "No signing secret is available, so every-node queries are"
+                            + " refused; it is read again every minute: " + e.getMessage());
+                }
+            }
         }
         return Optional.ofNullable(derivedKey);
     }
@@ -198,19 +209,15 @@ public class NodeCallTokens {
      * secret.
      *
      * @param secret the secret, possibly {@code null}
-     * @return the derived key, or empty when there is no secret
+     * @return the derived key
+     * @throws GeneralSecurityException when the key cannot be derived
+     * @throws IllegalStateException    when there is no secret
      */
-    private static Optional<byte[]> derive(final byte[] secret) {
+    private static byte[] derive(final byte[] secret) throws GeneralSecurityException {
         if (secret == null || secret.length == 0) {
-            Logger.warn(NodeCallTokens.class, "No signing secret is available; every-node queries are refused");
-            return Optional.empty();
+            throw new IllegalStateException("the installation signing secret is empty");
         }
-        try {
-            return Optional.of(hmac(secret, PURPOSE));
-        } catch (final GeneralSecurityException e) {
-            Logger.warn(NodeCallTokens.class, "Could not derive the node-call key: " + e.getMessage());
-            return Optional.empty();
-        }
+        return hmac(secret, PURPOSE);
     }
 
     private static byte[] hmac(final byte[] key, final byte[] data) throws GeneralSecurityException {
@@ -224,19 +231,14 @@ public class NodeCallTokens {
      * ({@code json.web.token.signing.key.factory}). Nodes of one installation share it: by default it is read from
      * the shared assets folder or from configuration.
      *
-     * @return the secret's bytes, or {@code null} when it cannot be read
+     * @return the secret's bytes, or {@code null} when there is none
      */
     private static byte[] installationSecret() {
-        try {
-            final String factoryClass = Config.getStringProperty(
-                    JsonWebTokenFactory.JSON_WEB_TOKEN_SIGNING_KEY_FACTORY,
-                    JsonWebTokenFactory.DEFAULT_JSON_WEB_TOKEN_SIGNING_KEY_FACTORY_CLASS);
-            final SigningKeyFactory factory = (SigningKeyFactory) ReflectionUtils.newInstance(factoryClass);
-            final Key signingKey = factory == null ? null : factory.getKey();
-            return signingKey == null ? null : signingKey.getEncoded();
-        } catch (final Exception e) {
-            Logger.warn(NodeCallTokens.class, "Could not read the installation signing secret: " + e.getMessage());
-            return null;
-        }
+        final String factoryClass = Config.getStringProperty(
+                JsonWebTokenFactory.JSON_WEB_TOKEN_SIGNING_KEY_FACTORY,
+                JsonWebTokenFactory.DEFAULT_JSON_WEB_TOKEN_SIGNING_KEY_FACTORY_CLASS);
+        final SigningKeyFactory factory = (SigningKeyFactory) ReflectionUtils.newInstance(factoryClass);
+        final Key signingKey = factory == null ? null : factory.getKey();
+        return signingKey == null ? null : signingKey.getEncoded();
     }
 }

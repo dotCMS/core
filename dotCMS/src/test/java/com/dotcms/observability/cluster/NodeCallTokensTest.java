@@ -12,9 +12,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.Test;
 
 /**
@@ -228,5 +235,41 @@ public class NodeCallTokensTest {
         now.set(NOW.plusSeconds(600));
         late.issue("u", "server-b", "logs");
         assertEquals(2, reads.get());
+    }
+
+    /**
+     * Given: a signing secret that cannot be read for several minutes.
+     * When:  tokens are asked for throughout.
+     * Then:  one warning is written, not one for every read.
+     */
+    @Test
+    public void issue_warnsOnceWhileTheSecretCannotBeRead() {
+        final NodeCallTokens never = new NodeCallTokens(() -> null, clock);
+        final List<String> warnings = new CopyOnWriteArrayList<>();
+        final org.apache.logging.log4j.core.Logger logger =
+                (org.apache.logging.log4j.core.Logger) LogManager.getLogger(NodeCallTokens.class);
+        final AbstractAppender appender = new AbstractAppender("warnings", null, null, true, Property.EMPTY_ARRAY) {
+            @Override
+            public void append(final LogEvent event) {
+                if (event.getLevel() == Level.WARN) {
+                    warnings.add(event.getMessage().getFormattedMessage());
+                }
+            }
+        };
+        appender.start();
+        final Level before = logger.getLevel();
+        logger.addAppender(appender);
+        logger.setLevel(Level.WARN);
+        try {
+            for (int minute = 0; minute < 3; minute++) {
+                now.set(NOW.plusSeconds(61L * minute));
+                assertThrows(IllegalStateException.class, () -> never.issue("u", "server-b", "logs"));
+            }
+        } finally {
+            logger.removeAppender(appender);
+            logger.setLevel(before);
+        }
+
+        assertEquals(warnings.toString(), 1, warnings.size());
     }
 }
