@@ -31,6 +31,8 @@ export interface LogNodeAnswer extends ObservabilityNode {
     answer: ObservabilityNodeAnswer;
     /** When the node started capturing; a new value means it restarted. */
     capturingSince?: number | null;
+    /** How many of its entries match the filters; null when it did not answer. */
+    matched?: number | null;
 }
 
 export interface LogNotHeld {

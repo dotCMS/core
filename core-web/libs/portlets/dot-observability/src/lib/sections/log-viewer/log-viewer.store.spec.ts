@@ -908,6 +908,31 @@ describe('LogViewerStore', () => {
             expect(keys()).toEqual(['b:1', 'a:2']);
         });
 
+        it('should not count what a node answering for the first time holds as skipped', () => {
+            const node = (serverId: string, matched: number) => ({
+                serverId,
+                name: serverId,
+                self: serverId === 'a',
+                answer: 'ANSWERED' as const,
+                matched
+            });
+            answers(
+                createLogEntries({ entries: [entryOf('a', 1, 10)], cursors: { a: 1 } }),
+                createLogEntries({
+                    entries: [entryOf('a', 2, 30), entryOf('b', 5000, 20)],
+                    // Three of node a's new matches were left out, and 2,999 older ones of node b.
+                    skipped: 3 + 2999,
+                    cursors: { a: 2, b: 5000 },
+                    nodes: [node('a', 100), node('b', 3000)]
+                })
+            );
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(store.skipped()).toBe(3);
+        });
+
         it('should forget the unanswered nodes when going back to this node', () => {
             openAll();
             store.setFilter(createLogViewerFilter());

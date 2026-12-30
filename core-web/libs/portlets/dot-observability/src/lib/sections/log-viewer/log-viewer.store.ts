@@ -108,6 +108,20 @@ function advanced(cursor: LogCursor, answer: LogEntries): LogCursor {
 }
 
 /**
+ * How many of the answer's skipped entries are from nodes that had no cursor yet: what such a node
+ * held before its first answer did not arrive faster than it could be shown.
+ */
+function skippedByNewNodes(cursor: LogCursor, answer: LogEntries): number {
+    return (answer.nodes ?? [])
+        .filter((node) => node.matched != null && !(node.serverId in (cursor as object)))
+        .reduce((total, node) => {
+            const shown = answer.entries.filter((entry) => entry.serverId === node.serverId);
+
+            return total + Math.max(0, (node.matched as number) - shown.length);
+        }, 0);
+}
+
+/**
  * When each node in the answer started capturing, by server id in the all-nodes view and under ''
  * for this node; a node that is not capturing or did not answer is left out.
  */
@@ -262,6 +276,7 @@ export const LogViewerStore = signalStore(
 
                         return;
                     }
+                    const skipped = answer.skipped - skippedByNewNodes(cursor as LogCursor, answer);
                     cursor = advanced(cursor as LogCursor, answer);
                     startedAt = { ...startedAt, ...captureStarts(answer) };
                     // The all-nodes cap adds up the answering nodes, so a silent one must not
@@ -290,7 +305,7 @@ export const LogViewerStore = signalStore(
                         ...bufferState(answer),
                         entries: dropped ? entries.slice(dropped) : entries,
                         hasOlder: !allNodes() && (store.hasOlder() || dropped > 0),
-                        skipped: store.skipped() + answer.skipped,
+                        skipped: store.skipped() + Math.max(0, skipped),
                         missed: store.missed() + answer.missed,
                         status: ComponentStatus.LOADED
                     });
