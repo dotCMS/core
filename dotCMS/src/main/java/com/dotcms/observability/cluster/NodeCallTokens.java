@@ -26,7 +26,8 @@ import javax.crypto.spec.SecretKeySpec;
 
 /**
  * Issues and checks the token one node sends another for an every-node query. A token names the requesting user, the
- * one server it is for and the one query it allows; it lives 30 seconds and is accepted once. It is signed with a key
+ * one server it is for and the one query it allows; it lives 30 seconds and is accepted once, by a node whose clock
+ * is at most 15 seconds behind the issuer's. It is signed with a key
  * derived for this purpose alone from the installation's signing secret, the one API tokens are signed with, so only
  * nodes of this installation can issue it, and it can never pass as an API token or the reverse. It travels only in
  * the {@link #HEADER} header and only the internal node query endpoint reads it.
@@ -39,6 +40,15 @@ public class NodeCallTokens {
     /** How long a token is accepted after it is issued. */
     static final Duration LIFETIME = Duration.ofSeconds(30);
 
+    /**
+     * How far behind the issuing node's clock the receiving node's may be. Synchronized clocks differ by well under
+     * a second; this leaves room for a node that has drifted, and is half the life of a token.
+     */
+    static final Duration CLOCK_SKEW = Duration.ofSeconds(15);
+
+    /** How long to wait after the signing secret could not be read before reading it again. */
+    private static final Duration KEY_RETRY = Duration.ofMinutes(1);
+
     private static final String PREFIX = "dnc1";
     private static final String HMAC = "HmacSHA256";
     /** Fixed label for deriving the node-call key; no other use of the signing secret uses it. */
@@ -49,8 +59,12 @@ public class NodeCallTokens {
     private static final Lazy<NodeCallTokens> INSTANCE = Lazy.of(
             () -> new NodeCallTokens(NodeCallTokens::installationSecret, Clock.systemUTC()));
 
-    private final Lazy<Optional<byte[]>> key;
+    private final Supplier<byte[]> secret;
     private final Clock clock;
+    /** The derived key; {@code null} until the secret has been read. */
+    private volatile byte[] derivedKey;
+    /** When the secret may next be read, in epoch milliseconds. */
+    private long nextKeyAttempt;
     /** The ids of accepted tokens, each with its expiry in epoch milliseconds, so none is accepted twice. */
     private final Map<String, Long> used = new ConcurrentHashMap<>();
 
@@ -59,7 +73,7 @@ public class NodeCallTokens {
      * @param clock  the clock issue and expiry times are read from
      */
     public NodeCallTokens(final Supplier<byte[]> secret, final Clock clock) {
-        this.key = Lazy.of(() -> derive(secret.get()));
+        this.secret = secret;
         this.clock = clock;
     }
 
@@ -82,7 +96,7 @@ public class NodeCallTokens {
      * @throws IllegalStateException when the installation's signing secret cannot be read
      */
     public String issue(final String userId, final String audience, final String query) {
-        final byte[] signingKey = key.get().orElseThrow(
+        final byte[] signingKey = key().orElseThrow(
                 () -> new IllegalStateException("The installation signing secret could not be read"));
         final long now = clock.millis();
         final Map<String, Object> claims = new LinkedHashMap<>();
@@ -101,8 +115,8 @@ public class NodeCallTokens {
     }
 
     /**
-     * Checks a token presented to this node: its signature, that it has not expired and was not issued further in
-     * the future than its life, that it names this server and the query asked for, and that it was not accepted
+     * Checks a token presented to this node: its signature, that it has not expired and does not expire further in
+     * the future than its life plus the clock allowance, that it names this server and the query asked for, and that it was not accepted
      * before. An accepted token is remembered until it expires.
      *
      * @param token       the presented token, possibly {@code null}
@@ -121,7 +135,7 @@ public class NodeCallTokens {
         final long expiry = c.path("exp").asLong(0);
         final String id = c.path("jti").asText("");
         final String userId = c.path("sub").asText("");
-        if (expiry <= now || expiry > now + LIFETIME.toMillis() || id.isEmpty() || userId.isEmpty()
+        if (expiry <= now || expiry > now + LIFETIME.plus(CLOCK_SKEW).toMillis() || id.isEmpty() || userId.isEmpty()
                 || !ownServerId.equals(c.path("aud").asText()) || !query.equals(c.path("qry").asText())) {
             Logger.debug(NodeCallTokens.class, "Node call refused: token expired or meant for another call");
             return Optional.empty();
@@ -141,7 +155,7 @@ public class NodeCallTokens {
      * @return the claims, or empty when the token is malformed, unsigned by this installation, or there is no key
      */
     private Optional<JsonNode> signedClaims(final String token) {
-        final Optional<byte[]> signingKey = key.get();
+        final Optional<byte[]> signingKey = key();
         if (token == null || signingKey.isEmpty()) {
             return Optional.empty();
         }
@@ -159,6 +173,24 @@ public class NodeCallTokens {
         } catch (final Exception e) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * Returns the node-call key, reading the installation secret until a read succeeds, at most once a minute.
+     *
+     * @return the key, or empty while the secret cannot be read
+     */
+    private Optional<byte[]> key() {
+        final byte[] known = derivedKey;
+        return known != null ? Optional.of(known) : readKey();
+    }
+
+    private synchronized Optional<byte[]> readKey() {
+        if (derivedKey == null && clock.millis() >= nextKeyAttempt) {
+            nextKeyAttempt = clock.millis() + KEY_RETRY.toMillis();
+            derivedKey = derive(secret.get()).orElse(null);
+        }
+        return Optional.ofNullable(derivedKey);
     }
 
     /**

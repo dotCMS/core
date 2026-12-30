@@ -3,6 +3,7 @@ package com.dotcms.observability.cluster;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -12,6 +13,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
 
@@ -186,5 +188,45 @@ public class NodeCallTokensTest {
         org.junit.Assert.assertThrows(IllegalStateException.class,
                 () -> keyless.issue("dotcms.org.1", "server-b", "logs"));
         assertEquals(Optional.empty(), keyless.verify(token, "server-b", "logs"));
+    }
+
+    /**
+     * Given: a token from a node whose clock is a few seconds ahead of the receiver's.
+     * When:  the receiver verifies it.
+     * Then:  it is accepted, once, within the 15-second allowance for clock differences, and refused beyond it.
+     */
+    @Test
+    public void verify_allowsForAReceiverWhoseClockIsSlightlyBehind() {
+        final String token = tokens.issue("dotcms.org.1", "server-b", "logs");
+        final String farAhead = tokens.issue("dotcms.org.1", "server-b", "logs");
+
+        now.set(NOW.minusSeconds(5));
+        assertEquals(Optional.of("dotcms.org.1"), tokens.verify(token, "server-b", "logs"));
+        assertEquals(Optional.empty(), tokens.verify(token, "server-b", "logs"));
+
+        now.set(NOW.minusSeconds(16));
+        assertEquals(Optional.empty(), tokens.verify(farAhead, "server-b", "logs"));
+    }
+
+    /**
+     * Given: a signing secret that cannot be read at first.
+     * When:  tokens are asked for before and after a minute has passed.
+     * Then:  the failed read is retried no sooner than a minute later, and a successful read is kept.
+     */
+    @Test
+    public void issue_readsTheSecretAgainAMinuteAfterAFailedRead() {
+        final AtomicInteger reads = new AtomicInteger();
+        final NodeCallTokens late = new NodeCallTokens(() -> reads.incrementAndGet() == 1 ? null : SECRET, clock);
+
+        assertThrows(IllegalStateException.class, () -> late.issue("u", "server-b", "logs"));
+        now.set(NOW.plusSeconds(59));
+        assertThrows(IllegalStateException.class, () -> late.issue("u", "server-b", "logs"));
+        assertEquals(1, reads.get());
+
+        now.set(NOW.plusSeconds(61));
+        late.issue("u", "server-b", "logs");
+        now.set(NOW.plusSeconds(600));
+        late.issue("u", "server-b", "logs");
+        assertEquals(2, reads.get());
     }
 }
