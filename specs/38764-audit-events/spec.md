@@ -9,8 +9,9 @@
 **Type**: New Feature
 
 **Input**: dotCMS reports its own security-relevant actions (sign-ins, credential changes, role
-grants, bulk data export, plugin upload, log level and log profile changes) as typed, documented, machine-readable events that
-operators can forward to a monitoring system and alert on.
+grants, bulk data export, plugin upload, log level and log profile changes) as typed,
+documented, machine-readable events that operators can forward to a monitoring system and
+alert on.
 
 ## Background
 
@@ -154,19 +155,20 @@ affected account, and no event contains a password, a reset link or a token valu
 
 ---
 
-### User Story 4 - See the actions that change privileges, move data out or add code (Priority: P2)
+### User Story 4 - See the actions that change privileges, move data out, add code or change logging (Priority: P2)
 
 As a security operator, I receive an event when a role is granted or revoked, when the database
-or a bulk copy of the site's data is downloaded, and when a plugin is uploaded, so that I can
-alert on the actions with the largest consequences.
+or a bulk copy of the site's data is downloaded, when a plugin is uploaded, directly or inside a
+bundle, and when a log level or log profile is changed, so that I can alert on the actions with
+the largest consequences.
 
 **Why this priority**: These few actions have the largest consequences of anything an
 administrator can do, and they are rare in normal use, so an alert on them is cheap and
 meaningful. Today several of them are recorded without the acting user or not at all.
 
-**Independent Test**: Grant and revoke a role, download each kind of bulk export, and upload a
-plugin. Each produces one event that names the acting user, the client address and the thing
-acted on.
+**Independent Test**: Grant and revoke a role, download each kind of bulk export, upload a
+plugin directly and inside a bundle, and turn a log level on and off. Each produces one event
+that names the acting user, the client address and the thing acted on.
 
 **Acceptance Scenarios**:
 
@@ -349,7 +351,7 @@ perform audited actions, and confirm that no audit output is produced.
   | `role.grant`, `role.revoke` | One or more roles are granted to or removed from a user, by any path, including roles assigned while creating a user. The event lists the roles. |
   | `export.bulk` | A database export, a starter export with or without assets, or the complete set of assets is downloaded. States which. |
   | `plugin.upload` | A plugin file is uploaded through the product, directly or inside a bundle a user uploads. States how the upload arrived. `success` means the file was accepted and stored. |
-  | `logging.change` | A log level or log profile is turned on, extended, turned off or reverted, through the Observability portlet, or through the logger API while the observability logging controls are on, or a timed one ends at its end time. A change that lasts until restart and is ended by a restart is not recorded. A change that ends at its end time is recorded as made by the system, at the time the end was noticed, and the scheduled end is carried separately. |
+  | `logging.change` | A log level or log profile is turned on, extended, turned off or reverted, through the Observability portlet, or through the logger API while the observability logging controls are on, or a timed one ends at its end time. A change that lasts until restart and is ended by a restart is not recorded. A change that ends at its end time is recorded as made by the system, at the time the end was noticed, and the scheduled end is carried separately. Only changes that take effect are recorded; refused or failed attempts are not. |
   | `audit.start`, `audit.stop` | The audit stream starts or stops. |
   | `audit.events.lost` | The stream resumes after losing events; states how many. |
 
@@ -446,8 +448,9 @@ perform audited actions, and confirm that no audit output is produced.
   push-publishing bundles sent by another server; for other downloads such as log files; and
   for refused access to content. These are planned as later additions to the same catalogue.
 - Recording the end of a session by expiry, and the end of a lock.
-- Log level changes made while the observability logging controls are off, or by means
-  outside the product's screens and API.
+- Log level and log profile changes made while the observability logging controls are off,
+  or by means outside the product's screens and API; and refused or failed attempts to change
+  a log level or log profile.
 - Generating a starter file onto the server's own disk without downloading it, which an
   optional older setting allows.
 - Events for ordinary administrative and content activity (publishing, workflow, templates).
@@ -466,8 +469,8 @@ perform audited actions, and confirm that no audit output is produced.
   unauthenticated caller. While "log in as" is active, the actor is the user being acted as at
   the moment of the action, recorded separately from the user who authenticated the session.
 - **Target**: What the action was applied to: a user account, an API token, an export, a
-  plugin file, or a log level or log profile, identified by type, identifier and name. For role events the target is the
-  user, and the roles are listed as an attribute of the event.
+  plugin file, or a log level or log profile, identified by type, identifier and name. For
+  role events the target is the user, and the roles are listed as an attribute of the event.
 - **Audit stream status**: The counts of events written, dropped and failed since start.
 
 ## Success Criteria *(mandatory)*
@@ -503,8 +506,9 @@ perform audited actions, and confirm that no audit output is produced.
 
 - **Existing behavior touched**: Sign-in in all its forms, including the older admin sign-in
   screens, WebDAV and single sign-on; user and role administration; API token management;
-  database, starter and asset export; plugin upload; log level and log profile changes. All of these are in, or reachable through, the older product surface, which
-  is why FR-011 requires the same event whichever interface is used. The existing free-text
+  database, starter and asset export; plugin upload; log level and log profile changes. Most
+  of these are in, or reachable through, the older product surface, which is why FR-011
+  requires the same event whichever interface is used. The existing free-text
   security, admin and activity log lines are left exactly as they are.
 - **Backward-compatibility expectations**: No existing API, admin workflow or log line changes.
   One thing is new for an operator on upgrade, because the feature is on by default: a new
