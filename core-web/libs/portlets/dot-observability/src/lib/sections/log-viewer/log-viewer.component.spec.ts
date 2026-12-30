@@ -226,6 +226,16 @@ describe('DotObservabilityLogViewerComponent', () => {
             expect(note).toContain('com.dotcms.auth');
             expect(note).toContain('INFO');
         });
+
+        it('should call the root logger what the Logging section calls it', () => {
+            setLoadedLogs(
+                store,
+                createLogEntries({ levelNotes: [{ name: 'ROOT', effectiveLevel: 'INFO' }] })
+            );
+            setUp({ level: 'DEBUG' });
+
+            expect(text('log-viewer-level-note')).toContain('Root logger writes INFO');
+        });
     });
 
     describe('following', () => {

@@ -25,7 +25,7 @@ import {
 } from '../../../models/observability.models';
 import { OBSERVABILITY_PAGE_SIZE } from '../../../services/dot-observability.service';
 import { ObservabilityStore } from '../../../store/observability.store';
-import { profileLabel } from '../../../utils/logging-text';
+import { loggerNames, profileLabel } from '../../../utils/logging-text';
 import { logViewerLink } from '../../log-viewer/log-viewer-query-params';
 
 /** Actions that start a change; the Log viewer link starts from the time of one of these. */
@@ -138,13 +138,15 @@ export class DotObservabilityChangeHistoryComponent {
                 ?.at ?? null;
 
         return entries.map((entry) => {
+            const names = loggerNames(this.#messages, entry.names);
             const area =
                 entry.type === 'PROFILE' && entry.profileId
                     ? profileLabel(this.#messages, entry.profileId)
-                    : entry.names.join(', ');
+                    : names;
 
             return {
                 entry,
+                names,
                 area,
                 who: this.#who(entry),
                 running: RUNNING_ACTIONS.includes(entry.action),

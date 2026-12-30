@@ -28,7 +28,13 @@ import { DotObservabilityCopyNameComponent } from '../../../components/copy-name
 import { DotObservabilityLevelDialogComponent } from '../../../dialogs/level-dialog/level-dialog.component';
 import { OBSERVABILITY_PAGE_SIZE } from '../../../services/dot-observability.service';
 import { ObservabilityStore } from '../../../store/observability.store';
-import { isLoggerName, loggerLabel, profileLabel } from '../../../utils/logging-text';
+import {
+    isLoggerName,
+    loggerLabel,
+    loggerName,
+    loggerNames,
+    profileLabel
+} from '../../../utils/logging-text';
 
 /** How long typing must pause before the search runs. */
 export const LOGGER_SEARCH_DEBOUNCE_MS = 300;
@@ -142,8 +148,12 @@ export class DotObservabilityLoggerTableComponent {
             label: loggerLabel(this.#messages, logger.name),
             setLevelLabel: this.#messages.get(
                 'observability.logging.loggers.set-level.label',
-                logger.name
+                loggerName(this.#messages, logger.name)
             ),
+            inheritedFrom:
+                logger.source === 'INHERITED' && logger.inheritedFrom
+                    ? loggerName(this.#messages, logger.inheritedFrom)
+                    : null,
             heldBy:
                 logger.source === 'PROFILE' && logger.profileId
                     ? profileLabel(this.#messages, logger.profileId)
@@ -184,7 +194,7 @@ export class DotObservabilityLoggerTableComponent {
             return null;
         }
 
-        const names = change.names.join(', ');
+        const names = loggerNames(this.#messages, change.names);
         const undone = change.state !== 'ACTIVE';
         let text: string;
         if (undone) {
@@ -284,6 +294,10 @@ export class DotObservabilityLoggerTableComponent {
     protected undo(changeId: string): void {
         this.#undoing = changeId;
         this.store.undoLevel(changeId);
+    }
+
+    protected typedLabel(name: string): string {
+        return loggerName(this.#messages, name);
     }
 
     protected openDialog(name: string, level: string | null): void {

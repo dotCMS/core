@@ -99,7 +99,7 @@
                 [outlined]="true"
                 (click)="openDialog(name, null)"
                 data-testid="logger-table-set-typed">
-                {{ 'observability.logging.loggers.set-typed' | dm: [name] }}
+                {{ 'observability.logging.loggers.set-typed' | dm: [typedLabel(name)] }}
             </button>
         </div>
     }
@@ -191,11 +191,8 @@
                         </td>
                         <td class="p-2" data-testid="logger-table-source">
                             {{ 'observability.logging.source.' + row.logger.source | dm }}
-                            @if (row.logger.source === 'INHERITED' && row.logger.inheritedFrom) {
-                                {{
-                                    'observability.logging.loggers.inherited-from'
-                                        | dm: [row.logger.inheritedFrom]
-                                }}
+                            @if (row.inheritedFrom; as from) {
+                                {{ 'observability.logging.loggers.inherited-from' | dm: [from] }}
                             }
                         </td>
                         <td class="p-2">

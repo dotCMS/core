@@ -45,9 +45,9 @@
             <dot-observability-time [value]="iso(store.notHeld().last)" />
         </p-message>
     }
-    @for (note of store.levelNotes(); track note.name) {
+    @for (note of levelNotes(); track note.name) {
         <p-message severity="info" [closable]="false" data-testid="log-viewer-level-note">
-            {{ 'observability.logs.level-note' | dm: [note.name, note.effectiveLevel] }}
+            {{ 'observability.logs.level-note' | dm: [note.label, note.effectiveLevel] }}
         </p-message>
     }
     @if (store.skipped() > 0) {

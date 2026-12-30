@@ -245,6 +245,22 @@ describe('DotObservabilityLoggerTableComponent', () => {
             );
         });
 
+        it('should name the root logger in words on its action and where a level comes from', () => {
+            setLoadedLoggers(store, [
+                createLoggerState({ name: 'ROOT' }),
+                createLoggerState({ source: 'INHERITED', ownLevel: null, inheritedFrom: 'ROOT' })
+            ]);
+            spectator.detectChanges();
+
+            expect(inRow('ROOT', 'logger-table-set-level')).toHaveAttribute(
+                'aria-label',
+                'Set level of Root logger'
+            );
+            expect(inRow('com.dotcms.rendering', 'logger-table-source')).toContainText(
+                'from Root logger'
+            );
+        });
+
         it('should give each level action an accessible name with the logger', () => {
             expect(inRow('com.dotcms.rendering', 'logger-table-set-level')).toHaveAttribute(
                 'aria-label',
@@ -583,6 +599,15 @@ describe('DotObservabilityLoggerTableComponent', () => {
             expect(spectator.query(byTestId('level-notice'))).toContainText(
                 'com.dotcms.content set to DEBUG for 1 minute.'
             );
+        });
+
+        it('should call the root logger what the table and the dialog call it', () => {
+            store.levelNotice.set(createLevelChange({ names: ['ROOT'], level: 'WARN' }));
+            spectator.detectChanges();
+
+            const notice = spectator.query(byTestId('level-notice'));
+            expect(notice).toContainText('Root logger set to WARN');
+            expect(notice).not.toContainText('ROOT');
         });
 
         it('should say no node has confirmed when the change asked no node', () => {
