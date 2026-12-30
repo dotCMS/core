@@ -93,6 +93,7 @@
             id="log-filter-from"
             pInputText
             type="datetime-local"
+            step="1"
             [value]="toLocalInput(filter().from)"
             data-testid="log-filter-from"
             (change)="setTime('from', fromInput.value)" />
@@ -107,6 +108,7 @@
             id="log-filter-to"
             pInputText
             type="datetime-local"
+            step="1"
             [value]="toLocalInput(filter().to)"
             data-testid="log-filter-to"
             (change)="setTime('to', toInput.value)" />

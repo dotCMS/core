@@ -17,7 +17,7 @@ import { LOG_LEVELS, LogLevel, LogViewerFilter } from '../../../models/log-viewe
 /** How long typing in the text field must pause before the filter changes. */
 export const LOG_FILTER_TEXT_DEBOUNCE_MS = 300;
 
-/** `datetime-local` value (local time, to the minute) of an ISO instant. */
+/** `datetime-local` value (local time, to the second) of an ISO instant. */
 function toLocalInput(iso: string | null): string {
     if (!iso) {
         return '';
@@ -25,7 +25,7 @@ function toLocalInput(iso: string | null): string {
     const date = new Date(iso);
     const pad = (value: number) => String(value).padStart(2, '0');
 
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
 /**

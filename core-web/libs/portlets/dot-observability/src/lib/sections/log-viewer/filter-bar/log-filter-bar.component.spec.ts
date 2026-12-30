@@ -153,6 +153,21 @@ describe('DotLogFilterBarComponent', () => {
             ]);
         });
 
+        it('should show and accept seconds, so a shared link keeps its exact range', () => {
+            const range = {
+                from: new Date(2026, 11, 9, 15, 4, 5).toISOString(),
+                to: new Date(2026, 11, 9, 15, 4, 50).toISOString()
+            };
+            render(createLogViewerFilter(range));
+
+            const from = spectator.query(byTestId('log-filter-from')) as HTMLInputElement;
+            const to = spectator.query(byTestId('log-filter-to')) as HTMLInputElement;
+            expect(new Date(from.value).toISOString()).toBe(range.from);
+            expect(new Date(to.value).toISOString()).toBe(range.to);
+            expect(from).toHaveAttribute('step', '1');
+            expect(to).toHaveAttribute('step', '1');
+        });
+
         it('should clear the end time when its field is emptied', () => {
             render(createLogViewerFilter({ to: '2026-12-09T15:00:00.000Z' }));
 
