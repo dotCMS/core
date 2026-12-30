@@ -19,7 +19,8 @@
   "description": "Official Angular Components library to render a dotCMS page.",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dotCMS/core.git#main"
+    "url": "git+https://github.com/dotCMS/core.git#main",
+    "directory": "core-web/libs/sdk/angular"
   },
   "keywords": [
     "dotCMS",

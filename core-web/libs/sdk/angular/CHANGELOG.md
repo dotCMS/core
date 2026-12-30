@@ -199,3 +199,43 @@ export class MyContentletComponent {
 - **Flexibility**: Custom renderers now have access to the complete node structure including type, attributes, marks, and nested content
 - **Type Safety**: Improved TypeScript type inference and IDE autocomplete support
 - **Maintainability**: Reduced type redundancy and clearer API surface
+
+## v1.1.1
+
+### ✨ Added - Enhanced Client Architecture
+
+**New Features:**
+- Added `DotCMSAngularProviderConfig` for Angular-specific configuration
+- Custom HTTP client support with Angular's `HttpClient` integration
+- Enhanced image optimization with automatic quality control (default: 50%)
+- Improved provider system with better error handling and type safety
+
+**No Breaking Changes:**
+- `DotCMSClient` remains the same - no migration required
+- All existing code continues to work without changes
+- New features are additive and optional
+
+### 🔄 Enhanced - Provider System
+
+**Improvements:**
+- Enhanced `provideDotCMSClient` with optional custom HTTP client factory
+- Added `DotCMSAngularProviderConfig` interface for better type safety
+- Improved error handling and HTTP client architecture
+
+**New Configuration Options:**
+```typescript
+provideDotCMSClient({
+  dotcmsUrl: environment.dotcmsUrl,
+  authToken: environment.authToken,
+  siteId: environment.siteId,
+  httpClient: (http: HttpClient) => new AngularHttpClient(http) // New!
+})
+```
+
+### 🎨 Enhanced - Image Loading
+
+**Improvements:**
+- Automatic quality optimization for better performance
+- Enhanced responsive image support
+- Improved language-specific image handling
+- Better integration with Angular's `NgOptimizedImage` directive

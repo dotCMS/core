@@ -4,6 +4,7 @@
     "lib": {
         "entryFile": "src/public_api.ts"
     },
+    "assets": ["MIGRATION.md", "CHANGELOG.md", "docs/*.md"],
     "allowedNonPeerDependencies": [
         "@dotcms/uve",
         "@dotcms/client",
