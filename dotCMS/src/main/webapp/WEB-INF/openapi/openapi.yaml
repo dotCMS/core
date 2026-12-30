@@ -15104,8 +15104,8 @@ paths:
         \ with its time and offset from UTC in the zone tz, then the level, thread,\
         \ node and logger. With nodes=all, every running node is asked, the entries\
         \ are merged by time, and the file ends with a line for each node that did\
-        \ not answer within 5 seconds. A node builds one such download at a time.\
-        \ Requires the CMS Administrator role."
+        \ not answer within 5 seconds. A node builds one such download at a time and\
+        \ refuses another with 429. Requires the CMS Administrator role."
       operationId: downloadObservabilityLogs
       parameters:
       - description: "Minimum level: TRACE, DEBUG, INFO, WARN, ERROR or FATAL, in\
@@ -15168,6 +15168,10 @@ paths:
           content:
             application/json: {}
           description: Not signed in as a CMS Administrator
+        "429":
+          content:
+            application/json: {}
+          description: "LOG_DOWNLOAD_BUSY: another all-nodes download is running"
       summary: Download this node's held log entries
       tags:
       - Observability

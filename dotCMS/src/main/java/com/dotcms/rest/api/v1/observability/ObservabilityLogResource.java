@@ -28,15 +28,19 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.vavr.control.Try;
 import java.io.BufferedWriter;
+import java.io.Closeable;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -49,6 +53,7 @@ import javax.ws.rs.core.Context;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import javax.ws.rs.core.StreamingOutput;
+import org.glassfish.jersey.server.CloseableService;
 
 /**
  * The Log viewer: reads and downloads the log entries this node holds in memory (FR-046 to FR-052,
@@ -63,15 +68,22 @@ public class ObservabilityLogResource {
     private static final String LOGS_QUERY = "logs";
     private static final String TEXT_PLAIN_UTF8 = "text/plain; charset=utf-8";
     /**
-     * Held while an all-nodes download is collected and written: it holds every node's entries in memory, so this
-     * node builds one at a time and others wait their turn.
+     * Held from the start of an all-nodes download until it is written: it holds every node's entries in memory, so
+     * this node builds one at a time.
      */
-    private static final ReentrantLock ALL_NODES_DOWNLOAD = new ReentrantLock();
+    private static final Semaphore ALL_NODES_DOWNLOAD = new Semaphore(1);
+    /** How long an all-nodes download waits for the one before it before it is refused. */
+    private static final Duration DOWNLOAD_TURN_WAIT = Duration.ofSeconds(10);
 
     private final WebResource webResource;
     private final Supplier<LogCapture> capture = Suppliers.memoize(LogCapture::get);
     private final Supplier<NodeIdentity> nodeIdentity;
     private final Supplier<NodeQueryClient> nodeQueryClient;
+    private final Duration downloadTurnWait;
+
+    /** Closes what it is given when the request ends; set by the server, {@code null} when constructed directly. */
+    @Context
+    CloseableService closeables;
 
     /** Creates the resource over this node's capture, which is looked up on first use so a 404 does no work. */
     public ObservabilityLogResource() {
@@ -87,6 +99,7 @@ public class ObservabilityLogResource {
         this.webResource = webResource;
         this.nodeIdentity = Suppliers.memoize(NodeIdentity::getInstance);
         this.nodeQueryClient = NodeQueryClient::getInstance;
+        this.downloadTurnWait = DOWNLOAD_TURN_WAIT;
     }
 
     /**
@@ -98,9 +111,23 @@ public class ObservabilityLogResource {
      */
     ObservabilityLogResource(final WebResource webResource, final NodeQueryClient nodeQueryClient,
             final NodeIdentity nodeIdentity) {
+        this(webResource, nodeQueryClient, nodeIdentity, DOWNLOAD_TURN_WAIT);
+    }
+
+    /**
+     * As above, with a chosen wait for an all-nodes download's turn.
+     *
+     * @param webResource checks the caller
+     * @param nodeQueryClient asks the other nodes
+     * @param nodeIdentity this node's identity
+     * @param downloadTurnWait how long an all-nodes download waits for the one before it
+     */
+    ObservabilityLogResource(final WebResource webResource, final NodeQueryClient nodeQueryClient,
+            final NodeIdentity nodeIdentity, final Duration downloadTurnWait) {
         this.webResource = webResource;
         this.nodeIdentity = () -> nodeIdentity;
         this.nodeQueryClient = () -> nodeQueryClient;
+        this.downloadTurnWait = downloadTurnWait;
     }
 
     /**
@@ -174,8 +201,8 @@ public class ObservabilityLogResource {
     /**
      * Returns the newest matching entries of every running node, each asked from its own cursor for at most 2,000
      * entries, merged in time order and labelled with their node. A node that does not answer within 5 seconds is
-     * listed as not answering and the others' entries are still returned; the whole answer comes within 10 seconds
-     * (FR-053).
+     * listed as not answering and the others' entries are still returned; the nodes are asked together, so those 5
+     * seconds bound the wait (FR-053).
      *
      * @param request the current request
      * @param response the current response
@@ -261,14 +288,16 @@ public class ObservabilityLogResource {
                     + " in the browser, as a text file. Each entry starts with its time and offset from UTC in the"
                     + " zone tz, then the level, thread, node and logger. With nodes=all, every running node is"
                     + " asked, the entries are merged by time, and the file ends with a line for each node that"
-                    + " did not answer within 5 seconds. A node builds one such download at a time."
-                    + " Requires the CMS Administrator role.")
+                    + " did not answer within 5 seconds. A node builds one such download at a time and refuses another"
+                    + " with 429. Requires the CMS Administrator role.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "The file", content = @Content(
                     mediaType = TEXT_PLAIN_UTF8, schema = @Schema(type = "string"))),
             @ApiResponse(responseCode = "400", description = "INVALID_LOG_LEVEL, INVALID_LOGGER_FILTER,"
                     + " INVALID_NAMES_FILTER, INVALID_TEXT_FILTER, INVALID_RANGE, INVALID_TIME_ZONE or INVALID_NODES",
                     content = @Content(mediaType = "application/json")),
+            @ApiResponse(responseCode = "429", description = "LOG_DOWNLOAD_BUSY: another all-nodes download is"
+                    + " running", content = @Content(mediaType = "application/json")),
             @ApiResponse(responseCode = "401", description = "Not signed in as a CMS Administrator",
                     content = @Content(mediaType = "application/json"))})
     @GET
@@ -356,16 +385,29 @@ public class ObservabilityLogResource {
 
     /**
      * Asks every running node for every held entry that matches and streams them merged by time, each with its
-     * node, then a line for each node that did not answer. The nodes are asked once the response is being written
-     * and this download has its turn.
+     * node, then a line for each node that did not answer. The nodes are asked once the response is being written.
+     * While another all-nodes download is being built, this one waits a short while and is then refused with 429
+     * {@code LOG_DOWNLOAD_BUSY}, before anything is sent.
      */
     private Response downloadAllNodes(final User user, final LogFilter filter, final Map<String, String> filterParams,
             final ZoneId zone) {
+        if (!takeDownloadTurn()) {
+            return ObservabilityErrors.error(user, 429, "LOG_DOWNLOAD_BUSY", null, null);
+        }
+        final AtomicBoolean held = new AtomicBoolean(true);
+        final Closeable giveUpTurn = () -> {
+            if (held.getAndSet(false)) {
+                ALL_NODES_DOWNLOAD.release();
+            }
+        };
+        // Gives the turn up when the request ends, in case the file below is never written.
+        if (closeables != null) {
+            closeables.add(giveUpTurn);
+        }
         final NodeView self = NodeView.of(nodeIdentity.get());
         final LogDownloadWriter writer = new LogDownloadWriter(zone, "all-nodes");
         final StreamingOutput stream = out -> {
-            ALL_NODES_DOWNLOAD.lock();
-            try {
+            try (giveUpTurn) {
                 final List<NodeReply> replies = nodeQueryClient.get().askAll(LOGS_QUERY, serverId -> {
                     final Map<String, String> params = new LinkedHashMap<>(filterParams);
                     params.put("limit", "all");
@@ -384,13 +426,20 @@ public class ObservabilityLogResource {
                     }
                 }
                 file.flush();
-            } finally {
-                ALL_NODES_DOWNLOAD.unlock();
             }
         };
         return Response.ok(stream, TEXT_PLAIN_UTF8)
                 .header("Content-Disposition", "attachment; filename=\"" + writer.fileName(Instant.now()) + "\"")
                 .build();
+    }
+
+    private boolean takeDownloadTurn() {
+        try {
+            return ALL_NODES_DOWNLOAD.tryAcquire(downloadTurnWait.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     /**

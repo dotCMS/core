@@ -24,22 +24,18 @@ import com.dotcms.rest.exception.BadRequestException;
 import com.liferay.portal.language.LanguageUtil;
 import com.liferay.portal.model.User;
 import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.ws.rs.NotFoundException;
 import javax.ws.rs.core.Response;
 import javax.ws.rs.core.StreamingOutput;
+import org.glassfish.jersey.server.CloseableService;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -71,7 +67,7 @@ public class ObservabilityLogResourceClusterTest {
         final NodeIdentity identity = mock(NodeIdentity.class);
         when(identity.serverId()).thenReturn("a");
         when(identity.name()).thenReturn("node-1");
-        resource = new ObservabilityLogResource(webResource, client, identity);
+        resource = new ObservabilityLogResource(webResource, client, identity, Duration.ofMillis(100));
         when(client.askAll(eq("logs"), any(), eq("dotcms.org.1"), any(), eq(LogEntriesView.class))).thenReturn(List.of(
                 new NodeReply("a", "node-1", true, NodeAnswer.ANSWERED,
                         page("a", "node-1", 12, List.of(entry(11, 2_000, "on one"), entry(12, 4_000, "later")))),
@@ -157,42 +153,54 @@ public class ObservabilityLogResourceClusterTest {
     }
 
     /**
-     * Given: an all-nodes download that is still collecting the nodes' answers.
-     * When:  a second all-nodes download is written.
-     * Then:  it asks no node until the first one has finished, so one download at a time is held in memory.
+     * Given: an all-nodes download that has started and not finished.
+     * When:  another is asked for, then one more after the first has been written.
+     * Then:  the second is refused as busy without any node being asked, and the third goes ahead.
      */
     @Test(timeout = 20_000)
-    public void downloadLogs_allNodesRunsOneAtATime() throws Exception {
-        final CountDownLatch release = new CountDownLatch(1);
-        final AtomicInteger asked = new AtomicInteger();
-        when(client.askAll(eq("logs"), any(), eq("dotcms.org.1"), any(), any())).thenAnswer(call -> {
-            asked.incrementAndGet();
-            release.await();
-            return List.of();
-        });
-        final ExecutorService downloads = Executors.newFixedThreadPool(2);
-        try {
-            final List<Future<?>> written = new ArrayList<>();
-            for (int i = 0; i < 2; i++) {
-                written.add(downloads.submit(() -> {
-                    final Response answer = resource.downloadLogs(request, response, null, null, null, null, null,
-                            null, "all", "UTC");
-                    ((StreamingOutput) answer.getEntity()).write(new ByteArrayOutputStream());
-                    return null;
-                }));
-            }
-            Thread.sleep(500);
-            assertEquals(1, asked.get());
+    public void downloadLogs_allNodesRefusesASecondWhileOneRuns() throws Exception {
+        final Response first = downloadAll();
+        try (MockedStatic<LanguageUtil> ignored = mockStatic(LanguageUtil.class)) {
+            final Response second = downloadAll();
 
-            release.countDown();
-            for (final Future<?> download : written) {
-                download.get(5, TimeUnit.SECONDS);
-            }
-            assertEquals(2, asked.get());
-        } finally {
-            release.countDown();
-            downloads.shutdownNow();
+            assertEquals(429, second.getStatus());
+            final ResponseEntityView<?> body = (ResponseEntityView<?>) second.getEntity();
+            assertEquals("LOG_DOWNLOAD_BUSY", body.getErrors().get(0).getErrorCode());
+            verifyNoInteractions(client);
         }
+        write(first);
+
+        final Response third = downloadAll();
+        assertEquals(200, third.getStatus());
+        write(third);
+    }
+
+    /**
+     * Given: an all-nodes download whose file is never written, then its request ends.
+     * When:  another is asked for.
+     * Then:  it goes ahead: the request's end gave up the turn.
+     */
+    @Test(timeout = 20_000)
+    public void downloadLogs_allNodesGivesUpItsTurnWhenNeverWritten() throws Exception {
+        final CloseableService closeables = mock(CloseableService.class);
+        resource.closeables = closeables;
+        downloadAll();
+        final ArgumentCaptor<Closeable> registered = ArgumentCaptor.forClass(Closeable.class);
+        verify(closeables).add(registered.capture());
+
+        registered.getValue().close();
+
+        final Response next = downloadAll();
+        assertEquals(200, next.getStatus());
+        write(next);
+    }
+
+    private Response downloadAll() {
+        return resource.downloadLogs(request, response, null, null, null, null, null, null, "all", "UTC");
+    }
+
+    private static void write(final Response download) throws Exception {
+        ((StreamingOutput) download.getEntity()).write(new ByteArrayOutputStream());
     }
 
     private static LogEntriesView page(final String id, final String name, final long cursor,
