@@ -220,4 +220,26 @@ describe('DotLogFilterBarComponent', () => {
             );
         });
     });
+
+    describe('buttons', () => {
+        it('should fill only the chosen level, also after the level changes', () => {
+            const filled = () =>
+                spectator
+                    .queryAll('[data-testid="log-filter-level"] button')
+                    .filter((button) => !button.classList.contains('p-button-outlined'))
+                    .map((button) => button.textContent?.trim());
+
+            render(createLogViewerFilter({ level: 'WARN' }));
+            expect(filled()).toEqual(['WARN']);
+
+            render();
+            expect(filled()).toEqual(['Any']);
+        });
+
+        it('should not take focus when the page opens', () => {
+            render();
+
+            expect(spectator.query('[autofocus]')).not.toExist();
+        });
+    });
 });

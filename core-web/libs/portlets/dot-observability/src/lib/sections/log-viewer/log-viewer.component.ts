@@ -56,7 +56,7 @@ function sameExceptFollow(a: LogViewerFilter | null, b: LogViewerFilter): boolea
     providers: [LogViewerStore],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './log-viewer.component.html',
-    host: { class: 'flex h-full min-h-0 flex-col gap-3 p-3' }
+    host: { class: 'flex h-full min-h-0 flex-col gap-3 p-4' }
 })
 export class DotObservabilityLogViewerComponent {
     protected readonly store = inject(LogViewerStore);

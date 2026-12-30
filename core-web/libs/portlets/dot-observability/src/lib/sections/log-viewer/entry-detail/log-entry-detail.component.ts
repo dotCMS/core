@@ -35,28 +35,32 @@ import { formatLogTime, isoTime } from '../log-time';
             data-testid="log-entry-detail"
             (keydown.escape)="closed.emit()">
             <div class="flex items-center justify-between gap-2">
-                <h2 id="log-entry-detail-title" class="m-0 text-base">
+                <h2 id="log-entry-detail-title" class="m-0 text-base font-semibold">
                     {{ 'observability.logs.detail.title' | dm }}
                 </h2>
-                <p-button
-                    icon="pi pi-times"
+                <button
+                    pButton
+                    type="button"
                     [text]="true"
-                    [ariaLabel]="'observability.logs.detail.close' | dm"
+                    size="small"
+                    [attr.aria-label]="'observability.logs.detail.close' | dm"
                     data-testid="log-entry-detail-close"
-                    (onClick)="closed.emit()" />
+                    (click)="closed.emit()">
+                    <i class="pi pi-times" aria-hidden="true"></i>
+                </button>
             </div>
             <dl class="m-0 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-                <dt>{{ 'observability.logs.column.time' | dm }}</dt>
+                <dt class="text-gray-700">{{ 'observability.logs.column.time' | dm }}</dt>
                 <dd class="m-0" data-testid="log-entry-detail-time">
                     <time [attr.datetime]="iso(item.timestamp)">{{ format(item.timestamp) }}</time>
                 </dd>
-                <dt>{{ 'observability.logs.column.level' | dm }}</dt>
+                <dt class="text-gray-700">{{ 'observability.logs.column.level' | dm }}</dt>
                 <dd class="m-0" data-testid="log-entry-detail-level">{{ item.level }}</dd>
-                <dt>{{ 'observability.logs.column.logger' | dm }}</dt>
+                <dt class="text-gray-700">{{ 'observability.logs.column.logger' | dm }}</dt>
                 <dd class="m-0 break-all" data-testid="log-entry-detail-logger">
                     {{ item.logger }}
                 </dd>
-                <dt>{{ 'observability.logs.column.thread' | dm }}</dt>
+                <dt class="text-gray-700">{{ 'observability.logs.column.thread' | dm }}</dt>
                 <dd class="m-0 break-all" data-testid="log-entry-detail-thread">
                     {{ item.thread }}
                 </dd>
@@ -66,14 +70,18 @@ import { formatLogTime, isoTime } from '../log-time';
                     {{ 'observability.logs.detail.truncated' | dm }}
                 </p>
             }
-            <h3 class="m-0 text-sm">{{ 'observability.logs.detail.message' | dm }}</h3>
+            <h3 class="m-0 text-sm font-semibold">
+                {{ 'observability.logs.detail.message' | dm }}
+            </h3>
             <pre
                 class="m-0 max-h-64 overflow-auto text-sm break-all whitespace-pre-wrap"
                 data-testid="log-entry-detail-message"
                 >{{ item.message }}</pre
             >
             @if (item.thrown !== null) {
-                <h3 class="m-0 text-sm">{{ 'observability.logs.detail.thrown' | dm }}</h3>
+                <h3 class="m-0 text-sm font-semibold">
+                    {{ 'observability.logs.detail.thrown' | dm }}
+                </h3>
                 <pre
                     class="m-0 max-h-64 overflow-auto text-sm break-all whitespace-pre-wrap"
                     data-testid="log-entry-detail-thrown"

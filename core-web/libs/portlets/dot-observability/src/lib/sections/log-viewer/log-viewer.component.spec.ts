@@ -193,6 +193,25 @@ describe('DotObservabilityLogViewerComponent', () => {
             expect(text('log-viewer-matched')).toBe('1.412 matching entries');
         });
 
+        it('should say that nothing is held instead of naming a time that does not exist', () => {
+            setLoadedLogs(
+                store,
+                createLogEntries({ entries: [], heldEntries: 0, earliestTimestamp: null })
+            );
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('log-viewer-held'))?.textContent?.trim()).toBe(
+                'No entries are held yet.'
+            );
+        });
+
+        it('should state no count before the first answer', () => {
+            store.status.set(ComponentStatus.LOADING);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('log-viewer-held'))).not.toExist();
+        });
+
         it('should state how many entries match', () => {
             expect(text('log-viewer-matched')).toBe('412 matching entries');
         });
