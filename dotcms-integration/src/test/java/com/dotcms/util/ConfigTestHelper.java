@@ -4,6 +4,7 @@ import com.dotcms.filters.interceptor.FilterWebInterceptorProvider;
 import com.dotcms.repackage.org.apache.struts.Globals;
 import com.dotcms.repackage.org.apache.struts.config.ModuleConfig;
 import com.dotmarketing.util.Config;
+import com.dotmarketing.util.EnvironmentVariablesService;
 import com.dotmarketing.util.VelocityUtil;
 import com.liferay.portal.struts.MultiMessageResources;
 import com.liferay.portal.struts.MultiMessageResourcesFactory;
@@ -152,6 +153,30 @@ public class ConfigTestHelper extends Config {
           Mockito.when(Config.CONTEXT.getResourceAsStream(toolboxManagerPath)).thenReturn(
                   java.nio.file.Files.newInputStream(Paths.get(toolboxManagerPath)));
         }
+    }
+
+    /**
+     * Sets a property and its environment variable, for settings that behave differently when they
+     * come from the environment. Undo it with {@link #restoreEnvironmentProperty(String, String)}.
+     *
+     * @param key   property name
+     * @param value property value
+     */
+    public static void setEnvironmentProperty(final String key, final String value) {
+        EnvironmentVariablesService.getInstance().put(envKey(key), value);
+        setProperty(key, value);
+    }
+
+    /**
+     * Removes the variable added by {@link #setEnvironmentProperty(String, String)} and puts the
+     * previous property value back.
+     *
+     * @param key           property name
+     * @param previousValue the value to restore, or {@code null} to remove the property
+     */
+    public static void restoreEnvironmentProperty(final String key, final String previousValue) {
+        EnvironmentVariablesService.getInstance().getenv().remove(envKey(key));
+        setProperty(key, previousValue);
     }
 
     /**

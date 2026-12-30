@@ -422,6 +422,18 @@ public class Config {
     }
 
     /**
+     * Returns the value the environment gave a property when the server started. Unlike
+     * {@link #getStringProperty(String, String)}, it ignores the System Table, the properties files
+     * and later calls to {@link #setProperty(String, Object)}.
+     *
+     * @param name property name, with or without the {@code DOT_} prefix
+     * @return the value of the {@code DOT_} environment variable, or {@code null} when it is not set
+     */
+    public static String getEnvironmentValue(final String name) {
+        return EnvironmentVariablesService.getInstance().getenv().get(envKey(name));
+    }
+
+    /**
      * Returns a string property
      *
      * @param name     The name of the property to locate.
