@@ -66,7 +66,7 @@ A memory region's maximum size and time to live can be edited. The change is sav
 8. **Given** an edited region, **When** the admin chooses Reset to default, **Then** both overrides are removed and the region returns to its configured default size and TTL. The dialog says so, without predicting the values; for some regions the default is a TTL, not no expiry. After the reset, the row and the confirmation show the values now in force. The "Apply now" option is honoured the same way, and the **Edited** tag disappears.
 9. **Given** a region whose limit is also set by an environment variable, **When** the admin opens Edit, **Then** the dialog warns that the environment value wins over any override.
 10. **Given** a region that cannot be tuned from here (non-memory providers, and the system region, which reads only environment variables), **Then** no Edit action is offered for it.
-11. **Given** any row, **When** the admin flushes it and confirms, **Then** that region is emptied in every provider and on every node, as the Dojo portlet's region flush does, and the outcome is reported. **When** they choose Flush all caches and confirm, **Then** every region is emptied and the outcome is reported.
+11. **Given** any row, **When** the admin flushes it and confirms, **Then** that region (the row's cache group) is emptied in every provider and on every node, and the outcome is reported. Other groups of the same cache keep their entries. **When** they choose Flush all caches and confirm, **Then** every region is emptied and the outcome is reported.
 12. **Given** the memory section, **When** the admin presses Refresh, **Then** the memory figures, the statistics and the "updated" time are refreshed.
 
 ---
@@ -260,7 +260,7 @@ The System Jobs tab lists every scheduled system job, sorted by next run, and le
 - **FR-009**: Administrators MUST be able to set a memory region's maximum size and time to live (seconds, minutes or hours), and to reset both to default. The values MUST be stored as configuration overrides. An empty TTL MUST store an explicit no-expiry value. Reset MUST remove the overrides, so the region returns to its configured default size and TTL. The dialog MUST say so, and the values in force MUST be shown once the reset is done.
 - **FR-010**: Saving or resetting MUST offer "Apply now (empties the region)", checked by default. Checked, the region is emptied on every node, so the new limit is in force across the cluster at once. Unchecked, the region keeps its entries and the dialog states that the change applies on each node at that region's next flush there, or at restart. The override itself is shared by every node either way.
 - **FR-011**: A region with an active override MUST show an **Edited** tag. The dialog MUST warn when an environment setting overrides the region's limit, and regions that cannot be tuned from here MUST NOT offer Edit.
-- **FR-012**: Administrators MUST be able to flush one region or all caches. A region flush MUST empty that region in every provider and on every node, as the Dojo portlet does.
+- **FR-012**: Administrators MUST be able to flush one region or all caches. A region flush MUST empty exactly that region (one cache group) in every provider and on every node, leaving other groups of the same cache untouched. "Apply now" uses the same flush.
 
 **Index**
 - **FR-013**: Administrators MUST be able to reindex all content or one content type, and to delete-then-reindex one content type (with confirmation). The content type list MUST include every content type the Dojo portlet lists.
@@ -346,7 +346,7 @@ The System Jobs tab lists every scheduled system job, sorted by next run, and le
   - Existing maintenance services keep their current responses. There are three additive server changes:
     - a session start time the list can sort on (FR-027);
     - read-only restart information: whether a restart is in progress and since when, the configured rolling delay, and whether shutdown from the console is allowed (FR-030). The Dojo portlet reads these inside the server page, so no service exposes them today.
-    - the existing cluster-wide region flush also accepts a cache's internal group name, the name the statistics table shows, in addition to the display name it accepts today (FR-010, FR-012).
+    - the existing region flush also accepts a cache group name, the name the statistics table shows, and flushes only that group, cluster-wide. The display names it accepts today keep flushing the whole cache, as before (FR-010, FR-012).
 
     None changes an existing field or behaviour, so all three are safe to roll back.
   - Each service accepts the new portlet alongside the old one.
