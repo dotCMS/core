@@ -1,6 +1,7 @@
 import { Subject } from 'rxjs';
 
 import {
+    afterRenderEffect,
     ChangeDetectionStrategy,
     Component,
     computed,
@@ -10,7 +11,8 @@ import {
     inject,
     signal,
     untracked,
-    viewChild
+    viewChild,
+    viewChildren
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
@@ -79,6 +81,11 @@ export class DotObservabilityLoggerTableComponent {
     private readonly nextButton = viewChild('nextButton', { read: ElementRef });
     private readonly titleEl = viewChild<ElementRef<HTMLElement>>('titleEl');
     private readonly staleRetry = viewChild('staleRetry', { read: ElementRef });
+    private readonly searchInput = viewChild<ElementRef<HTMLElement>>('searchInput');
+    private readonly setTypedButton = viewChild('setTypedButton', { read: ElementRef });
+    private readonly setLevelButtons = viewChildren('setLevelButton', { read: ElementRef });
+    /** The logger whose level control takes focus back once the rows are there. */
+    readonly #returnFocusTo = signal<string | null>(null);
     /** The answer count when Try again was pressed, until the read it started is answered. */
     #retryFrom: number | null = null;
     /** The change whose Undo was pressed here, so focus can move to the notice once it is done. */
@@ -123,6 +130,24 @@ export class DotObservabilityLoggerTableComponent {
             if (active === this.#document.body || (button && active === button)) {
                 this.titleEl()?.nativeElement.focus();
             }
+        });
+
+        // A search that ran while the level dialog was open replaced the button that opened it.
+        // Focus goes to the same logger's control in the new rows, or to the search box when the
+        // logger is not listed any more, unless the person has moved on while the rows loaded.
+        afterRenderEffect(() => {
+            const name = this.#returnFocusTo();
+            if (name === null || this.isLoading()) {
+                return;
+            }
+
+            untracked(() => {
+                this.#returnFocusTo.set(null);
+                const active = this.#document.activeElement;
+                if (active === this.#document.body || active?.closest('[role="dialog"]')) {
+                    this.#levelControl(name)?.focus();
+                }
+            });
         });
 
         // Read again on every opening: levels may have changed since an earlier visit's rows.
@@ -300,7 +325,23 @@ export class DotObservabilityLoggerTableComponent {
         return loggerName(this.#messages, name);
     }
 
+    protected returnFocus(name: string): void {
+        this.#returnFocusTo.set(name);
+    }
+
+    /** The control that sets this logger's level now: in its row, or else for the typed name. */
+    #levelControl(name: string): HTMLElement | undefined {
+        const index = this.rows().findIndex((row) => row.logger.name === name);
+        const control =
+            index === -1
+                ? this.typedName() === name && this.setTypedButton()
+                : this.setLevelButtons()[index];
+
+        return (control || this.searchInput())?.nativeElement;
+    }
+
     protected openDialog(name: string, level: string | null): void {
+        this.#returnFocusTo.set(null);
         this.dialogName.set(name);
         this.dialogLevel.set(level);
         this.dialogOpen.set(true);

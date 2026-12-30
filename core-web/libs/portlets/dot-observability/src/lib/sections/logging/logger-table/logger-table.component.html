@@ -97,6 +97,7 @@
                 pButton
                 type="button"
                 [outlined]="true"
+                #setTypedButton
                 (click)="openDialog(name, null)"
                 data-testid="logger-table-set-typed">
                 {{ 'observability.logging.loggers.set-typed' | dm: [typedLabel(name)] }}
@@ -206,6 +207,7 @@
                                     [attr.aria-describedby]="
                                         row.logger.protected ? 'logger-table-reason-' + index : null
                                     "
+                                    #setLevelButton
                                     (click)="openDialog(row.logger.name, row.logger.level)"
                                     data-testid="logger-table-set-level">
                                     {{ 'observability.logging.loggers.set-level' | dm }}
@@ -265,5 +267,6 @@
     <dot-observability-level-dialog
         [(visible)]="dialogOpen"
         [name]="dialogName()"
-        [currentLevel]="dialogLevel()" />
+        [currentLevel]="dialogLevel()"
+        (openerGone)="returnFocus($event)" />
 </section>

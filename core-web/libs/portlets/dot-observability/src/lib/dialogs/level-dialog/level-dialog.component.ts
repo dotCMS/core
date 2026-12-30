@@ -10,6 +10,7 @@ import {
     Injector,
     input,
     model,
+    output,
     signal,
     untracked,
     viewChild
@@ -63,6 +64,8 @@ export class DotObservabilityLevelDialogComponent {
     readonly name = input('');
     /** The logger's level now, if it is known. */
     readonly currentLevel = input<string | null>(null);
+    /** Emits the logger's name on closing when the control that opened the dialog has gone. */
+    readonly openerGone = output<string>();
 
     protected readonly store = inject(ObservabilityStore);
     readonly #messages = inject(DotMessageService);
@@ -231,7 +234,14 @@ export class DotObservabilityLevelDialogComponent {
         this.#opener = null;
         // After the dialog has gone, so its own focus handling cannot take it back.
         if (opener) {
-            setTimeout(() => opener.focus());
+            const name = this.name();
+            setTimeout(() => {
+                if (opener.isConnected) {
+                    opener.focus();
+                } else {
+                    this.openerGone.emit(name);
+                }
+            });
         }
     }
 }

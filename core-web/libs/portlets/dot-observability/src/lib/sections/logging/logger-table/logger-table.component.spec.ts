@@ -15,7 +15,10 @@ import { DotMessageService } from '@dotcms/data-access';
 import { LoginService } from '@dotcms/dotcms-js';
 import { ComponentStatus } from '@dotcms/dotcms-models';
 
-import { DotObservabilityLoggerTableComponent } from './logger-table.component';
+import {
+    DotObservabilityLoggerTableComponent,
+    LOGGER_SEARCH_DEBOUNCE_MS
+} from './logger-table.component';
 
 import { ObservabilityStore } from '../../../store/observability.store';
 import { createObservabilityMessageService } from '../../../testing/observability-messages.mock';
@@ -74,6 +77,75 @@ describe('DotObservabilityLoggerTableComponent', () => {
         spectator.typeInElement(text, byTestId('logger-table-search'));
         spectator.detectChanges();
     }
+
+    describe('returning focus when the search replaced the row that opened the dialog', () => {
+        const LOGGER = createLoggerState({ name: 'com.dotcms.content' });
+
+        /** Opens the dialog while a search waits, then lets the search swap the rows for the skeleton. */
+        function openDuringSearch(): void {
+            setLoadedLoggers(store, [LOGGER]);
+            spectator.detectChanges();
+            search('content');
+            const opener = inRow(LOGGER.name, 'logger-table-set-level') as HTMLElement;
+            opener.focus();
+            spectator.click(opener);
+            vi.advanceTimersByTime(LOGGER_SEARCH_DEBOUNCE_MS);
+            store.loggers.set([]);
+            store.loggersStatus.set(ComponentStatus.LOADING);
+            spectator.detectChanges();
+        }
+
+        function closeDialog(): void {
+            spectator.click(
+                spectator.query(byTestId('level-dialog-cancel'), { root: true }) as HTMLElement
+            );
+            spectator.detectChanges();
+            vi.advanceTimersByTime(1000);
+            spectator.detectChanges();
+        }
+
+        it('should focus the same logger’s Set level control', () => {
+            openDuringSearch();
+            setLoadedLoggers(store, [createLoggerState({ name: 'com.dotcms.auth' }), LOGGER]);
+            spectator.detectChanges();
+
+            closeDialog();
+
+            expect(document.activeElement).toBe(inRow(LOGGER.name, 'logger-table-set-level'));
+        });
+
+        it('should wait for the rows when the dialog closes before they arrive', () => {
+            openDuringSearch();
+            closeDialog();
+
+            setLoadedLoggers(store, [LOGGER]);
+            spectator.detectChanges();
+
+            expect(document.activeElement).toBe(inRow(LOGGER.name, 'logger-table-set-level'));
+        });
+
+        it('should focus the search box when the logger is no longer listed', () => {
+            openDuringSearch();
+            setLoadedLoggers(store, [createLoggerState({ name: 'com.dotcms.auth' })]);
+            spectator.detectChanges();
+
+            closeDialog();
+
+            expect(document.activeElement).toBe(spectator.query(byTestId('logger-table-search')));
+        });
+
+        it('should leave focus where the person moved it while the rows load', () => {
+            openDuringSearch();
+            closeDialog();
+            const box = spectator.query(byTestId('logger-table-search')) as HTMLElement;
+            box.focus();
+
+            setLoadedLoggers(store, [LOGGER]);
+            spectator.detectChanges();
+
+            expect(document.activeElement).toBe(box);
+        });
+    });
 
     describe('search', () => {
         it('should list the loggers when it opens', () => {
