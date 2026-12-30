@@ -15,7 +15,8 @@ import {
     LogNodeAnswer,
     LogNotHeld,
     LogPaging,
-    LogViewerFilter
+    LogViewerFilter,
+    logEntryKey
 } from '../../models/log-viewer.models';
 import { ObservabilityNode } from '../../models/observability.models';
 import { DotObservabilityLogsService } from '../../services/dot-observability-logs.service';
@@ -97,12 +98,58 @@ function cursorOf(answer: LogEntries): LogCursor {
 }
 
 /**
+ * The cursor after a poll. In the all-nodes view a node that did not answer is not in the answer,
+ * so it keeps the cursor it had.
+ */
+function advanced(cursor: LogCursor, answer: LogEntries): LogCursor {
+    const next = cursorOf(answer);
+
+    return typeof cursor === 'object' && typeof next === 'object' ? { ...cursor, ...next } : next;
+}
+
+/**
+ * When each node in the answer started capturing, by server id in the all-nodes view and under ''
+ * for this node; a node that is not capturing or did not answer is left out.
+ */
+function captureStarts(answer: LogEntries): Record<string, number> {
+    const starts = answer.nodes
+        ? answer.nodes.map((node) => [node.serverId, node.capturingSince] as const)
+        : [['', answer.capturingSince] as const];
+
+    return Object.fromEntries(
+        starts.filter((start): start is readonly [string, number] => start[1] != null)
+    );
+}
+
+/** The order of the all-nodes view: time, then node name, then sequence number. */
+function byTime(a: LogEntry, b: LogEntry): number {
+    const [first, second] = [a.nodeName ?? '', b.nodeName ?? ''];
+
+    return (
+        a.timestamp - b.timestamp ||
+        Number(first > second) - Number(first < second) ||
+        a.seq - b.seq
+    );
+}
+
+/**
+ * The all-nodes list with a poll's entries put in their places, none twice: a node that answers
+ * late brings entries older than some already shown.
+ */
+function mergedByTime(held: LogEntry[], added: LogEntry[]): LogEntry[] {
+    const keys = new Set(held.map(logEntryKey));
+
+    return [...held, ...added.filter((entry) => !keys.has(logEntryKey(entry)))].sort(byTime);
+}
+
+/**
  * The Log viewer section's state. Opening and each filter change load only the newest page;
  * older pages load on demand. While following, it polls every 2 seconds with the last cursor,
  * one request at a time, and stops while paused or while the tab is hidden; on resuming it asks
  * for everything since the cursor. A failed poll keeps the entries and marks them stale. With
  * all nodes chosen, every node is polled from its own cursor, entries are labelled with their
- * node, the nodes that did not answer are listed, and older pages are not offered.
+ * node and kept in time order, the nodes that did not answer are listed, and older pages are not
+ * offered; each node sends at most a page per poll, a catch-up too, and the rest counts as skipped.
  */
 export const LogViewerStore = signalStore(
     withState(initialState),
@@ -113,8 +160,8 @@ export const LogViewerStore = signalStore(
 
         let cursor: LogCursor | null = null;
         let maxEntries = LOG_VIEWER_PAGE_SIZE;
-        /** When the node started capturing; a new value means it restarted. */
-        let capturingSince: number | null = null;
+        /** When each node started capturing; a new value means it restarted. */
+        let startedAt: Record<string, number> = {};
         /** True from following again until everything the node holds after the cursor has been asked for. */
         let catchUpDue = false;
         let request: Subscription | null = null;
@@ -135,12 +182,10 @@ export const LogViewerStore = signalStore(
             }
         }
 
-        /** Whether the node started capturing at another time than the entries held came from. */
+        /** Whether a node started capturing at another time than the entries held came from. */
         function restarted(answer: LogEntries): boolean {
-            return (
-                capturingSince !== null &&
-                answer.capturingSince !== null &&
-                answer.capturingSince !== capturingSince
+            return Object.entries(captureStarts(answer)).some(
+                ([node, start]) => node in startedAt && startedAt[node] !== start
             );
         }
 
@@ -151,7 +196,7 @@ export const LogViewerStore = signalStore(
                     catchUpDue = false;
                     cursor = cursorOf(answer);
                     maxEntries = answer.maxEntries;
-                    capturingSince = answer.capturingSince;
+                    startedAt = captureStarts(answer);
                     patchState(store, {
                         ...bufferState(answer),
                         entries: answer.entries,
@@ -166,7 +211,10 @@ export const LogViewerStore = signalStore(
             });
         }
 
-        /** Polls for one page after the cursor, or for everything after it when a catch-up is due. */
+        /**
+         * Polls for one page after the cursor, or for everything after it when a catch-up is due.
+         * The all-nodes view takes no limit: each node sends at most a page.
+         */
         function loadNewer(): void {
             if (cursor === null) {
                 loadNewest();
@@ -193,7 +241,7 @@ export const LogViewerStore = signalStore(
                         catchUpDue = false;
                         cursor = cursorOf(answer);
                         maxEntries = answer.maxEntries;
-                        capturingSince = answer.capturingSince;
+                        startedAt = captureStarts(answer);
                         patchState(store, {
                             ...bufferState(answer),
                             entries: answer.entries,
@@ -214,9 +262,17 @@ export const LogViewerStore = signalStore(
 
                         return;
                     }
-                    cursor = cursorOf(answer);
-                    maxEntries = answer.maxEntries;
-                    const entries = [...store.entries(), ...answer.entries];
+                    cursor = advanced(cursor as LogCursor, answer);
+                    startedAt = { ...startedAt, ...captureStarts(answer) };
+                    // The all-nodes cap adds up the answering nodes, so a silent one must not
+                    // shorten the list.
+                    maxEntries = allNodes()
+                        ? Math.max(maxEntries, answer.maxEntries)
+                        : answer.maxEntries;
+                    const entries =
+                        allNodes() && answer.entries.length
+                            ? mergedByTime(store.entries(), answer.entries)
+                            : [...store.entries(), ...answer.entries];
                     // Bound the list only when new entries arrive, so older pages the administrator just
                     // loaded stay while nothing new comes in. While an older page is loading, which joins
                     // the list at its current first entry, the list may grow by one page more; past that

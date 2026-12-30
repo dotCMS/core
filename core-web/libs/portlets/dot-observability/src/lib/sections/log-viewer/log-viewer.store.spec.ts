@@ -10,8 +10,10 @@ import { ComponentStatus } from '@dotcms/dotcms-models';
 import { LOG_VIEWER_PAGE_SIZE, LOG_VIEWER_POLL_MS, LogViewerStore } from './log-viewer.store';
 
 import { DotObservabilityLogsService } from '../../services/dot-observability-logs.service';
+import { logEntryKey } from '../../models/log-viewer.models';
 import {
     createLogEntries,
+    createLogEntry,
     createLogEntryRange,
     createLogViewerFilter,
     LOG_T0
@@ -815,6 +817,97 @@ describe('LogViewerStore', () => {
             vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
 
             expect(paging(2)).toEqual({ after: -1, limit: LOG_VIEWER_PAGE_SIZE });
+        });
+
+        /** An entry of node `a` or `b`, `second` seconds after the first mocked one. */
+        function entryOf(serverId: 'a' | 'b', seq: number, second: number): LogEntry {
+            return createLogEntry({
+                seq,
+                timestamp: LOG_T0 + second * 1000,
+                serverId,
+                nodeName: serverId === 'a' ? 'node-1' : 'node-2'
+            });
+        }
+
+        const keys = () => store.entries().map((entry: LogEntry) => logEntryKey(entry));
+
+        it('should keep the cursor of a node that missed a poll', () => {
+            openAll();
+            answers(createLogEntries({ entries: [], cursors: { a: 6 } }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(paging(2)).toEqual({ after: { a: 6, b: 9 }, limit: LOG_VIEWER_PAGE_SIZE });
+        });
+
+        it('should put entries that arrive late in time order, without repeating any', () => {
+            answers(
+                createLogEntries({
+                    entries: [entryOf('a', 1, 10), entryOf('a', 2, 30)],
+                    cursors: { a: 2 }
+                }),
+                createLogEntries({
+                    // Node b was silent until now; its entries are older than some shown.
+                    entries: [entryOf('b', 1, 20), entryOf('a', 2, 30), entryOf('b', 2, 40)],
+                    cursors: { a: 2, b: 2 }
+                })
+            );
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(keys()).toEqual(['a:1', 'b:1', 'a:2', 'b:2']);
+        });
+
+        it('should start over when a node started capturing at a new time, even after missing a poll', () => {
+            const node = (serverId: string, capturingSince: number) => ({
+                serverId,
+                name: serverId,
+                self: serverId === 'a',
+                answer: 'ANSWERED' as const,
+                capturingSince
+            });
+            answers(
+                createLogEntries({
+                    cursors: { a: 5, b: 9 },
+                    nodes: [node('a', 100), node('b', 200)]
+                }),
+                createLogEntries({ entries: [], cursors: { a: 5 }, nodes: [node('a', 100)] }),
+                createLogEntries({
+                    entries: [],
+                    cursors: { a: 5, b: 50 },
+                    nodes: [node('a', 100), node('b', 300)]
+                })
+            );
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            expect(getLogs).toHaveBeenCalledTimes(2);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(getLogs).toHaveBeenCalledTimes(4);
+            expect(paging(3)).toEqual({ after: -1, limit: LOG_VIEWER_PAGE_SIZE });
+        });
+
+        it('should not shorten the list because a node did not answer', () => {
+            answers(
+                createLogEntries({
+                    entries: [entryOf('a', 1, 1), entryOf('b', 1, 2)],
+                    cursors: { a: 1, b: 1 },
+                    maxEntries: 2
+                }),
+                createLogEntries({
+                    entries: [entryOf('a', 2, 3)],
+                    cursors: { a: 2 },
+                    maxEntries: 1
+                })
+            );
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(keys()).toEqual(['b:1', 'a:2']);
         });
 
         it('should forget the unanswered nodes when going back to this node', () => {

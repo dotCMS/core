@@ -29,6 +29,8 @@ export interface LogEntry {
 export interface LogNodeAnswer extends ObservabilityNode {
     self: boolean;
     answer: ObservabilityNodeAnswer;
+    /** When the node started capturing; a new value means it restarted. */
+    capturingSince?: number | null;
 }
 
 export interface LogNotHeld {
