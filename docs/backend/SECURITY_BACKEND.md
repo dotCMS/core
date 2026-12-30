@@ -124,7 +124,11 @@ verification. `ALL` preserves existing WebDAV login-token compatibility; it does
 credential type to REST or weaken endpoints that already require Bearer authentication.
 
 The restriction covers HTTP Basic and equivalent programmatic credential paths (`DOTAUTH`,
-accepted REST user/password parameters and legacy Ajax password fallbacks). Existing supported
+legacy configuration forms and REST URL credentials). By default, REST ignores credentials
+in URL paths and query strings. To enable them, set `ALLOW_USERNAME_PASSWORD_AS_URL_PARAMS=true`
+or use the environment variable `DOT_ALLOW_USERNAME_PASSWORD_AS_URL_PARAMS=true`.
+`ALLOW_BASIC_AUTH` still applies. Ajax always ignores URL credentials.
+Access logs can expose credentials even when login fails. Existing supported
 session/Bearer access and designated JSON/form login remain available, including the deprecated
 JSON token-login endpoint used by deployed CLI clients. An independently valid session retains
 precedence; disabling Basic does not revoke sessions already established. Foreign Basic headers
