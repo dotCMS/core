@@ -19,6 +19,18 @@ export interface ObservabilityNode {
     name: string;
 }
 
+/** A running node the administrator can choose to look at (`GET /nodes`). */
+export interface ObservabilityNodeOption extends ObservabilityNode {
+    /** True for the node that answered the request. */
+    self: boolean;
+}
+
+/** How a node answered an every-node request. */
+export type ObservabilityNodeAnswer = 'ANSWERED' | 'NOT_ANSWERING' | 'FAILED';
+
+/** Why the chosen node's data could not be shown: it did not answer in time, or it failed. */
+export type ObservabilityNodeProblem = Exclude<ObservabilityNodeAnswer, 'ANSWERED'>;
+
 export interface ObservabilityHealthCheck {
     name: string;
     status: ObservabilityCheckStatus;

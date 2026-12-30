@@ -706,4 +706,68 @@ describe('LogViewerStore', () => {
             expect(httpErrorManager.handle).toHaveBeenCalledWith(unauthorized);
         });
     });
+
+    describe('all nodes', () => {
+        const CLUSTER_PAGE = createLogEntries({
+            entries: [
+                { ...createLogEntryRange(5, 1)[0], serverId: 'a', nodeName: 'node-1' },
+                { ...createLogEntryRange(9, 1)[0], serverId: 'b', nodeName: 'node-2' }
+            ],
+            skipped: 40,
+            cursor: 0,
+            cursors: { a: 5, b: 9 },
+            nodes: [
+                { serverId: 'a', name: 'node-1', self: true, answer: 'ANSWERED' },
+                { serverId: 'b', name: 'node-2', self: false, answer: 'ANSWERED' },
+                { serverId: 'c', name: 'node-3', self: false, answer: 'NOT_ANSWERING' }
+            ]
+        });
+
+        function openAll(): void {
+            answers(CLUSTER_PAGE);
+            store.setFilter(createLogViewerFilter({ nodes: 'all' }));
+        }
+
+        it('should poll every node from its own cursor', () => {
+            openAll();
+            answers(createLogEntries({ entries: [], cursor: 0, cursors: { a: 6, b: 9 } }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(paging(0)).toEqual({ after: -1, limit: LOG_VIEWER_PAGE_SIZE });
+            expect(paging(1)).toEqual({ after: { a: 5, b: 9 }, limit: LOG_VIEWER_PAGE_SIZE });
+            expect(paging(2)).toEqual({ after: { a: 6, b: 9 }, limit: LOG_VIEWER_PAGE_SIZE });
+        });
+
+        it('should list the nodes that did not answer', () => {
+            openAll();
+
+            expect(store.unansweredNodes()).toEqual([
+                { serverId: 'c', name: 'node-3', self: false, answer: 'NOT_ANSWERING' }
+            ]);
+        });
+
+        it('should offer no older page, which needs one node', () => {
+            openAll();
+
+            expect(store.hasOlder()).toBe(false);
+        });
+
+        it('should start over from every node newest page when a node was reset', () => {
+            openAll();
+            answers(createLogEntries({ entries: [], cursor: 0, cursors: { a: 1 }, reset: true }));
+
+            vi.advanceTimersByTime(LOG_VIEWER_POLL_MS);
+
+            expect(paging(2)).toEqual({ after: -1, limit: LOG_VIEWER_PAGE_SIZE });
+        });
+
+        it('should forget the unanswered nodes when going back to this node', () => {
+            openAll();
+            store.setFilter(createLogViewerFilter());
+
+            expect(store.unansweredNodes()).toEqual([]);
+        });
+    });
 });

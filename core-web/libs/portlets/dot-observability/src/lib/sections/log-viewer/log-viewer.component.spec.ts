@@ -364,4 +364,24 @@ describe('DotObservabilityLogViewerComponent', () => {
             expect(spectator.queryAll(byTestId('log-entry-row'))).toHaveLength(2);
         });
     });
+
+    describe('all nodes', () => {
+        it('should label entries with their node and name the nodes that did not answer', () => {
+            store.filter.set(createLogViewerFilter({ nodes: 'all' }));
+            store.unansweredNodes.set([
+                { serverId: 'c', name: 'node-3', self: false, answer: 'NOT_ANSWERING' }
+            ]);
+            setLoadedLogs(store, createLogEntries());
+            setUp({ nodes: 'all' });
+
+            expect(text('log-viewer-unanswered')).toContain('node-3');
+            expect(spectator.query(byTestId('log-entry-node-header'))).toExist();
+        });
+
+        it('should keep the choice of all nodes in the address', () => {
+            setUp({ nodes: 'all' });
+
+            expect(store.setFilter).toHaveBeenCalledWith(expect.objectContaining({ nodes: 'all' }));
+        });
+    });
 });

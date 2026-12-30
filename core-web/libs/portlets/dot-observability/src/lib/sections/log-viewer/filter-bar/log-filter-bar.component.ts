@@ -12,7 +12,12 @@ import { InputTextModule } from 'primeng/inputtext';
 
 import { DotMessagePipe } from '@dotcms/ui';
 
-import { LOG_LEVELS, LogLevel, LogViewerFilter } from '../../../models/log-viewer.models';
+import {
+    LOG_LEVELS,
+    LogLevel,
+    LogViewerFilter,
+    LogViewerNodes
+} from '../../../models/log-viewer.models';
 
 /** How long typing in the text field must pause before the filter changes. */
 export const LOG_FILTER_TEXT_DEBOUNCE_MS = 300;
@@ -29,8 +34,8 @@ function toLocalInput(iso: string | null): string {
 }
 
 /**
- * The Log viewer's filters: minimum level, logger or package names as chips, text and a time
- * range. It holds no state of its own; every change is emitted as a whole new filter, which
+ * The Log viewer's filters: minimum level, this node or every node, logger or package names as
+ * chips, text and a time range. It holds no state of its own; every change is emitted as a whole new filter, which
  * the section puts in the address.
  */
 @Component({
@@ -54,6 +59,10 @@ export class DotLogFilterBarComponent {
 
     protected setLevel(level: LogLevel | null): void {
         this.#emit({ level });
+    }
+
+    protected setNodes(nodes: LogViewerNodes): void {
+        this.#emit({ nodes });
     }
 
     protected addPart(input: HTMLInputElement): void {

@@ -84,6 +84,7 @@ describe('withLogging', () => {
                         .mockReturnValue(of({ admin: true, userId: 'dotcms.org.1' }))
                 }),
                 mockProvider(DotObservabilityService, {
+                    getNodes: vi.fn().mockReturnValue(of([])),
                     getHealth: vi.fn().mockReturnValue(of(createHealth())),
                     rerunHealth: vi.fn(),
                     getAudit: vi.fn().mockReturnValue(of(createAudit())),

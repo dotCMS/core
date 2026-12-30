@@ -20,7 +20,7 @@ import { ButtonModule } from 'primeng/button';
 
 import { DotMessagePipe } from '@dotcms/ui';
 
-import { LogEntry, logEntryContinues } from '../../../models/log-viewer.models';
+import { LogEntry, logEntryContinues, logEntryKey } from '../../../models/log-viewer.models';
 import { formatLogTime, isoTime } from '../log-time';
 
 /** Height of one row, in pixels; rows hold one line so the window can be worked out. */
@@ -61,6 +61,8 @@ const LEVEL_ICONS: Record<string, string> = {
 export class DotLogEntryTableComponent {
     readonly entries = input.required<LogEntry[]>();
     readonly hasOlder = input(false);
+    /** Whether to show the node column, in the all-nodes view. */
+    readonly showNode = input(false);
     readonly openEntry = output<LogEntry>();
     readonly loadOlder = output<void>();
 
@@ -68,6 +70,7 @@ export class DotLogEntryTableComponent {
     protected readonly format = formatLogTime;
     protected readonly iso = isoTime;
     protected readonly continues = logEntryContinues;
+    protected readonly key = logEntryKey;
 
     readonly #cdr = inject(ChangeDetectorRef);
     readonly #injector = inject(Injector);
@@ -76,8 +79,8 @@ export class DotLogEntryTableComponent {
     protected readonly viewport = viewChild.required<ElementRef<HTMLElement>>('viewport');
     readonly #scrollTop = signal(0);
     readonly #viewportHeight = signal(DEFAULT_VIEWPORT);
-    /** Sequence number of the active entry; null for the first entry. */
-    readonly #activeSeq = signal<number | null>(null);
+    /** Key of the active entry ({@link logEntryKey}); null for the first entry. */
+    readonly #activeKey = signal<string | null>(null);
     #atBottom = true;
     #previous: LogEntry[] = [];
 
@@ -95,9 +98,9 @@ export class DotLogEntryTableComponent {
 
     /** Index of the active entry: 0 when there is none yet, -1 when it has left the list. */
     readonly #activeIndex = computed(() => {
-        const seq = this.#activeSeq();
+        const key = this.#activeKey();
 
-        return seq === null ? 0 : this.entries().findIndex((entry) => entry.seq === seq);
+        return key === null ? 0 : this.entries().findIndex((entry) => logEntryKey(entry) === key);
     });
 
     /** The row in the tab order: the active entry's when it is rendered, else the first rendered. */
@@ -168,13 +171,17 @@ export class DotLogEntryTableComponent {
     }
 
     protected open(index: number): void {
-        this.#activeSeq.set(this.entries()[index].seq);
+        this.#activeKey.set(logEntryKey(this.entries()[index]));
         this.openEntry.emit(this.entries()[index]);
     }
 
-    /** Puts focus, and the tab stop, on the row of the entry with this sequence number. */
-    focusEntry(seq: number): void {
-        const index = this.entries().findIndex((entry) => entry.seq === seq);
+    /**
+     * Puts focus, and the tab stop, on the row of the entry with this sequence number, of this
+     * node in the all-nodes view.
+     */
+    focusEntry(seq: number, serverId?: string): void {
+        const key = logEntryKey({ seq, serverId });
+        const index = this.entries().findIndex((entry) => logEntryKey(entry) === key);
         if (index !== -1) {
             this.#focusIndex(index);
         }
@@ -185,7 +192,7 @@ export class DotLogEntryTableComponent {
     }
 
     #focusIndex(index: number): void {
-        this.#activeSeq.set(this.entries()[index].seq);
+        this.#activeKey.set(logEntryKey(this.entries()[index]));
         const viewport = this.viewport().nativeElement;
         const top = index * LOG_ROW_HEIGHT;
         if (
@@ -205,11 +212,11 @@ export class DotLogEntryTableComponent {
         // Rows put in front of the previous first row, or rows dropped from the front before the
         // new first row; either moves the rows in view unless the scroll position follows.
         const prepended = previous.length
-            ? entries.findIndex((entry) => entry.seq === previous[0].seq)
+            ? entries.findIndex((entry) => logEntryKey(entry) === logEntryKey(previous[0]))
             : -1;
         const dropped =
             prepended < 0 && entries.length
-                ? previous.findIndex((entry) => entry.seq === entries[0].seq)
+                ? previous.findIndex((entry) => logEntryKey(entry) === logEntryKey(entries[0]))
                 : -1;
         afterNextRender(
             () => {

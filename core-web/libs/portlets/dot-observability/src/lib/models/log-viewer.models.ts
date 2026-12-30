@@ -3,7 +3,7 @@
  * milliseconds; the browser formats them in the administrator's time zone.
  */
 
-import type { ObservabilityNode } from './observability.models';
+import type { ObservabilityNode, ObservabilityNodeAnswer } from './observability.models';
 
 /** The levels an entry can have, from the most detailed to the most serious. */
 export const LOG_LEVELS = ['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL'] as const;
@@ -20,6 +20,15 @@ export interface LogEntry {
     thrown: string | null;
     messageTruncated: boolean;
     thrownTruncated: boolean;
+    /** The node that wrote it; set only in the all-nodes view. */
+    serverId?: string;
+    nodeName?: string;
+}
+
+/** How one node answered the all-nodes view. */
+export interface LogNodeAnswer extends ObservabilityNode {
+    self: boolean;
+    answer: ObservabilityNodeAnswer;
 }
 
 export interface LogNotHeld {
@@ -50,9 +59,13 @@ export interface LogEntries {
     maxBytes: number;
     notHeld: LogNotHeld;
     levelNotes: LogLevelNote[];
+    /** All-nodes view only: each answering node's cursor, by server id. */
+    cursors?: Record<string, number>;
+    /** All-nodes view only: how each running node answered. */
+    nodes?: LogNodeAnswer[];
 }
 
-/** Which nodes to read: this one, or every node (not offered yet). */
+/** Which nodes to read: this one, or every running node. */
 export type LogViewerNodes = 'this' | 'all';
 
 /** The Log viewer's filters, kept in the address. */
@@ -68,11 +81,22 @@ export interface LogViewerFilter {
     follow: boolean;
 }
 
-/** Paging of `GET /logs`: newer than `after`, older than `before`, at most `limit`. */
+/**
+ * Paging of `GET /logs`: newer than `after`, older than `before`, at most `limit`. For every node,
+ * `after` holds each node's cursor by server id.
+ */
 export interface LogPaging {
-    after?: number;
+    after?: number | Record<string, number>;
     before?: number;
     limit?: number;
+}
+
+/**
+ * What identifies an entry in the list: its sequence number, with its node in the all-nodes view,
+ * where two nodes can hold the same sequence number.
+ */
+export function logEntryKey(entry: Pick<LogEntry, 'seq' | 'serverId'>): string {
+    return `${entry.serverId ?? ''}:${entry.seq}`;
 }
 
 /** True for a message over several lines or an entry with a stack trace. */

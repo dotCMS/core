@@ -88,6 +88,48 @@ describe('DotObservabilityLogsService', () => {
         });
     });
 
+    describe('all nodes', () => {
+        it('should read every node at /logs/cluster with each node cursor in after', () => {
+            spectator.service
+                .getLogs(createLogViewerFilter({ nodes: 'all', level: 'WARN' }), {
+                    after: { a: 12, b: 30 },
+                    limit: 2000
+                })
+                .subscribe();
+
+            const req = spectator.controller.expectOne(
+                (request: HttpRequest<unknown>) =>
+                    request.url === '/api/v1/observability/logs/cluster'
+            );
+            expect(req.request.params.get('after')).toBe('a:12,b:30');
+            expect(req.request.params.get('level')).toBe('WARN');
+            expect(req.request.params.has('limit')).toBe(false);
+            req.flush({ entity: createLogEntries() });
+        });
+
+        it('should ask every node for its newest page when there is no cursor yet', () => {
+            spectator.service
+                .getLogs(createLogViewerFilter({ nodes: 'all' }), { after: -1, limit: 2000 })
+                .subscribe();
+
+            const req = spectator.controller.expectOne(
+                (request: HttpRequest<unknown>) =>
+                    request.url === '/api/v1/observability/logs/cluster'
+            );
+            expect(req.request.params.has('after')).toBe(false);
+            req.flush({ entity: createLogEntries() });
+        });
+
+        it('should download every node when all nodes are chosen', () => {
+            const url = spectator.service.downloadUrl(
+                createLogViewerFilter({ nodes: 'all' }),
+                'UTC'
+            );
+
+            expect(new URLSearchParams(url.split('?')[1]).get('nodes')).toBe('all');
+        });
+    });
+
     describe('downloadUrl', () => {
         it('should build the download address with the filters, this node and the zone', () => {
             const url = spectator.service.downloadUrl(

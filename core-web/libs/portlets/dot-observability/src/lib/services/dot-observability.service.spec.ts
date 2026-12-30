@@ -56,6 +56,43 @@ describe('DotObservabilityService', () => {
         });
     });
 
+    describe('every node', () => {
+        it('should GET the running nodes and unwrap the entity', () => {
+            const nodes = [
+                { serverId: 'a', name: 'node-1', self: true },
+                { serverId: 'b', name: 'node-2', self: false }
+            ];
+            let received: unknown;
+
+            spectator.service.getNodes().subscribe((answer: unknown) => (received = answer));
+            spectator
+                .expectOne('/api/v1/observability/nodes', HttpMethod.GET)
+                .flush({ entity: { generatedAt: '2026-12-30T10:00:00Z', nodes } });
+
+            expect(received).toEqual(nodes);
+        });
+
+        it('should read another node health and metrics at its own address, encoded', () => {
+            spectator.service.getHealth('b 2').subscribe();
+            spectator
+                .expectOne('/api/v1/observability/nodes/b%202/health', HttpMethod.GET)
+                .flush({ entity: createHealth() });
+
+            spectator.service.getMetrics('b 2').subscribe();
+            spectator
+                .expectOne('/api/v1/observability/nodes/b%202/metrics', HttpMethod.GET)
+                .flush({ entity: createMetrics() });
+        });
+
+        it('should read this node at the plain address when no node is chosen', () => {
+            spectator.service.getHealth(null).subscribe();
+            spectator.expectOne('/api/v1/observability/health', HttpMethod.GET).flush({});
+
+            spectator.service.getMetrics(null).subscribe();
+            spectator.expectOne('/api/v1/observability/metrics', HttpMethod.GET).flush({});
+        });
+    });
+
     describe('rerunHealth', () => {
         it('should POST /api/v1/observability/health/rerun and unwrap the entity', () => {
             const entity = createHealth({

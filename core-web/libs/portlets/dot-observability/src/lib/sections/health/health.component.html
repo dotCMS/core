@@ -19,6 +19,7 @@
             {{ 'observability.health.attention-only' | dm }}
         </label>
         <span class="flex-1"></span>
+        <dot-observability-node-picker />
         <button
             pButton
             type="button"
@@ -27,15 +28,31 @@
             data-testid="health-refresh-button">
             {{ 'observability.refresh' | dm }}
         </button>
-        <button
-            pButton
-            type="button"
-            [disabled]="store.healthRerunning()"
-            (click)="store.rerunHealth()"
-            data-testid="health-rerun-button">
-            {{ 'observability.health.rerun' | dm }}
-        </button>
+        <!-- A re-run runs this node's checks only, so it is offered for this node only. -->
+        @if (store.selectedNode() === null) {
+            <button
+                pButton
+                type="button"
+                [disabled]="store.healthRerunning()"
+                (click)="store.rerunHealth()"
+                data-testid="health-rerun-button">
+                {{ 'observability.health.rerun' | dm }}
+            </button>
+        }
     </div>
+
+    @switch (store.healthNodeProblem()) {
+        @case ('NOT_ANSWERING') {
+            <p class="m-0" role="status" data-testid="health-node-problem">
+                {{ 'observability.node.not-answering' | dm: [chosenNodeName()] }}
+            </p>
+        }
+        @case ('FAILED') {
+            <p class="m-0" role="status" data-testid="health-node-problem">
+                {{ 'observability.node.failed' | dm: [chosenNodeName()] }}
+            </p>
+        }
+    }
 
     @if (store.healthRerunning()) {
         <p class="m-0" role="status" data-testid="health-rerun-progress">

@@ -8,6 +8,8 @@ import { DotMessagePipe } from '@dotcms/ui';
 
 import { DotObservabilityMetricValueComponent } from '../../components/metric-value/metric-value.component';
 import { DotObservabilityNodeLineComponent } from '../../components/node-line/node-line.component';
+import { DotObservabilityNodePickerComponent } from '../../components/node-picker/node-picker.component';
+import { nodeName } from '../../store/features/with-nodes';
 import { ObservabilityStore } from '../../store/observability.store';
 
 /**
@@ -22,7 +24,8 @@ import { ObservabilityStore } from '../../store/observability.store';
         SkeletonModule,
         DotMessagePipe,
         DotObservabilityMetricValueComponent,
-        DotObservabilityNodeLineComponent
+        DotObservabilityNodeLineComponent,
+        DotObservabilityNodePickerComponent
     ],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './metrics.component.html'
@@ -31,6 +34,14 @@ export class DotObservabilityMetricsComponent {
     protected readonly store = inject(ObservabilityStore);
 
     protected readonly isError = computed(
-        () => !this.store.metrics() && this.store.metricsStatus() === ComponentStatus.ERROR
+        () =>
+            !this.store.metrics() &&
+            !this.store.metricsNodeProblem() &&
+            this.store.metricsStatus() === ComponentStatus.ERROR
+    );
+
+    /** The chosen node's name, for the message when it does not answer. */
+    protected readonly chosenNodeName = computed(() =>
+        nodeName(this.store.nodes(), this.store.selectedNode())
     );
 }

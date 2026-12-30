@@ -49,6 +49,7 @@ describe('withMetrics', () => {
                     getCurrentUser: vi.fn().mockReturnValue(of({ admin, userId: 'u1' }))
                 }),
                 mockProvider(DotObservabilityService, {
+                    getNodes: vi.fn().mockReturnValue(of([])),
                     getHealth: vi.fn().mockReturnValue(of(createHealth())),
                     rerunHealth: vi.fn().mockReturnValue(of(createHealth())),
                     getMetrics,

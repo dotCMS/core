@@ -22,6 +22,9 @@ const HEALTH_SECTIONS: readonly ObservabilitySectionId[] = ['overview', 'health'
 /** The sections that show figures, and so need the metrics area loaded. */
 const METRICS_SECTIONS: readonly ObservabilitySectionId[] = ['overview', 'metrics'];
 
+/** The sections with the node picker, and so need the running nodes loaded. */
+const NODE_SECTIONS: readonly ObservabilitySectionId[] = ['health', 'metrics'];
+
 /** The sections that show the audit stream's counts, and so need the audit area loaded. */
 const AUDIT_SECTIONS: readonly ObservabilitySectionId[] = ['overview', 'audit'];
 
@@ -35,10 +38,13 @@ export function withRefresh() {
     return signalStoreFeature(
         {
             props: type<{ canLoad: Signal<boolean> }>(),
-            state: type<{ loggingProfilesStatus: ComponentStatus }>(),
+            state: type<{ loggingProfilesStatus: ComponentStatus; selectedNode: string | null }>(),
             methods: type<{
+                loadNodes: () => void;
                 loadHealth: () => void;
+                clearHealth: () => void;
                 loadMetrics: () => void;
+                clearMetrics: () => void;
                 loadAudit: () => void;
                 loadActiveChanges: () => void;
                 loadProfiles: () => void;
@@ -58,6 +64,10 @@ export function withRefresh() {
                 if (store.loggingProfilesStatus() === ComponentStatus.ERROR) {
                     store.loadProfiles();
                 }
+                if (NODE_SECTIONS.includes(store.activeSection())) {
+                    store.loadNodes();
+                }
+
                 if (HEALTH_SECTIONS.includes(store.activeSection())) {
                     store.loadHealth();
                 }
@@ -82,6 +92,21 @@ export function withRefresh() {
                     }
 
                     patchState(store, { activeSection });
+                    refresh();
+                },
+                /**
+                 * Chooses whose health and metrics to show, null for this node. What another
+                 * node showed is cleared at once, so it is never shown under the new choice, and
+                 * the active section reads the chosen node.
+                 */
+                selectNode(selectedNode: string | null): void {
+                    if (selectedNode === store.selectedNode()) {
+                        return;
+                    }
+
+                    patchState(store, { selectedNode });
+                    store.clearHealth();
+                    store.clearMetrics();
                     refresh();
                 },
                 refresh

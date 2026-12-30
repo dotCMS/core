@@ -12,6 +12,7 @@ import {
     LogEntries,
     LogEntry,
     LogLevelNote,
+    LogNodeAnswer,
     LogNotHeld,
     LogPaging,
     LogViewerFilter
@@ -47,6 +48,8 @@ export interface LogViewerState {
     following: boolean;
     /** True while older matching entries can be loaded. */
     hasOlder: boolean;
+    /** In the all-nodes view, the running nodes that did not answer the last request. */
+    unansweredNodes: LogNodeAnswer[];
 }
 
 const initialState: LogViewerState = {
@@ -64,7 +67,8 @@ const initialState: LogViewerState = {
     stale: false,
     lastGoodAt: null,
     following: true,
-    hasOlder: false
+    hasOlder: false,
+    unansweredNodes: []
 };
 
 /** The parts of an answer that describe the buffer rather than the page. */
@@ -76,16 +80,29 @@ function bufferState(answer: LogEntries): Partial<LogViewerState> {
         notHeld: answer.notHeld,
         levelNotes: answer.levelNotes,
         node: answer.node,
+        unansweredNodes: (answer.nodes ?? []).filter((node) => node.answer !== 'ANSWERED'),
         lastGoodAt: Date.now(),
         stale: false
     };
 }
 
 /**
+ * Where the next poll starts: the node's cursor, or in the all-nodes view each node's cursor by
+ * server id.
+ */
+type LogCursor = number | Record<string, number>;
+
+function cursorOf(answer: LogEntries): LogCursor {
+    return answer.cursors ?? answer.cursor;
+}
+
+/**
  * The Log viewer section's state. Opening and each filter change load only the newest page;
  * older pages load on demand. While following, it polls every 2 seconds with the last cursor,
  * one request at a time, and stops while paused or while the tab is hidden; on resuming it asks
- * for everything since the cursor. A failed poll keeps the entries and marks them stale.
+ * for everything since the cursor. A failed poll keeps the entries and marks them stale. With
+ * all nodes chosen, every node is polled from its own cursor, entries are labelled with their
+ * node, the nodes that did not answer are listed, and older pages are not offered.
  */
 export const LogViewerStore = signalStore(
     withState(initialState),
@@ -94,7 +111,7 @@ export const LogViewerStore = signalStore(
         const httpErrorManager = inject(DotHttpErrorManagerService);
         const document = inject(DOCUMENT);
 
-        let cursor: number | null = null;
+        let cursor: LogCursor | null = null;
         let maxEntries = LOG_VIEWER_PAGE_SIZE;
         /** When the node started capturing; a new value means it restarted. */
         let capturingSince: number | null = null;
@@ -103,6 +120,8 @@ export const LogViewerStore = signalStore(
         let timer: ReturnType<typeof setInterval> | null = null;
 
         const inFlight = () => request !== null && !request.closed;
+        /** Whether every node is read; older pages, which need one node's numbering, are not offered then. */
+        const allNodes = () => store.filter()?.nodes === 'all';
 
         function fetch(paging: LogPaging): Observable<LogEntries> {
             return service.getLogs(store.filter() as LogViewerFilter, paging);
@@ -127,13 +146,13 @@ export const LogViewerStore = signalStore(
             request?.unsubscribe();
             request = fetch({ after: -1, limit: LOG_VIEWER_PAGE_SIZE }).subscribe({
                 next: (answer) => {
-                    cursor = answer.cursor;
+                    cursor = cursorOf(answer);
                     maxEntries = answer.maxEntries;
                     capturingSince = answer.capturingSince;
                     patchState(store, {
                         ...bufferState(answer),
                         entries: answer.entries,
-                        hasOlder: answer.skipped > 0,
+                        hasOlder: !allNodes() && answer.skipped > 0,
                         status: ComponentStatus.LOADED
                     });
                 },
@@ -153,11 +172,19 @@ export const LogViewerStore = signalStore(
             request?.unsubscribe();
             request = fetch({ after: cursor, limit }).subscribe({
                 next: (answer) => {
+                    if (answer.reset && allNodes()) {
+                        // A node numbered its entries from 1 again; its new entries cannot be put
+                        // in place among the others, so start over from every node's newest page.
+                        patchState(store, { skipped: 0, missed: 0 });
+                        loadNewest();
+
+                        return;
+                    }
                     if (answer.reset) {
                         // The node numbered its entries from 1 again (a restart): start over, as on
                         // opening. An older page still loading belongs to the old run.
                         older?.unsubscribe();
-                        cursor = answer.cursor;
+                        cursor = cursorOf(answer);
                         maxEntries = answer.maxEntries;
                         capturingSince = answer.capturingSince;
                         patchState(store, {
@@ -180,7 +207,7 @@ export const LogViewerStore = signalStore(
 
                         return;
                     }
-                    cursor = answer.cursor;
+                    cursor = cursorOf(answer);
                     maxEntries = answer.maxEntries;
                     const entries = [...store.entries(), ...answer.entries];
                     // Bound the list only when new entries arrive, so older pages the administrator just
@@ -199,7 +226,7 @@ export const LogViewerStore = signalStore(
                     patchState(store, {
                         ...bufferState(answer),
                         entries: dropped ? entries.slice(dropped) : entries,
-                        hasOlder: store.hasOlder() || dropped > 0,
+                        hasOlder: !allNodes() && (store.hasOlder() || dropped > 0),
                         skipped: store.skipped() + answer.skipped,
                         missed: store.missed() + answer.missed,
                         status: ComponentStatus.LOADED
@@ -269,6 +296,7 @@ export const LogViewerStore = signalStore(
                     skipped: 0,
                     missed: 0,
                     hasOlder: false,
+                    unansweredNodes: [],
                     stale: false,
                     status: ComponentStatus.LOADING,
                     following: filter.follow
@@ -280,7 +308,7 @@ export const LogViewerStore = signalStore(
             /** Loads the page before the oldest loaded entry and puts it in front. */
             loadOlder(): void {
                 const first = store.entries()[0];
-                if (!first || (older !== null && !older.closed)) {
+                if (!first || allNodes() || (older !== null && !older.closed)) {
                     return;
                 }
                 older = fetch({ before: first.seq, limit: LOG_VIEWER_PAGE_SIZE }).subscribe({

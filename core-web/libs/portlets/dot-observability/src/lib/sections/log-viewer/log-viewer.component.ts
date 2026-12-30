@@ -77,6 +77,13 @@ export class DotObservabilityLogViewerComponent {
 
     protected readonly isLoading = computed(() => this.store.status() === ComponentStatus.LOADING);
     protected readonly isError = computed(() => this.store.status() === ComponentStatus.ERROR);
+    /** The names of the nodes that did not answer, in the all-nodes view. */
+    protected readonly unansweredNames = computed(() =>
+        this.store
+            .unansweredNodes()
+            .map((node) => node.name)
+            .join(', ')
+    );
 
     constructor() {
         this.#route.queryParams.pipe(takeUntilDestroyed()).subscribe((params) => {
@@ -127,7 +134,7 @@ export class DotObservabilityLogViewerComponent {
         const entry = this.selected();
         this.selected.set(null);
         if (entry) {
-            this.table()?.focusEntry(entry.seq);
+            this.table()?.focusEntry(entry.seq, entry.serverId);
         }
     }
 }

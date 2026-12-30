@@ -269,4 +269,29 @@ describe('DotLogEntryTableComponent', () => {
             expect(spectator.query(byTestId('log-entry-load-older'))).toBeNull();
         });
     });
+
+    describe('all nodes', () => {
+        const FROM_TWO_NODES: LogEntry[] = [
+            createLogEntry({ seq: 7, serverId: 'a', nodeName: 'node-1', message: 'on one' }),
+            createLogEntry({ seq: 7, serverId: 'b', nodeName: 'node-2', message: 'on two' })
+        ];
+
+        it('should label each entry with its node, even when two nodes share a sequence number', () => {
+            render(FROM_TWO_NODES);
+            spectator.setInput('showNode', true);
+            spectator.detectChanges();
+
+            expect(spectator.query(byTestId('log-entry-node-header'))).toHaveText('Node');
+            expect(rows().map((row) => within(row, 'log-entry-node')?.textContent?.trim())).toEqual(
+                ['node-1', 'node-2']
+            );
+        });
+
+        it('should have no node column for this node alone', () => {
+            render();
+
+            expect(spectator.query(byTestId('log-entry-node-header'))).toBeNull();
+            expect(spectator.query(byTestId('log-entry-node'))).toBeNull();
+        });
+    });
 });

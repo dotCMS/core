@@ -20,6 +20,14 @@
         <span class="w-24 shrink-0 px-2 py-1" role="columnheader">
             {{ 'observability.logs.column.level' | dm }}
         </span>
+        @if (showNode()) {
+            <span
+                class="w-40 shrink-0 px-2 py-1"
+                role="columnheader"
+                data-testid="log-entry-node-header">
+                {{ 'observability.logs.column.node' | dm }}
+            </span>
+        }
         <span class="w-72 shrink-0 px-2 py-1" role="columnheader">
             {{ 'observability.logs.column.logger' | dm }}
         </span>
@@ -37,7 +45,7 @@
         data-testid="log-entry-viewport"
         (scroll)="onScroll(viewport)">
         <div class="relative" [style.height.px]="entries().length * rowHeight">
-            @for (row of visible(); track row.entry.seq) {
+            @for (row of visible(); track key(row.entry)) {
                 <div
                     class="absolute inset-x-0 flex cursor-pointer items-center whitespace-nowrap hover:bg-gray-100 focus:bg-gray-100"
                     role="row"
@@ -64,6 +72,15 @@
                             data-testid="log-entry-level-icon"></i>
                         {{ row.entry.level }}
                     </span>
+                    @if (showNode()) {
+                        <span
+                            class="w-40 shrink-0 overflow-hidden px-2 text-ellipsis"
+                            role="gridcell"
+                            [title]="row.entry.nodeName ?? ''"
+                            data-testid="log-entry-node">
+                            {{ row.entry.nodeName }}
+                        </span>
+                    }
                     <span
                         class="w-72 shrink-0 overflow-hidden px-2 text-ellipsis"
                         role="gridcell"

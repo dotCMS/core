@@ -11,7 +11,9 @@ import type {
     ObservabilityLoggerState,
     ObservabilityLoggingChange,
     ObservabilityLogProfile,
-    ObservabilityMetrics
+    ObservabilityMetrics,
+    ObservabilityNodeOption,
+    ObservabilityNodeProblem
 } from '../models/observability.models';
 
 /**
@@ -21,6 +23,12 @@ import type {
  */
 export function createObservabilityStoreMock() {
     return {
+        nodes: signal<ObservabilityNodeOption[]>([]),
+        selectedNode: signal<string | null>(null),
+        healthNodeProblem: signal<ObservabilityNodeProblem | null>(null),
+        metricsNodeProblem: signal<ObservabilityNodeProblem | null>(null),
+        selectNode: vi.fn(),
+        loadNodes: vi.fn(),
         health: signal<ObservabilityHealth | null>(null),
         healthStatus: signal<string>(ComponentStatus.LOADING),
         healthStale: signal(false),
