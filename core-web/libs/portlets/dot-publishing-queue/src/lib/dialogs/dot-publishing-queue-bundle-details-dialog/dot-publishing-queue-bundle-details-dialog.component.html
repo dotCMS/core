@@ -133,15 +133,20 @@
             }
         </section>
 
+        <!-- The download links are links styled as buttons. `no-underline!`: a global, unlayered
+             `a { text-decoration: underline }` outranks Tailwind's utilities. -->
         <div class="flex justify-end gap-2 pt-2">
             @if ($canDownloadManifest()) {
                 <a
                     [href]="manifestHref(detail.bundleId)"
                     [download]="'manifest_' + detail.bundleId + '.csv'"
-                    class="p-button p-button-outlined"
+                    class="p-button p-button-outlined no-underline!"
                     data-testid="pq-detail-download-manifest-btn">
-                    <!-- `!`: the global .material-symbols-rounded rule sets font-size 24px outside Tailwind's layers. -->
-                    <span class="material-symbols-rounded text-lg!" aria-hidden="true">
+                    <!-- `!`: the global .material-symbols-rounded rule sets font-size 24px outside Tailwind's layers.
+                         leading-none: text-lg's line height would make the link taller than Close. -->
+                    <span
+                        class="material-symbols-rounded text-lg! leading-none!"
+                        aria-hidden="true">
                         description
                     </span>
                     {{ 'publishing-queue.detail.download-manifest' | dm }}
@@ -151,10 +156,13 @@
                 <a
                     [href]="downloadHref(detail.bundleId)"
                     [download]="detail.bundleName || detail.bundleId"
-                    class="p-button p-button-outlined"
+                    class="p-button p-button-outlined no-underline!"
                     data-testid="pq-detail-download-btn">
-                    <!-- `!`: the global .material-symbols-rounded rule sets font-size 24px outside Tailwind's layers. -->
-                    <span class="material-symbols-rounded text-lg!" aria-hidden="true">
+                    <!-- `!`: the global .material-symbols-rounded rule sets font-size 24px outside Tailwind's layers.
+                         leading-none: text-lg's line height would make the link taller than Close. -->
+                    <span
+                        class="material-symbols-rounded text-lg! leading-none!"
+                        aria-hidden="true">
                         download
                     </span>
                     {{ 'publishing-queue.detail.download' | dm }}
