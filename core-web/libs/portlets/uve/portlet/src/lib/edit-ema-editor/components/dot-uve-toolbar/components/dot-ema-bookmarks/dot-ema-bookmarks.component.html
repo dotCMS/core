@@ -1,0 +1,18 @@
+<p-button
+    (click)="toggleBookmark()"
+    [pTooltip]="'editpage.toolbar.bookmark' | dm"
+    [ariaLabel]="'editpage.toolbar.bookmark' | dm"
+    [text]="true"
+    [disabled]="loading()"
+    [styleClass]="'p-button-icon-only' + (bookmarked() ? ' toolbar-button--on' : '')"
+    tooltipPosition="bottom"
+    severity="secondary"
+    size="small"
+    data-testId="bookmark-button">
+    <span
+        class="material-symbols-outlined text-[20px]!"
+        [style.font-variation-settings]="bookmarked() ? '\'FILL\' 1' : null"
+        aria-hidden="true">
+        star
+    </span>
+</p-button>

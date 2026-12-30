@@ -61,5 +61,11 @@ export enum __DOTCMS_UVE_EVENT__ {
      * subsequent click on the same contentlet re-emits CONTENTLET_CLICKED
      * instead of being treated as a passthrough.
      */
-    UVE_SELECTION_CLEARED = 'uve-selection-cleared'
+    UVE_SELECTION_CLEARED = 'uve-selection-cleared',
+    /**
+     * The editor handles gestures on a contentlet: a right-click, a double-click and the Delete key.
+     * It says so after each `CLIENT_READY`. Until then the page keeps the browser's own behavior for
+     * them, and a block editor field opens with one click, as editors that do not send this expect.
+     */
+    UVE_ENABLE_GESTURES = 'uve-enable-gestures'
 }

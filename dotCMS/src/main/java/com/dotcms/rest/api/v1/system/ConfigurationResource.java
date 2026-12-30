@@ -106,7 +106,8 @@ public class ConfigurationResource implements Serializable {
             FeatureFlagName.IMAGE_API_USE_LIBVIPS,
             FeatureFlagName.FEATURE_FLAG_DOTAI_CONFIG_UI,
             FeatureFlagName.FEATURE_FLAG_EXPERIMENTS_PORTLET,
-            FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET);
+            FeatureFlagName.FEATURE_FLAG_OBSERVABILITY_PORTLET,
+            FeatureFlagName.FEATURE_FLAG_UVE_CANVAS);
 
 	/**
 	 * Keys readable whatever {@code CONFIGURATION_WHITE_LIST} says, because a part of the UI
@@ -115,7 +116,10 @@ public class ConfigurationResource implements Serializable {
 	 */
 	private static final Set<String> ALWAYS_ALLOWED = ImmutableSet.of(
 			// Content Drive export selection limit (#37900, FR-004a): the Export button reads it
-			ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY);
+			ContentDriveExportHelper.MAX_SELECTED_ITEMS_KEY,
+			// Picks the page editor. A key that is not returned reads as enabled in the frontend, so a
+			// custom whitelist without it would turn the new editor on.
+			FeatureFlagName.FEATURE_FLAG_UVE_CANVAS);
 
 	private static final Set<String> WHITE_LIST = whiteList(
 			Config.getStringArrayProperty("CONFIGURATION_WHITE_LIST",

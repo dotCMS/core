@@ -1,0 +1,256 @@
+<!-- Everything here is drawn over the page and lets the pointer through to it, except the buttons.
+     Every icon is a Material Symbol: the glyph is the element's text, so it is `aria-hidden` and the
+     button is named through `[ariaLabel]`. -->
+
+@for (place of $smallContent(); track $index) {
+    <!-- Content only a few pixels tall, such as a divider, still gets something to point at. It is
+         for the pointer only: the content before and after it leads to the same actions. It is over
+         the gaps around it, and under the bar. -->
+    <div
+        (pointerenter)="hover(place.area)"
+        (pointerleave)="leave($event)"
+        (click)="select(place.area)"
+        class="pointer-events-auto absolute z-2"
+        [style.left.px]="place.box.x"
+        [style.top.px]="place.box.y"
+        [style.width.px]="place.box.width"
+        [style.height.px]="place.box.height"
+        aria-hidden="true"
+        data-testid="small-content"></div>
+}
+
+@if ($hoverBox(); as box) {
+    <!-- The same line as around what is selected, but thinner -->
+    <div
+        class="absolute border border-solid border-primary"
+        [style.left.px]="box.x"
+        [style.top.px]="box.y"
+        [style.width.px]="box.width"
+        [style.height.px]="box.height"
+        data-testid="bounds-hover">
+        @if ($isEmptyContainer()) {
+            <!-- There is no content to click here, so adding some is always at hand -->
+            @let addLabel = 'uve.contentlet.tools.add' | dm;
+            <p-button
+                #addToEmpty
+                (click)="openAddMenu($event, $hoverPayload(), 'before')"
+                [label]="box.width < 150 ? '' : addLabel"
+                [ariaLabel]="addLabel"
+                [outlined]="true"
+                icon="pi pi-plus"
+                size="small"
+                class="pointer-events-auto absolute top-1/2 left-1/2 -translate-1/2 rounded-md bg-white"
+                data-testid="add-to-empty-container" />
+        }
+    </div>
+}
+@if ($hoverName(); as name) {
+    <span
+        #name
+        class="absolute z-2 flex h-[20px] max-w-full items-center bg-primary px-2 text-sm font-medium whitespace-nowrap text-white capitalize"
+        [style.left.px]="$nameBox()?.x"
+        [style.top.px]="$nameBox()?.y"
+        data-testid="bounds-hover-label">
+        {{ name }}
+    </span>
+}
+
+@for (insert of $inserts(); track insert.key) {
+    <!-- The whole gap can be clicked. The line shows where the new content goes. PrimeNG gives a
+         button a place in the text and cuts off what sticks out of it, hence the two `!`. -->
+    @let isSelected = insert.owner === 'selected';
+    @let label =
+        (insert.position === 'before'
+            ? 'uve.contentlet.tools.add.before'
+            : 'uve.contentlet.tools.add.after'
+        ) | dm;
+    <p-button
+        (click)="openAddMenu($event, insert.payload, insert.position)"
+        [unstyled]="true"
+        [ariaLabel]="label"
+        class="absolute z-1"
+        styleClass="group/add pointer-events-auto absolute! inset-0 size-full overflow-visible! cursor-copy border-0 bg-transparent p-0 outline-none"
+        [style.left.px]="insert.gap.x"
+        [style.top.px]="insert.gap.y"
+        [style.width.px]="insert.gap.width"
+        [style.height.px]="insert.gap.height"
+        [attr.data-owner]="insert.owner"
+        [attr.data-testid]="'add-content-' + insert.position">
+        <span
+            class="pointer-events-none absolute inset-x-0 -mt-px h-[2px] bg-primary opacity-0 group-hover/add:opacity-100 group-focus-visible/add:opacity-100"
+            [style.top.px]="insert.line - insert.gap.y"
+            data-testid="add-content-line"></span>
+        <span
+            class="material-symbols-outlined absolute -mt-[11px] -ml-[11px] flex! size-[22px] items-center justify-center rounded-sm border border-solid text-base! leading-none group-hover/add:border-white group-hover/add:bg-primary group-hover/add:text-white group-focus-visible/add:outline-2 group-focus-visible/add:outline-offset-1 group-focus-visible/add:outline-primary"
+            [class]="
+                isSelected
+                    ? 'border-white bg-primary text-white'
+                    : 'border-primary bg-white text-primary'
+            "
+            [style.left.px]="insert.x - insert.gap.x"
+            [style.top.px]="insert.y - insert.gap.y"
+            [title]="label"
+            aria-hidden="true"
+            data-testid="add-content-button">
+            add
+        </span>
+    </p-button>
+}
+
+@if ($selectedBox(); as box) {
+    <div
+        class="absolute outline-2 outline-primary outline-solid"
+        [style.left.px]="box.x"
+        [style.top.px]="box.y"
+        [style.width.px]="box.width"
+        [style.height.px]="box.height"
+        data-testid="bounds-selected"></div>
+
+    <!-- The bar stays in view while the canvas scrolls down tall content. The space before it gives
+         way when the bar would leave the page on the right. -->
+    @let track = $barTrack();
+    <div
+        class="absolute inset-x-0 z-2"
+        [style.top.px]="track.y"
+        [style.height.px]="track.height"
+        data-testid="content-bar-track">
+        <div class="sticky top-0 flex">
+            <span class="min-w-0 shrink" [style.flex-basis.px]="box.x - 2"></span>
+            <div
+                #bar
+                (contextmenu)="openMenuFromBar($event)"
+                class="pointer-events-auto flex h-[28px] shrink-0 items-center bg-primary text-sm font-semibold whitespace-nowrap text-white"
+                role="toolbar"
+                [attr.aria-label]="$selectedName()"
+                data-testid="content-bar">
+                @let hasText = !$isCompact();
+                @let moveLabel = 'uve.contentlet.tools.move' | dm: [$selectedName()];
+                <p-button
+                    [attr.data-item]="$dragPayload() | json"
+                    data-use-custom-drag-image="true"
+                    data-type="contentlet"
+                    draggable="true"
+                    [unstyled]="true"
+                    [ariaLabel]="moveLabel"
+                    [pTooltip]="moveLabel"
+                    [styleClass]="BAR_BUTTON + ' cursor-grab pr-2.5 pl-1'"
+                    tooltipPosition="top"
+                    data-testid="content-drag">
+                    <span
+                        class="material-symbols-outlined text-base! leading-none"
+                        aria-hidden="true">
+                        drag_indicator
+                    </span>
+                    @if (hasText) {
+                        <span class="capitalize" data-testid="content-name">
+                            {{ $selectedName() }}
+                        </span>
+                    }
+                </p-button>
+                <span class="mx-0.5 h-4 w-px bg-white/40"></span>
+                @let editLabel = 'uve.tooltip.edit.quick' | dm;
+                <p-button
+                    (onClick)="edit()"
+                    [disabled]="!$canEdit()"
+                    [unstyled]="true"
+                    [ariaLabel]="editLabel"
+                    [pTooltip]="$canEdit() ? editLabel : ('uve.contentlet.no.edit.permission' | dm)"
+                    [styleClass]="BAR_BUTTON + ' px-2'"
+                    tooltipPosition="top"
+                    data-testid="content-edit">
+                    <span
+                        class="material-symbols-outlined text-base! leading-none"
+                        aria-hidden="true">
+                        edit
+                    </span>
+                    @if (hasText) {
+                        <span>{{ editLabel }}</span>
+                    }
+                </p-button>
+                @if ($codeFiles(); as files) {
+                    @if (files.length) {
+                        @let codeLabel =
+                            files.length > 1
+                                ? ('uve.contentlet.tools.code.files' | dm: [files.length + ''])
+                                : ('uve.contentlet.tools.code.file' | dm: [files[0].file.name]);
+                        <p-button
+                            (click)="openCode($event)"
+                            [unstyled]="true"
+                            [ariaLabel]="codeLabel"
+                            [pTooltip]="codeLabel"
+                            [styleClass]="BAR_BUTTON + ' px-2 tabular-nums'"
+                            tooltipPosition="top"
+                            data-testid="content-code">
+                            <span
+                                class="material-symbols-outlined text-base! leading-none"
+                                aria-hidden="true">
+                                code
+                            </span>
+                            @if (files.length > 1) {
+                                <span>{{ files.length }}</span>
+                            }
+                        </p-button>
+                    }
+                }
+                @let moreLabel = 'uve.contentlet.tools.more' | dm;
+                <p-button
+                    #more
+                    (click)="openMenuFromBar($event)"
+                    [unstyled]="true"
+                    [ariaLabel]="moreLabel"
+                    [pTooltip]="moreLabel"
+                    [styleClass]="BAR_BUTTON + ' px-2'"
+                    tooltipPosition="top"
+                    data-testid="content-more">
+                    <span
+                        class="material-symbols-outlined text-lg! leading-none"
+                        aria-hidden="true">
+                        more_horiz
+                    </span>
+                </p-button>
+            </div>
+        </div>
+    </div>
+}
+
+<p-contextMenu
+    #menu
+    (onHide)="onMenuHide()"
+    [model]="$menuItems()"
+    [ariaLabel]="'uve.contentlet.tools.more' | dm"
+    appendTo="body"
+    data-testid="content-menu">
+    <!-- PrimeNG draws an item icon from a class, and a Material Symbol needs its name as text, so
+         every row is drawn here with PrimeNG's own classes. -->
+    <ng-template #item let-item>
+        <a class="p-contextmenu-item-link" tabindex="-1">
+            @if (item.symbol) {
+                <span
+                    class="p-contextmenu-item-icon material-symbols-outlined text-lg! leading-none"
+                    aria-hidden="true">
+                    {{ item.symbol }}
+                </span>
+            }
+            <span class="flex flex-col">
+                <span class="p-contextmenu-item-label">{{ item.label }}</span>
+                @if (item.reason) {
+                    <span class="max-w-60 text-xs whitespace-normal" data-testid="menu-reason">
+                        {{ item.reason }}
+                    </span>
+                }
+            </span>
+            @if (item.note) {
+                <span class="ml-auto pl-4 text-xs text-gray-700" data-testid="menu-note">
+                    {{ item.note }}
+                </span>
+            }
+            @if (item.items) {
+                <span
+                    class="p-contextmenu-submenu-icon material-symbols-outlined text-sm! leading-none"
+                    aria-hidden="true">
+                    chevron_right
+                </span>
+            }
+        </a>
+    </ng-template>
+</p-contextMenu>

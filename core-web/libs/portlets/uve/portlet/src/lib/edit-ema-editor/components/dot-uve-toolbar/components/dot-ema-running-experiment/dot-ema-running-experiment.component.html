@@ -1,0 +1,38 @@
+@let until =
+    ('dot.common.until' | dm | titlecase) +
+    ' ' +
+    ($runningExperiment().scheduling.endDate | date: runningUntilDateFormat);
+
+<!-- An action has no `routerLink`: the directive would navigate on the same click that opens the
+     panel, so the destination is dropped rather than suppressed — the same shape the Experiments
+     nav item uses when the switch is on (#37478, FR-025c, D14). -->
+<button
+    (click)="onTagClick()"
+    [routerLink]="
+        $asAction()
+            ? null
+            : [
+                  '/edit-page/experiments/',
+                  $runningExperiment().pageId,
+                  $runningExperiment().id,
+                  'reports'
+              ]
+    "
+    [text]="true"
+    [pTooltip]="'uve.toolbar.experiment.results' | dm: [until]"
+    [attr.aria-label]="'uve.toolbar.experiment.results' | dm: [until]"
+    pButton
+    type="button"
+    severity="success"
+    size="small"
+    tooltipPosition="bottom"
+    queryParamsHandling="preserve"
+    data-testId="runningExperimentTag">
+    <span
+        class="material-symbols-outlined text-[20px]!"
+        style="font-variation-settings: 'FILL' 1"
+        aria-hidden="true">
+        science
+    </span>
+    <span class="p-button-label @max-[1000px]/toolbar:hidden">{{ until }}</span>
+</button>

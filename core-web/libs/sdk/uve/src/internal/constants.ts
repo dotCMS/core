@@ -4,6 +4,7 @@ import {
     onAutoBounds,
     onContentChanges,
     onContentletClicked,
+    onContentletGesture,
     onContentletHovered,
     onIframeScroll,
     onIframeScrollVelocity,
@@ -39,6 +40,10 @@ export const __UVE_EVENTS__: Record<UVEEventType, UVEEventSubscriber> = {
 
     [UVEEventType.CONTENTLET_CLICKED]: (callback: UVEEventHandler) => {
         return onContentletClicked(callback);
+    },
+
+    [UVEEventType.CONTENTLET_GESTURE]: (callback: UVEEventHandler) => {
+        return onContentletGesture(callback);
     },
 
     [UVEEventType.SCROLL_TO_SECTION]: (callback: UVEEventHandler) => {

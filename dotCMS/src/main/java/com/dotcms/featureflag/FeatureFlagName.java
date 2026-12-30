@@ -328,4 +328,16 @@ public interface FeatureFlagName {
      */
     String FEATURE_FLAG_PUSH_PUBLISH_USE_DEFAULT_WORKFLOW_ON_RECEIVER =
             "FEATURE_FLAG_PUSH_PUBLISH_USE_DEFAULT_WORKFLOW_ON_RECEIVER";
+
+    /**
+     * Opt-in switch that picks which page editor (UVE) the admin UI loads. Off by default.
+     *
+     * <p>Off: the editor with its separate Layout screen. On: the editor that shows the page on a canvas and
+     * changes its rows, columns and containers on the page itself, for that page or for every page on its
+     * template. Read when the admin UI loads, so a change made at runtime applies after reloading
+     * the browser, without a restart. The REST API, the Templates screen and the pages visitors see are the same either way.
+     *
+     * <p>Frontend equivalent: {@code FeaturedFlags.FEATURE_FLAG_UVE_CANVAS}.
+     */
+    String FEATURE_FLAG_UVE_CANVAS = "FEATURE_FLAG_UVE_CANVAS";
 }

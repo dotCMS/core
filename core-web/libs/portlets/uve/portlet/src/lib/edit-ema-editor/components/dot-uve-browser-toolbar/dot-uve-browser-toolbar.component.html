@@ -1,0 +1,104 @@
+@let socialMedia = store.viewSocialMedia();
+
+<!-- Only how the page is seen, on the gray of the canvas and with no line under it. The buttons for the
+     side panels are at its ends, next to the panels. PrimeNG's toolbar CSS is unlayered, hence the `!`. -->
+<p-toolbar
+    [attr.aria-label]="'uve.toolbar.canvas' | dm"
+    [pt]="{
+        root: {
+            class: 'sticky top-0 left-0 z-1000 box-border h-[38px] w-full min-w-0 flex-nowrap! border-0!'
+        },
+        start: { class: 'flex-1' },
+        center: { class: 'gap-[2px]' },
+        end: { class: 'flex-1 justify-end' }
+    }">
+    <ng-template #start>
+        @if (store.viewMode() === UVE_MODE.EDIT) {
+            @let isOpen = store.editorPaletteOpen();
+            @let label = (isOpen ? 'uve.palette.toggle.close' : 'uve.palette.toggle.open') | dm;
+            <p-button
+                (click)="togglePalette()"
+                [text]="true"
+                [ariaLabel]="label"
+                [pTooltip]="label"
+                [styleClass]="'p-button-icon-only' + (isOpen ? ' toolbar-button--on' : '')"
+                tooltipPosition="bottom"
+                severity="secondary"
+                size="small"
+                data-testid="uve-toolbar-palette-toggle">
+                <!-- One static glyph: the icon names where the panel docks, not what the click
+                         does, so it must not swap per state. `dock_to_right` for a LEFT panel. -->
+                <i
+                    class="material-symbols-outlined text-[18px]!"
+                    aria-hidden="true"
+                    data-testid="palette-toggle-icon">
+                    dock_to_right
+                </i>
+            </p-button>
+        }
+    </ng-template>
+    <ng-template #center>
+        <dot-uve-device-controls
+            (stateChange)="store.viewApplyDeviceSelectorChange($event)"
+            [state]="store.$viewDeviceSelectorState()"
+            data-testid="uve-device-controls" />
+        @if ($showDeviceSelector()) {
+            <dot-uve-device-selector
+                (stateChange)="store.viewApplyDeviceSelectorChange($event)"
+                [state]="store.$viewDeviceSelectorState()"
+                [devices]="$devices()"
+                [isTraditionalPage]="store.pageType() === PageType.TRADITIONAL"
+                data-testId="uve-toolbar-device-selector" />
+        }
+        <!-- A social preview takes the place of the canvas, so there is nothing to size or zoom -->
+        @if (!socialMedia) {
+            <span class="mx-1.5 h-4 w-px flex-none bg-gray-400" aria-hidden="true"></span>
+            @if (!$isNarrow()) {
+                <dot-uve-iframe-size-input data-testid="uve-iframe-size-input" />
+                <span class="mx-1.5 h-4 w-px flex-none bg-gray-400" aria-hidden="true"></span>
+            }
+            <dot-uve-zoom-controls [withSize]="$isNarrow()" data-testid="uve-zoom-controls" />
+            @if (!$isNarrow()) {
+                <p-button
+                    (onClick)="store.viewZoomReset()"
+                    [text]="true"
+                    [ariaLabel]="'uve.toolbar.zoom.reset' | dm"
+                    [pTooltip]="'uve.toolbar.zoom.reset' | dm"
+                    tooltipPosition="bottom"
+                    severity="secondary"
+                    size="small"
+                    styleClass="p-button-icon-only"
+                    data-testid="zoom-reset">
+                    <span class="material-symbols-outlined text-[18px]!" aria-hidden="true">
+                        restart_alt
+                    </span>
+                </p-button>
+            }
+        }
+    </ng-template>
+    <ng-template #end>
+        @if (store.viewMode() === UVE_MODE.EDIT) {
+            @let isOpen = store.editorEditPanelOpen();
+            @let label =
+                (isOpen ? 'uve.edit-panel.toggle.close' : 'uve.edit-panel.toggle.open') | dm;
+            <p-button
+                (click)="toggleEditPanel()"
+                [text]="true"
+                [ariaLabel]="label"
+                [pTooltip]="label"
+                [styleClass]="'p-button-icon-only' + (isOpen ? ' toolbar-button--on' : '')"
+                tooltipPosition="bottom"
+                severity="secondary"
+                size="small"
+                data-testid="right-sidebar-toggle">
+                <!-- `dock_to_left` for a RIGHT panel: the glyph already points the correct way. -->
+                <i
+                    class="material-symbols-outlined text-[18px]!"
+                    aria-hidden="true"
+                    data-testid="right-sidebar-toggle-icon">
+                    dock_to_left
+                </i>
+            </p-button>
+        }
+    </ng-template>
+</p-toolbar>

@@ -30,6 +30,7 @@
         "core-web/libs/block-editor",
         "core-web/libs/template-builder",
         "core-web/libs/portlets/edit-ema",
+        "core-web/libs/portlets/uve",
         "core-web/libs/portlets/dot-content-drive",
         "core-web/libs/sdk/client",
         "core-web/libs/sdk/react",

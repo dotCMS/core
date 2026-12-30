@@ -48,18 +48,20 @@
         </p-message>
     }
     <p-button
-        [label]="'dot.common.cancel' | dm"
+        [label]="($readOnly() ? 'close' : 'dot.common.cancel') | dm"
         severity="secondary"
         [outlined]="true"
         [disabled]="$status() === ComponentStatus.SAVING"
         (onClick)="requestClose()"
         data-testid="source-editor-cancel" />
-    <p-button
-        [label]="'dot.common.save' | dm"
-        [disabled]="!$canSave()"
-        [loading]="$status() === ComponentStatus.SAVING"
-        (onClick)="save()"
-        data-testid="source-editor-save" />
+    @if (!$readOnly()) {
+        <p-button
+            [label]="'dot.common.save' | dm"
+            [disabled]="!$canSave()"
+            [loading]="$status() === ComponentStatus.SAVING"
+            (onClick)="save()"
+            data-testid="source-editor-save" />
+    }
 </div>
 
 <!-- The unsaved-changes prompt, on this panel's own ConfirmationService (see requestClose). On the

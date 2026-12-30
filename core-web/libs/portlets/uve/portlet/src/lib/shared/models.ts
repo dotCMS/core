@@ -1,0 +1,268 @@
+import { Params } from '@angular/router';
+
+import { DotCMSBaseTypesContentTypes } from '@dotcms/dotcms-models';
+import { DotCMSUVEAction, StyleEditorProperties } from '@dotcms/types';
+import { InfoPage } from '@dotcms/ui';
+
+import { CommonErrors } from './enums';
+
+import { DotPageApiParams } from '../services/dot-page-api/dot-page-api.service';
+
+export interface MessagePipeOptions {
+    message: string;
+    args: string[];
+}
+
+export interface InfoOptions {
+    icon: string;
+    info: MessagePipeOptions;
+    id: string;
+    actionIcon?: string;
+}
+
+/** A file that content is made from. */
+export interface VTLFile {
+    inode: string;
+    name: string;
+    /** The folder it is in. Pages of older servers do not say. */
+    folder?: string;
+    /** Whether the user can edit the file; `undefined`, on older pages, means it is not known. */
+    canEdit?: boolean;
+}
+
+export interface ClientData {
+    contentlet?: ContentletPayload;
+    container: ContainerPayload;
+    newContentlet?: ContentletPayload;
+    vtlFiles?: VTLFile[];
+}
+
+export interface PositionPayload extends ClientData {
+    position?: 'before' | 'after';
+}
+
+export interface ReorderPayload {
+    reorderUrl: string;
+}
+
+export interface ActionPayload extends PositionPayload {
+    language_id: string;
+    pageContainers: PageContainer[];
+    pageId: string;
+    personaTag?: string;
+    newContentletId?: string;
+}
+
+export interface StyleEditorContentletPayload extends ActionPayload {
+    contentlet: ContentletPayload;
+}
+
+/**
+ * The currently-selected contentlet in the editor: bounds + payload.
+ * Bounds drive the floating overlay; payload feeds the side panel /
+ * style editor / pencil dialog. Both travel together because every
+ * selection arrives with bounds (you got there by clicking somewhere).
+ *
+ * Replaces the historical split between `editorSelectedContentletArea`
+ * (had bounds) and `editorActiveContentlet` (had payload). They were
+ * always set/cleared in lockstep; the split was vestigial.
+ */
+export interface SelectedContentlet {
+    bounds: { x: number; y: number; width: number; height: number };
+    payload: ActionPayload;
+}
+
+export interface PageContainer {
+    personaTag?: string;
+    identifier: string;
+    uuid: string;
+    contentletsId: string[];
+    acceptTypes?: string;
+    maxContentlets?: number;
+    variantId?: string;
+}
+
+export interface ContainerPayload {
+    acceptTypes: string;
+    identifier: string;
+    contentletsId?: string[];
+    maxContentlets: number;
+    uuid: string;
+}
+
+export interface ContentletPayload {
+    identifier: string;
+    inode: string;
+    title: string;
+    contentType: string;
+    baseType?: string;
+    onNumberOfPages?: number;
+    /**
+     * Whether the current user holds EDIT permission on this contentlet
+     * instance, read from the `data-dot-can-edit` attribute the container
+     * renderer emits. Optional and fail-open: `undefined` means allowed,
+     * because headless pages never carry the attribute.
+     */
+    canEdit?: boolean;
+    dotStyleProperties?: StyleEditorProperties;
+}
+
+export interface SetUrlPayload {
+    url: string;
+}
+
+export interface SavePagePayload {
+    pageContainers: PageContainer[];
+    params?: DotPageApiParams;
+    pageId: string;
+    whenSaved?: () => void;
+}
+
+export interface SaveStylePropertiesPayload {
+    pageId: string;
+    containerUUID: string;
+    containerIdentifier: string;
+    contentletIdentifier: string;
+    styleProperties: StyleEditorProperties;
+    personaTag?: string;
+}
+
+export interface NavigationBarItem {
+    materialIcon: string;
+    label: string;
+    href?: string;
+    id: string;
+    isDisabled?: boolean;
+    tooltip?: string;
+    /**
+     * Query params for this destination, replacing the editor's own rather than merging with them.
+     *
+     * Only set by items that leave the editor's route tree (#37005's Experiments entry point when
+     * the portlet switch is on). Items inside `edit-page` omit it and keep inheriting the page
+     * params, which is what an editor navigating between Content, Layout and Rules needs.
+     */
+    queryParams?: Params;
+}
+
+export interface MessageInfo {
+    summary: string;
+    detail: string;
+}
+
+export interface WorkflowActionResult extends MessageInfo {
+    workflowName: string;
+    callback: string;
+    args: unknown[];
+}
+
+export interface DeletePayload {
+    payload: ActionPayload;
+    originContainer: ContainerPayload;
+    contentletToMove: ContentletPayload;
+}
+
+export interface InsertPayloadFromDelete {
+    payload: ActionPayload;
+    pageContainers: PageContainer[];
+    contentletsId: string[];
+    destinationContainer: ContainerPayload;
+    /** Absent when the drop lands on an empty container. */
+    pivotContentlet?: ContentletPayload;
+    /** Absent when the drop lands on an empty container. */
+    positionToInsert?: 'before' | 'after';
+}
+
+export interface BasePayload {
+    type: 'contentlet' | 'content-type' | 'temp';
+}
+
+export interface TempDragPayload extends BasePayload {
+    type: 'temp';
+}
+
+export interface ContentletDragPayload extends BasePayload {
+    type: 'contentlet';
+    item: {
+        container?: ContainerPayload;
+        contentlet: ContentletPayload;
+    };
+    move: boolean;
+}
+
+export interface DragDataset extends BasePayload {
+    item: string;
+}
+
+export interface DragDatasetItem {
+    container?: ContainerPayload;
+    contentlet?: ContentletPayload;
+    contentType?: {
+        variable: string;
+        name: string;
+        baseType: string;
+    };
+    move: boolean;
+}
+
+// Specific  interface when type is 'content-type'
+export interface ContentTypeDragPayload extends BasePayload {
+    type: 'content-type';
+    item: {
+        variable: string;
+        name: string;
+    };
+}
+
+export type DraggedPayload = ContentletDragPayload | ContentTypeDragPayload | TempDragPayload;
+
+export interface SaveInlineEditing {
+    contentlet: { [fieldName: string]: string; inode: string };
+    params: DotPageApiParams;
+}
+
+export interface DotPage {
+    title: string;
+    identifier: string;
+    inode: string;
+    canEdit: boolean;
+    canRead: boolean;
+    canSeeRules: boolean;
+    canLock?: boolean;
+    locked?: boolean;
+    lockedBy?: string;
+    lockedByName?: string;
+    pageURI: string;
+    rendered?: string;
+    contentType: string;
+    live: boolean;
+    liveInode?: string;
+    stInode?: string;
+    working?: boolean;
+    workingInode?: string;
+    hasLiveVersion?: boolean;
+}
+
+export type CommonErrorsInfo = Record<CommonErrors, InfoPage>;
+
+export interface PostMessage {
+    action: DotCMSUVEAction;
+    payload: unknown;
+}
+
+export interface ReorderMenuPayload {
+    startLevel: number;
+    depth: number;
+}
+
+export type DotPageAssetParams = DotPageApiParams;
+
+export type DotUVEPaletteListType =
+    | DotCMSBaseTypesContentTypes.CONTENT
+    | DotCMSBaseTypesContentTypes.WIDGET
+    | 'FAVORITES';
+
+export interface DotUVEPaletteListParams {
+    pagePathOrId: string;
+    language: string;
+    type: DotUVEPaletteListType;
+}

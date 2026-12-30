@@ -12,4 +12,5 @@ export { SiteSelectorPage } from './siteSelector.page';
 export { TemplateBuilderPage } from './templateBuilder.page';
 export { UsersDialogPage } from './usersDialog.page';
 export { UsersListPage } from './usersList.page';
+export { UveCanvasEditorPage } from './uveCanvasEditor.page';
 export { UveEditorPage } from './uveEditor.page';

@@ -1,0 +1,16 @@
+<input
+    type="number"
+    class="h-6 w-11 appearance-none rounded-sm border-none bg-transparent p-0 text-center text-[13px] text-gray-700 tabular-nums not-read-only:hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+    [attr.aria-label]="'uve.toolbar.page.width' | dm"
+    data-testid="iframe-size-width"
+    [value]="$size().width"
+    (change)="onWidthChange($event)" />
+<span class="text-[13px] text-gray-600 select-none" aria-hidden="true">×</span>
+<input
+    type="number"
+    class="h-6 w-11 appearance-none rounded-sm border-none bg-transparent p-0 text-center text-[13px] text-gray-700 tabular-nums not-read-only:hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+    [attr.aria-label]="'uve.toolbar.page.height' | dm"
+    data-testid="iframe-size-height"
+    [value]="$size().height"
+    [readonly]="store.$viewIsCanvas()"
+    (change)="onHeightChange($event)" />

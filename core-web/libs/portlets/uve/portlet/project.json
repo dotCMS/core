@@ -1,0 +1,9 @@
+{
+    "name": "portlets-uve-portlet",
+    "$schema": "../../../../node_modules/nx/schemas/project-schema.json",
+    "projectType": "library",
+    "sourceRoot": "libs/portlets/uve/portlet/src",
+    "prefix": "dot",
+    "tags": [],
+    "targets": {}
+}

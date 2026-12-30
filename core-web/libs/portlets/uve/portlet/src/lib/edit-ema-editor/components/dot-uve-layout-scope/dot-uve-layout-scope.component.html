@@ -1,0 +1,115 @@
+@let question = store.layoutScopeQuestion();
+@let deletion = store.layoutDeleteQuestion();
+
+@if ($errorMessage(); as error) {
+    <p-message
+        severity="error"
+        class="mx-4 mt-3 block"
+        role="alert"
+        data-testid="layout-save-error">
+        <div class="flex items-center gap-3">
+            <span>{{ error | dm }}</span>
+            @if ($canRetry()) {
+                <p-button
+                    (onClick)="store.layoutRetry()"
+                    [label]="'uve.layout.save.retry' | dm"
+                    [text]="true"
+                    severity="danger"
+                    size="small"
+                    data-testid="layout-save-retry" />
+            }
+        </div>
+    </p-message>
+}
+
+<p-dialog
+    (visibleChange)="store.layoutCancelScope()"
+    (onHide)="restoreFocus()"
+    [visible]="!!question"
+    [header]="'uve.layout.scope.title' | dm"
+    [modal]="true"
+    [closable]="true"
+    [closeOnEscape]="true"
+    [draggable]="false"
+    [resizable]="false"
+    [focusOnShow]="false"
+    [style]="{ width: '34rem' }"
+    appendTo="body">
+    @if (question) {
+        <div class="flex flex-col" data-testid="layout-scope-question">
+            <dot-uve-copy-decision
+                (chosen)="choose($event)"
+                [description]="
+                    'uve.layout.scope.description' + $others()
+                        | dm: [question.templateTitle, (question.pageCount - 1).toString()]
+                "
+                [allPages]="{
+                    title:
+                        'uve.layout.scope.template' + (question.pageCount === 1 ? '.one' : '')
+                        | dm: [question.templateTitle, question.pageCount.toString()],
+                    description:
+                        (question.everyPage.available
+                            ? 'uve.layout.scope.template.live'
+                            : 'uve.layout.scope.reason.' + question.everyPage.reason
+                        ) | dm,
+                    disabled: !question.everyPage.available
+                }"
+                [thisPage]="{
+                    title: 'uve.layout.scope.page' | dm,
+                    description:
+                        (question.page.available
+                            ? 'uve.layout.scope.page.hint'
+                            : 'uve.layout.scope.reason.' + question.page.reason
+                        ) | dm: [question.templateTitle],
+                    disabled: !question.page.available
+                }">
+                @if (question.templateHasDraft && question.everyPage.available) {
+                    <!-- Over the answers, as one click on them decides -->
+                    <p-message severity="warn" class="mb-3" data-testid="layout-scope-draft">
+                        {{ 'uve.layout.scope.draft' | dm }}
+                    </p-message>
+                }
+            </dot-uve-copy-decision>
+
+            <!-- It has the focus first, so that a key pressed twice chooses nothing -->
+            <p-button
+                (onClick)="store.layoutCancelScope()"
+                [label]="'uve.layout.cancel' | dm"
+                [outlined]="true"
+                [autofocus]="true"
+                class="self-end"
+                data-testid="layout-scope-cancel" />
+        </div>
+    }
+</p-dialog>
+
+<p-dialog
+    (visibleChange)="store.layoutCancelDelete()"
+    (onHide)="restoreFocus()"
+    [visible]="!!deletion"
+    [header]="'uve.layout.delete.title' | dm"
+    [modal]="true"
+    [closable]="true"
+    [closeOnEscape]="true"
+    [draggable]="false"
+    [resizable]="false"
+    [style]="{ width: '30rem' }"
+    appendTo="body">
+    @if (deletion) {
+        <div class="flex flex-col gap-5" data-testid="layout-delete-question">
+            <p class="m-0">{{ $deleteMessage() | dm }}</p>
+            <div class="flex justify-end gap-2">
+                <p-button
+                    (onClick)="store.layoutCancelDelete()"
+                    [label]="'uve.layout.cancel' | dm"
+                    [outlined]="true"
+                    data-testid="layout-delete-cancel" />
+                <p-button
+                    (onClick)="store.layoutConfirmDelete()"
+                    [label]="'uve.layout.delete.confirm' | dm"
+                    severity="danger"
+                    data-testid="layout-delete-confirm" />
+            </div>
+        </div>
+    }
+</p-dialog>

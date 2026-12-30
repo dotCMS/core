@@ -1,0 +1,47 @@
+<p-button
+    (click)="links.toggle($event)"
+    [pTooltip]="'uve.toolbar.page.urls.title' | dm"
+    [ariaLabel]="'uve.toolbar.page.urls.title' | dm"
+    [text]="true"
+    tooltipPosition="bottom"
+    severity="secondary"
+    size="small"
+    styleClass="p-button-icon-only"
+    data-testid="uve-toolbar-copy-url">
+    <span class="material-symbols-outlined text-[20px]!" aria-hidden="true">link</span>
+</p-button>
+
+<p-popover [ariaLabel]="'uve.toolbar.page.urls.title' | dm" #links appendTo="body">
+    <ul class="m-0 flex max-w-100 list-none flex-col gap-4 p-4">
+        @for (url of $pageURLS(); track url.label) {
+            <li
+                class="flex items-center gap-3 not-last:border-b not-last:border-gray-200 not-last:pb-4">
+                <div class="flex min-w-0 flex-1 flex-col gap-2">
+                    <span
+                        class="text-xs leading-[1.2] font-semibold text-gray-700"
+                        data-testid="copy-url-label">
+                        {{ url.label | dm }}
+                    </span>
+                    <!-- The global unlayered `a` rules in style.css outrank utilities, so the link's color and underline need `!`. -->
+                    <a
+                        class="truncate text-sm leading-[1.2] text-gray-900! no-underline! hover:underline!"
+                        [href]="url.value"
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        data-testid="copy-url-link">
+                        {{ url.value }}
+                    </a>
+                </div>
+                <p-button
+                    (cdkCopyToClipboardCopied)="triggerCopyToast()"
+                    [cdkCopyToClipboard]="url.value"
+                    [ariaLabel]="'editpage.header.copy' | dm"
+                    [text]="true"
+                    [rounded]="true"
+                    icon="pi pi-copy"
+                    size="small"
+                    data-testid="copy-url-button" />
+            </li>
+        }
+    </ul>
+</p-popover>

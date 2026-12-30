@@ -1,0 +1,12 @@
+@use "../toolbar-tokens" as *;
+
+:host {
+    @include canvas-toolbar-tokens;
+
+    // It is a name on the canvas rather than a control in a bar, so it is lower and closer to its edge
+    --p-button-sm-padding-x: 4px;
+
+    ::ng-deep .p-button {
+        height: 24px;
+    }
+}

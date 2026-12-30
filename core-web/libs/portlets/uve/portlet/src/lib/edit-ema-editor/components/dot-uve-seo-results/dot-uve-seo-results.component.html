@@ -1,0 +1,11 @@
+@let socialMedia = uveStore.viewSocialMedia();
+@let ogTags = uveStore.editorOgTags();
+
+@if (socialMedia && ogTags) {
+    <dot-results-seo-tool
+        class="col-start-1 row-start-2 min-h-0 overflow-auto"
+        [seoMedia]="socialMedia"
+        [seoOGTags]="ogTags"
+        [seoOGTagsResults]="ogTagsResults$"
+        data-testid="results-seo-tool" />
+}

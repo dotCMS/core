@@ -44,7 +44,7 @@ export type {
 // Drive's row menu and from the page editor's VTL menu, both deciding with `toSourceEditorRequest`.
 export { loadDotSourceEditorSidePanel } from './lib/components/dot-source-editor-side-panel/load-dot-source-editor-side-panel';
 export type { DotSourceEditorRequest } from './lib/models/dot-source-editor.model';
-export { toSourceEditorRequest } from './lib/utils/source-editor.util';
+export { toSourceEditorRequest, toSourceViewRequest } from './lib/utils/source-editor.util';
 export * from './lib/utils/functions.util';
 export * from './lib/models/dot-edit-content-field.constant';
 

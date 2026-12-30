@@ -1,0 +1,151 @@
+@let live = $mode() === UVE_MODE.LIVE;
+@let runningExperiment = $toolbar().runningExperiment;
+
+<!-- Which version of the page is open, and what is done with it. How the page is seen is in the bar
+     over the canvas. The sides share the room left, so that the date is in the middle; words give way
+     to icons when the bar is narrow. PrimeNG's toolbar CSS is unlayered, hence the `!`. -->
+<p-toolbar
+    [attr.aria-label]="'uve.toolbar.page' | dm"
+    [pt]="{
+        root: {
+            class: '@container/toolbar box-border h-[44px] w-full flex-nowrap! border-0! border-b! border-gray-200!'
+        },
+        start: { class: 'min-w-max flex-1' },
+        end: { class: 'min-w-max flex-1 justify-end' }
+    }">
+    <ng-template #start>
+        <div class="flex items-center gap-[2px]">
+            @if ($isPageLoaded()) {
+                @if ($infoDisplayProps(); as options) {
+                    <dot-ema-info-display
+                        (actionClicked)="handleInfoDisplayAction($event)"
+                        [options]="options"
+                        data-testId="info-display" />
+                }
+                <dot-editor-mode-selector data-testId="uve-toolbar-editor-mode-selector" />
+                @if ($lockOptions(); as lockOptions) {
+                    @if (lockOptions.shouldShowButton) {
+                        <dot-toggle-lock-button
+                            (toggleLockClick)="handleToggleLock($event)"
+                            [toggleLockOptions]="lockOptions"
+                            data-testId="uve-toolbar-toggle-lock" />
+                    }
+                }
+                @if ($showUrlContentMap()) {
+                    @let urlContentMap = $urlContentMap();
+                    @let editContentLabel =
+                        'editpage.toolbar.edit.url.map.content' | dm: [urlContentMap.contentType];
+                    <p-button
+                        (click)="editUrlContentMap(urlContentMap)"
+                        [pTooltip]="editContentLabel"
+                        [ariaLabel]="editContentLabel"
+                        [text]="true"
+                        tooltipPosition="bottom"
+                        severity="secondary"
+                        size="small"
+                        styleClass="p-button-icon-only"
+                        data-testId="edit-url-content-map">
+                        <span class="material-symbols-outlined text-[20px]!" aria-hidden="true">
+                            edit_document
+                        </span>
+                    </p-button>
+                }
+                <span class="mx-1.5 h-5 w-px flex-none bg-gray-200" aria-hidden="true"></span>
+                <dot-ema-bookmarks [url]="$toolbar().editor.bookmarksUrl" />
+            } @else {
+                <div
+                    class="flex items-center gap-[2px]"
+                    aria-hidden="true"
+                    data-testid="uve-toolbar-loading-start">
+                    <p-skeleton width="90px" height="32px" />
+                    <span class="mx-1.5 h-5 w-px flex-none bg-gray-200"></span>
+                    <p-skeleton width="32px" height="32px" />
+                </div>
+            }
+            <dot-uve-page-links data-testid="uve-toolbar-page-links" />
+            <!-- The global unlayered `a` rules in style.css outrank the button's color -->
+            <a
+                [href]="$apiURL()"
+                [pTooltip]="'uve.toolbar.page.api.url' | dm"
+                [attr.aria-label]="'uve.toolbar.page.api.url' | dm"
+                [text]="true"
+                pButton
+                severity="secondary"
+                size="small"
+                tooltipPosition="bottom"
+                target="_blank"
+                class="p-button-icon-only text-(--p-button-text-secondary-color)! no-underline!"
+                data-testId="uve-toolbar-api-link">
+                <span class="material-symbols-outlined text-[20px]!" aria-hidden="true">
+                    data_object
+                </span>
+            </a>
+        </div>
+    </ng-template>
+
+    <ng-template #center>
+        @if (live && !$socialMedia()) {
+            <div class="flex items-center gap-[2px]">
+                <p-datepicker
+                    (ngModelChange)="fetchPageOnDate($event)"
+                    [ngModel]="$previewDate()"
+                    [minDate]="$MIN_DATE()"
+                    [showTime]="true"
+                    [hourFormat]="'12'"
+                    [readonlyInput]="true"
+                    size="small"
+                    dataType="date"
+                    data-testId="uve-toolbar-calendar" />
+                <p-button
+                    (click)="fetchPageOnDate()"
+                    [text]="true"
+                    [label]="'Today' | dm"
+                    severity="secondary"
+                    size="small"
+                    data-testId="uve-toolbar-calendar-today-button" />
+            </div>
+        }
+    </ng-template>
+
+    <ng-template #end>
+        <div class="flex items-center gap-[2px]">
+            @if ($isPageLoaded()) {
+                @if (runningExperiment) {
+                    <dot-ema-running-experiment
+                        (viewResults)="handleRunningExperimentClick($event)"
+                        [runningExperiment]="runningExperiment"
+                        [asAction]="$experimentsPanelEnabled()"
+                        data-testId="uve-toolbar-running-experiment" />
+                    <span class="mx-1.5 h-5 w-px flex-none bg-gray-200" aria-hidden="true"></span>
+                }
+                <!-- The selector is shared, and colors its text blue with a class of its own -->
+                <dot-language-selector
+                    (onLanguageChange)="onLanguageSelected($event)"
+                    [value]="$toolbar().currentLanguage"
+                    class="max-w-48 @max-[1000px]/toolbar:max-w-[112px] [&_.p-select-label]:font-medium [&_.text-primary-500]:text-gray-700"
+                    data-testId="uve-toolbar-language-selector" />
+
+                <dot-edit-ema-persona-selector
+                    (selected)="onPersonaSelected($event)"
+                    (despersonalize)="onDespersonalize($event)"
+                    [pageId]="$personaSelectorProps().pageId"
+                    [value]="$personaSelectorProps().value"
+                    #personaSelector
+                    data-testId="uve-toolbar-persona-selector" />
+
+                @if ($showWorkflowActions()) {
+                    <dot-uve-workflow-actions class="ml-1.5" />
+                }
+            } @else {
+                <div
+                    class="flex items-center gap-2"
+                    aria-hidden="true"
+                    data-testid="uve-toolbar-loading-end">
+                    <p-skeleton width="140px" height="32px" />
+                    <p-skeleton width="140px" height="32px" />
+                    <p-skeleton width="90px" height="32px" />
+                </div>
+            }
+        </div>
+    </ng-template>
+</p-toolbar>

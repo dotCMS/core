@@ -1,0 +1,72 @@
+@if ($appliesTo(); as appliesTo) {
+    <p-button
+        #label
+        (click)="details.toggle($event)"
+        [text]="true"
+        [severity]="$isWarning() ? 'warn' : 'secondary'"
+        [attr.data-warning]="$isWarning()"
+        class="min-w-0"
+        size="small"
+        styleClass="max-w-full"
+        data-testid="layout-applies-to">
+        <span class="material-symbols-outlined flex-none text-[18px]!" aria-hidden="true">
+            {{ appliesTo.isOwn ? 'article' : 'content_copy' }}
+        </span>
+        @if (!appliesTo.isOwn) {
+            <!-- The name gives way first, as how many pages it is on matters most -->
+            <span class="min-w-0 truncate font-semibold">{{ appliesTo.template }}</span>
+            <span class="flex-none">{{ appliesTo.pagesLabel | dm: [appliesTo.pages] }}</span>
+        } @else {
+            <span class="min-w-0 truncate">{{ 'uve.layout.scope.active.own' | dm }}</span>
+        }
+        <span class="material-symbols-outlined -mx-1 flex-none text-[18px]!" aria-hidden="true">
+            keyboard_arrow_down
+        </span>
+    </p-button>
+
+    <p-popover
+        [style]="{ width: '320px' }"
+        [ariaLabel]="'uve.layout.scope.details' | dm"
+        #details
+        appendTo="body">
+        <div class="flex flex-col gap-3 text-sm" data-testid="layout-applies-to-details">
+            <!-- It changes in place when the user chooses this page only -->
+            <p class="m-0" aria-live="polite">
+                {{ appliesTo.description | dm: [appliesTo.template, appliesTo.pages] }}
+            </p>
+            @if (appliesTo.canSwitch) {
+                <p-button
+                    (onClick)="store.layoutChooseScope('PAGE'); focusLabel()"
+                    [label]="'uve.layout.scope.switch' | dm"
+                    [outlined]="true"
+                    styleClass="w-full"
+                    size="small"
+                    data-testid="layout-scope-switch" />
+            }
+            @if (appliesTo.isOwn) {
+                <div class="flex flex-col gap-1">
+                    <!-- The focus goes to the label first, for the dialog to give it back there -->
+                    <p-button
+                        (onClick)="details.hide(); focusLabel(); store.layoutPickTemplate()"
+                        [label]="'uve.layout.template.use' | dm"
+                        [outlined]="true"
+                        styleClass="w-full"
+                        size="small"
+                        aria-describedby="layout-template-use-hint"
+                        data-testid="layout-template-use" />
+                    <p id="layout-template-use-hint" class="m-0 text-xs text-gray-600">
+                        {{ 'uve.layout.template.use.hint' | dm }}
+                    </p>
+                </div>
+            }
+        </div>
+    </p-popover>
+}
+
+<!-- Always there, so that a screen reader hears each new message -->
+<span
+    class="min-w-0 flex-1 truncate text-[13px] text-gray-700"
+    role="status"
+    data-testid="layout-save-status">
+    {{ ($message() | dm) || '' }}
+</span>

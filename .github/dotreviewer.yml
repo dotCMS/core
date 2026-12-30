@@ -24,6 +24,7 @@ narrow:
     # UVE page editor: 6 E2E tests, 112 fixes. Untested: moving or removing content, edit,
     # preview and live modes, devices, personas, lock, publishing, headless pages.
     - "core-web/libs/portlets/edit-ema/**"
+    - "core-web/libs/portlets/uve/**"
 
     # Roles and Users: no E2E tests, 67 fixes. The Angular portlets and the legacy JSP admin.
     - "core-web/libs/portlets/dot-roles/**"

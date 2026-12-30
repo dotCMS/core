@@ -1,0 +1,25 @@
+<p-select
+    size="small"
+    appendTo="body"
+    [options]="$zoomOptions()"
+    [ngModel]="$viewZoomLevelPct()"
+    [ariaLabel]="'uve.zoom' | dm"
+    scrollHeight="20rem"
+    (onChange)="onZoomChange($event.value)"
+    optionLabel="label"
+    optionValue="value"
+    data-testId="zoom-select">
+    <!-- After a fit is picked the label still shows the zoom, not the name of the fit -->
+    <ng-template #selectedItem>{{ $viewZoomLevelPct() }}%</ng-template>
+    <!-- The size of the page, when the toolbar has no room for it -->
+    @if (withSize()) {
+        <ng-template #header>
+            <div
+                class="flex items-center justify-between gap-4 border-b border-gray-200 px-4 py-2 text-sm"
+                data-testid="zoom-size">
+                {{ 'uve.toolbar.page.size' | dm }}
+                <dot-uve-iframe-size-input />
+            </div>
+        </ng-template>
+    }
+</p-select>

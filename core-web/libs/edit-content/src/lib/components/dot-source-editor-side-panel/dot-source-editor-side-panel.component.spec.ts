@@ -274,6 +274,23 @@ describe('DotSourceEditorSidePanelComponent', () => {
         });
     });
 
+    describe('for a user who cannot edit the file', () => {
+        beforeEach(() => open({ ...REQUEST, readOnly: true }));
+
+        it('shows the source, which cannot be changed', () => {
+            expect(editor()?.value).toBe(FILE.source);
+            expect(editor()?.options()).toEqual(expect.objectContaining({ readOnly: true }));
+        });
+
+        it('offers to close it and not to save it', () => {
+            expect(button('source-editor-save')).toBeUndefined();
+            expect(button('source-editor-cancel').textContent?.trim()).toBe('close');
+
+            pressKey({ key: 's', metaKey: true });
+            expect(save).not.toHaveBeenCalled();
+        });
+    });
+
     describe('saving', () => {
         it('keeps Save disabled until the source changes', async () => {
             await open();

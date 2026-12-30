@@ -1,0 +1,30 @@
+@if ($lockOptions(); as lockOptions) {
+    @let label = $buttonLabel() | dm;
+    <!-- Amber says that someone else holds the page, which keeps the user from editing it -->
+    <button
+        (click)="toggleLock()"
+        [text]="true"
+        [severity]="$isLockedByOther() ? 'warn' : 'secondary'"
+        [class.lock-button--locked]="lockOptions.isLocked"
+        [class.lock-button--unlocked]="!lockOptions.isLocked"
+        [class.lock-button--disabled]="!lockOptions.canLock"
+        [disabled]="$workflowLockIsLoading()"
+        [pTooltip]="lockOptions.canLock ? label : ('uve.editor.toggle.lock.button.disabled' | dm)"
+        [attr.aria-label]="label"
+        pButton
+        type="button"
+        class="lock-button"
+        tooltipPosition="bottom"
+        size="small"
+        data-testId="toggle-lock-button">
+        <span
+            class="material-symbols-outlined text-[20px]!"
+            aria-hidden="true"
+            data-testid="toggle-lock-icon">
+            {{ lockOptions.isLocked ? 'lock' : 'lock_open' }}
+        </span>
+        <span class="p-button-label @max-[1000px]/toolbar:hidden" data-testid="toggle-lock-label">
+            {{ label }}
+        </span>
+    </button>
+}

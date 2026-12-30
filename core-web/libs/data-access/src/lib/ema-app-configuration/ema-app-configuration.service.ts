@@ -6,7 +6,8 @@ import { Router } from '@angular/router';
 
 import { catchError, defaultIfEmpty, map } from 'rxjs/operators';
 
-interface EmaAppSecretValue {
+/** The app that renders a headless site's pages, as the site's UVE app configuration has it. */
+export interface EmaAppConfiguration {
     pattern: string;
     url: string;
     options: EmaAppOptions;
@@ -14,7 +15,9 @@ interface EmaAppSecretValue {
 
 interface EmaAppOptions {
     authenticationToken: string;
-    [key: string]: string;
+    /** Other addresses that `clientHost` may name, such as a developer's own machine. */
+    allowedDevURLs?: string[];
+    [key: string]: string | string[] | undefined;
 }
 
 @Injectable()
@@ -26,16 +29,16 @@ export class EmaAppConfigurationService {
      * Get the EMA app configuration for the current site.
      *
      * @param {string} url
-     * @return {*}  {(Observable<EmaAppSecretValue | null>)}
+     * @return {*}  {(Observable<EmaAppConfiguration | null>)}
      * @memberof EmaAppConfigurationService
      */
-    get(url: string): Observable<EmaAppSecretValue | null> {
+    get(url: string): Observable<EmaAppConfiguration | null> {
         // Remove trailing and leading slashes
         url = url?.replace(/^\/+|\/+$/g, '');
 
-        return this.http.get<{ entity: { config: EmaAppSecretValue[] } }>(`/api/v1/ema`).pipe(
-            map((x): EmaAppSecretValue[] => x?.entity?.config ?? []),
-            map((config): EmaAppSecretValue => {
+        return this.http.get<{ entity: { config: EmaAppConfiguration[] } }>(`/api/v1/ema`).pipe(
+            map((x): EmaAppConfiguration[] => x?.entity?.config ?? []),
+            map((config): EmaAppConfiguration => {
                 for (const secret of config) {
                     try {
                         if (doesPathMatch(secret.pattern, url)) {

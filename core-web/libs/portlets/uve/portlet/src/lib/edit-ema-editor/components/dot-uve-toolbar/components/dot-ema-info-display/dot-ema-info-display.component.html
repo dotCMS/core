@@ -1,0 +1,21 @@
+@if ($options(); as options) {
+    @let name = options.info.args[0];
+    @let label = 'uve.toolbar.variant.back' | dm: [name];
+
+    <p-button
+        (onClick)="handleAction()"
+        [pTooltip]="label"
+        [ariaLabel]="label"
+        [text]="true"
+        tooltipPosition="bottom"
+        severity="secondary"
+        size="small"
+        data-testId="info-action">
+        <span class="material-symbols-outlined text-[20px]!" aria-hidden="true">arrow_back</span>
+        <span
+            class="max-w-40 truncate font-medium @max-[1000px]/toolbar:max-w-24"
+            data-testId="info-text">
+            {{ name }}
+        </span>
+    </p-button>
+}

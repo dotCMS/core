@@ -4,7 +4,9 @@ import com.dotmarketing.beans.Host;
 import com.dotmarketing.portlets.templates.design.bean.TemplateLayout;
 import com.dotmarketing.portlets.templates.model.Template;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Parameters for Saving or Updating a Template and its Layout
@@ -19,6 +21,9 @@ import java.util.List;
 
  * - pageIds: These are the IDs of the pages that need to be updated. This parameter helps filter
  * the {@link com.dotmarketing.beans.MultiTree} that will be updated.
+ *
+ * - pageIdsByVariant: The IDs of the pages that need to be updated, by the name of the variant in which they use the
+ * template. Use it instead of pageIds when the change reaches more than the variant of the current request.
  *
  * - site: This refers to the site associated with the template.
  *
@@ -68,6 +73,7 @@ public class TemplateSaveParameters {
     private final Template newTemplate;
     private final TemplateLayout oldTemplateLayout;
     private final List<String> pageIds;
+    private final Map<String, ? extends Collection<String>> pageIdsByVariant;
     private final TemplateLayout newLayout;
     private final Host site;
     private final boolean useHistory;
@@ -76,6 +82,7 @@ public class TemplateSaveParameters {
         this.newTemplate = builder.newTemplate;
         this.oldTemplateLayout = builder.oldTemplateLayout;
         this.pageIds = builder.pageIds;
+        this.pageIdsByVariant = builder.pageIdsByVariant;
         this.newLayout = builder.newLayout;
         this.site = builder.site;
         this.useHistory = builder.useHistory;
@@ -97,6 +104,15 @@ public class TemplateSaveParameters {
         return pageIds;
     }
 
+    /**
+     * Gets the pages to update in each variant.
+     *
+     * @return the IDs of the pages by variant name, or null to use {@link #getPageIds()} in the current variant
+     */
+    public Map<String, ? extends Collection<String>> getPageIdsByVariant() {
+        return pageIdsByVariant;
+    }
+
     public TemplateLayout getNewLayout() {
         return newLayout;
     }
@@ -109,6 +125,7 @@ public class TemplateSaveParameters {
         private Template newTemplate;
         private TemplateLayout oldTemplateLayout;
         private List<String> pageIds;
+        private Map<String, ? extends Collection<String>> pageIdsByVariant;
         private TemplateLayout newLayout;
         private Host site;
         private boolean useHistory;
@@ -125,6 +142,17 @@ public class TemplateSaveParameters {
 
         public Builder setPageIds(List<String> pageIds) {
             this.pageIds = pageIds;
+            return this;
+        }
+
+        /**
+         * Sets the pages to update in each variant, instead of only in the variant of the current request.
+         *
+         * @param pageIdsByVariant the IDs of the pages by variant name
+         * @return this builder
+         */
+        public Builder setPageIdsByVariant(final Map<String, ? extends Collection<String>> pageIdsByVariant) {
+            this.pageIdsByVariant = pageIdsByVariant;
             return this;
         }
 

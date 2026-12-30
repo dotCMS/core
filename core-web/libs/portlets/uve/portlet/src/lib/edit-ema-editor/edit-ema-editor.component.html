@@ -1,0 +1,55 @@
+<dot-uve-toolbar data-testid="uve-toolbar" />
+
+<!-- The Splitter always has three panels, and a side panel that is closed has no width: it takes
+     its panels only once, and the page in the canvas must not load again. -->
+<p-splitter
+    (onResizeStart)="startResize()"
+    (onResizeEnd)="endResize()"
+    (dblclick)="resetWidth($event)"
+    [gutterSize]="0"
+    [step]="16"
+    [pt]="SPLITTER_PARTS"
+    [class.resizing]="$widthsBefore()"
+    [class.palette-closed]="!$isPaletteOpen()"
+    [class.edit-panel-closed]="!$isEditPanelOpen()"
+    class="panels"
+    data-testid="panels">
+    <ng-template #panel>
+        @if ($showPalette()) {
+            <dot-uve-palette data-testId="palette" />
+        }
+    </ng-template>
+
+    <ng-template #panel>
+        <!-- Isolated, so that nothing in it, such as its toolbar, lies over the edges of the panels -->
+        <div
+            class="relative isolate grid h-full min-h-0 min-w-0 grid-rows-[min-content_1fr] bg-gray-100"
+            data-testId="editor-content">
+            <dot-uve-browser-toolbar data-testid="uve-browser-toolbar" />
+            <!-- Hidden rather than removed during a social-media preview, which takes its place, so
+                 the page in the canvas is not loaded again on return. -->
+            <dot-uve-canvas
+                [class.hidden!]="!!uveStore.viewSocialMedia()"
+                data-testid="uve-canvas" />
+            <dot-uve-seo-results data-testid="uve-seo-results" />
+        </div>
+    </ng-template>
+
+    <ng-template #panel>
+        @if (uveStore.viewMode() === UVE_MODE.EDIT) {
+            <dot-uve-edit-panel data-testid="uve-edit-panel" />
+        }
+    </ng-template>
+</p-splitter>
+
+<!-- Opens every content editor, in any mode and on any page: the Edit Content side panel, the
+     legacy screens, the form selector, the VTL source editor and the block editor sidebar. -->
+<dot-uve-content-editor data-testid="uve-content-editor" />
+<p-confirmDialog
+    [style]="{
+        width: '400px'
+    }"
+    rejectIcon="hidden"
+    acceptIcon="hidden"
+    rejectButtonStyleClass="p-button-outlined"
+    data-testId="confirm-dialog" />

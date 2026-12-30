@@ -34,6 +34,7 @@ import com.dotmarketing.util.PageMode;
 import com.dotmarketing.util.UtilMethods;
 import com.liferay.portal.model.User;
 import com.liferay.util.StringPool;
+import com.liferay.util.Xss;
 import io.vavr.Tuple;
 import io.vavr.Tuple2;
 import org.apache.velocity.runtime.parser.node.Node;
@@ -56,7 +57,7 @@ public class DotParse extends DotDirective {
 
     private final String hostIndicator = "//";
     private final String EDIT_ICON =
-                    "<div data-dot-object='vtl-file' data-dot-inode='%s' data-dot-url='%s' data-dot-can-read='%s' data-dot-can-edit='%s'></div>";
+                    "<div data-dot-object='vtl-file' data-dot-inode='%s' data-dot-url='%s' data-dot-path='%s' data-dot-can-read='%s' data-dot-can-edit='%s'></div>";
 
     @Override
     public final String getName() {
@@ -92,6 +93,17 @@ public class DotParse extends DotDirective {
     }
 
 
+    /**
+     * Finds the file or asset that a {@code #dotParse} names, in the version the page shows. While
+     * the page is edited it also writes a marker with the file's name, its folder and what the user
+     * may do with it, so that the editor can offer to open its code.
+     *
+     * @param context the Velocity {@link Context} of the page
+     * @param writer where the page is written to
+     * @param params the {@link User}, site, language and mode the page is rendered with
+     * @param arguments the path of the file, optionally followed by how long to cache it
+     * @return the path of the file on disk, or {@code null} when it has none
+     */
     @Override
     String resolveTemplatePath(final Context context, final Writer writer, final RenderParams params, final String[] arguments) {
 
@@ -186,7 +198,9 @@ public class DotParse extends DotDirective {
 
             // add the edit control if we have run through a page render
             if (!dontShowThemeTemplateIcon && !context.containsKey("dontShowIcon") && PageMode.EDIT_MODE == params.mode && context.containsKey("dotPageContent")) {
-                final String editIcon = String.format(EDIT_ICON, contentlet.getInode(), idAndField._1.getAssetName(),
+                final String editIcon = String.format(EDIT_ICON, contentlet.getInode(),
+                                Xss.encodeForHTMLAttribute(idAndField._1.getAssetName()),
+                                Xss.encodeForHTMLAttribute(idAndField._1.getParentPath()),
                                 APILocator.getPermissionAPI().doesUserHavePermission(contentlet, PermissionAPI.PERMISSION_READ,
                                                 user),
                                 APILocator.getPermissionAPI().doesUserHavePermission(contentlet, PermissionAPI.PERMISSION_EDIT,

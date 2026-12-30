@@ -1,0 +1,43 @@
+@for (device of devices; track device.inode) {
+    @let isActive = device.inode === $activeDeviceInode();
+    <button
+        (click)="onDeviceSelect(device)"
+        [text]="true"
+        [pTooltip]="device.name | dm"
+        [attr.aria-label]="device.name | dm"
+        [attr.aria-pressed]="isActive"
+        [class.toolbar-button--on]="isActive"
+        [attr.data-testid]="device.inode"
+        pButton
+        type="button"
+        class="p-button-icon-only"
+        severity="secondary"
+        size="small"
+        tooltipPosition="bottom">
+        <span class="material-symbols-outlined text-[18px]!" aria-hidden="true">
+            {{ glyphs[device.inode] }}
+        </span>
+    </button>
+}
+
+@if (!$disableOrientation()) {
+    @let isLandscape = $currentOrientation() === Orientation.LANDSCAPE;
+    <button
+        (click)="onOrientationChange()"
+        [text]="true"
+        [pTooltip]="'uve.toolbar.rotate' | dm"
+        [attr.aria-label]="'uve.toolbar.rotate' | dm"
+        [attr.aria-pressed]="isLandscape"
+        [class.toolbar-button--on]="isLandscape"
+        pButton
+        type="button"
+        class="p-button-icon-only"
+        severity="secondary"
+        size="small"
+        tooltipPosition="bottom"
+        data-testid="orientation">
+        <span class="material-symbols-outlined text-[18px]!" aria-hidden="true">
+            screen_rotation
+        </span>
+    </button>
+}
