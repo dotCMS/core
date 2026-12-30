@@ -65,6 +65,7 @@ UserAPI userAPI = APILocator.getUserAPI();   // Service access pattern
 
 - **Config/Logger only**: Never `System.out`, `System.getProperty`, or `System.getenv`
 - **Maven versions**: Add to `bom/application/pom.xml` ONLY, never `dotCMS/pom.xml`
+- **PostgreSQL only**: dotCMS supports only PostgreSQL as its own database. Branches for other databases (such as `DbConnectionFactory.isMsSql()` or `isOracle()` checks) are legacy and never run on a supported install. Do not add them, do not ask for them in reviews, and do not treat removing them as a regression.
 - **Java version**: see `.sdkmanrc` for the runtime version. Core modules compile to whatever `dotcms.core.compiler.release` is set to in `parent/pom.xml` (override e.g. `-Ddotcms.core.compiler.release=11` for older bytecode); `tools/dotcms-cli` targets whatever `maven.compiler.release` is set to in its own `pom.xml`, historically lower for portability.
 - **Security**: No hardcoded secrets, validate all input, never log sensitive data
 - **REST @Schema**: Must match actual return type — see [REST API Guide](dotCMS/src/main/java/com/dotcms/rest/CLAUDE.md)
