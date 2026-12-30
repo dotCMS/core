@@ -1,4 +1,4 @@
-# Contract: node health, metrics, audit stream and every node
+# Contract: node health, metrics, audit stream and other nodes
 
 **Resource**: `com.dotcms.rest.api.v1.observability.ObservabilityResource`, `@Path("/v1/observability")`, tag
 "Observability". **Plus**: one addition to `com.dotcms.rest.api.v1.health.HealthResource`.
@@ -26,6 +26,8 @@
 | 3 | `GET /api/v1/observability/metrics` | none | `MetricsView` | FR-011, FR-012, FR-013, FR-014 |
 | 4 | `GET /api/v1/observability/audit` | none | `AuditStreamView` | FR-037 |
 | 5 | `GET /api/v1/observability/nodes` | none | `NodesView` | FR-038 (P3) |
+| 5a | `GET /api/v1/observability/nodes/{serverId}/health` | none | `ObservabilityHealthView` | FR-038 (P3) |
+| 5b | `GET /api/v1/observability/nodes/{serverId}/metrics` | none | `MetricsView` | FR-038 (P3) |
 | 6 | `GET /api/v1/health/settings` | none | `List<HealthCheckSettingsView>` | Legacy Considerations, FR-007 |
 
 ### 1. GET /health
@@ -137,25 +139,28 @@ like `NOT_REPORTED`. A failure to find or call the source, including a class tha
 ### 5. GET /nodes (P3)
 
 ```json
-{ "entity": { "generatedAt": "2026-12-09T14:00:04.900Z", "perNodeTimeoutSeconds": 5, "waitedMs": 5004, "nodes": [
-  { "serverId": "a1b2c3d4", "name": "dotcms-node-1", "self": true, "answer": "ANSWERED",
-    "overall": { "status": "UP", "switchedOnCount": 12, "attentionCount": 0, "switchedOffCount": 1 },
-    "attentionCheckNames": [], "takenAt": "2026-12-09T14:00:00Z",
-    "headline": [ { "key": "http.requests.perMinute", "headline": true, "state": "OK", "value": 310.0, "text": null,
-                    "unit": "PER_MINUTE", "period": "LAST_INTERVAL", "intervalSeconds": 61, "asOf": null } ] },
-  { "serverId": "e5f6a7b8", "name": "dotcms-node-2", "self": false, "answer": "NOT_ANSWERING",
-    "overall": null, "attentionCheckNames": null, "takenAt": null, "headline": [] }
+{ "entity": { "generatedAt": "2026-12-09T14:00:04.900Z", "nodes": [
+  { "serverId": "a1b2c3d4", "name": "dotcms-node-1", "self": true },
+  { "serverId": "e5f6a7b8", "name": "dotcms-node-2", "self": false }
 ] } }
 ```
 
-- Each running node (alive, heartbeat within the stale threshold, from the list the node holds in memory, so no
-  database call is made) is asked in parallel through the every-node mechanism (`contracts/node-query-internal.md`,
-  query `node-status`); the local node answers in-process.
-- `answer`: `ANSWERED`, `NOT_ANSWERING` (no answer within 5 seconds, or connection refused) or `FAILED` (any other
-  error). A node that does not answer is shown as not answering, never as down (FR-038).
-- The whole call returns within 10 seconds however many nodes there are.
-- Each node's part is built from its health snapshot and metrics sampler only; check messages and error text are not
-  included.
+The running nodes (alive, heartbeat within the stale threshold, from the list the node holds in memory, so no
+database call is made), the answering node first. No node is asked.
+
+### 5a, 5b. GET /nodes/{serverId}/health and /metrics (P3)
+
+The entity of endpoint 1 or 3, as the running node with that server id answers it. The answering node answers for
+itself in-process; another node is asked through the every-node mechanism (`contracts/node-query-internal.md`, query
+`health` or `metrics`). A node that does not answer is never reported as down (FR-038). Errors use the shared shape:
+
+| Status | `errorCode` | When |
+|---|---|---|
+| 404 | `UNKNOWN_NODE` | No running node has this id |
+| 502 | `NODE_FAILED` | The node answered with an error, or its answer could not be read |
+| 504 | `NODE_NOT_ANSWERING` | No answer within 5 seconds, or connection refused |
+
+There is no per-node re-run: `POST /health/rerun` runs on the answering node only.
 
 ### 6. GET /api/v1/health/settings
 
