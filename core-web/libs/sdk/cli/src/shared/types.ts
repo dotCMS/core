@@ -36,9 +36,6 @@ export interface TargetOutcome {
     /** False on Windows, where chmod does not touch ACLs. The summary must say so rather than
      *  imply protection (research R5). */
     permissionsApplied: boolean;
-    /** `unverified` where the editor's skills location is unconfirmed — never reported as
-     *  installed (FR-027). */
-    skillsInstalled: 'yes' | 'no' | 'unverified';
 }
 
 /**
@@ -55,7 +52,6 @@ export interface RunOptions {
     agents?: string[];
     scope: Scope;
     skipMcp: boolean;
-    skipSkills: boolean;
     skipVerify: boolean;
     /** Confirmations ONLY. Never suppresses a prompt for a missing required input (FR-003l). */
     yes: boolean;
