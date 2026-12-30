@@ -308,7 +308,8 @@ answering and the entries of the other nodes are shown.
   the viewer shows the most recent entries and says how many it skipped. The log itself loses nothing.
 - **The administrator looks for an entry older than the node holds.** The viewer states how many entries it holds and
   the time of the earliest one. Reading whole log files stays with the existing viewer in the Maintenance portlet.
-- **The node restarts.** Entries written before the restart are no longer in the Log viewer.
+- **The node restarts.** Entries written before the restart are no longer in the Log viewer, except on a node that
+  reads them from a JSON log file (FR-046), where they stay readable while the files are still there.
 - **An entry is below its logger's level.** It is not written, so it is not in the Log viewer either; the
   minimum-level filter only narrows what was written. To see DEBUG entries, the administrator turns on a profile or
   sets the level first, and the Log viewer says this when the filter asks for a level lower than the logger writes.
@@ -496,7 +497,11 @@ answering and the entries of the other nodes are shown.
   entry MUST say it was shortened. The section MUST hold every entry the node's logging writes, whichever destinations
   the logging configuration sends it to, with the shipped configuration and with a changed one, and whether or not the
   node writes a log file. It MUST always state how many entries it holds and the time of the earliest one, and if the
-  node ever fails to hold an entry, it MUST say how many entries were not held and when.
+  node ever fails to hold an entry, it MUST say how many entries were not held and when. On a node that writes its log
+  file in the JSON format (dotCMS/core#38947), the entries come from that file instead of being held in memory: the
+  entries the node "holds" are then the newest ones in its log files, within the limits, cut lengths, age of the counts
+  while following (also for FR-048) and handling of unreadable lines in `specs/38947-json-log-format/spec.md` (FR-023
+  to FR-030 there), and an entry the logging configuration does not send to that file is not shown.
 - **FR-047**: Each entry MUST show its time, level, logger name, thread and message, and an entry's stack trace MUST
   stay with it. Times MUST be shown in the administrator's time zone with milliseconds. Entry text MUST be shown
   exactly as written, never interpreted as formatting or markup, and a message that contains line breaks MUST stay one
@@ -525,7 +530,7 @@ answering and the entries of the other nodes are shown.
 
 - Storing metric history or drawing charts over time.
 - Alerting or notifications outside the portlet, including a notice of active profiles outside the portlet.
-- Reading or downloading whole log files, and searching entries older than the node holds in memory. The existing log
+- Reading or downloading whole log files, and searching entries older than the node holds (FR-046). The existing log
   viewer in the Maintenance portlet remains for that.
 - Storing log entries, or shipping them to other systems.
 - Profiles defined by administrators, and profiles that use a level other than DEBUG.
@@ -551,7 +556,8 @@ answering and the entries of the other nodes are shown.
 - **Previous level**: For each node and each name a change touched, the state it had before, so it can be restored
   exactly.
 - **Log entry**: One entry the node wrote to its log, with its time, level, logger name, thread, message, stack trace
-  and node. Held in memory on the node that wrote it, never stored.
+  and node. Held in memory on the node that wrote it, or read from that node's JSON log file (FR-046); the portlet
+  never stores it.
 
 ## Success Criteria *(mandatory)*
 
@@ -599,7 +605,8 @@ answering and the entries of the other nodes are shown.
   and its tolerance period. Its existing fields and the probes used by container platforms are unchanged. Some
   existing metric sources report zero when a value cannot be read, and must report that distinctly (FR-013). The
   Network portlet and the Maintenance portlet, including its log viewer, are unchanged; the new Log viewer section
-  holds recent entries in memory on each node and reads no log files.
+  holds recent entries in memory on each node and reads no log files, except on a node that writes its log file in the
+  JSON format, where it reads that file (FR-046).
 - **Backward-compatibility expectations**: Existing calls to the logger-level API keep working with the same request
   and the same existing answer fields, and a call that names a single class changes the same logger as before. The
   change for package names is noted in the release notes. The record of logging changes is new stored data that older
@@ -631,5 +638,6 @@ answering and the entries of the other nodes are shown.
   the logging configuration file.
 - Node clocks are synchronised, as the cluster already requires.
 - The record of logging changes keeps at least 30 days; older records may be removed.
-- The Log viewer holds recent entries in memory on each node. It is a diagnostic view, not a log store, and does not
+- The Log viewer holds recent entries in memory on each node, or reads them from the node's JSON log file when it
+  writes one (FR-046). It is a diagnostic view, not a log store, and does not
   replace shipping logs to another system.
