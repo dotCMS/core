@@ -23,6 +23,7 @@ public class LogCapture {
     private final LogCaptureAppender appender;
     private final PropertyChangeListener configListener = this::configurationChanged;
     private boolean attached;
+    private boolean listening;
     private volatile Long capturingSince;
 
     /**
@@ -75,7 +76,7 @@ public class LogCapture {
 
     /**
      * Starts capturing: attaches the appender to the current configuration and listens for it being replaced.
-     * Calling it again has no further effect.
+     * Calling it again has no further effect. When it fails part-way, {@link #ensureAttached()} finishes the job.
      */
     public synchronized void attach() {
         if (!attached) {
@@ -84,18 +85,22 @@ public class LogCapture {
                 capturingSince = System.currentTimeMillis();
             }
             appender.start();
-            context.addPropertyChangeListener(configListener);
         }
         ensureAttached();
     }
 
     /**
      * Attaches the appender to the root and to every non-additive logger configuration that does not have it yet.
-     * Does nothing before {@link #attach()} or after {@link #detach()}. Safe to call any number of times.
+     * Also registers the listener for a replaced configuration if that has not succeeded yet. Does nothing before
+     * {@link #attach()} or after {@link #detach()}. Safe to call any number of times.
      */
     public synchronized void ensureAttached() {
         if (!attached) {
             return;
+        }
+        if (!listening) {
+            context.addPropertyChangeListener(configListener);
+            listening = true;
         }
         if (!appender.isStarted()) {
             appender.start();
@@ -118,6 +123,7 @@ public class LogCapture {
             return;
         }
         attached = false;
+        listening = false;
         context.removePropertyChangeListener(configListener);
         final Configuration configuration = context.getConfiguration();
         configuration.getRootLogger().removeAppender(LogCaptureAppender.NAME);
