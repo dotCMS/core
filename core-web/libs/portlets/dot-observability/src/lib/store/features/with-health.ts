@@ -79,8 +79,9 @@ export function withHealth() {
             // The node the read in flight is for; undefined when none is in flight.
             let inFlightFor: string | null | undefined;
 
-            // Moves on when a re-run answers, so a read that was in flight across that answer can
-            // tell that its own is older. A failed re-run leaves it alone, so the read still lands.
+            // Moves on when a re-run answers or the health is cleared, so a read that was in
+            // flight across either can tell that its own is older. A failed re-run leaves it
+            // alone, so the read still lands.
             let rerunGeneration = 0;
 
             const reportUnauthorized = (error: HttpErrorResponse): void => {
@@ -111,7 +112,9 @@ export function withHealth() {
                                         // results; keep what is on screen, as the progress
                                         // message says, until the re-run answers.
                                         const rerunHidesIt =
-                                            store.healthRerunning() && store.health() !== null;
+                                            store.selectedNode() === null &&
+                                            store.healthRerunning() &&
+                                            store.health() !== null;
                                         if (generation === rerunGeneration && !rerunHidesIt) {
                                             patchState(store, received(health));
                                         }
@@ -139,9 +142,18 @@ export function withHealth() {
                         })
                     )
                 ),
-                /** Forgets the health on screen, as when another node is chosen. */
+                /**
+                 * Forgets the health on screen, as when another node is chosen, and drops the
+                 * answer of a read still in flight, which is for the node chosen before. A re-run
+                 * in flight is this node's and goes on, so its progress is kept.
+                 */
                 clearHealth(): void {
-                    patchState(store, initialState);
+                    rerunGeneration++;
+                    inFlightFor = undefined;
+                    patchState(store, {
+                        ...initialState,
+                        healthRerunning: store.healthRerunning()
+                    });
                 },
                 /**
                  * Runs every check once. The results on screen stay until the new ones arrive; a

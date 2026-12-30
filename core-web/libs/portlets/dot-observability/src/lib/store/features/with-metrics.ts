@@ -53,32 +53,45 @@ export function withMetrics() {
             // The node the read in flight is for; undefined when none is in flight.
             let inFlightFor: string | null | undefined;
 
+            // Moves on when the figures are cleared, so a read that was in flight across the
+            // clear can tell that its answer is for a node no longer chosen.
+            let clearGeneration = 0;
+
             return {
                 /**
                  * Reads the chosen node's figures. A call while a read of the same node is in
-                 * flight is ignored; choosing another node cancels the read of the old one.
+                 * flight is ignored; choosing another node cancels the read of the old one, and
+                 * an answer or failure of a read that clearing the figures overtook is dropped.
                  */
                 loadMetrics: rxMethod<void>(
                     pipe(
                         filter(() => inFlightFor !== store.selectedNode()),
                         switchMap(() => {
+                            const generation = clearGeneration;
                             const node = store.selectedNode();
                             inFlightFor = node;
 
                             return service.getMetrics(node).pipe(
                                 tapResponse({
-                                    next: (metrics) =>
-                                        patchState(store, {
-                                            metrics,
-                                            metricsStatus: ComponentStatus.LOADED,
-                                            metricsStale: false,
-                                            metricsLastGoodAt: Date.now(),
-                                            metricsNodeProblem: null
-                                        }),
+                                    next: (metrics) => {
+                                        if (generation === clearGeneration) {
+                                            patchState(store, {
+                                                metrics,
+                                                metricsStatus: ComponentStatus.LOADED,
+                                                metricsStale: false,
+                                                metricsLastGoodAt: Date.now(),
+                                                metricsNodeProblem: null
+                                            });
+                                        }
+                                    },
                                     error: (error: HttpErrorResponse) => {
                                         if (error.status === 401) {
                                             httpErrorManager.handle(error);
                                         }
+                                        if (generation !== clearGeneration) {
+                                            return;
+                                        }
+
                                         patchState(store, {
                                             metricsNodeProblem: nodeProblem(node, error),
                                             ...(store.metrics()
@@ -88,7 +101,7 @@ export function withMetrics() {
                                     }
                                 }),
                                 finalize(() => {
-                                    if (inFlightFor === node) {
+                                    if (generation === clearGeneration && inFlightFor === node) {
                                         inFlightFor = undefined;
                                     }
                                 })
@@ -96,8 +109,13 @@ export function withMetrics() {
                         })
                     )
                 ),
-                /** Forgets the figures on screen, as when another node is chosen. */
+                /**
+                 * Forgets the figures on screen, as when another node is chosen, and drops the
+                 * answer of a read still in flight, which is for the node chosen before.
+                 */
                 clearMetrics(): void {
+                    clearGeneration++;
+                    inFlightFor = undefined;
                     patchState(store, initialState);
                 }
             };

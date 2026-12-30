@@ -226,4 +226,30 @@ describe('withMetrics', () => {
             expect(service.getMetrics).not.toHaveBeenCalled();
         });
     });
+
+    describe('choosing another node', () => {
+        it('should not let a read of the previous node repopulate the figures', () => {
+            const read = new Subject<ObservabilityMetrics>();
+            setUp(vi.fn().mockReturnValue(read));
+
+            // The Overview read of this node is still in flight when the picker is used.
+            store.setActiveSection('health');
+            store.selectNode('node-b');
+            read.next(createMetrics());
+            read.complete();
+
+            expect(store.metrics()).toBeNull();
+        });
+
+        it('should read again when this node is chosen back while the old read is in flight', () => {
+            const read = new Subject<ObservabilityMetrics>();
+            setUp(vi.fn().mockReturnValueOnce(read).mockReturnValue(of(createMetrics())));
+
+            store.setActiveSection('metrics');
+            store.selectNode('node-b');
+            store.selectNode(null);
+
+            expect(store.metrics()).toEqual(createMetrics());
+        });
+    });
 });

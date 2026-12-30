@@ -380,4 +380,40 @@ describe('withHealth', () => {
             expect(store.healthAnnouncement()).toBeNull();
         });
     });
+
+    describe('choosing another node during a re-run', () => {
+        it('should keep the re-run in progress after choosing another node and coming back', () => {
+            setUp(
+                vi.fn().mockReturnValue(of(createHealth())),
+                vi.fn().mockReturnValue(new Subject())
+            );
+
+            store.rerunHealth();
+            store.selectNode('node-b');
+            store.selectNode(null);
+
+            expect(store.healthRerunning()).toBe(true);
+        });
+
+        it('should keep reading the other node while this node re-run is running', () => {
+            const later = createDegradedHealth();
+            // The reads are: the first load, the section change, then two of the other node.
+            setUp(
+                vi
+                    .fn()
+                    .mockReturnValueOnce(of(createHealth()))
+                    .mockReturnValueOnce(of(createHealth()))
+                    .mockReturnValueOnce(of(createHealth()))
+                    .mockReturnValue(of(later)),
+                vi.fn().mockReturnValue(new Subject())
+            );
+
+            store.setActiveSection('health');
+            store.rerunHealth();
+            store.selectNode('node-b');
+            store.loadHealth();
+
+            expect(store.health()).toEqual(later);
+        });
+    });
 });
