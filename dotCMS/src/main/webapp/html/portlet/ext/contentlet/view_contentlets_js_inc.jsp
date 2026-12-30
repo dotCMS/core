@@ -67,6 +67,7 @@ final String calendarEventInode = null!=calendarEventSt ? calendarEventSt.inode(
         var enterprise = <%=LicenseUtil.getLevel() >= LicenseLevel.STANDARD.level%>;
         var formNum=100;
 		var sendingEndpoints = <%=UtilMethods.isSet(sendingEndpointsList) && !sendingEndpointsList.isEmpty()%>;
+		var canPushPublish = <%=canPushPublish%>;
 
         <%
                 List<Role> roles = com.dotmarketing.business.APILocator.getRoleAPI().loadRolesForUser (user.getUserId());
@@ -2069,10 +2070,12 @@ final String calendarEventInode = null!=calendarEventSt ? calendarEventSt.inode(
 				});
 			});
 
-			if (enterprise && sendingEndpoints ) {
+			if (enterprise && canPushPublish ) {
 				actions.push({ label: '<%=LanguageUtil.get(pageContext, "Remote-Publish") %>',
 					action: () => { remotePublish(data.inode, '<%= referer %>', deleted )}
 				});
+			}
+			if (enterprise && sendingEndpoints ) {
 				actions.push({ label: '<%=LanguageUtil.get(pageContext, "Add-To-Bundle") %>',
 					action: () => { addToBundle(data.inode, '<%= referer %>')}
 				});
@@ -2361,8 +2364,10 @@ final String calendarEventInode = null!=calendarEventSt ? calendarEventSt.inode(
 
                     }
 
-                    if(enterprise && sendingEndpoints ) {
+                    if(enterprise && canPushPublish ) {
                             popupMenuItems += "<div dojoType=\"dijit.MenuItem\" iconClass=\"sServerIcon\" onClick=\"remotePublish('" + cellData.inode + "','<%= referer %>', " + deleted + ");\"><%=LanguageUtil.get(pageContext, "Remote-Publish") %></div>";
+                    }
+                    if(enterprise && sendingEndpoints ) {
 
                             popupMenuItems += "<div dojoType=\"dijit.MenuItem\" iconClass=\"bundleIcon\" onClick=\"addToBundle('" + cellData.inode + "','<%= referer %>');\"><%=LanguageUtil.get(pageContext, "Add-To-Bundle") %></div>";
                     }

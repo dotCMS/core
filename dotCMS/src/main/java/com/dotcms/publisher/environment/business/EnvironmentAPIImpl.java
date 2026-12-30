@@ -8,9 +8,12 @@ import com.dotmarketing.beans.Permission;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.FactoryLocator;
 import com.dotmarketing.business.NoSuchUserException;
+import com.dotmarketing.business.Role;
 import com.dotmarketing.exception.DotDataException;
 import com.dotmarketing.exception.DotSecurityException;
+import com.dotmarketing.util.Logger;
 import com.dotmarketing.util.UtilMethods;
+import com.liferay.portal.model.User;
 
 import java.util.List;
 import java.util.Set;
@@ -125,6 +128,29 @@ public class EnvironmentAPIImpl implements EnvironmentAPI {
 	@Override
 	public List<Environment> findEnvironmentsByBundleId(String bundleId) throws DotDataException {
 		return environmentFactory.getEnvironmentsByBundleId(bundleId);
+	}
+
+	@CloseDBIfOpened
+	@Override
+	public boolean canPushToAnyEnvironment(final User user) throws DotDataException {
+		if (null == user) {
+			return false;
+		}
+		if (APILocator.getUserAPI().isCMSAdmin(user)) {
+			return !environmentFactory.getEnvironmentsWithServers().isEmpty();
+		}
+		for (final Role role :
+				APILocator.getRoleAPI().loadRolesForUser(user.getUserId(), true)) {
+			try {
+				if (!environmentFactory.getEnvironmentsByRole(role.getId()).isEmpty()) {
+					return true;
+				}
+			} catch (final NoSuchUserException | DotSecurityException e) {
+				Logger.warn(this, String.format(
+						"An error occurred when reading the environments of Role '%s': %s", role.getId(), e.getMessage()));
+			}
+		}
+		return false;
 	}
 
 }
