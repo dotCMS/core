@@ -4,6 +4,7 @@ import com.dotmarketing.util.Config;
 import com.dotmarketing.util.Logger;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.apache.commons.lang3.StringUtils;
 
 public enum AnonymousAccess {
 
@@ -12,19 +13,20 @@ public enum AnonymousAccess {
   WRITE,
   ;
   /**
-   * resolves a String to an AnonymousAccess
-   * defaults to NONE
-   * @param accessString
-   * @return
+   * Resolves a configured value to an access level. Case and surrounding spaces are ignored, because
+   * System Table values are stored exactly as typed.
+   *
+   * @param accessString the configured value, may be {@code null}
+   * @return the matching level, or {@link #NONE} when the value is {@code null}, blank or unknown
    */
   public static AnonymousAccess from(final String accessString) {
+    final String trimmed = StringUtils.trim(accessString);
     for(AnonymousAccess access : values()) {
-      if(access.name().equalsIgnoreCase(accessString)) {
+      if(access.name().equalsIgnoreCase(trimmed)) {
         return access;
       }
     }
     return NONE;
-    
   }
   
   public final static String CONTENT_APIS_ALLOW_ANONYMOUS="CONTENT_APIS_ALLOW_ANONYMOUS";

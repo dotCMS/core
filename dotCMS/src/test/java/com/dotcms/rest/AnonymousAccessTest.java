@@ -179,6 +179,32 @@ public class AnonymousAccessTest extends UnitTestBase {
         }
     }
 
+    /** Spaces around a stored value are ignored, and a padded WRITE is still reduced to READ. */
+    @Test
+    public void testSystemSetting_WhenStoredValueIsPadded_ShouldTrimIt() throws Exception {
+        setInSystemTable(" READ ");
+        assertEquals(AnonymousAccess.READ, AnonymousAccess.systemSetting());
+
+        setInProperties(" read ");
+        setInSystemTable(null);
+        assertEquals(AnonymousAccess.READ, AnonymousAccess.systemSetting());
+
+        setInSystemTable(" WRITE ");
+        try (MockedStatic<Logger> logger = mockStatic(Logger.class)) {
+            assertEquals(AnonymousAccess.READ, AnonymousAccess.systemSetting());
+            assertEquals(AnonymousAccess.READ, AnonymousAccess.systemSetting());
+            logger.verify(() -> Logger.warn(any(Class.class), contains("' WRITE '")));
+        }
+    }
+
+    /** A missing or blank value resolves to NONE. */
+    @Test
+    public void testNullAndBlankResolveToNone() {
+        assertEquals(AnonymousAccess.NONE, AnonymousAccess.from(null));
+        assertEquals(AnonymousAccess.NONE, AnonymousAccess.from(""));
+        assertEquals(AnonymousAccess.NONE, AnonymousAccess.from("   "));
+    }
+
     /** The shipped configuration must require authentication unless explicitly overridden. */
     @Test
     public void testBundledConfigurationDisallowsAnonymousAccess() throws IOException {
