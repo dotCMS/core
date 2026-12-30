@@ -245,6 +245,20 @@ describe('DotLogFilterBarComponent', () => {
 
             expect(emitted).toEqual([createLogViewerFilter({ level: 'WARN', nodes: 'all' })]);
         });
+
+        it('should fill only the chosen choice, also after it changes', () => {
+            const filled = () =>
+                spectator
+                    .queryAll('[data-testid="log-filter-nodes"] button')
+                    .filter((button) => !button.classList.contains('p-button-outlined'))
+                    .map((button) => button.textContent?.trim());
+
+            render();
+            expect(filled()).toEqual(['This node']);
+
+            render(createLogViewerFilter({ nodes: 'all' }));
+            expect(filled()).toEqual(['All nodes']);
+        });
     });
 
     describe('buttons', () => {

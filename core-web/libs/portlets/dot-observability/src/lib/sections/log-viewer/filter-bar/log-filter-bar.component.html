@@ -38,7 +38,7 @@
             pButton
             type="button"
             size="small"
-            [outlined]="filter().nodes !== 'this'"
+            [class.p-button-outlined]="filter().nodes !== 'this'"
             [attr.aria-pressed]="filter().nodes === 'this'"
             (click)="setNodes('this')">
             {{ 'observability.logs.filter.nodes.this' | dm }}
@@ -47,7 +47,7 @@
             pButton
             type="button"
             size="small"
-            [outlined]="filter().nodes !== 'all'"
+            [class.p-button-outlined]="filter().nodes !== 'all'"
             [attr.aria-pressed]="filter().nodes === 'all'"
             (click)="setNodes('all')">
             {{ 'observability.logs.filter.nodes.all' | dm }}

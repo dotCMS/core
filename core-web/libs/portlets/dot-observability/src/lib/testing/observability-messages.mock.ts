@@ -10,9 +10,8 @@ export const OBSERVABILITY_TEST_MESSAGES: Record<string, string> = {
     'observability.refresh': 'Refresh',
     'observability.node-picker.label': 'Node',
     'observability.node-picker.this-node': '{0} (this node)',
-    'observability.node.not-answering':
-        '{0} is not answering: it did not answer within 5 seconds. Its data is not shown.',
-    'observability.node.failed': '{0} could not answer. Its data is not shown.',
+    'observability.node.not-answering': '{0} is not answering: it did not answer within 5 seconds.',
+    'observability.node.failed': '{0} could not answer.',
     'observability.logs.filter.nodes': 'Nodes',
     'observability.logs.filter.nodes.this': 'This node',
     'observability.logs.filter.nodes.all': 'All nodes',
