@@ -15029,12 +15029,82 @@ paths:
       summary: Read this node's held log entries
       tags:
       - Observability
+  /v1/observability/logs/cluster:
+    get:
+      description: "Asks every running node for its newest held log entries that match\
+        \ the filters, newer than that node's cursor in after, at most 2,000 per node,\
+        \ and returns them in one list ordered by time, each labelled with its node,\
+        \ with how each node answered. A node that does not answer within 5 seconds\
+        \ is listed as NOT_ANSWERING. Requires the CMS Administrator role."
+      operationId: getObservabilityClusterLogs
+      parameters:
+      - description: "Minimum level: TRACE, DEBUG, INFO, WARN, ERROR or FATAL, in\
+          \ any letter case"
+        in: query
+        name: level
+        schema:
+          type: string
+      - description: "Comma-separated parts of logger names, matched without regard\
+          \ to case"
+        in: query
+        name: logger
+        schema:
+          type: string
+      - description: Comma-separated package or class names; names below them match
+          too
+        in: query
+        name: names
+        schema:
+          type: string
+      - description: "Literal text in the message or stack trace, without regard to\
+          \ case"
+        in: query
+        name: text
+        schema:
+          type: string
+      - description: "Inclusive start of the time range, ISO-8601"
+        in: query
+        name: from
+        schema:
+          type: string
+      - description: "Inclusive end of the time range, ISO-8601"
+        in: query
+        name: to
+        schema:
+          type: string
+      - description: Each node's cursor as serverId:seq pairs separated by commas;
+          none for the newest page
+        in: query
+        name: after
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityClusterLogEntriesView"
+          description: Entries read
+        "400":
+          content:
+            application/json: {}
+          description: "INVALID_LOG_LEVEL, INVALID_LOGGER_FILTER, INVALID_NAMES_FILTER,\
+            \ INVALID_TEXT_FILTER, INVALID_RANGE or INVALID_LOG_PAGING"
+        "401":
+          content:
+            application/json: {}
+          description: Not signed in as a CMS Administrator
+      summary: Read every node's held log entries
+      tags:
+      - Observability
   /v1/observability/logs/download:
     get:
       description: "Streams every log entry this node holds that matches the filters,\
         \ not only those loaded in the browser, as a text file. Each entry starts\
         \ with its time and offset from UTC in the zone tz, then the level, thread,\
-        \ node and logger. Requires the CMS Administrator role."
+        \ node and logger. With nodes=all, every running node is asked, the entries\
+        \ are merged by time, and the file ends with a line for each node that did\
+        \ not answer within 5 seconds. Requires the CMS Administrator role."
       operationId: downloadObservabilityLogs
       parameters:
       - description: "Minimum level: TRACE, DEBUG, INFO, WARN, ERROR or FATAL, in\
@@ -15071,7 +15141,7 @@ paths:
         name: to
         schema:
           type: string
-      - description: "Which nodes: this"
+      - description: "Which nodes: this (the default) or all"
         in: query
         name: nodes
         schema:
@@ -15122,6 +15192,92 @@ paths:
           description: "The Observability feature is turned off (FEATURE_FLAG_OBSERVABILITY_PORTLET,\
             \ off by default)"
       summary: Get this node's key metrics
+      tags:
+      - Observability
+  /v1/observability/nodes:
+    get:
+      description: "Lists the nodes of the cluster that are running (alive with a\
+        \ recent heartbeat), the node that answers first, from the list it holds in\
+        \ memory. No node is asked anything. Requires the CMS Administrator role."
+      operationId: getObservabilityNodes
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityNodesView"
+          description: The running nodes
+        "401":
+          description: "Not signed in, or not a CMS Administrator"
+        "404":
+          description: "The Observability feature is turned off (FEATURE_FLAG_OBSERVABILITY_PORTLET,\
+            \ off by default)"
+      summary: List the running nodes
+      tags:
+      - Observability
+  /v1/observability/nodes/{serverId}/health:
+    get:
+      description: "Returns the health of the running node with this server id, as\
+        \ that node answers GET /api/v1/observability/health. Another node is asked\
+        \ directly and given 5 seconds. Runs no check. Requires the CMS Administrator\
+        \ role."
+      operationId: getObservabilityNodeHealth
+      parameters:
+      - description: Server id of a running node
+        in: path
+        name: serverId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityObservabilityHealthView"
+          description: The node's health
+        "401":
+          description: "Not signed in, or not a CMS Administrator"
+        "404":
+          description: "UNKNOWN_NODE: no running node has this id; without an error\
+            \ body, the Observability feature is turned off"
+        "502":
+          description: "NODE_FAILED: the node answered with an error"
+        "504":
+          description: "NODE_NOT_ANSWERING: the node did not answer within 5 seconds"
+      summary: Get one node's health
+      tags:
+      - Observability
+  /v1/observability/nodes/{serverId}/metrics:
+    get:
+      description: "Returns the key figures of the running node with this server id,\
+        \ as that node answers GET /api/v1/observability/metrics. Another node is\
+        \ asked directly and given 5 seconds. Requires the CMS Administrator role."
+      operationId: getObservabilityNodeMetrics
+      parameters:
+      - description: Server id of a running node
+        in: path
+        name: serverId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseEntityMetricsView"
+          description: The node's figures
+        "401":
+          description: "Not signed in, or not a CMS Administrator"
+        "404":
+          description: "UNKNOWN_NODE: no running node has this id; without an error\
+            \ body, the Observability feature is turned off"
+        "502":
+          description: "NODE_FAILED: the node answered with an error"
+        "504":
+          description: "NODE_NOT_ANSWERING: the node did not answer within 5 seconds"
+      summary: Get one node's key metrics
       tags:
       - Observability
   /v1/osgi:
@@ -28980,6 +29136,130 @@ components:
           format: int32
           description: Parked records deleted; records still being retried are kept
           example: 380
+    ClusterLogEntriesView:
+      type: object
+      description: "The held log entries of every running node, merged in time order"
+      properties:
+        capturingSince:
+          type: integer
+          format: int64
+          description: Always null in this view; each node has its own
+          nullable: true
+        cursors:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+            description: "Each answering node's cursor by server id; send back as\
+              \ after, as serverId:seq pairs separated by commas"
+          description: "Each answering node's cursor by server id; send back as after,\
+            \ as serverId:seq pairs separated by commas"
+        earliestTimestamp:
+          type: integer
+          format: int64
+          description: "When the oldest held entry was written, epoch milliseconds"
+          nullable: true
+        entries:
+          type: array
+          description: "Entries of every answering node, ordered by time, node name\
+            \ and sequence number"
+          items:
+            $ref: "#/components/schemas/ClusterLogEntryView"
+        generatedAt:
+          type: string
+          description: "When the answer was built, ISO-8601"
+          example: 2026-12-09T14:00:04.950Z
+        heldEntries:
+          type: integer
+          format: int32
+          description: How many entries the answering nodes hold
+        levelNotes:
+          type: array
+          description: Names asked for whose effective level writes less detail than
+            the level asked for
+          items:
+            $ref: "#/components/schemas/LevelNoteView"
+        matched:
+          type: integer
+          format: int64
+          description: How many held entries match the filters on the answering nodes
+        maxBytes:
+          type: integer
+          format: int64
+          description: "The most memory the answering nodes hold together, in bytes"
+        maxEntries:
+          type: integer
+          format: int32
+          description: The most entries the answering nodes hold together
+        missed:
+          type: integer
+          format: int64
+          description: Entries dropped from a node's buffer before they could be read
+        node:
+          $ref: "#/components/schemas/NodeView"
+        nodes:
+          type: array
+          description: "How each running node answered, the answering node first"
+          items:
+            $ref: "#/components/schemas/NodeLogsView"
+        notHeld:
+          $ref: "#/components/schemas/NotHeldView"
+        reset:
+          type: boolean
+          description: True when a node's cursor was above every sequence number it
+            holds; start over
+        skipped:
+          type: integer
+          format: int64
+          description: "Matching entries left out because of the per-node limit of\
+            \ 2,000"
+    ClusterLogEntryView:
+      type: object
+      description: "One held log entry, labelled with the node that wrote it"
+      properties:
+        level:
+          type: string
+          description: Level
+          example: ERROR
+        logger:
+          type: string
+          description: Logger name; empty for the root logger
+          example: com.example.Auth
+        message:
+          type: string
+          description: "Formatted message, possibly over several lines"
+        messageTruncated:
+          type: boolean
+          description: "Whether the message was cut at 10,000 characters"
+        nodeName:
+          type: string
+          description: Readable name of the node that wrote it
+          example: dotcms-node-1
+        seq:
+          type: integer
+          format: int64
+          description: Sequence number on its node
+          example: 81234
+        serverId:
+          type: string
+          description: Server id of the node that wrote it
+          example: a1b2c3d4
+        thread:
+          type: string
+          description: Thread that wrote it
+          example: http-nio-8080-exec-7
+        thrown:
+          type: string
+          description: "Stack trace with causes, or null"
+          nullable: true
+        thrownTruncated:
+          type: boolean
+          description: "Whether the stack trace was cut at 10,000 characters"
+        timestamp:
+          type: integer
+          format: int64
+          description: "When it was written, epoch milliseconds"
+          example: 1796824801512
     ClusterNodeView:
       type: object
       description: One server of the cluster
@@ -35698,6 +35978,59 @@ components:
           type: string
         state:
           type: string
+    NodeLogsView:
+      type: object
+      description: How one node answered
+      properties:
+        answer:
+          type: string
+          description: "ANSWERED, NOT_ANSWERING (no answer within 5 seconds, or connection\
+            \ refused) or FAILED"
+          enum:
+          - ANSWERED
+          - NOT_ANSWERING
+          - FAILED
+        earliestTimestamp:
+          type: integer
+          format: int64
+          description: "When its oldest held entry was written, epoch milliseconds"
+          nullable: true
+        heldEntries:
+          type: integer
+          format: int32
+          description: How many entries it holds
+          nullable: true
+        matched:
+          type: integer
+          format: int64
+          description: How many of its entries match the filters
+          nullable: true
+        name:
+          type: string
+          description: Readable name of the node
+          example: dotcms-node-1
+        self:
+          type: boolean
+          description: Whether it built the answer
+        serverId:
+          type: string
+          description: Server id of the node
+          example: a1b2c3d4
+    NodeOptionView:
+      type: object
+      description: A running node the administrator can choose to look at
+      properties:
+        name:
+          type: string
+          description: Readable name of the node
+          example: dotcms-node-1
+        self:
+          type: boolean
+          description: Whether it is the node that answered this request
+        serverId:
+          type: string
+          description: Server id of the node
+          example: a1b2c3d4
     NodeView:
       type: object
       description: The node that built this answer
@@ -35710,6 +36043,19 @@ components:
           type: string
           description: Server id of the node
           example: a1b2c3d4
+    NodesView:
+      type: object
+      description: "The running nodes, the answering node first"
+      properties:
+        generatedAt:
+          type: string
+          description: "When the answer was built, ISO-8601"
+          example: 2026-12-30T10:00:00Z
+        nodes:
+          type: array
+          description: "The running nodes, the answering node first"
+          items:
+            $ref: "#/components/schemas/NodeOptionView"
     NotHeldView:
       type: object
       description: Entries the node failed to hold
@@ -37804,6 +38150,29 @@ components:
           type: array
           items:
             type: string
+    ResponseEntityClusterLogEntriesView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/ClusterLogEntriesView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
     ResponseEntityClusterNodesView:
       type: object
       properties:
@@ -39606,6 +39975,29 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/MulitreeView"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ErrorEntity"
+        i18nMessagesMap:
+          type: object
+          additionalProperties:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageEntity"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+        permissions:
+          type: array
+          items:
+            type: string
+    ResponseEntityNodesView:
+      type: object
+      properties:
+        entity:
+          $ref: "#/components/schemas/NodesView"
         errors:
           type: array
           items:

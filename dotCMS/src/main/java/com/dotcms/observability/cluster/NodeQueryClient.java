@@ -1,0 +1,290 @@
+package com.dotcms.observability.cluster;
+
+import com.dotcms.cdi.CDIUtils;
+import com.dotcms.cluster.bean.Server;
+import com.dotcms.observability.NodeIdentity;
+import com.dotcms.rest.api.v1.DotObjectMapperProvider;
+import com.dotmarketing.util.Config;
+import com.dotmarketing.util.Logger;
+import com.dotmarketing.util.UtilMethods;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.vavr.Lazy;
+import java.io.InputStream;
+import java.net.ConnectException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+
+/**
+ * Asks running nodes one query each, in parallel, over HTTP between nodes on the application port, at
+ * {@code GET <address>/api/v1/observability/_node/<query>}. This node answers in-process. Each call carries a
+ * node-call token for that node and query, has a 5-second deadline, and the whole collection has a 10-second
+ * deadline; a node that passes its deadline or refuses the connection is {@link NodeAnswer#NOT_ANSWERING}, any other
+ * failure {@link NodeAnswer#FAILED}. The nodes come from {@link RunningNodes}, so finding them makes no database call.
+ * A node's address is {@code OBSERVABILITY_NODE_URL_TEMPLATE}, default {@code http://{ipAddress}:8080}, with the
+ * server's address put in.
+ */
+public class NodeQueryClient {
+
+    /** The property holding the address template of a node. */
+    public static final String URL_TEMPLATE_PROPERTY = "OBSERVABILITY_NODE_URL_TEMPLATE";
+    static final String DEFAULT_URL_TEMPLATE = "http://{ipAddress}:8080";
+    private static final String PATH = "/api/v1/observability/_node/";
+
+    /** How long one node is waited for. */
+    public static final Duration PER_NODE_DEADLINE = Duration.ofSeconds(5);
+    /** How long every node together is waited for. */
+    public static final Duration OVERALL_DEADLINE = Duration.ofSeconds(10);
+
+    private static final Lazy<NodeQueryClient> INSTANCE = Lazy.of(
+            () -> new NodeQueryClient(CDIUtils.getBeanThrows(RunningNodes.class)));
+
+    private final RunningNodes runningNodes;
+    private final NodeIdentity identity;
+    private final NodeCallTokens tokens;
+    private final Function<Server, URI> address;
+    private final Duration perNode;
+    private final Duration overall;
+    private final HttpClient http;
+    private final ObjectMapper mapper = DotObjectMapperProvider.getInstance().getDefaultObjectMapper();
+
+    /**
+     * A node a query can be sent to.
+     *
+     * @param serverId the server id
+     * @param name     the readable name
+     * @param self     whether it is this node
+     */
+    public record Node(String serverId, String name, boolean self) {
+    }
+
+    /**
+     * The client of this node, with the configured address template and the standard deadlines.
+     *
+     * @param runningNodes the running nodes
+     */
+    public NodeQueryClient(final RunningNodes runningNodes) {
+        this(runningNodes, NodeIdentity.getInstance(), NodeCallTokens.getInstance(),
+                server -> address(Config.getStringProperty(URL_TEMPLATE_PROPERTY, DEFAULT_URL_TEMPLATE), server),
+                PER_NODE_DEADLINE, OVERALL_DEADLINE);
+    }
+
+    /**
+     * @param runningNodes the running nodes
+     * @param identity     this node's identity
+     * @param tokens       issues the node-call tokens
+     * @param address      the base address of a node
+     * @param perNode      how long one node is waited for
+     * @param overall      how long every node together is waited for
+     */
+    public NodeQueryClient(final RunningNodes runningNodes, final NodeIdentity identity, final NodeCallTokens tokens,
+            final Function<Server, URI> address, final Duration perNode, final Duration overall) {
+        this.runningNodes = runningNodes;
+        this.identity = identity;
+        this.tokens = tokens;
+        this.address = address;
+        this.perNode = perNode;
+        this.overall = overall;
+        // Redirects are not followed, so a token is never sent anywhere but the node it names.
+        this.http = HttpClient.newBuilder().connectTimeout(perNode).followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+    }
+
+    /**
+     * Returns the client of this node, shared by every caller so its connections are reused.
+     *
+     * @return the shared client
+     */
+    public static NodeQueryClient getInstance() {
+        return INSTANCE.get();
+    }
+
+    /**
+     * Fills the address template with a server's address, in brackets when it is an IPv6 address.
+     *
+     * @param template the template, holding {@code {ipAddress}}
+     * @param server   the server
+     * @return the node's base address
+     */
+    public static URI address(final String template, final Server server) {
+        final String ip = server.getIpAddress();
+        return URI.create(template.replace("{ipAddress}", ip.contains(":") ? "[" + ip + "]" : ip));
+    }
+
+    /**
+     * Lists the nodes a query can be sent to: this node first, then the other running nodes. Makes no call.
+     *
+     * @return the nodes
+     */
+    public List<Node> nodes() {
+        final String self = identity.serverId();
+        final List<Node> nodes = new ArrayList<>();
+        nodes.add(new Node(self, identity.name(), true));
+        for (final Server server : runningNodes.list()) {
+            if (!self.equals(server.getServerId())) {
+                nodes.add(new Node(server.getServerId(), name(server), false));
+            }
+        }
+        return nodes;
+    }
+
+    /**
+     * Asks every running node, this one first.
+     *
+     * @param query  the query name
+     * @param params the query parameters for each node, by server id
+     * @param userId the requesting user's id, carried in each token
+     * @param local  this node's answer
+     * @return one reply per node, this node first
+     */
+    public List<NodeReply> askAll(final String query, final Function<String, Map<String, String>> params,
+            final String userId, final Supplier<Object> local) {
+        final List<Server> others = runningNodes.list().stream()
+                .filter(server -> !identity.serverId().equals(server.getServerId()))
+                .collect(Collectors.toList());
+        return ask(query, params, userId, local, true, others);
+    }
+
+    /**
+     * Asks one node.
+     *
+     * @param serverId the node's server id
+     * @param query    the query name
+     * @param params   the query parameters
+     * @param userId   the requesting user's id, carried in the token
+     * @param local    this node's answer, used when the id is this node's
+     * @return its reply, or empty when no running node has that id
+     */
+    public Optional<NodeReply> askOne(final String serverId, final String query, final Map<String, String> params,
+            final String userId, final Supplier<Object> local) {
+        if (identity.serverId().equals(serverId)) {
+            return Optional.of(ask(query, id -> params, userId, local, true, List.of()).get(0));
+        }
+        return runningNodes.list().stream().filter(server -> server.getServerId().equals(serverId)).findFirst()
+                .map(server -> ask(query, id -> params, userId, local, false, List.of(server)).get(0));
+    }
+
+    private List<NodeReply> ask(final String query, final Function<String, Map<String, String>> params,
+            final String userId, final Supplier<Object> local, final boolean includeSelf, final List<Server> others) {
+        final long deadline = System.nanoTime() + overall.toNanos();
+        final List<NodeReply> replies = new ArrayList<>();
+        final ExecutorService calls = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            final List<Future<NodeReply>> pending = new ArrayList<>();
+            for (final Server server : others) {
+                pending.add(calls.submit(() -> call(server, query, params.apply(server.getServerId()), userId)));
+            }
+            if (includeSelf) {
+                replies.add(answerLocally(local));
+            }
+            for (int i = 0; i < others.size(); i++) {
+                replies.add(collect(others.get(i), pending.get(i), deadline));
+            }
+        } finally {
+            // Calls still running past the deadline are interrupted rather than waited for.
+            calls.shutdownNow();
+        }
+        return replies;
+    }
+
+    private NodeReply answerLocally(final Supplier<Object> local) {
+        try {
+            return new NodeReply(identity.serverId(), identity.name(), true, NodeAnswer.ANSWERED, local.get());
+        } catch (final RuntimeException e) {
+            Logger.warn(NodeQueryClient.class, "This node could not answer its own query: " + e.getMessage());
+            return new NodeReply(identity.serverId(), identity.name(), true, NodeAnswer.FAILED, null);
+        }
+    }
+
+    private NodeReply collect(final Server server, final Future<NodeReply> pending, final long deadline) {
+        try {
+            return pending.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+        } catch (final TimeoutException e) {
+            pending.cancel(true);
+            return reply(server, NodeAnswer.NOT_ANSWERING, null);
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return reply(server, NodeAnswer.NOT_ANSWERING, null);
+        } catch (final ExecutionException e) {
+            Logger.debug(NodeQueryClient.class, () -> "Node " + server.getServerId() + " failed: " + e.getCause());
+            return reply(server, NodeAnswer.FAILED, null);
+        }
+    }
+
+    private NodeReply call(final Server server, final String query, final Map<String, String> params,
+            final String userId) {
+        final URI uri;
+        final String token;
+        try {
+            uri = URI.create(address.apply(server) + PATH + query + queryString(params));
+            token = tokens.issue(userId, server.getServerId(), query);
+        } catch (final RuntimeException e) {
+            Logger.warn(NodeQueryClient.class, "Could not prepare the call to node " + server.getServerId() + ": "
+                    + e.getMessage());
+            return reply(server, NodeAnswer.FAILED, null);
+        }
+        final HttpRequest request = HttpRequest.newBuilder(uri).timeout(perNode).header(NodeCallTokens.HEADER, token)
+                .header("Accept", "application/json").GET().build();
+        try {
+            final HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            try (InputStream body = response.body()) {
+                if (response.statusCode() != 200) {
+                    Logger.debug(NodeQueryClient.class, () -> "Node " + server.getServerId() + " answered "
+                            + response.statusCode());
+                    return reply(server, NodeAnswer.FAILED, null);
+                }
+                return reply(server, NodeAnswer.ANSWERED, mapper.readTree(body));
+            }
+        } catch (final HttpTimeoutException | ConnectException e) {
+            return reply(server, NodeAnswer.NOT_ANSWERING, null);
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return reply(server, NodeAnswer.NOT_ANSWERING, null);
+        } catch (final Exception e) {
+            Logger.debug(NodeQueryClient.class, () -> "Node " + server.getServerId() + " failed: " + e);
+            return reply(server, NodeAnswer.FAILED, null);
+        }
+    }
+
+    private static String queryString(final Map<String, String> params) {
+        if (params.isEmpty()) {
+            return "";
+        }
+        return "?" + params.entrySet().stream()
+                .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "="
+                        + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+    }
+
+    private static NodeReply reply(final Server server, final NodeAnswer answer, final Object body) {
+        return new NodeReply(server.getServerId(), name(server), false, answer, body);
+    }
+
+    /**
+     * A server's readable name: its registry name, else its host, else its id.
+     */
+    private static String name(final Server server) {
+        if (UtilMethods.isSet(server.getName())) {
+            return server.getName();
+        }
+        return UtilMethods.isSet(server.getHost()) ? server.getHost() : server.getServerId();
+    }
+}

@@ -1,0 +1,190 @@
+package com.dotcms.observability.cluster;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Base64;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.Test;
+
+/**
+ * Tests {@link NodeCallTokens}, the short-lived token one node sends another for an every-node query: it lives 30
+ * seconds, names one target server and one query, carries the requesting user's id, can be used once, and only a
+ * holder of this installation's secret can issue it.
+ */
+public class NodeCallTokensTest {
+
+    private static final byte[] SECRET = "installation-secret-for-tests".getBytes(StandardCharsets.UTF_8);
+    private static final Instant NOW = Instant.parse("2026-12-30T10:00:00Z");
+
+    private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
+    private final Clock clock = new Clock() {
+        @Override
+        public ZoneOffset getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(final java.time.ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now.get();
+        }
+    };
+
+    private final NodeCallTokens tokens = new NodeCallTokens(() -> SECRET, clock);
+
+    /**
+     * Given: a token issued for server B and the logs query.
+     * When:  server B verifies it for the logs query.
+     * Then:  it is accepted and gives the requesting user's id.
+     */
+    @Test
+    public void verify_acceptsATokenForThisServerAndQuery() {
+        final String token = tokens.issue("dotcms.org.1", "server-b", "logs");
+
+        assertEquals(Optional.of("dotcms.org.1"), tokens.verify(token, "server-b", "logs"));
+    }
+
+    /**
+     * Given: a token issued for server B.
+     * When:  server C verifies it.
+     * Then:  it is refused.
+     */
+    @Test
+    public void verify_refusesAnotherAudience() {
+        final String token = tokens.issue("dotcms.org.1", "server-b", "logs");
+
+        assertEquals(Optional.empty(), tokens.verify(token, "server-c", "logs"));
+    }
+
+    /**
+     * Given: a token issued for the logs query.
+     * When:  it is presented for the metrics query.
+     * Then:  it is refused.
+     */
+    @Test
+    public void verify_refusesAnotherQuery() {
+        final String token = tokens.issue("dotcms.org.1", "server-b", "logs");
+
+        assertEquals(Optional.empty(), tokens.verify(token, "server-b", "metrics"));
+    }
+
+    /**
+     * Given: a token issued 31 seconds ago.
+     * When:  it is verified.
+     * Then:  it is refused, while one 29 seconds old is accepted.
+     */
+    @Test
+    public void verify_refusesAnExpiredToken() {
+        final String old = tokens.issue("dotcms.org.1", "server-b", "logs");
+        final String recent;
+        now.set(NOW.plusSeconds(2));
+        recent = tokens.issue("dotcms.org.1", "server-b", "logs");
+
+        now.set(NOW.plus(Duration.ofSeconds(31)));
+
+        assertEquals(Optional.empty(), tokens.verify(old, "server-b", "logs"));
+        assertEquals(Optional.of("dotcms.org.1"), tokens.verify(recent, "server-b", "logs"));
+    }
+
+    /**
+     * Given: a token that was accepted once.
+     * When:  it is presented again within its life.
+     * Then:  it is refused.
+     */
+    @Test
+    public void verify_refusesAReplayedToken() {
+        final String token = tokens.issue("dotcms.org.1", "server-b", "logs");
+
+        assertTrue(tokens.verify(token, "server-b", "logs").isPresent());
+        assertEquals(Optional.empty(), tokens.verify(token, "server-b", "logs"));
+    }
+
+    /**
+     * Given: a token issued with another installation's secret.
+     * When:  it is verified here.
+     * Then:  it is refused.
+     */
+    @Test
+    public void verify_refusesATokenFromAnotherInstallation() {
+        final NodeCallTokens other = new NodeCallTokens(
+                () -> "another-secret".getBytes(StandardCharsets.UTF_8), clock);
+        final String token = other.issue("dotcms.org.1", "server-b", "logs");
+
+        assertEquals(Optional.empty(), tokens.verify(token, "server-b", "logs"));
+    }
+
+    /**
+     * Given: a valid token whose claims were edited to name another user.
+     * When:  it is verified.
+     * Then:  the signature no longer matches and it is refused.
+     */
+    @Test
+    public void verify_refusesEditedClaims() {
+        final String token = tokens.issue("dotcms.org.2", "server-b", "logs");
+        final String[] parts = token.split("\\.");
+        final String claims = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
+        final String edited = parts[0] + "." + Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(claims.replace("dotcms.org.2", "dotcms.org.1").getBytes(StandardCharsets.UTF_8))
+                + "." + parts[2];
+
+        assertNotEquals(token, edited);
+        assertEquals(Optional.empty(), tokens.verify(edited, "server-b", "logs"));
+    }
+
+    /**
+     * Given: a token whose issue time is ahead of this node's clock by more than its life, as from a node whose
+     *        clock is far off.
+     * When:  it is verified.
+     * Then:  it is refused rather than accepted for longer than 30 seconds.
+     */
+    @Test
+    public void verify_refusesATokenFromTheFuture() {
+        now.set(NOW.plus(Duration.ofMinutes(5)));
+        final String token = tokens.issue("dotcms.org.1", "server-b", "logs");
+        now.set(NOW);
+
+        assertEquals(Optional.empty(), tokens.verify(token, "server-b", "logs"));
+    }
+
+    /**
+     * Given: values that are not node-call tokens: nothing, garbage, and a value shaped like an API token.
+     * When:  they are verified.
+     * Then:  each is refused without an error.
+     */
+    @Test
+    public void verify_refusesValuesThatAreNotTokens() {
+        assertFalse(tokens.verify(null, "server-b", "logs").isPresent());
+        assertFalse(tokens.verify("", "server-b", "logs").isPresent());
+        assertFalse(tokens.verify("not-a-token", "server-b", "logs").isPresent());
+        assertFalse(tokens.verify("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln", "server-b", "logs").isPresent());
+        assertFalse(tokens.verify("dnc1.%%%.%%%", "server-b", "logs").isPresent());
+    }
+
+    /**
+     * Given: no installation secret can be read.
+     * When:  a token is issued or verified.
+     * Then:  issuing fails and verifying refuses, so nothing is ever signed with an empty key.
+     */
+    @Test
+    public void withoutASecret_nothingIsIssuedOrAccepted() {
+        final NodeCallTokens keyless = new NodeCallTokens(() -> null, clock);
+        final String token = tokens.issue("dotcms.org.1", "server-b", "logs");
+
+        org.junit.Assert.assertThrows(IllegalStateException.class,
+                () -> keyless.issue("dotcms.org.1", "server-b", "logs"));
+        assertEquals(Optional.empty(), keyless.verify(token, "server-b", "logs"));
+    }
+}

@@ -3,6 +3,9 @@ package com.dotcms.rest.api.v1.observability;
 import com.dotcms.cdi.CDIUtils;
 import com.dotcms.observability.NodeIdentity;
 import com.dotcms.observability.ObservabilityFeature;
+import com.dotcms.observability.cluster.NodeAnswer;
+import com.dotcms.observability.cluster.NodeQueryClient;
+import com.dotcms.observability.cluster.NodeReply;
 import com.dotcms.observability.logging.LogLevelEngine;
 import com.dotcms.observability.logviewer.InvalidLogFilterException;
 import com.dotcms.observability.logviewer.LogCapture;
@@ -26,10 +29,13 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import io.vavr.control.Try;
 import java.io.BufferedWriter;
 import java.io.OutputStreamWriter;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -53,11 +59,13 @@ import javax.ws.rs.core.StreamingOutput;
 public class ObservabilityLogResource {
 
     static final int DEFAULT_LIMIT = 2_000;
+    private static final String LOGS_QUERY = "logs";
     private static final String TEXT_PLAIN_UTF8 = "text/plain; charset=utf-8";
 
     private final WebResource webResource;
     private final Supplier<LogCapture> capture = Suppliers.memoize(LogCapture::get);
-    private final Supplier<NodeIdentity> nodeIdentity = Suppliers.memoize(NodeIdentity::getInstance);
+    private final Supplier<NodeIdentity> nodeIdentity;
+    private final Supplier<NodeQueryClient> nodeQueryClient;
 
     /** Creates the resource over this node's capture, which is looked up on first use so a 404 does no work. */
     public ObservabilityLogResource() {
@@ -71,6 +79,22 @@ public class ObservabilityLogResource {
      */
     ObservabilityLogResource(final WebResource webResource) {
         this.webResource = webResource;
+        this.nodeIdentity = Suppliers.memoize(NodeIdentity::getInstance);
+        this.nodeQueryClient = NodeQueryClient::getInstance;
+    }
+
+    /**
+     * Creates the resource with the given collaborators, so tests can answer for the caller and the other nodes.
+     *
+     * @param webResource checks the caller
+     * @param nodeQueryClient asks the other nodes
+     * @param nodeIdentity this node's identity
+     */
+    ObservabilityLogResource(final WebResource webResource, final NodeQueryClient nodeQueryClient,
+            final NodeIdentity nodeIdentity) {
+        this.webResource = webResource;
+        this.nodeIdentity = () -> nodeIdentity;
+        this.nodeQueryClient = () -> nodeQueryClient;
     }
 
     /**
@@ -131,14 +155,81 @@ public class ObservabilityLogResource {
             final LogFilter filter = LogFilter.parse(level, logger, names, text, from, to);
             final long afterSeq = parseLong(after, -1L, -1L, "after");
             final Long beforeSeq = before == null || before.isBlank() ? null : parseLong(before, 0L, 1L, "before");
-            final int maxEntries = capture.get().buffer().maxEntries();
-            final long pageSize = parseLong(limit, DEFAULT_LIMIT, 1L, "limit");
-            if (pageSize > maxEntries) {
+            if ("all".equals(limit)) {
+                // Every held entry is for downloads and other nodes, not for a page of this endpoint.
                 throw new InvalidLogFilterException("INVALID_LOG_PAGING", "limit");
             }
-            final LogQueryResult result = service().query(filter, afterSeq, beforeSeq, (int) pageSize);
-            return Response.ok(new ResponseEntityLogEntriesView(LogEntriesView.of(NodeView.of(nodeIdentity.get()),
-                    Instant.now().toString(), result, capture.get().capturingSince()))).build();
+            return Response.ok(new ResponseEntityLogEntriesView(page(filter, afterSeq, beforeSeq, limit))).build();
+        } catch (final InvalidLogFilterException e) {
+            throw ObservabilityErrors.badRequest(user, e.errorCode(), e.fieldName());
+        }
+    }
+
+    /**
+     * Returns the newest matching entries of every running node, each asked from its own cursor for at most 2,000
+     * entries, merged in time order and labelled with their node. A node that does not answer within 5 seconds is
+     * listed as not answering and the others' entries are still returned; the whole answer comes within 10 seconds
+     * (FR-053).
+     *
+     * @param request the current request
+     * @param response the current response
+     * @param level minimum level
+     * @param logger comma-separated parts of names
+     * @param names comma-separated scoped names
+     * @param text literal text in the message or stack trace
+     * @param from inclusive start, ISO-8601
+     * @param to inclusive end, ISO-8601
+     * @param after each node's cursor as {@code serverId:seq} pairs separated by commas; none for the newest page
+     * @return the merged page
+     */
+    @Operation(operationId = "getObservabilityClusterLogs", summary = "Read every node's held log entries",
+            description = "Asks every running node for its newest held log entries that match the filters, newer"
+                    + " than that node's cursor in after, at most 2,000 per node, and returns them in one list"
+                    + " ordered by time, each labelled with its node, with how each node answered. A node that"
+                    + " does not answer within 5 seconds is listed as NOT_ANSWERING. Requires the CMS"
+                    + " Administrator role.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Entries read", content = @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = ResponseEntityClusterLogEntriesView.class))),
+            @ApiResponse(responseCode = "400", description = "INVALID_LOG_LEVEL, INVALID_LOGGER_FILTER,"
+                    + " INVALID_NAMES_FILTER, INVALID_TEXT_FILTER, INVALID_RANGE or INVALID_LOG_PAGING",
+                    content = @Content(mediaType = "application/json")),
+            @ApiResponse(responseCode = "401", description = "Not signed in as a CMS Administrator",
+                    content = @Content(mediaType = "application/json"))})
+    @GET
+    @Path("/cluster")
+    @NoCache
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response getClusterLogs(@Context final HttpServletRequest request,
+            @Context final HttpServletResponse response,
+            @Parameter(description = "Minimum level: TRACE, DEBUG, INFO, WARN, ERROR or FATAL, in any letter case")
+            @QueryParam("level") final String level,
+            @Parameter(description = "Comma-separated parts of logger names, matched without regard to case")
+            @QueryParam("logger") final String logger,
+            @Parameter(description = "Comma-separated package or class names; names below them match too")
+            @QueryParam("names") final String names,
+            @Parameter(description = "Literal text in the message or stack trace, without regard to case")
+            @QueryParam("text") final String text,
+            @Parameter(description = "Inclusive start of the time range, ISO-8601") @QueryParam("from")
+            final String from,
+            @Parameter(description = "Inclusive end of the time range, ISO-8601") @QueryParam("to") final String to,
+            @Parameter(description = "Each node's cursor as serverId:seq pairs separated by commas; none for the"
+                    + " newest page") @QueryParam("after") final String after) {
+        final User user = init(request, response);
+        try {
+            final LogFilter filter = LogFilter.parse(level, logger, names, text, from, to);
+            final Map<String, Long> cursors = ClusterLogMerger.parseCursors(after);
+            final Map<String, String> filterParams = filterParams(level, logger, names, text, from, to);
+            final List<NodeReply> replies = nodeQueryClient.get().askAll(LOGS_QUERY, serverId -> {
+                final Map<String, String> params = new LinkedHashMap<>(filterParams);
+                params.put("after", String.valueOf(cursors.getOrDefault(serverId, -1L)));
+                params.put("limit", String.valueOf(DEFAULT_LIMIT));
+                return params;
+            }, user.getUserId(), () -> page(filter, cursors.getOrDefault(nodeIdentity.get().serverId(), -1L), null,
+                    String.valueOf(DEFAULT_LIMIT)));
+            return Response.ok(new ResponseEntityClusterLogEntriesView(ClusterLogMerger.merge(
+                    NodeView.of(nodeIdentity.get()), Instant.now().toString(), replies))).build();
         } catch (final InvalidLogFilterException e) {
             throw ObservabilityErrors.badRequest(user, e.errorCode(), e.fieldName());
         }
@@ -155,14 +246,16 @@ public class ObservabilityLogResource {
      * @param text literal text in the message or stack trace
      * @param from inclusive start, ISO-8601
      * @param to inclusive end, ISO-8601
-     * @param nodes {@code this}; {@code all} is not offered yet
+     * @param nodes {@code this} (the default) or {@code all} for every running node
      * @param tz IANA zone id for the times; UTC by default
      * @return the file
      */
     @Operation(operationId = "downloadObservabilityLogs", summary = "Download this node's held log entries",
             description = "Streams every log entry this node holds that matches the filters, not only those loaded"
                     + " in the browser, as a text file. Each entry starts with its time and offset from UTC in the"
-                    + " zone tz, then the level, thread, node and logger. Requires the CMS Administrator role.")
+                    + " zone tz, then the level, thread, node and logger. With nodes=all, every running node is"
+                    + " asked, the entries are merged by time, and the file ends with a line for each node that"
+                    + " did not answer within 5 seconds. Requires the CMS Administrator role.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "The file", content = @Content(
                     mediaType = TEXT_PLAIN_UTF8, schema = @Schema(type = "string"))),
@@ -188,16 +281,21 @@ public class ObservabilityLogResource {
             @Parameter(description = "Inclusive start of the time range, ISO-8601") @QueryParam("from")
             final String from,
             @Parameter(description = "Inclusive end of the time range, ISO-8601") @QueryParam("to") final String to,
-            @Parameter(description = "Which nodes: this") @QueryParam("nodes") final String nodes,
+            @Parameter(description = "Which nodes: this (the default) or all") @QueryParam("nodes")
+            final String nodes,
             @Parameter(description = "IANA time zone id for the times; UTC by default") @QueryParam("tz")
             final String tz) {
         final User user = init(request, response);
         try {
             final LogFilter filter = LogFilter.parse(level, logger, names, text, from, to);
-            if (nodes != null && !nodes.isBlank() && !"this".equals(nodes)) {
+            final boolean allNodes = "all".equals(nodes);
+            if (nodes != null && !nodes.isBlank() && !"this".equals(nodes) && !allNodes) {
                 throw new InvalidLogFilterException("INVALID_NODES", "nodes");
             }
             final ZoneId zone = LogDownloadWriter.parseZone(tz);
+            if (allNodes) {
+                return downloadAllNodes(user, filter, filterParams(level, logger, names, text, from, to), zone);
+            }
             final LogDownloadWriter writer = new LogDownloadWriter(zone, nodeIdentity.get().name());
             final List<LogEntry> entries = service().matching(filter);
             final StreamingOutput stream = out -> writer.write(entries,
@@ -208,6 +306,94 @@ public class ObservabilityLogResource {
         } catch (final InvalidLogFilterException e) {
             throw ObservabilityErrors.badRequest(user, e.errorCode(), e.fieldName());
         }
+    }
+
+    /**
+     * Answers the {@code logs} node query for another node: this node's page for the filter parameters,
+     * {@code after} (default -1) and {@code limit} (default 2,000; {@code all} for every held entry).
+     *
+     * @param params the query parameters
+     * @param user the requesting user, for an error message
+     * @return this node's page
+     */
+    LogEntriesView nodeLogs(final Map<String, String> params, final User user) {
+        try {
+            final LogFilter filter = LogFilter.parse(params.get("level"), params.get("logger"), params.get("names"),
+                    params.get("text"), params.get("from"), params.get("to"));
+            return page(filter, parseLong(params.get("after"), -1L, -1L, "after"), null, params.get("limit"));
+        } catch (final InvalidLogFilterException e) {
+            throw ObservabilityErrors.badRequest(user, e.errorCode(), e.fieldName());
+        }
+    }
+
+    /**
+     * Reads one page of this node's buffer.
+     *
+     * @param filter the filter
+     * @param after only entries with a larger sequence number
+     * @param before only entries with a smaller sequence number, or {@code null}
+     * @param limit the most entries, 2,000 when not set, every held entry when {@code all}
+     * @return the page
+     * @throws InvalidLogFilterException when the limit is not a number from 1 to the buffer size
+     */
+    private LogEntriesView page(final LogFilter filter, final long after, final Long before, final String limit) {
+        final int maxEntries = capture.get().buffer().maxEntries();
+        final long pageSize = "all".equals(limit) ? maxEntries : parseLong(limit, DEFAULT_LIMIT, 1L, "limit");
+        if (pageSize > maxEntries) {
+            throw new InvalidLogFilterException("INVALID_LOG_PAGING", "limit");
+        }
+        final LogQueryResult result = service().query(filter, after, before, (int) pageSize);
+        return LogEntriesView.of(NodeView.of(nodeIdentity.get()), Instant.now().toString(), result,
+                capture.get().capturingSince());
+    }
+
+    /**
+     * Asks every running node for every held entry that matches and streams them merged by time, each with its
+     * node, then a line for each node that did not answer.
+     */
+    private Response downloadAllNodes(final User user, final LogFilter filter, final Map<String, String> filterParams,
+            final ZoneId zone) {
+        final List<NodeReply> replies = nodeQueryClient.get().askAll(LOGS_QUERY, serverId -> {
+            final Map<String, String> params = new LinkedHashMap<>(filterParams);
+            params.put("limit", "all");
+            return params;
+        }, user.getUserId(), () -> page(filter, -1L, null, "all"));
+        final ClusterLogEntriesView merged = ClusterLogMerger.merge(NodeView.of(nodeIdentity.get()),
+                Instant.now().toString(), replies);
+        final LogDownloadWriter writer = new LogDownloadWriter(zone, "all-nodes");
+        final StreamingOutput stream = out -> {
+            final Writer file = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8));
+            for (final ClusterLogEntryView entry : merged.entries()) {
+                file.write(writer.format(new LogEntry(entry.seq(), entry.timestamp(), entry.level(), entry.logger(),
+                        entry.thread(), entry.message(), entry.thrown(), entry.messageTruncated(),
+                        entry.thrownTruncated(), 0), entry.nodeName()));
+            }
+            for (final ClusterLogEntriesView.NodeLogsView node : merged.nodes()) {
+                if (node.answer() != NodeAnswer.ANSWERED) {
+                    file.write(writer.unansweredLine(node.name(), node.serverId(), node.answer().name()));
+                }
+            }
+            file.flush();
+        };
+        return Response.ok(stream, TEXT_PLAIN_UTF8)
+                .header("Content-Disposition", "attachment; filename=\"" + writer.fileName(Instant.now()) + "\"")
+                .build();
+    }
+
+    /**
+     * The filter parameters that are set, to pass on to other nodes.
+     */
+    private static Map<String, String> filterParams(final String level, final String logger, final String names,
+            final String text, final String from, final String to) {
+        final Map<String, String> params = new LinkedHashMap<>();
+        final String[][] pairs = {{"level", level}, {"logger", logger}, {"names", names}, {"text", text},
+                {"from", from}, {"to", to}};
+        for (final String[] pair : pairs) {
+            if (pair[1] != null && !pair[1].isBlank()) {
+                params.put(pair[0], pair[1]);
+            }
+        }
+        return params;
     }
 
     /**
