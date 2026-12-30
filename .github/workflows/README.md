@@ -80,7 +80,12 @@ Offline tests: `bash .github/workflows/tests/pr-cloud-control.test.sh` (also run
 
 ### For Release Managers
 
-**Triggering a Release:**
+**Scheduled releases:** [`cicd_scheduled_release.yml`](cicd_scheduled_release.yml) starts a release
+from `main` every Monday and Thursday at 9:00 US Eastern, with today's date, the next free counter and the
+default options. See [Scheduled Releases](WORKFLOW_ARCHITECTURE.md#scheduled-releases) for how the
+version is chosen and how to pause it.
+
+**Triggering a Release by hand:**
 1. Navigate to Actions → `-6 Release Process`
 2. Click "Run workflow"
 3. Enter release version (e.g., `24.12.31-01`)
@@ -114,7 +119,7 @@ See [Maintenance Guide](WORKFLOW_ARCHITECTURE.md#maintenance) for more.
 | 3 | **Trunk** | Push to main | Deploy snapshots, build CLI |
 | 4 | **Nightly** | 3:18 AM daily | Comprehensive validation |
 | 5 | **LTS** | Push to release-* | LTS branch validation |
-| 6 | **Release** | Manual trigger | Official releases |
+| 6 | **Release** | Monday and Thursday 9:00 US Eastern, or manual | Official releases |
 
 ### Standard Phase Pattern
 
@@ -212,7 +217,7 @@ Located in `.github/workflows/cicd_*.yml`:
 | **3-Trunk** | Push to main | 20-30 min | Artifact reuse, CLI builds, snapshots |
 | **4-Nightly** | 3:18 AM daily | 45-60 min | Trunk health monitor, early breakage detection |
 | **5-LTS** | Push to release-* | 30-45 min | LTS branch validation |
-| **6-Release** | Manual | 25-35 min | Production release, full deployment |
+| **6-Release** | Mon/Thu 9:00 US Eastern, or manual | 25-35 min | Production release, full deployment |
 
 Each orchestrates the process by calling reusable phases and actions.
 
@@ -303,7 +308,7 @@ Each workflow has specific optimizations and purposes:
 
 ### 6-Release (Production Release)
 **Optimization**: Complete Deployment
-- 🚀 Manual trigger only
+- 🚀 Started by the Monday/Thursday schedule or manually
 - 📦 Full artifact deployment
 - 🏷️ GitHub label management
 - 📝 Complete documentation

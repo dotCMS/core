@@ -17,6 +17,12 @@ paths:
     ignore:
       - '^unexpected key "queue" for "concurrency" section[.]'
 
+  # GitHub supports a time zone per schedule; actionlint 1.7.7 predates it.
+  # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onschedule
+  .github/workflows/cicd_scheduled_release.yml:
+    ignore:
+      - '^element of "schedule" section must be mapping and must contain one key "cron"$'
+
   .github/workflows/cicd_manual_build-java-base.yml:
     ignore:
       - '^unexpected key "queue" for "concurrency" section[.]'
@@ -47,6 +53,11 @@ paths:
   # $GITHUB_STEP_SUMMARY, so the fix is a restructure of that script, not a lint
   # fix. The file's SC2086 and SC2006 findings were fixed rather than ignored.
   .github/workflows/cicd_comp_initialize-phase.yml:
+    ignore:
+      - 'shellcheck reported issue in this script: SC2129'
+
+  # SC2129 again: pre-existing appends in the Gather release data and Assemble prompt steps.
+  .github/workflows/cicd_comp_ai-release-notes-phase.yml:
     ignore:
       - 'shellcheck reported issue in this script: SC2129'
 

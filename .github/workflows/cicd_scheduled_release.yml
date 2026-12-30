@@ -1,0 +1,120 @@
+# Scheduled Release
+#
+# Cuts a release from main every Monday and Thursday by dispatching the
+# '-6 Release Process' workflow (cicd_6-release.yml), exactly as a person would from
+# the Actions tab: only the release version is filled in, every other input keeps the
+# default declared there.
+#
+# The schedule lives here and not in cicd_6-release.yml because a `schedule` event
+# carries no inputs, not even their defaults. Run on a cron, that workflow would see
+# deploy_artifact, upload_javadocs, notify_slack, etc. as empty, i.e. switched off.
+#
+# Version: yy.mm.dd-## with today's date (UTC). The counter starts at 01 and moves to
+# one above the highest already used that day.
+#
+# To pause scheduled releases (code freeze, holidays): Actions > Scheduled Release >
+# "..." > Disable workflow. Manual releases keep working.
+
+name: 'Scheduled Release'
+
+on:
+  schedule:
+    # Mondays and Thursdays at 9:00 US Eastern, all year round (follows daylight saving).
+    # GitHub can start it some minutes late: the top of the hour is a busy time.
+    - cron: '0 9 * * 1,4'
+      timezone: 'America/New_York'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only show the version that would be released, without releasing it'
+        type: boolean
+        default: true
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Dispatch Release
+    # Forks inherit the cron but must never try to release.
+    if: github.repository == 'dotcms/core'
+    runs-on: ubuntu-${{ vars.UBUNTU_RUNNER_VERSION || '24.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # start the release workflow
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Resolve next release version
+        id: next-version
+        shell: bash
+        run: |
+          today=$(date -u '+%y.%m.%d')
+
+          # Each lookup is its own assignment so that an API failure stops the job here
+          # instead of reading as "nothing released yet".
+          tags=$(gh api --paginate "repos/${REPO}/git/matching-refs/tags/v${today}-" --jq '.[].ref')
+          # The release branch is pushed before the tag, and stays if the release fails.
+          branches=$(gh api --paginate "repos/${REPO}/git/matching-refs/heads/release-${today}-" --jq '.[].ref')
+          # A release started minutes ago has neither yet; its run title has the version.
+          running=$(gh run list --repo "${REPO}" --workflow cicd_6-release.yml --limit 50 \
+            --json status,displayTitle \
+            --jq '.[] | select(.status != "completed") | .displayTitle')
+
+          # Highest counter + 1, not the first gap: if 03 exists without 01, releasing 01
+          # would be older than what is already published.
+          pattern="(^refs/tags/v|^refs/heads/release-|^Release )${today//./[.]}-([0-9]{1,2})([^0-9]|$)"
+          highest=0
+          while IFS= read -r name; do
+            if [[ "${name}" =~ ${pattern} ]]; then
+              # 10# because 08 and 09 are invalid octal numbers.
+              counter=$((10#${BASH_REMATCH[2]}))
+              if (( counter > highest )); then
+                highest=${counter}
+              fi
+            fi
+          done <<< "${tags}"$'\n'"${branches}"$'\n'"${running}"
+
+          if (( highest >= 99 )); then
+            echo "::error::No release counter left for ${today}: ${highest} is already taken."
+            exit 1
+          fi
+
+          release_version=$(printf '%s-%02d' "${today}" "$((highest + 1))")
+          echo "Next release version: ${release_version}"
+          echo "Next release version: \`${release_version}\`" >> "${GITHUB_STEP_SUMMARY}"
+          echo "release_version=${release_version}" >> "${GITHUB_OUTPUT}"
+
+      - name: Start release
+        id: dispatch
+        # `inputs` is empty on the schedule, so the cron always releases.
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.next-version.outputs.release_version }}
+        run: |
+          gh workflow run cicd_6-release.yml --repo "${REPO}" --ref main -f "release_version=${RELEASE_VERSION}"
+          echo "Release started: https://github.com/${REPO}/actions/workflows/cicd_6-release.yml" >> "${GITHUB_STEP_SUMMARY}"
+
+      # Nobody is watching a cron run, so say so when no release was started.
+      - name: Checkout for Slack action
+        if: ${{ failure() && !inputs.dry_run }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Notify failure
+        if: ${{ failure() && !inputs.dry_run }}
+        continue-on-error: true
+        uses: ./.github/actions/core-cicd/notification/notify-slack
+        with:
+          channel-id: 'CE1TBQU00' # #dot-releases
+          slack-bot-token: ${{ secrets.SLACK_BOT_TOKEN }}
+          payload: >-
+            :rotating_light: *Scheduled release was NOT started.*
+            Start it by hand from the `-6 Release Process` workflow if it is still needed.
+            <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View run>
