@@ -6659,6 +6659,48 @@ public class ImportUtilTest extends BaseWorkflowIntegrationTest {
     }
 
     /**
+     * Given scenario: rows whose Block Editor column holds Markdown, HTML and Tiptap JSON with
+     * accented letters, Chinese characters, an emoji and a tilde.
+     * Expected result: the stored document holds those characters themselves. The import turns
+     * such characters into HTML entities ({@code &eacute;}, {@code &tilde;}) for text fields; a
+     * Block Editor field stores JSON, where an entity would be shown as written.
+     */
+    @Test
+    public void testBlockEditor_nonAsciiValue_isStoredWithItsCharacters() throws Exception {
+        final String text = "caf\u00e9 ni\u00f1o \u00fcber \u597d\u5fc3\u9762 \uD83D\uDE00 ~ok";
+        final String json = "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":"
+                + "[{\"type\":\"text\",\"text\":\"" + text + "\"}]}]}";
+        final Map<String, String> values = Map.of(
+                "Markdown", "## " + text + "\n\nAnd **" + text + "**.",
+                "HTML", "<h2>" + text + "</h2><p>And <strong>" + text + "</strong>.</p>",
+                "JSON", json);
+
+        for (final Map.Entry<String, String> value : values.entrySet()) {
+            final ContentType contentType = blockEditorType();
+            try {
+                final ImportResult result = importForLevels(contentType, new String[0],
+                        "title,body\r\none," + csvCell(value.getValue()) + "\r\n",
+                        defaultSite, false, false);
+
+                assertTrue(value.getKey() + ", no error: " + result.error(),
+                        result.error().isEmpty());
+                final String stored = onlyBlockEditorValue(contentType);
+                assertTrue(value.getKey() + ": " + stored,
+                        com.dotcms.tiptap.TiptapMarkdown.isTiptapDoc(stored));
+                assertTrue(value.getKey() + " keeps the characters: " + stored,
+                        stored.contains(text));
+                assertFalse(value.getKey() + " has no HTML entity: " + stored,
+                        stored.contains("&"));
+                if ("JSON".equals(value.getKey())) {
+                    assertEquals(json, stored);
+                }
+            } finally {
+                ContentTypeDataGen.remove(contentType);
+            }
+        }
+    }
+
+    /**
      * Given scenario: a row whose Block Editor column is empty.
      * Expected result: the content is created with no Block Editor value, without an error or a
      * warning; an empty value is not turned into an empty document.
@@ -6710,6 +6752,8 @@ public class ImportUtilTest extends BaseWorkflowIntegrationTest {
                 assertEquals("Warnings (preview=" + preview + "): " + result.warning(), 1,
                         warnings.size());
                 assertTrue(warnings.get(0).message(), warnings.get(0).message().contains("emb-1"));
+                assertEquals(ImportLineValidationCodes.STORY_BLOCK_CONVERSION.name(),
+                        warnings.get(0).code().orElseThrow());
                 assertEquals(Integer.valueOf(2), warnings.get(0).lineNumber().orElseThrow());
 
                 final String stored = onlyBlockEditorValue(contentType);
@@ -6759,6 +6803,8 @@ public class ImportUtilTest extends BaseWorkflowIntegrationTest {
                         warnings.size());
                 assertTrue(warnings.get(0).message(),
                         warnings.get(0).message().contains("empty document"));
+                assertEquals(ImportLineValidationCodes.STORY_BLOCK_CONVERSION.name(),
+                        warnings.get(0).code().orElseThrow());
                 assertEquals(Integer.valueOf(2), warnings.get(0).lineNumber().orElseThrow());
                 assertEquals(BLOCK_EDITOR_TEXT_DOC, onlyBlockEditorValue(contentType));
             }

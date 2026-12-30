@@ -2259,6 +2259,10 @@ public class ImportUtil {
             processedValue = validateTextField(value);
         } else if (isTextAreaField(field)) {
             processedValue = value;
+        } else if (isStoryBlockField(field)) {
+            // Kept as written, like a text area: the field stores a JSON document, where the
+            // HTML entities the default escaping writes (&eacute;, &tilde;) would be literal text
+            processedValue = value;
         } else if (isLocationField(field)) {
             Pair<Host, Folder> location = validateLocationField(field, value, user);
             processedValue = value;
@@ -3641,6 +3645,7 @@ public class ImportUtil {
         conversion.warnings().forEach(warning -> messages.add(ValidationMessage.builder()
                 .type(ValidationMessageType.WARNING)
                 .message(warning)
+                .code(ImportLineValidationCodes.STORY_BLOCK_CONVERSION.name())
                 .field(field.getVelocityVarName())
                 .lineNumber(lineNumber)
                 .build()));
