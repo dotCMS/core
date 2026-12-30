@@ -52,6 +52,10 @@ describe('DotObservabilityCopyNameComponent', () => {
         expect(button).toHaveAttribute('aria-label', 'Copy elasticsearch');
     });
 
+    it('should not take focus when the page opens', () => {
+        expect(spectator.query('[autofocus]')).not.toExist();
+    });
+
     it('should copy the technical name', () => {
         expect(spectator.query(DotCopyButtonComponent)?.copy()).toBe('elasticsearch');
     });
