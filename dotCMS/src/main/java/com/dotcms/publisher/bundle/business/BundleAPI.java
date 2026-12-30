@@ -209,6 +209,40 @@ public interface BundleAPI {
 	 */
 	void checkCanModifyBundle(Bundle bundle, User user) throws DotDataException, DotSecurityException;
 
+	/**
+	 * Checks that a user may read a bundle. A bundle listed as a publishing job (it has an audit
+	 * record or a dated queue row) is shown in the Publishing Queue to everyone with access to
+	 * it, so anyone may; any other bundle has not been sent yet and belongs to its owner, so only
+	 * its owner or a CMS Administrator may (see {@link #checkCanModifyBundle(Bundle, User)}).
+	 *
+	 * @param bundle the bundle to read or act on
+	 * @param user   {@link User} making the request
+	 * @throws DotDataException     when the bundle's job records or the user's roles cannot be read
+	 * @throws DotSecurityException when the bundle is not listed as a publishing job and the user
+	 *                              is neither its owner nor a CMS Administrator
+	 */
+	void checkCanAccessBundle(Bundle bundle, User user) throws DotDataException, DotSecurityException;
+
+	/**
+	 * Checks that a user may upload a bundle archive stored under the given id. An upload replaces
+	 * the archive and the audit record of the bundle with that id, so when a bundle with that id
+	 * exists here, listed as a publishing job or not, only its owner or a CMS Administrator may
+	 * (see {@link #checkCanModifyBundle(Bundle, User)}). A bundle that has no bundle record but
+	 * has an audit record, as an earlier upload leaves, may only be replaced by the user the
+	 * record names as its uploader, which is why that user can upload the same archive again to
+	 * retry, or by a CMS Administrator. An id with neither is always accepted, which is how a
+	 * bundle generated on another server is received. Call it before anything of the upload is
+	 * written.
+	 *
+	 * @param bundleId the id the uploaded archive would be stored under
+	 * @param user     {@link User} uploading
+	 * @throws DotDataException     when the bundle, its audit record or the user's roles cannot
+	 *                              be read
+	 * @throws DotSecurityException when the id belongs to a bundle the user neither owns, nor
+	 *                              uploaded, nor may change as a CMS Administrator
+	 */
+	void checkCanUploadBundle(String bundleId, User user) throws DotDataException, DotSecurityException;
+
     /**
      * This takes a bundle and generates the tar.gzipped output file.  The resulting file will be placed under
      * the ConfigUtils.getBundlePath() + "/" + bundleId + ".tar.gz"

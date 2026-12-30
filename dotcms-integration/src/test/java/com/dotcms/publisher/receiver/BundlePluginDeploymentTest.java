@@ -35,6 +35,7 @@ import com.dotcms.util.IntegrationTestInitService;
 import com.dotmarketing.business.APILocator;
 import com.dotmarketing.business.Layout;
 import com.dotmarketing.cms.factories.PublicEncryptionFactory;
+import com.dotmarketing.util.Config;
 import com.dotmarketing.util.ConfigUtils;
 import com.liferay.portal.model.User;
 import com.liferay.portal.util.WebKeys;
@@ -237,13 +238,21 @@ public class BundlePluginDeploymentTest extends IntegrationTestBase {
         final RemotePublishAjaxAction action = new RemotePublishAjaxAction();
         action.setUser(user);
 
-        action.uploadBundle(multipartRequest(id + ".tar.gz", bundle(jarName, "osgiBundles/", true)),
-                legacyResponse);
+        // the legacy action is off unless this property is set; without it the call returns early
+        // and the assertions below would pass for the wrong reason
+        Config.setProperty("ENABLE_OLD_BUNDLE_UPLOAD_ENDPOINT", true);
+        try {
+            action.uploadBundle(
+                    multipartRequest(id + ".tar.gz", bundle(jarName, "osgiBundles/", true)),
+                    legacyResponse);
 
-        verify(legacyResponse).sendError(401);
-        assertNoJarAnywhere();
-        assertEquals("a rejected upload must not leave an entry in the publishing history", null,
-                PublishAuditAPI.getInstance().getPublishAuditStatus(id));
+            verify(legacyResponse).sendError(401);
+            assertNoJarAnywhere();
+            assertEquals("a rejected upload must not leave an entry in the publishing history",
+                    null, PublishAuditAPI.getInstance().getPublishAuditStatus(id));
+        } finally {
+            Config.setProperty("ENABLE_OLD_BUNDLE_UPLOAD_ENDPOINT", false);
+        }
     }
 
     // ---------------------------------------------------------------- registered sender

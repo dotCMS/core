@@ -77,6 +77,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.zip.GZIPInputStream;
@@ -163,11 +164,11 @@ public class BundlePublisher extends Publisher {
         final LocalSystemEventsAPI localSystemEventsAPI = APILocator.getLocalSystemEventsAPI();
         boolean hasWarnings = false;
         String bundleName = config.getId();
-        String bundleID = PathContainmentUtil
-                .plainSegmentBeforeSuffix(bundleName, BundlePublisherResource.BUNDLE_EXTENSION)
+        String bundleID = bundleIdOf(bundleName)
                 .orElseThrow(() -> {
                     SecurityLogger.logWarn(BundlePublisher.class,
-                            () -> "Rejected a bundle identifier that is not a plain file name");
+                            () -> "Rejected a bundle identifier that is not a plain file name, or"
+                                    + " whose work folder is the path of a file");
                     return new DotPublishingException("Invalid bundle file name");
                 });
         String bundlePath =
@@ -215,7 +216,7 @@ public class BundlePublisher extends Publisher {
             InputStream bundleIS = null;
             try {
                 bundleIS = Files.newInputStream(Paths.get(bundlePath + bundleName));
-                untar(bundleIS, folderOut.getAbsolutePath() + File.separator + bundleName, bundleName);
+                untar(bundleIS, folderOut, bundleName);
             } finally {
                 CloseUtils.closeQuietly(bundleIS);
             }
@@ -330,26 +331,66 @@ public class BundlePublisher extends Publisher {
     }
 
     /**
+     * Derives the bundle id from the file name of a bundle archive, and is the one place that
+     * decides which names may be stored and imported. The id is the name without its final
+     * {@code .tar.gz}, and it has to be a plain file name segment. It must also not make the
+     * importer's work folder, {@code <bundles directory>/<id>}, the path of an existing file:
+     * the work folder sits beside the stored archives and is emptied before an import, so an id
+     * such as {@code abc.tar.gz} would point it at the archive of bundle {@code abc} and delete
+     * that archive.
+     *
+     * @param bundleFileName the name of the archive file, such as {@code <id>.tar.gz}
+     * @return the bundle id, or empty if the name is not acceptable
+     */
+    public static Optional<String> bundleIdOf(final String bundleFileName) {
+        return PathContainmentUtil
+                .plainSegmentBeforeSuffix(bundleFileName, BundlePublisherResource.BUNDLE_EXTENSION)
+                .filter(id -> {
+                    final File workFolder = new File(ConfigUtils.getBundlePath()
+                            + File.separator + BundlePublisherResource.MY_TEMP + id);
+                    return !workFolder.exists() || workFolder.isDirectory();
+                });
+    }
+
+    /**
+     * Tells whether an extracted entry stays inside the folder the bundle is extracted into. The
+     * folder itself counts, so a directory entry for it is accepted.
+     *
+     * @param folder the folder the bundle is extracted into
+     * @param entry  the file or directory an archive entry resolves to
+     * @return {@code true} if the entry is the folder or below it, {@code false} if it is outside
+     * or cannot be resolved
+     */
+    private static boolean isInsideExtractionFolder(final File folder, final File entry) {
+        try {
+            return PathContainmentUtil.isContainedIn(folder, entry)
+                    || entry.getCanonicalFile().equals(folder.getCanonicalFile());
+        } catch (final IOException e) {
+            return false;
+        }
+    }
+
+    /**
      * Untars the given bundle file in order process its contents. An entry that does not resolve to
-     * a location inside the bundles directory makes the process fail.
+     * a location inside the folder the bundle is extracted into, such as one that reaches another
+     * bundle's archive or folder in the bundles directory, makes the process fail.
      *
      * @param bundle   - The {@link InputStream} containing the bundle.
-     * @param path     - The location where the bundle will be uncompressed.
+     * @param folderOut - The folder the bundle is uncompressed into; its previous contents are
+     *                  removed first.
      * @param fileName - The file name of the bundle.
-     * @throws DotPublisherException 
+     * @throws DotPublishingException if the archive cannot be read or has an entry outside the folder
      */
-    private void untar(InputStream bundle, String path, String fileName) throws DotPublishingException {
+    private void untar(final InputStream bundle, final File folderOut, final String fileName)
+            throws DotPublishingException {
         Logger.debug(BundlePublisher.class, () -> "Untaring bundle: " + fileName);
         TarArchiveEntry entry;
         TarArchiveInputStream inputStream = null;
         OutputStream outputStream = null;
-        File baseBundlePath = new File(ConfigUtils.getBundlePath());
         try {
             //Clean the bundler folder if exist to clean dirty data
-            String previousFolderPath = path.replace(fileName, "");
-            File previousFolder = new File(previousFolderPath);
-            if (previousFolder.exists()) {
-                FileUtils.cleanDirectory(previousFolder);
+            if (folderOut.exists()) {
+                FileUtils.cleanDirectory(folderOut);
             }
             // get a stream to tar file
             InputStream gstream = new GZIPInputStream(bundle);
@@ -363,14 +404,13 @@ public class BundlePublisher extends Publisher {
                 // for each entry to be extracted
                 int bytesRead;
 
-                String pathWithoutName = path.substring(0, path.indexOf(fileName));
-                File fileOrDir = new File(pathWithoutName + entry.getName());
+                File fileOrDir = new File(folderOut, entry.getName());
 
                 // if the logFile is outside of of the logFolder, die
-                if ( !PathContainmentUtil.isContainedIn(baseBundlePath, fileOrDir)) {
+                if ( !isInsideExtractionFolder(folderOut, fileOrDir)) {
 
                     SecurityLogger.logInfo(this.getClass(),  "Invalid Bundle writing file outside of bundlePath"  );
-                    SecurityLogger.logInfo(this.getClass(),  " Bundle path "  + baseBundlePath );
+                    SecurityLogger.logInfo(this.getClass(),  " Bundle path "  + folderOut );
                     SecurityLogger.logInfo(this.getClass(),  " Evil File"  + fileOrDir );
                     throw new DotPublishingException("Bundle trying to write outside of proper path:" + fileOrDir);
                 }
@@ -387,7 +427,7 @@ public class BundlePublisher extends Publisher {
                 // We will ignore symlinks
                 if(entry.isLink() || entry.isSymbolicLink()){
                   SecurityLogger.logInfo(this.getClass(),  "Invalid Bundle writing symlink (or some non-file) inside a bundle"  );
-                  SecurityLogger.logInfo(this.getClass(),  " Bundle path "  + baseBundlePath );
+                  SecurityLogger.logInfo(this.getClass(),  " Bundle path "  + folderOut );
                   SecurityLogger.logInfo(this.getClass(),  " Evil entry"  + entry );
                   throw new DotPublishingException("Bundle contains a symlink:" + fileOrDir);
                 }
