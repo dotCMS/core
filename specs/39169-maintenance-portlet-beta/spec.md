@@ -332,7 +332,7 @@ The System Jobs tab lists every scheduled system job, sorted by next run, and le
   - rolling back needs no code change.
 
   Each of the 30 functional requirements is demonstrated on a running instance during QA.
-- **SC-002**: 100% of the maintenance operations the Beta uses refuse a non-admin and an admin without either portlet, and accept an admin who has only the Beta portlet.
+- **SC-002**: 100% of the maintenance operations the Beta uses refuse a non-admin, whatever portlets they hold, and accept an admin who has only the Beta portlet. A CMS Administrator has access to every portlet, so an admin is accepted even without either maintenance portlet in a layout.
 - **SC-003**: An administrator can flush a single cache region in 3 clicks or fewer from opening the portlet, and change a region's limits in under 1 minute.
 - **SC-004**: Every Dojo Maintenance feature is either available in the Beta or listed as deliberately dropped or deferred in the spike audit. A side-by-side check finds zero unlisted gaps.
 - **SC-005**: New log lines appear in the viewer within 2 seconds of being written, and switching files leaves at most one open stream.
