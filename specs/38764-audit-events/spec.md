@@ -140,11 +140,12 @@ affected account, and no event contains a password, a reset link or a token valu
    **Then** a `credential.api_token.create`, `credential.api_token.revoke` or
    `credential.api_token.delete` event records the token's identifier, the account it belongs
    to and who performed the action, and never the token value.
-5. **Given** an administrator who invalidates the login tokens of one user, or of every user,
-   in one action, so that login tokens issued before it stop working, **When** the action
-   completes, **Then** one `credential.login_token.invalidate` event records the scope (one
-   user, naming that user as the target, or all users) and the number of users whose login
-   tokens were invalidated. The action leaves API tokens unchanged, so it produces no
+5. **Given** an administrator who invalidates the login tokens of one user, of every user, or
+   of the users whose sessions they end, in one action, so that login tokens issued before it
+   stop working, **When** the action completes, **Then** one
+   `credential.login_token.invalidate` event records the scope (one user, naming that user as
+   the target, all users, or the users whose sessions an administrator ended) and the number
+   of users whose login tokens were invalidated. The action leaves API tokens unchanged, so it produces no
    `credential.api_token.revoke` event.
 6. **Given** a short-lived token that the product creates for its own internal use while
    carrying out a user's request, **When** it is created or revoked, **Then** the event names
@@ -215,8 +216,8 @@ perform audited actions, and confirm that no audit output is produced.
 
 - **An action that is attempted and then undone.** If the change is rolled back, the event
   records `failure`. A `success` event is never written for a change that did not take effect.
-- **The same action through different interfaces.** A role granted through the REST API, an
-  older admin screen, a user creation form or single sign-on provisioning produces the same
+- **The same action through different interfaces.** A role granted through the REST API, a
+  user creation form or single sign-on provisioning produces the same
   event type with the same fields.
 - **Actions with no request.** Work done by a scheduled job or at start-up has no client
   address and no signed-in user. The event carries the actor type `system` and leaves the
@@ -289,7 +290,9 @@ perform audited actions, and confirm that no audit output is produced.
 - **FR-003**: The actor MUST always be present and MUST state its type: a user, the system
   itself, or an unauthenticated caller. For a user the event MUST also state how they
   authenticated and, when an API token was used, the token's identifier. The type `system` is
-  used only when no user's request caused the action.
+  used only when no user's request caused the action, with one exception: a timed logging
+  change that ends at its end time is recorded as made by the system even when the end is
+  noticed during a user's request.
 - **FR-004**: While a session is acting as another user through "log in as", every event MUST
   name the user who authenticated the session and the user being acted as at the moment of the
   event, and MUST NOT name as acted as a user the session is no longer acting as. This MUST stay
@@ -329,22 +332,25 @@ perform audited actions, and confirm that no audit output is produced.
   | `credential.api_token.create` | The product issues an API token, by any path. |
   | `credential.api_token.revoke` | One API token is revoked. |
   | `credential.api_token.delete` | An API token is deleted. |
-  | `credential.login_token.invalidate` | An administrator invalidates the login tokens of one user, or of every user, in one action, so login tokens issued before it stop working. API tokens are not changed. One event per action, stating the scope and the number of users affected. |
+  | `credential.login_token.invalidate` | An administrator invalidates the login tokens of one user, of every user, or of the users whose sessions they end, in one action, so login tokens issued before it stop working. API tokens are not changed. One event per action, stating the scope (one user, all users, or the users whose sessions an administrator ended) and the number of users affected. |
   | `role.grant`, `role.revoke` | One or more roles are granted to or removed from a user, by any path, including roles assigned while creating a user. The event lists the roles. |
   | `export.bulk` | A database export, a starter export with or without assets, or the complete set of assets is downloaded. States which. |
-  | `plugin.upload` | A plugin file is uploaded through the product. `success` means the file was accepted and stored. |
+  | `plugin.upload` | A plugin file is uploaded through the product, directly or inside a bundle a user uploads. States how the upload arrived. `success` means the file was accepted and stored. |
+  | `logging.change` | A log level or log profile is turned on, extended, turned off or reverted, through the Observability portlet or the logger API, or a timed one ends at its end time. A change that lasts until restart and is ended by a restart is not recorded. A change that ends at its end time is recorded as made by the system, at the time the end was noticed. |
   | `audit.start`, `audit.stop` | The audit stream starts or stops. |
   | `audit.events.lost` | The stream resumes after losing events; states how many. |
 
 - **FR-011**: An audited action MUST produce the same event through every interface by which
   the product allows that action. The interfaces known at the time of writing are: for
-  sign-in, the admin sign-in page, the REST API, single sign-on and remembered sessions; for
-  requests that carry their own credentials, the REST API and WebDAV; for passwords, API
-  tokens and login tokens, the REST API, the older user administration screens and
-  the password reset pages; for role changes, the REST API, the older user and role
-  administration screens, user creation and single sign-on provisioning; for exports and
-  plugin upload, the REST API and the maintenance and plugin administration screens. If
-  planning finds an interface outside this list, the list is amended and re-approved.
+  sign-in, the admin sign-in page, the REST API, single sign-on, remembered sessions and
+  sign-in through the login service's Java API available to plugins; for requests that carry
+  their own credentials, the REST API, the GraphQL endpoint, the WebSocket connection for
+  system events, the asset and file servlets, and WebDAV; for passwords, API tokens and login
+  tokens, the REST API and the password reset pages, and for login tokens also the Maintenance
+  screen's actions that end user sessions; for role changes, the REST API, user creation and
+  single sign-on provisioning; for exports and plugin upload, the REST API and the
+  maintenance and plugin administration screens, and for plugin upload also plugin files
+  inside a bundle a user uploads. If planning finds an interface outside this list, the list is amended and re-approved.
 - **FR-012**: For every action in FR-010 that can be refused or can fail, unsuccessful attempts
   MUST be recorded as well as successful ones, unless the table says otherwise.
 - **FR-013**: A `success` event MUST be recorded only after the action has taken effect. An
@@ -419,10 +425,11 @@ perform audited actions, and confirm that no audit output is produced.
   Both are properties of where the operator ships them.
 - Turning individual event types on or off. The first version has one switch for the stream.
 - Events for creating, changing and deleting users and roles themselves; for permission
-  changes on content; for configuration and secret changes; for activating, stopping or
-  removing a plugin, for changes to the packages plugins may load, and for plugins placed
-  directly on the file system; for other downloads such as log files; and for refused access
-  to content. These are planned as later additions to the same catalogue.
+  changes on content; for configuration and secret changes other than log level and log
+  profile changes; for activating, stopping or removing a plugin, for changes to the packages
+  plugins may load, and for plugins placed directly on the file system or delivered inside
+  push-publishing bundles sent by another server; for other downloads such as log files; and
+  for refused access to content. These are planned as later additions to the same catalogue.
 - Recording the end of a session by expiry, and the end of a lock.
 - Generating a starter file onto the server's own disk without downloading it, which an
   optional older setting allows.
@@ -478,8 +485,7 @@ perform audited actions, and confirm that no audit output is produced.
 ## Legacy Considerations *(dotCMS-specific — mandatory)*
 
 - **Existing behavior touched**: Sign-in in all its forms, including the older admin sign-in
-  screens, WebDAV and single sign-on; user and role administration, part of which is still
-  served by older admin screens; API token management; database, starter and asset export;
+  screens, WebDAV and single sign-on; user and role administration; API token management; database, starter and asset export;
   plugin upload. All of these are in, or reachable through, the older product surface, which
   is why FR-011 requires the same event whichever interface is used. The existing free-text
   security, admin and activity log lines are left exactly as they are.
